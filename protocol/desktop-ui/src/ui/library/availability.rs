@@ -1,7 +1,8 @@
-//! A single PC's library. Reachability, pairing and app-list access take priority over a
-//! previous list or a read still in flight. Opening this page never starts a stream or a wake.
+//! What stands in the way of a PC's own library. Reachability, pairing and app-list access take priority over
+//! a previous list or a read still in flight. Opening this page never starts a stream or a wake.
 
 use super::*;
+use crate::ui::stage::{ACTION_GAP, Line, Picture, Placed, Stage};
 use nightjar_policy::http::PERMISSION_LIST;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,35 +60,36 @@ impl Availability {
             && has_list_access(host)
     }
 
-    fn message(self) -> (Icon, &'static str, &'static str) {
+    /// Whether the page shows covers under its head: the list, or its places while it is on its way.
+    /// Everything else is a stage that says what stands in the way.
+    pub(super) fn has_covers(self) -> bool {
+        matches!(self, Self::Ready | Self::Loading)
+    }
+
+    /// What is the matter, and what to do about it.
+    fn message(self, host: &Host) -> (&'static str, &'static str) {
         match self {
-            Self::Checking => (Icon::Network, tr("Connecting"), ""),
+            Self::Checking => (tr("Connecting"), ""),
             Self::Offline => (
-                Icon::Unlink,
                 tr("PC unreachable"),
-                tr("Check that the PC is awake, connected and running its streaming app."),
+                crate::ui::pcs::offline_guidance(host).unwrap_or(""),
             ),
-            Self::Pair => (Icon::Key, tr("Pair with this PC first"), ""),
+            Self::Pair => (tr("Pair with this PC first"), ""),
             Self::Permission => (
-                Icon::Lock,
                 tr("Library access required"),
                 tr("In the PC’s streaming app, allow this device to list apps, then refresh here."),
             ),
-            Self::Unread => (Icon::Grid, tr("Library"), ""),
-            Self::Loading => (Icon::Refresh, tr("Loading the library…"), ""),
             Self::Failed => (
-                Icon::Info,
                 tr("Library unavailable"),
                 tr(
                     "Couldn’t load the library. Check the PC’s streaming app and connection, then try again.",
                 ),
             ),
             Self::Empty => (
-                Icon::Grid,
                 tr("No apps shared yet"),
                 tr("On the PC, add a game or app in the streaming app, then refresh here."),
             ),
-            Self::Ready => unreachable!("a live library has its own grid"),
+            Self::Unread | Self::Loading | Self::Ready => ("", ""),
         }
     }
 }
@@ -202,7 +204,16 @@ impl Launcher {
         }
     }
 
-    pub(super) fn library_status(
+    /// Whether a PC's page is a stage: its list is not here and not on its way.
+    pub(in crate::ui) fn library_staged(&self, view: &View<'_>, id: u64) -> bool {
+        view.hosts
+            .get(id)
+            .is_some_and(|host| !Availability::of(host, self.refreshing_empty).has_covers())
+    }
+
+    /// A PC whose covers are not here: its name, what stands in the way and what helps, then the list as it
+    /// was last saved.
+    pub(super) fn library_stage(
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
@@ -211,26 +222,42 @@ impl Launcher {
         commands: &mut Vec<Command>,
     ) {
         use Availability::*;
-        let saved = if state.may_show_saved(host) {
-            self.saved_apps(view, host)
-        } else {
-            Vec::new()
-        };
-        if state == Loading && saved.is_empty() {
-            ui.spacing_mut().item_spacing.y = GRID_ROW_GAP;
-            loading_covers(
-                ui,
-                tr("Loading the library…"),
-                LOADING_ROWS,
-                false,
-                self.cover_widest(),
-            );
-            return;
+        let (matter, guidance) = state.message(host);
+        let mut lines = Vec::new();
+        if !matter.is_empty() {
+            let line = Line::new(matter, *ON_SURFACE).rows(2);
+            lines.push(match state {
+                Offline => line.dot(*OUTLINE),
+                _ => line,
+            });
         }
+        if !guidance.is_empty() {
+            lines.push(Line::new(guidance, *ON_SURFACE_VARIANT).rows(6));
+        }
+        if state == Failed
+            && let Apps::Failed(why) = &host.apps
+            && !why.trim().is_empty()
+        {
+            lines.push(Line::new(tr(why), *ERROR).rows(4));
+        }
+        let placed = Stage {
+            id: Id::unique("library-stage"),
+            game: Id::unique(("no-library", host.id)),
+            picture: Picture::Plain,
+            status: None,
+            title: host.display_name(),
+            lines,
+            over: self.over_stage(ui.ctx()),
+        }
+        .show(ui);
+        let heading = ui.interact(placed.title, Id::unique("library-title"), Sense::hover());
+        heading.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Heading, true, host.display_name())
+        });
+        self.way_back(ui, view, placed.stage.top());
 
         let wake = state == Offline && self.can_wake(host);
         let actions: &[Action] = match state {
-            Loading => &[],
             Pair => &[Action::Pair, Action::Pcs],
             Offline if wake => &[Action::Wake, Action::Check, Action::Pcs],
             _ if state.checking(host) => &[Action::Checking, Action::Pcs],
@@ -238,182 +265,109 @@ impl Launcher {
             Failed => &[Action::Retry, Action::Pcs],
             _ => &[Action::Refresh, Action::Pcs],
         };
-        let (icon, title, mut guidance) = state.message();
-        if state == Offline {
-            guidance = crate::ui::pcs::offline_guidance(host).unwrap_or(guidance);
-        }
-        let roomy = ui.available_width() >= 700.0 && saved.is_empty();
-        let body = if self.tv {
-            text::TITLE
-        } else if roomy {
-            text::SECTION
-        } else {
-            text::BODY
-        };
-        let width = ui
-            .available_width()
-            .min(if self.tv { 720.0 } else { 580.0 });
-        if saved.is_empty() {
-            let factor = if roomy { 0.43 } else { 0.30 };
-            ui.add_space(((ui.ctx().content_rect().height() - 490.0) * factor).clamp(0.0, 280.0));
-        }
-        let left = if saved.is_empty() {
-            (ui.available_width() - width) / 2.0
-        } else {
-            0.0
-        };
-        let origin = ui.cursor().min + vec2(left, 0.0);
-        let panel = Rect::from_min_size(origin, vec2(width, ui.available_height()));
-        ui.scope_builder(UiBuilder::new().max_rect(panel), |ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing = vec2(space::M, space::S);
-            let heading = if roomy {
-                t::TYPE_HERO_SIZE
-            } else {
-                (width / 12.0).clamp(text::SECTION, text::LARGE_TITLE)
-            };
-            ui.horizontal(|ui| {
-                let (mark, _) = ui.allocate_exact_size(Vec2::splat(heading), Sense::hover());
-                icons::paint(ui.painter(), icon, mark, *ACCENT_TEXT);
-                ui.vertical(|ui| {
-                    ui.heading(RichText::new(title).font(bold(heading)).color(ON_SURFACE))
-                });
-            });
-            if !guidance.is_empty() {
-                ui.label(
-                    RichText::new(guidance)
-                        .font(regular(body))
-                        .color(ON_SURFACE_VARIANT),
-                );
-            }
-            if state == Failed
-                && let Apps::Failed(why) = &host.apps
-                && !why.trim().is_empty()
-            {
-                ui.label(
-                    RichText::new(tr(why))
-                        .font(regular(text::LABEL))
-                        .color(ERROR),
-                );
-            }
-            if !actions.is_empty() {
-                ui.add_space(if roomy { space::L } else { space::M });
-                self.library_actions(ui, host, state, actions, commands);
-            }
-        });
-        if !saved.is_empty() {
-            ui.add_space(space::L);
-            ui.separator();
+        // Resume is what a PC that runs a game is about, whatever became of its list.
+        let runs = matches!(state, Unread | Failed | Empty) && host.running_app().is_some();
+        let tone = if runs { Tone::Quiet } else { Tone::Primary };
+        self.library_actions(ui, host, state, actions, tone, &placed, commands);
+        if runs {
             ui.add_space(space::S);
-            ui.label(
-                RichText::new(tr("Showing the last saved list."))
-                    .font(semibold(text::BODY))
-                    .color(ON_SURFACE_VARIANT),
-            );
-            ui.add_space(space::M);
-            self.saved_grid(ui, view, host.id, &saved, commands);
+            self.running_row(ui, host, commands);
+        }
+        if state.may_show_saved(host) {
+            let saved = self.saved_apps(view, host);
+            if !saved.is_empty() {
+                self.saved_list(ui, view, host.id, &saved, commands);
+            }
         }
     }
 
+    /// The ways on, the one that helps most first. Where there is no room for the words of the others they
+    /// are icons.
+    #[allow(clippy::too_many_arguments)]
     fn library_actions(
         &mut self,
         ui: &mut Ui,
         host: &Host,
         state: Availability,
         actions: &[Action],
+        tone: Tone,
+        placed: &Placed,
         commands: &mut Vec<Command>,
     ) {
         let id = host.id;
-        let size = Size {
-            height: if self.tv { 64.0 } else { ACTION_H },
-            font: if self.tv { text::SECTION } else { text::LABEL },
-            ..Size::CONTROL
+        let room = placed.actions;
+        let height = Size::STAGE.height;
+        let main = |action: Action| {
+            let (_, icon, words) = action.parts();
+            Face::new(Some(icon), words, tone, Size::PLAY).working(action == Action::Checking)
         };
-        let width = ui.available_width();
-        let gap = ui.spacing().item_spacing.x;
-        let measure = |action: Action| {
-            chrome::measure(ui, action.parts().2, semibold(size.font)) + size.pad * 2.0 + 26.0
+        let other = |action: Action, words: bool| {
+            let (_, icon, said) = action.parts();
+            let shown = if words { said } else { "" };
+            Face::new(Some(icon), shown, Tone::Quiet, Size::STAGE).said(said)
         };
-        // Hold the first button's space even while Refresh changes to Checking.
-        let primary = measure(actions[0])
-            .max(measure(Action::Checking))
-            .max(150.0)
-            .min(width);
-        let secondary = actions[1..]
-            .iter()
-            .map(|action| measure(*action))
-            .sum::<f32>();
-        let stacked = primary + secondary + gap * (actions.len() - 1) as f32 > width;
-        let split = stacked && actions.len() == 3 && secondary + gap <= width;
-        let left = if split {
-            ((width - gap) / 2.0)
-                .max(measure(actions[1]))
-                .min(width - gap - measure(actions[2]))
-        } else {
-            width
+        // Checking takes the place of Check again: the first keeps the room of either.
+        let wanted = main(actions[0])
+            .width(ui)
+            .max(main(Action::Checking).width(ui));
+        let rest = |words: bool| -> f32 {
+            let width = |action: &Action| other(*action, words).width(ui) + ACTION_GAP;
+            actions[1..].iter().map(width).sum()
         };
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.y = gap;
-            for (index, &action) in actions.iter().enumerate() {
-                let (key, icon, words) = action.parts();
-                let min_width = match index {
-                    0 if !stacked => primary,
-                    _ if !stacked => 0.0,
-                    1 if split => left,
-                    2 if split => width - left - gap,
-                    _ => width,
-                };
-                let tone = if index == 0 {
-                    Tone::Primary
-                } else {
-                    Tone::Quiet
-                };
-                let button = ui.add_enabled(action != Action::Checking, |ui: &mut Ui| {
-                    button_at_least(
-                        ui,
-                        Some(Id::unique((key, id))),
-                        Some(icon),
-                        words,
-                        None,
-                        tone,
-                        size,
-                        min_width,
-                    )
+        let phone = frame::Form::of(ui.ctx()) == frame::Form::Phone;
+        let words = !phone && wanted + rest(true) <= room.width();
+        let left = room.width() - rest(words);
+        let first_w = if phone { left } else { wanted.min(left) };
+        let mut x = room.left();
+        for (index, &action) in actions.iter().enumerate() {
+            let (key, _, said) = action.parts();
+            let face = if index == 0 {
+                main(action)
+            } else {
+                other(action, words)
+            };
+            let width = if index == 0 { first_w } else { face.width(ui) };
+            let rect = Rect::from_min_size(pos2(x, room.top()), vec2(width, height));
+            x = rect.right() + ACTION_GAP;
+            let enabled = action != Action::Checking;
+            let mut button = button_in(ui, rect, Id::unique((key, id)), face, enabled);
+            if index > 0 && !words {
+                button = button.on_hover_text(said);
+            }
+            if action != Action::Pcs {
+                ui.ctx().accesskit_node_builder(button.id, |node| {
+                    node.set_description(host.display_name())
                 });
-                if action != Action::Pcs {
-                    ui.ctx().accesskit_node_builder(button.id, |node| {
-                        node.set_description(host.display_name())
-                    });
-                }
-                self.focus_item(&button, key, index == 0);
-                if index > 0 && button.has_focus() {
-                    self.focus_screen = false;
-                }
-                if button.clicked() {
-                    match action {
-                        Action::Pcs => self.go_destination(Screen::Hosts, commands),
-                        Action::Wake | Action::Pair => {
-                            // Their modal temporarily owns input. Restore the page on cancel.
-                            self.focus_screen = true;
-                            commands.push(if action == Action::Wake {
-                                Command::Wake(id)
-                            } else {
-                                Command::Pair(id)
-                            });
-                        }
-                        Action::Check | Action::Retry | Action::Refresh => {
-                            self.refreshing_empty = (state == Availability::Empty).then_some(id);
-                            commands.push(Command::Refresh(id));
-                        }
-                        Action::Checking => {}
+            }
+            self.focus_item(&button, key, index == 0);
+            if index > 0 && button.has_focus() {
+                self.focus_screen = false;
+            }
+            if button.clicked() {
+                match action {
+                    Action::Pcs => self.go_destination(Screen::Hosts, commands),
+                    Action::Wake | Action::Pair => {
+                        // Their modal temporarily owns input. Restore the page on cancel.
+                        self.focus_screen = true;
+                        commands.push(if action == Action::Wake {
+                            Command::Wake(id)
+                        } else {
+                            Command::Pair(id)
+                        });
                     }
+                    Action::Check | Action::Retry | Action::Refresh => {
+                        self.refreshing_empty = (state == Availability::Empty).then_some(id);
+                        commands.push(Command::Refresh(id));
+                    }
+                    Action::Checking => {}
                 }
             }
-        });
+        }
     }
 }
 
-struct SavedGame<'a> {
+/// An app of a PC's last saved list. Only one of its native library has a page to open.
+pub(super) struct SavedGame<'a> {
     app: u32,
     title: &'a str,
     details: bool,
@@ -422,7 +376,7 @@ struct SavedGame<'a> {
 impl Launcher {
     /// Prefer the PC's own saved titles. The merged library is useful for hidden-game filtering
     /// but its preferred copy can belong to a different PC.
-    fn saved_apps<'a>(&self, view: &View<'_>, host: &'a Host) -> Vec<SavedGame<'a>> {
+    pub(super) fn saved_apps<'a>(&self, view: &View<'_>, host: &'a Host) -> Vec<SavedGame<'a>> {
         let cached = host.library().filter(|l| !l.games.is_empty());
         if cached.is_none() && !matches!(&host.apps, Apps::Loaded(apps) if !apps.is_empty()) {
             return Vec::new();
@@ -466,7 +420,8 @@ impl Launcher {
             .collect()
     }
 
-    fn saved_grid(
+    /// The covers of a PC's last saved list, and that they are.
+    pub(super) fn saved_list(
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
@@ -474,39 +429,37 @@ impl Launcher {
         games: &[SavedGame<'_>],
         commands: &mut Vec<Command>,
     ) {
-        let slots = self.app_slots(ui, games.len());
-        let columns = slots.columns;
-        ui.spacing_mut().item_spacing.y = GRID_ROW_GAP;
+        ui.label(
+            RichText::new(tr("Showing the last saved list."))
+                .font(regular(text::BODY))
+                .color(ON_SURFACE_VARIANT),
+        );
+        ui.add_space(space::M);
+        let grid = CoverGrid::on(ui, self.grid_cover(ui.ctx()));
         let mut pinned = Vec::new();
         for key in [&self.restore_key, &self.focused_key].into_iter().flatten() {
-            if let Some(id) = key
+            let at = key
                 .strip_prefix("saved:")
                 .and_then(|id| id.parse::<u32>().ok())
-                && let Some(i) = games.iter().position(|g| g.app == id)
-            {
-                push_pinned_row(&mut pinned, Some(i / columns));
-            }
+                .and_then(|id| games.iter().position(|game| game.app == id));
+            push_pinned_row(&mut pinned, at.map(|at| at / grid.columns));
         }
+        ui.spacing_mut().item_spacing.y = grid.row_gap;
         draw_culled_rows(
             ui,
-            games.len().div_ceil(columns),
-            slots.height,
+            grid.rows(games.len()),
+            |_| cover_height(grid.width) + Caption::NAME.height(),
             &pinned,
             |ui, row| {
-                let start = row * columns;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = POSTER_GAP;
-                    for game in &games[start..(start + columns).min(games.len())] {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = grid.gap;
+                    for game in &games[grid.row(row, games.len())] {
                         let app = game.app;
                         let art = shown_art(view, host, app);
                         let response = ui.add_enabled(game.details, |ui: &mut Ui| {
                             let cover = Id::unique(("saved-cover", host, app));
-                            if slots.compact {
-                                let status = game.details.then_some(compact::Status::Details);
-                                slots.card(ui, cover, game.title, art, status, false).0
-                            } else {
-                                bare_poster(ui, cover, game.title, art, Badge::None, slots.width)
-                            }
+                            let (badge, caption) = (Badge::None, Caption::NAME);
+                            poster(ui, cover, game.title, art, badge, caption, grid.width)
                         });
                         request_cover(ui, view, host, app, &response, commands);
                         let key = format!("saved:{app}");

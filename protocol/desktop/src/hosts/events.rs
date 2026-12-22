@@ -355,6 +355,7 @@ impl Hosts {
                     app,
                     version,
                     image,
+                    prepared,
                 } => {
                     let frame = self.art_frame;
                     let mut landed = None;
@@ -369,6 +370,10 @@ impl Hosts {
                                     image,
                                     egui::TextureOptions::LINEAR,
                                 );
+                                if let Some(prepared) = prepared {
+                                    let art = Some(texture.id());
+                                    crate::ambient::register_prepared(ctx, art, None, prepared);
+                                }
                                 landed = Some(texture.id());
                                 Art::Ready(texture)
                             }

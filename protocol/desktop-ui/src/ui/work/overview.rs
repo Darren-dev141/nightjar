@@ -1,39 +1,32 @@
-//! Work Overview sub-view: PC readiness summary, controller & viewer roster, auth/approval
-//! notices, explicit Start/Resume/Watch/Continue here actions, recent workspaces, and the live
-//! `WorkspacePanel`.
-//!
-//! Viewing or restoring this tab never auto-starts a stream.
+//! Work's Overview: the workspaces on one side; how the workstation is shown, who controls and who
+//! watches it on the other, then what the PC verified.
 
-use egui::{Id, Label, Margin, RichText, Ui, vec2};
-use nightjar_policy::workstation::panel::{State as PanelState, WorkspaceUi};
+use egui::{Id, Ui};
+use nightjar_policy::workstation::panel::WorkspaceUi;
 use rubylight_native_api::workspace::Template;
 
 use crate::hosts::Host;
 use crate::strings::{en, tr, trf};
-use crate::theme::{
-    ACCENT_TEXT, ERROR, MOON, OK, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, SURFACE_HIGH, WARN,
-    bold, regular, semibold, space, text,
-};
 use crate::ui::Icon;
-use crate::ui::design_tokens as t;
-use crate::ui::widgets::Tone;
+use crate::ui::widgets::{Tone, group_row};
 
+use super::WorkUiState;
 use super::dialogs::WorkDialog;
-use super::model::{PresentationMode, ViewerChoices, WorkHostState, WorkIntent, WorkSessionPhase};
-use super::{WorkUiState, badge, section_heading, work_button, work_card};
+pub use super::head::{
+    ACTION_DISCONNECT_ID, ACTION_END_ID, ACTION_HANDOFF_ID, ACTION_MORE_ID, ACTION_REFRESH_ID,
+    ACTION_RESTART_ID, ACTION_RESUME_ID, ACTION_START_ID, ACTION_WATCH_ID,
+};
+use super::model::{
+    PresentationMode, ViewerChoices, WorkHostState, WorkIntent, WorkMember, WorkSessionPhase,
+};
+use super::rows::{self, Act, Line};
 
-pub const ACTION_START_ID: &str = "work-action-start";
-pub const ACTION_RESUME_ID: &str = "work-action-resume";
-pub const ACTION_WATCH_ID: &str = "work-action-watch";
-pub const ACTION_HANDOFF_ID: &str = "work-action-handoff";
-pub const ACTION_DISCONNECT_ID: &str = "work-action-disconnect";
-pub const ACTION_RESTART_ID: &str = "work-action-restart";
-pub const ACTION_END_ID: &str = "work-action-end";
-pub const ACTION_REFRESH_ID: &str = "work-action-refresh";
-pub const OVERVIEW_MODE_DESKTOP_ID: &str = "work-overview-mode-desktop";
-pub const OVERVIEW_MODE_APPS_ID: &str = "work-overview-mode-apps";
+/// The choice between the whole desktop (0) and application windows (1): `rows::choice_id`.
+pub const OVERVIEW_MODE_ID: &str = "work-overview-mode";
 pub const INVITE_INPUT_ID: &str = "work-overview-invite-input";
 pub const INVITE_SUBMIT_ID: &str = "work-overview-invite-submit";
+const VIEWER_PICKER_ID: &str = "work-viewer-picker";
+const VIEWER_REFRESH_ID: &str = "work-viewer-refresh";
 
 pub fn show(
     state: &mut WorkUiState,
@@ -41,584 +34,239 @@ pub fn show(
     pc: &Host,
     work: &WorkHostState,
     workspace_panel: &mut crate::workspaces::WorkspacePanel,
-    tv: bool,
     intents: &mut Vec<WorkIntent>,
+) {
+    rows::columns(ui, |ui, side| {
+        if side == 0 {
+            show_workspaces(ui, pc, work, workspace_panel);
+            return;
+        }
+        if matches!(
+            work.phase,
+            WorkSessionPhase::Active | WorkSessionPhase::Detached | WorkSessionPhase::Blocked
+        ) {
+            show_session(state, ui, pc, work, intents);
+            rows::section_gap(ui);
+        }
+        show_details(ui, work);
+    });
+}
+
+fn show_workspaces(
+    ui: &mut Ui,
+    pc: &Host,
+    work: &WorkHostState,
+    panel: &mut crate::workspaces::WorkspacePanel,
 ) {
     let connection = pc
         .native
         .workspace
         .as_deref()
         .map(|session| session as &dyn WorkspaceUi);
-    show_readiness_and_actions(state, ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_members_card(state, ui, pc, work, tv, intents);
-    ui.add_space(space::M);
-    show_recent_workspaces_card(ui, work, connection.is_some(), tv, intents);
-
-    // Integrate the controller-bound WorkspacePanel cleanly when attached.
-    if connection.is_some() {
-        ui.add_space(space::M);
-        workspace_panel.show_on_page(ui, connection, |ui, panel_state| {
-            if matches!(panel_state, PanelState::Ready | PanelState::Saving) {
-                badge(ui, tr("Workspaces synced"), *OK, *ON_MOON);
-                ui.add_space(space::S);
-            }
-        });
-    } else {
-        workspace_panel.show_bound(ui, None);
+    // The live list comes with a controller's connection. Without one, the last known names stay.
+    if panel.show_on_page(ui, connection, |_, _| {}) {
+        return;
     }
+    rows::heading(ui, tr("Workspaces"), &[]);
+    if work.recent_workspaces.is_empty() {
+        rows::note_row(ui, tr("No recent workspaces yet."));
+        return;
+    }
+    for ws in &work.recent_workspaces {
+        let facts = workspace_facts(ws.template, ws.apps, ws.displays);
+        rows::row(ui, &ws.name, &[Line::facts(facts)], &[]);
+    }
+    rows::note_row(
+        ui,
+        tr("Workspace restore requires an active workspace catalog connection on this host."),
+    );
 }
 
-fn show_readiness_and_actions(
+/// "Development · 3 apps · 2 displays".
+pub(crate) fn workspace_facts(template: Template, apps: u32, displays: u32) -> String {
+    let apps = if apps == 1 {
+        tr("1 app").to_owned()
+    } else {
+        trf("{} apps", &[&apps.to_string()])
+    };
+    let displays = if displays == 1 {
+        tr("1 display").to_owned()
+    } else {
+        trf("{} displays", &[&displays.to_string()])
+    };
+    format!("{} · {apps} · {displays}", tr(template_label(template)))
+}
+
+/// Shows the whole desktop, or one display of it. While others watch application windows it asks first:
+/// they would see everything on it.
+pub(super) fn show_desktop(
     state: &mut WorkUiState,
-    ui: &mut Ui,
     work: &WorkHostState,
-    tv: bool,
+    target: PresentationMode,
+    unasked: WorkIntent,
     intents: &mut Vec<WorkIntent>,
 ) {
-    work_card(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            let (phase_label, phase_bg, phase_fg) = phase_badge(work.phase);
-            badge(ui, tr(phase_label), phase_bg, phase_fg);
-            if work.readiness.isolation_verified {
-                badge(ui, tr("Isolation verified"), *OK, *ON_MOON);
-            } else {
-                badge(ui, tr("Isolation unverified"), *WARN, *ON_MOON);
-            }
-            if work.grants.wan {
-                badge(ui, tr("WAN granted"), *SURFACE_HIGH, *ON_SURFACE);
-            }
-        });
-
-        ui.add_space(space::S);
-        let summary = if work.readiness.summary.is_empty() {
-            default_phase_summary(work.phase)
-        } else {
-            tr(&work.readiness.summary)
-        };
-        ui.add(
-            Label::new(
-                RichText::new(summary)
-                    .font(bold(text::TITLE))
-                    .color(*ON_SURFACE),
-            )
-            .wrap(),
-        );
-
-        let provider_label = if work.readiness.session_provider.is_empty() {
-            if work.readiness.isolation_verified {
-                tr("Verified workstation")
-            } else {
-                ""
-            }
-        } else {
-            tr(&work.readiness.session_provider)
-        };
-        let meta_parts: Vec<&str> = [
-            work.readiness.windows_edition.as_str(),
-            provider_label,
-            work.readiness.encoder.as_str(),
-        ]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect();
-        if !meta_parts.is_empty() {
-            ui.add_space(space::XS);
-            ui.add(
-                Label::new(
-                    RichText::new(meta_parts.join(" · "))
-                        .font(regular(text::LABEL))
-                        .color(*ON_SURFACE_VARIANT),
-                )
-                .wrap(),
-            );
-        }
-
-        if let Some(notice) = work.status_notice.as_deref().filter(|s| !s.is_empty()) {
-            ui.add_space(space::S);
-            ui.add(
-                Label::new(
-                    RichText::new(tr(notice))
-                        .font(semibold(text::LABEL))
-                        .color(*ACCENT_TEXT),
-                )
-                .wrap(),
-            );
-        }
-
-        // Local auth / host approval notices before starting.
-        if work.grants.local_auth_required {
-            ui.add_space(space::S);
-            ui.add(
-                Label::new(
-                    RichText::new(tr("Local biometric or PIN verification on this device is required before attaching."))
-                        .font(regular(text::LABEL))
-                        .color(*WARN),
-                )
-                .wrap(),
-            );
-        }
-        if work.grants.approval_required {
-            ui.add_space(space::XS);
-            ui.add(
-                Label::new(
-                    RichText::new(tr("Local approval on the PC is required before starting, resuming, or taking control."))
-                        .font(regular(text::LABEL))
-                        .color(*WARN),
-                )
-                .wrap(),
-            );
-        }
-
-        // V1: Render localized readiness checks cleanly (either explicit items or derived from host status).
-        let localized_checks = build_localized_readiness_checks(work);
-        if !localized_checks.is_empty() {
-            ui.add_space(space::S);
-            for (ready, label, detail) in localized_checks {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = space::S;
-                    let (mark, color) = if ready { ("●", *OK) } else { ("▲", *ERROR) };
-                    ui.label(RichText::new(mark).font(semibold(text::LABEL)).color(color));
-                    ui.label(
-                        RichText::new(label)
-                            .font(semibold(text::LABEL))
-                            .color(*ON_SURFACE),
-                    );
-                    if let Some(detail) = detail.as_deref().filter(|s| !s.is_empty()) {
-                        ui.label(
-                            RichText::new(detail)
-                                .font(regular(text::CAPTION))
-                                .color(*ON_SURFACE_VARIANT),
-                        );
-                    }
-                });
-            }
-        }
-
-        let next_step_text = work
-            .readiness
-            .next_step
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(tr)
-            .or_else(|| {
-                let needs_remediation = work.phase == WorkSessionPhase::Blocked
-                    || (work.phase == WorkSessionPhase::Active && !work.readiness.ready);
-                needs_remediation.then(|| {
-                    tr("Check Rubylight Console -> Workstations on the PC to verify isolation and grants.")
-                })
-            });
-        if let Some(next_step) = next_step_text {
-            ui.add_space(space::S);
-            ui.add(
-                Label::new(
-                    RichText::new(trf("Next step: {}", &[&next_step]))
-                        .font(regular(text::LABEL))
-                        .color(*ON_SURFACE_VARIANT),
-                )
-                .wrap(),
-            );
-        }
-
-        ui.add_space(space::M);
-        ui.separator();
-        ui.add_space(space::M);
-
-        // Primary session actions: explicit user click/Enter only (never auto-triggered).
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::S);
-
-            match work.phase {
-                WorkSessionPhase::Idle | WorkSessionPhase::Ended => {
-                    if work.grants.can_control() {
-                        let start = work_button(
-                            ui,
-                            Id::unique(ACTION_START_ID),
-                            Some(Icon::Play),
-                            tr("Start"),
-                            Tone::Primary,
-                            true,
-                            tv,
-                        );
-                        if start.clicked() {
-                            intents.push(WorkIntent::Start);
-                        }
-                    } else if work.grants.can_watch() {
-                        ui.label(
-                            RichText::new(tr("Waiting for a controller to start a workstation session."))
-                                .font(regular(text::LABEL))
-                                .color(*ON_SURFACE_VARIANT),
-                        );
-                    }
-                }
-                WorkSessionPhase::Detached => {
-                    if work.grants.can_control() {
-                        let resume = work_button(
-                            ui,
-                            Id::unique(ACTION_RESUME_ID),
-                            Some(Icon::Play),
-                            tr("Resume"),
-                            Tone::Primary,
-                            true,
-                            tv,
-                        );
-                        if resume.clicked() {
-                            intents.push(WorkIntent::Resume);
-                        }
-                    } else if work.grants.can_watch() {
-                        ui.label(
-                            RichText::new(tr("Waiting for a controller to resume the workstation session."))
-                                .font(regular(text::LABEL))
-                                .color(*ON_SURFACE_VARIANT),
-                        );
-                    }
-                }
-                WorkSessionPhase::Active => {
-                    if work.self_is_controller() {
-                        let disconnect = work_button(
-                            ui,
-                            Id::unique(ACTION_DISCONNECT_ID),
-                            Some(Icon::Unlink),
-                            tr("Disconnect"),
-                            Tone::Primary,
-                            true,
-                            tv,
-                        )
-                        .on_hover_text(tr("Leaves your workstation running on the PC."));
-                        if disconnect.clicked() {
-                            intents.push(WorkIntent::Disconnect);
-                        }
-                        let restart = work_button(
-                            ui,
-                            Id::unique(ACTION_RESTART_ID),
-                            Some(Icon::Refresh),
-                            tr("Restart workstation"),
-                            Tone::Quiet,
-                            true,
-                            tv,
-                        );
-                        if restart.clicked() {
-                            state.open_dialog(WorkDialog::RestartWorkstation {
-                                expected_generation: work.generation,
-                                expected_revision: work.revision,
-                                affected_apps: work.running_app_names(),
-                            });
-                        }
-                        let end = work_button(
-                            ui,
-                            Id::unique(ACTION_END_ID),
-                            Some(Icon::Power),
-                            tr("End workstation"),
-                            Tone::Danger,
-                            true,
-                            tv,
-                        );
-                        if end.clicked() {
-                            state.open_dialog(WorkDialog::EndWorkstation {
-                                expected_generation: work.generation,
-                                expected_revision: work.revision,
-                                running_apps: work.running_app_names(),
-                            });
-                        }
-                    } else {
-                        if work.grants.can_control() && !work.self_is_viewer() {
-                            let handoff = work_button(
-                                ui,
-                                Id::unique(ACTION_HANDOFF_ID),
-                                Some(Icon::Link),
-                                tr("Continue here"),
-                                Tone::Primary,
-                                work.readiness.ready,
-                                tv,
-                            );
-                            if handoff.clicked() && work.readiness.ready {
-                                intents.push(WorkIntent::Handoff);
-                            }
-                        }
-                        if work.self_is_viewer() {
-                            let disconnect = work_button(
-                                ui,
-                                Id::unique(ACTION_DISCONNECT_ID),
-                                Some(Icon::Unlink),
-                                tr("Disconnect"),
-                                Tone::Quiet,
-                                true,
-                                tv,
-                            );
-                            if disconnect.clicked() {
-                                intents.push(WorkIntent::Disconnect);
-                            }
-                        } else if work.grants.can_watch() {
-                            let watch = work_button(
-                                ui,
-                                Id::unique(ACTION_WATCH_ID),
-                                Some(Icon::Eye),
-                                tr("Watch"),
-                                if work.grants.can_control() {
-                                    Tone::Quiet
-                                } else {
-                                    Tone::Primary
-                                },
-                                work.readiness.ready,
-                                tv,
-                            );
-                            if watch.clicked() && work.readiness.ready {
-                                intents.push(WorkIntent::Watch);
-                            }
-                        }
-                    }
-                }
-                WorkSessionPhase::Checking | WorkSessionPhase::Starting => {
-                    ui.label(
-                        RichText::new(tr("Verifying workstation boundaries…"))
-                            .font(regular(text::LABEL))
-                            .color(*ON_SURFACE_VARIANT),
-                    );
-                }
-                WorkSessionPhase::Blocked => {
-                    ui.label(
-                        RichText::new(tr("Delivery stopped because isolation or authorization changed. Check the PC before resuming."))
-                            .font(regular(text::LABEL))
-                            .color(*ERROR),
-                    );
-                }
-            }
-
-            let refresh = work_button(
-                ui,
-                Id::unique(ACTION_REFRESH_ID),
-                Some(Icon::Refresh),
-                tr("Refresh status"),
-                Tone::Quiet,
-                true,
-                tv,
-            );
-            if refresh.clicked() {
-                intents.push(WorkIntent::RefreshStatus);
-            }
-        });
-
-        if work.self_is_controller() || work.self_is_viewer() {
-            ui.add_space(space::XS);
-            ui.label(
-                RichText::new(tr(
-                    "Disconnect leaves work running on the PC. End workstation signs out.",
-                ))
-                .font(regular(text::CAPTION))
-                .color(*ON_SURFACE_VARIANT),
-            );
-        }
-
-        if work.phase == WorkSessionPhase::Active
-            && work.grants.can_control()
-            && work.self_is_controller()
-        {
-            ui.add_space(space::S);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                ui.label(
-                    RichText::new(tr("Presentation"))
-                        .font(semibold(text::LABEL))
-                        .color(*ON_SURFACE_VARIANT),
-                );
-                let desktop_selected = matches!(work.presentation, PresentationMode::Desktop);
-                let apps_selected = matches!(work.presentation, PresentationMode::AppWindows);
-                let can_desktop = work.capabilities.desktop_presentation;
-                let can_multi_app = work.capabilities.multi_app;
-
-                let desktop_btn = work_button(
-                    ui,
-                    Id::unique(OVERVIEW_MODE_DESKTOP_ID),
-                    Some(Icon::Monitor),
-                    tr("Full Desktop"),
-                    if desktop_selected {
-                        Tone::Selected
-                    } else {
-                        Tone::Quiet
-                    },
-                    can_desktop || desktop_selected,
-                    tv,
-                );
-                if desktop_btn.clicked() && can_desktop && !desktop_selected {
-                    let non_self: Vec<_> = work.viewers.iter().filter(|v| !v.is_self).collect();
-                    if !non_self.is_empty() {
-                        state.open_dialog(WorkDialog::ConfirmDesktopSharing {
-                            expected_generation: work.generation,
-                            expected_revision: work.revision,
-                            target: PresentationMode::Desktop,
-                            viewer_visit_ids: non_self.iter().map(|v| v.visit_id).collect(),
-                            viewer_count: non_self.len(),
-                            viewer_names: non_self.iter().map(|v| v.device.clone()).collect(),
-                        });
-                    } else {
-                        intents.push(WorkIntent::SwitchPresentation(PresentationMode::Desktop));
-                    }
-                }
-
-                let apps_btn = work_button(
-                    ui,
-                    Id::unique(OVERVIEW_MODE_APPS_ID),
-                    Some(Icon::App),
-                    tr("App windows"),
-                    if apps_selected {
-                        Tone::Selected
-                    } else {
-                        Tone::Quiet
-                    },
-                    can_multi_app || apps_selected,
-                    tv,
-                );
-                if apps_btn.clicked() && can_multi_app && !apps_selected {
-                    intents.push(WorkIntent::SwitchPresentation(PresentationMode::AppWindows));
-                }
-                if !can_desktop {
-                    badge(
-                        ui,
-                        tr("Desktop presentation unavailable on host"),
-                        *SURFACE_HIGH,
-                        *ON_SURFACE_VARIANT,
-                    );
-                }
-                if !can_multi_app {
-                    badge(
-                        ui,
-                        tr("Multi-app windows unavailable on host"),
-                        *SURFACE_HIGH,
-                        *ON_SURFACE_VARIANT,
-                    );
-                }
-            });
-        }
+    let watching: Vec<&WorkMember> = work.viewers.iter().filter(|v| !v.is_self).collect();
+    if watching.is_empty() {
+        intents.push(unasked);
+        return;
+    }
+    state.open_dialog(WorkDialog::ConfirmDesktopSharing {
+        expected_generation: work.generation,
+        expected_revision: work.revision,
+        target,
+        viewer_visit_ids: watching.iter().map(|v| v.visit_id).collect(),
+        viewer_count: watching.len(),
+        viewer_names: watching.iter().map(|v| v.device.clone()).collect(),
     });
 }
 
-fn show_members_card(
+/// The words for what is shown, whole desktop first, and which of them is current.
+pub(super) fn presentation(work: &WorkHostState) -> ([&'static str; 2], Option<usize>) {
+    let current = match work.presentation {
+        PresentationMode::Desktop => Some(0),
+        PresentationMode::AppWindows => Some(1),
+        PresentationMode::SingleMonitor { .. } => None,
+    };
+    ([tr("Full Desktop"), tr("App windows")], current)
+}
+
+/// Switches to the choice `picked` of [`presentation`].
+pub(super) fn present(
+    state: &mut WorkUiState,
+    work: &WorkHostState,
+    picked: Option<usize>,
+    intents: &mut Vec<WorkIntent>,
+) {
+    let (_, current) = presentation(work);
+    if picked == current {
+        return;
+    }
+    let target = match picked {
+        Some(0) => PresentationMode::Desktop,
+        Some(_) => PresentationMode::AppWindows,
+        None => return,
+    };
+    let switch = WorkIntent::SwitchPresentation(target);
+    if target == PresentationMode::Desktop {
+        show_desktop(state, work, target, switch, intents);
+    } else {
+        intents.push(switch);
+    }
+}
+
+fn show_presentation(
+    state: &mut WorkUiState,
+    ui: &mut Ui,
+    work: &WorkHostState,
+    intents: &mut Vec<WorkIntent>,
+) {
+    let name = tr("Presentation");
+    let (labels, current) = presentation(work);
+    let one_display = match work.presentation {
+        PresentationMode::SingleMonitor { display_id } => work
+            .displays
+            .iter()
+            .position(|d| d.id == display_id)
+            .map(|n| super::displays::display_name(&work.displays[n], n)),
+        _ => None,
+    };
+    let refusal = if !work.capabilities.desktop_presentation {
+        Some(tr("Desktop presentation unavailable on host"))
+    } else if !work.capabilities.multi_app {
+        Some(tr("Multi-app windows unavailable on host"))
+    } else {
+        None
+    };
+    let owns = work.phase == WorkSessionPhase::Active
+        && work.grants.can_control()
+        && work.self_is_controller();
+    if owns && refusal.is_none() {
+        let lines: Vec<Line> = one_display.into_iter().map(Line::facts).collect();
+        let id = Id::unique(OVERVIEW_MODE_ID);
+        let picked = rows::choices_row(ui, id, name, &lines, &labels, current);
+        present(state, work, picked, intents);
+        return;
+    }
+    let shown = one_display.or_else(|| current.map(|n| labels[n].to_owned()));
+    let mut lines = vec![Line::plain(shown.unwrap_or_default())];
+    lines.extend(refusal.filter(|_| owns).map(Line::facts));
+    // One way to show it is left while another one is current: it can still be chosen.
+    let left = match (current, work.capabilities) {
+        (Some(0), c) if c.multi_app => Some(1),
+        (Some(1) | None, c) if c.desktop_presentation => Some(0),
+        _ => None,
+    };
+    let act = left.filter(|_| owns).map(|n| {
+        let id = rows::choice_id(Id::unique(OVERVIEW_MODE_ID), n);
+        (n, Act::new(id, labels[n]))
+    });
+    let acts: Vec<Act<'_>> = act.iter().map(|(_, act)| *act).collect();
+    if rows::row(ui, name, &lines, &acts).is_some() {
+        present(state, work, act.map(|(n, _)| n), intents);
+    }
+}
+
+/// A label that is followed by its value elsewhere, without its colon.
+fn bare(label: &str) -> &str {
+    label.trim_end_matches([':', '\u{ff1a}']).trim_end()
+}
+
+fn show_session(
     state: &mut WorkUiState,
     ui: &mut Ui,
     pc: &Host,
     work: &WorkHostState,
-    tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Controller and audience"),
-            Some(tr(
-                "One remote input owner at a time. Additional authorized devices can watch read-only.",
-            )),
-        );
-        ui.add_space(space::S);
+    rows::heading(ui, tr("Controller and audience"), &[]);
+    show_presentation(state, ui, work, intents);
+    let controller = match &work.controller {
+        Some(member) if member.is_self => tr("This device").to_owned(),
+        Some(member) => member.device.clone(),
+        None => tr("None attached").to_owned(),
+    };
+    rows::value_row(ui, bare(tr("Controller:")), &Line::facts(controller));
 
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = space::S;
-            ui.label(
-                RichText::new(tr("Controller:"))
-                    .font(semibold(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            if let Some(controller) = &work.controller {
-                let name = if controller.is_self {
-                    trf("{} (this device)", &[&controller.device])
-                } else {
-                    controller.device.clone()
-                };
-                ui.label(
-                    RichText::new(name)
-                        .font(semibold(text::LABEL))
-                        .color(*ON_SURFACE),
-                );
-                if !controller.since_label.is_empty() {
-                    ui.label(
-                        RichText::new(tr(&controller.since_label))
-                            .font(regular(text::CAPTION))
-                            .color(*ON_SURFACE_VARIANT),
-                    );
-                }
-            } else {
-                ui.label(
-                    RichText::new(tr("None attached"))
-                        .font(regular(text::LABEL))
-                        .color(*ON_SURFACE_VARIANT),
-                );
-            }
-        });
-
-        ui.add_space(space::S);
-        ui.label(
-            RichText::new(trf("Viewers ({})", &[&work.viewers.len().to_string()]))
-                .font(semibold(text::LABEL))
-                .color(*ON_SURFACE_VARIANT),
-        );
-        if work.viewers.is_empty() {
-            ui.label(
-                RichText::new(tr("No viewers attached."))
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
+    let owns = work.phase == WorkSessionPhase::Active
+        && work.grants.can_control()
+        && work.self_is_controller();
+    let invites = owns
+        && state
+            .active_attachment()
+            .is_some_and(|tag| tag.host_id == pc.id && tag.generation == work.generation);
+    if !invites {
+        state.viewers = ViewerPicker::default();
+    }
+    state.viewers.show_row(ui, work, invites, intents);
+    for viewer in &work.viewers {
+        let name = if viewer.is_self {
+            trf("{} (this device)", &[&viewer.device])
         } else {
-            for viewer in &work.viewers {
-                ui.add_space(space::XS);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = space::S;
-                    let label = if viewer.is_self {
-                        trf("{} (this device)", &[&viewer.device])
-                    } else {
-                        viewer.device.clone()
-                    };
-                    ui.label(
-                        RichText::new(label)
-                            .font(semibold(text::LABEL))
-                            .color(*ON_SURFACE),
-                    );
-                    if !viewer.since_label.is_empty() {
-                        ui.label(
-                            RichText::new(tr(&viewer.since_label))
-                                .font(regular(text::CAPTION))
-                                .color(*ON_SURFACE_VARIANT),
-                        );
-                    }
-                    if work.grants.can_control()
-                        && work.self_is_controller()
-                        && !viewer.is_self
-                        && viewer.visit_id != 0
-                    {
-                        let remove = work_button(
-                            ui,
-                            Id::unique(("work-overview-remove-viewer", viewer.visit_id)),
-                            Some(Icon::Close),
-                            tr("Remove"),
-                            Tone::Danger,
-                            true,
-                            tv,
-                        );
-                        if remove.clicked() {
-                            intents.push(WorkIntent::RemoveViewer {
-                                visit_id: viewer.visit_id,
-                            });
-                        }
-                    }
-                });
-            }
-        }
-
-        if work.phase == WorkSessionPhase::Active
-            && work.grants.can_control()
-            && work.self_is_controller()
-            && state
-                .active_attachment()
-                .is_some_and(|tag| tag.host_id == pc.id && tag.generation == work.generation)
-        {
-            ui.add_space(space::M);
-            ui.separator();
-            ui.add_space(space::S);
-            state.viewers.show(ui, &work.viewer_choices, tv, intents);
-            state.browser.show(ui, pc, work, tv, intents);
+            viewer.device.clone()
+        };
+        let since = Line::facts(tr(&viewer.since_label));
+        let lines = if viewer.since_label.is_empty() {
+            &[][..]
         } else {
-            state.viewers = ViewerPicker::default();
+            std::slice::from_ref(&since)
+        };
+        let id = Id::unique(("work-overview-remove-viewer", viewer.visit_id));
+        let remove = [Act::new(id, tr("Remove")).tone(Tone::Danger)];
+        let removable = owns && !viewer.is_self && viewer.visit_id != 0;
+        let acts = if removable { &remove[..] } else { &[] };
+        if rows::row(ui, &name, lines, acts).is_some() {
+            intents.push(WorkIntent::RemoveViewer {
+                visit_id: viewer.visit_id,
+            });
         }
-    });
+    }
+    if invites {
+        state
+            .viewers
+            .show_choices(ui, &work.viewer_choices, intents);
+        state.browser.show(ui, pc, work, intents);
+    }
 }
 
 #[derive(Clone, Default)]
@@ -636,130 +284,99 @@ impl std::fmt::Debug for ViewerPicker {
 }
 
 impl ViewerPicker {
-    fn show(
+    /// How many watch, and the button that opens the choices of [`Self::show_choices`].
+    fn show_row(
         &mut self,
         ui: &mut Ui,
-        choices: &ViewerChoices,
-        tv: bool,
+        work: &WorkHostState,
+        invites: bool,
         intents: &mut Vec<WorkIntent>,
     ) {
-        ui.horizontal_wrapped(|ui| {
-            if work_button(
-                ui,
-                Id::unique("work-viewer-picker"),
-                Some(Icon::Plus),
-                tr("Invite viewer"),
-                Tone::Quiet,
-                true,
-                tv,
-            )
-            .clicked()
-            {
-                self.expanded = !self.expanded;
-                self.manual_key.clear();
-                if self.expanded {
-                    intents.push(WorkIntent::RefreshViewers);
-                }
-            }
-            if self.expanded
-                && work_button(
-                    ui,
-                    Id::unique("work-viewer-refresh"),
-                    Some(Icon::Refresh),
-                    tr("Refresh"),
-                    Tone::Quiet,
-                    true,
-                    tv,
-                )
-                .clicked()
-            {
+        let name = trf("Viewers ({})", &[&work.viewers.len().to_string()]);
+        let none = [Line::facts(tr("No viewers attached."))];
+        let lines = if work.viewers.is_empty() {
+            &none[..]
+        } else {
+            &[]
+        };
+        let invite = [
+            Act::new(Id::unique(VIEWER_PICKER_ID), tr("Invite viewer")).tone(if self.expanded {
+                Tone::Selected
+            } else {
+                Tone::Quiet
+            }),
+        ];
+        let acts = if invites { &invite[..] } else { &[] };
+        if rows::row(ui, &name, lines, acts).is_some() {
+            self.expanded = !self.expanded;
+            self.manual_key.clear();
+            if self.expanded {
                 intents.push(WorkIntent::RefreshViewers);
-            }
-        });
-        if !self.expanded {
-            return;
-        }
-        ui.add_space(space::XS);
-        match choices {
-            ViewerChoices::Unloaded => {
-                ui.label(tr("Loading…"));
-            }
-            ViewerChoices::Manual => self.manual(ui, tv, intents),
-            ViewerChoices::Devices(devices) if devices.is_empty() => {
-                ui.add(Label::new(tr("No paired devices are available to invite.")).wrap());
-            }
-            ViewerChoices::Devices(devices) => {
-                ui.add(
-                    Label::new(
-                        RichText::new(tr("On the invited device, choose Watch within 60 seconds."))
-                            .font(regular(text::LABEL))
-                            .color(*ON_SURFACE_VARIANT),
-                    )
-                    .wrap(),
-                );
-                for device in devices {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                        ui.add(
-                            Label::new(
-                                RichText::new(&device.name)
-                                    .font(semibold(text::LABEL))
-                                    .color(*ON_SURFACE),
-                            )
-                            .wrap(),
-                        );
-                        if device.invited {
-                            badge(ui, tr("Invited"), *SURFACE_HIGH, *ON_SURFACE_VARIANT);
-                        }
-                        if work_button(
-                            ui,
-                            Id::unique(("work-viewer-invite", &device.device)),
-                            Some(Icon::Plus),
-                            if device.invited {
-                                tr("Invite again")
-                            } else {
-                                tr("Invite")
-                            },
-                            Tone::Quiet,
-                            true,
-                            tv,
-                        )
-                        .clicked()
-                        {
-                            intents.push(WorkIntent::InviteViewer {
-                                device: device.device.clone(),
-                            });
-                        }
-                    });
-                }
             }
         }
     }
 
-    fn manual(&mut self, ui: &mut Ui, tv: bool, intents: &mut Vec<WorkIntent>) {
-        let label = ui.add(Label::new(tr("Paired device key to invite as viewer")).wrap());
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            let edit = egui::TextEdit::singleline(&mut self.manual_key)
-                .id(Id::unique(INVITE_INPUT_ID))
-                .char_limit(256)
-                .min_size(vec2(220.0_f32.min(ui.available_width()), t::SIZE_TOUCH_MIN))
-                .margin(Margin::symmetric(10, 8));
-            ui.add(edit).labelled_by(label.id);
-            let trimmed = self.manual_key.trim();
-            if work_button(
-                ui,
-                Id::unique(INVITE_SUBMIT_ID),
-                Some(Icon::Plus),
-                tr("Invite"),
-                Tone::Quiet,
-                !trimmed.is_empty(),
-                tv,
-            )
-            .clicked()
-                && !trimmed.is_empty()
-            {
-                let device = trimmed.to_owned();
+    fn show_choices(
+        &mut self,
+        ui: &mut Ui,
+        choices: &ViewerChoices,
+        intents: &mut Vec<WorkIntent>,
+    ) {
+        if !self.expanded {
+            return;
+        }
+        let refresh = [Act::lone(
+            Id::unique(VIEWER_REFRESH_ID),
+            Icon::Refresh,
+            tr("Refresh"),
+        )];
+        let mut refreshed = false;
+        match choices {
+            ViewerChoices::Unloaded => rows::busy_row(ui, tr("Loading…")),
+            ViewerChoices::Manual => self.show_manual(ui, intents),
+            ViewerChoices::Devices(devices) => {
+                let words = if devices.is_empty() {
+                    tr("No paired devices are available to invite.")
+                } else {
+                    tr("On the invited device, choose Watch within 60 seconds.")
+                };
+                refreshed = rows::row(ui, "", &[Line::facts(words)], &refresh).is_some();
+                for device in devices {
+                    let invited = [Line::facts(tr("Invited"))];
+                    let (lines, words) = if device.invited {
+                        (&invited[..], tr("Invite again"))
+                    } else {
+                        (&[][..], tr("Invite"))
+                    };
+                    let id = Id::unique(("work-viewer-invite", &device.device));
+                    if rows::row(ui, &device.name, lines, &[Act::new(id, words)]).is_some() {
+                        intents.push(WorkIntent::InviteViewer {
+                            device: device.device.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        if refreshed {
+            intents.push(WorkIntent::RefreshViewers);
+        }
+    }
+
+    /// An older host cannot list its devices: their key is typed.
+    fn show_manual(&mut self, ui: &mut Ui, intents: &mut Vec<WorkIntent>) {
+        const MOST: usize = 256;
+        group_row(ui, |ui| {
+            let label = tr("Paired device key to invite as viewer");
+            rows::line(ui, &Line::facts(label));
+            ui.add_space(crate::theme::space::S);
+            let id = Id::unique(INVITE_INPUT_ID);
+            let field = rows::field(ui, id, &mut self.manual_key, "", MOST);
+            crate::ui::widgets::name_for_readers(ui, &field, label, "");
+            ui.add_space(crate::theme::space::M);
+            let device = self.manual_key.trim().to_owned();
+            let invite =
+                Act::new(Id::unique(INVITE_SUBMIT_ID), tr("Invite")).enabled(!device.is_empty());
+            if rows::acts(ui, &[invite], false).is_some() {
                 self.manual_key.clear();
                 intents.push(WorkIntent::InviteViewer { device });
             }
@@ -767,134 +384,54 @@ impl ViewerPicker {
     }
 }
 
-fn show_recent_workspaces_card(
-    ui: &mut Ui,
-    work: &WorkHostState,
-    workspace_attached: bool,
-    tv: bool,
-    intents: &mut Vec<WorkIntent>,
-) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Recent workspaces"),
-            Some(tr(
-                "Named arrangements of approved apps and displays. Restoring never runs without confirmation.",
-            )),
-        );
-        ui.add_space(space::S);
-        if work.recent_workspaces.is_empty() {
-            ui.label(
-                RichText::new(tr("No recent workspaces yet."))
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            return;
-        }
-        if !workspace_attached {
-            badge(
-                ui,
-                tr("Unavailable on host"),
-                *SURFACE_HIGH,
-                *ON_SURFACE_VARIANT,
-            );
-            ui.add_space(space::XS);
-            ui.add(
-                Label::new(
-                    RichText::new(tr(
-                        "Workspace restore requires an active workspace catalog connection on this host.",
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
-                )
-                .wrap(),
-            );
-            ui.add_space(space::S);
-        }
-        let restore_usable = work.readiness.ready && workspace_attached;
-        for ws in &work.recent_workspaces {
-            ui.add_space(space::XS);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                ui.label(
-                    RichText::new(&ws.name)
-                        .font(semibold(text::CARD_TITLE))
-                        .color(*ON_SURFACE),
-                );
-                badge(
-                    ui,
-                    tr(template_label(ws.template)),
-                    *SURFACE_HIGH,
-                    *ON_SURFACE,
-                );
-                let apps_txt = if ws.apps == 1 {
-                    tr("1 app").to_owned()
-                } else {
-                    trf("{} apps", &[&ws.apps.to_string()])
-                };
-                let displays_txt = if ws.displays == 1 {
-                    tr("1 display").to_owned()
-                } else {
-                    trf("{} displays", &[&ws.displays.to_string()])
-                };
-                ui.label(
-                    RichText::new(format!("{apps_txt} · {displays_txt}"))
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
-                );
-                if work.grants.can_control() {
-                    let restore = work_button(
-                        ui,
-                        Id::unique(("work-overview-restore-ws", ws.key.as_str())),
-                        Some(Icon::Play),
-                        tr("Restore"),
-                        Tone::Quiet,
-                        restore_usable,
-                        tv,
-                    );
-                    if restore.clicked() && restore_usable {
-                        intents.push(WorkIntent::RestoreWorkspace {
-                            key: ws.key.clone(),
-                        });
-                    }
-                }
-            });
-        }
-    });
-}
-
-fn phase_badge(phase: WorkSessionPhase) -> (&'static str, egui::Color32, egui::Color32) {
-    match phase {
-        WorkSessionPhase::Idle => (en("Ready to start"), *SURFACE_HIGH, *ON_SURFACE),
-        WorkSessionPhase::Checking => (en("Checking"), *SURFACE_HIGH, *ON_SURFACE),
-        WorkSessionPhase::Starting => (en("Starting"), *MOON, *ON_MOON),
-        WorkSessionPhase::Active => (en("Active"), *OK, *ON_MOON),
-        WorkSessionPhase::Detached => (en("Running (detached)"), *MOON, *ON_MOON),
-        WorkSessionPhase::Blocked => (en("Blocked"), *ERROR, *ON_MOON),
-        WorkSessionPhase::Ended => (en("Ended"), *SURFACE_HIGH, *ON_SURFACE_VARIANT),
+fn show_details(ui: &mut Ui, work: &WorkHostState) {
+    rows::heading(ui, tr("Details"), &[]);
+    for (ready, name, detail) in build_localized_readiness_checks(work) {
+        let detail = detail.unwrap_or_else(|| {
+            if ready {
+                tr("Healthy").to_owned()
+            } else {
+                tr("Action needed").to_owned()
+            }
+        });
+        rows::value_row(ui, &name, &Line::state(ready, detail));
     }
-}
-
-fn build_localized_readiness_checks(work: &WorkHostState) -> Vec<(bool, String, Option<String>)> {
-    if !work.readiness.checks.is_empty() {
-        return work
-            .readiness
-            .checks
-            .iter()
-            .map(|c| {
-                (
-                    c.ready,
-                    tr(&c.label).to_owned(),
-                    c.detail.as_deref().map(|d| tr(d).to_owned()),
-                )
-            })
-            .collect();
-    }
-    let display_count = if work.readiness.display_count > 0 {
-        work.readiness.display_count
+    let provider = if !work.readiness.session_provider.is_empty() {
+        tr(&work.readiness.session_provider)
+    } else if work.readiness.isolation_verified {
+        tr("Verified workstation")
     } else {
-        work.displays.len() as u32
+        ""
     };
+    let wan = if work.grants.wan {
+        tr("WAN granted")
+    } else {
+        ""
+    };
+    let parts: Vec<&str> = [
+        work.readiness.windows_edition.as_str(),
+        provider,
+        work.readiness.encoder.as_str(),
+        wan,
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect();
+    if !parts.is_empty() {
+        rows::note_row(ui, &parts.join(" · "));
+    }
+}
+
+/// The displays the workstation runs with: the host's own count, or those it listed.
+pub(super) fn display_count(work: &WorkHostState) -> usize {
+    match work.readiness.display_count {
+        0 => work.displays.len(),
+        count => count as usize,
+    }
+}
+
+/// What the PC verified: whether it holds, its name, and more about it.
+fn build_localized_readiness_checks(work: &WorkHostState) -> Vec<(bool, String, Option<String>)> {
     let mut checks = vec![(
         work.readiness.isolation_verified,
         tr("Session isolation").to_owned(),
@@ -907,6 +444,15 @@ fn build_localized_readiness_checks(work: &WorkHostState) -> Vec<(bool, String, 
             .to_owned(),
         ),
     )];
+    if !work.readiness.checks.is_empty() {
+        checks.extend(work.readiness.checks.iter().map(|c| {
+            let detail = c.detail.as_deref().filter(|d| !d.is_empty());
+            let detail = detail.map(|d| tr(d).to_owned());
+            (c.ready, tr(&c.label).to_owned(), detail)
+        }));
+        return checks;
+    }
+    let display_count = display_count(work);
     if matches!(
         work.phase,
         WorkSessionPhase::Active | WorkSessionPhase::Detached
@@ -958,19 +504,7 @@ fn build_localized_readiness_checks(work: &WorkHostState) -> Vec<(bool, String, 
     checks
 }
 
-fn default_phase_summary(phase: WorkSessionPhase) -> &'static str {
-    match phase {
-        WorkSessionPhase::Idle => tr("Workstation ready to start"),
-        WorkSessionPhase::Checking => tr("Checking workstation readiness"),
-        WorkSessionPhase::Starting => tr("Starting workstation session"),
-        WorkSessionPhase::Active => tr("Workstation session active"),
-        WorkSessionPhase::Detached => tr("Workstation running in background"),
-        WorkSessionPhase::Blocked => tr("Workstation paused for safety"),
-        WorkSessionPhase::Ended => tr("Workstation ended · ready to start"),
-    }
-}
-
-fn template_label(template: Template) -> &'static str {
+pub(crate) fn template_label(template: Template) -> &'static str {
     match template {
         Template::Development => en("Development"),
         Template::Office => en("Office"),

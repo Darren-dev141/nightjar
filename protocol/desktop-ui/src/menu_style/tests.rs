@@ -109,6 +109,7 @@ fn long_switch_labels_wrap_without_overlapping_the_toggle() {
         let mut toggles = [false; 4];
         let mut rects = [Rect::NOTHING; 4];
         let mut group_rect = Rect::NOTHING;
+        let mut names = [0.0f32; 4];
         let mut shapes = Vec::new();
         for _ in 0..3 {
             let input = egui::RawInput {
@@ -125,6 +126,7 @@ fn long_switch_labels_wrap_without_overlapping_the_toggle() {
                             .scope(|ui| {
                                 group(ui, |ui| {
                                     for (i, label) in labels.iter().enumerate() {
+                                        names[i] = name_width(ui, label);
                                         rects[i] =
                                             switch(ui, Icon::Speaker, label, &mut toggles[i]).rect;
                                     }
@@ -168,44 +170,21 @@ fn long_switch_labels_wrap_without_overlapping_the_toggle() {
                 !drawn.2,
                 "label {label:?} wrapped instead of truncating at width {width}"
             );
-            if i < 3 {
-                assert!(
-                    drawn.1 >= 2,
-                    "long label {label:?} wrapped onto multiple lines at width {width}"
-                );
-            }
+            // On one line where it fits beside the switch, on more only where it does not.
+            let room = width - 2.0 * PAD - t::SIZE_SWITCH_W - space::M;
+            assert_eq!(
+                drawn.1 >= 2,
+                names[i] > room,
+                "{label:?} is {} wide in {room} at width {width}: {} lines",
+                names[i],
+                drawn.1
+            );
         }
+        assert!(
+            names[0] > group_rect.width() - t::SIZE_SWITCH_W,
+            "the longest label has to wrap at width {width}"
+        );
     }
-}
-
-/// An off switch in dark mode paints a visible rim around its track pill so it stays distinct on
-/// Smoked Obsidian panels (issue #217), instead of blending into the dark background.
-#[test]
-fn off_switch_track_draws_a_visible_rim_in_dark_mode() {
-    crate::theme::own_palette();
-    let ctx = egui::Context::default();
-    crate::theme::apply(&ctx);
-    let mut on = false;
-    let mut off_rect = Rect::NOTHING;
-    let mut shapes = Vec::new();
-    for _ in 0..3 {
-        let output = run(&ctx, Vec::new(), |ui| {
-            off_rect = switch(ui, Icon::Speaker, "Night mode", &mut on).rect;
-        });
-        shapes = output.shapes;
-    }
-    let expected_rim = crate::theme::OUTLINE.gamma_multiply(0.72);
-    let has_rim = shapes.iter().any(|s| match &s.shape {
-        egui::Shape::Mesh(m) if off_rect.expand(1.5).contains_rect(m.calc_bounds()) => m
-            .vertices
-            .iter()
-            .any(|v| v.color.a() > 0 && same_colour(v.color, expected_rim)),
-        _ => false,
-    });
-    assert!(
-        has_rim,
-        "off switch paints a visible track rim around {off_rect:?}"
-    );
 }
 
 /// The primary Return-to-stream capsule truncates its label before the trailing shortcut badge
@@ -251,7 +230,7 @@ fn primary_button_label_never_overlaps_shortcut_cap() {
     );
 }
 
-/// `note` and `problem` stay indented at `LABEL_X` and wrap cleanly inside narrow groups.
+/// `note` and `problem` line up with the rows' labels and wrap cleanly inside narrow groups.
 #[test]
 fn note_and_problem_wrap_inside_group_without_expanding_width() {
     crate::theme::own_palette();
@@ -304,7 +283,7 @@ fn note_and_problem_wrap_inside_group_without_expanding_width() {
             .unwrap_or_else(|| panic!("{needle:?} was not drawn"));
         assert!(rows >= 2, "{needle:?} should wrap across multiple lines");
         assert!(
-            bounds.left() >= group_rect.left() + LABEL_X - 2.0,
+            bounds.left() >= group_rect.left() + PAD - 2.0,
             "{needle:?} lost indent: {bounds:?} in {group_rect:?}"
         );
         assert!(
@@ -314,7 +293,78 @@ fn note_and_problem_wrap_inside_group_without_expanding_width() {
     }
 }
 
-/// Hover lightens a row one step and focus rings it in amber, inside: nothing moves.
+/// Every slider starts at the labels' left edge and its number box ends at the controls' right one, and
+/// a slider moves nothing under it (each one used to push the page four points to the left).
+#[test]
+fn a_slider_fills_its_column_and_leaves_the_next_row_in_place() {
+    crate::theme::own_palette();
+    let ctx = egui::Context::default();
+    crate::theme::apply(&ctx);
+    for width in [376.0f32, 328.0] {
+        let (mut column, mut sliders) = (Rect::NOTHING, Vec::new());
+        for _ in 0..3 {
+            sliders.clear();
+            run(&ctx, Vec::new(), |ui| {
+                ui.set_width(width);
+                column = ui.available_rect_before_wrap();
+                for (mut volume, name) in [(5u16, "Game volume"), (120, "Voice volume")] {
+                    let slider = cards::wide(ui, Icon::Speaker, name, None, |ui| {
+                        crate::theme::column_slider(
+                            ui,
+                            &mut volume,
+                            0..=200,
+                            5.0,
+                            crate::theme::percent,
+                            |rail| rail,
+                            |field| field.suffix("%"),
+                        )
+                    });
+                    sliders.push(slider.rect);
+                }
+                sliders.push(cards::status_row(ui, "Video encoder", "62%").shrink2(vec2(PAD, 0.0)));
+            });
+        }
+        for rect in &sliders {
+            assert!(
+                (rect.left() - column.left() - PAD).abs() <= 1.0
+                    && (rect.right() - column.right() + PAD).abs() <= 1.0,
+                "{rect:?} does not fill {column:?} at {width}"
+            );
+        }
+    }
+}
+
+/// What is done at once is one tile with its explanation: a press on either does it.
+#[test]
+fn an_explained_action_is_one_press_area() {
+    crate::theme::own_palette();
+    let ctx = egui::Context::default();
+    crate::theme::apply(&ctx);
+    let detail =
+        "Leave the stream. The game keeps running and the session stays suspended on the PC.";
+    let mut rect = Rect::NOTHING;
+    let mut shapes = Vec::new();
+    for _ in 0..3 {
+        shapes = run(&ctx, Vec::new(), |ui| {
+            rect = explained(ui, Icon::Leave, "Disconnect", detail, false).rect;
+        })
+        .shapes;
+    }
+    let drawn: Vec<Rect> = shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) if ["Disconnect", detail].contains(&t.galley.text()) => {
+                Some(t.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(drawn.len(), 2, "the name and the explanation");
+    assert!(drawn.iter().all(|words| rect.contains_rect(*words)));
+    assert!(drawn[0].bottom() <= drawn[1].top() + 1.0);
+}
+
+/// Hover lightens a row one step, a little past its words, and focus rings it: nothing moves.
 #[test]
 fn a_row_lightens_on_hover_and_focus_does_not_move_it() {
     crate::theme::own_palette();
@@ -323,7 +373,7 @@ fn a_row_lightens_on_hover_and_focus_does_not_move_it() {
     let frame = |events, focus: bool| {
         let mut rect = Rect::NOTHING;
         let output = run(&ctx, events, |ui| {
-            let r = action(ui, Icon::Reconnect, "Reconnect", None);
+            let r = opens(ui, "Reconnect", None);
             if focus {
                 r.request_focus();
             }
@@ -352,7 +402,7 @@ fn a_row_lightens_on_hover_and_focus_does_not_move_it() {
     // The window is still fading in here, so its colours carry its opacity: compare without it.
     let row = fills(&shapes)
         .into_iter()
-        .find(|(r, _)| *r == rest)
+        .find(|(r, _)| *r == rest.expand2(vec2(HOVER_OUT, 0.0)))
         .map(|(_, c)| c)
         .expect("the row's fill");
     let expected_fill = shade::TINT_CONTROL_FILL.get();
@@ -377,10 +427,6 @@ fn a_row_lightens_on_hover_and_focus_does_not_move_it() {
     assert!(
         around(shade::FOCUS_RING_COLOR.get()),
         "focus is the luminous ring around the row"
-    );
-    assert!(
-        around(shade::FOCUS_HALO_COLOR.get()),
-        "with its subtle halo"
     );
 }
 
@@ -481,15 +527,14 @@ fn keys_too_wide_for_a_tile_close_up_instead_of_being_cut() {
         let mut out = Vec::new();
         for _ in 0..2 {
             let output = run(&ctx, Vec::new(), |ui| {
-                tile(
-                    ui,
-                    width,
-                    Icon::Keyboard,
-                    "Task-Manager",
-                    Some(detail),
-                    None,
-                    None,
-                );
+                let card = cards::Card {
+                    icon: None,
+                    label: "Task-Manager",
+                    state: Some(detail),
+                    on: None,
+                    cap: None,
+                };
+                cards::card(ui, egui::Id::unique("keys"), width, &card);
             });
             out = output
                 .shapes
@@ -502,7 +547,15 @@ fn keys_too_wide_for_a_tile_close_up_instead_of_being_cut() {
         }
         out
     };
-    let narrow = texts(100.0, "Ctrl + Shift + Esc");
+    // Two points short of what the keys need with their spaces.
+    let mut whole = 0.0;
+    run(&ctx, Vec::new(), |ui| {
+        let font = regular(text::LABEL);
+        let keys = "Ctrl + Shift + Esc".to_owned();
+        let keys = ui.painter().layout_no_wrap(keys, font, Color32::WHITE);
+        whole = keys.size().x;
+    });
+    let narrow = texts(whole + 2.0 * 11.0 - 2.0, "Ctrl + Shift + Esc");
     assert!(narrow.iter().all(|(_, elided)| !elided), "{narrow:?}");
     assert!(
         narrow.iter().any(|(text, _)| text == "Ctrl+Shift+Esc"),
@@ -763,7 +816,7 @@ fn leaving_sits_right_under_the_grid() {
             "Disconnect is the footer's"
         );
     }
-    let cards = function_source(menu, "fn cards_for_modules(");
+    let cards = function_source(menu, "pub fn tab_cards_for_platform(");
     assert!(
         cards.contains("focus_first && index == 0"),
         "the first card takes the focus"

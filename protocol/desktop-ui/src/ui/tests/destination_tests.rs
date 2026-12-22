@@ -233,13 +233,13 @@ fn two_pcs_keep_their_own_destination_through_a_late_check_and_revocation() {
     };
     let choose = |f: &mut Frames, index: usize, work| {
         let host = f.hosts.list[index].id;
-        let key = if work { "home-work" } else { "home-games" };
+        let key = ("nav", if work { "Work" } else { "Games" });
         f.ctx.memory_mut(|m| m.request_focus(Id::unique(key)));
         let commands = actions(f.frame(tap_key(Key::Enter).to_vec()));
         assert!(
             matches!(commands.as_slice(), [Command::RememberHome { host: id, work: w }]
             if *id == host && *w == work),
-            "{key} on {host}: {} commands, {:?}, {:?}",
+            "{key:?} on {host}: {} commands, {:?}, {:?}",
             commands.len(),
             f.l.work_host,
             f.drawn,
@@ -322,6 +322,7 @@ fn quitting_from_the_library_requires_the_same_game_and_pc_at_confirmation() {
         offer(pc, true);
         f.l.go(Screen::Game { host, app: 1000 });
         f.settle();
+        open_options(&mut f, "game-options");
         let first = click_in_dialog(&mut f, "Quit game");
         assert!(!first.iter().any(|c| matches!(c, Command::CloseGame(_))));
         assert!(
@@ -406,7 +407,7 @@ fn work_controls_and_focus_fit_the_page_and_its_phone_footer() {
             "work-web",
         ];
         let slots = actions.map(|key| f.ctx.read_response(Id::unique(key)).unwrap().rect);
-        let footer = height - chrome::home_footer_height(&f.ctx);
+        let footer = height - frame::foot(&f.ctx);
         for (index, rect) in slots.iter().enumerate() {
             assert!(
                 rect.width() >= 48. && rect.height() >= 48.,
@@ -421,7 +422,7 @@ fn work_controls_and_focus_fit_the_page_and_its_phone_footer() {
                 "{width}: {slots:?}"
             );
             assert!(
-                rect.top() >= chrome::page_top(&f.ctx) && rect.bottom() + 6. <= footer,
+                rect.top() >= frame::page_top(&f.ctx) && rect.bottom() + 6. <= footer,
                 "{width}: {slots:?}"
             );
         }
@@ -492,8 +493,8 @@ fn keyboard_scrolls_short_work_pages_clear_of_the_header_and_footer() {
                 "{language:?}: {key} {rect:?}"
             );
             assert!(
-                rect.top() >= chrome::page_top(&f.ctx)
-                    && rect.bottom() + 6. <= f.size.y - chrome::home_footer_height(&f.ctx),
+                rect.top() >= frame::page_top(&f.ctx)
+                    && rect.bottom() + 6. <= f.size.y - frame::foot(&f.ctx),
                 "{language:?}: {key} {rect:?}"
             );
         }
@@ -546,7 +547,11 @@ fn home_destination_respects_startup_and_saves_only_explicit_pc_choices() {
         &f,
         "This version of Nightjar can’t start a Work session."
     ));
-    let games = f.ctx.read_response(Id::unique("home-games")).unwrap().rect;
+    let games = f
+        .ctx
+        .read_response(Id::unique(("nav", "Games")))
+        .unwrap()
+        .rect;
     let commands = f.click_at(games.center(), egui::PointerButton::Primary);
     assert!(
         commands
@@ -557,7 +562,7 @@ fn home_destination_respects_startup_and_saves_only_explicit_pc_choices() {
     f.settle();
     assert!(!shows(&f, "Workspaces"));
     f.ctx
-        .memory_mut(|m| m.request_focus(Id::unique("home-work")));
+        .memory_mut(|m| m.request_focus(Id::unique(("nav", "Work"))));
     let commands = f.press(Key::Enter);
     assert!(
         commands
@@ -630,42 +635,39 @@ fn shoulders_step_between_games_and_work_only_on_a_capable_pc() {
     );
 }
 
+/// Games and Work stand beside each other in every window, at the top or across a phone's bottom, clear of
+/// Search and a PC with a long name.
 #[test]
-fn home_destination_tabs_and_search_fit_and_stay_adjacent() {
+fn games_and_work_fit_every_window_beside_search_and_the_pc() {
     let mut f = home_with_games(2);
     offer(&mut f.hosts.list[0], true);
     f.hosts.list[0].record.alias = Some("A very long workstation display name".to_owned());
     for width in [320.0, 393.0, 480.0, 620.0, 840.0, 960.0, 1280.0, 1920.0] {
         f.size = vec2(width, 720.0);
         f.settle();
-        let slots = ["home-games", "home-work", "top-search-button", "top-pc"]
-            .map(|name| f.ctx.read_response(Id::unique(name)).unwrap().rect);
+        let slots = [
+            Id::unique(("nav", "Games")),
+            Id::unique(("nav", "Work")),
+            Id::unique("top-search-button"),
+            Id::unique("top-pc"),
+        ]
+        .map(|id| f.ctx.read_response(id).unwrap().rect);
         let [games, work, search, pc] = slots;
-        assert!(
-            games.right() < work.left() && !search.intersects(pc),
-            "{slots:?}"
-        );
+        assert!(games.right() <= work.left(), "{width}: {slots:?}");
         assert_eq!(games.center().y, work.center().y);
+        assert_eq!(search.center().y, pc.center().y);
+        assert!(!search.intersects(pc), "{width}: {slots:?}");
         if width < 600.0 {
-            assert!(games.top() > search.bottom() && work.bottom() < pc.top());
-            assert!(pc.bottom() > f.size.y - 20.0);
-        } else if width <= 620.0 {
-            assert_eq!(search.center().y, pc.center().y);
-            assert!(games.top() > pc.bottom(), "{slots:?}");
+            assert!(games.top() > 600.0, "{width}: across the bottom, {slots:?}");
         } else {
             assert_eq!(games.center().y, search.center().y);
-            assert!(work.right() < search.left(), "{slots:?}");
+            assert!(work.right() < search.left(), "{width}: {slots:?}");
         }
         assert!(
-            slots
-                .iter()
-                .all(|rect| rect.left() >= 0.0 && rect.right() <= width)
-        );
-        assert!((slots[0].width() - slots[1].width()).abs() < 1.0);
-        assert!(
-            slots
-                .iter()
-                .all(|slot| slot.width() >= 48.0 && slot.height() >= 48.0),
+            slots.iter().all(|r| r.left() >= 0.0
+                && r.right() <= width
+                && r.width() >= 48.0
+                && r.height() >= 48.0),
             "{width} {slots:?}"
         );
     }

@@ -177,11 +177,12 @@ pub struct NativeRead {
     pub pairing_requests: Vec<nightjar_core::http::PairingRequest>,
 }
 
-/// One cover the interface asked for.
+/// One cover, or a game's wide art, the interface asked for.
 struct CoverJob {
     uuid: String,
     app_id: i32,
     version: String,
+    wide: bool,
     client: Result<HostClient, String>,
 }
 
@@ -405,10 +406,20 @@ impl Hosts {
     /// Asks for one game's cover; it arrives as `Event::Cover`, `Event::CoverMissing`, or
     /// `Event::CoverFailed`.
     pub fn load_cover(&self, uuid: &str, app_id: i32, version: &str) {
+        self.load_picture(uuid, app_id, version, false);
+    }
+
+    /// Asks for one game's wide art; it arrives as `Event::WideArt` or `Event::WideArtFailed`.
+    pub fn load_wide_art(&self, uuid: &str, app_id: i32, version: &str) {
+        self.load_picture(uuid, app_id, version, true);
+    }
+
+    fn load_picture(&self, uuid: &str, app_id: i32, version: &str, wide: bool) {
         let _ = self.covers.send(CoverJob {
             uuid: uuid.to_owned(),
             app_id,
             version: version.to_owned(),
+            wide,
             client: self.client(uuid),
         });
     }
@@ -699,8 +710,8 @@ fn add_in_background(
     });
 }
 
-/// One thread fetches covers in the order asked, from the cache in the data folder or the PC. A
-/// cover is cached shrunk under its art version, and a PC's placeholder as an empty file.
+/// One thread fetches covers and wide art in the order asked, from the cache in the data folder or the PC. A
+/// picture is cached shrunk under its art version, and a PC's placeholder as an empty file.
 fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
     let (tx, rx) = std::sync::mpsc::channel::<CoverJob>();
     let root = crate::paths::data_dir().join("covers");
@@ -711,7 +722,10 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
             while let Ok(job) = rx.recv() {
                 let dir = root.join(safe_name(&job.uuid));
                 let _ = std::fs::create_dir_all(&dir);
-                let file = dir.join(format!("{}-{}.png", job.app_id, safe_name(&job.version)));
+                let prefix = picture_prefix(job.app_id, job.wide);
+                let file = dir.join(format!("{prefix}{}.png", safe_name(&job.version)));
+                // A stage on a TV is 1920 wide and shows wide art over four fifths of that.
+                let most = if job.wide { (1280, 720) } else { (360, 480) };
                 enum CoverOutcome {
                     Ready(image::RgbaImage),
                     Missing,
@@ -727,25 +741,30 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
                             CoverOutcome::Transient
                         }
                     },
-                    Err(_) => match job.client.as_ref().map(|c| c.box_art(job.app_id)) {
+                    Err(_) => match job.client.as_ref().map(|c| {
+                        if job.wide {
+                            c.hero_art(job.app_id)
+                        } else {
+                            c.box_art(job.app_id)
+                        }
+                    }) {
                         Ok(Ok(bytes)) if nightjar_core::http::is_placeholder_box_art(&bytes) => {
                             if std::fs::write(&file, NO_COVER).is_ok() {
-                                let freed = remove_stale_cover_versions(&dir, job.app_id, &file);
+                                let freed = remove_stale_cover_versions(&dir, &prefix, &file);
                                 cache_bytes = cache_bytes.saturating_sub(freed);
                                 wrote_cache = true;
                             }
                             CoverOutcome::Missing
                         }
-                        Ok(Ok(bytes)) => match thumbnail(&bytes) {
+                        Ok(Ok(bytes)) => match thumbnail(&bytes, most) {
                             Some(thumb) => {
                                 let part = file.with_extension("part");
                                 match thumb.save_with_format(&part, image::ImageFormat::Png) {
                                     Ok(()) => {
                                         let added = std::fs::metadata(&part).map_or(0, |m| m.len());
                                         if std::fs::rename(&part, &file).is_ok() {
-                                            let freed = remove_stale_cover_versions(
-                                                &dir, job.app_id, &file,
-                                            );
+                                            let freed =
+                                                remove_stale_cover_versions(&dir, &prefix, &file);
                                             cache_bytes = cache_bytes
                                                 .saturating_sub(freed)
                                                 .saturating_add(added);
@@ -763,6 +782,10 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
                             }
                             None => CoverOutcome::Missing,
                         },
+                        // PCs answer 404 for an app without a picture.
+                        Ok(Err(e)) if e.to_string().starts_with("not found") => {
+                            CoverOutcome::Missing
+                        }
                         Ok(Err(e)) => {
                             logf!("cover {}: {e}", job.app_id);
                             CoverOutcome::Transient
@@ -776,10 +799,35 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
                 if wrote_cache && cache_bytes > COVER_DISK_HIGH_WATER {
                     cache_bytes = prune_cover_disk_cache(&root, COVER_DISK_BUDGET);
                 }
+                let colour = |cover: &image::RgbaImage| {
+                    let size = [cover.width() as usize, cover.height() as usize];
+                    egui::ColorImage::from_rgba_unmultiplied(size, cover.as_raw())
+                };
                 let event = match cover {
+                    CoverOutcome::Transient if job.wide => Event::WideArtFailed {
+                        uuid: job.uuid,
+                        app_id: job.app_id,
+                        version: job.version,
+                    },
+                    outcome if job.wide => {
+                        let art = match outcome {
+                            CoverOutcome::Ready(art) => {
+                                let image = colour(&art);
+                                let prepared =
+                                    nightjar_desktop_ui::ambient::PreparedCover::from_wide(&image);
+                                Some((image, prepared))
+                            }
+                            _ => None,
+                        };
+                        Event::WideArt {
+                            uuid: job.uuid,
+                            app_id: job.app_id,
+                            version: job.version,
+                            art,
+                        }
+                    }
                     CoverOutcome::Ready(cover) => {
-                        let size = [cover.width() as usize, cover.height() as usize];
-                        let image = egui::ColorImage::from_rgba_unmultiplied(size, cover.as_raw());
+                        let image = colour(&cover);
                         // Both the ambient backdrop and the 97-tap Gaussian hero wash are baked here
                         // off the ARM UI thread.
                         let ambient = nightjar_desktop_ui::ambient::bake(&image);
@@ -813,10 +861,15 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
     tx
 }
 
-/// Removes stale cached `{app_id}-*.png` files for `app_id` in `dir` other than `keep`,
-/// returning the total bytes removed.
-fn remove_stale_cover_versions(dir: &Path, app_id: i32, keep: &Path) -> u64 {
-    let prefix = format!("{app_id}-");
+/// What the files of an app's cover, or of its wide art, start with.
+fn picture_prefix(app_id: i32, wide: bool) -> String {
+    let kind = if wide { "w" } else { "" };
+    format!("{kind}{app_id}-")
+}
+
+/// Removes stale cached `{prefix}*.png` files in `dir` other than `keep`, returning the total bytes
+/// removed.
+fn remove_stale_cover_versions(dir: &Path, prefix: &str, keep: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
@@ -829,7 +882,7 @@ fn remove_stale_cover_versions(dir: &Path, app_id: i32, keep: &Path) -> u64 {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if name.starts_with(&prefix) && name.ends_with(".png") {
+        if name.starts_with(prefix) && name.ends_with(".png") {
             let size = entry.metadata().map_or(0, |m| m.len());
             if std::fs::remove_file(&path).is_ok() {
                 freed = freed.saturating_add(size);
@@ -887,25 +940,33 @@ fn prune_cover_disk_cache(root: &Path, budget: u64) -> u64 {
     total
 }
 
-/// A cover from the PC (PNG or JPEG) at a little over the size a tile draws it.
-fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
-    thumbnail_within(bytes, COVER_DECODE_BYTES)
+/// A picture from the PC (PNG or JPEG) at a little over the size it is drawn, `most` wide and high. One that
+/// is smaller stays as it is.
+fn thumbnail(bytes: &[u8], most: (u32, u32)) -> Option<image::RgbaImage> {
+    thumbnail_within(bytes, most, COVER_DECODE_BYTES)
 }
 
-fn thumbnail_within(bytes: &[u8], most: u64) -> Option<image::RgbaImage> {
+fn thumbnail_within(
+    bytes: &[u8],
+    (width, height): (u32, u32),
+    memory: u64,
+) -> Option<image::RgbaImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
     let mut limits = image::Limits::default();
-    limits.max_alloc = Some(most);
+    limits.max_alloc = Some(memory);
     limits.max_image_width = Some(COVER_MOST_SIDE);
     limits.max_image_height = Some(COVER_MOST_SIDE);
     reader.limits(limits);
-    let cover = reader
+    let picture = reader
         .decode()
         .map_err(|e| logf!("a cover could not be decoded: {e}"))
         .ok()?;
-    Some(cover.thumbnail(360, 480).to_rgba8())
+    if picture.width() <= width && picture.height() <= height {
+        return Some(picture.to_rgba8());
+    }
+    Some(picture.thumbnail(width, height).to_rgba8())
 }
 
 /// A file name from a PC's id or an art version.
@@ -1166,14 +1227,15 @@ mod tests {
 
     #[test]
     fn a_cover_is_decoded_only_within_its_memory_limit() {
+        let tile = (360, 480);
         let mut png = std::io::Cursor::new(Vec::new());
         image::RgbaImage::new(600, 800)
             .write_to(&mut png, image::ImageFormat::Png)
             .expect("encode");
         let png = png.into_inner();
-        let size = thumbnail(&png).expect("a usual cover").dimensions();
+        let size = thumbnail(&png, tile).expect("a usual cover").dimensions();
         assert_eq!(size, (360, 480));
-        assert!(thumbnail_within(&png, 600 * 800 * 4 - 1).is_none());
+        assert!(thumbnail_within(&png, tile, 600 * 800 * 4 - 1).is_none());
         let wide = |width| {
             let mut png = std::io::Cursor::new(Vec::new());
             image::RgbaImage::new(width, 16)
@@ -1181,11 +1243,11 @@ mod tests {
                 .expect("encode");
             png.into_inner()
         };
-        assert!(thumbnail(&wide(COVER_MOST_SIDE)).is_some());
-        assert!(thumbnail(&wide(COVER_MOST_SIDE + 1)).is_none());
+        assert!(thumbnail(&wide(COVER_MOST_SIDE), tile).is_some());
+        assert!(thumbnail(&wide(COVER_MOST_SIDE + 1), tile).is_none());
         // What a power cut leaves is no cover, and not the mark for a game without one either.
-        assert!(thumbnail(b"").is_none());
-        assert!(!NO_COVER.is_empty() && thumbnail(NO_COVER).is_none());
+        assert!(thumbnail(b"", tile).is_none());
+        assert!(!NO_COVER.is_empty() && thumbnail(NO_COVER, tile).is_none());
     }
 
     #[test]
@@ -1258,7 +1320,7 @@ mod tests {
             std::fs::write(p, b"png").expect("write cover");
         }
 
-        remove_stale_cover_versions(&dir, 42, &current);
+        remove_stale_cover_versions(&dir, &picture_prefix(42, false), &current);
 
         assert!(!old_v1.exists(), "stale v1 should be removed");
         assert!(!old_v2.exists(), "stale v2 should be removed");
@@ -1315,7 +1377,10 @@ mod tests {
         let keep = dir.join("7-v2.png");
         std::fs::write(&old, vec![0u8; 32]).expect("write old");
         std::fs::write(&keep, vec![0u8; 48]).expect("write keep");
-        assert_eq!(remove_stale_cover_versions(&dir, 7, &keep), 32);
+        assert_eq!(
+            remove_stale_cover_versions(&dir, &picture_prefix(7, false), &keep),
+            32
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

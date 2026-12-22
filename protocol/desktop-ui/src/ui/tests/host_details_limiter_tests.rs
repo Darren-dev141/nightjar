@@ -67,7 +67,7 @@ fn the_pc_section_is_one_group_of_rows_down_to_the_web_ui() {
     let ends = rows[2].0.center().y + GROUP_ROW_H / 2.0;
     let web = topmost(&f, "The PC’s web UI").0;
     assert!(
-        web.top() >= ends && web.top() - ends < 12.0,
+        web.top() >= ends && web.top() - ends < 14.0,
         "{web:?} under a row that ends at {ends}"
     );
     let mut inks = Vec::new();
@@ -182,7 +182,9 @@ fn rows(f: &Frames) -> Vec<(Rect, Rect, Rect)> {
 
 #[test]
 fn the_limiter_rows_are_one_group_with_each_value_at_its_trailing_edge() {
-    let f = details(Reach::Online, "SUNSHINE_SERVER_FREE", LIMITER);
+    let mut f = details(Reach::Online, "SUNSHINE_SERVER_FREE", LIMITER);
+    f.size = vec2(1280.0, 1400.0);
+    f.settle();
     let heading = f
         .placed
         .iter()

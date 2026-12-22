@@ -469,7 +469,7 @@ fn left_never_lands_on_another_rows_reset() {
             ..Settings::default()
         },
     ];
-    for width in [1280.0, 900.0] {
+    for width in [1280.0, 960.0] {
         for (case, settings) in changed.iter().enumerate() {
             for step in 0..8 {
                 let mut f = settings_with(settings.clone());
@@ -1265,6 +1265,16 @@ fn emulated_controller_extended_models_gate_on_gamepad_override_and_round_trip()
         "{:?}",
         f.drawn
     );
+    // It is past the end of the list, which scrolls.
+    let over = f
+        .placed
+        .iter()
+        .rev()
+        .find(|(t, ..)| t == "Steam Controller")
+        .expect("in the list")
+        .1
+        .center();
+    wheel(&mut f, over, -2000.0);
     click_last(&mut f, "DualSense (USB/IP)");
     assert_eq!(f.l.edit_settings.emulated_controller, "usbip_ds5");
     assert!(f.l.edit_overrides.has(&["emulated_controller"]));

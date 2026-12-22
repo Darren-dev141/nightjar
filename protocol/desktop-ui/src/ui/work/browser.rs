@@ -1,13 +1,11 @@
-//! Browser invitation in the controller's audience card. Only an explicit reveal draws the code.
+//! Browser invitation among the workstation's viewers. Only an explicit reveal draws the code.
 
-use super::{
-    BrowserAction, WorkAttachmentTag, WorkHostState, WorkIntent, WorkSessionPhase, work_button,
-};
+use super::rows::{self, Act, Line};
+use super::{BrowserAction, WorkAttachmentTag, WorkHostState, WorkIntent, WorkSessionPhase};
 use crate::hosts::Host;
 use crate::strings::{tr, trf};
-use crate::theme::{ON_SURFACE, ON_SURFACE_VARIANT, regular, semibold, space, text};
 use crate::ui::{Icon, widgets::Tone};
-use egui::{Id, Label, RichText, Ui};
+use egui::{Id, Ui};
 use rubylight_native_api::workstation::BrowserGrant;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -56,7 +54,6 @@ impl Panel {
         ui: &mut Ui,
         pc: &Host,
         work: &WorkHostState,
-        tv: bool,
         intents: &mut Vec<WorkIntent>,
     ) {
         let Some(invite) = self.invite.as_ref().filter(|i| {
@@ -85,151 +82,80 @@ impl Panel {
         } else {
             tr("Invite browser").to_owned()
         };
-        ui.add_space(space::S);
-        if work_button(
-            ui,
-            Id::unique("work-browser-panel"),
-            Some(Icon::Link),
-            &label,
-            Tone::Quiet,
-            true,
-            tv,
-        )
-        .clicked()
-        {
+        let fold = if self.expanded { Icon::Up } else { Icon::Down };
+        let panel = [Act::lone(Id::unique("work-browser-panel"), fold, &label)];
+        if rows::row(ui, &label, &[], &panel).is_some() {
             self.expanded = !self.expanded;
             self.reveal_until = None;
         }
         if !self.expanded {
             return;
         }
-        ui.add_space(space::XS);
-        ui.add(Label::new(RichText::new(tr("Open this page on a trusted device. A one-use code lets it view your session for up to an hour. Control needs approval on the PC."))
-            .font(regular(text::LABEL)).color(*ON_SURFACE_VARIANT)).wrap());
-        ui.add(
-            Label::new(
-                RichText::new(address.as_str())
-                    .font(semibold(text::BODY))
-                    .color(*ON_SURFACE),
-            )
-            .selectable(true)
-            .wrap(),
+        rows::note_row(
+            ui,
+            tr(
+                "Open this page on a trusted device. A one-use code lets it view your session for up to an hour. Control needs approval on the PC.",
+            ),
         );
-        ui.horizontal_wrapped(|ui| {
-            if work_button(
-                ui,
-                Id::unique("work-browser-copy-address"),
-                Some(Icon::Link),
-                tr("Copy address"),
-                Tone::Quiet,
-                true,
-                tv,
-            )
-            .clicked()
-            {
-                self.address_notice = Some(
-                    if (crate::platform_hooks::hooks().copy_text)(address.as_str()) {
-                        tr("Address copied.")
-                    } else {
-                        tr("Could not copy the address.")
-                    },
-                );
-            }
-            if let Some(note) = self.address_notice {
-                ui.add(
-                    Label::new(
-                        RichText::new(note)
-                            .font(regular(text::LABEL))
-                            .color(*ON_SURFACE_VARIANT),
-                    )
-                    .wrap(),
-                );
-            }
-        });
+        let note = self.address_notice.map(Line::facts);
+        let copy = [Act::new(
+            Id::unique("work-browser-copy-address"),
+            tr("Copy address"),
+        )];
+        if rows::row(ui, address.as_str(), note.as_slice(), &copy).is_some() {
+            self.address_notice = Some(
+                if (crate::platform_hooks::hooks().copy_text)(address.as_str()) {
+                    tr("Address copied.")
+                } else {
+                    tr("Could not copy the address.")
+                },
+            );
+        }
         if !ui.input(|i| i.focused) || invite.pending {
             self.reveal_until = None;
         }
-        ui.add_space(space::S);
         let enabled = !invite.pending;
-        if let Some((grant, _)) = grant {
-            let visible = self.reveal_until.is_some_and(|until| until > now);
-            ui.horizontal_wrapped(|ui| {
-                if work_button(
-                    ui,
-                    Id::unique("work-browser-copy"),
-                    Some(Icon::Key),
-                    tr("Copy code"),
-                    Tone::Primary,
-                    enabled,
-                    tv,
-                )
-                .clicked()
-                {
-                    intents.push(WorkIntent::Browser(BrowserAction::Copy));
-                }
-                let (icon, label) = if visible {
-                    (Icon::EyeOff, tr("Hide code"))
-                } else {
-                    (Icon::Eye, tr("Show code"))
-                };
-                if work_button(
-                    ui,
-                    Id::unique("work-browser-reveal"),
-                    Some(icon),
-                    label,
-                    Tone::Quiet,
-                    enabled,
-                    tv,
-                )
-                .clicked()
-                {
-                    self.reveal_until = (!visible).then(|| now + Duration::from_secs(30));
-                }
-                if work_button(
-                    ui,
-                    Id::unique("work-browser-revoke"),
-                    Some(Icon::Unlink),
-                    tr("End browser access"),
-                    Tone::Danger,
-                    enabled,
-                    tv,
-                )
-                .clicked()
-                {
-                    self.reveal_until = None;
-                    intents.push(WorkIntent::Browser(BrowserAction::Revoke));
-                }
-            });
-            if let Some(until) = self.reveal_until.filter(|until| *until > now) {
-                ui.ctx().request_repaint_after(until - now);
-                ui.add(
-                    Label::new(RichText::new(&grant.token).monospace().color(*ON_SURFACE))
-                        .selectable(false)
-                        .wrap(),
-                );
+        let mut lines = Vec::new();
+        let Some((grant, _)) = grant else {
+            lines.extend(invite.notice.map(|message| Line::facts(tr(message))));
+            let issue = Act::new(Id::unique("work-browser-issue"), tr("Create code"))
+                .icon(Icon::Key)
+                .enabled(enabled);
+            if rows::row(ui, "", &lines, &[issue]).is_some() {
+                intents.push(WorkIntent::Browser(BrowserAction::Issue));
             }
-        } else if work_button(
-            ui,
-            Id::unique("work-browser-issue"),
-            Some(Icon::Key),
-            tr("Create code"),
-            Tone::Primary,
-            enabled,
-            tv,
-        )
-        .clicked()
-        {
-            intents.push(WorkIntent::Browser(BrowserAction::Issue));
+            return;
+        };
+        let shown_until = self.reveal_until.filter(|until| *until > now);
+        if let Some(until) = shown_until {
+            ui.ctx().request_repaint_after(until - now);
+            lines.push(Line::code(&grant.token));
         }
-        if let Some(message) = invite.notice {
-            ui.add(
-                Label::new(
-                    RichText::new(tr(message))
-                        .font(regular(text::LABEL))
-                        .color(*ON_SURFACE_VARIANT),
-                )
-                .wrap(),
-            );
+        lines.extend(invite.notice.map(|message| Line::facts(tr(message))));
+        let (eye, reveal) = if shown_until.is_some() {
+            (Icon::EyeOff, tr("Hide code"))
+        } else {
+            (Icon::Eye, tr("Show code"))
+        };
+        let acts = [
+            Act::new(Id::unique("work-browser-copy"), tr("Copy code")).enabled(enabled),
+            Act::new(Id::unique("work-browser-reveal"), reveal)
+                .icon(eye)
+                .enabled(enabled),
+            Act::new(Id::unique("work-browser-revoke"), tr("End browser access"))
+                .tone(Tone::Danger)
+                .enabled(enabled),
+        ];
+        match rows::row(ui, "", &lines, &acts) {
+            Some(0) => intents.push(WorkIntent::Browser(BrowserAction::Copy)),
+            Some(1) => {
+                self.reveal_until = shown_until.is_none().then(|| now + Duration::from_secs(30));
+            }
+            Some(_) => {
+                self.reveal_until = None;
+                intents.push(WorkIntent::Browser(BrowserAction::Revoke));
+            }
+            None => {}
         }
     }
 }

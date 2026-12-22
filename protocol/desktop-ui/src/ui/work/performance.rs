@@ -1,22 +1,18 @@
-//! Work Performance sub-view: adaptive workstation quality modes with lossless compatibility
-//! gating, host resource profiles (`Balanced`, `Protect local gaming`, `Workstation priority`,
-//! `Custom` provider-enforced caps), live scoped telemetry, and connection diagnostics with safe
-//! recovery steps.
+//! Work's Performance: the quality modes and resource profiles the PC lets this device choose, what
+//! the workstation uses, and how the connection is with its recovery steps.
 
-use egui::{Id, Label, RichText, Ui, vec2};
+use egui::{Id, Ui};
 
 use crate::strings::{tr, trf};
-use crate::theme::{
-    ERROR, ERROR_CONTAINER, OK, ON_ERROR_CONTAINER, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT,
-    SURFACE_HIGH, WARN, regular, semibold, space, text,
-};
-use crate::ui::Icon;
-use crate::ui::widgets::Tone;
+use crate::theme::space;
+use crate::ui::widgets::flush_group_run;
 
+use super::WorkUiState;
 use super::model::{
-    LosslessCompatibility, WorkHostState, WorkIntent, WorkQualityMode, WorkResourceProfile,
+    CustomResourceCaps, LosslessCompatibility, WorkHostState, WorkIntent, WorkQualityMode,
+    WorkResourceProfile, WorkTelemetry,
 };
-use super::{WorkUiState, badge, section_heading, work_button, work_card};
+use super::rows::{self, Act, Line};
 
 pub const BATTERY_SAVER_ID: &str = "work-perf-battery-saver";
 pub const APPLY_CAPS_ID: &str = "work-perf-apply-caps";
@@ -26,482 +22,258 @@ pub fn show(
     state: &mut WorkUiState,
     ui: &mut Ui,
     work: &WorkHostState,
-    tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    show_quality_card(ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_resource_profile_card(state, ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_telemetry_card(ui, work);
-    ui.add_space(space::M);
-    show_diagnostics_card(ui, work, tv, intents);
-}
-
-fn show_quality_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut Vec<WorkIntent>) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Adaptive workstation quality"),
-            Some(tr(
-                "Preserves explicit choices and leaves the default game path untouched.",
-            )),
-        );
-        ui.add_space(space::M);
-
-        let can_control = work.grants.can_control();
-        let quality_supported = work.capabilities.host_quality_controls;
-        if !quality_supported {
-            badge(
-                ui,
-                tr("Unavailable on host"),
-                *SURFACE_HIGH,
-                *ON_SURFACE_VARIANT,
-            );
-            ui.add_space(space::XS);
-            ui.add(
-                Label::new(
-                    RichText::new(tr(
-                        "Host quality profile switching is not yet supported by this host.",
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
-                )
-                .wrap(),
-            );
-            ui.add_space(space::S);
+    rows::columns(ui, |ui, side| {
+        if side == 0 {
+            show_quality(ui, work, intents);
+            rows::section_gap(ui);
+            show_resources(state, ui, work, intents);
+        } else {
+            show_telemetry(ui, work.telemetry.as_ref());
+            rows::section_gap(ui);
+            show_connection(ui, work, intents);
         }
-        for (idx, mode) in WorkQualityMode::ALL.iter().copied().enumerate() {
-            if idx > 0 {
-                ui.add_space(space::XS);
-            }
-            let selected = work.quality_mode == mode;
-            let compatible =
-                mode != WorkQualityMode::LosslessDesktop || work.lossless_compat.is_compatible();
-            let selectable = can_control && quality_supported && compatible;
-
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                let btn = work_button(
-                    ui,
-                    Id::unique(mode.key()),
-                    None,
-                    tr(mode.label()),
-                    if selected {
-                        Tone::Selected
-                    } else {
-                        Tone::Quiet
-                    },
-                    selectable,
-                    tv,
-                );
-                if btn.clicked() && selectable && !selected {
-                    intents.push(WorkIntent::SetQualityMode(mode));
-                }
-
-                if mode == WorkQualityMode::LosslessDesktop {
-                    match &work.lossless_compat {
-                        LosslessCompatibility::Compatible => {
-                            badge(ui, tr("Lossless compatible"), *OK, *ON_MOON);
-                        }
-                        LosslessCompatibility::Incompatible { reason } => {
-                            badge(
-                                ui,
-                                tr("Incompatible"),
-                                *ERROR_CONTAINER,
-                                *ON_ERROR_CONTAINER,
-                            );
-                            ui.add(
-                                Label::new(
-                                    RichText::new(reason)
-                                        .font(regular(text::CAPTION))
-                                        .color(*ERROR),
-                                )
-                                .wrap(),
-                            );
-                        }
-                    }
-                }
-            });
-            ui.add(
-                Label::new(
-                    RichText::new(tr(mode.description()))
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
-                )
-                .wrap(),
-            );
-        }
-
-        ui.add_space(space::M);
-        ui.separator();
-        ui.add_space(space::S);
-
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            ui.label(
-                RichText::new(tr("Battery-saving policy"))
-                    .font(semibold(text::LABEL))
-                    .color(*ON_SURFACE),
-            );
-            let btn = work_button(
-                ui,
-                Id::unique(BATTERY_SAVER_ID),
-                None,
-                if work.battery_saver {
-                    tr("On")
-                } else {
-                    tr("Off")
-                },
-                if work.battery_saver {
-                    Tone::Selected
-                } else {
-                    Tone::Quiet
-                },
-                quality_supported,
-                tv,
-            );
-            if btn.clicked() && quality_supported {
-                intents.push(WorkIntent::SetBatterySaver(!work.battery_saver));
-            }
-        });
-        ui.label(
-            RichText::new(tr("Reduces idle and background work without silently overriding your quality selection."))
-                .font(regular(text::CAPTION))
-                .color(*ON_SURFACE_VARIANT),
-        );
     });
 }
 
-fn show_resource_profile_card(
+fn show_quality(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>) {
+    rows::heading(ui, tr("Quality"), &[]);
+    if !work.capabilities.host_quality_controls {
+        rows::note_row(
+            ui,
+            tr("Host quality profile switching is not yet supported by this host."),
+        );
+        return;
+    }
+    for mode in WorkQualityMode::ALL {
+        let mut lines = vec![Line::facts(tr(mode.description()))];
+        let mut compatible = true;
+        if mode == WorkQualityMode::LosslessDesktop
+            && let LosslessCompatibility::Incompatible { reason } = &work.lossless_compat
+        {
+            compatible = false;
+            lines.push(Line::bad(if reason.is_empty() {
+                tr("Incompatible").to_owned()
+            } else {
+                format!("{} · {}", tr("Incompatible"), tr(reason))
+            }));
+        }
+        let selected = work.quality_mode == mode;
+        let used = rows::choice_row(
+            ui,
+            Id::unique(mode.key()),
+            tr(mode.label()),
+            &lines,
+            selected,
+            work.grants.can_control() && compatible,
+        );
+        if used && !selected {
+            intents.push(WorkIntent::SetQualityMode(mode));
+        }
+    }
+    flush_group_run(ui.ctx());
+    ui.add_space(space::L);
+    let about =
+        tr("Reduces idle and background work without silently overriding your quality selection.");
+    let used = rows::switch_row(
+        ui,
+        Id::unique(BATTERY_SAVER_ID),
+        tr("Battery-saving policy"),
+        &[Line::facts(about)],
+        work.battery_saver,
+        true,
+    );
+    if used {
+        intents.push(WorkIntent::SetBatterySaver(!work.battery_saver));
+    }
+}
+
+fn show_resources(
     state: &mut WorkUiState,
     ui: &mut Ui,
     work: &WorkHostState,
-    tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    work_card(ui, |ui| {
-        section_heading(
+    rows::heading(ui, tr("Resource profile"), &[]);
+    if !work.capabilities.host_resource_controls {
+        rows::note_row(
             ui,
-            tr("Resource profile"),
-            Some(tr(
-                "Balanced protects local gaming automatically under contention. Never applies a global game limiter or changes physical displays.",
-            )),
+            tr("Host resource profile enforcement is not yet supported by this host."),
         );
-        ui.add_space(space::M);
-
-        let can_control = work.grants.can_control();
-        let resource_supported = work.capabilities.host_resource_controls;
-        let resource_usable = can_control && resource_supported;
-        if !resource_supported {
-            badge(
-                ui,
-                tr("Unavailable on host"),
-                *SURFACE_HIGH,
-                *ON_SURFACE_VARIANT,
-            );
-            ui.add_space(space::XS);
-            ui.add(
-                Label::new(
-                    RichText::new(tr(
-                        "Host resource profile enforcement is not yet supported by this host.",
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
-                )
-                .wrap(),
-            );
-            ui.add_space(space::S);
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            for profile in WorkResourceProfile::ALL {
-                let selected = work.resource_profile == profile;
-                let btn = work_button(
-                    ui,
-                    Id::unique(profile.key()),
-                    None,
-                    tr(profile.label()),
-                    if selected {
-                        Tone::Selected
-                    } else {
-                        Tone::Quiet
-                    },
-                    resource_usable,
-                    tv,
-                );
-                if btn.clicked() && resource_usable && !selected {
-                    intents.push(WorkIntent::SetResourceProfile(profile));
-                }
-            }
-        });
-
-        ui.add_space(space::S);
-        ui.add(
-            Label::new(
-                RichText::new(tr(work.resource_profile.description()))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
-            )
-            .wrap(),
+        return;
+    }
+    let usable = work.grants.can_control();
+    for profile in WorkResourceProfile::ALL {
+        let selected = work.resource_profile == profile;
+        let used = rows::choice_row(
+            ui,
+            Id::unique(profile.key()),
+            tr(profile.label()),
+            &[Line::facts(tr(profile.description()))],
+            selected,
+            usable,
         );
-
-        if work.resource_profile == WorkResourceProfile::Custom {
-            ui.add_space(space::M);
-            ui.separator();
-            ui.add_space(space::S);
-            ui.label(
-                RichText::new(tr("Custom provider-enforced caps"))
-                    .font(semibold(text::LABEL))
-                    .color(*ON_SURFACE),
-            );
-            ui.add_space(space::XS);
-
-            ui.add_enabled_ui(resource_usable, |ui| {
-                ui.add(
-                    egui::Slider::new(&mut state.custom_caps_draft.cpu_cap_pct, 20..=100)
-                        .text(tr("CPU cap (%)")),
-                );
-                ui.add(
-                    egui::Slider::new(&mut state.custom_caps_draft.bandwidth_mbps, 5..=200)
-                        .text(tr("Bandwidth cap (Mbps)")),
-                );
-                ui.add(
-                    egui::Slider::new(&mut state.custom_caps_draft.max_fps, 15..=120)
-                        .text(tr("Max frame rate (FPS)")),
-                );
-
-                // Only offer GPU cap control when the host provider can enforce it.
-                if state.custom_caps_draft.can_enforce_gpu_cap {
-                    let mut gpu_pct = state.custom_caps_draft.gpu_cap_pct.unwrap_or(50);
-                    if ui
-                        .add(egui::Slider::new(&mut gpu_pct, 15..=100).text(tr("GPU cap (%)")))
-                        .changed()
-                    {
-                        state.custom_caps_draft.gpu_cap_pct = Some(gpu_pct);
-                    }
-                } else {
-                    ui.label(
-                        RichText::new(tr("GPU cap is unavailable because this provider cannot enforce per-session GPU quotas."))
-                            .font(regular(text::CAPTION))
-                            .color(*ON_SURFACE_VARIANT),
-                    );
-                }
-            });
-
-            ui.add_space(space::S);
-            let apply = work_button(
-                ui,
-                Id::unique(APPLY_CAPS_ID),
-                Some(Icon::Check),
-                tr("Apply custom caps"),
-                Tone::Primary,
-                resource_usable,
-                tv,
-            );
-            if apply.clicked() && resource_usable {
-                let mut caps = state.custom_caps_draft;
-                if !caps.can_enforce_gpu_cap {
-                    caps.gpu_cap_pct = None;
-                }
-                intents.push(WorkIntent::ApplyCustomResourceCaps(caps));
-            }
+        if used && !selected {
+            intents.push(WorkIntent::SetResourceProfile(profile));
         }
-    });
+    }
+    if work.resource_profile == WorkResourceProfile::Custom {
+        flush_group_run(ui.ctx());
+        ui.add_space(space::L);
+        show_caps(ui, &mut state.custom_caps_draft, usable, intents);
+    }
 }
 
-fn show_telemetry_card(ui: &mut Ui, work: &WorkHostState) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Live scoped telemetry"),
-            Some(tr(
-                "Reports measurements attributed only to the workstation session or its stream.",
-            )),
-        );
-        ui.add_space(space::S);
-
-        let Some(tel) = &work.telemetry else {
-            ui.label(
-                RichText::new(tr(
-                    "Telemetry appears while a workstation session is running.",
-                ))
-                .font(regular(text::LABEL))
-                .color(*ON_SURFACE_VARIANT),
-            );
-            return;
-        };
-
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            let scope = if tel.scope_label.is_empty() {
-                tr("Workstation session scope")
-            } else {
-                tr(&tel.scope_label)
-            };
-            badge(ui, scope, *SURFACE_HIGH, *ON_SURFACE);
-            if tel.contention_throttled {
-                badge(ui, tr("Protecting local gaming"), *WARN, *ON_MOON);
-            }
-        });
-
-        ui.add_space(space::M);
-        egui::Grid::new("work-telemetry-grid")
-            .num_columns(2)
-            .spacing(vec2(space::XL, space::XS))
-            .show(ui, |ui| {
-                let cpu_text = tel
-                    .cpu_pct
-                    .map_or_else(|| "—".to_owned(), |v| format!("{v:.1}%"));
-                let gpu_text = tel
-                    .gpu_pct
-                    .map_or_else(|| "—".to_owned(), |v| format!("{v:.1}%"));
-                let vram_text = match (tel.vram_used_mib, tel.vram_total_mib) {
-                    (Some(u), Some(tot)) => format!("{u} / {tot} MiB"),
-                    (Some(u), None) => format!("{u} MiB"),
-                    _ => "—".to_owned(),
-                };
-                let ram_text = match (tel.ram_used_mib, tel.ram_total_mib) {
-                    (Some(u), Some(tot)) => format!("{u} / {tot} MiB"),
-                    (Some(u), None) => format!("{u} MiB"),
-                    _ => "—".to_owned(),
-                };
-                let encode_text = match tel.encode_ms {
-                    Some(ms) => format!("{:.1} FPS · {ms:.1} ms", tel.video_fps),
-                    None => format!("{:.1} FPS · —", tel.video_fps),
-                };
-                metric_row(ui, tr("CPU"), &cpu_text);
-                metric_row(ui, tr("GPU"), &gpu_text);
-                metric_row(ui, tr("Video memory (VRAM)"), &vram_text);
-                metric_row(ui, tr("Memory (RAM)"), &ram_text);
-                metric_row(
-                    ui,
-                    tr("Bandwidth"),
-                    &format!(
-                        "{:.1} Mbps ({} kbps)",
-                        tel.bandwidth_kbps as f32 / 1000.0,
-                        tel.bandwidth_kbps
-                    ),
-                );
-                metric_row(ui, tr("Video / Encode"), &encode_text);
-                metric_row(
-                    ui,
-                    tr("Isolation sample age"),
-                    &trf("{} ms", &[&tel.sample_age_ms.to_string()]),
-                );
-            });
-    });
-}
-
-fn show_diagnostics_card(
+fn show_caps(
     ui: &mut Ui,
-    work: &WorkHostState,
-    tv: bool,
+    caps: &mut CustomResourceCaps,
+    usable: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    work_card(ui, |ui| {
-        section_heading(
-            ui,
-            tr("Connection diagnostics and recovery"),
-            Some(tr(
-                "Direct offline LAN, VPN, or separately authorized WAN — never falls back to a gaming guest seat.",
-            )),
-        );
-        ui.add_space(space::S);
-
-        let diag = &work.diagnostics;
-        let path_label = if diag.path_label.is_empty() {
-            tr("Paired TLS 1.3 (rubylight-work/1)")
-        } else {
-            tr(&diag.path_label)
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            badge(ui, path_label, *SURFACE_HIGH, *ON_SURFACE);
-            if diag.healthy {
-                badge(ui, tr("Healthy"), *OK, *ON_MOON);
-            } else {
-                badge(ui, tr("Action needed"), *WARN, *ON_MOON);
-            }
-        });
-
-        let summary_text = if diag.summary.is_empty() {
-            if diag.healthy {
-                tr("Host workstation control reachable")
-            } else {
-                tr("Workstation is blocked or not ready on the PC")
-            }
-        } else {
-            tr(&diag.summary)
-        };
-        ui.add_space(space::S);
-        ui.add(
-            Label::new(
-                RichText::new(summary_text)
-                    .font(regular(text::BODY))
-                    .color(*ON_SURFACE),
-            )
-            .wrap(),
-        );
-
-        let default_recovery = if !diag.healthy && diag.recovery_steps.is_empty() {
-            vec![
-                tr("Confirm the PC has a verified Work provider and active grant for this device.")
-                    .to_owned(),
-                tr("Refresh workstation status after resolving any isolation warning on the PC.")
-                    .to_owned(),
-            ]
-        } else {
-            diag.recovery_steps
-                .iter()
-                .map(|s| tr(s).to_owned())
-                .collect()
-        };
-        if !default_recovery.is_empty() {
-            ui.add_space(space::S);
-            ui.label(
-                RichText::new(tr("Safe recovery steps"))
-                    .font(semibold(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            );
-            for (idx, step) in default_recovery.iter().enumerate() {
-                ui.add(
-                    Label::new(
-                        RichText::new(format!("{}. {step}", idx + 1))
-                            .font(regular(text::LABEL))
-                            .color(*ON_SURFACE),
-                    )
-                    .wrap(),
-                );
-            }
+    let cpu = &mut caps.cpu_cap_pct;
+    rows::slider_row(ui, tr("CPU cap (%)"), cpu, 20..=100, 1.0, "", usable);
+    let rate = &mut caps.bandwidth_mbps;
+    let name = tr("Bandwidth cap (Mbps)");
+    rows::slider_row(ui, name, rate, 5..=200, 1.0, "", usable);
+    let fps = &mut caps.max_fps;
+    rows::slider_row(
+        ui,
+        tr("Max frame rate (FPS)"),
+        fps,
+        15..=120,
+        1.0,
+        "",
+        usable,
+    );
+    // A GPU cap only where the host's provider enforces it.
+    if caps.can_enforce_gpu_cap {
+        let mut gpu = caps.gpu_cap_pct.unwrap_or(50);
+        if rows::slider_row(ui, tr("GPU cap (%)"), &mut gpu, 15..=100, 1.0, "", usable) {
+            caps.gpu_cap_pct = Some(gpu);
         }
-
-        ui.add_space(space::M);
-        let run = work_button(
+    } else {
+        rows::note_row(
             ui,
-            Id::unique(RUN_DIAGNOSTICS_ID),
-            Some(Icon::Network),
-            tr("Run connection diagnostics"),
-            Tone::Quiet,
-            true,
-            tv,
+            tr(
+                "GPU cap is unavailable because this provider cannot enforce per-session GPU quotas.",
+            ),
         );
-        if run.clicked() {
-            intents.push(WorkIntent::RunConnectionDiagnostics);
+    }
+    flush_group_run(ui.ctx());
+    ui.add_space(space::L);
+    let apply = Act::new(Id::unique(APPLY_CAPS_ID), tr("Apply custom caps")).enabled(usable);
+    if rows::acts(ui, &[apply], false).is_some() {
+        let mut caps = *caps;
+        if !caps.can_enforce_gpu_cap {
+            caps.gpu_cap_pct = None;
         }
-    });
+        intents.push(WorkIntent::ApplyCustomResourceCaps(caps));
+    }
 }
 
-fn metric_row(ui: &mut Ui, label: &str, value: &str) {
-    ui.label(
-        RichText::new(label)
-            .font(semibold(text::LABEL))
-            .color(*ON_SURFACE_VARIANT),
+fn memory(used: Option<u32>, total: Option<u32>) -> Option<String> {
+    let used = used?;
+    Some(match total {
+        Some(total) => format!("{used} / {total} MiB"),
+        None => format!("{used} MiB"),
+    })
+}
+
+/// What the workstation uses, as far as the PC reports it.
+fn show_telemetry(ui: &mut Ui, telemetry: Option<&WorkTelemetry>) {
+    rows::heading(ui, tr("Statistics"), &[]);
+    let Some(tel) = telemetry else {
+        rows::note_row(
+            ui,
+            tr("Telemetry appears while a workstation session is running."),
+        );
+        return;
+    };
+    let percent = |value: Option<f32>| value.map(|v| format!("{v:.1}%"));
+    let video = match tel.encode_ms {
+        Some(ms) => format!("{:.1} FPS · {ms:.1} ms", tel.video_fps),
+        None => format!("{:.1} FPS", tel.video_fps),
+    };
+    let rate = format!("{:.1} Mbps", tel.bandwidth_kbps as f32 / 1000.0);
+    let age = trf("{} ms", &[&tel.sample_age_ms.to_string()]);
+    for (name, value) in [
+        (tr("CPU"), percent(tel.cpu_pct)),
+        (tr("GPU"), percent(tel.gpu_pct)),
+        (
+            tr("Video memory (VRAM)"),
+            memory(tel.vram_used_mib, tel.vram_total_mib),
+        ),
+        (
+            tr("Memory (RAM)"),
+            memory(tel.ram_used_mib, tel.ram_total_mib),
+        ),
+        (tr("Bandwidth"), Some(rate)),
+        (tr("Video / Encode"), Some(video)),
+        (tr("Isolation sample age"), Some(age)),
+    ] {
+        if let Some(value) = value {
+            rows::value_row(ui, name, &Line::facts(value));
+        }
+    }
+    let scope = if tel.scope_label.is_empty() {
+        tr("Workstation session scope")
+    } else {
+        tr(&tel.scope_label)
+    };
+    let mut lines = vec![Line::facts(scope)];
+    if tel.contention_throttled {
+        lines.push(Line::state(false, tr("Protecting local gaming")));
+    }
+    rows::row(ui, "", &lines, &[]);
+}
+
+fn show_connection(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>) {
+    rows::heading(ui, tr("Connection"), &[]);
+    let diagnostics = &work.diagnostics;
+    let healthy = diagnostics.healthy;
+    let path = if diagnostics.path_label.is_empty() {
+        tr("Paired TLS 1.3 (rubylight-work/1)")
+    } else {
+        tr(&diagnostics.path_label)
+    };
+    let state = if healthy {
+        tr("Healthy")
+    } else {
+        tr("Action needed")
+    };
+    let summary = if !diagnostics.summary.is_empty() {
+        tr(&diagnostics.summary)
+    } else if healthy {
+        tr("Host workstation control reachable")
+    } else {
+        tr("Workstation is blocked or not ready on the PC")
+    };
+    let lines = [Line::state(healthy, state), Line::facts(summary)];
+    rows::row(ui, path, &lines, &[]);
+
+    let mut steps: Vec<&str> = diagnostics.recovery_steps.iter().map(|s| tr(s)).collect();
+    if steps.is_empty() && !healthy {
+        steps = vec![
+            tr("Confirm the PC has a verified Work provider and active grant for this device."),
+            tr("Refresh workstation status after resolving any isolation warning on the PC."),
+        ];
+    }
+    if !steps.is_empty() {
+        let steps: Vec<Line> = steps
+            .iter()
+            .enumerate()
+            .map(|(n, step)| Line::facts(format!("{}. {step}", n + 1)))
+            .collect();
+        rows::row(ui, tr("Safe recovery steps"), &steps, &[]);
+    }
+    flush_group_run(ui.ctx());
+    ui.add_space(space::L);
+    let run = Act::new(
+        Id::unique(RUN_DIAGNOSTICS_ID),
+        tr("Run connection diagnostics"),
     );
-    ui.label(
-        RichText::new(value)
-            .font(semibold(text::LABEL))
-            .color(*ON_SURFACE),
-    );
-    ui.end_row();
+    if rows::acts(ui, &[run], false).is_some() {
+        intents.push(WorkIntent::RunConnectionDiagnostics);
+    }
 }

@@ -1,37 +1,39 @@
-//! Nightjar 8.0 Workstation Mode UI: sub-navigation, Overview, Applications, Displays, Devices,
-//! Files, Performance, compact auto-hiding toolbar, and confirmed lifecycle dialogs.
+//! Nightjar's Work page: the workstation's state and actions ([`head`]), then its sections as quiet
+//! tabs (Overview, Applications, Displays, Devices, Files, Performance), the stream's compact toolbar,
+//! and the questions before anything that ends or shares work.
 //!
-//! Uses opaque neutral surfaces, fine dividers, and ruby accents with visible keyboard and
-//! controller focus. Every user action emits a typed [`WorkIntent`] without performing network or
-//! platform I/O directly.
+//! The sections are rows on one surface ([`rows`]). Every user action emits a typed [`WorkIntent`]
+//! without performing network or platform I/O directly.
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 pub mod apps;
+mod bar;
 pub mod browser;
 pub mod devices;
 pub mod dialogs;
 pub mod displays;
 pub mod files;
+pub mod head;
 pub mod model;
 pub mod overview;
+mod page;
 pub mod performance;
+pub(crate) mod rows;
 pub mod toolbar;
 pub mod webauthn;
 
-use egui::{
-    Color32, Frame, Id, Key, Label, Margin, RichText, Sense, Shape, Stroke, StrokeKind, Ui, vec2,
-};
+use egui::{Id, Key, Rect, Sense, Ui, vec2};
+
+use nightjar_policy::workstation::webauthn::CeremonyState;
 
 use crate::hosts::Host;
 use crate::strings::tr;
-use crate::theme::{
-    self, MOON, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE,
-    SURFACE_HIGH, SURFACE_LOW, SURFACE_LOWEST, bold, high_contrast, regular, semibold, space, text,
-};
-use crate::ui::Icon;
+use crate::theme::space;
 use crate::ui::design_tokens as t;
-use crate::ui::widgets::{Size, Tone, button_at_least, focus_ring};
+use crate::ui::frame::Form;
+use crate::ui::glass;
+use crate::ui::widgets::{self, Face, Size, Tone, button_in};
 
 pub use dialogs::{WorkDialog, WorkDialogState};
 pub use model::*;
@@ -57,8 +59,12 @@ pub struct WorkUiState {
     caps_draft_key: Option<(u64, u64)>,
     pub(crate) custom_caps_draft: CustomResourceCaps,
     focus_active_tab: bool,
-    webauthn_state: nightjar_policy::workstation::webauthn::CeremonyState,
+    webauthn_state: CeremonyState,
     last_webauthn_action: Option<WebAuthnBannerAction>,
+    /// A row's menu or a workspace's question is open.
+    overlay_open: bool,
+    /// The way to the PC's own page was used.
+    details_asked: bool,
 }
 
 impl WorkUiState {
@@ -78,18 +84,22 @@ impl WorkUiState {
         self.caps_draft_key = None;
         self.custom_caps_draft = CustomResourceCaps::default();
         self.focus_active_tab = false;
-        self.webauthn_state = nightjar_policy::workstation::webauthn::CeremonyState::Idle;
+        self.webauthn_state = CeremonyState::Idle;
         self.last_webauthn_action = None;
+        self.overlay_open = false;
+        self.details_asked = false;
     }
 
-    pub fn webauthn_state(&self) -> &nightjar_policy::workstation::webauthn::CeremonyState {
+    /// Whether the way to the PC's own page was used since the last call.
+    pub(crate) fn take_details(&mut self) -> bool {
+        std::mem::take(&mut self.details_asked)
+    }
+
+    pub fn webauthn_state(&self) -> &CeremonyState {
         &self.webauthn_state
     }
 
-    pub fn set_webauthn_state(
-        &mut self,
-        state: nightjar_policy::workstation::webauthn::CeremonyState,
-    ) {
+    pub fn set_webauthn_state(&mut self, state: CeremonyState) {
         self.webauthn_state = state;
     }
 
@@ -97,8 +107,9 @@ impl WorkUiState {
         self.last_webauthn_action.take()
     }
 
+    /// A question or a menu lies over the page: Escape closes it and stays on the page.
     pub fn has_open_dialog(&self) -> bool {
-        self.dialog.is_open()
+        self.dialog.is_open() || self.overlay_open
     }
 
     /// Synchronizes the active attachment identity from `WorkCoordinator` and immediately
@@ -200,43 +211,45 @@ impl WorkUiState {
         }
 
         let mut subview_intents = Vec::new();
-        self.show_subnav(ui, tv);
-        if self.tab != WorkTab::Overview {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let low = Form::of(ui.ctx()).is_low();
+        head::show(self, ui, pc, work, &mut subview_intents);
+        if !matches!(self.webauthn_state, CeremonyState::Idle) {
+            ui.add_space(space::XL);
+            if let Some(action) = webauthn::show_banner(ui, &self.webauthn_state, tv) {
+                self.last_webauthn_action = Some(action);
+            }
+            widgets::flush_group_run(ui.ctx());
+        }
+        // Without a workstation the sections have nothing to show but its workspaces.
+        let tab = if matches!(
+            work.phase,
+            WorkSessionPhase::Active | WorkSessionPhase::Detached | WorkSessionPhase::Blocked
+        ) {
+            ui.add_space(if low { space::L } else { space::XXL });
+            self.show_tabs(ui);
+            ui.add_space(if low { space::S } else { space::XL });
+            self.tab
+        } else {
+            ui.add_space(if low { space::L } else { space::XXXL });
+            WorkTab::Overview
+        };
+        if tab != WorkTab::Overview {
             self.browser.collapse();
         }
-        if let Some(action) = webauthn::show_banner(ui, &self.webauthn_state, tv) {
-            self.last_webauthn_action = Some(action);
-        }
-        ui.add_space(space::M);
 
-        match self.tab {
+        match tab {
             WorkTab::Overview => {
-                overview::show(
-                    self,
-                    ui,
-                    pc,
-                    work,
-                    workspace_panel,
-                    tv,
-                    &mut subview_intents,
-                );
+                overview::show(self, ui, pc, work, workspace_panel, &mut subview_intents);
             }
-            WorkTab::Applications => {
-                apps::show(self, ui, work, tv, &mut subview_intents);
-            }
-            WorkTab::Displays => {
-                displays::show(self, ui, work, tv, &mut subview_intents);
-            }
-            WorkTab::Devices => {
-                devices::show(ui, work, tv, &mut subview_intents);
-            }
-            WorkTab::Files => {
-                files::show(ui, work, tv, &mut subview_intents);
-            }
-            WorkTab::Performance => {
-                performance::show(self, ui, work, tv, &mut subview_intents);
-            }
+            WorkTab::Applications => apps::show(self, ui, work, &mut subview_intents),
+            WorkTab::Displays => displays::show(self, ui, work, &mut subview_intents),
+            WorkTab::Devices => devices::show(ui, work, &mut subview_intents),
+            WorkTab::Files => files::show(ui, work, &mut subview_intents),
+            WorkTab::Performance => performance::show(self, ui, work, &mut subview_intents),
         }
+        widgets::flush_group_run(ui.ctx());
+        self.overlay_open = rows::menu_is_open(ui.ctx()) || workspace_panel.is_asking();
 
         if !was_open && self.dialog.is_open() && self.dialog_attachment.is_none() {
             self.dialog_attachment = current_tag;
@@ -287,9 +300,10 @@ impl WorkUiState {
             .collect()
     }
 
-    fn show_subnav(&mut self, ui: &mut Ui, tv: bool) {
-        let focus_active = std::mem::take(&mut self.focus_active_tab);
-        let height = t::SIZE_TOUCH_MIN * if tv { 1.25 } else { 1.0 };
+    /// The sections as quiet tabs in one line, which scrolls sideways where it has no room.
+    fn show_tabs(&mut self, ui: &mut Ui) {
+        let mut bring_into_view = std::mem::take(&mut self.focus_active_tab);
+        let focus_active = bring_into_view;
         let focused = ui.ctx().memory(|m| m.focused());
         let focused_idx = WorkTab::ALL
             .iter()
@@ -297,7 +311,7 @@ impl WorkUiState {
 
         // Keyboard / D-pad Left/Right moves smoothly across Work sub-tabs when one is focused.
         if let Some(idx) = focused_idx
-            && !self.dialog.is_open()
+            && !self.has_open_dialog()
             && !ui.ctx().text_edit_focused()
         {
             if ui
@@ -306,6 +320,7 @@ impl WorkUiState {
             {
                 let next = WorkTab::ALL[(idx + 1) % WorkTab::ALL.len()];
                 self.tab = next;
+                bring_into_view = true;
                 ui.ctx().memory_mut(|m| {
                     m.request_focus(Id::unique(next.key()));
                     m.move_focus(egui::FocusDirection::None);
@@ -316,6 +331,7 @@ impl WorkUiState {
             {
                 let prev = WorkTab::ALL[(idx + WorkTab::ALL.len() - 1) % WorkTab::ALL.len()];
                 self.tab = prev;
+                bring_into_view = true;
                 ui.ctx().memory_mut(|m| {
                     m.request_focus(Id::unique(prev.key()));
                     m.move_focus(egui::FocusDirection::None);
@@ -323,227 +339,57 @@ impl WorkUiState {
             }
         }
 
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-            for tab in WorkTab::ALL {
-                let selected = self.tab == tab;
-                let id = Id::unique(tab.key());
-                let label = tr(tab.label());
-                let font = if selected {
-                    bold(if tv { text::SECTION } else { text::LABEL })
-                } else {
-                    semibold(if tv { text::SECTION } else { text::LABEL })
-                };
-                let ink = if selected {
-                    if high_contrast() {
-                        *SURFACE_LOWEST
-                    } else {
-                        *ON_MOON
-                    }
-                } else {
-                    *ON_SURFACE
-                };
-                let galley = ui.painter().layout_no_wrap(label.to_owned(), font, ink);
-                let width = (galley.size().x + 2.0 * space::M).max(t::SIZE_TOUCH_MIN);
-                let (_, rect) = ui.allocate_space(vec2(width, height));
-                let response = ui
-                    .interact(rect, id, Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label)
-                });
-                if focus_active && selected {
-                    response.request_focus();
-                }
-                let radius = f32::from(theme::radius::CONTROL);
-                let day = !high_contrast() && theme::look() == theme::Look::Day;
-                let fill = if selected {
-                    if high_contrast() { *ON_SURFACE } else { *MOON }
-                } else if response.hovered() {
-                    if day { *SURFACE_LOW } else { *SURFACE_HIGH }
-                } else if day {
-                    *SURFACE_LOWEST
-                } else {
-                    *SURFACE_LOW
-                };
-                let rim = if high_contrast() {
-                    *OUTLINE
-                } else if selected {
-                    *MOON
-                } else if day {
-                    theme::obsidian_ruby::DAY_TINT_RIM
-                } else {
-                    *OUTLINE_VARIANT
-                };
-                ui.painter().rect_filled(rect, radius, fill);
-                ui.painter().rect_stroke(
-                    rect,
-                    radius,
-                    Stroke::new(if high_contrast() { 1.5 } else { 1.0 }, rim),
-                    StrokeKind::Inside,
-                );
-                ui.painter()
-                    .galley(rect.center() - galley.size() / 2.0, galley, ink);
-                focus_ring(ui, rect, &response, theme::radius::CONTROL);
-                if response.clicked() {
-                    self.tab = tab;
-                }
-            }
-        });
-    }
-}
-
-/// Opaque neutral surface card with a crisp 1 px divider rim (zero blur).
-pub(crate) fn work_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let width = ui.available_width();
-    let pad_x = space::L;
-    let pad_y = space::M;
-    let inner_width = (width - 2.0 * pad_x).max(0.0);
-    let place = ui.painter().add(Shape::Noop);
-    let rect = Frame::new()
-        .inner_margin(Margin::symmetric(pad_x as i8, pad_y as i8))
-        .show(ui, |ui| {
-            ui.set_width(inner_width);
-            add(ui);
-        })
-        .response
-        .rect;
-    let (fill, rim, stroke_w) = if high_contrast() {
-        (*SURFACE_LOWEST, *OUTLINE, 2.0)
-    } else if theme::look() == theme::Look::Day {
-        (*SURFACE_LOWEST, theme::obsidian_ruby::DAY_TINT_RIM, 1.0)
-    } else {
-        (*SURFACE, *OUTLINE_VARIANT, 1.0)
-    };
-    ui.painter().set(
-        place,
-        Shape::Vec(vec![
-            Shape::rect_filled(rect, t::RADIUS_GROUP, fill),
-            Shape::rect_stroke(
-                rect,
-                t::RADIUS_GROUP,
-                Stroke::new(stroke_w, rim),
-                StrokeKind::Inside,
-            ),
-        ]),
-    );
-}
-
-pub(crate) fn section_heading(ui: &mut Ui, title: &str, subtitle: Option<&str>) {
-    ui.add(
-        Label::new(
-            RichText::new(title)
-                .font(semibold(text::SECTION))
-                .color(*ON_SURFACE),
-        )
-        .wrap(),
-    );
-    if let Some(sub) = subtitle {
-        ui.add_space(space::XS);
-        ui.add(
-            Label::new(
-                RichText::new(sub)
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            )
-            .wrap(),
-        );
-    }
-}
-
-/// Guarantees WCAG AA (>= 4.5:1) foreground contrast on filled pills across Night, Day, and OLED.
-pub(crate) fn contrast_safe_ink(bg: Color32, preferred: Color32) -> Color32 {
-    fn channel(v: u8) -> f32 {
-        let s = f32::from(v) / 255.0;
-        if s <= 0.04045 {
-            s / 12.92
-        } else {
-            ((s + 0.055) / 1.055).powf(2.4)
-        }
-    }
-    fn lum(c: Color32) -> f32 {
-        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
-    }
-    fn ratio(a: f32, b: f32) -> f32 {
-        let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
-        (hi + 0.05) / (lo + 0.05)
-    }
-    let bg_l = lum(bg);
-    if ratio(bg_l, lum(preferred)) >= 4.5 {
-        return preferred;
-    }
-    let dark = Color32::from_rgb(0x0B, 0x0D, 0x12);
-    let light = Color32::WHITE;
-    if ratio(bg_l, lum(dark)) >= ratio(bg_l, lum(light)) {
-        dark
-    } else {
-        light
-    }
-}
-
-pub(crate) fn badge(ui: &mut Ui, label: &str, bg: Color32, fg: Color32) {
-    let fill = if high_contrast() { *SURFACE_LOWEST } else { bg };
-    let ink = if high_contrast() {
-        *ON_SURFACE
-    } else {
-        contrast_safe_ink(fill, fg)
-    };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), ink);
-    let size = vec2(galley.size().x + 2.0 * space::S, 24.0);
-    let (id, rect) = ui.allocate_space(size);
-    ui.interact(rect, id, Sense::hover())
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
-    ui.painter().rect_filled(rect, 12.0, fill);
-    ui.painter().rect_stroke(
-        rect,
-        12.0,
-        Stroke::new(
-            if high_contrast() { 1.5 } else { 1.0 },
-            if high_contrast() {
-                *OUTLINE
+        const GAP: f32 = 2.0;
+        let size = Size {
+            pad: 14.0,
+            ..Size::CONTROL
+        };
+        let faces = WorkTab::ALL.map(|tab| {
+            let tone = if self.tab == tab {
+                Tone::Selected
             } else {
-                *OUTLINE_VARIANT
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, ink);
-}
-
-pub(crate) fn work_button(
-    ui: &mut Ui,
-    id: Id,
-    icon: Option<Icon>,
-    label: &str,
-    tone: Tone,
-    enabled: bool,
-    tv: bool,
-) -> egui::Response {
-    let size = Size {
-        height: t::SIZE_TOUCH_MIN * if tv { 1.35 } else { 1.0 },
-        font: if tv { text::SECTION } else { text::LABEL },
-        radius: theme::radius::CONTROL,
-        ..Size::CONTROL
-    };
-    ui.add_enabled(enabled, |ui: &mut Ui| {
-        button_at_least(ui, Some(id), icon, label, None, tone, size, 0.0)
-    })
-}
-
-pub(crate) fn grant_locked_banner(ui: &mut Ui, message: &str) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = space::S;
-        badge(ui, tr("Grant required"), *SURFACE_HIGH, *ON_SURFACE_VARIANT);
-        ui.add(
-            Label::new(
-                RichText::new(message)
-                    .font(regular(text::LABEL))
-                    .color(*ON_SURFACE_VARIANT),
-            )
-            .wrap(),
-        );
-    });
+                Tone::Plain
+            };
+            Face::new(None, tr(tab.label()), tone, size)
+        });
+        let widths = faces.each_ref().map(|face| face.width(ui));
+        let line = widths.iter().sum::<f32>() + GAP * (faces.len() - 1) as f32;
+        // The focus ring stands out of its tab: the line keeps room for it on every side.
+        let reach = glass::focus_reach(ui.ctx());
+        let room = ui.available_width();
+        let (area, _) = ui.allocate_exact_size(vec2(room, t::SIZE_TOUCH_MIN), Sense::hover());
+        let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(area.expand(reach)));
+        let out = egui::ScrollArea::horizontal()
+            .id_salt("work-tabs")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(&mut strip, |ui| {
+                let (whole, _) = ui.allocate_exact_size(
+                    vec2(line, t::SIZE_TOUCH_MIN) + egui::Vec2::splat(2.0 * reach),
+                    Sense::hover(),
+                );
+                let mut x = whole.left() + reach;
+                for ((tab, face), width) in WorkTab::ALL.into_iter().zip(faces).zip(widths) {
+                    let selected = self.tab == tab;
+                    let place = Rect::from_min_size(
+                        egui::pos2(x, whole.top() + reach),
+                        vec2(width, t::SIZE_TOUCH_MIN),
+                    );
+                    x += width + GAP;
+                    let response = button_in(ui, place, Id::unique(tab.key()), face, true);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, tr(tab.label()))
+                    });
+                    if focus_active && selected {
+                        response.request_focus();
+                    }
+                    if (bring_into_view && selected) || response.gained_focus() {
+                        ui.scroll_to_rect(place.expand2(vec2(space::XXL, 0.0)), None);
+                    }
+                    if response.clicked() {
+                        self.tab = tab;
+                    }
+                }
+            });
+        widgets::scroll_right_fade(ui, &out);
+    }
 }

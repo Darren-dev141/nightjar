@@ -114,8 +114,8 @@ fn the_pages_merge_the_library_once_and_again_when_it_changes() {
     assert_eq!(f.l.library.merges(), merges + 2);
 }
 
-/// Only the covers a frame notes are safe from being given up for room: the ones it draws, and
-/// the one a page lights itself from wherever that game's card is.
+/// Only the covers a frame notes are safe from being given up for room: the ones it draws, wherever
+/// on the page that is.
 #[test]
 fn a_frame_notes_the_covers_it_draws_or_needs_as_in_use() {
     let apps: Vec<_> = (1..=150)
@@ -143,10 +143,10 @@ fn a_frame_notes_the_covers_it_draws_or_needs_as_in_use() {
     assert!(noted.contains(&first.id()), "the card on screen");
     assert!(!noted.contains(&last.id()), "not the one far below it");
 
-    // The running game lights the page from its cover, with its card still off screen.
+    // The running game is named in the page's head, without its cover.
     f.hosts.list[0].info = Some(answer(true, 150));
     f.frame(Vec::new());
-    assert!(crate::hosts::covers_noted(&f.ctx).contains(&last.id()));
+    assert!(!crate::hosts::covers_noted(&f.ctx).contains(&last.id()));
 
     // The PCs page draws it on the PC's tile, and no card of the list.
     f.l.go(Screen::Hosts);
@@ -179,7 +179,7 @@ fn a_cover_given_up_for_room_is_asked_for_again_whether_its_pc_is_up_or_away() {
         let mut commands = Vec::new();
         let mut output = f.ctx.run_ui(egui::RawInput::default(), |ui| {
             for app in 1..=3 {
-                super::cards::request_cover_unseen(ui, &view, id, app, &mut commands);
+                super::covers::request_cover_unseen(ui, &view, id, app, &mut commands);
             }
         });
         output.textures_delta.clear();
@@ -270,12 +270,13 @@ fn a_dropped_cover_waits_for_reload() {
     let draw = |art: Option<&Art>| {
         let mut drawn = Vec::new();
         let mut output = f.ctx.run_ui(egui::RawInput::default(), |ui| {
-            let _ = super::cards::poster(
+            let _ = super::covers::poster(
                 ui,
                 Id::unique("dropped-poster"),
                 "App 1",
                 art,
-                super::cards::Badge::None,
+                super::covers::Badge::None,
+                super::covers::Caption::NAME,
                 150.0,
             );
         });
@@ -307,21 +308,27 @@ fn a_dropped_cover_waits_for_reload() {
 #[test]
 fn no_page_draws_a_cover_larger_than_covers_are_kept_for() {
     let [w, h] = crate::hosts::COVER_POINTS;
-    assert_eq!(
-        super::game::COVER_MAX_W,
-        w,
-        "the game page's cover, the largest there is"
-    );
-    assert_eq!(h, w * 1.5, "two by three, as that cover is");
+    assert_eq!(h, w * 1.5, "two by three, as every cover is");
     assert!(
-        super::launch_scene::COVER_MOST <= h,
-        "the launch scene's cover"
+        stage::COVER_MOST <= h,
+        "a stage's cover, the largest there is"
     );
-    // The largest card, at the largest size the settings have and grown under the focus.
-    let card = super::cards::POSTER_MAX_W
-        * crate::config::CardSize::Large.scale()
-        * design_tokens::FOCUS_SCALE_COVER_TV.max(design_tokens::FOCUS_SCALE_COVER);
-    assert!(card <= w, "{card}");
+    // A grid's covers fill their row: at the largest size the settings have, in every window, and grown
+    // under the focus.
+    let mut f = home_with_games(1);
+    f.l.settings.home_card_size = crate::config::CardSize::Large;
+    let grown = design_tokens::FOCUS_SCALE_COVER_TV.max(design_tokens::FOCUS_SCALE_COVER);
+    for height in [480.0, 800.0, 1440.0, 2160.0] {
+        for width in (320..3840).step_by(40) {
+            f.size = vec2(width as f32, height);
+            f.settle();
+            let (left, right) = frame::margins(&f.ctx);
+            let form = frame::Form::of(&f.ctx);
+            let least = f.l.grid_cover(&f.ctx);
+            let grid = super::covers::CoverGrid::of(form, f.size.x - left - right, least);
+            assert!(grid.width * grown <= w, "{width} by {height}: {grid:?}");
+        }
+    }
 }
 
 /// From Play until the stream takes over, the scene covers the launcher: the game, its PC, the
@@ -394,7 +401,7 @@ fn a_failed_start_offers_try_again_its_settings_and_a_network_test() {
     f.settle();
     for words in [
         "The stream could not start",
-        "Racing Game, Living Room PC",
+        "Racing Game · Living Room PC",
         "The PC did not answer.",
         "Try again",
         "Stream settings",

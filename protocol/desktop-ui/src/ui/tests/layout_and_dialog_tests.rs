@@ -592,7 +592,7 @@ fn the_details_page_lists_co_op_sessions_only_where_the_pc_offers_them_and_joins
     let mut commands = listed(&mut f);
     assert!(
         shows(&f, "Portal 2")
-            && shows(&f, "Free slots: 1")
+            && f.drawn.iter().any(|t| t.contains("Free slots: 1"))
             && shows(&f, "Player 1: Fold7")
             && shows(&f, "Player 2: Free"),
         "{:?}",
