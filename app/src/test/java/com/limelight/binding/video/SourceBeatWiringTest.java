@@ -43,6 +43,7 @@ public class SourceBeatWiringTest {
 
     @Before
     public void setUp() {
+        AvSyncOffset.clearAvOffset(); // a picture shown by an earlier test holds its delay
         ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
     }
 
