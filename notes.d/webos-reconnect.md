@@ -7,3 +7,4 @@
 - On LG TVs, a mouse wheel that also scrolls sideways does so on the PC.
 - On LG TVs, **System default** can now follow the language of the TV's menus, where the TV tells Nightjar what it is and has the letters for it. Otherwise it stays English, as before.
 - On LG TVs, the address you choose for a PC is kept.
+- On LG TVs, when another device took the game over, Reconnect and Resume name that device instead of saying that the game no longer runs.

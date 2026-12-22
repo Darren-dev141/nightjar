@@ -2934,3 +2934,5 @@
 ["The PC’s name was not changed: it could not be saved. The storage may be full.", "Tên PC chưa được đổi vì không lưu được. Bộ nhớ có thể đã đầy."]
 ["The PC’s address was not changed: it could not be saved. The storage may be full.", "Địa chỉ PC chưa được đổi vì không lưu được. Bộ nhớ có thể đã đầy."]
 ["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "Bộ giải mã của TV không nhận hình ảnh nào của luồng này. Hãy đóng các ứng dụng khác đang phát video hoặc chọn Codec video khác trong Cài đặt."]
+["The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.", "TV không nhận hình ảnh. Có thể một ứng dụng khác đang dùng bộ giải mã video. Nightjar vẫn tiếp tục thử; Kết nối lại trong Trung tâm điều khiển sẽ bắt đầu lại luồng."]
+["Another PC uses this address now, so it was not chosen.", "Hiện một PC khác đang dùng địa chỉ này nên địa chỉ không được chọn."]

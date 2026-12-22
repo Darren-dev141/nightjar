@@ -428,7 +428,7 @@ impl Hosts {
         match self.manager.pin_address(uuid, endpoint) {
             Ok(true) => self.refresh(uuid),
             Ok(false) => {
-                let text = "Another PC uses this address now, so it was not chosen.";
+                let text = tr("Another PC uses this address now, so it was not chosen.");
                 send_event(&self.events, Event::Toast(text.into()));
             }
             Err(e) => not_changed(&self.events, ADDRESS_KEPT, &e),

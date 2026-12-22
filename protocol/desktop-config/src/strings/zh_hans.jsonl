@@ -2934,3 +2934,5 @@
 ["The PC’s name was not changed: it could not be saved. The storage may be full.", "电脑名称未更改：无法保存。存储空间可能已满。"]
 ["The PC’s address was not changed: it could not be saved. The storage may be full.", "电脑地址未更改：无法保存。存储空间可能已满。"]
 ["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "电视的解码器没有接受此串流的任何画面。请关闭其他正在播放视频的应用，或在设置中选择其他视频编解码器。"]
+["The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.", "电视没有接受画面。其他应用可能正在使用其视频解码器。Nightjar 会继续尝试；控制中心里的“重新连接”会重新开始串流。"]
+["Another PC uses this address now, so it was not chosen.", "现在有另一台电脑使用此地址，因此未选择它。"]

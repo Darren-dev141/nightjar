@@ -2934,3 +2934,5 @@
 ["The PC’s name was not changed: it could not be saved. The storage may be full.", "Назву ПК не змінено: її не вдалося зберегти. Можливо, сховище заповнене."]
 ["The PC’s address was not changed: it could not be saved. The storage may be full.", "Адресу ПК не змінено: її не вдалося зберегти. Можливо, сховище заповнене."]
 ["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "Декодер телевізора не прийняв жодного кадру цієї трансляції. Закрийте інші програми, що відтворюють відео, або виберіть інший відеокодек у налаштуваннях."]
+["The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.", "Телевізор не приймає зображення. Можливо, його відеодекодер використовує інша програма. Nightjar продовжує спроби; «Перепід’єднатися» в Центрі керування запускає трансляцію заново."]
+["Another PC uses this address now, so it was not chosen.", "Цю адресу тепер використовує інший ПК, тому її не вибрано."]

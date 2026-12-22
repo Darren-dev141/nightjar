@@ -2934,3 +2934,5 @@
 ["The PC’s name was not changed: it could not be saved. The storage may be full.", "Le nom du PC n’a pas été modifié : impossible de l’enregistrer. Le stockage est peut-être plein."]
 ["The PC’s address was not changed: it could not be saved. The storage may be full.", "L’adresse du PC n’a pas été modifiée : impossible de l’enregistrer. Le stockage est peut-être plein."]
 ["The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.", "Le décodeur du téléviseur n’a accepté aucune image de ce stream. Fermez les autres applications qui lisent des vidéos ou choisissez un autre Codec vidéo dans les Paramètres."]
+["The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.", "Le téléviseur n’accepte pas l’image. Une autre application utilise peut-être son décodeur vidéo. Nightjar continue d’essayer ; Reconnecter dans le Centre de contrôle relance le stream."]
+["Another PC uses this address now, so it was not chosen.", "Un autre PC utilise maintenant cette adresse : elle n’a donc pas été choisie."]
