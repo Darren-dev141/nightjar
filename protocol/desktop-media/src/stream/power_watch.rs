@@ -249,8 +249,15 @@ mod linux {
         /// The Steam Deck and other AMD handhelds: the graphics firmware's own word. Only where
         /// there is one graphics card, as asking a sleeping second one would wake it.
         fn gpu_throttles(&self) -> bool {
+            // "card0", not its outputs ("card0-eDP-1") or its second face ("renderD128").
+            let card = |path: &PathBuf| {
+                path.file_name()
+                    .and_then(|name| name.to_str()?.strip_prefix("card"))
+                    .is_some_and(|number| number.parse::<u32>().is_ok())
+            };
             let mut metrics = entries(self.root.join("class/drm"))
                 .into_iter()
+                .filter(card)
                 .map(|card| card.join("device/gpu_metrics"))
                 .filter(|path| path.exists());
             let (Some(only), None) = (metrics.next(), metrics.next()) else {
@@ -557,6 +564,8 @@ mod tests {
         )
         .unwrap();
         sys.put("class/drm/card0-eDP-1", &[("status", "connected")]);
+        // The same card again, for programs that only compute with it.
+        sys.put("class/drm/renderD128/device", &[("gpu_metrics", "")]);
         assert_eq!(sys.read().heat, Heat::Hot);
         sys.put("class/drm/card1/device", &[("gpu_metrics", "")]);
         assert_eq!(sys.read().heat, Heat::Normal);

@@ -52,7 +52,10 @@ impl Streaming {
             Pass::Draw => false,
             Pass::DrawAnew => {
                 self.needs_redraw = true;
-                if self.skipped_picture.is_some() {
+                if let Some(kept) = &mut self.skipped_picture {
+                    // It waited for the window, not for this device: no decode time means that it
+                    // counts in no latency.
+                    kept.decoded.ready_us = 0;
                     self.skipped.draw_at(now);
                 }
                 false

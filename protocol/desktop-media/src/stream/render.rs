@@ -1475,7 +1475,8 @@ impl Streaming {
             } else {
                 u64::try_from(host_us).ok().filter(|&us| us > 0)
             };
-            if let Some(host_capture_us) = capture_host_us {
+            // Without a decode time it waited while the window was minimized (`render::unseen`).
+            if let Some(host_capture_us) = capture_host_us.filter(|_| p.decoded.ready_us != 0) {
                 let now_us = session::now_us();
                 if let Some(estimate) = self.capture_clock.estimate(now_us, host_capture_us) {
                     let id = u64::from(p.decoded.number);

@@ -731,7 +731,7 @@ impl Streaming {
             jitter_ms: (self.jitter_ms >= 0.0).then_some(self.jitter_ms as f32),
             received_fps: Some((received as f64 / secs) as f32),
             released_fps: Some((decoded as f64 / secs) as f32),
-            shown_fps: Some((f64::from(w.shown) / secs) as f32),
+            shown_fps: (!self.unseen.resting()).then(|| (f64::from(w.shown) / secs) as f32),
             ..decoder_stats(&timing, (decode_samples > 0).then_some(decode_ms as f32))
         };
         self.doctor.timings(&mut tick, now_us);
