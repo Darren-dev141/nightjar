@@ -419,7 +419,10 @@ public class HomeSetupCardTest {
                             where[1] >= 0 && where[1] + at.getHeight() <= home.getWindow().getDecorView().getHeight());
                 }
             }
-            assertEquals("on the way down", java.util.Arrays.asList(fromTheTop), down);
+            java.util.ArrayList<String> passed = new java.util.ArrayList<>(java.util.Arrays.asList(fromTheTop));
+            // A phone's tabs stand at the foot: after the last game Down reaches the current one.
+            if (!fromTheTop[0].equals("tab")) passed.add("tab");
+            assertEquals("on the way down", passed, down);
 
             // The game Up left is gone: Down from the button finds a game or Play all the same.
             card.findViewById(R.id.home_setup_dismiss).requestFocus();
