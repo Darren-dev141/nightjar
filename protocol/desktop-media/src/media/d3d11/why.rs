@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::sync::Once;
+use std::time::Instant;
 
 use windows::core::{Interface, GUID};
 use windows::Win32::Graphics::Direct3D11::*;
@@ -22,6 +23,12 @@ use crate::gpu_adapters;
 
 /// `AV_LOG_VERBOSE`: the level FFmpeg says at that no profile or configuration fits.
 const VERBOSE: c_int = 40;
+/// DXVA's "the bitstream is not encrypted" (dxva.h, `DXVA_NoEncrypt`).
+const NO_ENCRYPT: GUID = GUID::from_u128(0x1b81bed0_a0c7_11d3_b984_00c04f2e73c5);
+/// Intel's own H.264 profile, which FFmpeg tries last.
+const INTEL_H264: GUID = GUID::from_u128(0x604f8e68_4951_4c54_88fe_abd25c15b3d6);
+/// `AV_PROFILE_UNKNOWN`: no header was read.
+const UNKNOWN_PROFILE: c_int = -99;
 /// The lines kept per thread; what stopped the decoder is among the last.
 const KEPT: usize = 8;
 
@@ -92,11 +99,18 @@ unsafe extern "C" fn keep(context: *mut c_void, level: c_int, format: *const c_c
 /// What FFmpeg asks the device for.
 struct Asked {
     codec: Codec,
+    /// The stream's profile as FFmpeg numbers it; None before a header was read.
+    profile: Option<c_int>,
     ten_bit: bool,
     width: u32,
     height: u32,
     /// The decoder's pictures, one texture array.
     surfaces: u32,
+    /// The pictures are asked for as shader-readable first (`bind_frames`), then without.
+    readable: bool,
+    /// The failed decoder still has its pictures, so making them worked. A second set beside them
+    /// would take as much video memory again (about 550 MB at 4K in 10 bits).
+    pictures_made: bool,
 }
 
 impl Asked {
@@ -119,12 +133,15 @@ impl Asked {
         let references = if codec == Codec::Av1 { 8 } else { 16 };
         Some(Self {
             codec,
+            profile: (context.profile != UNKNOWN_PROFILE).then_some(context.profile),
             ten_bit: context.sw_pix_fmt == AV_PIX_FMT_YUV420P10LE,
             // FFmpeg's smallest probe picture where no header was read.
             width: u32::try_from(context.coded_width).ok().filter(|&width| width > 0).unwrap_or(256),
             height: u32::try_from(context.coded_height).ok().filter(|&height| height > 0).unwrap_or(256),
             // ff_dxva2_common_frame_params, and the 3 of ff_decode_get_hw_frames_ctx.
             surfaces: 1 + references + 3 + u32::try_from(context.extra_hw_frames).unwrap_or(0),
+            readable: decoder._format.bind_textures,
+            pictures_made: !context.hw_frames_ctx.is_null(),
         })
     }
 
@@ -134,26 +151,52 @@ impl Asked {
             Codec::Hevc => "HEVC",
             Codec::Av1 => "AV1",
         };
-        format!("{codec} {}-bit {}x{}", if self.ten_bit { 10 } else { 8 }, self.width, self.height)
+        let profile = self.profile.map_or_else(|| "unknown".to_owned(), |profile| profile.to_string());
+        format!("{codec} profile {profile} {}-bit {}x{}", if self.ten_bit { 10 } else { 8 }, self.width, self.height)
     }
 
-    /// FFmpeg's profiles for it, in its order, by the names dxva.h gives them.
+    /// The decoder profiles FFmpeg tries for it, in its order (`dxva_modes` in dxva2.c), by the
+    /// names dxva.h gives them. It goes by the stream's profile, never by the bit depth; where no
+    /// header was read, by what the bit depth suggests. None for a profile it has no decoder for.
     fn profiles(&self) -> &'static [(GUID, &'static str)] {
-        match (self.codec, self.ten_bit) {
-            (Codec::H264, _) => &[
-                (D3D11_DECODER_PROFILE_H264_VLD_FGT, "H264_VLD_FGT"),
-                (D3D11_DECODER_PROFILE_H264_VLD_NOFGT, "H264_VLD_NOFGT"),
-            ],
-            (Codec::Hevc, false) => &[(D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, "HEVC_VLD_MAIN")],
-            (Codec::Hevc, true) => &[(D3D11_DECODER_PROFILE_HEVC_VLD_MAIN10, "HEVC_VLD_MAIN10")],
-            (Codec::Av1, _) => &[(D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0, "AV1_VLD_PROFILE0")],
+        const H264: &[(GUID, &str)] = &[
+            (D3D11_DECODER_PROFILE_H264_VLD_FGT, "H264_VLD_FGT"),
+            (D3D11_DECODER_PROFILE_H264_VLD_NOFGT, "H264_VLD_NOFGT"),
+            (INTEL_H264, "Intel's H264_VLD_NOFGT"),
+        ];
+        const MAIN: &[(GUID, &str)] = &[(D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, "HEVC_VLD_MAIN")];
+        const MAIN10: &[(GUID, &str)] = &[(D3D11_DECODER_PROFILE_HEVC_VLD_MAIN10, "HEVC_VLD_MAIN10")];
+        const AV1: &[(GUID, &str)] = &[(D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0, "AV1_VLD_PROFILE0")];
+        match (self.codec, self.profile) {
+            // Constrained Baseline, Main and High.
+            (Codec::H264, None | Some(578 | 77 | 100)) => H264,
+            (Codec::Hevc, Some(1)) => MAIN,
+            (Codec::Hevc, Some(2)) => MAIN10,
+            (Codec::Hevc, None) => if self.ten_bit { MAIN10 } else { MAIN },
+            (Codec::Av1, None | Some(0)) => AV1,
+            _ => &[],
         }
+    }
+
+    /// FFmpeg's choice among a profile's configurations (`dxva_get_decoder_configuration`): one
+    /// that takes the whole bitstream, unencrypted before others, the first of equals.
+    fn configuration(&self, offered: &[D3D11_VIDEO_DECODER_CONFIG]) -> Option<D3D11_VIDEO_DECODER_CONFIG> {
+        let score = |config: &D3D11_VIDEO_DECODER_CONFIG| {
+            let raw = match config.ConfigBitstreamRaw {
+                1 => 1,
+                2 if self.codec == Codec::H264 => 2,
+                _ => return 0,
+            };
+            raw + if config.guidConfigBitstreamEncryption == NO_ENCRYPT { 16 } else { 0 }
+        };
+        let best = offered.iter().map(score).max().filter(|&best| best > 0)?;
+        offered.iter().find(|config| score(config) == best).copied()
     }
 }
 
-/// Sets a decoder for `asked` up on `device` as FFmpeg does: the profile it takes, or the first
-/// step that fails, with its error code. The profiles come first here, as the rest follows from them.
-fn set_up(device: &ID3D11Device, asked: &Asked) -> Result<&'static str, String> {
+/// Sets a decoder for `asked` up on `device` as FFmpeg does: how far that went, or the first step
+/// that fails, with its error code. The profiles come first here, as the rest follows from them.
+fn set_up(device: &ID3D11Device, asked: &Asked) -> Result<String, String> {
     if let Some(reason) = device_removed_reason(device) {
         return Err(format!("the device was removed ({reason})"));
     }
@@ -164,6 +207,9 @@ fn set_up(device: &ID3D11Device, asked: &Asked) -> Result<&'static str, String> 
     unsafe {
         let count = video.GetVideoDecoderProfileCount();
         let listed: Vec<GUID> = (0..count).filter_map(|index| video.GetVideoDecoderProfile(index).ok()).collect();
+        if asked.profiles().is_empty() {
+            return Err("FFmpeg has no D3D11VA decoder for this profile".to_owned());
+        }
         let mut refused = Vec::new();
         let mut taken = None;
         for &(profile, name) in asked.profiles() {
@@ -189,20 +235,22 @@ fn set_up(device: &ID3D11Device, asked: &Asked) -> Result<&'static str, String> 
             OutputFormat: output,
         };
         let count = video.GetVideoDecoderConfigCount(&desc).map_err(|e| format!("GetVideoDecoderConfigCount for {name}: {e}"))?;
-        let mut raw = Vec::new();
-        let mut config = None;
+        let mut offered = Vec::new();
         for index in 0..count {
             let mut found = D3D11_VIDEO_DECODER_CONFIG::default();
             video.GetVideoDecoderConfig(&desc, index, &mut found).map_err(|e| format!("GetVideoDecoderConfig {index} for {name}: {e}"))?;
-            raw.push(found.ConfigBitstreamRaw);
-            if found.ConfigBitstreamRaw == 1 || (asked.codec == Codec::H264 && found.ConfigBitstreamRaw == 2) {
-                config.get_or_insert(found);
-            }
+            offered.push(found);
         }
-        let config = config.ok_or_else(|| format!("none of {name}'s {count} configurations takes the whole bitstream (ConfigBitstreamRaw {raw:?})"))?;
+        let config = asked.configuration(&offered).ok_or_else(|| {
+            let raw: Vec<u32> = offered.iter().map(|config| config.ConfigBitstreamRaw).collect();
+            format!("none of {name}'s {count} configurations takes the whole bitstream (ConfigBitstreamRaw {raw:?})")
+        })?;
+        if asked.pictures_made {
+            return Ok(format!("{name} and its configuration are offered now, and the decoder's pictures were made; the steps after them were not tried again"));
+        }
 
         let alignment = if asked.codec == Codec::H264 { 16 } else { 128 };
-        let array = D3D11_TEXTURE2D_DESC {
+        let mut array = D3D11_TEXTURE2D_DESC {
             Width: asked.width.next_multiple_of(alignment),
             Height: asked.height.next_multiple_of(alignment),
             MipLevels: 1,
@@ -215,9 +263,20 @@ fn set_up(device: &ID3D11Device, asked: &Asked) -> Result<&'static str, String> 
             MiscFlags: 0,
         };
         let mut texture = None;
-        device
-            .CreateTexture2D(&array, None, Some(&mut texture))
-            .map_err(|e| format!("CreateTexture2D for {} pictures of {}x{}: {e}", array.ArraySize, array.Width, array.Height))?;
+        let mut note = String::new();
+        if asked.readable {
+            array.BindFlags |= D3D11_BIND_SHADER_RESOURCE.0 as u32;
+            if let Err(e) = device.CreateTexture2D(&array, None, Some(&mut texture)) {
+                note = format!(" (not with shader-readable pictures: {e})");
+                array.BindFlags = D3D11_BIND_DECODER.0 as u32;
+                texture = None;
+            }
+        }
+        if texture.is_none() {
+            device
+                .CreateTexture2D(&array, None, Some(&mut texture))
+                .map_err(|e| format!("CreateTexture2D for {} pictures of {}x{}: {e}{note}", array.ArraySize, array.Width, array.Height))?;
+        }
         let texture = texture.ok_or("CreateTexture2D gave no texture")?;
         for slice in 0..array.ArraySize {
             let view = D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC {
@@ -231,27 +290,35 @@ fn set_up(device: &ID3D11Device, asked: &Asked) -> Result<&'static str, String> 
                 .map_err(|e| format!("CreateVideoDecoderOutputView {slice} of {} for {name}: {e}", array.ArraySize))?;
         }
         video.CreateVideoDecoder(&desc, &config).map_err(|e| format!("CreateVideoDecoder for {name}: {e}"))?;
-        Ok(name)
+        Ok(format!("the same setup works now, with {name}{note}"))
     }
 }
 
-/// Logs what stopped `decoder`, a D3D11VA one: FFmpeg's own last lines, and what its device
-/// answers to the same steps now, with the GPU and its driver's version.
-pub(in crate::media) fn log(decoder: &VideoDecoder) {
+/// What stopped `decoder`, a D3D11VA one, a line each: FFmpeg's own last lines, its GPU and that
+/// GPU's driver, and what its device answers to the same steps now.
+fn describe(decoder: &VideoDecoder) -> Vec<String> {
+    let mut told = Vec::new();
     let said = lines();
     if !said.is_empty() {
-        eprintln!("nightjar: D3D11VA: FFmpeg said: {}", said.join(" | "));
+        told.push(format!("FFmpeg said: {}", said.join(" | ")));
     }
     let bridged = decoder.d3d11_bridge.as_ref().map(|bridge| bridge.decode_device());
-    let Some(device) = bridged.or(decoder.d3d11_device.as_ref()) else { return };
-    let Some(asked) = Asked::of(decoder) else { return };
+    let Some(device) = bridged.or(decoder.d3d11_device.as_ref()) else { return told };
     let gpu = gpu_adapters::renderer_gpu(device.as_raw()).unwrap_or_else(|| "an unknown GPU".to_owned());
     let driver = gpu_adapters::renderer_driver(device.as_raw()).unwrap_or_else(|| "no driver version".to_owned());
-    let answer = match set_up(device, &asked) {
-        Ok(profile) => format!("the device sets {profile} up without an error, so the decoder failed after that"),
-        Err(step) => step,
-    };
-    eprintln!("nightjar: D3D11VA on {gpu} ({driver}), {}: {answer}", asked.name());
+    told.push(format!("on {gpu} ({driver})"));
+    let Some(asked) = Asked::of(decoder) else { return told };
+    let started = Instant::now();
+    let (Ok(answer) | Err(answer)) = set_up(device, &asked);
+    told.push(format!("{}: {answer} (asked in {} ms)", asked.name(), started.elapsed().as_millis()));
+    told
+}
+
+/// Logs what stopped `decoder` (`describe`).
+pub(in crate::media) fn log(decoder: &VideoDecoder) {
+    for line in describe(decoder) {
+        eprintln!("nightjar: D3D11VA: {line}");
+    }
 }
 
 #[cfg(test)]

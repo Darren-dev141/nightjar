@@ -32,7 +32,7 @@ pub(super) struct Format {
     pub(super) software: std::cell::Cell<bool>,
     /// D3D11VA: make the decoder's textures readable by shaders (`stream::direct`).
     #[cfg(windows)]
-    bind_textures: bool,
+    pub(super) bind_textures: bool,
     /// Vulkan video: the pictures the device was checked for, whose two-plane format the frames
     /// context is made in (`vulkan_video::frames_context`).
     // Linux and macOS (unix): Vulkan video frame-context parameters.
