@@ -103,7 +103,7 @@ public final class GroupedListView extends ListView {
     }
 
     /** The list of a page under Settings (a PC, Profiles): {@link #adopt} with the page's selector, whose inset is the side margin, and room for the first and last ring. */
-    static ListView adoptPage(View root) {
+    public static ListView adoptPage(View root) {
         ListView list = adopt(root);
         com.limelight.ui.UiNavigation.bindPreferencesWhenReady(list);
         list.setDivider(null);

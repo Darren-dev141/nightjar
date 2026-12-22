@@ -24,6 +24,14 @@ public final class FieldLook {
         return row;
     }
 
+    /** Adds a plain field to a dialog's column: with the app's face, which a password's type takes from it, and room for its ring. */
+    public static void add(LinearLayout column, EditText field) {
+        field.setTypeface(AppTheme.face(field.getContext()));
+        column.setClipChildren(false);
+        column.setClipToPadding(false);
+        column.addView(field, row(field.getContext()));
+    }
+
     /** Give the layout {@code @style/Widget.Nightjar.Field}, which leaves the box out, and call this once it is inflated. */
     public static void apply(TextInputLayout layout) {
         EditText field = layout.getEditText();

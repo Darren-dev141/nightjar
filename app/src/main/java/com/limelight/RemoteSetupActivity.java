@@ -26,7 +26,6 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.AddComputerManually;
 import com.limelight.utils.ConnectionTestStats;
 import com.limelight.utils.ServerHelper;
-import com.limelight.ui.TopAppBar;
 import com.limelight.utils.UiHelper;
 import java.io.IOException;
 import org.xmlpull.v1.XmlPullParserException;
@@ -74,7 +73,7 @@ public class RemoteSetupActivity extends NightjarActivity {
         UiHelper.setLocale(this);
         super.onCreate(state);
         step = state == null ? 0 : Math.max(0, Math.min(2, state.getInt("step")));
-        FrameLayout content = TopAppBar.setUpPage(this, R.string.remote_setup_title, this::finish);
+        FrameLayout content = com.limelight.preferences.SubPage.inFrame(this, R.string.remote_setup_title, this::finish);
         View guide = getLayoutInflater().inflate(R.layout.remote_setup, content, false);
         content.addView(guide);
         heading = guide.findViewById(R.id.remote_heading);
