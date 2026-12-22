@@ -228,7 +228,7 @@ pub(super) fn value_rect(thumb: egui::Pos2, label: egui::Vec2, screen: egui::Rec
     rect.translate(egui::vec2(shift, (screen.top() - rect.top()).max(0.0)))
 }
 
-/// The value over the thumb, in Android's slider label: the inverse surface, on top of everything.
+/// The value over the thumb: the inverse surface, on top of everything.
 fn paint_value(ui: &egui::Ui, thumb: egui::Pos2, shown: String) {
     let painter = ui.ctx().layer_painter(egui::LayerId::new(
         egui::Order::Tooltip,
@@ -270,7 +270,7 @@ fn slider_along<N: egui::emath::Numeric>(
         // Fill the available width up to 240 pt (e.g. Control Center Bitrate card), while
         // shrinking cleanly in narrow rows so the typed field never overflows the row's right edge.
         let rail_width = (ui.available_width() - FIELD_ROOM).clamp(48.0, 240.0);
-        // egui's slider keeps the input; the rail and thumb are ours, a moon fill and a paper
+        // egui's slider keeps the input; the rail and thumb are ours, a ruby fill and a white
         // thumb, which egui's one colour for rail and thumb cannot draw.
         let slid = ui
             .scope(|ui| {
@@ -361,6 +361,9 @@ fn slider_along<N: egui::emath::Numeric>(
     .inner
 }
 
+/// The ruby ring inside a slider's thumb.
+const THUMB_RING: f32 = 3.0;
+
 /// The rail and its thumb; answers where the thumb's centre is.
 fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
     use crate::ui::design_tokens as t;
@@ -374,45 +377,21 @@ fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
         egui::pos2(rect.right(), middle + t::SIZE_SLIDER_TRACK / 2.0),
     );
     let round = egui::CornerRadius::same((t::SIZE_SLIDER_TRACK / 2.0) as u8);
-    let high = high_contrast();
     let painter = ui.painter();
-    painter.rect_filled(
-        bar,
-        round,
-        if high {
-            *SURFACE_HIGHEST
-        } else {
-            shade::TINT_TRACK_FILL.get()
-        },
-    );
-    if high {
-        painter.rect_stroke(
-            bar,
-            round,
-            Stroke::new(1.0, t::HC_COLOR_RIM),
-            egui::StrokeKind::Outside,
-        );
+    if high_contrast() {
+        painter.rect_filled(bar, round, *SURFACE_LOWEST);
+        let edge = Stroke::new(1.0, t::HC_COLOR_RIM);
+        painter.rect_stroke(bar, round, edge, egui::StrokeKind::Outside);
+    } else {
+        painter.rect_filled(bar, round, shade::TINT_TRACK_FILL.get());
     }
     let filled = egui::Rect::from_min_max(bar.min, egui::pos2(thumb_x, bar.bottom()));
     painter.rect_filled(filled, round, *MOON);
     let center = egui::pos2(thumb_x, middle);
     let thumb_r = t::SIZE_SLIDER_THUMB / 2.0;
-    if !high {
-        painter.circle_filled(
-            center + egui::vec2(0.0, 1.0),
-            thumb_r,
-            Color32::from_black_alpha(70),
-        );
-    }
-    painter.circle_filled(center, thumb_r, knob());
-    let thumb_rim = if high {
-        Color32::BLACK
-    } else if look() == Look::Day {
-        Color32::from_rgba_unmultiplied(17, 19, 24, 54)
-    } else {
-        Color32::from_rgba_unmultiplied(0, 0, 0, 48)
-    };
-    painter.circle_stroke(center, thumb_r - 0.5, Stroke::new(1.0, thumb_rim));
+    // White with the fill's ruby inside its edge, so it keeps its shape on a white surface too.
+    painter.circle_filled(center, thumb_r, *MOON);
+    painter.circle_filled(center, thumb_r - THUMB_RING, knob());
     if slid.has_focus() {
         let spot = egui::Rect::from_center_size(center, egui::Vec2::splat(t::SIZE_SLIDER_THUMB));
         crate::ui::focus_ring_around(ui, spot, (t::SIZE_SLIDER_THUMB / 2.0) as u8);
@@ -420,8 +399,8 @@ fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
     center
 }
 
-/// The mark as straight RGBA pixels, `size` square: the amber moon with the night bird cut
-/// out, 4x4 supersampled.
+/// The mark as straight RGBA pixels, `size` square: the ruby moon with the night bird cut out, 4x4
+/// supersampled.
 pub fn logo_rgba(size: usize) -> Vec<u8> {
     let bird = bird_polygon();
     // The mark keeps the brand colours in every palette.
@@ -448,11 +427,11 @@ pub fn logo_rgba(size: usize) -> Vec<u8> {
             if moon == 0 {
                 continue;
             }
-            // Bird pixels are the night colour; moon pixels amber; edges blend.
-            let amber = (moon - cut) as f32;
+            // Bird pixels are the night colour, moon pixels ruby; edges blend.
+            let ruby = (moon - cut) as f32;
             let night = cut as f32;
-            let total = amber + night;
-            let mix = |a: u8, n: u8| ((f32::from(a) * amber + f32::from(n) * night) / total) as u8;
+            let total = ruby + night;
+            let mix = |a: u8, n: u8| ((f32::from(a) * ruby + f32::from(n) * night) / total) as u8;
             out[i] = mix(brand_moon.r(), brand_night.r());
             out[i + 1] = mix(brand_moon.g(), brand_night.g());
             out[i + 2] = mix(brand_moon.b(), brand_night.b());
