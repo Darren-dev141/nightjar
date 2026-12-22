@@ -549,6 +549,7 @@ public final class DvrClipsActivity extends NightjarActivity {
             ComputerDetails target = computer;
             String uid = uniqueId;
             executor.execute(() -> {
+                DvrClipsStorage.deleteLeftovers(getApplication());
                 try {
                     NativeApiClient client = clientFactory.create(target, uid);
                     boolean hostControl = false;
