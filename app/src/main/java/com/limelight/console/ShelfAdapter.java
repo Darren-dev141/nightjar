@@ -88,8 +88,6 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
         /** A game card's width where a grid sets it (All games); 0 keeps a shelf's width. */
         int cardWidthPx;
         FocusListener focus;
-        /** The covers that step back while one has focus. */
-        final com.limelight.ui.CoverCard.Group coverGroup = new com.limelight.ui.CoverCard.Group();
         /** A game's second line where a shelf says something else than where it is; null keeps that. */
         Function<HomeModel.GameCard, CharSequence> line;
         /** On a handheld covers go without a caption: their art carries the title, as in the app grid. */
@@ -176,11 +174,6 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
         }
         View view = inflater.inflate(layout, parent, false);
         if (type == ROW_GAME) return new CardHolder(env, view, true, false);
-        if (type == HERO_COVER) {
-            com.limelight.ui.CoverCard card = (com.limelight.ui.CoverCard) view;
-            if (layout == R.layout.console_card_continue) card.setEdgeToEdge();
-            else card.setFocusScale(1.02f);
-        }
         int width = type != HOST && env.cardWidthPx > 0 ? env.cardWidthPx
                 : view.getResources().getDimensionPixelSize(type == HOST ? R.dimen.shelf_host_width : R.dimen.shelf_card_width);
         // A card's width includes its inset: a phone card's margin (the TV poster draws its inset as padding) stays
@@ -191,19 +184,7 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
         params.width = layout == R.layout.console_card_continue ? ViewGroup.LayoutParams.MATCH_PARENT : innerWidth(width, params);
         params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         view.setLayoutParams(params);
-        CardHolder holder = new CardHolder(env, view, cover, type == ALL_TILE);
-        if (type == COVER_GAME && view instanceof com.limelight.ui.CoverCard) {
-            ((com.limelight.ui.CoverCard) view).setLift(() -> liftAt(view, holder.getBindingAdapterPosition()));
-        }
-        return holder;
-    }
-
-    /**
-     * Which side a shelf's card keeps still when focus lifts it. Every shelf/grid card lifts symmetrically about its
-     * middle so the first and last cards' focus rings never shift across the inter-card gap onto a neighbor (#267).
-     */
-    int liftAt(View card, int position) {
-        return com.limelight.ui.CoverCard.LIFT_MIDDLE;
+        return new CardHolder(env, view, cover, type == ALL_TILE);
     }
 
     @Override
@@ -382,13 +363,7 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
         void bindGame(String shelf, Item item) {
             HomeModel.GameCard card = item.game;
             Context context = env.context;
-            if (itemView instanceof com.limelight.ui.CoverCard) {
-                com.limelight.ui.CoverCard cover = (com.limelight.ui.CoverCard) itemView;
-                cover.setGroup(env.coverGroup);
-                cover.setInstant(() -> env.travel.isActive(SystemClock.uptimeMillis()));
-                cover.setFocusTitle(heroPlay == null ? card.title : null);
-                cover.reset();
-            }
+            if (itemView instanceof com.limelight.ui.CoverCard) ((com.limelight.ui.CoverCard) itemView).reset();
             setFrameHeight();
             image.setImageTintList(null);
             // Set once here, never animated: the art that loads later is drawn through it.

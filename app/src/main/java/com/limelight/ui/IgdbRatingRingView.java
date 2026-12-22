@@ -11,7 +11,6 @@ import android.util.AttributeSet;
 import android.view.View;
 
 import androidx.core.content.res.ResourcesCompat;
-import androidx.core.os.ConfigurationCompat;
 
 import com.limelight.R;
 
@@ -68,7 +67,7 @@ public class IgdbRatingRingView extends View {
         arcPaint.setStrokeWidth(strokeWidth);
         arcPaint.setStrokeCap(Paint.Cap.ROUND);
 
-        Typeface bold = loadBoldFace(context);
+        Typeface bold = AppTheme.boldFace(context);
         scorePaint.setTextAlign(Paint.Align.LEFT);
         scorePaint.setTextSize(17f * scaled);
         scorePaint.setTypeface(bold);
@@ -81,32 +80,20 @@ public class IgdbRatingRingView extends View {
 
         labelPaint.setTextAlign(Paint.Align.LEFT);
         labelPaint.setTextSize(12.5f * scaled);
+        labelPaint.setTypeface(AppTheme.face(context));
         labelPaint.setColor(ResourcesCompat.getColor(res,
                 highContrast ? R.color.nj_hc_color_label
                         : day ? R.color.nj_day_color_label_secondary : R.color.nj_color_label_secondary, null));
 
         countPaint.setTextAlign(Paint.Align.RIGHT);
         countPaint.setTextSize(12.5f * scaled);
+        countPaint.setTypeface(AppTheme.face(context));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             countPaint.setFontFeatureSettings("tnum");
         }
         countPaint.setColor(ResourcesCompat.getColor(res,
                 highContrast ? R.color.nj_hc_color_label
                         : day ? R.color.nj_day_color_label_secondary : R.color.nj_color_label_secondary, null));
-    }
-
-    /** Loads Figtree-700 only when the current locale is covered and not running under Robolectric. */
-    static Typeface loadBoldFace(Context context) {
-        Typeface fallback = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
-        if (context == null || "robolectric".equals(Build.FINGERPRINT)) return fallback;
-        Locale locale = ConfigurationCompat.getLocales(context.getResources().getConfiguration()).get(0);
-        if (!AppTheme.figtreeCovers(locale)) return fallback;
-        try {
-            Typeface tf = ResourcesCompat.getFont(context, R.font.figtree_700);
-            return tf != null ? tf : fallback;
-        } catch (RuntimeException ignored) {
-            return fallback;
-        }
     }
 
     /** Binds an IGDB score (0..100), optional review count, and caption label (e.g. Members or Critics). */

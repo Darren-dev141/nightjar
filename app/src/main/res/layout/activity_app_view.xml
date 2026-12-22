@@ -21,7 +21,7 @@
         <LinearLayout android:id="@+id/library_top_row" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
             <ImageButton android:id="@id/library_back" android:layout_width="48dp" android:layout_height="48dp"
-                android:background="@drawable/bg_icon_button" android:defaultFocusHighlightEnabled="false"
+                android:background="@drawable/button_quiet" android:defaultFocusHighlightEnabled="false"
                 android:contentDescription="@string/settings_navigate_up" android:nextFocusDown="@+id/fragmentView"
                 android:src="@drawable/ic_arrow_back" app:tint="?attr/colorOnSurface" />
             <LinearLayout android:id="@+id/library_identity" android:layout_width="0dp" android:layout_weight="1"
@@ -41,11 +41,11 @@
                 android:visibility="gone" app:queryHint="@string/library_search" app:iconifiedByDefault="false"
                 android:inputType="text" android:imeOptions="actionSearch" />
             <ImageButton android:id="@+id/library_options" android:layout_width="48dp" android:layout_height="48dp"
-                android:background="@drawable/bg_icon_button" android:defaultFocusHighlightEnabled="false"
+                android:background="@drawable/button_quiet" android:defaultFocusHighlightEnabled="false"
                 android:contentDescription="@string/library_options" android:nextFocusDown="@id/fragmentView"
                 android:src="@drawable/ic_tune" app:tint="?attr/colorOnSurface" />
             <ImageButton android:id="@+id/library_search_button" android:layout_width="48dp" android:layout_height="48dp"
-                android:background="@drawable/bg_icon_button" android:defaultFocusHighlightEnabled="false"
+                android:background="@drawable/button_quiet" android:defaultFocusHighlightEnabled="false"
                 android:contentDescription="@string/library_search" android:nextFocusDown="@id/fragmentView"
                 android:src="@drawable/ic_glass_search" app:tint="?attr/colorOnSurface" />
         </LinearLayout>
@@ -65,7 +65,7 @@
                     android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant" />
                 <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
                 <ImageButton android:id="@+id/library_refresh" android:layout_width="48dp" android:layout_height="48dp"
-                    android:background="@drawable/bg_icon_button" android:defaultFocusHighlightEnabled="false"
+                    android:background="@drawable/button_quiet" android:defaultFocusHighlightEnabled="false"
                     android:contentDescription="@string/library_refresh" android:nextFocusDown="@id/fragmentView"
                     android:src="@drawable/ic_refresh" app:tint="?attr/colorOnSurface" />
             </LinearLayout>

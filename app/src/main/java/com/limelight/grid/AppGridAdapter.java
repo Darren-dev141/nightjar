@@ -53,7 +53,6 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
             Comparator.comparing((AppView.AppObject app) -> !app.isRunning)
                     .thenComparing((lhs, rhs) -> lhs.app.compareForDisplay(rhs.app));
     /** The covers that step back while one has the selection. */
-    private final com.limelight.ui.CoverCard.Group coverGroup = new com.limelight.ui.CoverCard.Group();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private ComputerDetails computer;
@@ -487,11 +486,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         // Let the cached asset loader handle it
         loader.populateImageView(obj.app, imgView, txtView);
 
-        if (parentView instanceof com.limelight.ui.GridCover) {
-            com.limelight.ui.GridCover cover = (com.limelight.ui.GridCover) parentView;
-            cover.setGroup(coverGroup);
-            cover.reset();
-        }
+        if (parentView instanceof com.limelight.ui.GridCover) ((com.limelight.ui.GridCover) parentView).reset();
         // A hidden game, shown on request, stands back.
         float art = obj.isHidden ? HIDDEN_ALPHA : 1f;
         imgView.setAlpha(art);

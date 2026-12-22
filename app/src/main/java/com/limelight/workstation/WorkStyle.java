@@ -170,7 +170,7 @@ final class WorkStyle {
     static TextView sectionTitle(Context context, CharSequence value) {
         TextView view = text(context, value);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        view.setTypeface(AppTheme.uiTypeface(context, true, Typeface.DEFAULT_BOLD));
+        view.setTypeface(AppTheme.strongFace(context));
         view.setPadding(0, dp(context, 4), 0, dp(context, 4));
         return view;
     }

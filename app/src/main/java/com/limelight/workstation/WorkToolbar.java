@@ -108,7 +108,7 @@ public final class WorkToolbar extends LinearLayout {
                 context.getString(R.string.ws_toolbar_agent_active));
         agentBadge.setId(View.generateViewId());
         agentBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        agentBadge.setTypeface(AppTheme.uiTypeface(context, true, Typeface.DEFAULT_BOLD));
+        agentBadge.setTypeface(AppTheme.strongFace(context));
         agentBadge.setSingleLine(true);
         agentBadge.setEllipsize(TextUtils.TruncateAt.END);
         agentBadge.setGravity(Gravity.CENTER_VERTICAL);

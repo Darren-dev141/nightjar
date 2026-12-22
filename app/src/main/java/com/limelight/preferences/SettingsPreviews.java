@@ -219,7 +219,7 @@ final class SettingsPreviews {
                     name.setTextColor(MaterialColors.getColor(context, R.attr.glassOnSelected, name.getCurrentTextColor()));
                     first = card;
                 }
-                card.setStateListAnimator(Motion.controlFocus(context));
+                card.setStateListAnimator(Motion.press(context));
                 card.setOnClickListener(view -> {
                     onPick.picked(index);
                     if (shown[0] != null) shown[0].dismiss();

@@ -9,7 +9,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.view.View;
 
@@ -82,7 +81,7 @@ public final class StickCalibrationView extends View {
         labelPaint.setColor(0xFFDDE2F0);
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setTextSize(13f * density);
-        labelPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        labelPaint.setTypeface(AppTheme.boldFace(context));
     }
 
     public void updateState(float rawLx, float rawLy, float rawRx, float rawRy,

@@ -28,6 +28,7 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
+import com.limelight.ui.AppTheme;
 import com.limelight.binding.input.ControllerTestModel;
 import com.limelight.binding.input.ControllerButtonMap;
 import com.limelight.binding.input.driver.AbstractController;
@@ -818,7 +819,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
 
     private void renderMotion() {
         boolean hasMotion = outputs.hasMotion();
-        motionView.setTypeface(hasMotion ? Typeface.MONOSPACE : Typeface.DEFAULT);
+        motionView.setTypeface(hasMotion ? Typeface.MONOSPACE : AppTheme.face(this));
         if (!hasMotion) {
             boolean api = usbController != null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
             motionView.setText(device == null && usbController == null ? R.string.controller_test_waiting_short :

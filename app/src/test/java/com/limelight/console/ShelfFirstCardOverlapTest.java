@@ -1,6 +1,6 @@
 /**
- * Robolectric layout tests verifying #267: focused first and last shelf cards lift symmetrically about their
- * middle so their focus ring stays clear of adjacent cards and screen/overscan edges across all form factors and RTL.
+ * Robolectric layout tests verifying #267: the focus ring of a shelf's first card stays clear of the card beside it and of the
+ * screen's or the overscan's edge across all form factors and RTL.
  */
 package com.limelight.console;
 
@@ -104,8 +104,6 @@ public class ShelfFirstCardOverlapTest {
                 assertTrue("RTL layout places card 0 right of card 1 (" + card0.getLeft() + " vs " + card1.getRight() + ")",
                         card0.getLeft() >= card1.getRight());
             }
-            assertEquals("card 0 lifts from middle (#267)", CoverCard.LIFT_MIDDLE, adapter.liftAt(card0, 0));
-            assertEquals("last card lifts from middle (#267)", CoverCard.LIFT_MIDDLE, adapter.liftAt(card0, items.size() - 1));
 
             card0.setFocusableInTouchMode(true);
             assertTrue("card 0 takes focus", card0.requestFocus());

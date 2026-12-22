@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only high contrast shows it, around the track of a switch that is off. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"><size android:width="@dimen/nj_size_switch_w" android:height="@dimen/nj_size_switch_h" /><corners android:radius="16dp" /><stroke android:width="2dp" android:color="#FFFFFF" /></shape>

@@ -14,7 +14,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.limelight.R;
 
 /**
- * The app's dialogs: the glass panel, one moon action, and the same Back/B/Escape navigation as the action sheets. All of them
+ * The app's dialogs: the floating panel, one ruby action, and the same Back/B/Escape navigation as the action sheets. All of them
  * come from here, so they are one look on every form.
  */
 public final class NavigationDialogBuilder extends MaterialAlertDialogBuilder {
@@ -108,9 +108,9 @@ public final class NavigationDialogBuilder extends MaterialAlertDialogBuilder {
         boolean hasList = dialog.getListView() != null;
         ViewGroup bar = (ViewGroup) positive.getParent();
         bar.setPaddingRelative(edge, res.getDimensionPixelSize(R.dimen.space_m), edge, edge);
-        // Focused buttons scale to 1.025x with a 3dp focus ring; disabling clipping along the bar and its
-        // ScrollView keeps the right-hand button's focus border intact on TV (nightjar#7). List dialogs keep
-        // buttonPanel clipped so stacked or scrolled buttons can never bleed over the list rows (nightjar#211).
+        // The focus ring stands outside a button: the bar and its ScrollView let it out, so the right-hand button's is
+        // whole on a TV too (nightjar#7). List dialogs keep buttonPanel clipped so stacked or scrolled buttons can never
+        // bleed over the list rows (nightjar#211).
         bar.setClipChildren(false);
         bar.setClipToPadding(false);
         final ViewGroup panel = bar.getParent() instanceof ViewGroup ? (ViewGroup) bar.getParent() : null;

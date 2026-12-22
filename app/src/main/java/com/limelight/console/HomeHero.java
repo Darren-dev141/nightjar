@@ -14,7 +14,6 @@ import com.limelight.nativeapi.ConsoleSnapshot;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
-import com.limelight.ui.CoverCard;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -226,10 +225,6 @@ final class HomeHero {
                     best = distance;
                     nearest = parent.getChildAdapterPosition(child);
                 }
-                float steps = stepsFromMiddle(at, centre, pitch);
-                child.setPivotX(child.getWidth() / 2f);
-                child.setPivotY(child.getHeight() * PIVOT_OF_HEIGHT);
-                if (child instanceof CoverCard) ((CoverCard) child).setRest(1f - steps * (1f - NEIGHBOUR_SCALE), steps);
             }
             if (nearest != RecyclerView.NO_POSITION && nearest != middle) {
                 middle = nearest;

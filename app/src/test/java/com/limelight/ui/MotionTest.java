@@ -86,14 +86,25 @@ public class MotionTest {
         assertTrue(Motion.reduced(context));
     }
 
-    /** The animators a reduced screen uses never zoom and never wait. */
+    /** Focus moves nothing on a control: its ring says it. Only a press pushes it in, and not under Reduce motion. */
+    @Test
+    public void aPressPushesAControlInAndFocusMovesNothing() throws Exception {
+        NodeList items = parse("src/main/res/animator/press.xml").getElementsByTagName("item");
+        assertEquals("pressed and at rest, no focus state", 2, items.getLength());
+        assertTrue(((Element) items.item(0)).hasAttribute("android:state_pressed"));
+        assertEquals("@dimen/nj_press_scale", ((Element) ((Element) items.item(0)).getElementsByTagName("objectAnimator").item(0)).getAttribute("android:valueTo"));
+        NodeList still = parse("src/main/res/animator/press_still.xml").getElementsByTagName("objectAnimator");
+        for (int i = 0; i < still.getLength(); i++) {
+            assertEquals("1", ((Element) still.item(i)).getAttribute("android:valueTo"));
+            assertEquals("0", ((Element) still.item(i)).getAttribute("android:duration"));
+        }
+    }
+
+    /** The animators a reduced card uses never zoom and never wait. */
     @Test
     public void staticAnimatorsHaveNoScaleAndNoDuration() throws Exception {
-        for (String name : new String[] {"tv_card_focus_static", "tv_control_focus_static",
-                "tv_card_focus_hc_static", "tv_control_focus_hc_static"}) {
-            Document document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-                    .parse(new File("src/main/res/animator/" + name + ".xml"));
-            NodeList animators = document.getElementsByTagName("objectAnimator");
+        for (String name : new String[] {"tv_card_focus_static", "tv_card_focus_hc_static"}) {
+            NodeList animators = parse("src/main/res/animator/" + name + ".xml").getElementsByTagName("objectAnimator");
             assertTrue(name, animators.getLength() > 0);
             for (int i = 0; i < animators.getLength(); i++) {
                 Element animator = (Element) animators.item(i);
@@ -101,21 +112,6 @@ public class MotionTest {
                 assertTrue(name + " animates " + property, property.equals("strokeWidth"));
                 assertEquals(name, "0", animator.getAttribute("android:duration"));
             }
-        }
-    }
-
-    /** The full animators do zoom, so the checks above and below are not vacuous. */
-    @Test
-    public void fullAnimatorsZoom() throws Exception {
-        for (String name : new String[] {"tv_card_focus", "tv_control_focus", "tv_card_focus_hc", "tv_control_focus_hc"}) {
-            Document document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-                    .parse(new File("src/main/res/animator/" + name + ".xml"));
-            NodeList animators = document.getElementsByTagName("objectAnimator");
-            boolean zooms = false;
-            for (int i = 0; i < animators.getLength(); i++) {
-                zooms |= ((Element) animators.item(i)).getAttribute("android:propertyName").equals("scaleX");
-            }
-            assertTrue(name, zooms);
         }
     }
 
@@ -166,10 +162,10 @@ public class MotionTest {
                 new java.util.HashSet<>(java.util.Arrays.asList("scaleX", "scaleY", "translationZ")), reset);
     }
 
-    /** A cover on Home is a spring, not a state list: focus takes it to the token's scale, and a held key lands it now. */
+    /** Focus gives a cover its ring and nothing else, and a press pushes it in. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-television-xhdpi")
-    public void aFocusedCoverSpringsToItsScaleAndBack() {
+    public void aFocusedCoverKeepsItsSizeAndAPressPushesItIn() {
         animatorScale(1f);
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
@@ -180,16 +176,15 @@ public class MotionTest {
                     android.view.View.MeasureSpec.makeMeasureSpec(600, android.view.View.MeasureSpec.EXACTLY));
             parent.layout(0, 0, 400, 600);
             assertTrue(card.requestFocus());
-            assertEquals("the press does not wait for the spring to arrive", 1f, card.getScaleX(), 0.001f);
             Springs.finish(card);
-            assertEquals(androidx.core.content.res.ResourcesCompat.getFloat(controller.get().getResources(), R.dimen.nj_focus_scale_cover_tv), card.getScaleX(), 0.001f);
+            assertEquals("focus moves nothing", 1f, card.getScaleX(), 0f);
             card.setPressed(true);
             Springs.finish(card);
             assertEquals(0.97f, card.getScaleX(), 0.001f);
         }
     }
 
-    /** A game in a PC's grid is the same cover as on Home: the same spring, and with reduced motion it stays put and keeps its ring. */
+    /** A game in a PC's grid is the same cover as on Home: it stays put and keeps its ring. */
     private static android.view.View focusedGridCover(Context context, int layout) {
         android.view.ViewGroup parent = new android.widget.FrameLayout(context);
         android.view.View card = LayoutInflater.from(context).inflate(layout, parent, false);
@@ -205,12 +200,12 @@ public class MotionTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-television-xhdpi")
-    public void aGridCoverSpringsToTheCoversFocusScale() {
+    public void aGridCoverKeepsItsSizeToo() {
         animatorScale(1f);
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             for (int layout : new int[] {R.layout.app_grid_item, R.layout.app_grid_item_small}) {
-                assertEquals(androidx.core.content.res.ResourcesCompat.getFloat(controller.get().getResources(), R.dimen.nj_focus_scale_cover_tv), focusedGridCover(controller.get(), layout).getScaleX(), 0.001f);
+                assertEquals(1f, focusedGridCover(controller.get(), layout).getScaleX(), 0f);
             }
         }
     }

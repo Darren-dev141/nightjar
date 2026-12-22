@@ -190,8 +190,7 @@ public class HomeEmptyStateTest {
         View button = home.findViewById(R.id.console_empty_hosts);
         assertTrue("laid out", button.getWidth() > 0);
         android.content.res.Resources res = home.getResources();
-        float reach = res.getDimension(R.dimen.glass_ring_gap) + res.getDimension(R.dimen.glass_ring_width)
-                + res.getDimension(R.dimen.glass_halo_blur);
+        float reach = res.getDimension(R.dimen.glass_ring_gap) + res.getDimension(R.dimen.glass_ring_width);
         android.graphics.RectF drawn = new android.graphics.RectF(-reach, -reach, button.getWidth() + reach, button.getHeight() + reach);
         // Focused, the button grows about its centre, and the ring and halo with it.
         float grown = androidx.core.content.res.ResourcesCompat.getFloat(res, R.dimen.nj_focus_scale_control);

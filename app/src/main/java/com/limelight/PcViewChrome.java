@@ -193,10 +193,6 @@ final class PcViewChrome {
         ((android.widget.LinearLayout.LayoutParams) add.getLayoutParams()).setMarginStart(view.getResources().getDimensionPixelSize(R.dimen.space_s));
         hintSource = InputSource.last() != null ? InputSource.last() : com.limelight.ui.StreamMenuHint.hasGamepad() ? InputSource.PAD : InputSource.REMOTE;
         keysAreLastInput = form == GlassForm.TELEVISION;
-        com.limelight.ui.StageView stage = view.findViewById(R.id.pc_stage);
-        host.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (r - l != or - ol || b - t != ob - ot) host.setAmbient(stage.bake(r - l, b - t), false, 0);
-        });
         chrome = new com.limelight.console.PageChrome(view, host, R.id.pc_tabs, R.id.pc_top_row, R.id.pc_bottom_row, R.id.pc_foot_fade, this::layOutUnderChrome);
     }
 

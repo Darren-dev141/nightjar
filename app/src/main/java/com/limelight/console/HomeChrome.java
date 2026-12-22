@@ -146,13 +146,6 @@ final class HomeChrome {
 
     static void setUpBackdrop(Activity activity, com.limelight.ui.GlassHost host, GlassForm form, BackdropView backdrop, int canvas, boolean suppressArt) {
         setUpBackdrop(activity, form, backdrop, canvas, suppressArt);
-        if (suppressArt) {
-            host.setAmbient(null, false, 0);
-            return;
-        }
-        int fadeMs = com.limelight.ui.Motion.reduced(activity) ? 0
-                : activity.getResources().getInteger(R.integer.nj_motion_ambient_ms);
-        backdrop.setAmbientListener((bitmap, animate) -> host.setAmbient(bitmap, animate, fadeMs));
     }
 
     /** The ambient's look on this form factor, for a page without glass chrome of its own (a game's page). */

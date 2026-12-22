@@ -266,14 +266,16 @@ public final class TileGrid extends ViewGroup {
             return true;
         }
 
+        private void capPaint() {
+            paint.setTextSize(capText);
+            paint.setTypeface(AppTheme.boldFace(getContext()));
+        }
+
         /** How far in from its edge the cap's far side stands, in pixels: what a label beside it must leave free. */
         float capReach() {
             if (hotkey == null) return 0;
-            paint.setTextSize(capText);
-            paint.setFakeBoldText(true);
-            float reach = capInset() + capWidth(paint.measureText(hotkey));
-            paint.setFakeBoldText(false);
-            return reach;
+            capPaint();
+            return capInset() + capWidth(paint.measureText(hotkey));
         }
 
         /** Whether the cap is drawn; its button works either way. */
@@ -361,8 +363,7 @@ public final class TileGrid extends ViewGroup {
             int quiet = quietColor;
             if (hotkey != null && capShown) {
                 paint.setStyle(Paint.Style.FILL);
-                paint.setTextSize(capText);
-                paint.setFakeBoldText(true);
+                capPaint();
                 float text = paint.measureText(hotkey);
                 float w = capWidth(text), h = capText * 1.45f;
                 boolean beside = hotkeyAtEnd && !inCorner;
@@ -379,7 +380,6 @@ public final class TileGrid extends ViewGroup {
                 paint.setStyle(Paint.Style.FILL);
                 Paint.FontMetrics metrics = paint.getFontMetrics();
                 canvas.drawText(hotkey, box.centerX() - text / 2, box.centerY() - (metrics.ascent + metrics.descent) / 2, paint);
-                paint.setFakeBoldText(false);
             } else if (horizontalPill && isCheckable() && getLayout() != null) {
                 // A visual indicator only. The whole card stays a single switch for touch and TalkBack.
                 // Drop it before sacrificing any text to large fonts or longer translations.
@@ -455,7 +455,7 @@ public final class TileGrid extends ViewGroup {
         // On a TV the ring grows the tile a little, as the sheet's toggles do.
         if ((res.getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
                 == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
-            tile.setStateListAnimator(Motion.controlFocus(context));
+            tile.setStateListAnimator(Motion.press(context));
         }
         if (hotkey != null) {
             tile.setContentDescription(label + (detail == null ? "" : ", " + detail) + ", " + hotkey);

@@ -101,7 +101,7 @@ final class ControlCenterCards {
                 fillRest = fillOn = moon;
                 rimRest = rimOn = 0;
                 // The focus ring needs a contrasting colour on this button.
-                ringColor = MaterialColors.getColor(StreamGlass.themed(context), R.attr.glassRingOnMoon, 0xFFFFFFFF);
+                ringColor = MaterialColors.getColor(StreamGlass.themed(context), R.attr.glassRing, 0xFFFFFFFF);
             } else if (kind == Kind.TAB) {
                 fillRest = fillOn = rimRest = 0;
                 rimOn = ContextCompat.getColor(context, R.color.nj_color_on_selected);
@@ -301,7 +301,7 @@ final class ControlCenterCards {
         card.setBackground(new Tint(context, Tint.Kind.CARD, tv ? Math.round(20 * density)
                 : res.getDimension(R.dimen.nj_radius_tile)));
         card.setOn(on);
-        if (tv) card.setStateListAnimator(Motion.controlFocus(context));
+        if (tv) card.setStateListAnimator(Motion.press(context));
         write(card, label, state);
         return card;
     }
@@ -446,7 +446,7 @@ final class ControlCenterCards {
         TextView hint = new TextView(context);
         hint.setText(cap);
         hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.stream_tile_cap_text));
-        hint.setTypeface(hint.getTypeface(), android.graphics.Typeface.BOLD);
+        hint.setTypeface(AppTheme.boldFace(context));
         hint.setTextColor(ContextCompat.getColor(context, R.color.nj_surface_control_center_label_secondary));
         hint.setGravity(Gravity.CENTER);
         android.graphics.drawable.GradientDrawable box = new android.graphics.drawable.GradientDrawable();
@@ -573,7 +573,7 @@ final class ControlCenterCards {
         // Selected state engages the Ruby Soft fill + rim while keeping standard click semantics.
         button.setSelected(true);
         button.setContentDescription(detail != null && detail.length() > 0 ? label + ", " + detail : label);
-        if (tv) button.setStateListAnimator(Motion.rowFocus(context));
+        if (tv) button.setStateListAnimator(Motion.press(context));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         params.setMargins(gap, gap / 2, gap, gap / 2);
@@ -612,7 +612,7 @@ final class ControlCenterCards {
         button.setBackground(new Tint(context, Tint.Kind.PRIMARY, height));
         button.setContentDescription(back == null ? label : label + ", " + back);
         ViewCompat.setAccessibilityHeading(button, false);
-        if (television(context)) button.setStateListAnimator(Motion.rowFocus(context));
+        if (television(context)) button.setStateListAnimator(Motion.press(context));
         return button;
     }
 }

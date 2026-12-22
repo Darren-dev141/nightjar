@@ -144,7 +144,6 @@ public final class ConnectingScreen {
         backdrop.setBake(false, activity.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT);
         backdrop.setFade(canvas, new float[] {0f, 0.55f, 1f}, new float[] {0f, 0.2f, 0.92f});
         backdrop.setDim(AppTheme.isHighContrast(activity) ? 0.85f : 1f);
-        backdrop.setAmbientListener((bitmap, animate) -> host.setAmbient(bitmap, animate, 0));
 
         dialog.setCancelable(true);
         dialog.setCanceledOnTouchOutside(false);
@@ -430,7 +429,6 @@ public final class ConnectingScreen {
             row.setMinimumHeight(Math.max(row.getMinimumHeight(), target));
         }
         rows.setVisibility(facts != null || test ? View.VISIBLE : View.GONE);
-        ActionSheet.styleRowGroup(rows);
         if (test) offerTest(actions);
         focusFirst(retryLabel != 0 ? retry : facts != null ? settings : back);
     }

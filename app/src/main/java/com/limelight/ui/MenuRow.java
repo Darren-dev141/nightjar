@@ -37,10 +37,7 @@ public final class MenuRow extends MaterialButton {
         android.content.res.Resources res = context.getResources();
         boolean tv = ControlCenterCards.television(context);
         setAllCaps(false);
-        setTextAppearance(context, R.style.TextAppearance_Nightjar_Label);
-        if (!tv) {
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        }
+        setTextAppearance(context, R.style.TextAppearance_Nightjar_RowName);
         setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0));
         setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         setSingleLine(false);
@@ -53,15 +50,15 @@ public final class MenuRow extends MaterialButton {
         setMinimumHeight(height);
         gap = Math.round(res.getDisplayMetrics().density * 8);
         chevronSize = Math.round(res.getDisplayMetrics().density * 18);
-        setPaddingRelative(gap * 2, gap / 2, gap * 2 + chevronSize, gap / 2);
+        setPaddingRelative(gap, gap / 2, gap * 2 + chevronSize, gap / 2);
         setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.ROW, res.getDimension(R.dimen.nj_radius_control)));
         chevron = AppCompatResources.getDrawable(context, R.drawable.settings_chevron);
-        valuePaint.setTextSize(tv ? res.getDimension(R.dimen.stream_menu_row_value)
-                : android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f, res.getDisplayMetrics()));
+        valuePaint.setTextSize(res.getDimension(R.dimen.nj_type_sub_size));
         valuePaint.setColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
-        valuePaint.setTypeface(getTypeface());
+        valuePaint.setTypeface(AppTheme.face(context));
+        valuePaint.setFontFeatureSettings("tnum");
         capPaint.setTextSize(res.getDimension(R.dimen.stream_tile_cap_text));
-        capPaint.setFakeBoldText(true);
+        capPaint.setTypeface(AppTheme.boldFace(context));
     }
 
     /**
@@ -111,7 +108,7 @@ public final class MenuRow extends MaterialButton {
         text.setSpan(new android.text.style.ForegroundColorSpan(valuePaint.getColor()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         setSingleLine(false);
         setMaxLines(2);
-        setPaddingRelative(gap * 2, gap, gap * 2 + chevronSize, gap);
+        setPaddingRelative(gap, gap, gap * 2 + chevronSize, gap);
         setText(text);
         value = null;
         setContentDescription(label + ", " + detail);

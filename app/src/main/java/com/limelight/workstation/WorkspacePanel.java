@@ -18,7 +18,6 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.SparseArray;
 import android.util.TypedValue;
-import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -305,7 +304,7 @@ public class WorkspacePanel extends LinearLayout {
                 && context.getTheme().resolveAttribute(R.attr.glassDetailCardFill, tv, true)) {
             return context;
         }
-        return new ContextThemeWrapper(context, R.style.AppTheme);
+        return AppTheme.wrapped(context);
     }
 
     /**
@@ -752,7 +751,7 @@ public class WorkspacePanel extends LinearLayout {
         TextView nameView = new TextView(ctx);
         nameView.setText(entry.name);
         TextViewCompat.setTextAppearance(nameView, R.style.TextAppearance_Nightjar_Body);
-        nameView.setTypeface(AppTheme.uiTypeface(ctx, true, Typeface.DEFAULT_BOLD));
+        nameView.setTypeface(AppTheme.strongFace(ctx));
         nameView.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
         nameView.setMaxLines(2);
         nameView.setEllipsize(TextUtils.TruncateAt.END);

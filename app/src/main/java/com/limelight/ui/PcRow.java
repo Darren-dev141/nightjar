@@ -73,7 +73,7 @@ public class PcRow extends FrameLayout {
         rim.setColor(highContrast ? ResourcesCompat.getColor(res, R.color.nj_hc_color_rim, null)
                 : MaterialColors.getColor(context, R.attr.glassGroupRim, 0x24FFFFFF));
         press.setColor(MaterialColors.getColor(context, R.attr.glassControlFill, 0x22FFFFFF));
-        ring = new FocusRing(this, false);
+        ring = new FocusRing(context);
     }
 
     @Override
@@ -195,13 +195,6 @@ public class PcRow extends FrameLayout {
         int h = shapeBottom();
         if (w != shapedW || h != shapedH) shape(w, h);
         boolean ringed = showsRing();
-        if (ringed) {
-            // The row's fill is see-through: the halo stays outside its shape.
-            int save = canvas.save();
-            canvas.clipPath(shape, android.graphics.Region.Op.DIFFERENCE);
-            ring.drawHalo(canvas, 0, 0, w, h, ringRadius());
-            canvas.restoreToCount(save);
-        }
         canvas.drawPath(shape, fill);
         if (!highContrast && startsGroup && endsGroup && sheen.getShader() != null) {
             canvas.drawPath(shape, sheen);

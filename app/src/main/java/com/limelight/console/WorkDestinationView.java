@@ -1007,7 +1007,7 @@ final class WorkDestinationView {
             sessionDot.setBackground(circleDrawable(dotColor));
             sessionStatusView.setText(R.string.ws_session_connected);
             sessionStatusView.setTextColor(text);
-            sessionStatusView.setTypeface(AppTheme.uiTypeface(context, true, Typeface.DEFAULT_BOLD));
+            sessionStatusView.setTypeface(AppTheme.strongFace(context));
         } else {
             int fill = colorAttr(R.attr.glassControlFill);
             int rim = colorAttr(R.attr.glassControlRim);
@@ -1016,7 +1016,7 @@ final class WorkDestinationView {
             sessionDot.setBackground(circleDrawable(text));
             sessionStatusView.setText(session == Session.INTERRUPTED ? R.string.ws_interrupted : R.string.ws_no_active_session);
             sessionStatusView.setTextColor(text);
-            sessionStatusView.setTypeface(AppTheme.uiTypeface(context, false, Typeface.DEFAULT));
+            sessionStatusView.setTypeface(AppTheme.face(context));
         }
     }
 

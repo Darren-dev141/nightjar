@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A TV's canvas is a tone darker, for a dark room. By day it is the same as everywhere. -->
+<resources>
+    <color name="glass_canvas">@color/nj_color_canvas_tv</color>
+    <color name="night_glass_canvas">@color/nj_color_canvas_tv</color>
+    <color name="night_surface">@color/nj_color_canvas_tv</color>
+</resources>

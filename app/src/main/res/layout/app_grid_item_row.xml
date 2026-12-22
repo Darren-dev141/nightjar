@@ -33,7 +33,7 @@
                 android:visibility="gone" />
         </LinearLayout>
         <ImageButton android:id="@id/grid_more" android:layout_width="48dp" android:layout_height="48dp"
-            android:background="@drawable/bg_icon_button" android:defaultFocusHighlightEnabled="false"
+            android:background="@drawable/button_quiet" android:defaultFocusHighlightEnabled="false"
             android:focusable="false" android:importantForAccessibility="yes" android:src="@drawable/ic_glass_more"
             app:tint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>

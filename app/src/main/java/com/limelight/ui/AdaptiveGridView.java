@@ -397,8 +397,6 @@ public class AdaptiveGridView extends GridView {
         }
     }
 
-    private final java.util.function.BooleanSupplier fastTravel = this::isFastTravel;
-
     @Override
     protected void layoutChildren() {
         View action = markedAction;
@@ -407,11 +405,7 @@ public class AdaptiveGridView extends GridView {
         if (!computers) {
             for (int i = 0; i < getChildCount(); i++) {
                 View child = getChildAt(i);
-                if (child instanceof GridCover) {
-                    GridCover cover = (GridCover) child;
-                    cover.setInstant(fastTravel);
-                    cover.update();
-                }
+                if (child instanceof GridCover) ((GridCover) child).update();
             }
         }
         // A rebuilt or recycled card no longer holds the marked button.

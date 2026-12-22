@@ -106,23 +106,25 @@ public final class RadialQuickWheelView extends View {
         countdownArcPaint.setStyle(Paint.Style.STROKE);
         countdownArcPaint.setStrokeCap(Paint.Cap.ROUND);
 
+        Typeface regular = AppTheme.face(context);
+        Typeface bold = AppTheme.boldFace(context);
         labelPaint.setTextAlign(Paint.Align.CENTER);
-        labelPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
+        labelPaint.setTypeface(regular);
 
         disabledLabelPaint.setTextAlign(Paint.Align.CENTER);
-        disabledLabelPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
+        disabledLabelPaint.setTypeface(regular);
 
         selectedLabelPaint.setTextAlign(Paint.Align.CENTER);
-        selectedLabelPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        selectedLabelPaint.setTypeface(bold);
 
         dangerSelectedLabelPaint.setTextAlign(Paint.Align.CENTER);
-        dangerSelectedLabelPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        dangerSelectedLabelPaint.setTypeface(bold);
 
         hubTitlePaint.setTextAlign(Paint.Align.CENTER);
-        hubTitlePaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        hubTitlePaint.setTypeface(bold);
 
         hubSubPaint.setTextAlign(Paint.Align.CENTER);
-        hubSubPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
+        hubSubPaint.setTypeface(regular);
 
         java.util.Arrays.fill(enabled, true);
         applyThemeColors();

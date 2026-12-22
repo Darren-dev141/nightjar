@@ -7,12 +7,15 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.util.LruCache;
 import android.view.Gravity;
 
+import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.AppCompatTextView;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.res.ResourcesCompat;
@@ -24,41 +27,45 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
- * What a game with no art shows in its cover's slot: a gradient pair and a soft disc picked by the title's hash, and the title.
- * The same title looks the same on Android and the desktop client (client/design/README.md, "No-art tile"). The loaders write the
- * title and show or hide this view like the plain text it replaces; the cover around it gives the sheen, the rim and the shadow.
+ * What a game with no art shows in its cover's slot: a stone in one of eight hues, cut into four flat facets by the title's hash, and
+ * the title at its bottom start. The same title looks the same on Android and the desktop client (nightjar_policy::tile, and
+ * client/design/README.md, "No-art tile"). The loaders write the title and show or hide this view like the plain text it replaces.
  */
 public class NoArtTile extends AppCompatTextView {
     private static final int FNV_OFFSET = 0x811C9DC5;
     private static final int FNV_PRIME = 0x01000193;
-    private static final int PAIRS = 12;
-    private static final float[][] DISC_AT = {{.74f, .62f}, {.26f, .7f}, {.8f, .42f}, {.5f, .78f}};
-    /** CSS's 165 degrees: down and a little to the right. */
-    private static final float GRADIENT_X = (float) Math.sin(Math.toRadians(165));
-    private static final float GRADIENT_Y = (float) -Math.cos(Math.toRadians(165));
+    private static final int HUES = 8;
+    /** Where the facets meet, as fractions of the tile's width and height. */
+    private static final float[][] MEET = {{.64f, .30f}, {.34f, .36f}, {.72f, .42f}, {.44f, .24f}};
+    /** Each facet's light: white at this strength above zero, black at its absolute value below. */
+    private static final float[] LIGHT = {.10f, .05f, -.08f, -.16f};
+    /** CSS's 145 degrees: down and to the end. */
+    private static final float GRADIENT_X = (float) Math.sin(Math.toRadians(145));
+    private static final float GRADIENT_Y = (float) -Math.cos(Math.toRadians(145));
     private static final float LINE_HEIGHT = 1.08f;
     private static final float TRACKING = -.01f;
+    private static final float GLYPH_TOP = .22f;
+    private static final float GLYPH_WIDTH = .46f;
     private static final int[][] PAIR = {
             {R.color.nj_tile_pair0_top, R.color.nj_tile_pair0_bottom}, {R.color.nj_tile_pair1_top, R.color.nj_tile_pair1_bottom},
             {R.color.nj_tile_pair2_top, R.color.nj_tile_pair2_bottom}, {R.color.nj_tile_pair3_top, R.color.nj_tile_pair3_bottom},
             {R.color.nj_tile_pair4_top, R.color.nj_tile_pair4_bottom}, {R.color.nj_tile_pair5_top, R.color.nj_tile_pair5_bottom},
             {R.color.nj_tile_pair6_top, R.color.nj_tile_pair6_bottom}, {R.color.nj_tile_pair7_top, R.color.nj_tile_pair7_bottom},
-            {R.color.nj_tile_pair8_top, R.color.nj_tile_pair8_bottom}, {R.color.nj_tile_pair9_top, R.color.nj_tile_pair9_bottom},
-            {R.color.nj_tile_pair10_top, R.color.nj_tile_pair10_bottom}, {R.color.nj_tile_pair11_top, R.color.nj_tile_pair11_bottom},
     };
     private static final int AMBIENT_W = 64;
     private static final int AMBIENT_H = 96;
-    private static final LruCache<Integer, Bitmap> AMBIENTS = new LruCache<>(PAIRS);
+    private static final LruCache<Integer, Bitmap> AMBIENTS = new LruCache<>(HUES);
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint disc = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path[] faces = {new Path(), new Path(), new Path(), new Path()};
     private final float titleScale;
     private final float titleMinScale;
     private final float insetScale;
-    private final float discScale;
-    private int shaderW;
-    private int shaderH;
-    private String shaderTitle;
+    private Drawable glyph;
+    private int shapedW;
+    private int shapedH;
+    private String shapedTitle;
     private int fittedWidth;
     private String fittedTitle;
 
@@ -72,11 +79,9 @@ public class NoArtTile extends AppCompatTextView {
         titleScale = ResourcesCompat.getFloat(res, R.dimen.nj_tile_title_scale);
         titleMinScale = ResourcesCompat.getFloat(res, R.dimen.nj_tile_title_min_scale);
         insetScale = ResourcesCompat.getFloat(res, R.dimen.nj_tile_inset_scale);
-        discScale = ResourcesCompat.getFloat(res, R.dimen.nj_tile_disc_scale);
-        disc.setColor(discColor(context));
         TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Nightjar_Title);
         setTextColor(Color.WHITE);
-        setGravity(Gravity.TOP | Gravity.START);
+        setGravity(Gravity.BOTTOM | Gravity.START);
         setMaxLines(3);
         setEllipsize(TextUtils.TruncateAt.END);
         setIncludeFontPadding(false);
@@ -93,44 +98,39 @@ public class NoArtTile extends AppCompatTextView {
         return hash;
     }
 
-    /** Which of the twelve gradient pairs this title gets. */
+    /** Which of the eight hues this title gets, by the rule the console's generated covers use. */
     public static int pairOf(String title) {
-        return Integer.remainderUnsigned(hash(title), PAIRS);
+        int hash = hash(title);
+        return ((hash >>> 5) ^ hash) & (HUES - 1);
     }
 
-    /** Which of the four disc places this title gets. */
-    public static int discOf(String title) {
-        return Integer.remainderUnsigned(hash(title) >>> 8, DISC_AT.length);
+    /** The four facets' corners as fractions of the tile, three points each: as {@code tile_facets} in nightjar_policy places them. */
+    static float[][] facets(String title) {
+        int hash = hash(title);
+        float[] meet = MEET[(hash >>> 8) & 3];
+        float start = .62f + .04f * ((hash >>> 10) & 3);
+        float end = .66f + .04f * ((hash >>> 12) & 3);
+        return new float[][] {
+                {meet[0], meet[1], 0f, 0f, 1f, 0f},
+                {meet[0], meet[1], 0f, 0f, 0f, start},
+                {meet[0], meet[1], 1f, 0f, 1f, end},
+                {meet[0], meet[1], 0f, start, 1f, end},
+        };
     }
 
-    /** The disc's centre as fractions of the tile's width and height. */
-    public static float[] discCentre(String title) {
-        return DISC_AT[discOf(title)].clone();
-    }
-
-    /** The title's gradient across a {@code w} by {@code h} face. */
+    /** The title's gradient across a {@code w} by {@code h} face, from the hue's top at the top start to its bottom. */
     public static Shader gradient(Context context, String title, int w, int h) {
         int[] pair = PAIR[pairOf(title)];
-        return gradient(ContextCompat.getColor(context, pair[0]), ContextCompat.getColor(context, pair[1]), w, h);
-    }
-
-    private static Shader gradient(int top, int bottom, int w, int h) {
         // The ends of a CSS gradient line, so the corners get the pure colours.
         float half = (Math.abs(w * GRADIENT_X) + Math.abs(h * GRADIENT_Y)) / 2f;
         float cx = w / 2f;
         float cy = h / 2f;
         return new LinearGradient(cx - GRADIENT_X * half, cy - GRADIENT_Y * half, cx + GRADIENT_X * half, cy + GRADIENT_Y * half,
-                top, bottom, Shader.TileMode.CLAMP);
-    }
-
-    /** White at the token's strength, for the disc here and on a PC's screen. */
-    public static int discColor(Context context) {
-        float alpha = ResourcesCompat.getFloat(context.getResources(), R.dimen.nj_tile_disc_alpha);
-        return (Math.round(alpha * 255f) << 24) | 0xFFFFFF;
+                ContextCompat.getColor(context, pair[0]), ContextCompat.getColor(context, pair[1]), Shader.TileMode.CLAMP);
     }
 
     /**
-     * What a tile gives the backdrop where a cover would give its art: its gradient, alone. One small bitmap per pair, the blur
+     * What a tile gives the backdrop where a cover would give its art: its gradient, alone. One small bitmap per hue, the blur
      * reads it like a cover.
      */
     public static Bitmap ambientSource(Context context, String title) {
@@ -143,6 +143,15 @@ public class NoArtTile extends AppCompatTextView {
         new Canvas(made).drawRect(0, 0, AMBIENT_W, AMBIENT_H, paint);
         AMBIENTS.put(pair, made);
         return made;
+    }
+
+    /** The PC's desktop and Big Picture show what they are; every other title is only its name. */
+    static int glyphOf(String title) {
+        switch (title.trim().toLowerCase(Locale.ROOT)) {
+            case "desktop": return R.drawable.ic_glass_pcs;
+            case "big picture": case "steam big picture": return R.drawable.ic_gamepad;
+            default: return 0;
+        }
     }
 
     @Override
@@ -180,20 +189,42 @@ public class NoArtTile extends AppCompatTextView {
         return getTextSize();
     }
 
+    private void shape(int w, int h, String title) {
+        shapedW = w;
+        shapedH = h;
+        shapedTitle = title;
+        fill.setShader(gradient(getContext(), title, w, h));
+        float[][] facets = facets(title);
+        for (int i = 0; i < faces.length; i++) {
+            float[] at = facets[i];
+            faces[i].rewind();
+            faces[i].moveTo(at[0] * w, at[1] * h);
+            faces[i].lineTo(at[2] * w, at[3] * h);
+            faces[i].lineTo(at[4] * w, at[5] * h);
+            faces[i].close();
+        }
+        int id = glyphOf(title);
+        glyph = id == 0 ? null : AppCompatResources.getDrawable(getContext(), id);
+        if (glyph == null) return;
+        glyph = glyph.mutate();
+        glyph.setTint(Color.WHITE);
+        int size = Math.round(w * GLYPH_WIDTH);
+        int top = Math.round(h * GLYPH_TOP);
+        glyph.setBounds((w - size) / 2, top, (w + size) / 2, top + size);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         int w = getWidth();
         int h = getHeight();
         String title = String.valueOf(getText());
-        if (w != shaderW || h != shaderH || !title.equals(shaderTitle)) {
-            shaderW = w;
-            shaderH = h;
-            shaderTitle = title;
-            fill.setShader(gradient(getContext(), title, w, h));
-        }
+        if (w != shapedW || h != shapedH || !title.equals(shapedTitle)) shape(w, h, title);
         canvas.drawRect(0, 0, w, h, fill);
-        float[] centre = DISC_AT[discOf(title)];
-        canvas.drawCircle(w * centre[0], h * centre[1], w * discScale / 2f, disc);
+        for (int i = 0; i < faces.length; i++) {
+            light.setColor((Math.round(Math.abs(LIGHT[i]) * 255f) << 24) | (LIGHT[i] > 0 ? 0xFFFFFF : 0));
+            canvas.drawPath(faces[i], light);
+        }
+        if (glyph != null) glyph.draw(canvas);
         super.onDraw(canvas);
     }
 }

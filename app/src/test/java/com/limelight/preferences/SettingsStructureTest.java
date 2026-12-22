@@ -577,7 +577,7 @@ public class SettingsStructureTest {
             android.widget.Button positive = confirm.getButton(AlertDialog.BUTTON_POSITIVE);
             assertEquals(com.google.android.material.color.MaterialColors.getColor(positive, R.attr.nightjarDangerText, 0),
                     positive.getCurrentTextColor());
-            assertEquals(R.drawable.dialog_button_danger, shadowOf(confirm.getButton(AlertDialog.BUTTON_POSITIVE).getBackground())
+            assertEquals(R.drawable.button_danger, shadowOf(confirm.getButton(AlertDialog.BUTTON_POSITIVE).getBackground())
                     .getCreatedFromResId());
             confirm.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
         }

@@ -296,7 +296,7 @@ public class StreamGlassTest {
             for (GlassControlDrawable.Kind kind : new GlassControlDrawable.Kind[] {GlassControlDrawable.Kind.KEY, GlassControlDrawable.Kind.GROUP}) {
                 GlassControlDrawable control = new GlassControlDrawable(activity, kind, 8);
                 assertEquals(kind + " is solid", solid, control.restFill());
-                assertEquals(kind + " has the light rim", rim, control.restRimTop());
+                assertEquals(kind + " has the light rim", rim, control.restRim());
             }
             assertEquals("the HUD is the menu's solid", 0xFF, Color.alpha(GlassPanelDrawable.hud(activity, new float[8]).fillColor()));
         }

@@ -250,7 +250,7 @@ public final class HostMenu {
 
     private void primary(int id, int icon, String label) {
         MaterialButton button = sheet.addAction(icon, label);
-        button.setTypeface(AppTheme.uiTypeface(activity, true, android.graphics.Typeface.DEFAULT_BOLD));
+        button.setTypeface(AppTheme.strongFace(activity));
         button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
                 Math.max(button.getTextSize(), activity.getResources().getDimension(R.dimen.nj_type_body_size)));
         choose(button, id);

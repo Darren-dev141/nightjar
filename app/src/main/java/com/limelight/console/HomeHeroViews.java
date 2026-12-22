@@ -259,7 +259,6 @@ abstract class HomeHeroViews {
             quit = root.findViewById(R.id.hero_quit);
             panel = root.findViewById(R.id.hero_panel);
             rows = root.findViewById(R.id.shelf_cards);
-            cover.setFocusScale(1.015f);
             cover.setOnClickListener(v -> {
                 if (game != null) listener.onGame(game);
             });

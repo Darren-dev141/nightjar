@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowLooper;
 
-/** What keeps a focus move cheap: no offscreen layer per dimmed cover, and only the two covers it concerns touched. */
+/** What keeps a focus move cheap: no offscreen layer per cover, and only the two covers it concerns touched. */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 30, application = Application.class)
@@ -43,10 +43,9 @@ public class CoverCardTest {
         elsewhere = new View(controller.get());
         elsewhere.setFocusableInTouchMode(true);
         root.addView(elsewhere);
-        CoverCard.Group group = new CoverCard.Group();
-        a = card(root, group);
-        b = card(root, group);
-        c = card(root, group);
+        a = card(root);
+        b = card(root);
+        c = card(root);
     }
 
     @After
@@ -54,67 +53,35 @@ public class CoverCardTest {
         controller.close();
     }
 
-    private CoverCard card(FrameLayout root, CoverCard.Group group) {
+    private CoverCard card(FrameLayout root) {
         CoverCard card = (CoverCard) LayoutInflater.from(root.getContext()).inflate(R.layout.console_card_cover, root, false);
         card.setFocusableInTouchMode(true);
-        card.setGroup(group);
         root.addView(card);
         return card;
     }
 
-    private static float dim(CoverCard card) {
-        return card.findViewById(R.id.console_cover_frame).getAlpha();
-    }
-
     @Test
-    public void aDimmedCoverNeedsNoOffscreenLayer() {
+    public void aCoverNeedsNoOffscreenLayer() {
         View frame = a.findViewById(R.id.console_cover_frame);
         assertTrue(frame instanceof CoverFrame);
-        assertFalse("each dimmed cover would otherwise cost a render pass on each frame", frame.hasOverlappingRendering());
+        assertFalse("each cover would otherwise cost a render pass on each frame", frame.hasOverlappingRendering());
+        assertFalse(a.hasOverlappingRendering());
     }
 
     @Test
-    public void aMoveBetweenCoversLeavesTheOthersAlone() {
-        // The standard look keeps the artwork at full brightness. Use a distinct alpha to exercise
-        // the optional dimming path and catch stale or flickering neighbours during traversal.
-        assertEquals(1f, (float) org.robolectric.util.ReflectionHelpers.getField(a, "dimAlpha"), 0f);
-        for (CoverCard card : new CoverCard[] {a, b, c}) {
-            org.robolectric.util.ReflectionHelpers.setField(card, "dimAlpha", .82f);
-        }
+    public void focusRingsTheCoverAndLeavesEveryOtherOneAlone() {
         assertTrue(a.requestFocus());
         ShadowLooper.idleMainLooper();
-        float stepped = dim(c);
-        assertTrue(stepped < 1f);
-        assertEquals(1f, dim(a), 0f);
-
-        assertTrue(elsewhere.requestFocus());
-        // The move's other half has not come yet: every cover undimming here would be redone a moment later.
-        assertEquals(stepped, dim(c), 0f);
-
+        assertTrue(a.showsFocus());
+        for (CoverCard card : new CoverCard[] {a, b, c}) {
+            assertEquals("nothing zooms", 1f, card.getScaleX(), 0f);
+            assertEquals("nothing dims", 1f, card.findViewById(R.id.console_cover_frame).getAlpha(), 0f);
+        }
         assertTrue(b.requestFocus());
         ShadowLooper.idleMainLooper();
-        assertEquals(1f, dim(b), 0f);
-        assertEquals(stepped, dim(a), 0f);
-        assertEquals(stepped, dim(c), 0f);
-    }
-
-    @Test
-    public void focusLeavingTheCoversBringsThemBack() {
-        assertTrue(a.requestFocus());
-        ShadowLooper.idleMainLooper();
-        assertTrue(elsewhere.requestFocus());
-        ShadowLooper.idleMainLooper();
-        assertEquals(1f, dim(b), 0f);
-        assertEquals(1f, dim(c), 0f);
-    }
-
-    @Test
-    public void aFocusedCoverRemovedFromTheScreenDoesNotLeaveTheOthersDimmed() {
-        assertTrue(a.requestFocus());
-        ShadowLooper.idleMainLooper();
-        ((FrameLayout) a.getParent()).removeView(a);
-        ShadowLooper.idleMainLooper();
-        assertEquals(1f, dim(c), 0f);
+        assertFalse(a.showsFocus());
+        assertTrue(b.showsFocus());
+        assertFalse(c.showsFocus());
     }
 
     @Test
@@ -138,11 +105,5 @@ public class CoverCardTest {
 
         art.setImageDrawable(new ColorDrawable(0x80FF0000));
         assertTrue(art.needsPlaceholder());
-    }
-
-    @Test
-    public void aShadowStopsWhereItNoLongerShows() {
-        // Three sigmas (60 here) filled a third more pixels with what no eye can tell from nothing.
-        assertEquals(45, GlassShadow.reachFor(40f));
     }
 }

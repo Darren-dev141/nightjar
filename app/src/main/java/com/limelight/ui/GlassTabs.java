@@ -166,7 +166,7 @@ public class GlassTabs extends LinearLayout {
         super.dispatchDraw(canvas);
         View focused = getFocusedChild();
         if (focused != null) {
-            if (ring == null) ring = new FocusRing(this, false);
+            if (ring == null) ring = new FocusRing(getContext());
             float edge = Math.max(inset, ring.outset());
             ring.drawRing(canvas, focused.getLeft() + edge, edge, focused.getRight() - edge, getHeight() - edge,
                     Math.max(0f, getResources().getDimension(R.dimen.nj_radius_control) - edge));
