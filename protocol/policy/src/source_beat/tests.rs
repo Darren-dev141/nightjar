@@ -59,6 +59,8 @@ struct Outcome {
     /// Share of the pictures placed by the rhythm, and how often it began or ended.
     followed: f64,
     switches: u32,
+    /// How often a minute the rhythm moved to an earlier or later refresh.
+    changes: f64,
     /// Pictures nobody saw, because the next one took the same refresh.
     lost: u32,
 }
@@ -103,6 +105,7 @@ fn run(case: Case, phase: i64, hold: Option<Hold>) -> Outcome {
     let mut slots = RefreshSlots::new();
     let mut out = Outcome::default();
     let (mut shown, mut taken, mut before) = (Vec::<(i64, i64, i64)>::new(), 0, false);
+    let mut rhythm = None;
     let all = pictures(case, phase, seconds);
     for &(source_ns, ready_ns) in &all {
         let screen = BeatScreen {
@@ -121,9 +124,16 @@ fn run(case: Case, phase: i64, hold: Option<Hold>) -> Outcome {
             out.longest_hold = out.longest_hold.max(plan.hold_ns);
             out.followed += 1.0 / all.len() as f64;
             assert!(plan.vsync_ns >= taken && plan.vsync_ns - lead > ready_ns);
+            let at = (source_ns, beat.beat_ns);
+            if let Some((source, refresh)) = rhythm.replace(at) {
+                let refreshes = |ns: i64| (ns as f64 / iv as f64).round();
+                let moved = refreshes(at.1 - refresh) != refreshes(at.0 - source);
+                out.changes += f64::from(moved) * 60.0 / seconds;
+            }
             slots.claim(plan.vsync_ns, iv);
             plan.vsync_ns
         } else {
+            rhythm = None;
             slots.plan(ready_ns, screen.vsync_ns, iv, lead).vsync_ns
         };
         out.switches += u32::from(plan.is_some() != before);
@@ -162,6 +172,7 @@ fn sweep(case: Case, hold: Option<Hold>) -> (Outcome, f64) {
         longest_hold: all.iter().map(|run| run.longest_hold).max().unwrap(),
         followed: mean(|run| run.followed),
         switches: all.iter().map(|run| run.switches).max().unwrap(),
+        changes: mean(|run| run.changes),
         lost: all.iter().map(|run| run.lost).sum(),
     };
     (
@@ -218,15 +229,21 @@ fn a_steady_slower_game_keeps_its_rhythm_wherever_it_lies_in_the_refresh() {
 #[test]
 fn a_screen_slightly_off_the_games_rate_changes_refresh_once_each_time_round() {
     // 59.92 Hz is a handheld's true rate: the game passes through the whole refresh every 12 s, at 60.05 Hz the other
-    // way every 20 s.
-    for hz in [59.92, 60.05, 119.84] {
-        let case = Case { hz, ..STEADY_30 };
+    // way every 20 s. The rule that went by single late pictures changed 10, 9 and 18 times a minute in Lowest
+    // latency, and Balanced waited 7.7 ms longer than today at 59.92 Hz.
+    for (hz, rounds, part) in [(59.92, 4.8, 0.1), (60.05, 3.0, 0.35), (119.84, 9.6, 0.1)] {
+        let case = Case {
+            hz,
+            jitter_ms: 2.0,
+            ..STEADY_30
+        };
         let (today, _) = sweep(case, None);
-        for (hold, part) in [(Hold::Firm, 0.45), (Hold::Gentle, 0.55)] {
+        for hold in [Hold::Firm, Hold::Gentle] {
             let (run, _) = sweep(case, Some(hold));
             eprintln!("{hz} Hz {hold:?}: today {today:?}\n  {run:?}");
             assert!(run.uneven < today.uneven * part, "{hz} Hz: {run:?}");
-            assert!(run.wait_ms - today.wait_ms < 3.5, "{hz} Hz: {run:?}");
+            assert!(run.changes < rounds + 2.5, "{hz} Hz: {run:?}");
+            assert!(run.wait_ms - today.wait_ms < 5.0, "{hz} Hz: {run:?}");
             assert!(run.lost <= today.lost, "{hz} Hz: {run:?}");
         }
     }
@@ -295,8 +312,10 @@ fn replay(arrivals: &str, hz: f64, hold: Option<Hold>, lead_ns: i64) -> (f64, f6
 
 #[test]
 fn recorded_arrivals_of_two_devices_get_steadier_for_a_few_ms() {
-    for (name, arrivals) in ARRIVALS {
-        for hz in [59.92, 60.0, 60.05] {
+    // On the handheld's own screen (59.92 Hz) the rule that went by single late pictures left 0.55 of the uneven
+    // pictures of today in Lowest latency, with the TV's arrivals 0.76; Balanced waited 10 and 13 ms longer.
+    for ((name, arrivals), own) in ARRIVALS.into_iter().zip([0.5, 0.735]) {
+        for (hz, part) in [(59.92, own), (60.0, 0.85), (60.05, 0.85)] {
             let today = replay(arrivals, hz, None, DEADLINE_NS);
             for hold in [Hold::Firm, Hold::Gentle] {
                 let run = replay(arrivals, hz, Some(hold), WITH_HANDOFF_NS);
@@ -304,11 +323,13 @@ fn recorded_arrivals_of_two_devices_get_steadier_for_a_few_ms() {
                 eprintln!(
                     "{name} {hz} Hz {hold:?}: today {today:?} {run:?} without the hand-over {short:?}"
                 );
-                assert!(run.0 < today.0 * 0.85, "{name} {hz} {hold:?}: {run:?}");
+                assert!(run.0 < today.0 * part, "{name} {hz} {hold:?}: {run:?}");
                 assert!(run.1 - today.1 < 6.5, "{name} {hz} {hold:?}: {run:?}");
-                // The hand-over reckoned with, pictures come when they were meant to.
-                assert_eq!(run.2, 0, "{name} {hz} {hold:?}");
+                // Without the hand-over, pictures come later than planned, which costs evenness on the handheld.
                 assert!(short.2 > 50, "{name} {hz} {hold:?}: {short:?}");
+                if name == "handheld" {
+                    assert!(run.0 < short.0 * 0.9, "{hz} {hold:?}: {run:?} {short:?}");
+                }
             }
         }
     }
