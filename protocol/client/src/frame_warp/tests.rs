@@ -860,3 +860,107 @@ fn sub_threshold_inactive_shift_zeroes_pixels_and_uv() {
     assert_eq!(warp.pixels, [0.0, 0.0]);
     assert_eq!(warp.uv, [0.0, 0.0]);
 }
+
+/// A missing picture's place: the held one is drawn where the host's moves lead, joined with the
+/// input the missing one does not show yet, through the homography every shader draws.
+#[test]
+fn a_picture_that_stands_in_for_a_later_one_joins_the_moves_with_the_input() {
+    use rubylight_protocol::motion_cover::Step;
+    let step = Move([1.004, 0.001, 0.012, -0.001, 1.003, -0.002, 0.02, 0.01]);
+    let period = Duration::from_micros(16_667);
+    let delay = Duration::from_millis(12);
+    for warps in [false, true] {
+        let warp = FrameWarp::asking(None, 0, warps, true);
+        assert_eq!((warp.warps(), warp.covers()), (warps, true));
+        warp.set_fps(60.0);
+        warp.set_picture(1000, 500);
+        let epoch = Instant::now();
+        let at = |frame: u32| epoch + period * frame;
+        if warps {
+            warp.request(true);
+            warp.on_model(model(true, false));
+        }
+        for frame in 1..=34u32 {
+            let moves = Moves {
+                frame,
+                skip: 0,
+                steps: vec![Step::Moved(step); 6],
+            };
+            warp.on_moves_at(&moves, at(frame));
+            if warps {
+                warp.on_tags(&tags(&[Tag {
+                    frame,
+                    mouse_x: 0,
+                    ..Tag::default()
+                }]));
+            }
+            if frame <= 30 {
+                let drawn = warp.warp_at(frame, at(frame) + delay);
+                assert_eq!((drawn.ahead, drawn.active), (0, false), "frame {frame}");
+                assert!(drawn.armed, "a renderer keeps looking");
+            }
+        }
+        // 40 counts the pictures do not show yet, half a pixel each against the hand.
+        warp.note_mouse(40, 0);
+        let late = at(33) + delay + period * 9 / 10;
+        assert!(warp.peek_at(30, late).active);
+        assert_eq!(
+            warp.status().cover.unwrap().pictures,
+            0,
+            "a peek counts nothing"
+        );
+        let drawn = warp.warp_at(30, late);
+        assert_eq!(drawn.ahead, 3, "{drawn:?}");
+        assert!(drawn.active);
+        assert_eq!(warp.status().cover.unwrap().pictures, 3);
+        let input = if warps { -0.02 } else { 0.0 };
+        for p in [[0.5f32, 0.5], [0.1, 0.9], [0.95, 0.2]] {
+            // Undo the input's shift, then follow the three moves back.
+            let mut from = [p[0] - 0.5 - input, p[1] - 0.5];
+            for _ in 0..3 {
+                from = step.apply(from);
+            }
+            let found = source_homography(p, drawn.uv, drawn.lens, [drawn.v2[2], drawn.v2[3]]);
+            for (found, wanted) in found.iter().zip(from) {
+                assert!(
+                    (found - 0.5 - wanted).abs() < 1e-3,
+                    "{p:?}: {found} for {wanted}, with Frame Warp: {warps}"
+                );
+            }
+        }
+        assert!((drawn.pixels[0] - drawn.uv[0] * 1000.0).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn a_picture_that_only_grows_is_not_taken_for_one_that_stands_still() {
+    let grown = Move([0.99, 0.0, 0.0, 0.0, 0.99, 0.0, 0.0, 0.0]);
+    let placed = Placed {
+        target: 8,
+        ahead: 1,
+        by: grown,
+    };
+    let warp = Warp::default().on(&placed, DEFAULT_ROW, (1000, 500));
+    assert!(warp.active && warp.uv != [0.0, 0.0], "{warp:?}");
+    let still = Placed {
+        by: Move::STILL,
+        ..placed
+    };
+    let warp = Warp::default().on(&still, DEFAULT_ROW, (1000, 500));
+    assert_eq!((warp.active, warp.ahead), (false, 1));
+}
+
+#[test]
+fn a_host_keeps_only_what_it_offers() {
+    let both = FrameWarp::asking(None, 0, true, true);
+    assert!(both.keep_offered(&[0x5559]));
+    assert_eq!((both.warps(), both.covers()), (false, true));
+    assert_eq!(both.status().cover, Some(Default::default()));
+    let both = FrameWarp::asking(None, 0, true, true);
+    assert!(both.keep_offered(&[0x5543, 0x5549]));
+    assert_eq!((both.warps(), both.covers()), (true, false));
+    assert!(both.status().warps && both.status().cover.is_none());
+    assert!(!FrameWarp::asking(None, 0, false, true).keep_offered(&[0x5543]));
+    let plain = FrameWarp::new(None, 0);
+    assert!(plain.warps() && !plain.covers() && !plain.cover_pending());
+}

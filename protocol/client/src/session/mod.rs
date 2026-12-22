@@ -179,7 +179,8 @@ pub struct SessionConfig {
     pub roaming: RoamingConfig,
     /// Frame Warp: the session counts input for it, asks a host that lists 0x5543 for its
     /// model, tags and HUD mask, and feeds them in. The app hands the same state to its
-    /// presenter.
+    /// presenter. Motion cover (0x5559) runs through it too, with Frame Warp or alone
+    /// ([`crate::frame_warp::FrameWarp::asking`]).
     pub frame_warp: Option<Arc<crate::frame_warp::FrameWarp>>,
     /// The host advertised `CursorShapeVersion` 2: cursor shape requests ask for up to 127
     /// pixels a side instead of the version 1 maximum of 96, and version 2 images carry the

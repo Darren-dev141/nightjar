@@ -84,6 +84,9 @@ pub struct LaunchRequest {
     /// Opts this stream into Couch Party Audio control sync (`rlPartyAudio=1`, `0x554C`) when
     /// the host advertises [`Feature::PartyAudio`].
     pub party_audio: bool,
+    /// Asks a host that offers [`Feature::MotionCover`] for the picture's moves
+    /// (`rlMotionCover=1`, control message 0x5559). Only a stream with a picture asks.
+    pub motion_cover: bool,
     /// The display's luminance, sent at launch to hosts other than Rubylight (which gets it in
     /// the DisplayCaps control message); `None` leaves it to the host.
     pub display_luminance: Option<DisplayLuminance>,
@@ -142,6 +145,7 @@ impl Default for LaunchRequest {
             clipboard_sync: false,
             launch_curtain: false,
             party_audio: false,
+            motion_cover: false,
             display_luminance: None,
             hdr_calibration: None,
             rtx_hdr: None,
@@ -485,6 +489,12 @@ impl LaunchRequest {
             q.push_str(&format!(
                 "&{}=1",
                 rubylight_protocol::party_audio::LAUNCH_PARAMETER
+            ));
+        }
+        if self.motion_cover && self.role == AppRole::Stream && caps.has(Feature::MotionCover) {
+            q.push_str(&format!(
+                "&{}=1",
+                rubylight_protocol::motion_cover::LAUNCH_PARAMETER
             ));
         }
         if self.role == AppRole::Stream && caps.has(Feature::AckedLtr) {

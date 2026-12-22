@@ -465,6 +465,28 @@ fn power_update_and_pairing_approve_follow_native_permissions() {
 }
 
 #[test]
+fn motion_cover_follows_its_serverinfo_version() {
+    let caps = |field: &str| {
+        let xml = format!(
+            "<root status_code=\"200\"><appversion>7.1.431.-1</appversion>\
+             <RustHostVersion>8.0.2</RustHostVersion>{field}</root>"
+        );
+        super::super::serverinfo::ServerInfo::parse(&xml, 47989)
+            .unwrap()
+            .capabilities
+    };
+    let offered = caps("<MotionCoverVersion>1</MotionCoverVersion>");
+    assert!(offered.has(Feature::MotionCover) && !offered.has(Feature::FrameWarp));
+    // A later version only adds to the messages.
+    assert!(caps("<MotionCoverVersion>2</MotionCoverVersion>").has(Feature::MotionCover));
+    for older in ["", "<MotionCoverVersion>0</MotionCoverVersion>"] {
+        assert!(!caps(older).has(Feature::MotionCover), "{older}");
+    }
+    let json = offered.to_versioned_json().unwrap();
+    assert!(HostCapabilities::from_versioned_json(&json).has(Feature::MotionCover));
+}
+
+#[test]
 fn frame_warp_needs_frame_warp_protocol_2() {
     let xml =
         include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");

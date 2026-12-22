@@ -373,11 +373,26 @@ pub(super) fn start(
         if stream.fps > 0 {
             warp.set_fps(stream.fps as f32);
         }
+        if let (Ok(width), Ok(height)) = (u16::try_from(stream.width), u16::try_from(stream.height))
+        {
+            warp.set_picture(width, height);
+        }
+        let (warps, covers) = (warp.warps(), warp.covers());
+        warp.keep_offered(&outcome.host_control_messages);
         // A host that did not announce the meta (0x5549) refuses the request here: nothing goes
         // out, and the stream runs without Frame Warp.
-        match control.send(ClientMessage::FrameWarpRequest(warp.request(true))) {
-            Ok(()) => listener.log("Frame Warp: asked the host for its model, tags, HUD mask and meta"),
-            Err(error) => listener.log(&format!("Frame Warp: the host does not offer it ({error:?})")),
+        if warps {
+            match control.send(ClientMessage::FrameWarpRequest(warp.request(true))) {
+                Ok(()) => listener.log("Frame Warp: asked the host for its model, tags, HUD mask and meta"),
+                Err(error) => listener.log(&format!("Frame Warp: the host does not offer it ({error:?})")),
+            }
+        }
+        if covers {
+            let request = rubylight_protocol::motion_cover::Request { enabled: true };
+            match control.send(ClientMessage::MotionCoverRequest(request)) {
+                Ok(()) => listener.log("Motion cover: asked the host how the pictures move"),
+                Err(error) => listener.log(&format!("Motion cover: the host does not offer it ({error:?})")),
+            }
         }
     }
     let events = parts.shared.clone();

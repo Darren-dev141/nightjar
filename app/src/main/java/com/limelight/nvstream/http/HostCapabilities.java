@@ -63,6 +63,8 @@ public final class HostCapabilities {
         /** CursorShapeVersion 3: the PC reports its cursor's state, so the mouse switches modes by itself. */
         AUTOMATIC_MOUSE(R.string.host_feature_automatic_mouse),
         FRAME_WARP(R.string.host_feature_frame_warp),
+        /** MotionCoverVersion: the PC says how each picture moved, to bridge missing ones. */
+        MOTION_COVER(0),
         NATIVE_API(0),
         SLEEP(0),
         FILE_UPLOAD(0),
