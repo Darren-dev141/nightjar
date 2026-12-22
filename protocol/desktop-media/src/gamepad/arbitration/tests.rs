@@ -1074,19 +1074,34 @@ fn slow_sc26_worker_does_not_stall_main_thread_or_mark_applied_before_handle_clo
 
     // Hold the worker inside `restore_lizard_mode` (simulating a >250ms HID I/O stall).
     st.lock().unwrap().allow_close = false;
-    let claim = registry.claim(
-        registry.owner(),
-        Forwarded::new(VALVE_VENDOR_ID, SC26_USB_PRODUCT_ID, "1-11"),
-    );
-
-    assert!(pads.arbitration_due());
-    let _ = pads.arbitrate(None, false);
-    // An `arbitrate` that waited for the worker would return only after the stall gave up
-    // and the device closed.
+    // The first claim stalls the worker; the next two are for other devices, but each asks the
+    // stalled worker again.
+    let mut claims = Vec::new();
+    let mut shortest = Duration::MAX;
+    for (vid, pid, busid) in [
+        (VALVE_VENDOR_ID, SC26_USB_PRODUCT_ID, "1-11"),
+        (0x1234, 0x0001, "1-12"),
+        (0x1234, 0x0002, "1-13"),
+    ] {
+        claims.push(registry.claim(registry.owner(), Forwarded::new(vid, pid, busid)));
+        assert!(pads.arbitration_due());
+        let started = Instant::now();
+        let _ = pads.arbitrate(None, false);
+        shortest = shortest.min(started.elapsed());
+    }
+    let claim = &claims[0];
+    // An `arbitrate` that waited for the worker without a limit would return only after the
+    // stall gave up and the device closed.
     assert_eq!(
         st.lock().unwrap().closes,
         0,
         "arbitrate must not block main thread waiting on slow SC26 worker"
+    );
+    // One that waited with a limit, 250 ms once, would take that long every time, while a busy
+    // machine delays only some of the calls.
+    assert!(
+        shortest < Duration::from_millis(100),
+        "every arbitrate waited for the slow SC26 worker, the shortest {shortest:?}"
     );
     assert!(
         pads.arbitration_due(),
