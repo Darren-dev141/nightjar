@@ -653,7 +653,13 @@ public class ComputerManagerService extends Service {
                     applyNetworkChange(false, atMs);
                 }
             };
-            connMgr.registerDefaultNetworkCallback(networkCallback);
+            try {
+                connMgr.registerDefaultNetworkCallback(networkCallback);
+            } catch (RuntimeException e) {
+                // Some devices refuse it (WorkManager guards the same call for them): the PCs are still polled.
+                LimeLog.warning("PC list: could not follow network changes: " + e);
+                networkCallback = null;
+            }
         }
     }
 
