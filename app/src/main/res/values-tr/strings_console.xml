@@ -70,4 +70,13 @@
     <string name="console_pc_off_body">Bilgisayarın uyku modunda olmadığını, ağa bağlı olduğunu ve yayın uygulamasının çalıştığını kontrol edin.</string>
     <string name="console_pc_off_title">Bilgisayara ulaşılamıyor</string>
     <string name="console_host_cached_games">Kayıtlı oyunlar: %1$d</string>
+    <string name="game_update_waiting">Güncelleme bekliyor</string>
+    <string name="game_update_waiting_size">Güncelleme bekliyor, %1$s</string>
+    <string name="game_update_running_percent">Güncelleniyor, %%%1$d</string>
+    <string name="game_update_running">Güncelleniyor…</string>
+    <string name="game_update_paused">Güncelleme duraklatıldı</string>
+    <string name="game_update_paused_percent">Güncelleme duraklatıldı, %%%1$d</string>
+    <string name="game_update_now">Şimdi güncelle</string>
+    <string name="game_update_asked">%1$s uygulamasından %2$s oyununu güncellemesi istendi</string>
+    <string name="game_update_failed">%1$s güncellenemedi</string>
 </resources>

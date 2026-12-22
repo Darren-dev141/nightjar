@@ -76,4 +76,13 @@
     <string name="console_pc_off_body">Перевірте, чи ПК не в режимі сну, чи підключений до мережі й чи працює програма для трансляції.</string>
     <string name="console_pc_off_title">ПК недоступний</string>
     <string name="console_host_cached_games">Збережених ігор: %1$d</string>
+    <string name="game_update_waiting">Очікує оновлення</string>
+    <string name="game_update_waiting_size">Очікує оновлення, %1$s</string>
+    <string name="game_update_running_percent">Оновлення, %1$d%%</string>
+    <string name="game_update_running">Оновлення…</string>
+    <string name="game_update_paused">Оновлення призупинено</string>
+    <string name="game_update_paused_percent">Оновлення призупинено, %1$d%%</string>
+    <string name="game_update_now">Оновити зараз</string>
+    <string name="game_update_asked">Запит надіслано в %1$s: оновити %2$s</string>
+    <string name="game_update_failed">Не вдалося оновити: %1$s</string>
 </resources>

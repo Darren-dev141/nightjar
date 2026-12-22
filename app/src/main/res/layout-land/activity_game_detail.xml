@@ -92,6 +92,11 @@
                             android:layout_marginStart="@dimen/space_s" android:minHeight="52dp"
                             android:text="@string/files_refresh" app:icon="@drawable/ic_refresh" android:visibility="gone"
                             android:nextFocusLeft="@id/detail_favourite" />
+                        <com.limelight.ui.GlassButton android:id="@+id/detail_update" style="@style/Widget.Nightjar.Glass.Control"
+                            android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/space_s" android:minHeight="52dp"
+                            android:text="@string/game_update_now" app:icon="@drawable/ic_download" android:visibility="gone"
+                            android:nextFocusLeft="@id/detail_favourite" />
                     </com.limelight.ui.WrapRow>
 
                     <include layout="@layout/view_detail_more_cards" />

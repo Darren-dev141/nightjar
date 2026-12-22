@@ -15,6 +15,7 @@ import com.limelight.computers.GameAction;
 import com.limelight.computers.RelaySender;
 import com.limelight.nativeapi.ConsoleRepository;
 import com.limelight.nativeapi.ConsoleSnapshot;
+import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeCapabilities;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
@@ -54,6 +55,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     private static final long DEBOUNCE_MS = 250;
     /** As long as Pair stays off on a pairing link's question ({@code nightjar_policy::play_link}). */
     static final long LINK_PRESS_GUARD_MS = 1000;
+    /** A store takes a moment to start the update it was asked for; the page then reads the PC again. */
+    private static final long UPDATE_TAKEN_UP_MS = 3_000;
 
     /** An automatic start: waiting for the PIN screen to clear, then the network, counting down, then going to the game. */
     enum Auto { OFF, WAITING, NETWORK, COUNTING, GOING }
@@ -106,6 +109,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
 
     /** Whether the game is starred, as last read; the toggle flips it and re-renders without a reload. */
     boolean favouriteCache;
+    /** An Update now is on its way to the PC. */
+    private boolean askingUpdate;
     /** Counts toggles, so a read that began before one cannot undo it. */
     private int favouriteVersion;
     /** Host control as last read; a host that did not answer counts as without. */
@@ -215,7 +220,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         heldNow = laidOutFor;
         setContentView(R.layout.activity_game_detail);
         UiHelper.notifyNewRootView(this);
-        views.bind(hostUuid, appId, titleExtra, hostNameExtra, this::onEnd, this::onFavourite);
+        views.bind(hostUuid, appId, titleExtra, hostNameExtra, this::onEnd, this::onFavourite, this::onUpdate);
 
         feed = new HostFeed(this, this);
         feed.bind();
@@ -694,6 +699,49 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         playWhenReady = true;
         waker.start();
         render(model, computer);
+    }
+
+    /** Update now: the PC asks the game's store. No stream starts, and the page's line says when the store acts on it. */
+    private void onUpdate() {
+        ConsoleRepository repo = repository;
+        ComputerDetails computer = currentHost();
+        GameDetailModel asked = model;
+        if (askingUpdate || repo == null || computer == null || asked == null || !asked.offersUpdate()) return;
+        // The button stays enabled: disabling it would throw a controller's focus off it.
+        askingUpdate = true;
+        ComputerDetails pc = new ComputerDetails(computer);
+        String installId = asked.source.installId;
+        String storeName = Stores.name(asked.source.storeSource, asked.source.storeName);
+        worker.execute(() -> {
+            boolean sent = false;
+            NativeApiException refused = null;
+            try {
+                sent = repo.updateGame(pc, installId);
+            } catch (NativeApiException e) {
+                com.limelight.LimeLog.warning("Could not ask for the game's update: " + e);
+                refused = e;
+            }
+            final boolean told = sent;
+            final NativeApiException error = refused;
+            runOnUiThread(() -> {
+                askingUpdate = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (error != null) {
+                    if (shown) {
+                        com.limelight.utils.Dialog.displayDialog(this, getString(R.string.game_update_failed, asked.title),
+                                com.limelight.nativeapi.HostErrorText.of(getResources(), error), false);
+                    }
+                    return;
+                }
+                // Not asked: up to date or updating by now, which the fresh line says.
+                if (told) {
+                    android.widget.Toast.makeText(this, getString(R.string.game_update_asked,
+                            storeName == null ? asked.hostName : storeName, asked.title), android.widget.Toast.LENGTH_LONG).show();
+                }
+                loadedSignature = null;
+                scheduleReloadDelayed(UPDATE_TAKEN_UP_MS);
+            });
+        });
     }
 
     private void onFavourite() {

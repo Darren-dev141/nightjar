@@ -120,6 +120,12 @@
                         android:text="@string/settings" android:contentDescription="@string/game_settings_action"
                         app:icon="@drawable/ic_tune"
                         android:nextFocusUp="@id/detail_play" />
+                    <com.limelight.ui.GlassButton android:id="@+id/detail_update" style="@style/Widget.Nightjar.Glass.Control"
+                        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:layout_marginStart="10dp" android:minHeight="48dp"
+                        android:paddingStart="10dp" android:paddingEnd="10dp"
+                        android:text="@string/game_update_now" app:icon="@drawable/ic_download" android:visibility="gone"
+                        android:nextFocusUp="@id/detail_play" />
                 </com.limelight.console.GameDetailActions>
 
                 <!-- Modular Stream & controls card. -->
