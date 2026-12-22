@@ -370,10 +370,7 @@ impl Hosts {
                 let client = request_client(&manager, &reach)?;
                 let der =
                     execute_pair_for_entry(&client, &PairSecret::Pin(pin), &reach.entry, false)
-                        .map_err(|kind| {
-                            let advice = pair_failure_advice(kind);
-                            words::pair_failure_text(advice, kind, client.take_pairing_refusal())
-                        })?;
+                        .map_err(|kind| pair_failure(kind, client.take_pairing_refusal()))?;
                 manager
                     .save_pairing(&reach, &der)
                     .map_err(|e| e.to_string())?;
@@ -935,6 +932,11 @@ fn typed_address(endpoint: &EndpointSlot) -> String {
     }
 }
 
+/// Why the pairing failed, with the PC's own `said` reason where it gives a better one.
+fn pair_failure(kind: PairFailureKind, said: Option<String>) -> String {
+    words::pair_failure_text(pair_failure_advice(kind), kind, said)
+}
+
 /// The desktop's words for a failed pairing. The TV shows a PIN and never reads a link, so a PC
 /// with another certificate is one that failed its identity check.
 fn pair_failure_advice(kind: PairFailureKind) -> &'static str {
@@ -997,6 +999,32 @@ mod tests {
         assert_eq!(
             add_failure_text(LinkAddOutcome::Unreachable),
             failure_text::no_pc_there_text()
+        );
+    }
+
+    #[test]
+    fn a_pc_that_refuses_to_pair_says_why() {
+        let quote = |reason: &str| format!("The PC says: “{reason}”");
+        let refused = PairFailureKind::Refused;
+        // What happened and what to do: the PC's reason stands alone.
+        let whole = "Pairing is turned off on this PC. Turn it on under Devices, then try again.";
+        assert_eq!(pair_failure(refused, Some(whole.into())), quote(whole));
+        // Only what happened: Nightjar's advice comes first.
+        let short = "Pairing is disabled";
+        assert_eq!(
+            pair_failure(refused, Some(short.into())),
+            format!("{}\n\n{}", words::PAIR_DECLINED, quote(short))
+        );
+        // No reason, or one for something Nightjar knows better.
+        assert_eq!(pair_failure(refused, None), words::PAIR_DECLINED);
+        assert_eq!(
+            pair_failure(PairFailureKind::PinWrong, Some(whole.into())),
+            words::PAIR_PIN_WRONG
+        );
+        // The TV reads no link: another certificate is a PC that failed its identity check.
+        assert_eq!(
+            pair_failure(PairFailureKind::LinkCertMismatch, Some(whole.into())),
+            words::PAIR_UNVERIFIED
         );
     }
 
