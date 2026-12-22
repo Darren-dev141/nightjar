@@ -1362,10 +1362,12 @@ impl App {
         {
             let _ = (wait, menu_frame, menu_visible);
             let pads_open = !self.pads.pads.is_empty();
-            if self
-                .pad_poll
-                .next_in(now, pads_open, true, pad_active, true)
-                .is_zero()
+            // Input that started this pass is read in it, before the next poll is due.
+            if crate::ios_main::take_pad_moved()
+                || self
+                    .pad_poll
+                    .next_in(now, pads_open, true, pad_active, true)
+                    .is_zero()
             {
                 // SAFETY: SDL joystick update on the main thread.
                 unsafe { SDL_UpdateJoysticks() };

@@ -733,10 +733,7 @@ impl Streaming {
                         }
 
                         // 2. Mobile 6-mode touch engine (Trackpad, Touchpad, Direct, LocalCursor, MultiTouch, Off).
-                        let touch_cfg = super::mobile_runtime::MobileRuntime::touch_config(
-                            &self.settings,
-                            self.facts.touch,
-                        );
+                        let touch_cfg = self.mobile.touch_config(&self.settings, self.facts.touch);
                         if self.mobile.last_video_rect.is_none() {
                             let mut area = (0, 0);
                             SDL_GetCurrentRenderOutputSize(renderer, &mut area.0, &mut area.1);
@@ -750,7 +747,7 @@ impl Streaming {
                             fallback = Some((rect, area));
                         }
                         let vp = self.mobile.video_viewport(fallback, (win_w, win_h));
-                        if self.settings.flip_screen {
+                        if self.flips_picture() {
                             flipped_touch = Some(self.mobile.flipped_touch(vp, f.x, f.y));
                         }
                         let (fx, fy) = flipped_touch.unwrap_or((f.x, f.y));
@@ -908,8 +905,11 @@ impl Streaming {
                         );
                         (rect, area)
                     });
+                    let mut surface = (0, 0);
+                    SDL_GetCurrentRenderOutputSize(renderer, &mut surface.0, &mut surface.1);
+                    let (rect, area) = self.mobile.picture_on_surface((rect, area), surface);
                     let mut flipped;
-                    let event = if self.settings.flip_screen
+                    let event = if self.flips_picture()
                         && cfg!(target_os = "ios")
                         && kind != SDL_EVENT_PEN_PROXIMITY_OUT
                     {

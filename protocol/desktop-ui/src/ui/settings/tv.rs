@@ -290,6 +290,9 @@ mod tests {
             assert!(hidden.contains(&"color_lut"));
             assert!(hidden.contains(&"pin_lock"));
         }
+        for shown in ["check_updates", "check_updates_now"] {
+            assert!(!APPLE_TV_HIDDEN.contains(&shown), "{shown}");
+        }
         assert!(hides("color_lut"));
         assert!(hides("pin_lock"));
         assert_eq!(hides("hdr_calibration"), !cfg!(target_os = "tvos"));

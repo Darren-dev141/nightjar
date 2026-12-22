@@ -31,8 +31,18 @@ pub enum LensSupport {
     Available,
     /// No picture yet.
     Starting,
-    /// A display plane shows the decoder's picture (Linux without a desktop): nothing draws it.
+    /// Nothing draws the picture in this window: a display plane shows the decoder's (Linux without
+    /// a desktop), or it is on a connected monitor and this screen is its touchpad.
     Planes,
+}
+
+/// `elsewhere`: the picture is on a display plane or a connected monitor. `drawn`: one was shown here.
+fn support(elsewhere: bool, drawn: bool) -> LensSupport {
+    match (elsewhere, drawn) {
+        (true, _) => LensSupport::Planes,
+        (false, true) => LensSupport::Available,
+        (false, false) => LensSupport::Starting,
+    }
 }
 
 /// The lens of one stream as it is drawn.
@@ -144,13 +154,10 @@ fn cut(lens: &Draw, output: (i32, i32), picture: &SDL_FRect) -> Option<(SDL_Rect
 impl Streaming {
     /// Whether the picture can be magnified, for the Control Center's tile.
     pub fn lens_support(&self) -> LensSupport {
-        if self.kms_usable() {
-            LensSupport::Planes
-        } else if self.first_frame && self.mobile.last_video_rect.is_some() {
-            LensSupport::Available
-        } else {
-            LensSupport::Starting
-        }
+        support(
+            self.kms_usable() || self.on_monitor(),
+            self.first_frame && self.mobile.last_video_rect.is_some(),
+        )
     }
 
     /// Shows, moves or, with None, takes away the lens.
@@ -279,6 +286,14 @@ mod tests {
 
     fn draw(lens: Rect, spot: (f32, f32), zoom: f32) -> Draw {
         Draw { lens, spot, zoom }
+    }
+
+    #[test]
+    fn a_picture_on_a_monitor_or_a_display_plane_has_no_lens_here() {
+        assert_eq!(support(true, true), LensSupport::Planes);
+        assert_eq!(support(true, false), LensSupport::Planes);
+        assert_eq!(support(false, true), LensSupport::Available);
+        assert_eq!(support(false, false), LensSupport::Starting);
     }
 
     #[test]

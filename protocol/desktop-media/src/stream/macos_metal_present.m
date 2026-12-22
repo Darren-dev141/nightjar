@@ -8,6 +8,7 @@
 #import <AppKit/AppKit.h>
 #endif
 #import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #include <os/lock.h>
 #include <stdbool.h>
@@ -157,3 +158,72 @@ void nj_display_link_free(void *link_ptr) {
     }
 }
 #pragma clang diagnostic pop
+
+// --- When the display showed SDL's presents (MTLDrawable presentedTime, macOS 10.15.4, iOS 10.3) ---
+
+typedef struct {
+    uint64_t serial;
+    double shown_secs;
+} NJShown;
+
+#define NJ_SHOWN_MOST 16
+
+static os_unfair_lock g_shown_lock = OS_UNFAIR_LOCK_INIT;
+static NJShown g_shown[NJ_SHOWN_MOST];
+static size_t g_shown_count = 0;
+static uint64_t g_presented = 0;
+
+// SDL calls this with each drawable before it presents it (the property SDL.metal.presenting).
+void nj_present_note(void *drawable_ptr) {
+    if (!drawable_ptr) {
+        return;
+    }
+    os_unfair_lock_lock(&g_shown_lock);
+    uint64_t serial = ++g_presented;
+    os_unfair_lock_unlock(&g_shown_lock);
+#if TARGET_OS_SIMULATOR
+    // The Simulator's drawables do not say when they were shown.
+    (void)serial;
+#else
+    id<MTLDrawable> drawable = (__bridge id<MTLDrawable>)drawable_ptr;
+    // On a thread of Metal's, some milliseconds after the refresh.
+    [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+        NJShown told = { serial, shown.presentedTime };
+        os_unfair_lock_lock(&g_shown_lock);
+        if (g_shown_count == NJ_SHOWN_MOST) {
+            // Nobody reads them now: the newest are worth keeping.
+            for (size_t i = 1; i < NJ_SHOWN_MOST; i++) {
+                g_shown[i - 1] = g_shown[i];
+            }
+            g_shown_count--;
+        }
+        g_shown[g_shown_count++] = told;
+        os_unfair_lock_unlock(&g_shown_lock);
+    }];
+#endif
+}
+
+uint64_t nj_present_count(void) {
+    os_unfair_lock_lock(&g_shown_lock);
+    uint64_t count = g_presented;
+    os_unfair_lock_unlock(&g_shown_lock);
+    return count;
+}
+
+// Moves up to `most` of what was told since the last call to `out`, oldest first.
+size_t nj_present_take(NJShown *out, size_t most) {
+    if (!out) {
+        return 0;
+    }
+    os_unfair_lock_lock(&g_shown_lock);
+    size_t taken = g_shown_count < most ? g_shown_count : most;
+    for (size_t i = 0; i < taken; i++) {
+        out[i] = g_shown[i];
+    }
+    for (size_t i = taken; i < g_shown_count; i++) {
+        g_shown[i - taken] = g_shown[i];
+    }
+    g_shown_count -= taken;
+    os_unfair_lock_unlock(&g_shown_lock);
+    return taken;
+}

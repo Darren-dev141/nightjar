@@ -322,6 +322,7 @@ impl Streaming {
                     .store(settings.audio_haptics, std::sync::atomic::Ordering::Relaxed);
                 m
             },
+            monitor: render::MonitorOutput::default(),
             shared: connecting.shared,
             facts,
             pacer: Pacer::with_backlog(connecting.pacing, min_interval, backlog)
@@ -337,6 +338,14 @@ impl Streaming {
             macos_display_link: None,
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
             macos_display_link_probed: false,
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            one_waiting: macos_metal_present::OneWaiting::from_env(),
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            one_waiting_logged_us: 0,
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            one_waiting_said: Default::default(),
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            follows: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
             _macos_activity: macos_activity::LatencyActivity::begin(),
             #[cfg(windows)]
@@ -649,6 +658,7 @@ impl Streaming {
             self.enhancer = None;
         }
         self.lut.destroy();
+        self.monitor.drop_canvas();
         self.texture.destroy();
         watch.next("reading the stream's last numbers");
         if self.facts.format & VIDEO_FORMAT_MASK_PYROWAVE != 0 {
@@ -836,7 +846,8 @@ impl Streaming {
             .audio_devices_changed
             .fetch_add(1, Ordering::AcqRel);
         let ui_window = crate::ios_bridge::uikit_window(window);
-        if self.settings.hdr && self.settings.hdr_max_brightness {
+        // The device shows no picture while a monitor has it.
+        if self.settings.hdr && self.settings.hdr_max_brightness && !self.on_monitor() {
             crate::ios_bridge::set_hdr_brightness(ui_window, true);
         }
         if self.settings.gamepad_motion_fallback && self.settings.controller_motion {

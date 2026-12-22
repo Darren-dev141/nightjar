@@ -33,9 +33,12 @@ What it needs:
   waits for the refresh instead, as without VRR, and the overlay says so.
 - **Android:** Variable refresh rate. On a screen with adaptive refresh (ARR, Android 16) the
   screen follows the frames; on any other the frames keep the game's times on its refresh grid.
-- **macOS:** not on by default. Nightjar's log names the refresh range the screen reports (ProMotion and
-  Adaptive-Sync screens have one). On such a screen the environment variable `NIGHTJAR_MAC_VRR=1`
-  turns Real VRR on, which has not been measured: if you try it, tell us what you see.
+- **macOS:** an Adaptive-Sync display with a variable refresh rate chosen in System Settings, and the
+  stream in fullscreen. No call says whether macOS then follows the stream, so Nightjar looks at the
+  times Metal shows its pictures at: a display that rounds them up to its own refreshes gets V-Sync
+  after a few seconds, and the overlay and the log say so. ProMotion refreshes in fixed steps, which
+  would make an even stream uneven, so it keeps V-Sync. The environment variable
+  `NIGHTJAR_MAC_VRR=0` turns Real VRR off there, `1` turns it on for ProMotion too and skips the check.
 - **A PC:** any Moonlight-compatible host sends a timestamp with every frame, and Real VRR follows
   it. Rubylight stamps each frame with the moment the game presented it; other hosts' stamps follow
   the game as closely as their capture does.

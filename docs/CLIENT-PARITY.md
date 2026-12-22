@@ -59,7 +59,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Launching from a launcher or frontend | Yes | Yes | Yes | Android: TV home screen, Beacon, ES-DE, Daijisho, Pegasus and shortcuts. Desktop: `nightjar --host … [--app …] [--quit-on-exit]`, or moonlight-qt's `nightjar stream … …` with its stream options. |
 | Host software in the PC's details, host web UI button | Yes | Yes | Yes | |
 | Interface scale, high contrast, reduced motion | Yes | Yes | Yes | On Linux, **Follow system** leaves motion on, since there is no system setting to read. |
-| Screen reader | Yes | Yes | Yes | Android: TalkBack. Desktop: the platform accessibility API (UI Automation on Windows, AT-SPI on Linux). |
+| Screen reader | Yes | Yes | Yes | Android: TalkBack. Desktop: the platform accessibility API (UI Automation on Windows, AT-SPI on Linux, VoiceOver on macOS, iPhone and iPad). Not on Apple TV, where VoiceOver follows the system's own focus, which Nightjar does not use. |
 | Languages | Yes | Yes | Yes | The same 15 languages everywhere. Desktop CJK, Cyrillic, Polish, Turkish and Vietnamese text uses a system font ([Translations](TRANSLATIONS.md#desktop)). |
 | Theme (System, Light, Dark, OLED black) | Yes | Yes | Yes | |
 | Update check | Yes | Yes | Partial | Android outside Google Play and Obtainium, automatically or with **Check for updates now**; Windows, the AppImage and the Mac app likewise: automatically at most once every 12 hours with **Check for updates automatically**, and on request with **Check for updates now**. A deb or rpm checks too. Flatpak, AUR and Scoop copies update through their package manager, which About names. |
@@ -97,7 +97,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Keep TV video smooth (setting + auto `CompositorWatch`) | Yes | N/A | N/A | Off by default on Android TV and other devices: `CompositorWatch` automatically detects dead `OnFrameRendered` callbacks or sustained post-handoff display judder with steady decoder output and enables an invisible `1×1` transparent child `SurfaceControl` (`SurfaceView`, API 29+, ticked every `1000 ms` off the UI thread), escalating immediately to the 1 dp opaque corner heartbeat when stalls persist. Under **Advanced → More**, **Keep TV video smooth** forces the heartbeat on from stream start for TVs that freeze or restart right away. Android TV compositor behaviour only; desktop has no counterpart. |
 | Phase-lock frame timing | Yes | Yes | Partial | Windows uses DXGI frame statistics, or the desktop compositor's (DWM) clock where there are none; Linux uses X11 (EGL/GLX sync control), Wayland (`wp_presentation` + DMA-BUF explicit syncobj), KMS, and DRM vblank (including the GPU/Vulkan renderer); macOS 14+ uses `CADisplayLink` vblank latch timing. |
 | Early decode (PyroWave) | N/A | Yes | Yes | Off by default; see [early decode](early-decode.md). |
-| Rotation, picture-in-picture, external displays | Yes | N/A | N/A | |
+| Rotation, picture-in-picture, external displays | Yes | N/A | N/A | The iPhone and iPad app shows a stream [on a connected monitor](ios.md#stream-on-a-monitor-or-tv) too. |
 | Safe fit, Picture position, Landscape (either side), Flip screen 180° | Yes | N/A | N/A | For a phone's camera cutout, curved edges and a controller plugged in on either side. |
 
 ### Sharper colored text (YUV 4:4:4)

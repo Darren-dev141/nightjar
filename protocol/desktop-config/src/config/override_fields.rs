@@ -392,6 +392,7 @@ settings_fields!(
     bool osc_haptics,
     bool safe_area_fit,
     bool flip_screen,
+    bool external_display,
     bool device_haptics_fallback,
     bool audio_haptics,
     bool hdr_max_brightness,

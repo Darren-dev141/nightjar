@@ -98,6 +98,8 @@ pub struct Available {
     pub controls_layout: bool,
     /// 180° screen rotation toggle (`Some(flipped)` on touch devices).
     pub flip_screen: Option<bool>,
+    /// iPhone and iPad with a monitor connected: whether the picture is on it.
+    pub video_output: Option<bool>,
     /// Live Audio-to-Haptics toggle (`Some(enabled)` on touch devices).
     pub audio_haptics: Option<bool>,
     /// The controller mouse, and whether it is on.
@@ -164,6 +166,9 @@ pub fn offers(a: &Available) -> Vec<Offer> {
     }
     if let Some(flipped) = a.flip_screen {
         offers.push(Offer::switch("flip_screen", flipped));
+    }
+    if let Some(on) = a.video_output {
+        offers.push(Offer::switch("video_output", on));
     }
     if let Some(haptics) = a.audio_haptics {
         offers.push(Offer::switch("audio_haptics", haptics));
@@ -293,6 +298,7 @@ pub fn label(id: &str) -> &'static str {
         "onscreen_controls" => tr("On-screen controls"),
         "controls_layout" => tr("Controls layout"),
         "flip_screen" => tr("Flip screen"),
+        "video_output" => tr("Video output"),
         "audio_haptics" => tr("Audio-to-haptics"),
         "controller_mouse" => tr("Mouse"),
         "overlay" => tr("Overlay"),
@@ -316,7 +322,7 @@ pub fn icon(id: &str) -> Icon {
     match id {
         "keyboard" | "pc_keyboard" => Icon::Keyboard,
         "touch_mode" | "controller_mouse" => Icon::Mouse,
-        "zoom_reset" | "flip_screen" => Icon::Screen,
+        "zoom_reset" | "flip_screen" | "video_output" => Icon::Screen,
         "magnifier" => Icon::Magnifier,
         "onscreen_controls" | "controls_layout" => Icon::Controller,
         "audio_haptics" => Icon::Pulse,

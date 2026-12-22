@@ -199,8 +199,9 @@ fn available_now(
         pc_keyboard: accepts_keyboard || overlay.pc_keyboard.visible,
         touch_mode: is_ios,
         zoom_reset: s.mobile.zoom_scale > 1.01,
-        // Nothing points at a TV's picture.
+        // Nothing points at a TV's picture, or at one on a connected monitor.
         magnifier: (s.facts.role != nightjar_core::http::AppRole::InputOnly
+            && !s.on_monitor()
             && !s.mic_only()
             && !cfg!(target_os = "tvos"))
         .then_some(overlay.magnifier.is_open()),
@@ -208,6 +209,7 @@ fn available_now(
         controls_layout: is_ios,
         flip_screen: is_ios.then_some(s.settings.flip_screen),
         audio_haptics: is_ios.then_some(s.settings.audio_haptics),
+        video_output: s.monitor_offered().then(|| s.on_monitor()),
         mouse: s
             .controller_mouse_offered(pads)
             .then(|| pads.mouse_active()),

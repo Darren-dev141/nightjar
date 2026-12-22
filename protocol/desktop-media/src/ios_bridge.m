@@ -17,6 +17,7 @@
 #import <CoreSpotlight/CoreSpotlight.h>
 #endif
 #import <Foundation/Foundation.h>
+#import <GameController/GameController.h>
 #import <Network/Network.h>
 #import <QuartzCore/QuartzCore.h>
 #import <Security/Security.h>
@@ -64,6 +65,12 @@ typedef struct {
 // Display, ProMotion, EDR, Safe Area, Brightness & Orientation
 // ---------------------------------------------------------------------------
 
+// A scene with the app's own window. A connected monitor's scene (ios_bridge/monitor.m) is none.
+static bool nj_ios_is_app_scene(UIScene *scene) {
+    return [scene isKindOfClass:[UIWindowScene class]] &&
+        [scene.session.role isEqualToString:UIWindowSceneSessionRoleApplication];
+}
+
 static UIScreen *nj_ios_screen_for_window(void *ui_window) {
     if (ui_window) {
         UIWindow *win = (__bridge UIWindow *)ui_window;
@@ -73,7 +80,7 @@ static UIScreen *nj_ios_screen_for_window(void *ui_window) {
         }
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
+        if (nj_ios_is_app_scene(scene)) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             if (ws.activationState == UISceneActivationStateForegroundActive && ws.screen) {
                 return ws.screen;
@@ -81,7 +88,7 @@ static UIScreen *nj_ios_screen_for_window(void *ui_window) {
         }
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
+        if (nj_ios_is_app_scene(scene)) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             if (ws.screen) {
                 return ws.screen;
@@ -96,7 +103,7 @@ static UIWindow *nj_ios_active_window(void *ui_window) {
         return (__bridge UIWindow *)ui_window;
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
+        if (nj_ios_is_app_scene(scene)) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             for (UIWindow *w in ws.windows) {
                 if (w.isKeyWindow) {
@@ -278,6 +285,35 @@ void nj_ios_hold_full_rate(bool hold) {
     holder.link.paused = !hold;
 }
 
+// Keeps the app running for a while after it leaves the front, while `wanted`: iOS then grants some
+// seconds, not minutes. It ends the app if a task is still open when they are over, so the handler
+// closes it. Main thread only, as iOS calls the handler there.
+void nj_ios_finish_in_background(bool wanted) {
+#if TARGET_OS_TV
+    (void)wanted;
+#else
+    static UIBackgroundTaskIdentifier task;
+    static bool open = false;
+    UIApplication *app = UIApplication.sharedApplication;
+    if (wanted == open) {
+        return;
+    }
+    if (!wanted) {
+        open = false;
+        [app endBackgroundTask:task];
+        return;
+    }
+    task = [app beginBackgroundTaskWithName:@"File transfer"
+                          expirationHandler:^{
+                              if (open) {
+                                  open = false;
+                                  [UIApplication.sharedApplication endBackgroundTask:task];
+                              }
+                          }];
+    open = task != UIBackgroundTaskInvalid;
+#endif
+}
+
 // Lets the screen rest while the home screen stands still, and wakes it. `callback_link` is SDL's display
 // link for the app's callbacks (patches/ios-display-rest.patch), which asks for 80 Hz at least on a
 // ProMotion screen, whether a pixel changes or not. Main thread only; cheap when nothing changes.
@@ -367,6 +403,17 @@ bool nj_ios_is_foldable(void *ui_window) {
 }
 
 #endif // !TARGET_OS_TV
+
+// SDL's view while a program that reads the screen runs, else NULL.
+void *nj_ios_screen_reader_view(void *ui_window) {
+    if (!ui_window ||
+        !(UIAccessibilityIsVoiceOverRunning() || UIAccessibilityIsSwitchControlRunning() ||
+          UIAccessibilityIsSpeakScreenEnabled())) {
+        return NULL;
+    }
+    UIWindow *window = (__bridge UIWindow *)ui_window;
+    return (__bridge void *)window.rootViewController.viewIfLoaded;
+}
 
 bool nj_ios_reduces_motion(void) {
     @autoreleasepool {
@@ -719,6 +766,46 @@ void nj_ios_request_mic_permission(void) {
 void nj_ios_request_mic_permission(void) {
 }
 #endif // !TARGET_OS_TV
+
+// ---------------------------------------------------------------------------
+// DualSense triggers
+// ---------------------------------------------------------------------------
+
+// `mode`: 0 off, 1 resistance at each position, 2 a weapon's pull (start, end, strength), 3 vibration
+// at each position (gamepad/trigger_modes.rs). `gc_controller` is SDL's GCController or NULL. False when
+// the framework has no DualSense there.
+bool nj_ios_set_trigger(
+    void *gc_controller, bool left, int32_t mode, const float *values, size_t count, float frequency) {
+    @autoreleasepool {
+        GCController *controller = (__bridge GCController *)gc_controller;
+        GCExtendedGamepad *gamepad = controller.extendedGamepad;
+        if (![gamepad isKindOfClass:[GCDualSenseGamepad class]]) {
+            return false;
+        }
+        GCDualSenseGamepad *dualsense = (GCDualSenseGamepad *)gamepad;
+        GCDualSenseAdaptiveTrigger *trigger = left ? dualsense.leftTrigger : dualsense.rightTrigger;
+        if (mode == 1) {
+            GCDualSenseAdaptiveTriggerPositionalResistiveStrengths strengths = {0};
+            if (count * sizeof(float) == sizeof(strengths.values)) {
+                memcpy(strengths.values, values, sizeof(strengths.values));
+                [trigger setModeFeedbackWithResistiveStrengths:strengths];
+                return true;
+            }
+        } else if (mode == 2 && count == 3) {
+            [trigger setModeWeaponWithStartPosition:values[0] endPosition:values[1] resistiveStrength:values[2]];
+            return true;
+        } else if (mode == 3) {
+            GCDualSenseAdaptiveTriggerPositionalAmplitudes amplitudes = {0};
+            if (count * sizeof(float) == sizeof(amplitudes.values)) {
+                memcpy(amplitudes.values, values, sizeof(amplitudes.values));
+                [trigger setModeVibrationWithAmplitudes:amplitudes frequency:frequency];
+                return true;
+            }
+        }
+        [trigger setModeOff];
+        return true;
+    }
+}
 
 // ---------------------------------------------------------------------------
 // CoreHaptics (Device Rumble + Audio-to-Haptics + On-Screen Control Taps)
@@ -2404,6 +2491,39 @@ bool nj_ios_keychain_read(const char *key, uint8_t **out_data, size_t *out_len) 
             return false;
         }
         return nj_ios_copy_out((__bridge_transfer NSData *)result, out_data, out_len);
+    }
+}
+
+// Calls `work` once on the main queue, after what already waits there.
+void nj_ios_on_main(void (*work)(void)) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        work();
+    });
+}
+
+// Calls `moved` on the main queue (GCController's default for its handlers) when a button or stick of
+// a controller changes. SDL only reads the controllers when asked, so nothing else tells of input. SDL
+// does not set this handler itself. The Siri Remote has no extended gamepad and is left out.
+void nj_ios_watch_pads(void (*moved)(void)) {
+    static id connected = nil;
+    if (connected) {
+        return;
+    }
+    void (^watch)(GCController *) = ^(GCController *controller) {
+        controller.extendedGamepad.valueChangedHandler = ^(GCExtendedGamepad *gamepad, GCControllerElement *element) {
+            (void)gamepad;
+            (void)element;
+            moved();
+        };
+    };
+    connected = [[NSNotificationCenter defaultCenter] addObserverForName:GCControllerDidConnectNotification
+                                                                  object:nil
+                                                                   queue:nil
+                                                              usingBlock:^(NSNotification *note) {
+                                                                  watch((GCController *)note.object);
+                                                              }];
+    for (GCController *controller in [GCController controllers]) {
+        watch(controller);
     }
 }
 

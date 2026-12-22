@@ -46,6 +46,8 @@ const TAB_FONT: f32 = 15.0;
 
 /// The corner of iPhone Duo's side rail.
 const RAIL_RADIUS: f32 = 24.0;
+/// The room [`Launcher::bottom_tab_bar`] takes above a phone's home indicator.
+pub(crate) const BOTTOM_TAB_BAR_ROOM: f32 = t::SIZE_TAB_BAR_HEIGHT + 8.0;
 
 const NAV_PAD: f32 = 4.0;
 const NAV_ICON: f32 = 22.0;
@@ -872,12 +874,12 @@ impl Launcher {
         let screen = ctx.content_rect();
         let safe = safe_area::safe_area(ctx);
         let bottom_inset = safe.bottom.max(safe_area::keyboard_inset_bottom(ctx));
-        let bar_h = t::SIZE_TAB_BAR_HEIGHT.max(54.0);
+        let bar_h = t::SIZE_TAB_BAR_HEIGHT;
         let margin = 12.0;
         let bar = Rect::from_min_max(
             pos2(
                 screen.left() + safe.left + margin,
-                screen.bottom() - bottom_inset - bar_h - 8.0,
+                screen.bottom() - bottom_inset - BOTTOM_TAB_BAR_ROOM,
             ),
             pos2(
                 screen.right() - safe.right - margin,

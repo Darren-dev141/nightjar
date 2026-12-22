@@ -45,6 +45,7 @@ pub mod magnifier;
 pub mod mdns;
 pub mod metered;
 pub mod mic_route;
+pub mod monitor_output;
 pub mod onscreen_pad;
 pub mod open_play;
 pub mod overlay;
