@@ -178,7 +178,7 @@ final class HomeChrome {
         boolean television = fixedStage != null;
         page.placeStage(left, frame.windowTop(), right, top, left + side, right + side);
         // A TV's row ends over the hints with its ring, and what comes after it does not show under them.
-        int foot = bottom + (television ? HomeHints.foot(metrics) + underRing : metrics.phone() ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics));
+        int foot = bottom + (television ? HomeHints.foot(metrics, hints) + underRing : metrics.phone() ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics));
         list.setPadding(left + side, television || page.hasStageRow() ? 0 : top + metrics.px(GAP_DP), right + side, foot);
         if (television) placeUnderStage();
     }

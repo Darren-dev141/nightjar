@@ -486,7 +486,7 @@ public class PcViewLifecycleTest {
         gl.glRenderer = "Test renderer";
         gl.writePreferences();
         application.getSharedPreferences("FirstRun", 0).edit().putBoolean("pairing_guide_shown", true).commit();
-        Shadows.shadowOf(application.getPackageManager()).setSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY, true);
+        TestCamera.plugIn();
         ActivityController<Library> controller = Robolectric.buildActivity(Library.class).setup();
         try {
             Library screen = controller.get();

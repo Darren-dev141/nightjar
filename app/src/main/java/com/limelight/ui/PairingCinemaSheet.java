@@ -2,7 +2,6 @@ package com.limelight.ui;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
@@ -104,7 +103,7 @@ public final class PairingCinemaSheet {
         panel.findViewById(R.id.pairing_cinema_cancel).setOnClickListener(v -> dialog.cancel());
         View scan = panel.findViewById(R.id.pairing_cinema_scan);
         if (pin != null && GlassForm.of(activity) == GlassForm.PHONE
-                && activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+                && com.limelight.preferences.QrScanActivity.hasCamera(activity)) {
             scan.setVisibility(View.VISIBLE);
             scan.setOnClickListener(v -> {
                 // The code from the PC's console pairs on its own, so this PIN is given up first.

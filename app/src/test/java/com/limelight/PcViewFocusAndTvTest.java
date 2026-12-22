@@ -412,8 +412,7 @@ public class PcViewFocusAndTvTest {
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void theAddSheetOpensWithItsFirstRowFocused() {
-        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
-                .setSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY, true);
+        TestCamera.plugIn();
         ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
         try {
             Library screen = controller.get();
@@ -429,6 +428,13 @@ public class PcViewFocusAndTvTest {
             android.view.View focus = sheet.getCurrentFocus();
             assertNotNull(focus);
             assertTrue(focus.getClass().getName(), focus.isClickable());
+            // Seen on a TV: the sheet's scroll began at the row and cut the top of its ring.
+            android.view.View scroll = focus;
+            while (!(scroll instanceof androidx.core.widget.NestedScrollView)) scroll = (android.view.View) scroll.getParent();
+            android.graphics.Rect row = new android.graphics.Rect(0, 0, focus.getWidth(), focus.getHeight());
+            ((android.view.ViewGroup) scroll).offsetDescendantRectToMyCoords(focus, row);
+            assertTrue("the ring has " + (row.top - scroll.getScrollY()) + " px over the row",
+                    row.top - scroll.getScrollY() >= com.limelight.ui.PageMetrics.ringReach(screen));
             sheet.dismiss();
         } finally {
             controller.pause().stop().destroy();
