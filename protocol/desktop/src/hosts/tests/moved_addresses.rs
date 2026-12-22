@@ -418,7 +418,9 @@ fn an_older_failed_check_does_not_take_a_pc_offline_that_answered_as_a_new_one()
 #[test]
 fn a_pc_that_moves_every_day_keeps_its_last_addresses_and_the_ones_typed_for_it() {
     let mut desk = pc("desk", "192.168.1.1");
-    desk.other_addresses = vec!["desk.example.net".into(), "100.101.102.103".into()];
+    // A name, Tailscale, and WireGuard with a private network of its own.
+    let typed = ["desk.example.net", "100.101.102.103", "10.8.0.2", "fd12::2"].map(String::from);
+    desk.other_addresses = typed.to_vec();
     let mut hosts = away(vec![desk]);
     let id = hosts.list[0].id;
     for day in 2..=100 {
@@ -433,11 +435,7 @@ fn a_pc_that_moves_every_day_keeps_its_last_addresses_and_the_ones_typed_for_it(
     }
     let record = &hosts.get(id).unwrap().record;
     assert_eq!(record.address, "192.168.1.100");
-    let last = (92..=99).map(|day| format!("192.168.1.{day}"));
-    let kept: Vec<String> = ["desk.example.net", "100.101.102.103"]
-        .map(String::from)
-        .into_iter()
-        .chain(last)
-        .collect();
+    let last = (96..=99).map(|day| format!("192.168.1.{day}"));
+    let kept: Vec<String> = typed.into_iter().chain(last).collect();
     assert_eq!(record.other_addresses, kept);
 }
