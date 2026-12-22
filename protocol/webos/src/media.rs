@@ -302,9 +302,13 @@ impl MediaShared {
         } else if applied.info.is_some() {
             // Leaving HDR reloads the decoder: publish `need_idr` before releasing NDL's write
             // lock so `NdlVideo::submit` cannot feed a P-frame ahead of the recovery IDR.
-            ndl.set_hdr_generation_then(generation, None, || {
+            if let Err(e) = ndl.set_hdr_generation_then(generation, None, || {
                 self.need_idr.store(true, Ordering::Release);
-            });
+            }) {
+                // The TV holds no decoder now: end the stream with the reason instead of a frozen
+                // picture without sound.
+                self.fail(e);
+            }
             applied.info = None;
         }
     }
@@ -1171,6 +1175,23 @@ mod tests {
             unloads_after_stale,
             "NDL must remain in SDR after stale reload snapshot is skipped"
         );
+    }
+
+    #[test]
+    fn a_decoder_the_tv_refuses_after_hdr_ends_the_stream_with_the_reason() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let ndl = fake_ndl();
+        let shared = MediaShared::new(AudioConfiguration::STEREO, true);
+        let generation = ndl.load(3840, 2160, ndl::VIDEO_H265, 2).expect("load");
+        shared.on_ndl_loaded(&ndl, generation);
+        shared.set_hdr_with(Some(&ndl), true, None);
+        assert!(shared.take_error().is_empty());
+
+        REJECT_LOAD.store(true, Ordering::SeqCst);
+        shared.set_hdr_with(Some(&ndl), false, None);
+        REJECT_LOAD.store(false, Ordering::SeqCst);
+        assert!(ndl.play_video(&[0u8; 8]).is_err());
+        assert!(shared.take_error().contains("refused the stream"));
     }
 
     #[test]

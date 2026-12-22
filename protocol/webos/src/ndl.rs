@@ -736,40 +736,41 @@ impl Ndl {
     /// HDR10 metadata for the picture, or `None` when the stream leaves HDR (which reloads).
     /// Ignored if `generation` does not match the currently loaded stream generation.
     pub fn set_hdr_generation(&self, generation: u64, hdr: Option<HdrInfo>) {
-        self.set_hdr_generation_then(generation, hdr, || {});
+        let _ = self.set_hdr_generation_then(generation, hdr, || {});
     }
 
     /// Applies HDR10 metadata (`Some`) under the shared read lock so `play_video`/`play_audio`
     /// never stall behind metadata updates. Leaving HDR (`None`) reloads NDL under the write lock
-    /// and invokes `on_reloaded` before unlocking so `need_idr` is published atomically.
+    /// and invokes `on_reloaded` before unlocking so `need_idr` is published atomically. `Err` when
+    /// that reload was refused: nothing is loaded then, so no picture or sound plays any more.
     pub fn set_hdr_generation_then(
         &self,
         generation: u64,
         hdr: Option<HdrInfo>,
         on_reloaded: impl FnOnce(),
-    ) {
+    ) -> Result<(), String> {
         if let Some(info) = hdr {
             let state = self.read();
             if !state.loaded || generation == 0 || state.load_gen != generation {
-                return;
+                return Ok(());
             }
             let mut current = state.hdr.lock().unwrap_or_else(|p| p.into_inner());
             if *current == Some(info) {
-                return;
+                return Ok(());
             }
             if let Some(set) = self.api.set_hdr_info {
                 // SAFETY: after a load, pinned by the shared read lock.
                 if unsafe { set(info) } != 0 {
                     logf!("ndl: the TV refused the HDR metadata: {}", self.error());
-                    return;
+                    return Ok(());
                 }
             }
             *current = Some(info);
-            return;
+            return Ok(());
         }
         let mut state = self.write();
         if !state.loaded || generation == 0 || state.load_gen != generation {
-            return;
+            return Ok(());
         }
         let had = state
             .hdr
@@ -778,12 +779,10 @@ impl Ndl {
             .take()
             .is_some();
         if had {
-            if let Err(e) = self.reload(&mut state) {
-                logf!("ndl: reload after HDR: {e}");
-            } else {
-                on_reloaded();
-            }
+            self.reload(&mut state)?;
+            on_reloaded();
         }
+        Ok(())
     }
 
     /// Unloads NDL only if `generation` is still the active load generation, so an older
@@ -1017,6 +1016,7 @@ pub(crate) mod test_support {
 
     pub static LOAD_CALLS: AtomicUsize = AtomicUsize::new(0);
     pub static LAST_AUDIO_TYPE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    pub static REJECT_LOAD: AtomicBool = AtomicBool::new(false);
     pub static REJECT_OPUS_LOAD: AtomicBool = AtomicBool::new(false);
     pub static REJECT_PCM_6CH_LOAD: AtomicBool = AtomicBool::new(false);
     pub static UNLOAD_CALLS: AtomicUsize = AtomicUsize::new(0);
@@ -1046,6 +1046,9 @@ pub(crate) mod test_support {
         // SAFETY: `info` is a live `DataInfo` passed by `Ndl::try_load`.
         let audio_kind = unsafe { (*info).audio.kind };
         LAST_AUDIO_TYPE.store(audio_kind, Ordering::SeqCst);
+        if REJECT_LOAD.load(Ordering::SeqCst) {
+            return -1;
+        }
         if REJECT_OPUS_LOAD.load(Ordering::SeqCst) && audio_kind == AUDIO_OPUS {
             return -1;
         }
@@ -1097,6 +1100,7 @@ pub(crate) mod test_support {
     pub fn fake_ndl() -> Ndl {
         LOAD_CALLS.store(0, Ordering::SeqCst);
         LAST_AUDIO_TYPE.store(0, Ordering::SeqCst);
+        REJECT_LOAD.store(false, Ordering::SeqCst);
         REJECT_OPUS_LOAD.store(false, Ordering::SeqCst);
         REJECT_PCM_6CH_LOAD.store(false, Ordering::SeqCst);
         UNLOAD_CALLS.store(0, Ordering::SeqCst);
