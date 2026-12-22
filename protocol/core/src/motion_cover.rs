@@ -147,8 +147,8 @@ impl Move {
 
     fn decode(bytes: &[u8]) -> Self {
         let mut out = Self::STILL;
-        for (value, units) in out.0.iter_mut().zip(bytes.chunks_exact(2)) {
-            *value += f32::from(i16::from_le_bytes([units[0], units[1]])) * UNIT;
+        for (value, units) in out.0.iter_mut().zip(bytes.as_chunks::<2>().0) {
+            *value += f32::from(i16::from_le_bytes(*units)) * UNIT;
         }
         out
     }
@@ -231,7 +231,9 @@ impl Moves {
         }
         let steps = steps
             .get(..count * STEP_BYTES)?
-            .chunks_exact(STEP_BYTES)
+            .as_chunks::<STEP_BYTES>()
+            .0
+            .iter()
             .map(|step| match step[0] {
                 1 => Some(Step::Still),
                 2 => Some(Move::decode(&step[1..]))
