@@ -548,12 +548,12 @@ public class MoonBridge implements MoonBridgeConstants {
             }
         }
         if (!RustBridge.initStream()) return -1;
+        if (motionCoverRequested) hostFeatures |= HostCapabilities.NATIVE_MOTION_COVER;
         return NightjarJni.startConnection(address, appVersion, rtspSessionUrl, serverCodecModeSupport,
                 width, height, fps, bitrate, packetSize, streamingRemotely, audioConfiguration,
                 supportedVideoFormats, clientRefreshRateX100, riAesKey, riAesIv, videoCapabilities,
                 colorSpace, colorRange,
-                hostFeatures | (motionCoverRequested ? HostCapabilities.NATIVE_MOTION_COVER : 0),
-                inputOnly, enableMic, hapticsPcm,
+                hostFeatures, inputOnly, enableMic, hapticsPcm,
                 pyrowaveLinkMbps, pyrowavePaceMbps, clientWireless, networkGracePeriodMs, packed444Requested, packedModes,
                 remoteMonitor, unbatchedInput, networkPriority, roamingRequested, roamingMeteredRequested,
                 audioPassthroughRequested, hdrFormatRequested, videoFecRequested, pyrowaveEarlyRequested,
