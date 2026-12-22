@@ -59,6 +59,7 @@ pub mod rumble;
 pub mod safe_area;
 pub mod sc26_hid;
 pub mod settings_catalog_gen;
+pub mod settings_search;
 pub mod shortcuts;
 pub mod simple_profile;
 pub mod stats;
