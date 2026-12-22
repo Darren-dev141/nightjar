@@ -109,7 +109,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     volatile InputSpacer inputSpacer;
     volatile KeyframeSafetyNet.Counts repairCounts;
     final PyroWaveDecoderRenderer pyroWaveRenderer = new PyroWaveDecoderRenderer();
-    final com.limelight.utils.LateFrames lateFrames = new com.limelight.utils.LateFrames();
+    final com.limelight.utils.LateFrames lateFrames =
+            new com.limelight.utils.LateFrames(new com.limelight.utils.ChannelScan());
     final FrameLatencyStats frameLatencyStats;
     // Guarded by reconfigure.vulkanRateLock. A rate can arrive before start or during cleanup.
     private boolean mediaClockConfigured;

@@ -80,6 +80,13 @@ public final class NightjarPolicyJni {
                                            float networkMs, float lossPercent, float decodeMs,
                                            int unshownTicks);
 
+    // ChannelScan
+    public static native long channelScanCreate();
+    public static native void channelScanDestroy(long handle);
+    public static native void channelScanStall(long handle, long dueUs, long lateUs);
+    /** Returns, apart and pause in milliseconds, or null without a beat. */
+    public static native int[] channelScanTick(long handle, long nowUs);
+
     // AdaptiveQualityController
     public static native double qualityDecodeBudgetMs(int fps);
     public static native long qualityCreate(int modeOrdinal, int width, int height, int fps,

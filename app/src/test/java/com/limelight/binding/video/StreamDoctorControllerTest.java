@@ -4,6 +4,7 @@ import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeStreamDoctor;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
+import com.limelight.utils.ChannelScan;
 import com.limelight.utils.StreamHealth;
 
 import org.junit.Before;
@@ -316,6 +317,23 @@ public class StreamDoctorControllerTest {
         host.runWork();
         assertNotNull("the snapshot is a request the policy takes", last().verdict);
         assertTrue(last().verdict.hostMeasured);
+    }
+
+    @Test
+    public void theSharedPolicyNamesARouterThatLeavesItsChannel() {
+        host.realPolicy = true;
+        StreamHealth health = new StreamHealth();
+        for (int i = 1; i <= 20; i++) {
+            health.add(new StreamHealth.Sample(i * 1000L, true, 60, 0f, 1f, 4f, 5f, 3f, 60f, 60f, 60f, 0, true, 0, -1f,
+                    new ChannelScan.Beat(5_013, 225, 28)));
+        }
+        host.facts.report = health.report(20_000);
+        controller.open(view);
+        assertEquals(StreamDoctorVerdict.NETWORK_JITTER, last().verdict.cause);
+        StreamDoctorVerdict.Advice first = last().verdict.advice.get(0);
+        assertEquals("router_scan", first.kind);
+        assertEquals(5_013, first.returnsMs);
+        assertEquals(28, first.pauseMs);
     }
 
     private StreamDoctorController.Card last() {

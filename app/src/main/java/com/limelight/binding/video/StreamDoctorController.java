@@ -395,7 +395,9 @@ public final class StreamDoctorController {
                 .put("worst_loss_percent", finite(r.worstLossPercent)).put("worst_decode_ms", finite(r.worstDecodeMs))
                 .put("worst_host_p95_ms", finite(r.worstHostP95Ms)).put("worst_display_p95_ms", finite(r.worstDisplayP95Ms))
                 .put("stalls", r.stalls).put("stall_period_ms", r.stallPeriodMs)
-                .put("host_includes_send", r.hostIncludesSend).put("late_samples", r.lateSamples);
+                .put("host_includes_send", r.hostIncludesSend).put("late_samples", r.lateSamples)
+                .put("channel_scan", r.channelScan == null ? null : Json.obj().put("apart_ms", r.channelScan.apartMs)
+                        .put("returns_ms", r.channelScan.returnsMs).put("pause_ms", r.channelScan.pauseMs));
         Json.Obj stream = Json.obj().put("width", f.width).put("height", f.height).put("fps", f.fps).put("hdr", f.hdr)
                 .put("ten_bit", f.tenBit).put("pyrowave", f.pyrowave)
                 .put("screen_width", f.screenWidth).put("screen_height", f.screenHeight);
