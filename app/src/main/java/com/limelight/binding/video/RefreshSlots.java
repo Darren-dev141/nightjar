@@ -55,12 +55,13 @@ final class RefreshSlots implements AutoCloseable {
         return NightjarPolicyJni.vsyncTiming(0, readyNs, vsyncNs, intervalNs, leadNs, 0, false);
     }
 
-    void plan(long releaseNs, long vsyncNs, long intervalNs, long leadNs, Slot out) {
+    /** framePacing decides how long a refresh stays in reserve for the next late output. */
+    void plan(long releaseNs, long vsyncNs, long intervalNs, long leadNs, int framePacing, Slot out) {
         out.vsyncNs = 0;
         out.targetNs = 0;
         out.shared = false;
         out.holdNs = 0;
-        if (NightjarPolicyJni.refreshSlotsPlan(handle, releaseNs, vsyncNs, intervalNs, leadNs, out.jniOut)) {
+        if (NightjarPolicyJni.refreshSlotsPlan(handle, releaseNs, vsyncNs, intervalNs, leadNs, framePacing, out.jniOut)) {
             out.vsyncNs = out.jniOut[0];
             out.targetNs = out.jniOut[1];
             out.shared = out.jniOut[2] != 0;
