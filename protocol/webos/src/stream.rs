@@ -12,7 +12,7 @@ use nightjar_core::connect::launch::{
     LaunchOutcome, LaunchTarget, execute_launch_or_resume, is_retryable_http_error,
 };
 use nightjar_core::control::{ConnectionStatus, ControlEvent};
-use nightjar_core::http::{HostClient, LaunchRequest};
+use nightjar_core::http::{Error as HttpError, HostClient, LaunchRequest, ServerInfo};
 use nightjar_core::route::{RouteWaitOutcome, route_problem, wait_for_route};
 use nightjar_core::sdp::*;
 use nightjar_core::session::{
@@ -523,6 +523,17 @@ fn unless_cancelled<T, E: Into<ConnectError>>(
     ask().map_err(Into::into)
 }
 
+/// Continue here: moves the stream to this TV and reads the PC again. A PC shows a running game to
+/// its owner only, so what it said before the move was that nothing runs.
+fn move_here<T>(
+    interrupt: &Interrupt,
+    take: impl FnOnce() -> Result<T, HttpError>,
+    read_again: impl FnOnce() -> Result<ServerInfo, HttpError>,
+) -> Result<ServerInfo, ConnectError> {
+    unless_cancelled(interrupt, || take().map_err(|e| Refusal::of(&e)))?;
+    unless_cancelled(interrupt, || read_again().map_err(|e| Refusal::of(&e)))
+}
+
 /// Starts `request` on a worker thread; the result arrives as `Event::StreamStarted`,
 /// `Event::ConfirmReplace`, or `Event::StreamFailed`.
 pub fn start(
@@ -731,12 +742,14 @@ fn connect(
         return Err("Cancelled.".to_owned().into());
     }
     stage("Contacting the PC…");
-    let (client, info) = client.verify()?;
+    let (client, mut info) = client.verify()?;
     if request.intent.continue_here {
         stage("Moving the stream here…");
-        unless_cancelled(interrupt, || {
-            client.continue_here().map_err(|e| Refusal::of(&e))
-        })?;
+        info = move_here(
+            interrupt,
+            || client.continue_here(),
+            || client.server_info_https(),
+        )?;
         if interrupt.is_interrupted() {
             return Err("Cancelled.".to_owned().into());
         }
@@ -997,7 +1010,6 @@ mod tests {
 
     #[test]
     fn a_failure_never_shows_the_engines_own_words() {
-        use nightjar_core::http::Error as HttpError;
         let refused = |code, message: &str| {
             flow_error_text(LaunchFlowError::HostStatus {
                 code,
@@ -1067,6 +1079,41 @@ mod tests {
             matches!(result, Err(ConnectError::Message { text, retry: false }) if text == "Cancelled.")
         );
         assert!(!asked, "the game must not start after Cancel");
+    }
+
+    #[test]
+    fn continue_here_resumes_the_game_the_pc_shows_after_the_move() {
+        let interrupt = Interrupt::default();
+        let moved = std::cell::Cell::new(false);
+        let read = || {
+            // Another device's game is not shown to this one.
+            let game = if moved.get() { 7 } else { 0 };
+            Ok(ServerInfo::parse(
+                &format!(
+                    r#"<root status_code="200"><uniqueid>pc</uniqueid><PairStatus>1</PairStatus><currentgame>{game}</currentgame><state>SUNSHINE_SERVER_BUSY</state></root>"#
+                ),
+                47989,
+            )
+            .expect("an answer"))
+        };
+        let info = move_here(
+            &interrupt,
+            || {
+                moved.set(true);
+                Ok(())
+            },
+            read,
+        );
+        assert!(matches!(info, Ok(info) if info.current_game == 7));
+
+        // The PC refused the move: nothing is resumed.
+        let refused = || -> Result<(), HttpError> {
+            Err(HttpError::Status {
+                code: 409,
+                message: "not_playing".into(),
+            })
+        };
+        assert!(move_here(&interrupt, refused, || panic!("not moved")).is_err());
     }
 
     #[test]
