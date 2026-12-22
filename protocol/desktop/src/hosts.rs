@@ -854,7 +854,12 @@ impl Hosts {
     /// compares with those of `old`. It says so in the first full read after pairing.
     pub fn adapters_unread(&self, old: u64, new: u64) -> bool {
         let known = |id| self.get(id).is_some_and(|h| !h.record.wake_macs.is_empty());
-        known(old) && !known(new)
+        // One that answered without offering them never will.
+        let offered = self
+            .get(new)
+            .and_then(|h| h.native.capabilities.as_ref())
+            .is_none_or(|c| c.capabilities.features.iter().any(|f| f == feature::WAKE));
+        known(old) && !known(new) && offered
     }
 
     /// Gives PC `new` what the user chose for `old`, when both have one name and something else

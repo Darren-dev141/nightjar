@@ -439,3 +439,26 @@ fn a_pc_that_moves_every_day_keeps_its_last_addresses_and_the_ones_typed_for_it(
     let kept: Vec<String> = typed.into_iter().chain(last).collect();
     assert_eq!(record.other_addresses, kept);
 }
+
+#[test]
+fn a_pc_paired_again_is_compared_once_its_network_adapters_are_read() {
+    let mut old = pc("old", HERE);
+    old.wake_macs = vec!["00:1a:2b:3c:4d:5e".into()];
+    let mut hosts = away(vec![old, pc("new", ELSEWHERE)]);
+    let (old, new) = (hosts.list[0].id, hosts.list[1].id);
+    info_lands(&mut hosts, new, native_info());
+    assert!(hosts.adapters_unread(old, new), "nothing read yet");
+    native_lands(&mut hosts, new, native_caps(&[feature::WAKE], false));
+    assert!(
+        hosts.adapters_unread(old, new),
+        "it lists adapters, but the read failed"
+    );
+    hosts.list[1].record.wake_macs = vec!["00:1a:2b:3c:4d:5f".into()];
+    assert!(!hosts.adapters_unread(old, new));
+
+    hosts.list[1].record.wake_macs.clear();
+    let mut without = native_caps(&[], false);
+    without.capabilities.features.retain(|f| f != feature::WAKE);
+    hosts.list[1].native.capabilities = Some(without);
+    assert!(!hosts.adapters_unread(old, new), "it never lists them");
+}

@@ -540,19 +540,38 @@ impl App {
             return;
         };
         self.pair_again = None;
+        self.take_over_soon(old, id);
+    }
+
+    /// PC `id` takes the place of the card `old` once [`Self::take_over_step`] knows it is that PC.
+    pub(crate) fn take_over_soon(&mut self, old: u64, id: u64) {
         self.taking_over = Some((old, id, Instant::now() + ADAPTERS_WAIT));
     }
 
     /// Puts a PC that was paired again in the place of its old card. It waits for the PC's network
-    /// adapters, because another PC can have the same name; one that never lists them is taken by
-    /// its name. Whether anything changed on screen.
+    /// adapters, because another PC can have the same name; one without the native API, which has no
+    /// list of them, is taken by its name. Whether anything changed on screen.
     pub(crate) fn take_over_step(&mut self) -> bool {
         let Some((old, id, until)) = self.taking_over else {
             return false;
         };
         let id = self.hosts.canonical_id(id);
-        if self.hosts.adapters_unread(old, id) && Instant::now() < until {
+        // A settings page holds a copy that is saved when it closes, over what moves here.
+        if let Screen::HostSettings(open) | Screen::AppSettings(open) = self.launcher.screen
+            && [old, id].contains(&self.hosts.canonical_id(open))
+        {
             return false;
+        }
+        if self.hosts.adapters_unread(old, id) {
+            if Instant::now() < until {
+                return false;
+            }
+            if self.hosts.get(id).is_none_or(hosts::Host::native_api) {
+                // The read failed, so this can be another PC: both cards stay, and "Pair again"
+                // compares them once more.
+                self.taking_over = None;
+                return false;
+            }
         }
         self.taking_over = None;
         let replaced = replace_host(

@@ -249,6 +249,8 @@ impl App {
                 if let Some(known) = known {
                     let words = trf("{} is online.", &[&known.display_name()]);
                     self.launcher.toast(words);
+                    // It may have paired before without taking this card's place.
+                    self.take_over_soon(host, new);
                     return;
                 }
                 self.pair_again = Some((host, new));
