@@ -29,7 +29,7 @@ pub use pad::Pad;
 #[cfg(test)]
 use pad::GUIDE_TAP;
 use pad::Guide;
-pub(crate) use protocol::device_motion;
+pub(crate) use protocol::{HOST_RUMBLE_MS, device_motion};
 #[cfg(test)]
 use protocol::{describe, trigger_effect};
 use protocol::{send_battery, send_state};

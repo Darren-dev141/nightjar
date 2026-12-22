@@ -19,6 +19,10 @@ use crate::steam_controller_2026::{
 use super::pad::Guide;
 use super::{Action, Gamepads, Pad, quit_mask};
 
+/// How long a rumble of the PC lasts at most, in milliseconds. The PC sends one only when it changes
+/// and a zero to stop it, which never comes once the connection is gone.
+pub(crate) const HOST_RUMBLE_MS: u32 = 30_000;
+
 /// Whether `settings` lend player one the device's own gyro: only iPhone and iPad have one.
 pub(crate) fn device_motion(settings: &crate::config::Settings) -> bool {
     cfg!(target_os = "ios") && settings.controller_motion && settings.gamepad_motion_fallback
@@ -718,13 +722,13 @@ impl Gamepads {
             {
                 continue;
             }
-            // SAFETY: an open gamepad. A long duration; the host sends 0 to stop.
+            // SAFETY: an open gamepad. The host sends 0 to stop before the time is up.
             unsafe {
                 SDL_RumbleGamepad(
                     pad.handle,
                     shape(low, self.rumble_feel),
                     shape(high, self.rumble_feel),
-                    30_000,
+                    HOST_RUMBLE_MS,
                 )
             };
         }
@@ -742,7 +746,7 @@ impl Gamepads {
                     pad.handle,
                     shape(left, self.rumble_feel),
                     shape(right, self.rumble_feel),
-                    30_000,
+                    HOST_RUMBLE_MS,
                 )
             };
         }
