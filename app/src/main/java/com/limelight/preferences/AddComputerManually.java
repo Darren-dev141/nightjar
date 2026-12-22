@@ -53,6 +53,8 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
+import androidx.lifecycle.ViewModel;
+import androidx.lifecycle.ViewModelProvider;
 
 /**
  * Activity for manually adding a host by IP/hostname or pairing via a scanned QR code or deep
@@ -74,6 +76,12 @@ public class AddComputerManually extends NightjarActivity {
     private boolean foreground;
     /** A PC that answered while this screen was in the background, to go on with once it is back. */
     private ComputerDetails addedInBackground;
+    /** What was last asked for: an address, a pairing link or an invite. */
+    private String requested;
+    /** A link holds a PIN or a secret: only memory takes it to the screen Android puts in this one's place. */
+    public static final class KeptLink extends ViewModel {
+        String text;
+    }
     // Opened to pair a link the user confirmed in PairLinkActivity: the link stays in memory, and this mark in the
     // intent also tells a screen back from Recents that it leaves to the PC list.
     static final String EXTRA_FROM_LINK = "com.limelight.preferences.FROM_LINK";
@@ -631,6 +639,7 @@ public class AddComputerManually extends NightjarActivity {
                     ComputerManagerService.class), serviceConnection, Service.BIND_AUTO_CREATE);
 
         openedFromLink = getIntent().getBooleanExtra(EXTRA_FROM_LINK, false);
+        if (savedInstanceState != null) goOn(savedInstanceState);
         // Once: coming back from the camera, the address field is the way on.
         if (savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_SCAN, false)
                 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
@@ -651,7 +660,26 @@ public class AddComputerManually extends NightjarActivity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         String entered = hostText.getText().toString();
-        if (parseHostInput(entered.trim()) != null) state.putString("address", entered);
+        boolean address = parseHostInput(entered.trim()) != null;
+        if (address) state.putString("address", entered);
+        // The PIN or the search on screen ends with this screen; the one in its place asks again.
+        boolean open = requested != null && (submitting || addedInBackground != null
+                || hostActions.hasPairingPanel() || hostActions.isShowingError());
+        state.putBoolean("adding", open && address && requested.equals(entered.trim()));
+        new ViewModelProvider(this).get(KeptLink.class).text =
+                open && parseHostInput(requested) == null ? requested : null;
+    }
+
+    /** Recreated, as when the dark theme comes on, or back after Android closed the app: what was running starts again. */
+    private void goOn(Bundle state) {
+        KeptLink kept = new ViewModelProvider(this).get(KeptLink.class);
+        String link = kept.text;
+        kept.text = null;
+        if (link != null) {
+            submit(link);
+        } else if (state.getBoolean("adding")) {
+            submit(hostText.getText().toString());
+        }
     }
 
     // Returns true if the event should be eaten
@@ -698,6 +726,7 @@ public class AddComputerManually extends NightjarActivity {
         }
 
         hostInput.setError(null);
+        requested = hostAddress;
         setSubmitting(true);
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(hostText.getWindowToken(), 0);

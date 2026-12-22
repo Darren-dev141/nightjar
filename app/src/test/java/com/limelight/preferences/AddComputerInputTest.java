@@ -101,6 +101,70 @@ public class AddComputerInputTest {
         }
     }
 
+    /** The dark theme coming on, or Android closing the app, while the PC is looked for: the address is asked again. */
+    @Test public void aRecreatedScreenGoesOnAddingTheAddress() {
+        LinkGate.reset();
+        android.os.Bundle state = new android.os.Bundle();
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            ((TextView) controller.get().findViewById(R.id.hostTextView)).setText(" pc.local ");
+            controller.get().findViewById(R.id.addPcButton).performClick();
+            controller.saveInstanceState(state);
+        }
+        try (var restored = Robolectric.buildActivity(Screen.class).setup(state)) {
+            assertEquals("pc.local", queue(restored.get()).peek());
+            assertEquals(1, queue(restored.get()).size());
+            assertFalse(restored.get().findViewById(R.id.addPcButton).isEnabled());
+        }
+        LinkGate.reset();
+    }
+
+    /** The same with the PC found and its PIN next, or waiting for the screen to come back. */
+    @Test public void aRecreatedScreenGoesOnPairingAFoundPc() {
+        LinkGate.reset();
+        for (boolean waiting : new boolean[] {false, true}) {
+            android.os.Bundle state = new android.os.Bundle();
+            try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+                Screen activity = controller.get();
+                ((TextView) activity.findViewById(R.id.hostTextView)).setText("pc.local");
+                activity.findViewById(R.id.addPcButton).performClick();
+                ReflectionHelpers.callInstanceMethod(activity, "setSubmitting",
+                        ReflectionHelpers.ClassParameter.from(boolean.class, false));
+                if (waiting) {
+                    controller.pause();
+                    activity.addedByAddress(addedPc(com.limelight.nvstream.http.PairingManager.PairState.NOT_PAIRED));
+                } else {
+                    // The PIN's panel, without the worker behind it.
+                    ReflectionHelpers.setField(ReflectionHelpers.getField(activity, "hostActions"), "pairingThread",
+                            new Thread());
+                }
+                controller.saveInstanceState(state);
+            }
+            try (var restored = Robolectric.buildActivity(Screen.class).setup(state)) {
+                assertEquals("waiting: " + waiting, "pc.local", queue(restored.get()).peek());
+            }
+        }
+        LinkGate.reset();
+    }
+
+    /** A link's PIN outlives a configuration change in memory, and never reaches the saved state. */
+    @Test public void aConfigurationChangeKeepsALinkOnItsWayOutOfTheSavedState() {
+        LinkGate.reset();
+        LinkGate.confirm(LINK);
+        try (var controller = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
+            Screen first = controller.get();
+            assertEquals(LINK, queue(first).peek());
+            android.os.Bundle state = new android.os.Bundle();
+            controller.saveInstanceState(state);
+            assertFalse(state.toString().contains("hunter2"));
+            assertFalse(state.getBoolean("adding"));
+            controller.recreate();
+            assertNotSame(first, controller.get());
+            assertEquals(LINK, queue(controller.get()).peek());
+            assertEquals(1, queue(controller.get()).size());
+        }
+        LinkGate.reset();
+    }
+
     private static LinkedBlockingQueue<?> queue(Screen activity) {
         return ReflectionHelpers.getField(activity, "computersToAdd");
     }
