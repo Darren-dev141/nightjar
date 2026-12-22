@@ -254,6 +254,7 @@ public class StageArtTest {
             // The platform empties the kept drawing when the window stops or the stage is hidden: a stream, a game's page, the search.
             RenderNode node = org.robolectric.util.ReflectionHelpers.getField(keptAfterAFrame(stage), "node");
             node.discardDisplayList();
+            stage.art().invalidate();
             assertFalse(node.hasDisplayList());
             assertLooksAlike(painted, drawnByTheGpu(stage));
         }
