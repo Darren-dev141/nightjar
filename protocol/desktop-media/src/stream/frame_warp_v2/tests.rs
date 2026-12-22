@@ -356,7 +356,9 @@ fn motion_cover_runs_with_frame_warp_or_without_it() {
         nightjar_core::http::ServerInfo::parse(
             &format!(
                 "<root status_code=\"200\"><appversion>7.1.431.-1</appversion>\
-                 <uniqueid>u</uniqueid><RustHostVersion>8.0.2</RustHostVersion>{fields}</root>"
+                 <uniqueid>u</uniqueid><state>SUNSHINE_SERVER_FREE</state>\
+                 <currentgame>0</currentgame><PairStatus>1</PairStatus>\
+                 <RustHostVersion>8.0.2</RustHostVersion>{fields}</root>"
             ),
             47989,
         )

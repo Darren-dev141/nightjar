@@ -469,6 +469,8 @@ fn motion_cover_follows_its_serverinfo_version() {
     let caps = |field: &str| {
         let xml = format!(
             "<root status_code=\"200\"><appversion>7.1.431.-1</appversion><uniqueid>u</uniqueid>\
+             <state>SUNSHINE_SERVER_FREE</state><currentgame>0</currentgame>\
+             <PairStatus>1</PairStatus>\
              <RustHostVersion>8.0.2</RustHostVersion>{field}</root>"
         );
         super::super::serverinfo::ServerInfo::parse(&xml, 47989)
