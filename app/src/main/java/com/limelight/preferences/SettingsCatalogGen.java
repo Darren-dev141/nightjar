@@ -244,7 +244,7 @@ public class SettingsCatalogGen {
     static final int DEFAULT_TRACKPAD_SENSITIVITY = 100;
     static final int DEFAULT_TRACKPAD_SCROLL_SPEED = 50;
     static final String DEFAULT_AUDIO_CONFIG = "2";
-    static final String DEFAULT_FRAME_PACING = "latency";
+    static final String DEFAULT_FRAME_PACING = "balanced";
     static final boolean DEFAULT_ABSOLUTE_MOUSE_MODE = false;
     static final boolean DEFAULT_ENABLE_AUDIO_FX = false;
     static final boolean DEFAULT_REDUCE_REFRESH_RATE = false;

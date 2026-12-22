@@ -68,4 +68,8 @@
     <string name="stream_device_hot">Thiết bị này đang nóng và tự giảm tốc độ. Tốc độ khung hình hoặc độ phân giải thấp hơn sẽ giúp máy nguội đi.</string>
     <string name="perf_overlay_battery">Pin: %1$s W</string>
     <string name="perf_overlay_battery_left">Pin: %1$s W, còn %2$s</string>
+    <string name="balanced_pacing_title">Chuyển động mượt hơn</string>
+    <string name="balanced_pacing_message">Cân bằng hiện là mặc định cho nhịp độ khung hình. Độ trễ có thể tăng khoảng một nhịp làm tươi màn hình.</string>
+    <string name="balanced_pacing_use">Dùng Cân bằng</string>
+    <string name="balanced_pacing_keep">Giữ Độ trễ thấp</string>
 </resources>

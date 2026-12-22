@@ -68,4 +68,8 @@
     <string name="stream_device_hot">Это устройство нагрелось и снижает производительность. Уменьшите частоту кадров или разрешение, чтобы оно остыло.</string>
     <string name="perf_overlay_battery">Батарея: %1$s Вт</string>
     <string name="perf_overlay_battery_left">Батарея: %1$s Вт, осталось %2$s</string>
+    <string name="balanced_pacing_title">Более плавное движение</string>
+    <string name="balanced_pacing_message">Теперь синхронизация кадров по умолчанию — «Сбалансированно». Задержка может вырасти примерно на одно обновление экрана.</string>
+    <string name="balanced_pacing_use">Включить «Сбалансированно»</string>
+    <string name="balanced_pacing_keep">Оставить «Низкая задержка»</string>
 </resources>

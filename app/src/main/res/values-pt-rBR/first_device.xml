@@ -68,4 +68,8 @@
     <string name="stream_device_hot">Este dispositivo está quente e reduz a própria velocidade. Uma taxa de quadros ou resolução menor o deixa esfriar.</string>
     <string name="perf_overlay_battery">Bateria: %1$s W</string>
     <string name="perf_overlay_battery_left">Bateria: %1$s W, restam %2$s</string>
+    <string name="balanced_pacing_title">Movimento mais fluido</string>
+    <string name="balanced_pacing_message">Equilibrado agora é o padrão do ritmo de quadros. Ele pode adicionar cerca de uma atualização da tela de atraso.</string>
+    <string name="balanced_pacing_use">Usar Equilibrado</string>
+    <string name="balanced_pacing_keep">Manter Baixa latência</string>
 </resources>

@@ -68,4 +68,8 @@
     <string name="stream_device_hot">此裝置溫度過高，正在自行降速。降低影格率或解析度可讓它冷卻。</string>
     <string name="perf_overlay_battery">電池：%1$s W</string>
     <string name="perf_overlay_battery_left">電池：%1$s W，剩餘 %2$s</string>
+    <string name="balanced_pacing_title">畫面更流暢</string>
+    <string name="balanced_pacing_message">影格節奏現在預設為「平衡」。延遲可能增加約一次螢幕更新的時間。</string>
+    <string name="balanced_pacing_use">使用平衡</string>
+    <string name="balanced_pacing_keep">保留低延遲</string>
 </resources>

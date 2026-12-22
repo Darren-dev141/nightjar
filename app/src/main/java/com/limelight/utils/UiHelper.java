@@ -200,7 +200,8 @@ public class UiHelper {
         AdaptiveLayout.attach(activity, rootView);
     }
 
-    public static void showDecoderCrashDialog(Activity activity) {
+    /** Shows the notice of a crash not acknowledged yet; false when there is none. */
+    public static boolean showDecoderCrashDialog(Activity activity) {
         final SharedPreferences prefs = activity.getSharedPreferences("DecoderTombstone", 0);
         com.limelight.binding.video.CrashAccounting.promoteUncleanStreamExit(prefs, android.os.Process.myPid());
         final int crashCount = prefs.getInt("CrashCount", 0);
@@ -236,7 +237,9 @@ public class UiHelper {
                             }
                         });
             }
+            return true;
         }
+        return false;
     }
 
     public static void displayQuitConfirmationDialog(Activity parent, final Runnable onYes, final Runnable onNo) {

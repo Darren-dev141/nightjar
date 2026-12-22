@@ -26,7 +26,8 @@ public class UnusedSettingTagsTest {
     @Before
     public void clear() {
         prefs = PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication());
-        prefs.edit().clear().commit();
+        // Most of these settings belong to Low latency.
+        prefs.edit().clear().putString("frame_pacing", "latency").commit();
     }
 
     private String reason(String key) {
@@ -125,7 +126,7 @@ public class UnusedSettingTagsTest {
     public void fractionalVsyncNamesWhatShowsFramesWithoutIt() {
         String key = SettingRules.FRACTIONAL_VSYNC;
         screenAt(120f);
-        assertNull("Low latency, the default", reason(key));
+        assertNull("Low latency", reason(key));
         // Balanced shows a stream at a half to a quarter of the refresh from the vsync callback, at that
         // cadence already, and sends no phase report there.
         prefs.edit().putString("frame_pacing", "balanced").commit();
@@ -136,7 +137,8 @@ public class UnusedSettingTagsTest {
         assertEquals("Not used with Smoothest video", reason(key));
         prefs.edit().putString("frame_pacing", "cap-fps").commit();
         assertEquals("Not used with Balanced with FPS limit", reason(key));
-        prefs.edit().clear().putBoolean(PreferenceConfiguration.VRR_PREF_STRING, true).commit();
+        prefs.edit().clear().putString("frame_pacing", "latency")
+                .putBoolean(PreferenceConfiguration.VRR_PREF_STRING, true).commit();
         if (SettingRules.vrrOn(RuntimeEnvironment.getApplication(), prefs)) {
             assertEquals("Not used with Variable refresh rate", reason(key));
         } else {
@@ -218,7 +220,7 @@ public class UnusedSettingTagsTest {
         if (SettingRules.vrrOn(RuntimeEnvironment.getApplication(), prefs)) {
             assertEquals("Not used with Variable refresh rate", reason(key));
         }
-        prefs.edit().clear().putBoolean(SettingRules.PHASE_LOCK, false).commit();
+        prefs.edit().clear().putString("frame_pacing", "latency").putBoolean(SettingRules.PHASE_LOCK, false).commit();
         assertEquals("Not used without Display phase lock", reason(SettingRules.FRACTIONAL_VSYNC));
     }
 

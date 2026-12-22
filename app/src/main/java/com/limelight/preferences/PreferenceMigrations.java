@@ -48,6 +48,9 @@ final class PreferenceMigrations {
         StreamProfiles.clearVideoOverrides(context);
         AppStreamSettings.clearVideoOverrides(context, crashHostUuid);
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        // Who has either low latency mode, or answered to keep it, doesn't get Balanced from a crash.
+        boolean lowLatency = PreferenceResolution.framePacingValue(PreferenceResolution.storedFramePacing(context))
+                == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
         prefs.edit()
                 // Keep migration version at or above native defaults so readPreferences() won't undo the crash reset.
                 .putInt(PREFS_VERSION_PREF_STRING, Math.max(prefs.getInt(PREFS_VERSION_PREF_STRING, 0), PROFILE_NATIVE_VERSION))
@@ -77,7 +80,8 @@ final class PreferenceMigrations {
                 .remove(SimpleProfile.VRR_OPT_IN)
                 .remove(SimpleProfile.VRR_LAST)
                 .remove(CONTENT_RATE_FRAME_RATE_PREF_STRING)
-                .remove(FRAME_PACING_PREF_STRING)
+                // Written, not removed: a missing one is from a version whose default was Low latency (keepEarlierPacing).
+                .putString(FRAME_PACING_PREF_STRING, lowLatency ? FramePacingChoice.LATENCY : DEFAULT_FRAME_PACING)
                 .remove(FRACTIONAL_VSYNC_PREF_STRING)
                 .remove(PHASE_LOCK_PREF_STRING)
                 .remove(PreferenceConfiguration.LOW_LATENCY_RELEASE_MODE_PREF_STRING)
@@ -117,13 +121,16 @@ final class PreferenceMigrations {
         }
         SharedPreferences.Editor editor = prefs.edit();
         if (version < NATIVE_DEFAULTS_VERSION) {
+            // A stored Low latency stays, and BalancedPacingNotice asks about it.
+            String pacing = FramePacingChoice.LATENCY.equals(prefs.getString(FRAME_PACING_PREF_STRING, null))
+                    ? FramePacingChoice.LATENCY : DEFAULT_FRAME_PACING;
             String fps = Integer.toString(DisplayFrameRatePolicy.streamFrameRate(panelMaxHz));
             editor.putString(RESOLUTION_PREF_STRING, nativeResolution)
                     .putString(FPS_PREF_STRING, fps)
                     .putInt(BITRATE_PREF_STRING, PreferenceResolution.getDefaultBitrate(nativeResolution, fps))
                     .putBoolean(BITRATE_USER_SET_PREF_STRING, false)
                     .remove(BITRATE_PREF_OLD_STRING)
-                    .putString(FRAME_PACING_PREF_STRING, DEFAULT_FRAME_PACING)
+                    .putString(FRAME_PACING_PREF_STRING, pacing)
                     .putString(UPSCALING_PREF_STRING, "off")
                     // Off was only the default of these installs, not a choice (migrateAv1LowLatencyOff).
                     .remove("checkbox_codec_low_latency")
@@ -135,9 +142,24 @@ final class PreferenceMigrations {
         return true;
     }
 
+    /**
+     * Before 8.1.3 a missing frame pacing meant Low latency: a reset after crashes removed it. Such an install keeps that,
+     * and {@link BalancedPacingNotice} asks. One that never stored any defaults is new: there is nothing to ask.
+     */
+    private static void keepEarlierPacing(Context context, SharedPreferences prefs, int version) {
+        if (prefs.contains(LEGACY_DISABLE_FRAME_DROP_PREF_STRING)) return;
+        String stored = prefs.getString(FRAME_PACING_PREF_STRING, null);
+        if (version < NATIVE_DEFAULTS_VERSION) {
+            if (!FramePacingChoice.LATENCY.equals(stored)) BalancedPacingNotice.nothingToAsk(context);
+        } else if (stored == null) {
+            prefs.edit().putString(FRAME_PACING_PREF_STRING, FramePacingChoice.LATENCY).apply();
+        }
+    }
+
     static void migrateToNativeDefaults(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         int version = prefs.getInt(PREFS_VERSION_PREF_STRING, 0);
+        keepEarlierPacing(context, prefs, version);
         if (version < FOLLOW_SCREEN_VERSION) {
             String nativeResolution = PreferenceResolution.nativeResolution(context);
             float maxHz = version < NATIVE_DEFAULTS_VERSION ? PreferenceResolution.panelMaxRefreshRate(context) : 60f;

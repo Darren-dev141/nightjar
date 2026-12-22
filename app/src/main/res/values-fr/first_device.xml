@@ -68,4 +68,8 @@
     <string name="stream_device_hot">Cet appareil est chaud et ralentit de lui-même. Une fréquence d’images ou une résolution plus basse le laisse refroidir.</string>
     <string name="perf_overlay_battery">Batterie : %1$s W</string>
     <string name="perf_overlay_battery_left">Batterie : %1$s W, reste %2$s</string>
+    <string name="balanced_pacing_title">Mouvement plus fluide</string>
+    <string name="balanced_pacing_message">Équilibré est désormais le réglage par défaut du frame pacing. Il peut ajouter environ un rafraîchissement d’écran de délai.</string>
+    <string name="balanced_pacing_use">Utiliser Équilibré</string>
+    <string name="balanced_pacing_keep">Conserver Faible latence</string>
 </resources>

@@ -68,4 +68,8 @@
     <string name="stream_device_hot">此设备温度过高，正在自行降速。降低帧率或分辨率可让它冷却。</string>
     <string name="perf_overlay_battery">电池：%1$s W</string>
     <string name="perf_overlay_battery_left">电池：%1$s W，剩余 %2$s</string>
+    <string name="balanced_pacing_title">画面更流畅</string>
+    <string name="balanced_pacing_message">帧速调节现在默认为“平衡”。延迟可能增加约一次屏幕刷新的时间。</string>
+    <string name="balanced_pacing_use">使用平衡</string>
+    <string name="balanced_pacing_keep">保持低延迟</string>
 </resources>

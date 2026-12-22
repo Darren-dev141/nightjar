@@ -1367,7 +1367,7 @@ def main():
             screenshot("01-launch")
             native = native_resolution()
             prefs(f"{PACKAGE}_preferences", lambda root: pref_value(root, "prefs_version") == "4" and
-                  pref_value(root, "list_resolution") == native and pref_value(root, "frame_pacing") == "latency" and
+                  pref_value(root, "list_resolution") == native and pref_value(root, "frame_pacing") == "balanced" and
                   pref_value(root, "checkbox_phone_performance_hints") != "true",
                   f"Fresh install is not at native {native} with Phone performance hints off")
             tap("android:id/button1")

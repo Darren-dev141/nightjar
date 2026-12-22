@@ -189,7 +189,7 @@ public class SettingsPreviewCardTest {
             assertEquals(pacing.getEntries().length, cards.size());
             for (int i = 0; i < cards.size(); i++) {
                 SettingsPreviewCard card = cards.get(i);
-                assertEquals("only the stored choice wears the amber container", i == pacing.findIndexOfValue("latency"), card.chosen());
+                assertEquals("only the stored choice wears the amber container", i == pacing.findIndexOfValue("balanced"), card.chosen());
                 assertEquals(PreviewPacing.choice(pacing.getEntryValues()[i].toString()), card.state(), 0f);
                 assertEquals(pacing.getEntries()[i].toString(),
                         ((TextView) card.findViewById(R.id.settings_preview_name)).getText().toString());

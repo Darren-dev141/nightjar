@@ -68,4 +68,8 @@
     <string name="stream_device_hot">Dieses Gerät ist heiß und drosselt sich. Mit niedrigerer Bildrate oder Auflösung kühlt es ab.</string>
     <string name="perf_overlay_battery">Akku: %1$s W</string>
     <string name="perf_overlay_battery_left">Akku: %1$s W, noch %2$s</string>
+    <string name="balanced_pacing_title">Flüssigere Bewegung</string>
+    <string name="balanced_pacing_message">Ausgewogen ist jetzt der Standard beim Frame-Pacing. Das kann etwa eine Bildwiederholung mehr Verzögerung kosten.</string>
+    <string name="balanced_pacing_use">Ausgewogen verwenden</string>
+    <string name="balanced_pacing_keep">Niedrige Latenz behalten</string>
 </resources>

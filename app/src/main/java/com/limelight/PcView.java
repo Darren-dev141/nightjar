@@ -15,6 +15,7 @@ import com.limelight.grid.PcGridAdapter;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.PairingManager.PairState;
+import com.limelight.preferences.BalancedPacingNotice;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.GlRendererProbe;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -453,7 +454,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         super.onResume();
 
         // Display a decoder crash notification if we've returned after a crash
-        UiHelper.showDecoderCrashDialog(this);
+        if (!UiHelper.showDecoderCrashDialog(this) && completeOnCreateCalled) BalancedPacingNotice.show(this);
 
         inForeground = true;
         viewChrome.onResume();

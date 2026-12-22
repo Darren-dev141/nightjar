@@ -49,7 +49,9 @@ public final class SimpleProfileModel {
                             .put("hdr", decoderHdr))
                     .put("host", new JSONObject().put("hdr", hostHdr == null ? JSONObject.NULL : hostHdr)
                             .put("hevc", hostHevc == null ? JSONObject.NULL : hostHevc)
-                            .put("av1", hostAv1 == null ? JSONObject.NULL : hostAv1));
+                            .put("av1", hostAv1 == null ? JSONObject.NULL : hostAv1))
+                    // What Auto means on this client: the app's own default pacing.
+                    .put("standard_pacing", PreferenceConfiguration.DEFAULT_FRAME_PACING);
         }
     }
 

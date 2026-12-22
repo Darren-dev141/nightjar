@@ -59,6 +59,11 @@ public final class CrashAccounting {
         }
     }
 
+    /** Whether the process {@code pid} runs a video stream right now. */
+    public static boolean streamActive(SharedPreferences tombstone, int pid) {
+        return tombstone.getBoolean(KEY_STREAM_ACTIVE, false) && tombstone.getInt(KEY_ACTIVE_PID, 0) == pid;
+    }
+
     /** Clears the active-stream crash marker on clean stream stop or activity teardown. */
     public static void clearStreamActive(SharedPreferences tombstone) {
         if (tombstone == null) return;

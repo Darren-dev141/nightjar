@@ -68,4 +68,8 @@
     <string name="stream_device_hot">Цей пристрій нагрівся і сповільнює себе. Нижча частота кадрів або роздільність дасть йому охолонути.</string>
     <string name="perf_overlay_battery">Батарея: %1$s Вт</string>
     <string name="perf_overlay_battery_left">Батарея: %1$s Вт, залишилося %2$s</string>
+    <string name="balanced_pacing_title">Плавніший рух</string>
+    <string name="balanced_pacing_message">Тепер рівномірність кадрів за замовчуванням — «Збалансовано». Затримка може зрости приблизно на одне оновлення екрана.</string>
+    <string name="balanced_pacing_use">Увімкнути «Збалансовано»</string>
+    <string name="balanced_pacing_keep">Залишити «Низька затримка»</string>
 </resources>

@@ -223,7 +223,7 @@ public class SimpleProfileResetTest {
         assertEquals(PreferenceConfiguration.getDefaultBitrate(resolution, fps),
                 prefs.getInt(PreferenceConfiguration.BITRATE_PREF_STRING, 0));
         assertFalse(prefs.getBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, true));
-        assertEquals("latency", prefs.getString(PreferenceConfiguration.FRAME_PACING_PREF_STRING, null));
+        assertEquals("balanced", prefs.getString(PreferenceConfiguration.FRAME_PACING_PREF_STRING, null));
         assertEquals("auto", prefs.getString(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING, null));
         assertFalse(prefs.getBoolean(PreferenceConfiguration.ENABLE_HDR_PREF_STRING, true));
         assertEquals(HostStreamProfile.RTX_ENHANCE_HOST,

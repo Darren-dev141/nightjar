@@ -118,6 +118,17 @@ through the pacing of 8.1.2 and of this version, give the same decision for ever
 low latency saves 3 to 4 ms for two to three times the uneven pictures, and at 60 fps on 120 Hz 2.4 ms. On
 a 60 Hz screen the two hardly differ: there Low latency holds a picture only after repeated conflicts.
 
+**Balanced**, measured between runs with Low latency. At 60 fps on 60 Hz it has about a third of its uneven
+pictures for 3.4 ms more. At 120 fps on 120 Hz (table: the first of two rounds) it had 142 uneven pictures a
+minute against 197, for 1.0 ms more. In a second round, with more late arrivals, it was 140 against 363 for
+3.3 ms more, and no better, 567 against 532, while single packets came 10 to 60 ms late:
+
+| Stream and screen | Received to shown, median | 95 % | Shown again, a minute | Never seen, a minute |
+|---|---|---|---|---|
+| 60 fps, 60 Hz | 34.4 ms | 47.7 ms | 64 | 36 |
+| 120 fps, 120 Hz | 21.5 ms | 29.1 ms | 89 | 53 |
+| 60 fps, 120 Hz | 30.6 ms | 35.7 ms | 46 | 23 |
+
 On Windows and Linux only a replay of recorded arrivals compares them so far, at the display's own rate. In
 a composed window Ultra low latency took 3.5 ms less on average at 60 Hz and 1.6 ms at 120 Hz, for 2.4 and
 1.6 times the pictures never seen. Shown directly it was 0.2 to 0.3 ms, and under KMS 0.6 to 0.7 ms.
@@ -203,8 +214,8 @@ of these runs at 20 positions in the refresh gives 8.6, 5.8 and 2.5 ms more on a
 rows, and at no position more repeats than before.
 
 The limit for the third row, set before the run, was 2.1 ms more. It measured 4.1 ms: the limit was missed.
-The change was accepted all the same, because this mode is one the user chooses for even motion (the
-default is **Low latency**), a connection without late frames pays almost nothing (0.2 ms in the last
+The change was accepted all the same, because this mode is one the user chose for even motion (the
+default was **Low latency** then), a connection without late frames pays almost nothing (0.2 ms in the last
 row), and on the busy Wi-Fi 55 % fewer frames were shown twice at 60 Hz and 39 % fewer at 120 Hz. With the
 TV stick's arrival times it was 18 % on this handheld; the TV stick itself wasn't measured.
 

@@ -68,4 +68,8 @@
     <string name="stream_device_hot">To urządzenie jest gorące i samo zwalnia. Niższa liczba klatek na sekundę lub rozdzielczość pozwoli mu ostygnąć.</string>
     <string name="perf_overlay_battery">Bateria: %1$s W</string>
     <string name="perf_overlay_battery_left">Bateria: %1$s W, zostało %2$s</string>
+    <string name="balanced_pacing_title">Płynniejszy ruch</string>
+    <string name="balanced_pacing_message">Zrównoważone to teraz domyślne tempo klatek. Może dodać opóźnienie równe mniej więcej jednemu odświeżeniu ekranu.</string>
+    <string name="balanced_pacing_use">Użyj: Zrównoważone</string>
+    <string name="balanced_pacing_keep">Zachowaj: Niskie opóźnienie</string>
 </resources>

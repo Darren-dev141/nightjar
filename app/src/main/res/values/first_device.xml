@@ -68,4 +68,8 @@
     <string name="stream_device_hot">This device is hot and slows itself down. A lower frame rate or resolution lets it cool.</string>
     <string name="perf_overlay_battery">Battery: %1$s W</string>
     <string name="perf_overlay_battery_left">Battery: %1$s W, %2$s left</string>
+    <string name="balanced_pacing_title">Smoother motion</string>
+    <string name="balanced_pacing_message">Balanced is now the default for frame pacing. It can add about one screen refresh of delay.</string>
+    <string name="balanced_pacing_use">Use Balanced</string>
+    <string name="balanced_pacing_keep">Keep Low latency</string>
 </resources>

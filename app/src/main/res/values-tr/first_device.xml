@@ -68,4 +68,8 @@
     <string name="stream_device_hot">Bu cihaz ısındı ve kendini yavaşlatıyor. Daha düşük kare hızı veya çözünürlük soğumasını sağlar.</string>
     <string name="perf_overlay_battery">Pil: %1$s W</string>
     <string name="perf_overlay_battery_left">Pil: %1$s W, kalan %2$s</string>
+    <string name="balanced_pacing_title">Daha akıcı hareket</string>
+    <string name="balanced_pacing_message">Kare zamanlamanın varsayılanı artık Dengeli. Yaklaşık bir ekran yenilemesi kadar gecikme ekleyebilir.</string>
+    <string name="balanced_pacing_use">Dengeli’yi kullan</string>
+    <string name="balanced_pacing_keep">Düşük gecikmeyi koru</string>
 </resources>

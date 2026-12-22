@@ -111,6 +111,11 @@ public class StreamPresetTest {
         values.put("list_resolution", PHONE);
         values.put("list_fps", "120");
         assertTrue(StreamPreset.NATIVE.matches(preferences(values, new int[1]), PHONE, 120, true));
+        // Its own Low latency reads as Native too, any other pacing doesn't.
+        values.put("frame_pacing", "latency");
+        assertTrue(StreamPreset.NATIVE.matches(preferences(values, new int[1]), PHONE, 120, true));
+        values.put("frame_pacing", "smoothness");
+        assertFalse(StreamPreset.NATIVE.matches(preferences(values, new int[1]), PHONE, 120, true));
     }
 
     @Test
@@ -130,7 +135,7 @@ public class StreamPresetTest {
         values.put("list_resolution", "1280x720");
         values.put("list_fps", "60");
         values.put("seekbar_bitrate_kbps", PreferenceConfiguration.getDefaultBitrate("1280x720", "60"));
-        values.put("frame_pacing", "balanced");
+        values.put("frame_pacing", "smoothness");
         values.put("video_format", "forceav1");
         values.put("checkbox_enable_hdr", true);
         values.put("checkbox_vrr", true);
@@ -142,7 +147,7 @@ public class StreamPresetTest {
         assertEquals(PreferenceConfiguration.getDefaultBitrate(PHONE, "120"), values.get("seekbar_bitrate_kbps"));
         // The migrated bitrate is a default, so it keeps following resolution and frame rate.
         assertEquals(false, values.get(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING));
-        assertEquals("latency", values.get("frame_pacing"));
+        assertEquals("balanced", values.get("frame_pacing"));
         assertEquals("forceav1", values.get("video_format"));
         assertEquals(true, values.get("checkbox_enable_hdr"));
         assertEquals(true, values.get("checkbox_vrr"));
@@ -155,6 +160,19 @@ public class StreamPresetTest {
         assertFalse(PreferenceConfiguration.migrateToNativeDefaults(preferences, PHONE, 120));
         assertEquals("1920x1080", values.get("list_resolution"));
         assertEquals(false, values.get(HINTS));
+    }
+
+    /** The stored value can't say whether it was chosen, so it stays for BalancedPacingNotice to ask about. */
+    @Test
+    public void migrationKeepsAStoredLowestLatency() {
+        Map<String, Object> values = new HashMap<>();
+        values.put("frame_pacing", "latency");
+        assertTrue(PreferenceConfiguration.migrateToNativeDefaults(preferences(values, new int[1]), PHONE, 120));
+        assertEquals("latency", values.get("frame_pacing"));
+
+        values.clear();
+        assertTrue(PreferenceConfiguration.migrateToNativeDefaults(preferences(values, new int[1]), PHONE, 120));
+        assertEquals("a new install", "balanced", values.get("frame_pacing"));
     }
 
     @Test

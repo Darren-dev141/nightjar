@@ -68,4 +68,8 @@
     <string name="stream_device_hot">このデバイスは高温のため、動作速度を落としています。フレームレートか解像度を下げると冷えます。</string>
     <string name="perf_overlay_battery">バッテリー: %1$s W</string>
     <string name="perf_overlay_battery_left">バッテリー: %1$s W、残り %2$s</string>
+    <string name="balanced_pacing_title">より滑らかな動き</string>
+    <string name="balanced_pacing_message">フレームペーシングの既定がバランスになりました。遅延が画面更新およそ 1 回分増えることがあります。</string>
+    <string name="balanced_pacing_use">バランスを使用</string>
+    <string name="balanced_pacing_keep">低遅延を維持</string>
 </resources>

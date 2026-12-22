@@ -233,7 +233,10 @@ public final class SimpleProfile {
         if (SMOOTHNESS.equals(key)) {
             String stored = read(prefs, SMOOTHNESS);
             SimpleProfileModel.Values wanted = SimpleProfileModel.values(stored, "auto", "off", caps);
-            return wanted != null && matchesSmoothness(wanted, cur) ? stored : null;
+            // Settings stored while Low latency was the default keep it, and still read as Auto
+            // (simple_profile::values_beside).
+            boolean keptLatency = "auto".equals(stored) && FramePacingChoice.LATENCY.equals(cur.pacing);
+            return wanted != null && matchesSmoothness(wanted, cur, keptLatency) ? stored : null;
         }
         if (PICTURE.equals(key)) {
             String stored = read(prefs, PICTURE);
@@ -243,8 +246,9 @@ public final class SimpleProfile {
         return null;
     }
 
-    private static boolean matchesSmoothness(SimpleProfileModel.Values wanted, SimpleProfileModel.Current cur) {
-        if (cur.pacing == null || !wanted.pacing.equals(cur.pacing)) return false;
+    private static boolean matchesSmoothness(SimpleProfileModel.Values wanted, SimpleProfileModel.Current cur,
+                                             boolean keptLatency) {
+        if (cur.pacing == null || !wanted.pacing.equals(cur.pacing) && !keptLatency) return false;
         if (wanted.vrr != cur.vrr) return false;
         if (cur.fractionalVsync != null && wanted.fractionalVsync != cur.fractionalVsync) return false;
         return wanted.latencySwitches == cur.latencySwitches

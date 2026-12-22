@@ -68,4 +68,8 @@
     <string name="stream_device_hot">Questo dispositivo è caldo e rallenta da solo. Con meno fotogrammi al secondo o una risoluzione più bassa si raffredda.</string>
     <string name="perf_overlay_battery">Batteria: %1$s W</string>
     <string name="perf_overlay_battery_left">Batteria: %1$s W, restano %2$s</string>
+    <string name="balanced_pacing_title">Movimento più fluido</string>
+    <string name="balanced_pacing_message">Bilanciato è ora l’impostazione predefinita del frame pacing. Può aggiungere circa un refresh dello schermo di ritardo.</string>
+    <string name="balanced_pacing_use">Usa Bilanciato</string>
+    <string name="balanced_pacing_keep">Mantieni Bassa latenza</string>
 </resources>

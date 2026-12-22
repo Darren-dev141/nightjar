@@ -38,6 +38,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.NightjarJni;
 import com.limelight.nvstream.wol.WakeOnLanSender;
+import com.limelight.preferences.BalancedPacingNotice;
 import com.limelight.tips.TipCard;
 import com.limelight.ui.GlassForm;
 import com.limelight.ui.InputSource;
@@ -745,7 +746,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
         scheduleReload();
         // However Home was opened: after pairing or from a task brought back, no PC list is under it to ask.
-        UiHelper.showDecoderCrashDialog(this);
+        if (!UiHelper.showDecoderCrashDialog(this)) BalancedPacingNotice.show(this);
         checkForUpdates();
         transfersButton = RunningTransfers.showOn(this);
     }

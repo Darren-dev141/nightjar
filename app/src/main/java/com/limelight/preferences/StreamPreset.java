@@ -40,8 +40,13 @@ public enum StreamPreset {
             case SMOOTH_TV: return FramePacingChoice.SMOOTHNESS;
             case WIFI_AWAY: return FramePacingChoice.BALANCED;
             case BATTERY_SAVER: return FramePacingChoice.CAP_FPS;
-            default: return PreferenceConfiguration.DEFAULT_FRAME_PACING;
+            default: return FramePacingChoice.LATENCY;
         }
+    }
+
+    // Native sets Low latency, and settings nobody changed still read as Native (nightjar-policy's presets).
+    private boolean readsAsOwnPacing(String stored) {
+        return pacing().equals(stored) || this == NATIVE && PreferenceConfiguration.DEFAULT_FRAME_PACING.equals(stored);
     }
 
     // The resolution it streams at: the screen's own, or two thirds of it for Wi-Fi / Away.
@@ -81,7 +86,7 @@ public enum StreamPreset {
                 !fps.equals(preferences.getString(PreferenceConfiguration.FPS_PREF_STRING, PreferenceConfiguration.DEFAULT_FPS)) ||
                 preferences.getInt(PreferenceConfiguration.BITRATE_PREF_STRING, bitrate) != bitrate ||
                 vrrMismatch ||
-                !pacing().equals(FramePacingChoice.read(preferences)) ||
+                !readsAsOwnPacing(FramePacingChoice.read(preferences)) ||
                 !"off".equals(preferences.getString(PreferenceConfiguration.UPSCALING_PREF_STRING, "off")) ||
                 preferences.getBoolean("checkbox_reduce_refresh_rate", false) != (this == BATTERY_SAVER)) {
             return false;

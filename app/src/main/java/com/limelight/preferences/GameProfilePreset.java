@@ -9,8 +9,8 @@ import com.limelight.R;
  * the PC or the main settings have them.
  *
  * <ul>
- * <li>Competitive sets frame pacing to lowest latency, the app default, so it holds when the main
- * setting is changed. Nothing else.</li>
+ * <li>Competitive sets frame pacing to Low latency, whatever the main setting says. Nothing
+ * else.</li>
  * <li>Smoothness sets the smoothest frame pacing, which holds frames back and adds delay, and turns
  * adaptive refresh off for the game because it replaces frame pacing. Bitrate is not touched.</li>
  * <li>Quality sets the bitrate to 150% of what the PC or the main settings use, up to the highest
@@ -67,7 +67,7 @@ public enum GameProfilePreset {
     void apply(HostStreamProfile own, int qualityKbps) {
         switch (this) {
             case COMPETITIVE:
-                FramePacingChoice.save(own, PreferenceConfiguration.DEFAULT_FRAME_PACING);
+                FramePacingChoice.save(own, FramePacingChoice.LATENCY);
                 // Switching from Smoothness leaves own.vrr = false; clear it so Competitive inherits
                 // the global VRR choice while keeping an explicit per-game VRR = true intact.
                 if (Boolean.FALSE.equals(own.vrr)) {
@@ -88,7 +88,7 @@ public enum GameProfilePreset {
 
     /** The one preset whose values {@code own} holds, or Custom when none or several match. */
     static GameProfilePreset of(HostStreamProfile own, int qualityKbps) {
-        boolean competitive = PreferenceConfiguration.DEFAULT_FRAME_PACING.equals(own.pacing);
+        boolean competitive = FramePacingChoice.LATENCY.equals(own.pacing);
         boolean smoothness = "smoothness".equals(own.pacing) && Boolean.FALSE.equals(own.vrr);
         boolean quality = own.bitrate != null && own.bitrate == qualityKbps;
         int matches = (competitive ? 1 : 0) + (smoothness ? 1 : 0) + (quality ? 1 : 0);

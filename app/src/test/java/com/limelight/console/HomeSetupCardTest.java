@@ -52,6 +52,8 @@ public class HomeSetupCardTest {
         context = RuntimeEnvironment.getApplication();
         PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit();
         context.getSharedPreferences("home_setup_card", Context.MODE_PRIVATE).edit().clear().commit();
+        // The app's first start: it stores its defaults before anybody can change a setting.
+        PreferenceConfiguration.readPreferences(context);
         GlPreferences gl = GlPreferences.readPreferences(context);
         gl.savedFingerprint = Build.FINGERPRINT;
         gl.glRenderer = "Test renderer";

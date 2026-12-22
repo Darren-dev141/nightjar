@@ -44,7 +44,7 @@ Also sent, and not listed above: `vdec-lowlatency`, the Kirin and Amlogic keys, 
 
 ### No separate lowest-delay mode
 
-Nightjar's default render loop already takes the shortest path: frame pacing defaults to `latency` (`PreferenceConfiguration.DEFAULT_FRAME_PACING`), the renderer thread takes the newest decoder output and drops older ones (`wantsCatchUp`), there is no async codec path, and the present scheduler plans the release on the vsync grid. A 50 ms blocking dequeue returns as soon as a frame is ready, so a shorter wait would change nothing but CPU use. A second switch would only duplicate the frame pacing option, so there is none.
+Nightjar's **Low latency** render loop already takes the shortest path: the renderer thread takes the newest decoder output and drops older ones (`wantsCatchUp`), there is no async codec path, and the present scheduler plans the release on the vsync grid. A 50 ms blocking dequeue returns as soon as a frame is ready, so a shorter wait would change nothing but CPU use. A second switch would only duplicate the frame pacing option, so there is none.
 
 ## Not sent
 

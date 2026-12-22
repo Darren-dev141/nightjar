@@ -68,4 +68,8 @@
     <string name="stream_device_hot">Este dispositivo está caliente y reduce su velocidad. Con una tasa de fotogramas o una resolución menor se enfría.</string>
     <string name="perf_overlay_battery">Batería: %1$s W</string>
     <string name="perf_overlay_battery_left">Batería: %1$s W, quedan %2$s</string>
+    <string name="balanced_pacing_title">Movimiento más fluido</string>
+    <string name="balanced_pacing_message">Equilibrado es ahora la opción predeterminada del ritmo de fotogramas. Puede añadir aproximadamente un refresco de pantalla de retraso.</string>
+    <string name="balanced_pacing_use">Usar Equilibrado</string>
+    <string name="balanced_pacing_keep">Mantener Baja latencia</string>
 </resources>

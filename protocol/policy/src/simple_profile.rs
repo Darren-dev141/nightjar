@@ -553,6 +553,8 @@ pub mod json {
         #[serde(default)]
         host: Option<Host>,
         #[serde(default)]
+        standard_pacing: Pacing,
+        #[serde(default)]
         current: Option<Current>,
     }
 
@@ -569,7 +571,7 @@ pub mod json {
             display: request.display.unwrap_or_default(),
             decoder: request.decoder.unwrap_or_default(),
             host: request.host.unwrap_or_default(),
-            standard_pacing: Pacing::default(),
+            standard_pacing: request.standard_pacing,
         }
     }
 

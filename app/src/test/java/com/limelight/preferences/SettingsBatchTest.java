@@ -60,8 +60,8 @@ public class SettingsBatchTest {
     public void fractionalVsyncAppliesOnlyWherePacingUsesIt() {
         android.app.Application app = RuntimeEnvironment.getApplication();
         SharedPreferences p = prefs();
-        p.edit().clear().commit();
-        assertTrue("Low latency, the default", SettingRules.fractionalVsyncApplies(app, p));
+        p.edit().clear().putString("frame_pacing", "latency").commit();
+        assertTrue("Low latency", SettingRules.fractionalVsyncApplies(app, p));
         // Balanced shows a stream at a half to a quarter of the refresh at that cadence already.
         for (String pacing : new String[] {"ultra", "balanced", "cap-fps", "smoothness"}) {
             p.edit().putString("frame_pacing", pacing).commit();
@@ -125,11 +125,11 @@ public class SettingsBatchTest {
             // A main row, beside Variable refresh rate.
             java.util.List<String> keys = SettingsStructureTest.keys(groupOf(display, "frame_pacing"));
             assertEquals(keys.indexOf("checkbox_vrr") + 1, keys.indexOf("frame_pacing"));
-            assertEquals("latency", pacing.getValue());
+            assertEquals("balanced", pacing.getValue());
             prefs().edit().putBoolean("checkbox_vrr", true).commit();
             assertNull(display.findPreference("frame_pacing"));
             // Hiding it never changes the stored choice.
-            assertEquals("latency", prefs().getString("frame_pacing", "latency"));
+            assertEquals("balanced", prefs().getString("frame_pacing", null));
             // Retired switches have no row anywhere.
             for (String name : StreamSettings.SECTIONS.keySet()) {
                 assertNull(name, section(controller, name).findPreference("checkbox_host_frame_times"));

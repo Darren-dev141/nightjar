@@ -68,4 +68,8 @@
     <string name="stream_device_hot">이 기기가 뜨거워져 스스로 속도를 낮추고 있습니다. 프레임 속도나 해상도를 낮추면 식습니다.</string>
     <string name="perf_overlay_battery">배터리: %1$s W</string>
     <string name="perf_overlay_battery_left">배터리: %1$s W, %2$s 남음</string>
+    <string name="balanced_pacing_title">더 부드러운 움직임</string>
+    <string name="balanced_pacing_message">이제 프레임 페이싱의 기본값이 균형입니다. 지연이 화면 주사 주기 한 번 정도 늘어날 수 있습니다.</string>
+    <string name="balanced_pacing_use">균형 사용</string>
+    <string name="balanced_pacing_keep">저지연 유지</string>
 </resources>
