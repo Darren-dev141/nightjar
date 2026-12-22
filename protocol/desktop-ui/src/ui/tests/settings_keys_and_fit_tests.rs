@@ -562,6 +562,9 @@ fn at_150_percent_in_german_the_roaming_row_fits_with_each_choice() {
             f.l.settings.roaming_metered = metered;
             f.l.go(screen);
             f.settle();
+            // At 853 points the section is a page behind the list.
+            f.l.settings_view.page_open = true;
+            f.settle();
             assert!(
                 shown(&f, "Netzwerkwechsel"),
                 "{screen:?}: the roaming row is drawn in German"

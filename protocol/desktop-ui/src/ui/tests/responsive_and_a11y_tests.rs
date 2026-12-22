@@ -390,7 +390,7 @@ fn a_failed_start_offers_try_again_its_settings_and_a_network_test() {
     f.settle();
     for words in [
         "The stream could not start",
-        "Racing Game, Living Room PC",
+        "Racing Game · Living Room PC",
         "The PC did not answer.",
         "Try again",
         "Stream settings",

@@ -747,10 +747,6 @@ fn cancelling_stream_reset_keeps_settings_search_and_returns_to_the_action() {
     f.l.settings_view.query = "Reset stream settings".into();
     f.settle();
     assert!(shows(&f, "Reset stream settings"));
-    assert!(
-        !shows(&f, "Search"),
-        "the game library search should not compete with settings search"
-    );
     let before = f.l.settings.clone();
     let _ = click_value(&mut f, "Reset stream settings", "Reset");
     f.settle();

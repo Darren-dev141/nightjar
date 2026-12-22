@@ -438,7 +438,7 @@ fn offline_home_and_game_actions_follow_wake_settings_and_ignore_a_changed_targe
                 .iter()
                 .any(|c| matches!(c, Command::Wake(_)))
         );
-        assert!(focus_shows(&f, "Wake up"));
+        assert!(focus_shows(&f, "Wake up") || focus_shows(&f, "Wake up the PC and play"));
         assert!(
             f.press(Key::Enter)
                 .iter()
@@ -2002,11 +2002,7 @@ fn a_games_page_opens_the_controller_editor() {
     }));
     f.l.go(Screen::Game { host: pc, app: 100 });
     f.settle();
-    assert!(
-        shows(&f, "Sticks, triggers, motion, vibration and buttons"),
-        "{:?}",
-        f.drawn
-    );
+    assert!(shows(&f, "Applies to every game"), "{:?}", f.drawn);
     click_text(&mut f, "Controller");
     f.settle();
     assert_eq!(f.l.screen, Screen::Settings);

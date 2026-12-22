@@ -642,8 +642,10 @@ fn settings_sections_follow_androids_order() {
         .collect();
     assert_eq!(titles[..10], listed, "the list names the sections in order");
     assert_eq!(titles[10..], ["Video"], "and the chosen one is open");
-    // A narrow window lists them as chips above the rows, in the same order.
+    // A narrow window has the list on a page of its own, in the same order.
     f.size = vec2(800.0, 12000.0);
+    f.settle();
+    f.l.settings_view.page_open = false;
     f.settle();
     let titles: Vec<&str> = f
         .drawn
@@ -651,7 +653,7 @@ fn settings_sections_follow_androids_order() {
         .map(String::as_str)
         .filter(|t| SETTINGS_SECTIONS.contains(t))
         .collect();
-    assert_eq!(titles[..10], listed, "the chips name the sections in order");
+    assert_eq!(titles[..10], listed, "the page lists the sections in order");
 }
 
 /// Every button, switch, list and field on the main screens has a name for a screen reader.
