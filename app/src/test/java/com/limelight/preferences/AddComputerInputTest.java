@@ -721,6 +721,7 @@ public class AddComputerInputTest {
         for (boolean closedMeanwhile : new boolean[] {false, true}) {
             LinkGate.reset();
             android.os.Bundle state = new android.os.Bundle();
+            android.os.Bundle secondState = new android.os.Bundle();
             var first = Robolectric.buildActivity(Screen.class).setup();
             try {
                 ((TextView) first.get().findViewById(R.id.hostTextView)).setText(INVITE);
@@ -735,10 +736,19 @@ public class AddComputerInputTest {
                 LinkGate.confirm(LINK);
                 try (var second = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
                     assertEquals(LINK, queue(second.get()).peek());
+                    second.saveInstanceState(secondState);
+                }
+                if (closedMeanwhile) {
+                    first.destroy();
+                    // Android closed the app: only the saved states are left, and the screen on top comes back first.
+                    LinkGate.reset();
+                    ReflectionHelpers.setStaticField(AddComputerManually.KeptLink.class, "lastRequest", 0L);
+                    try (var second = Robolectric.buildActivity(Screen.class, fromLink()).setup(secondState)) {
+                        assertTrue("asks for nothing new", queue(second.get()).isEmpty());
+                    }
                 }
                 org.robolectric.shadows.ShadowDialog.reset();
                 if (closedMeanwhile) {
-                    first.destroy();
                     first = Robolectric.buildActivity(Screen.class).setup(state);
                 } else {
                     first.restart().resume();

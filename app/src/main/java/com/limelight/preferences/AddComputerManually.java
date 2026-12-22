@@ -831,6 +831,7 @@ public class AddComputerManually extends NightjarActivity {
         state.putString("failedTitle", kept.failedTitle);
         state.putString("failed", kept.failed);
         state.putLong("failedRequest", kept.failedRequest);
+        state.putLong("lastRequest", KeptLink.lastRequest);
         state.putBoolean("adding", open && address && requested.equals(entered.trim()));
         // Only that there was a link: its PIN or secret stays out of the saved state.
         state.putBoolean("link", open && parseHostInput(requested) == null);
@@ -850,6 +851,8 @@ public class AddComputerManually extends NightjarActivity {
 
     /** Recreated, as when the dark theme comes on, or back after Android closed the app: what was running starts again. */
     private void goOn(Bundle state) {
+        // Closed with the app, the screen on top comes back first and tells the ones under it how far things got.
+        KeptLink.lastRequest = Math.max(KeptLink.lastRequest, state.getLong("lastRequest"));
         if (kept.accepted == null) kept.accepted = state.getString("accepted");
         if (kept.failed == null) {
             kept.failedTitle = state.getString("failedTitle");
