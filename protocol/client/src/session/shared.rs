@@ -549,11 +549,15 @@ mod tests {
 
     #[test]
     fn a_socket_of_this_device_never_ends_the_stream_as_the_pcs_error() {
-        // An address that is gone: Linux and Android, Windows, Apple.
-        for code in [99, 10049, 49, 22] {
+        // An address that is gone: Linux and Android, Windows.
+        for code in [99, 10049, 22] {
             let gone = io::Error::from_raw_os_error(code);
             assert_eq!(lost_code(&gone), error::DISCONNECTED, "{code}");
         }
+        // Apple's number for it is a known lost network there and keeps its number.
+        let apple = lost_code(&io::Error::from_raw_os_error(49));
+        assert!(nightjar_policy::recovery::transport_termination(apple));
+        assert_eq!(apple == 49, cfg!(target_vendor = "apple"));
         assert_eq!(lost_code(&io::Error::from_raw_os_error(104)), 104);
         assert_eq!(lost_code(&io::Error::other("closed")), error::DISCONNECTED);
     }

@@ -1328,6 +1328,74 @@ fn a_poll_ends_a_pairing_for_a_refusal_but_not_for_the_web_uis_401() {
     }
 }
 
+/// Away from home a copy of the PC holds the PC's saved address, while the PC answers elsewhere.
+#[test]
+fn a_refusal_at_the_saved_address_leaves_the_pairing_of_a_pc_connected_elsewhere() {
+    // What the PC answers where it is connected: None for nothing.
+    for (case, answer, kept) in [
+        ("accepts", Some(true), true),
+        ("refuses", Some(false), false),
+        ("silent", None, false),
+    ] {
+        let dir = temp_dir(&format!("connected-{case}"));
+        let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+        let (copy, mut saved) = service();
+        let (pc, elsewhere) = service();
+        saved.shared.unique_id = "pc".into();
+        saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+        let copy_at = saved.local_endpoint.clone();
+        mgr.upsert_tuple(saved);
+        {
+            let tuple = mgr.get_tuple("pc").unwrap();
+            let mut tuple = tuple.lock().unwrap();
+            tuple.snapshot.state = HostReachState::Online;
+            tuple.snapshot.active_endpoint = elsewhere.local_endpoint.clone();
+        }
+        let refusing = || {
+            tls_bodies(fixture_other(), [Some("pc")], "200 OK", |_, _| {
+                REFUSAL.into()
+            })
+        };
+        // The HTTPS port, then the fallback after a refusal.
+        let (port, tls) = refusing();
+        let mut threads = vec![tls];
+        threads.extend([(); 2].map(|()| serve(&copy, xml("pc", "Copy", port))));
+        match answer {
+            Some(paired) => {
+                let (port, tls) = if paired {
+                    tls_service(fixture_other(), [Some("pc")])
+                } else {
+                    refusing()
+                };
+                threads.push(tls);
+                let replies = if paired { 1 } else { 2 };
+                threads.extend((0..replies).map(|_| serve(&pc, xml("pc", "PC", port))));
+            }
+            None => drop(pc),
+        }
+        mgr.poll_host("pc", true);
+        let after = mgr.get_snapshot("pc").unwrap();
+        assert_eq!(after.paired, kept, "{case}");
+        assert_eq!(
+            after.entry.shared.server_certificate.is_some(),
+            kept,
+            "{case}"
+        );
+        assert_eq!(after.state, HostReachState::Online, "{case}");
+        let at = if kept {
+            &elsewhere.local_endpoint
+        } else {
+            &copy_at
+        };
+        assert_eq!(&after.active_endpoint, at, "{case}");
+        assert_eq!(after.entry.local_endpoint, copy_at, "{case}");
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
 #[test]
 fn a_typed_address_tells_a_refusing_saved_pc_from_no_answer() {
     let dir = temp_dir("typed-refusal");

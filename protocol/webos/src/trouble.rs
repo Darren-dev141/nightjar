@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Key, Modifiers, PointerButton, Pos2, Rect, vec2};
 use nightjar_core::hosts::IdentityStore;
+use nightjar_desktop_config::strings::{current, en, tr};
 use nightjar_desktop_ui::{gui, menu_style, theme};
 
 use crate::app::{App, background_after};
@@ -31,28 +32,38 @@ pub struct Trouble {
     choices: &'static [(Choice, &'static str)],
 }
 
+const KEY_CHOICES: &[(Choice, &str)] = &[
+    (Choice::TryAgain, en("Try again")),
+    (Choice::PairAgain, en("Pair again")),
+    (Choice::Close, en("Close")),
+];
+const DATA_CHOICES: &[(Choice, &str)] = &[
+    (Choice::TryAgain, en("Try again")),
+    (Choice::Close, en("Close")),
+];
+
 /// What stopped the start in `dir`. A pairing key that is there but cannot be read is never
 /// replaced by itself: only the player says that every PC is to be paired again.
 pub fn of(dir: &Path, error: &str) -> Trouble {
     match IdentityStore::open(dir).load_existing_client() {
         Err(_) => Trouble {
-            title: "This TV’s pairing key cannot be read",
+            title: tr("This TV’s pairing key cannot be read"),
             text: format!(
-                "Your PCs know this TV by its pairing key. Try again first. Pair again gives the TV a new key: every PC then has to be paired once more. The old key is kept in the same folder.\n\n{error}"
+                "{}\n\n{error}",
+                tr(
+                    "Your PCs know this TV by its pairing key. Try again first. Pair again gives the TV a new key: every PC then has to be paired once more. The old key is kept in the same folder."
+                )
             ),
-            choices: &[
-                (Choice::TryAgain, "Try again"),
-                (Choice::PairAgain, "Pair again"),
-                (Choice::Close, "Close"),
-            ],
+            choices: KEY_CHOICES,
         },
         Ok(_) => Trouble {
-            title: "Nightjar cannot open its data",
+            title: tr("Nightjar cannot open its data"),
             text: format!(
-                "Restarting the TV or freeing storage often helps.\n\nFolder: {}\n{error}",
+                "{}\n\n{}\n{error}",
+                tr("Restarting the TV or freeing storage often helps."),
                 dir.display()
             ),
-            choices: &[(Choice::TryAgain, "Try again"), (Choice::Close, "Close")],
+            choices: DATA_CHOICES,
         },
     }
 }
@@ -156,6 +167,8 @@ fn pointer(event: &SdlEvent, pixels_per_point: f32) -> Option<egui::Event> {
 }
 
 fn draw(ui: &mut egui::Ui, trouble: &Trouble) -> Option<Choice> {
+    // Letters Nightjar's own font does not have, like Japanese ones, come from the TV's.
+    theme::fonts_for(ui.ctx(), current());
     let mut chosen = None;
     let screen = ui.max_rect();
     let size = vec2(
@@ -176,7 +189,7 @@ fn draw(ui: &mut egui::Ui, trouble: &Trouble) -> Option<Choice> {
         menu_style::text_block(ui, &trouble.text);
         ui.add_space(theme::space::XL);
         for (at, (choice, label)) in trouble.choices.iter().enumerate() {
-            let button = menu_style::button(ui, label);
+            let button = menu_style::button(ui, tr(label));
             // The remote's OK always has a button to press.
             if at == 0 && ui.memory(|m| m.focused().is_none()) {
                 button.request_focus();

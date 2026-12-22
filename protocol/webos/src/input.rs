@@ -329,13 +329,48 @@ pub fn modifiers(sdl_mods: u16) -> u8 {
     m
 }
 
-pub fn mouse_button_for(sdl_button: u8) -> Option<u8> {
+/// Mouse speed for a captured mouse. What a move leaves over goes into the next one, so a slow
+/// hand still moves the pointer below 100%.
+#[derive(Clone, Copy, Debug)]
+pub struct MouseSpeed {
+    percent: i64,
+    /// Left over, in hundredths of a step.
+    rest: (i64, i64),
+}
+
+impl Default for MouseSpeed {
+    fn default() -> Self {
+        Self::new(100)
+    }
+}
+
+impl MouseSpeed {
+    pub fn new(percent: u32) -> Self {
+        Self {
+            percent: i64::from(percent.clamp(25, 400)),
+            rest: (0, 0),
+        }
+    }
+
+    pub fn scale(&mut self, xrel: i32, yrel: i32) -> (i16, i16) {
+        let percent = self.percent;
+        let step = |rel: i32, rest: &mut i64| {
+            let hundredths = i64::from(rel) * percent + *rest;
+            *rest = hundredths % 100;
+            (hundredths / 100).clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
+        };
+        (step(xrel, &mut self.rest.0), step(yrel, &mut self.rest.1))
+    }
+}
+
+/// `nav_buttons`: the side buttons go to the PC as Back and Forward.
+pub fn mouse_button_for(sdl_button: u8, nav_buttons: bool) -> Option<u8> {
     Some(match sdl_button {
         1 => mouse_button::LEFT,
         2 => mouse_button::MIDDLE,
         3 => mouse_button::RIGHT,
-        4 => mouse_button::X1,
-        5 => mouse_button::X2,
+        4 if nav_buttons => mouse_button::X1,
+        5 if nav_buttons => mouse_button::X2,
         _ => return None,
     })
 }
@@ -352,6 +387,33 @@ mod tests {
         assert_eq!(nav_for_button(pad::B, true), Some(Nav::Ok));
         assert_eq!(nav_for_button(pad::BACK, true), Some(Nav::Back));
         assert_eq!(nav_for_button(pad::Y, true), Some(Nav::Menu));
+    }
+
+    #[test]
+    fn mouse_speed_scales_a_move_and_keeps_what_is_left_over() {
+        let mut usual = MouseSpeed::default();
+        assert_eq!(usual.scale(3, -7), (3, -7));
+
+        let mut half = MouseSpeed::new(50);
+        let moved: i32 = (0..10).map(|_| i32::from(half.scale(1, -1).0)).sum();
+        assert_eq!(moved, 5, "ten single steps move half as far, not nowhere");
+        assert_eq!(MouseSpeed::new(50).scale(-3, 4), (-1, 2));
+
+        assert_eq!(MouseSpeed::new(200).scale(5, -5), (10, -10));
+        assert_eq!(
+            MouseSpeed::new(400).scale(30_000, -30_000),
+            (i16::MAX, i16::MIN)
+        );
+        assert_eq!(MouseSpeed::new(0).scale(4, 0), (1, 0), "25% at least");
+    }
+
+    #[test]
+    fn the_side_buttons_reach_the_pc_only_when_wanted() {
+        assert_eq!(mouse_button_for(4, true), Some(mouse_button::X1));
+        assert_eq!(mouse_button_for(5, true), Some(mouse_button::X2));
+        assert_eq!(mouse_button_for(4, false), None);
+        assert_eq!(mouse_button_for(5, false), None);
+        assert_eq!(mouse_button_for(1, false), Some(mouse_button::LEFT));
     }
 
     #[test]
