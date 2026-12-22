@@ -101,6 +101,8 @@ const BALANCED_PERCENTILE: u8 = 95;
 
 /// How long Balanced counts refreshes on from the last one the display told of.
 const GRID_AGE_US: i64 = 1_000_000;
+/// How long Balanced holds a picture back for an even beat on a display faster than the stream.
+const BALANCED_WAIT_US: u64 = 2_000;
 
 /// Whether a stream asks the GPU renderer for IMMEDIATE before MAILBOX when it presents without
 /// V-Sync (`sdl::prefer_immediate`): MAILBOX never tears, so it would hold each picture for the
@@ -705,6 +707,22 @@ impl Pacer {
             && self.frame_us.saturating_mul(100) > refresh_us.saturating_mul(102)
     }
 
+    /// The latest due time after a picture ready at `ready_us`: the next one, a frame later, waits
+    /// at most [`BALANCED_WAIT_US`]. A late picture moves the due time back, and without this limit
+    /// every picture after it waited as long. Apple's displays go without, as their timing has not
+    /// been measured.
+    fn latest_balanced_ns(&self, ready_us: u64) -> i64 {
+        /// From the decoder thread to the render loop.
+        const HANDOFF_US: u64 = 100;
+        if cfg!(target_vendor = "apple") {
+            return i64::MAX;
+        }
+        // The turn opens half a refresh before the due time.
+        let half_refresh_us = self.min_interval_us.max(0) as u64 / 2;
+        let next_us = ready_us + HANDOFF_US + self.frame_us;
+        ((next_us + half_refresh_us + BALANCED_WAIT_US) as i64).saturating_mul(1000)
+    }
+
     fn balanced_due_at(&self) -> Option<u64> {
         if self.next_balanced_ns == 0 || !self.balanced_on_clock() {
             return None;
@@ -928,14 +946,17 @@ impl Pacer {
             }
         }
         drop(pending);
-        if chosen.is_some() && self.balanced_on_clock() {
+        if let Some(shown) = &chosen
+            && self.balanced_on_clock()
+        {
             self.next_balanced_ns = video_pacing::next_frame_time_ns_for_vsync(
                 self.next_balanced_ns,
                 (now_us as i64).saturating_mul(1000),
                 self.min_interval_us.saturating_mul(1000),
                 self.fps_millihz,
             )
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .min(self.latest_balanced_ns(shown.decoded.ready_us));
         }
         (chosen, dropped)
     }

@@ -270,16 +270,21 @@ type Present = fn(Pacer, &[Arrival], Panel) -> Replay;
 
 /// A stream at the display's own rate on every display clock.
 fn at_the_displays_rate(present: Present, pacing: FramePacing, fps: u64, needs_us: u64) -> Sum {
+    on_displays(present, pacing, fps, fps, needs_us)
+}
+
+/// A stream at `fps` on displays of `hz`, on every display clock.
+fn on_displays(present: Present, pacing: FramePacing, fps: u64, hz: u64, needs_us: u64) -> Sum {
     let arrivals = arrivals_at(fps);
     let mut sum = Sum::default();
-    for panel in Panel::each(fps, needs_us) {
+    for panel in Panel::each(hz, needs_us) {
         let mut pacer = Pacer::new(PacingMode::Vsync, panel.refresh_us() as i64)
             .with_frame_pacing(pacing, fps as u32);
         pacer.set_link_profile(LinkProfile::Lan);
         sum.add(&present(pacer, &arrivals, panel), &arrivals, panel);
     }
     println!(
-        "{pacing:?} at {fps} Hz: {} us, {sum:?}",
+        "{pacing:?} at {fps} fps on {hz} Hz: {} us, {sum:?}",
         sum.mean_delay_us()
     );
     sum
@@ -318,6 +323,29 @@ fn balanced_is_evener_than_lowest_latency_for_at_most_2_5_ms() {
         assert!(balanced.badly_timed * 2 <= latency.badly_timed);
         assert!(balanced.lost < latency.lost);
         assert!(balanced.mean_delay_us() <= latency.mean_delay_us() + 2_500);
+    }
+}
+
+/// On a display faster than the stream one late picture does not hold the ones after it back:
+/// Balanced takes at most a millisecond longer than Lowest latency.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn balanced_stays_quick_on_a_display_faster_than_the_stream() {
+    for (fps, hz) in [
+        (60, 75),
+        (60, 90),
+        (60, 144),
+        (60, 165),
+        (120, 144),
+        (120, 165),
+    ] {
+        let [latency, balanced] = [FramePacing::Latency, FramePacing::Balanced]
+            .map(|pacing| on_displays(without_waiting, pacing, fps, hz, 4_500));
+        assert!(balanced.mean_delay_us() <= latency.mean_delay_us() + 1_000);
+        assert!(balanced.lost * 1_000 <= balanced.shown * 2);
+        if (fps, hz) == (60, 144) {
+            assert!(balanced.badly_timed * 4 <= latency.badly_timed * 3);
+        }
     }
 }
 
