@@ -5,7 +5,8 @@
 //! Ported from moonlight-common-c's `VideoStream.c` and the queue handling of
 //! `VideoDepacketizer.c` (GPL-3.0, Cameron Gutman and contributors).
 //! Modified 2026-12-21 by RamazanKara and contributors for [Rubylight](https://github.com/RamazanKara/Rubylight)
-//! to document the padded Wi-Fi return packet.
+//! to document the padded Wi-Fi return packet, and 2026-12-22 to repeat a lost recovery request
+//! while only Wi-Fi keep-awake packets arrive.
 
 mod queue;
 mod refresh;
@@ -492,6 +493,39 @@ impl Drop for VideoStream {
     }
 }
 
+/// Times the work that no arriving video triggers: asking again for a lost repair, sending a
+/// held key frame request and ending a stream that never showed a picture. It is due after each
+/// [`net::UDP_RECV_POLL_TIMEOUT`] without video, whatever else arrived: the host's Wi-Fi
+/// keep-awakes end every wait after about 2 ms.
+#[derive(Default)]
+struct IdleTimer {
+    /// The first keep-awake since the last video, or when the work last ran between keep-awakes.
+    since_us: Option<u64>,
+}
+
+impl IdleTimer {
+    /// Video arrived. Every batch of it comes through here, so this reads no clock.
+    fn video(&mut self) {
+        self.since_us = None;
+    }
+
+    /// Whether the work is due after a receive that brought no video. A `silent` one has waited
+    /// out the timeout by itself.
+    fn due(&mut self, silent: bool, now_us: impl FnOnce() -> u64) -> bool {
+        if silent {
+            self.since_us = None;
+            return true;
+        }
+        let now = now_us();
+        let since = self.since_us.get_or_insert(now);
+        let due = now.saturating_sub(*since) >= net::UDP_RECV_POLL_TIMEOUT.as_micros() as u64;
+        if due {
+            *since = now;
+        }
+        due
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn receive_thread(
     mut socket: UdpSocket,
@@ -535,6 +569,7 @@ fn receive_thread(
     let mut staged = StagedChunks::default();
     let mut trace = PacketTrace::from_env(Stream::Video { encrypted });
     let mut reorder_deadline: Option<u64> = None;
+    let mut idle = IdleTimer::default();
     let mut last_published_stats: Option<VideoStats> = None;
     while !stop.load(Ordering::Acquire) {
         if let Some(trace) = trace.as_mut() {
@@ -551,61 +586,6 @@ fn receive_thread(
             ));
         }
         let count = match received {
-            Ok(0) => {
-                if let Some(next) = next_socket.take() {
-                    session.log("Video moved to the roam's new socket");
-                    socket = next;
-                    continue;
-                }
-                if reorder_deadline.is_some_and(|due| now_us() >= due) {
-                    reorder_deadline = receive_batch_stamped_inner(
-                        ReceiveBatchCtx {
-                            shared: &shared,
-                            direct: direct.as_mut(),
-                            signals: &mut signals,
-                            trace: &mut trace,
-                            staged: &mut staged,
-                            last_published_stats: &mut last_published_stats,
-                        },
-                        0,
-                        &mut batch,
-                        |signals| route(&control, signals),
-                    );
-                    continue;
-                }
-                // A lost recovery frame can be the last video a still desktop sends.
-                // Keep the network backstop running on the existing receive timeout.
-                let decoder_requested = direct
-                    .as_mut()
-                    .is_some_and(|d| d.send_held(&shared, &mut signals));
-                if shared.reanchor_active.load(Ordering::Acquire) {
-                    let drops = lock(&shared.stats).frame_drops;
-                    if shared.reanchor_poll(drops, false, None, None) && !decoder_requested {
-                        signals.push(VideoSignal::RequestIdr);
-                    }
-                }
-                if !signals.is_empty() {
-                    route(&control, &mut signals);
-                }
-                if first_data.is_none() && waiting_since.elapsed() >= FIRST_FRAME_TIMEOUT {
-                    session.log(&format!(
-                        "Terminating connection due to lack of video traffic (local={:?}, peer={:?})",
-                        socket.local_addr().ok(),
-                        socket.peer_addr().ok(),
-                    ));
-                    session.terminate(error::NO_VIDEO_TRAFFIC);
-                    break;
-                }
-                if let Some(first) = first_data
-                    && !shared.key_frame.load(Ordering::Relaxed)
-                    && first.elapsed() >= FIRST_FRAME_TIMEOUT
-                {
-                    session.log("Terminating connection due to lack of a successful video frame");
-                    session.terminate(error::NO_VIDEO_FRAME);
-                    break;
-                }
-                continue;
-            }
             Ok(count) => count,
             Err(e) => {
                 // The old socket's address went away with the network, maybe ahead of the
@@ -625,6 +605,13 @@ fn receive_thread(
                 break;
             }
         };
+        if count == 0
+            && let Some(next) = next_socket.take()
+        {
+            session.log("Video moved to the roam's new socket");
+            socket = next;
+            continue;
+        }
         let mut real_bytes = 0usize;
         let mut has_real = false;
         for i in 0..count {
@@ -649,9 +636,45 @@ fn receive_thread(
                     &mut batch,
                     |signals| route(&control, signals),
                 );
+                continue;
+            }
+            if !idle.due(count == 0, now_us) {
+                continue;
+            }
+            // A lost recovery frame can be the last video a still desktop sends, so the
+            // network backstop runs here as well as with each batch of video.
+            let decoder_requested = direct
+                .as_mut()
+                .is_some_and(|d| d.send_held(&shared, &mut signals));
+            if shared.reanchor_active.load(Ordering::Acquire) {
+                let drops = lock(&shared.stats).frame_drops;
+                if shared.reanchor_poll(drops, false, None, None) && !decoder_requested {
+                    signals.push(VideoSignal::RequestIdr);
+                }
+            }
+            if !signals.is_empty() {
+                route(&control, &mut signals);
+            }
+            if first_data.is_none() && waiting_since.elapsed() >= FIRST_FRAME_TIMEOUT {
+                session.log(&format!(
+                    "Terminating connection due to lack of video traffic (local={:?}, peer={:?})",
+                    socket.local_addr().ok(),
+                    socket.peer_addr().ok(),
+                ));
+                session.terminate(error::NO_VIDEO_TRAFFIC);
+                break;
+            }
+            if let Some(first) = first_data
+                && !shared.key_frame.load(Ordering::Relaxed)
+                && first.elapsed() >= FIRST_FRAME_TIMEOUT
+            {
+                session.log("Terminating connection due to lack of a successful video frame");
+                session.terminate(error::NO_VIDEO_FRAME);
+                break;
             }
             continue;
         }
+        idle.video();
         session.received(real_bytes);
         let first = *first_data.get_or_insert_with(|| {
             session.log(&format!(
