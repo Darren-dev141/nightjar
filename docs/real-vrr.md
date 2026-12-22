@@ -36,7 +36,10 @@ What it needs:
 - **macOS:** an Adaptive-Sync display with a variable refresh rate chosen in System Settings, and the
   stream in fullscreen. No call says whether macOS then follows the stream, so Nightjar looks at the
   times Metal shows its pictures at: a display that rounds them up to its own refreshes gets V-Sync
-  after a few seconds, and the overlay and the log say so. ProMotion refreshes in fixed steps, which
+  after a few seconds, and the overlay and the log say so. It looks only while the stream is in
+  fullscreen and visible, and starts anew after another Space or app. A stream at the display's own
+  rate shows the difference only when a picture comes late, so until the first answer one picture in
+  30 goes about a millisecond later, more if that says nothing. ProMotion refreshes in fixed steps, which
   would make an even stream uneven, so it keeps V-Sync. The environment variable
   `NIGHTJAR_MAC_VRR=0` turns Real VRR off there, `1` turns it on for ProMotion too and skips the check.
 - **A PC:** any Moonlight-compatible host sends a timestamp with every frame, and Real VRR follows

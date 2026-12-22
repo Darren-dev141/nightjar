@@ -186,6 +186,11 @@ impl Streaming {
         if self.follows.follows().is_none() {
             self.ask_display_to_follow(renderer);
         }
+        // SAFETY: the renderer's live window; no window has no flags.
+        let flags = unsafe { SDL_GetWindowFlags(SDL_GetRenderWindow(renderer)) };
+        let away = SDL_WINDOW_OCCLUDED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN;
+        self.follows
+            .seen(flags & SDL_WINDOW_FULLSCREEN != 0 && flags & away == 0);
         let was_fixed = self.follows.fixed();
         for (serial, shown_us) in told() {
             self.follows.shown(serial, shown_us);

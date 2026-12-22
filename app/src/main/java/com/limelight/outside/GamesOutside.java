@@ -8,6 +8,7 @@ package com.limelight.outside;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,8 +18,8 @@ import com.limelight.LimeLog;
 import com.limelight.console.KnownGames;
 import com.limelight.pin.PinGate;
 import com.limelight.utils.ContinueChannel;
+import com.limelight.utils.TvChannelHelper;
 
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -49,6 +50,7 @@ public final class GamesOutside {
      * switch, the PIN lock, a hidden game, a removed PC, a stream) is carried out then.
      */
     public static void install(Application app) {
+        worker.execute(() -> carryOut("channels of 8.0.2", () -> keepWhatTheTvShowed(app)));
         new Handler(Looper.getMainLooper()).postDelayed(() -> syncSoon(app), START_DELAY_MS);
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             private int started;
@@ -68,6 +70,13 @@ public final class GamesOutside {
             @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) { }
             @Override public void onActivityDestroyed(Activity activity) { }
         });
+    }
+
+    /** 8.0.2 put the games played last on a TV's home screen without a switch: who has them there keeps them. */
+    public static void keepWhatTheTvShowed(Context context) {
+        SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
+        if (settings.contains(PREF) || PinGate.lockOn(context) || !ContinueChannel.anyGame(context)) return;
+        settings.edit().putBoolean(PREF, true).apply();
     }
 
     /** Brings the entries up to date in the background. */
@@ -99,23 +108,33 @@ public final class GamesOutside {
     }
 
     /** Reads files and calls the system: not on the main thread. */
-    static void sync(Context context) {
+    public static void sync(Context context) {
+        GameSearchProvider.forget();
+        boolean allowed = allowed(context);
+        carryOut("hidden games", () -> {
+            if (allowed) TvChannelHelper.removeHiddenGames(context);
+            else ContinueChannel.removeAllGames(context);
+        });
+        if (!allowed) {
+            carryOut("icon", () -> IconGames.show(context, null));
+            carryOut("channel", () -> ContinueChannel.show(context, null));
+            return;
+        }
+        carryOut("games", () -> {
+            KnownGames known = KnownGames.read(context);
+            carryOut("icon", () -> IconGames.show(context,
+                    OutsideRules.lastPlayed(known, OutsideRules.Place.ICON)));
+            carryOut("channel", () -> ContinueChannel.show(context,
+                    OutsideRules.lastPlayed(known, OutsideRules.Place.CHANNEL)));
+        });
+    }
+
+    /** One place at a time: a service of the system that fails hurts neither the app nor what the others take away. */
+    private static void carryOut(String place, Runnable work) {
         try {
-            GameSearchProvider.forget();
-            boolean locked = PinGate.lockOn(context);
-            List<KnownGames.Game> icon = null;
-            List<KnownGames.Game> channel = null;
-            if (allowed(context)) {
-                KnownGames known = KnownGames.read(context);
-                icon = OutsideRules.lastPlayed(known, OutsideRules.Place.ICON);
-                channel = OutsideRules.lastPlayed(known, OutsideRules.Place.CHANNEL);
-            }
-            IconGames.show(context, icon);
-            ContinueChannel.show(context, channel);
-            if (locked) ContinueChannel.removeAllGames(context);
+            work.run();
         } catch (RuntimeException e) {
-            // A convenience: the system's services failing must not hurt the app.
-            LimeLog.warning("Games outside the app: " + e.getClass().getSimpleName());
+            LimeLog.warning("Games outside the app, " + place + ": " + e.getClass().getSimpleName());
         }
     }
 }

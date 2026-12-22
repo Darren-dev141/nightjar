@@ -28,6 +28,10 @@ pub const OTHER_PARAMETER: &str = "rlOtherScreen";
 pub const VERSION: u8 = 1;
 /// Size of every message.
 pub const BYTES: usize = 12;
+/// The host answers every request within this time, in milliseconds. The longest way: an earlier
+/// change goes back first, then this one is tried and goes back too. The host keeps its own
+/// limits below it, and a client gives up only after it.
+pub const ANSWER_WITHIN_MS: u32 = 20_000;
 
 const SELECT: u8 = 1;
 const CANCEL: u8 = 2;

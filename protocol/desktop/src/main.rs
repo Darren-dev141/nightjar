@@ -936,7 +936,9 @@ fn init_app_inner(
         nightjar_core::hosts::HostStore::open(store.dir()).with_read_only(store.is_read_only());
     let identity_store =
         nightjar_core::hosts::IdentityStore::open(store.dir()).with_read_only(store.is_read_only());
-    let new_install = cfg!(target_os = "ios") && store.is_new();
+    // Asked before anything here saves them.
+    let nothing_saved = store.is_new();
+    let new_install = cfg!(target_os = "ios") && nothing_saved;
     let settings = store.settings();
     // Whole frames under VRR Automatic starts on Windows V-Sync for a monitor an earlier run found
     // not refreshing on present, and this run keeps the monitors it finds (`stream::scan_sync`).
@@ -1100,7 +1102,7 @@ fn init_app_inner(
     if records
         .iter()
         .any(|record| record.server_certificate.is_some())
-        && launcher.paired_before_setup_card()
+        && launcher.paired_before_setup_card(nothing_saved)
         && let Err(e) = store.save_settings(&launcher.settings)
     {
         eprintln!("nightjar: saving settings failed: {e}");

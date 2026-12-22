@@ -6,7 +6,6 @@
     <string name="open_play_menu_stop">Parar de abrir isto ao iniciar o Nightjar</string>
     <string name="open_play_countdown">Iniciando em %1$s daqui a %2$d s</string>
     <string name="open_play_skipped">%1$s não iniciou da última vez, então o Nightjar abriu normalmente.</string>
-    <string name="open_play_continue">Continuar %1$s</string>
     <string name="open_play_not_listed">%1$s não lista mais este jogo</string>
     <string name="open_play_no_list">%1$s não enviou a lista de jogos</string>
     <string name="open_play_other_device">Um jogo de %1$s está em execução em outro dispositivo, então o Nightjar abriu normalmente.</string>

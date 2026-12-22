@@ -16,7 +16,6 @@ import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.outside.GamesOutside;
-import com.limelight.pin.PinGate;
 
 import java.util.Collections;
 import java.util.ArrayList;
@@ -122,9 +121,8 @@ public class ShortcutHelper {
     }
 
     /**
-     * Long-pressing the app icon offers the last game first. There is one Continue shortcut across all PCs. While a
-     * PIN lock is on it names no game; a player who lets games show outside the app gets the last ones instead
-     * ({@code IconGames}).
+     * Long-pressing the app icon offers the last game first. There is one Continue shortcut across all PCs. It names
+     * no game: a player who lets the names show outside the app gets the last games instead ({@code IconGames}).
      */
     void reportContinue(ComputerDetails computer, NvApp app, String artKey) {
         if (sm == null || GamesOutside.allowed(context)) return;
@@ -134,8 +132,7 @@ public class ShortcutHelper {
             if (info.getId().endsWith(CONTINUE_SUFFIX) && !info.getId().equals(id)) others.add(info.getId());
         }
         if (!others.isEmpty()) sm.removeDynamicShortcuts(others);
-        String label = PinGate.lockOn(context) ? context.getString(R.string.console_section_continue)
-                : context.getString(R.string.open_play_continue, app.getAppName());
+        String label = context.getString(R.string.console_section_continue);
         ShortcutInfo info = new ShortcutInfo.Builder(context, id)
                 .setIntent(ServerHelper.createAppShortcutIntent(context, computer, app, artKey))
                 .setShortLabel(label)
@@ -150,8 +147,8 @@ public class ShortcutHelper {
     }
 
     /**
-     * Takes the Continue shortcut away where the games themselves are {@code listed}, and the game's name out of it
-     * while a PIN lock is on.
+     * Takes the Continue shortcut away where the games themselves are {@code listed}, and the game's name out of one
+     * that an earlier version made.
      */
     public static void tidyContinue(Context context, ShortcutManager manager, boolean listed) {
         List<String> dynamic = new ArrayList<>();
@@ -162,7 +159,6 @@ public class ShortcutHelper {
             if (!dynamic.isEmpty()) manager.removeDynamicShortcuts(dynamic);
             return;
         }
-        if (!PinGate.lockOn(context)) return;
         String label = context.getString(R.string.console_section_continue);
         List<ShortcutInfo> renamed = new ArrayList<>();
         List<ShortcutInfo> all = new ArrayList<>(manager.getDynamicShortcuts());
