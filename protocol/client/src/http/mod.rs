@@ -236,6 +236,8 @@ struct State {
     tls: Option<Arc<rustls::ClientConfig>>,
     /// [`HostClient::take_pairing_refusal`].
     pairing_refusal: Option<String>,
+    /// The library this PC sent last, for a request that only asks whether it changed.
+    library: Option<native::KeptLibrary>,
 }
 
 /// One host, reached at one address. Methods block; the client may be shared across threads.
@@ -390,6 +392,7 @@ impl HostClient {
                 server_certificate: state.server_certificate.clone(),
                 tls: state.tls.clone(),
                 pairing_refusal: None,
+                library: None,
             }),
             cancel: Arc::new(Cancel::default()),
         }
@@ -399,6 +402,7 @@ impl HostClient {
         let mut state = self.state.lock().unwrap();
         state.server_certificate = der;
         state.tls = None;
+        state.library = None;
     }
 
     fn url_target(&self, path: &str, query: Option<&str>) -> String {
