@@ -890,10 +890,7 @@ fn the_controller_editor_keeps_every_key_and_default() {
         d.gyro_button,
         nightjar_policy::controller::gyro_button::GyroButton::Always
     );
-    assert_eq!(
-        d.gamepad_quit_combo,
-        crate::config::GamepadQuitCombo::Off
-    );
+    assert_eq!(d.gamepad_quit_combo, crate::config::GamepadQuitCombo::Off);
     assert_eq!(
         d.gamepad_menu_combo,
         crate::config::GamepadMenuCombo::StartSelect,
