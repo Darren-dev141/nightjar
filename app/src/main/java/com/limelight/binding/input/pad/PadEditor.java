@@ -343,6 +343,14 @@ final class PadEditor extends FrameLayout {
         controller.savePanelPosition(left, top);
     }
 
+    int[] barPosition() {
+        return controller.barPosition();
+    }
+
+    void saveBarPosition(int left, int top) {
+        controller.saveBarPosition(left, top);
+    }
+
     void finishEditing(boolean save) {
         if (testMode) {
             testMode = false;

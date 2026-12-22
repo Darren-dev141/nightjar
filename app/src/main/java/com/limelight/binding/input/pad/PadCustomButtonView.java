@@ -188,7 +188,7 @@ final class PadCustomButtonView extends View {
                 if (activePointerId == MotionEvent.INVALID_POINTER_ID) return false;
                 int index = event.findPointerIndex(activePointerId);
                 if (index < 0) {
-                    if (gyro != null) gyro.contact(this, false);
+                    holdGyro(latched);
                     return true;
                 }
                 if (button.dragAim && dragAim.isAiming()) {
@@ -237,7 +237,6 @@ final class PadCustomButtonView extends View {
             }
         }
         activePointerId = event.getPointerId(index);
-        if (gyro != null) gyro.contact(this, true);
         downEventTimeMs = event.getEventTime();
         removeCallbacks(easeTick);
         if (button.hasSwitchLayout()) {
@@ -259,6 +258,8 @@ final class PadCustomButtonView extends View {
             pressLevel = 1f;
             applyAllNonSwitch(true);
         }
+        // A toggle button aims while it is switched on, every other one while the finger is on it.
+        holdGyro(pressed || latched);
         if (button.dragAim) {
             dragAim.begin(event.getX(index), event.getY(index));
         }
@@ -273,7 +274,7 @@ final class PadCustomButtonView extends View {
     }
 
     private void handleUp(long eventTimeMs) {
-        if (gyro != null) gyro.contact(this, false);
+        holdGyro(latched);
         activePointerId = MotionEvent.INVALID_POINTER_ID;
         dragAim.end();
         if (pendingSwitch) {
@@ -436,8 +437,12 @@ final class PadCustomButtonView extends View {
         if (gamepadChanged != null) gamepadChanged.run();
     }
 
+    private void holdGyro(boolean on) {
+        if (gyro != null) gyro.contact(this, on);
+    }
+
     void releaseInput() {
-        if (gyro != null) gyro.contact(this, false);
+        holdGyro(false);
         activePointerId = MotionEvent.INVALID_POINTER_ID;
         removeCallbacks(easeTick);
         removeCallbacks(pendingSwitchCommit);
