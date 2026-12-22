@@ -39,7 +39,7 @@ public final class StreamHotkeysActivity extends NightjarActivity {
         super.onCreate(state);
         UiHelper.setLocale(this);
         prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        android.widget.FrameLayout page = TopAppBar.setUpPage(this, R.string.stream_hotkeys_title, this::finish);
+        android.widget.FrameLayout page = SubPage.inFrame(this, R.string.stream_hotkeys_title, this::finish);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         TopAppBar.addScrollingBody(page, content);

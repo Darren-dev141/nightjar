@@ -57,7 +57,7 @@ public final class KeyboardShortcutsActivity extends NightjarActivity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         UiHelper.setLocale(this);
-        android.widget.FrameLayout page = TopAppBar.setUpPage(this, R.string.keyboard_shortcuts_title, this::finish);
+        android.widget.FrameLayout page = SubPage.inFrame(this, R.string.keyboard_shortcuts_title, this::finish);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         TopAppBar.addScrollingBody(page, content);

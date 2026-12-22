@@ -49,6 +49,8 @@ public class SubPageFocusTest {
     }
 
     private static void collect(View view, java.util.List<View> out) {
+        // The frame's bar is the same on every page and draws its own rings.
+        if (view.getId() == R.id.shell_top || view.getId() == R.id.shell_bottom) return;
         // A Material button draws its own focus stroke; the page adds no ring over it.
         if (view.isFocusable() && view.getVisibility() == View.VISIBLE && !(view instanceof android.widget.AbsListView)
                 && !(view instanceof android.widget.EditText) && !within(MaterialToolbar.class, view)

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Landscape Game Detail: full-bleed wide sharp hero art behind the header, floating < (B) back pill,
-     cover + bold Figtree-700 hero title + Ruby Play CTA above the fold, followed by modular More details & Studio cards. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The game page held sideways: the art behind the page, cover, title and actions, what is known about the game and its stream
+     settings. -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/detail_root"
+    android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent"
+    app:shellOverStage="true" app:shellPhoneTop="back">
+<FrameLayout android:id="@+id/detail_root"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:clipChildren="false" android:clipToPadding="false">
 
@@ -15,15 +17,13 @@
         android:layout_width="match_parent" android:layout_height="match_parent"
         android:importantForAccessibility="no" />
 
-    <include android:id="@+id/detail_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
-
     <ScrollView android:id="@+id/detail_scroll" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipToPadding="false" android:clipChildren="false" android:fillViewport="true"
         android:scrollbars="none">
         <com.limelight.ui.ContentFrame android:layout_width="match_parent" android:layout_height="wrap_content"
             android:clipChildren="false" android:clipToPadding="false"
             android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
-            android:paddingTop="58dp" android:paddingBottom="@dimen/space_xl">
+            android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_xl">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
                 <com.google.android.material.card.MaterialCardView android:id="@+id/detail_poster" style="@style/LibraryPoster"
@@ -117,20 +117,7 @@
         </com.limelight.ui.ContentFrame>
     </ScrollView>
 
-    <LinearLayout android:id="@+id/detail_top_bar" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical"
-        android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
-        android:paddingTop="@dimen/space_xs" android:paddingBottom="@dimen/space_xs"
-        android:clipChildren="false" android:clipToPadding="false">
-        <com.limelight.ui.GlassButton android:id="@+id/detail_back" style="@style/Widget.Nightjar.Glass.Control"
-            android:layout_width="wrap_content" android:layout_height="48dp"
-            android:minWidth="48dp" android:minHeight="48dp"
-            android:paddingStart="14dp" android:paddingEnd="14dp"
-            android:singleLine="true" android:maxLines="1"
-            android:text="@string/sheet_back" app:icon="@drawable/ic_arrow_back"
-            android:nextFocusDown="@+id/detail_play" />
-    </LinearLayout>
-
     <ProgressBar android:id="@+id/detail_loading" style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent" android:layout_height="3dp" android:indeterminate="true" />
 </FrameLayout>
+</com.limelight.ui.ShellFrame>

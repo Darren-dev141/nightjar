@@ -141,7 +141,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, holdBackCallback);
-        FrameLayout page = TopAppBar.setUpPage(this, R.string.controller_test_title, this::finish);
+        FrameLayout page = SubPage.alone(this, R.string.controller_test_title, this::finish);
         View body = getLayoutInflater().inflate(R.layout.controller_test, page, false);
         TopAppBar.addScrollingBody(page, body);
         deviceView = body.findViewById(R.id.controller_test_device);

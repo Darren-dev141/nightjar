@@ -67,4 +67,7 @@
     <string name="console_pc_off_body">PC がスリープ状態でなく、ネットワークに接続され、配信アプリが起動していることを確認してください。</string>
     <string name="console_pc_off_title">PC に接続できません</string>
     <string name="console_host_cached_games">保存済みのゲーム：%1$d</string>
+    <string name="console_running_on">%1$s で実行中</string>
+    <string name="console_suspended_on">%1$s で一時停止中</string>
+    <string name="console_played_time">プレイ時間 %1$s</string>
 </resources>

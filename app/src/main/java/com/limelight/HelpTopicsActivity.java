@@ -19,7 +19,7 @@ public class HelpTopicsActivity extends NightjarActivity {
     protected void onCreate(Bundle savedInstanceState) {
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
-        FrameLayout page = TopAppBar.setUpPage(this, R.string.help, this::finish);
+        FrameLayout page = com.limelight.preferences.SubPage.alone(this, R.string.help, this::finish);
         View topics = getLayoutInflater().inflate(R.layout.help_topics, page, false);
         TopAppBar.addScrollingBody(page, topics);
         // Fire TV apps may not open a browser or a web view, so the topics stand alone there.

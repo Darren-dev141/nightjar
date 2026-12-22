@@ -67,4 +67,7 @@
     <string name="console_pc_off_body">PC가 절전 모드가 아니고 네트워크에 연결되어 있으며 스트리밍 앱이 실행 중인지 확인하세요.</string>
     <string name="console_pc_off_title">PC에 연결할 수 없음</string>
     <string name="console_host_cached_games">저장된 게임: %1$d</string>
+    <string name="console_running_on">%1$s에서 실행 중</string>
+    <string name="console_suspended_on">%1$s에서 일시 중지됨</string>
+    <string name="console_played_time">%1$s 플레이</string>
 </resources>

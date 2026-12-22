@@ -84,12 +84,12 @@ public class TouchTargetsTest {
     }
 
     @Test
-    public void aSettingsChipIsTouchedOver48dpAndDrawnAsBefore() throws java.io.IOException {
+    public void aWorkspaceChipIsTouchedOver48dpAndDrawnAsBefore() throws java.io.IOException {
         String chip = new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("src/main/res/layout/settings_chip.xml")), java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(chip.contains("android:layout_height=\"" + TouchTargets.MIN_DP + "dp\""));
+                java.nio.file.Paths.get("src/main/java/com/limelight/workstation/WorkspacePanel.java")), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(chip.contains("chip.setMinimumHeight(touchTargetPx)"));
         // The 48dp are touch area; the chip is drawn 40dp high, as it was.
-        assertTrue(chip.contains("@drawable/settings_chip_touch"));
+        assertTrue(chip.contains("R.drawable.settings_chip_touch"));
         String look = new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("src/main/res/drawable/settings_chip_touch.xml")), java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(look.contains("android:insetTop=\"4dp\"") && look.contains("android:insetBottom=\"4dp\""));

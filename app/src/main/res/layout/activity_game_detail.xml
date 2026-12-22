@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Editorial Portrait Game Detail: top ~44-46% pure unobstructed sharp hero art dissolving seamlessly into obsidian
-     (zero floating center poster, zero sheet border), floating translucent < (gamepad-only B) & star pills,
-     compact 56x84dp mini-cover beside bold 26sp Figtree-700 title + single-line metadata, full-width Ruby Play CTA,
-     exact 50/50 frosted glass secondary pills, and compact modular More details cards. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The game page held upright: the art at the top, cover and title under it, Play across the page and the other actions beside
+     each other, then the stream settings and what is known about the game. -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/detail_root"
+    android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent"
+    app:shellOverStage="true" app:shellPhoneTop="back">
+<FrameLayout android:id="@+id/detail_root"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:clipChildren="false" android:clipToPadding="false">
 
@@ -16,8 +16,6 @@
     <com.limelight.ui.HeroStageView android:id="@+id/detail_hero_stage"
         android:layout_width="match_parent" android:layout_height="match_parent"
         android:importantForAccessibility="no" />
-
-    <include android:id="@+id/detail_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
 
     <ScrollView android:id="@+id/detail_scroll" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipToPadding="false" android:clipChildren="false" android:fillViewport="true"
@@ -146,30 +144,7 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Floating translucent liquid-glass top bar: clean circular < pill (plus · B only with gamepad) & circular star pill. -->
-    <LinearLayout android:id="@+id/detail_top_bar" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical"
-        android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
-        android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_xs"
-        android:clipChildren="false" android:clipToPadding="false">
-        <com.limelight.ui.GlassButton android:id="@+id/detail_back" style="@style/Widget.Nightjar.Glass.Control"
-            android:layout_width="wrap_content" android:layout_height="48dp"
-            android:minWidth="48dp" android:minHeight="48dp"
-            android:paddingStart="0dp" android:paddingEnd="0dp"
-            android:singleLine="true" android:maxLines="1"
-            app:icon="@drawable/ic_arrow_back" app:iconGravity="textStart" app:iconPadding="0dp"
-            android:contentDescription="@string/sheet_back"
-            android:nextFocusDown="@+id/detail_play" />
-        <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
-        <com.limelight.ui.GlassButton android:id="@+id/detail_top_fav_pill" style="@style/Widget.Nightjar.Glass.Control"
-            android:layout_width="48dp" android:layout_height="48dp"
-            android:minWidth="48dp" android:minHeight="48dp"
-            android:paddingStart="0dp" android:paddingEnd="0dp"
-            app:icon="@drawable/ic_star" app:iconGravity="textStart" app:iconPadding="0dp"
-            android:visibility="gone"
-            android:contentDescription="@string/console_favourite_add" />
-    </LinearLayout>
-
     <ProgressBar android:id="@+id/detail_loading" style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent" android:layout_height="3dp" android:indeterminate="true" />
 </FrameLayout>
+</com.limelight.ui.ShellFrame>

@@ -75,4 +75,7 @@
     <string name="console_filter_only_pc">Show only this PC on Home</string>
     <string name="console_filter_all_pcs">Show all PCs on Home</string>
     <string name="console_host_cached_games">Saved games: %1$d</string>
+    <string name="console_running_on">Running on %1$s</string>
+    <string name="console_suspended_on">Suspended on %1$s</string>
+    <string name="console_played_time">%1$s played</string>
 </resources>

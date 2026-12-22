@@ -67,4 +67,7 @@
     <string name="console_pc_off_body">Kiểm tra xem PC đã thức, có kết nối mạng và đang chạy ứng dụng phát trực tuyến chưa.</string>
     <string name="console_pc_off_title">Không thể kết nối với PC</string>
     <string name="console_host_cached_games">Trò chơi đã lưu: %1$d</string>
+    <string name="console_running_on">Đang chạy trên %1$s</string>
+    <string name="console_suspended_on">Đã tạm dừng trên %1$s</string>
+    <string name="console_played_time">Đã chơi %1$s</string>
 </resources>

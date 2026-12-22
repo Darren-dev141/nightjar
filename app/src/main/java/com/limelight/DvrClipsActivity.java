@@ -90,7 +90,7 @@ public final class DvrClipsActivity extends NightjarActivity {
     protected void onCreate(Bundle savedInstanceState) {
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
-        FrameLayout page = TopAppBar.setUpPage(this, R.string.dvr_clips_title, this::finish);
+        FrameLayout page = com.limelight.preferences.SubPage.alone(this, R.string.dvr_clips_title, this::finish);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         TopAppBar.addScrollingBody(page, content);

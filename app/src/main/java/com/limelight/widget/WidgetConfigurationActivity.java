@@ -60,7 +60,7 @@ public class WidgetConfigurationActivity extends NightjarActivity {
             return;
         }
 
-        FrameLayout content = TopAppBar.setUpPage(this, R.string.widget_config_title, this::finish);
+        FrameLayout content = com.limelight.preferences.SubPage.alone(this, R.string.widget_config_title, this::finish);
         List<ComputerDetails> computers = loadPairedComputers();
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);

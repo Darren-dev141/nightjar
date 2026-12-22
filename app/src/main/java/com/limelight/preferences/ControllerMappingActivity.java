@@ -3,7 +3,6 @@ package com.limelight.preferences;
 import com.limelight.ui.NightjarActivity;
 import androidx.core.view.ViewCompat;
 import com.google.android.material.button.MaterialButton;
-import androidx.appcompat.app.AlertDialog;
 import com.limelight.ui.NavigationDialogBuilder;
 import android.os.Bundle;
 import android.view.InputDevice;
@@ -57,7 +56,7 @@ public class ControllerMappingActivity extends NightjarActivity {
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, captureBack);
         UiHelper.setLocale(this);
-        android.widget.FrameLayout page = TopAppBar.setUpPage(this, R.string.controller_mapping_title, this::finish);
+        android.widget.FrameLayout page = SubPage.alone(this, R.string.controller_mapping_title, this::finish);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

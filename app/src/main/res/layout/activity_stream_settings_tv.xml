@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Settings on a TV: Search and the sections at the start, the chosen section beside them, as on a tablet (layout-w840dp). -->
-<com.limelight.ui.GlassHost xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="?attr/glassCanvas">
+<!-- Settings on a TV, in the frame: Search and the sections at the start, the chosen section beside them, as on a tablet (layout-w840dp). -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent">
     <LinearLayout android:id="@+id/settings_frame" android:layout_width="match_parent" android:layout_height="match_parent"
         android:orientation="horizontal" android:baselineAligned="false" android:clipChildren="false" android:clipToPadding="false">
         <LinearLayout android:layout_width="@dimen/settings_side_width" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false">
@@ -36,6 +35,4 @@
                 android:layout_marginStart="@dimen/settings_list_outset" android:layout_marginEnd="@dimen/settings_list_outset" android:nextFocusLeft="@id/settings_sections" />
         </com.limelight.preferences.SettingsPage>
     </LinearLayout>
-    <View android:id="@+id/settings_foot_fade" android:layout_width="match_parent" android:layout_height="@dimen/home_foot_fade"
-        android:layout_gravity="bottom" android:importantForAccessibility="no" />
-</com.limelight.ui.GlassHost>
+</com.limelight.ui.ShellFrame>

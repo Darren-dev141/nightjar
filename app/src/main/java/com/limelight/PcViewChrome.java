@@ -2,7 +2,6 @@ package com.limelight;
 
 import android.content.res.Configuration;
 import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -12,22 +11,20 @@ import android.widget.AbsListView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.color.MaterialColors;
 import com.limelight.computers.HostMenu;
 import com.limelight.console.HomeHints;
 import com.limelight.grid.PcGridAdapter;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.AdaptiveGridView;
 import com.limelight.ui.GlassForm;
-import com.limelight.ui.GlassSurface;
-import com.limelight.ui.GlassTabs;
 import com.limelight.ui.InputSource;
-import com.limelight.ui.ShellBar;
+import com.limelight.ui.PageMetrics;
+import com.limelight.ui.ShellFocus;
+import com.limelight.ui.ShellFrame;
 
 /**
- * Glass chrome, the stage behind it, edge-to-edge inset layout, list footer placement,
- * selection/key-hint bar, empty-state switching with first run's scan pulse, and post-resume focus recovery for {@link PcView}.
+ * The PCs page in the frame: where its head and list stand, the footer under the list, the keys' line, the switch to first run with
+ * its scan pulse, and the focus after a stream or another screen, for {@link PcView}.
  */
 final class PcViewChrome {
     private final PcView view;
@@ -39,6 +36,9 @@ final class PcViewChrome {
     /** How long "searching" stands before the words say what to check instead. */
     private static final long STILL_LOOKING_MS = 8000;
 
+    /** From the frame's bar to the head, from the head to the list, and the keys' line at the foot. */
+    private static final int OVER_HEAD_DP = 8, UNDER_HEAD_DP = 12, HINTS_BOTTOM_DP = 18, HINTS_ROOM_DP = 48;
+
     private View noPcFoundLayout;
     private android.widget.TextView discoveryMessage;
     private android.widget.TextView discoveryHint;
@@ -49,14 +49,14 @@ final class PcViewChrome {
     private com.limelight.ui.ScanPulseView pulse;
     private AbsListView pcList;
     private boolean listWasEmpty = true;
-    private int firstRunTop, cardsTop;
     /** Resumed and not yet back in the window's focus: the first focus after a stream or another screen. */
     private boolean resumedFocusPending;
     // What the keys do on the selected PC shows once a key or button was the last input, not a touch; a TV has only keys.
     private boolean keysAreLastInput;
     private InputSource hintSource;
     private int hintVendor;
-    private com.limelight.console.PageChrome chrome;
+    /** Set with the page's views: the activity makes this object before it has a window to ask. */
+    private GlassForm form;
     /** What the list keeps free under its last row. */
     private int listFoot;
     private final androidx.activity.OnBackPressedCallback unmarkBack =
@@ -155,140 +155,83 @@ final class PcViewChrome {
 
     void onDestroy() {
         handler.removeCallbacks(stillLooking);
-        if (chrome != null) chrome.stop();
     }
 
-    /** The stage, the glass and where everything goes on this form factor: the list stands under the chrome and over the tab bar. */
+    /** The page's parts in the frame: its head under the bar, the list under the head, the keys' line at the foot. */
     void setUpGlass() {
-        com.limelight.ui.GlassHost host = view.findViewById(R.id.glass_host);
-        GlassForm form = GlassForm.of(view);
-        View title = view.findViewById(R.id.pc_title);
-        View add = view.findViewById(R.id.manuallyAddPc);
-        android.widget.TextView addLabel = view.findViewById(R.id.pc_add_label);
+        form = GlassForm.of(view);
+        ShellFrame frame = view.findViewById(R.id.glass_host);
+        TextView addLabel = view.findViewById(R.id.pc_add_label);
         int screenWidth = view.getResources().getDisplayMetrics().widthPixels;
-        if (form == GlassForm.HANDHELD || addLabel.getPaint().measureText(addLabel.getText().toString()) > screenWidth * .32f) {
+        if (addLabel.getPaint().measureText(addLabel.getText().toString()) > screenWidth * .32f) {
             addLabel.setText(null);
             addLabel.setCompoundDrawablePadding(0);
         }
-        android.widget.TextView focusTitle = view.findViewById(R.id.pc_focus_title);
-        if (form == GlassForm.PHONE) {
-            // The keys' line floats over the tab bar.
-            View hint = view.findViewById(R.id.pc_options_hint);
-            ((android.view.ViewGroup) hint.getParent()).removeView(hint);
-            host.addView(hint, new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL));
+        ((LinearLayout.LayoutParams) view.findViewById(R.id.manuallyAddPc).getLayoutParams())
+                .setMarginStart(view.getResources().getDimensionPixelSize(R.dimen.space_s));
+        if (form == GlassForm.TELEVISION) {
+            setUpTvPage();
         } else {
-            // The tabs lead the row and the + closes it; the title below follows the selection.
-            title.setVisibility(View.INVISIBLE);
-            ((android.widget.LinearLayout.LayoutParams) title.getLayoutParams()).height = 0;
-            focusTitle.setVisibility(View.VISIBLE);
-            focusTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.getResources().getDimension(R.dimen.pcs_hero_title));
-            if (form == GlassForm.TELEVISION) {
-                setUpTvPage();
-            } else {
-                ((LinearLayout.LayoutParams) focusTitle.getLayoutParams()).topMargin =
-                        Math.round(view.getResources().getDisplayMetrics().density * 10);
-            }
+            View hint = view.findViewById(R.id.pc_options_hint);
+            ((ViewGroup) hint.getParent()).removeView(hint);
+            ((ViewGroup) view.findViewById(R.id.pc_content)).addView(hint, new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | (form == GlassForm.PHONE ? Gravity.CENTER_HORIZONTAL : Gravity.START)));
         }
-        ((android.widget.LinearLayout.LayoutParams) add.getLayoutParams()).setMarginStart(view.getResources().getDimensionPixelSize(R.dimen.space_s));
         hintSource = InputSource.last() != null ? InputSource.last() : com.limelight.ui.StreamMenuHint.hasGamepad() ? InputSource.PAD : InputSource.REMOTE;
         keysAreLastInput = form == GlassForm.TELEVISION;
-        chrome = new com.limelight.console.PageChrome(view, host, R.id.pc_tabs, R.id.pc_top_row, R.id.pc_bottom_row, R.id.pc_foot_fade, this::layOutUnderChrome);
+        // Last: the frame reports the safe area at once, and that needs everything in its place.
+        frame.setSafeAreaListener(this::layOutInFrame);
     }
 
-    /** Let the title and remote legend measure themselves and give the grid the space between them. */
+    /** A TV's grid gets what the head and the keys' line leave. */
     private void setUpTvPage() {
         LinearLayout page = view.findViewById(R.id.pc_chrome);
         page.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
-        TextView title = view.findViewById(R.id.pc_focus_title);
-        title.setGravity(Gravity.CENTER);
-        // Include font padding so a long title can shrink and grow again without moving the cards.
-        android.graphics.Paint.FontMetricsInt font = title.getPaint().getFontMetricsInt();
-        title.setMinHeight(font.bottom - font.top);
-        int min = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 18,
-                view.getResources().getDisplayMetrics()));
-        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                title, min, Math.round(title.getTextSize()), 1, TypedValue.COMPLEX_UNIT_PX);
-        View frame = view.findViewById(R.id.pc_list_frame);
-        ((ViewGroup) frame.getParent()).removeView(frame);
-        TextView hint = view.findViewById(R.id.pc_options_hint);
+        View list = view.findViewById(R.id.pc_list_frame);
+        ((ViewGroup) list.getParent()).removeView(list);
         LinearLayout.LayoutParams grid = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         int reach = view.getResources().getDimensionPixelSize(R.dimen.tile_glow);
         grid.leftMargin = grid.rightMargin = -reach;
-        if (view.getResources().getConfiguration().screenHeightDp >= 440) {
-            grid.topMargin = grid.bottomMargin = view.getResources().getDimensionPixelSize(R.dimen.space_l);
-        }
-        page.addView(frame, page.indexOfChild(hint), grid);
-        ((LinearLayout.LayoutParams) hint.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
-        ((GlassSurface) view.findViewById(R.id.pc_tabs)).setPlain(true);
-        ((GlassSurface) view.findViewById(R.id.manuallyAddPc)).setPlain(true);
-        ((GlassTabs) view.findViewById(R.id.shell_bar_items)).setPlain(true);
-        MaterialButton tab = view.findViewById(R.id.shell_pcs);
-        tab.setTextColor(MaterialColors.getColor(tab, androidx.appcompat.R.attr.colorPrimary));
-        tab.setIconTint(tab.getTextColors());
+        page.addView(list, page.indexOfChild(view.findViewById(R.id.pc_options_hint)), grid);
     }
 
-    /** Lays the content out edge to edge, inside what the chrome and the window leave. */
-    void layOutUnderChrome(int left, int top, int right, int bottom) {
-        GlassForm form = chrome != null ? chrome.form() : GlassForm.of(view);
+    /** The content's place, inside what the frame's bars and the window leave. */
+    private void layOutInFrame(int left, int top, int right, int bottom) {
         android.content.res.Resources res = view.getResources();
-        float density = res.getDisplayMetrics().density;
-        View row = view.findViewById(R.id.pc_top_row);
-        View frame = view.findViewById(R.id.pc_list_frame);
+        PageMetrics metrics = PageMetrics.of(view);
+        int start = left + metrics.marginPx(), end = right + metrics.marginPx();
+        int headTop = top + metrics.px(OVER_HEAD_DP);
+        view.findViewById(R.id.first_run).setPadding(0, 0, 0, res.getDimensionPixelSize(R.dimen.space_l));
         if (form == GlassForm.TELEVISION) {
-            int side = res.getDimensionPixelSize(R.dimen.shell_overscan_horizontal);
-            int edge = res.getDimensionPixelSize(R.dimen.shell_overscan_vertical);
-            view.findViewById(R.id.pc_chrome).setPadding(left + side, top + edge, right + side, bottom + edge);
+            view.findViewById(R.id.pc_chrome).setPadding(start, headTop, end, bottom + metrics.px(HINTS_BOTTOM_DP));
             return;
         }
-        android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) frame.getLayoutParams();
-        // Keep pc_list_frame inside the bottom window inset across all form factors so edge-to-edge
-        // pc_stage/pc_foot_fade remain full-bleed while no_pc_found_layout and fragmentView end above the nav bar.
+        view.findViewById(R.id.pc_top_row).setPadding(start, headTop, end, 0);
+        View list = view.findViewById(R.id.pc_list_frame);
+        android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) list.getLayoutParams();
+        params.topMargin = headTop + res.getDimensionPixelSize(R.dimen.glass_capsule) + metrics.px(UNDER_HEAD_DP);
+        // The list ends above the bars; nothing of it stands behind them.
         params.bottomMargin = bottom;
-        // First run's last action keeps its ring clear of the screen's edge and a phone's tabs.
-        int overscan = res.getDimensionPixelSize(R.dimen.shell_overscan_vertical);
-        view.findViewById(R.id.first_run).setPadding(0, 0, 0, res.getDimensionPixelSize(R.dimen.space_l)
-                + (form == GlassForm.PHONE ? res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height) + res.getDimensionPixelSize(R.dimen.space_s) : overscan));
+        android.widget.FrameLayout.LayoutParams hint = (android.widget.FrameLayout.LayoutParams)
+                view.findViewById(R.id.pc_options_hint).getLayoutParams();
         if (form == GlassForm.PHONE) {
-            int edge = res.getDimensionPixelSize(R.dimen.glass_edge);
-            int rowTop = top + Math.round(39 * density);
-            row.setPaddingRelative(left + Math.round(20 * density), rowTop, right + edge, 0);
-            firstRunTop = cardsTop = rowTop + res.getDimensionPixelSize(R.dimen.glass_capsule) + Math.round(12 * density);
+            // The grid has the page's margin itself.
             params.leftMargin = left;
             params.rightMargin = right;
-            View bar = view.findViewById(R.id.pc_bottom_row);
-            bar.setPadding(left + res.getDimensionPixelSize(R.dimen.space_m), 0, right + res.getDimensionPixelSize(R.dimen.space_m),
-                    bottom + res.getDimensionPixelSize(R.dimen.space_s));
-            listFoot = res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height) + 3 * res.getDimensionPixelSize(R.dimen.space_m);
-            View fade = view.findViewById(R.id.pc_foot_fade);
-            android.view.ViewGroup.LayoutParams fadeSize = fade.getLayoutParams();
-            fadeSize.height = res.getDimensionPixelSize(R.dimen.home_foot_fade) + bottom;
-            fade.setLayoutParams(fadeSize);
-            View hint = view.findViewById(R.id.pc_options_hint);
-            ((android.widget.FrameLayout.LayoutParams) hint.getLayoutParams()).bottomMargin = bottom
-                    + res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height) + res.getDimensionPixelSize(R.dimen.space_m);
+            listFoot = res.getDimensionPixelSize(R.dimen.space_l);
+            hint.bottomMargin = bottom + res.getDimensionPixelSize(R.dimen.space_m);
         } else {
-            int side = res.getDimensionPixelSize(R.dimen.shell_overscan_horizontal);
-            int inset = Math.round(24 * density);
-            int rowTop = top + res.getDimensionPixelSize(R.dimen.space_m);
-            row.setPaddingRelative(left + inset, rowTop, right + inset, 0);
-            View focusTitle = view.findViewById(R.id.pc_focus_title);
-            focusTitle.setPaddingRelative(left + inset, 0, right + inset + Math.round(density * 200), 0);
-            View hint = view.findViewById(R.id.pc_options_hint);
-            hint.setPaddingRelative(left + inset, hint.getPaddingTop(), 0, hint.getPaddingBottom());
-            // Until a PC appears there is no selection title. Give that space to the directions.
-            firstRunTop = rowTop + overscan + res.getDimensionPixelSize(R.dimen.glass_capsule)
-                    + res.getDimensionPixelSize(R.dimen.space_l);
-            cardsTop = top + res.getDimensionPixelSize(R.dimen.pcs_list_top);
-            // A card pads itself with its glow: the card itself starts under the title, the glow past it.
+            // A card keeps room for its glow around it: the card itself stands on the page's margin.
             int glow = res.getDimensionPixelSize(R.dimen.tile_glow);
-            params.leftMargin = left + side + inset - glow;
-            params.rightMargin = right + side + inset - glow;
-            ((com.limelight.ui.ContentFrame) frame).setMaxContentWidth(Integer.MAX_VALUE);
-            listFoot = 0;
+            params.leftMargin = start - glow;
+            params.rightMargin = end - glow;
+            ((com.limelight.ui.ContentFrame) list).setMaxContentWidth(Integer.MAX_VALUE);
+            listFoot = metrics.px(HINTS_ROOM_DP);
+            hint.leftMargin = start;
+            hint.bottomMargin = bottom + metrics.px(HINTS_BOTTOM_DP);
         }
-        params.topMargin = listWasEmpty ? firstRunTop : cardsTop;
-        frame.setLayoutParams(params);
+        list.setLayoutParams(params);
         applyListFoot();
     }
 
@@ -298,29 +241,14 @@ final class PcViewChrome {
         }
     }
 
-    private CharSequence selectionTitle(PcView.ComputerObject computer) {
-        if (chrome.form() == GlassForm.TELEVISION && computer != null) {
-            if (computer.rowState() == PcGridAdapter.RowState.NOT_PAIRED) {
-                return view.getString(R.string.guide_title);
-            }
-            if (computer.rowState() == PcGridAdapter.RowState.RUNNING && computer.runningGame != null
-                    && !TextUtils.isEmpty(computer.runningGame.getAppName())) {
-                return computer.runningGame.getAppName();
-            }
-        }
-        return computer != null ? computer.details.displayName() : view.getString(R.string.library_computers);
-    }
-
-    /** The current selection and what the keys do on it. */
+    /** What the keys do on the selected PC. */
     void showSelection() {
         if (pcList == null) return;
         Object item = pcList.getSelectedItem();
         PcView.ComputerObject computer = item instanceof PcView.ComputerObject ? (PcView.ComputerObject) item : null;
-        TextView title = view.findViewById(R.id.pc_focus_title);
-        if (title.getVisibility() == View.VISIBLE) setSelectionText(title, selectionTitle(computer));
         TextView hint = view.findViewById(R.id.pc_options_hint);
         if (hintSource == null) return;
-        boolean options = chrome.form() == GlassForm.TELEVISION && pcList instanceof AdaptiveGridView
+        boolean options = form == GlassForm.TELEVISION && pcList instanceof AdaptiveGridView
                 && ((AdaptiveGridView) pcList).isActionMarked();
         String more = view.getString(R.string.console_hint_options);
         CharSequence line = computer == null ? null : HomeHints.line(view, hintSource, hintVendor,
@@ -362,15 +290,13 @@ final class PcViewChrome {
             }
             setKeysAreLastInput(true);
         }
-        // Up from the grid's first row goes to the current tab of the shell bar, as on Home; on a phone the tabs are at the foot.
-        if (GlassForm.of(view) == GlassForm.PHONE) return false;
-        if (com.limelight.ui.ShellFocus.upToCurrentTab(view, event,
-                view.findViewById(R.id.fragmentView), view.findViewById(R.id.manuallyAddPc))) {
-            return true;
-        }
-        return com.limelight.ui.ShellFocus.downFromTopRow(event, view.findViewById(R.id.pc_top_row),
-                pcList != null ? pcList : view.findViewById(R.id.fragmentView),
-                view.findViewById(R.id.discovery_add));
+        // Up from the page goes to the current item of the bar, as on Home; on a phone that one is at the foot.
+        if (form == null || form == GlassForm.PHONE) return false;
+        View bar = ((ShellFrame) view.findViewById(R.id.glass_host)).topRow(), head = view.findViewById(R.id.pc_top_row);
+        View list = pcList != null ? pcList : view.findViewById(R.id.fragmentView), add = view.findViewById(R.id.discovery_add);
+        return ShellFocus.upToCurrentTab(view, event, list, bar) || ShellFocus.upToCurrentTab(view, event, head, bar)
+                || ShellFocus.upToCurrentTab(view, event, noPcFoundLayout, bar)
+                || ShellFocus.downFromTopRow(event, bar, list, add) || ShellFocus.downFromTopRow(event, head, list, add);
     }
 
     void onTouchEvent(MotionEvent event) {
@@ -389,7 +315,7 @@ final class PcViewChrome {
         View hint = view.findViewById(R.id.pc_options_hint);
         if (hint != null && view.pcGridAdapter != null) {
             // Invisible, not gone, while a pointer is in use: the list must not resize on every input switch.
-            boolean onList = chrome.form() != GlassForm.TELEVISION || (pcList != null && pcList.hasFocus());
+            boolean onList = form != GlassForm.TELEVISION || (pcList != null && pcList.hasFocus());
             hint.setVisibility(view.pcGridAdapter.getCount() == 0 ? View.GONE
                     : keysAreLastInput && onList ? View.VISIBLE : View.INVISIBLE);
         }
@@ -397,13 +323,6 @@ final class PcViewChrome {
 
     void updateEmptyState() {
         boolean empty = view.pcGridAdapter.getCount() == 0;
-        GlassForm form = chrome != null ? chrome.form() : GlassForm.of(view);
-        if (form == GlassForm.HANDHELD && empty != listWasEmpty && firstRunTop != cardsTop) {
-            View frame = view.findViewById(R.id.pc_list_frame);
-            android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) frame.getLayoutParams();
-            params.topMargin = empty ? firstRunTop : cardsTop;
-            frame.setLayoutParams(params);
-        }
         updateOptionsHint();
         noPcFoundLayout.setVisibility(empty ? View.VISIBLE : View.GONE);
         if (empty && !listWasEmpty) {
@@ -413,17 +332,10 @@ final class PcViewChrome {
             if (!empty) handler.removeCallbacks(stillLooking);
             showScan();
         }
-        // With no PC there is no selection to name, and the selected tab already names the page.
-        if (form != GlassForm.PHONE) {
-            view.findViewById(R.id.pc_focus_title).setVisibility(empty ? View.GONE : View.VISIBLE);
-            showSelection();
-        }
+        if (form != GlassForm.PHONE) showSelection();
         view.findViewById(R.id.pcFragmentContainer).setVisibility(empty ? View.GONE : View.VISIBLE);
         view.findViewById(R.id.manuallyAddPc).setVisibility(empty ? View.GONE : View.VISIBLE);
-        if (form != GlassForm.PHONE) {
-            ShellBar.linkTopRow(view, R.id.manuallyAddPc);
-            com.limelight.ui.ShellFocus.setTabsNextFocusDown(view, empty ? R.id.discovery_add : R.id.fragmentView);
-        }
+        if (form != GlassForm.PHONE) ShellFocus.setTabsNextFocusDown(view, empty ? R.id.discovery_add : R.id.fragmentView);
         placeListFooter();
         boolean filled = listWasEmpty && !empty;
         listWasEmpty = empty;
@@ -555,20 +467,20 @@ final class PcViewChrome {
             unmarkBack.setEnabled(grid.isActionMarked());
             grid.setOnMarkChanged(() -> {
                 unmarkBack.setEnabled(grid.isActionMarked());
-                if (chrome.form() == GlassForm.TELEVISION) showSelection();
+                if (form == GlassForm.TELEVISION) showSelection();
             });
             view.getOnBackPressedDispatcher().addCallback(view, unmarkBack);
         } else {
             unmarkBack.setEnabled(false);
         }
-        if (chrome.form() == GlassForm.TELEVISION) {
+        if (form == GlassForm.TELEVISION) {
             listView.setPadding(0, 0, 0, 0);
             listView.setOnFocusChangeListener((v, focused) -> updateOptionsHint());
         }
         listView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             placeListFooter();
             // A game title can arrive after selection, without moving the D-pad.
-            if (chrome.form() == GlassForm.TELEVISION) showSelection();
+            if (form == GlassForm.TELEVISION) showSelection();
         });
         listView.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView v, int state) { }

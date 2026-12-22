@@ -131,6 +131,33 @@
         <item name="android:stateListAnimator">@null</item>
         <item name="rippleColor">@null</item>
     </style>
+    <!-- A square control with an icon, on a GlassSurface: the page's tools, as Search in the frame. -->
+    <style name="Widget.Nightjar.IconControl" parent="">
+        <item name="android:layout_width">@dimen/touch_target</item>
+        <item name="android:layout_height">@dimen/touch_target</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="o">false</item>
+    </style>
+    <style name="Widget.Nightjar.IconControl.Icon">
+        <item name="android:layout_width">22dp</item>
+        <item name="android:layout_height">22dp</item>
+        <item name="android:layout_gravity">center</item>
+        <item name="android:focusable">false</item>
+        <item name="android:clickable">false</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="tint">?attr/colorOnSurface</item>
+    </style>
+    <!-- A button that drops a menu (GlassFilterPopover): its word, then the chevron. -->
+    <style name="Widget.Nightjar.Trigger" parent="Widget.Nightjar.Glass.Control">
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="icon">@drawable/ic_glass_down</item>
+        <item name="iconGravity">textEnd</item>
+        <item name="iconSize">17dp</item>
+        <item name="iconPadding">9dp</item>
+    </style>
     <style name="Widget.Nightjar.Glass.Control.Big">
         <item name="android:minHeight">@dimen/stage_action</item>
         <item name="android:textAppearance">@style/TextAppearance.Nightjar.Action</item>

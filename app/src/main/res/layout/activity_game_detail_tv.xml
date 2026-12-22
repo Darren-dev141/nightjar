@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- TV Game Detail: 48dp overscan-safe, sharp full-bleed wide hero art, bold Figtree-700 Display title,
-     Ruby Play CTA + glass secondary pills, modular More details cards, and obsidian Studio panel. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- A TV's game page: the art behind the page, the title with Play and the other actions, what is known about the game and its
+     stream settings. -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/detail_root"
+    android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent"
+    app:shellOverStage="true" app:shellPhoneTop="back">
+<FrameLayout android:id="@+id/detail_root"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:clipChildren="false" android:clipToPadding="false">
 
@@ -18,8 +20,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
         android:clipChildren="false" android:clipToPadding="false"
         android:paddingStart="@dimen/shell_overscan_horizontal" android:paddingEnd="@dimen/shell_overscan_horizontal"
-        android:paddingTop="@dimen/shell_overscan_vertical" android:paddingBottom="@dimen/shell_overscan_vertical">
-        <include android:id="@+id/detail_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
+        android:paddingBottom="@dimen/shell_overscan_vertical">
         <ProgressBar android:id="@+id/detail_loading" style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent" android:layout_height="4dp" android:indeterminate="true" />
         <ScrollView android:id="@+id/detail_scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
@@ -121,3 +122,4 @@
         </ScrollView>
     </LinearLayout>
 </FrameLayout>
+</com.limelight.ui.ShellFrame>

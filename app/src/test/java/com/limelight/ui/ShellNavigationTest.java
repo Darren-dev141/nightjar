@@ -398,8 +398,14 @@ public class ShellNavigationTest {
         ActivityController<StreamSettings> settings = Robolectric.buildActivity(StreamSettings.class).setup().visible();
         try {
             assertOverscan(context, (ViewGroup) pcs.get().findViewById(R.id.home_toolbar).getParent(), 48, 27);
-            // Settings' panes are compact on a TV; its glass chrome keeps the app's size and the same overscan.
-            assertOverscan(context, settings.get().findViewById(R.id.settings_top_row), 48, 27);
+            // Settings' columns start on the same margin, and its rail's last row stays clear of the edge.
+            float density = context.getResources().getDisplayMetrics().density;
+            View frame = settings.get().findViewById(R.id.settings_frame);
+            assertEquals(Math.round(48 * density), frame.getPaddingLeft());
+            assertEquals(Math.round(48 * density), frame.getPaddingRight());
+            android.widget.ListView rail = settings.get().getFragmentManager().findFragmentById(R.id.settings_sections).getView()
+                    .findViewById(android.R.id.list);
+            assertTrue(rail.getPaddingBottom() >= Math.round(24 * density));
         } finally {
             pcs.pause().stop().destroy();
             settings.pause().stop().destroy();
@@ -698,8 +704,9 @@ public class ShellNavigationTest {
             ViewGroup root = screen.findViewById(android.R.id.content);
             layOut(root);
             assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
-            int tab = contentLeft(root, screen.findViewById(R.id.shell_bar));
-            // The rail's focus ring is drawn on the row's pill, which starts on the tabs' edge.
+            // The bar starts with the mark.
+            int edge = contentLeft(root, screen.findViewById(R.id.shell_mark));
+            // The rail's focus ring is drawn on the row's pill, which starts on the bar's edge.
             android.widget.ListView rail = screen.getFragmentManager().findFragmentById(R.id.settings_sections).getView()
                     .findViewById(android.R.id.list);
             android.graphics.Rect padding = new android.graphics.Rect();
@@ -711,14 +718,14 @@ public class ShellNavigationTest {
             android.graphics.drawable.Drawable selector = rail.getSelector().getCurrent();
             selector.setBounds(ring.left - padding.left, ring.top - padding.top, ring.right + padding.right,
                     ring.bottom + padding.bottom);
-            // At the compact density each inset truncates on its own: up to 2px off, not 4dp.
-            assertEquals("the ring sits on the tabs' edge", tab, ringLeft(selector), 2);
+            // Each inset truncates on its own: up to 2px off, not 4dp.
+            assertEquals("the ring sits on the bar's edge", edge, ringLeft(selector), 2);
             // Search stands over the sections, on the same edge.
             View search = screen.findViewById(R.id.settings_search_field);
             assertNotNull(search);
             android.graphics.Rect field = new android.graphics.Rect(0, 0, search.getWidth(), search.getHeight());
             root.offsetDescendantRectToMyCoords(search, field);
-            assertEquals("the field starts on the tabs' edge", tab, field.left, 2);
+            assertEquals("the field starts on the bar's edge", edge, field.left, 2);
             assertTrue("over the sections", field.bottom <= ring.top);
         } finally {
             controller.pause().stop().destroy();

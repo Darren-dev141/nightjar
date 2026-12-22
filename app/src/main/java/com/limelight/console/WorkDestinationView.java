@@ -970,9 +970,9 @@ final class WorkDestinationView {
         } else if (attachedPanel == null) {
             downId = refreshButton.getId();
         }
-        detailsButton.setNextFocusUpId(R.id.home_work);
+        detailsButton.setNextFocusUpId(R.id.shell_work);
         detailsButton.setNextFocusDownId(downId);
-        actionsRow.setNextFocusUpId(detailsButton.getVisibility() == View.VISIBLE ? detailsButton.getId() : R.id.home_work);
+        actionsRow.setNextFocusUpId(detailsButton.getVisibility() == View.VISIBLE ? detailsButton.getId() : R.id.shell_work);
     }
 
     private void updateSession() {
