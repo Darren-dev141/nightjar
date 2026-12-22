@@ -216,7 +216,7 @@ use nightjar_core::control::{ClientMessage, ControlEvent};
 use nightjar_core::http::foundation::AbrRequest;
 use nightjar_core::http::{
     App, AppRole, Availability, Error as HttpError, Feature, HardwareMetrics, HostApiError,
-    HostClient, LaunchRequest,
+    HostClient, LaunchRequest, NativeCapabilities,
 };
 #[cfg(test)]
 use nightjar_core::http::{ClientIdentity, ServerInfo};
