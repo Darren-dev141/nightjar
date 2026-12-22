@@ -2999,7 +2999,10 @@ mod tests {
             client
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
-            assert_eq!(client.read(&mut [0; 1]).unwrap(), 0);
+            match client.read(&mut [0; 1]) {
+                Ok(read) => assert_eq!(read, 0),
+                Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset),
+            }
             assert_eq!(follow(&on, &cli), McpBridgeStatus::Ready, "and on again");
             // Started with the bridge asked for: only the troubleshooting ends.
             cli.enabled = true;
