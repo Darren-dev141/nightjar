@@ -158,6 +158,8 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
     // BLE-specific rumble resend state.
     private byte[] activeRumbleReport;
     private long rumbleDeadlineMs;
+    /** The active rumble is an ordinary one, not a Steam haptic. */
+    private boolean ordinaryRumble;
 
     private static final int HAPTIC_POOL_SIZE = 16;
     private static final class HapticPacket {
@@ -2079,7 +2081,7 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
             if (stopped || gatt == null || writeChar == null) {
                 continue;
             }
-            if (activeRumbleReport != null && rumbleDeadlineMs == Long.MAX_VALUE) {
+            if (activeRumbleReport != null && ordinaryRumble) {
                 // Steam haptics take over from an ordinary rumble. Its zero would be ignored from
                 // here on, so nothing else would stop it.
                 handler.removeCallbacks(rumbleRefresh);
@@ -2093,6 +2095,7 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
                     enqueueOutput(copy);
                 } else {
                     activeRumbleReport = copy;
+                    ordinaryRumble = false;
                     rumbleDeadlineMs = SystemClock.uptimeMillis() + RUMBLE_HOLD_MS;
                     rumbleRefresh.run();
                 }
@@ -2160,8 +2163,10 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
                 return;
             }
             activeRumbleReport = SteamController2026Driver.buildRumbleReport(lowFreqMotor, highFreqMotor);
-            // Hosts send ordinary rumble only when it changes, so it lasts until they send zero.
-            rumbleDeadlineMs = Long.MAX_VALUE;
+            ordinaryRumble = true;
+            // Hosts send ordinary rumble only when it changes, so it lasts until they send zero, or
+            // to the limit when they fall silent.
+            rumbleDeadlineMs = SystemClock.uptimeMillis() + SteamController2026Driver.RUMBLE_LIMIT_MS;
             rumbleRefresh.run();
         });
     }

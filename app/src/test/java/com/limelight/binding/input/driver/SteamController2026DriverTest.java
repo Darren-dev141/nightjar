@@ -504,6 +504,33 @@ public class SteamController2026DriverTest {
         }
     }
 
+    // A PC that falls silent during a rumble never sends the zero that stops it.
+    @Test
+    public void aRumbleTheHostNeverStopsEndsByItself() throws Exception {
+        UsbPads.Connection.inputReport = buildInputReport(
+                0, (short) 0, (short) 0, (short) 0, (short) 0, (short) 0, (short) 0,
+                (short) 0, (short) 0, 0, (short) 0, (short) 0, 0, (short) 0, (short) 0, (short) 0);
+        UsbDevice usb = sc26Device("/dev/bus/usb/001/038", SteamController2026Driver.PRODUCT_ID_USB);
+        UsbDeviceConnection conn = Shadow.newInstanceOf(UsbDeviceConnection.class);
+        SteamController2026Driver driver = new SteamController2026Driver(usb, conn, 11, listener);
+        driver.rumbleRefreshMs = 10L;
+        driver.rumbleLimitMs = 100L;
+        assertTrue(driver.start());
+        try {
+            byte[] off = SteamController2026Driver.buildRumbleReport((short) 0, (short) 0);
+            driver.rumble((short) 0x1234, (short) 0x2345);
+            UsbPads.await(() -> UsbPads.Connection.outputs.size() > 1
+                    && java.util.Arrays.equals(off,
+                    UsbPads.Connection.outputs.get(UsbPads.Connection.outputs.size() - 1)));
+            int sent = UsbPads.Connection.outputs.size();
+            Thread.sleep(80L);
+            assertEquals("nothing is refreshed after the end", sent, UsbPads.Connection.outputs.size());
+        } finally {
+            driver.stop();
+            UsbPads.await(() -> UsbPads.Connection.closes.get() == 1);
+        }
+    }
+
     @Test
     public void readLoopFastFailDisconnectExitsCleanlyAndNotifiesRemoved() throws Exception {
         // Leaving inputReport == null causes bulkTransfer to fail fast (-1 in ~4 ms),
