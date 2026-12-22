@@ -103,7 +103,9 @@ float4 draw(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     float3 rgb = rgbOf(luma.Sample(linearClamp, float3(lumaAt, 0)),
                        chroma.Sample(linearClamp, float3(chromaAt, 0)));
     if (flag(4) || flag(7)) {
-        rgb = (flag(7) ? hlgToNits(saturate(rgb)) : pqToNits(saturate(rgb))) / sdrWhite;
+        [branch] if (flag(7)) rgb = hlgToNits(saturate(rgb));
+        else rgb = pqToNits(saturate(rgb));
+        rgb /= sdrWhite;
         if (flag(6)) {
             float peak = max(rgb.r, max(rgb.g, rgb.b));
             if (peak > 0) rgb *= (1 + tonemap1 * peak) / (1 + tonemap2 * peak);

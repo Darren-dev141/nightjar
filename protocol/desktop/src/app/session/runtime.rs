@@ -45,7 +45,32 @@ pub(crate) struct PendingEnd {
     pub(crate) seq: u64,
     pub(super) ended: Option<String>,
     pub(crate) health: Option<String>,
+    pub(super) again: Option<StreamAgain>,
     pub(crate) until: Instant,
+}
+
+/// The start that goes back to a stream that ended with an error, as its card offers it.
+pub(crate) struct StreamAgain {
+    launch: (u64, i32, bool, LaunchKind),
+    app: String,
+    muted: bool,
+}
+
+impl StreamAgain {
+    /// None for the second screen, whose stream the first one starts, and where nothing runs to
+    /// go back to.
+    pub(super) fn of(streaming: &Streaming) -> Option<Self> {
+        if second_screen::this_process() {
+            return None;
+        }
+        let plan = streaming.reconnect_plan(false, false)?;
+        let kind = LaunchKind::of_plan(plan.joined, plan.small_stream_input_only, plan.mic_only);
+        Some(Self {
+            launch: (plan.host_id, plan.app.id, plan.resume, kind),
+            app: streaming.facts.app_name.clone(),
+            muted: plan.microphone_muted,
+        })
+    }
 }
 
 impl App {
@@ -104,19 +129,55 @@ impl App {
         let Some(pending) = &self.pending_end else {
             return;
         };
-        let answered = self.hosts.failure_after(pending.host, pending.seq);
+        let host = self.hosts.canonical_id(pending.host);
+        let answered = self.hosts.failure_after(host, pending.seq);
         if answered.is_none() && Instant::now() < pending.until {
             return;
         }
         let Some(pending) = self.pending_end.take() else {
             return;
         };
-        if let Some((title, body)) = stream::doctor::after_stream(pending.ended, pending.health) {
+        self.show_stream_end(
+            pending.ended,
+            pending.health,
+            answered.flatten().as_deref(),
+            pending.again,
+        );
+    }
+
+    /// The report of a stream that is over. One that ended with an error gets the card of a failed
+    /// start, whose buttons reconnect, open the stream's settings and test the network.
+    pub(super) fn show_stream_end(
+        &mut self,
+        ended: Option<String>,
+        health: Option<String>,
+        reason: Option<&str>,
+        again: Option<StreamAgain>,
+    ) {
+        let failed = ended.is_some();
+        let Some((title, body)) = stream::doctor::after_stream(ended, health) else {
+            return;
+        };
+        let body = stream::doctor::with_host_reason(body, reason);
+        // The card's button starts what `failed_launch` holds: never beside another start or
+        // under another prompt, whose answer may start something else.
+        let alone = matches!(self.launcher.dialog, Dialog::None) && !self.start_waits();
+        match again.filter(|_| failed && alone) {
+            Some(again) => {
+                self.muted_again = again.muted;
+                self.show_failure(
+                    again.launch,
+                    Some(again.app),
+                    None,
+                    body,
+                    ui::Failure::Stream,
+                );
+            }
             // "Now playing on" may have come first; this stream's report waits for it.
-            self.launcher.ask_after(Dialog::Message {
+            None => self.launcher.ask_after(Dialog::Message {
                 title: title.into(),
-                body: stream::doctor::with_host_reason(body, answered.flatten().as_deref()),
-            });
+                body,
+            }),
         }
     }
 
@@ -408,7 +469,7 @@ impl App {
     }
 }
 
-/// Persists overlay, bitrate-keep and automatic-USB toggles changed inside the stream menu
+/// Persists the overlay, bitrate-keep, touch, scaling and automatic-USB changes made in the stream menu
 /// without blocking the video-present thread: discrete toggles queue immediately to the async
 /// writer, while overlay opacity slider drags debounce until release (or 250 ms idle).
 pub(super) fn save_stream_settings(
@@ -416,7 +477,7 @@ pub(super) fn save_stream_settings(
     store: &Store,
     disk_io: &mut StreamDiskIo,
     streaming: &mut Streaming,
-    pointer_dragging: bool,
+    pointer_dragging: impl FnOnce() -> bool,
     osc_editor_active: bool,
     waker: &hosts::Waker,
 ) {
@@ -428,10 +489,8 @@ pub(super) fn save_stream_settings(
         settings.overlay_position = corner.unwrap_or(settings.overlay_position);
         discrete_changed = true;
     }
-    if let Some(opacity) = streaming.take_overlay_opacity_change() {
-        settings.overlay_opacity = opacity;
-        disk_io.schedule_settings(now, false, pointer_dragging);
-    }
+    discrete_changed |= streaming.keep_menu_changes(settings);
+    let opacity = streaming.take_overlay_opacity_change();
     // Keep my bitrate turned on or off in the stream menu: Lower bitrate's choice in the main
     // settings, stored as Settings stores Never or The PC decides.
     if let Some(keep) = streaming.take_keep_change() {
@@ -454,6 +513,14 @@ pub(super) fn save_stream_settings(
     {
         settings.usb_ignored = ignored;
         discrete_changed = true;
+    }
+    if !discrete_changed && opacity.is_none() && !disk_io.has_pending_saves() {
+        return;
+    }
+    let pointer_dragging = pointer_dragging();
+    if let Some(opacity) = opacity {
+        settings.overlay_opacity = opacity;
+        disk_io.schedule_settings(now, false, pointer_dragging);
     }
     if discrete_changed {
         disk_io.schedule_settings(now, true, pointer_dragging);
@@ -739,6 +806,10 @@ impl StreamDiskIo {
         }
     }
 
+    pub(crate) fn has_pending_saves(&self) -> bool {
+        self.settings_pending.is_some() || self.osc_pending.is_some()
+    }
+
     pub(crate) fn next_flush_in(&self, now: Instant, pointer_dragging: bool) -> Option<Duration> {
         if pointer_dragging {
             return None;
@@ -884,6 +955,20 @@ mod disk_io_tests {
         // Discrete immediate change flushes right away when not dragging.
         let p3 = PendingSave::schedule(None, t0, true, false);
         assert!(p3.should_flush(t0, false, false));
+    }
+
+    #[test]
+    fn idle_disk_io_needs_no_drag_state_until_a_save_is_scheduled() {
+        let mut io = StreamDiskIo::default();
+        let now = Instant::now();
+        assert!(!io.has_pending_saves());
+        io.schedule_settings(now, false, false);
+        assert!(io.has_pending_saves());
+        io.settings_pending = None;
+        io.schedule_osc(now, false, true);
+        assert!(io.has_pending_saves());
+        assert_eq!(io.next_flush_in(now, true), None);
+        assert_eq!(io.next_flush_in(now, false), Some(Duration::ZERO));
     }
 
     #[test]

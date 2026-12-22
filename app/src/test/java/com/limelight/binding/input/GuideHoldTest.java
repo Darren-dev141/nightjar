@@ -298,15 +298,22 @@ public class GuideHoldTest {
             usb(handler, 0);
             assertFalse(connection.sent(GUIDE));
 
-            int before = connection.buttons.size();
-            usb(handler, GUIDE);
-            usb(handler, 0);
-            List<Integer> tap = connection.buttons.subList(before, connection.buttons.size());
-            assertEquals("a short press is a Guide tap", GUIDE, (int) tap.get(tap.size() - 1));
+            ControllerUsbRouter router = handler.usb;
+            router.reportControllerState(3, GUIDE, 0, 0, 0, 0, 0, 0);
+            // Buttonless reports must release the physical press, then keep the tap
+            // alive until its original deadline even while the stick moves.
+            router.reportControllerState(3, 0, 0, 0, 0, 0, 0, 0);
+            assertEquals("a short press is a Guide tap", GUIDE, connection.last());
             idle(24);
+            router.reportControllerState(3, 0, 0.75f, 0, 0, 0, 0, 0);
             assertEquals(GUIDE, connection.last());
+            short stick = connection.lastLeftX;
+            assertNotEquals(0, stick);
+            int sent = connection.buttons.size();
             idle(1);
+            assertEquals(sent + 1, connection.buttons.size());
             assertEquals(0, connection.last());
+            assertEquals(stick, connection.lastLeftX);
             idle(2000);
             assertEquals(1, activity.menuCount);
 
@@ -419,9 +426,10 @@ public class GuideHoldTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms));
     }
 
-    /** Only the buttons that reach the host. */
+    /** Host-visible buttons and the latest horizontal stick position. */
     private static class RecordingConnection extends NvConnection {
         final List<Integer> buttons = new ArrayList<>();
+        short lastLeftX;
 
         RecordingConnection() {
             super(null, new ComputerDetails.AddressTuple("127.0.0.1", 47989), 47984, "test",
@@ -431,6 +439,7 @@ public class GuideHoldTest {
         @Override public void sendControllerInput(short number, short mask, int buttons, byte leftTrigger,
                                                    byte rightTrigger, short leftX, short leftY, short rightX, short rightY) {
             this.buttons.add(buttons);
+            lastLeftX = leftX;
         }
 
         int last() {

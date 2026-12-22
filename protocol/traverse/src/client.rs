@@ -33,12 +33,20 @@ pub struct HostInfo {
 
 #[derive(Clone)]
 pub struct ClientConfig {
-    /// The host's unique id: names the loopback address the tunnel binds.
+    /// Local tunnel slot (normally the host ID). Only names the loopback
+    /// address. The rendezvous uses the secret, including during an invite.
     pub host_id: String,
     pub secret: Key,
     pub known: Option<HostInfo>,
     pub stun_servers: Vec<String>,
     pub bootstrap: Vec<String>,
+}
+
+impl ClientConfig {
+    /// Preferred local address before any platform-specific bind fallback.
+    pub fn loopback_for(slot: &str) -> IpAddr {
+        tunnel::loopback_for(78, slot)
+    }
 }
 
 impl std::fmt::Debug for ClientConfig {
@@ -204,6 +212,14 @@ pub struct ClientTunnel {
 impl ClientTunnel {
     /// Starts connecting in the background; [`ClientTunnel::status`] tells how it goes.
     pub fn start(config: ClientConfig) -> Self {
+        let (tunnel, launch) = Self::prepare();
+        launch(config);
+        tunnel
+    }
+
+    /// Register the handle before the worker can bind ports. Stopping it
+    /// between registration and launch prevents a cancelled start.
+    pub fn prepare() -> (Self, impl FnOnce(ClientConfig)) {
         let shared = Arc::new(Shared {
             status: Mutex::new(Status::LookingUp),
             tunnel: Mutex::new(None),
@@ -212,7 +228,14 @@ impl ClientTunnel {
             stop: AtomicBool::new(false),
         });
         let tunnel = Self { shared };
-        let working = tunnel.clone();
+        (tunnel.clone(), move |config| tunnel.launch(config))
+    }
+
+    fn launch(self, config: ClientConfig) {
+        if self.stopped() {
+            return;
+        }
+        let working = self.clone();
         let spawned = thread::Builder::new()
             .name("internet play connect".into())
             .spawn(move || {
@@ -226,9 +249,8 @@ impl ClientTunnel {
                 }
             });
         if let Err(error) = spawned {
-            tunnel.set(Status::Failed(format!("could not start: {error}")));
+            self.set(Status::Failed(format!("could not start: {error}")));
         }
-        tunnel
     }
 
     pub fn status(&self) -> Status {
@@ -241,6 +263,11 @@ impl ClientTunnel {
             return Status::Failed(format!("the connection over the internet ended: {reason}"));
         }
         status
+    }
+
+    /// True for handles to the same connection attempt, including while it starts.
+    pub fn same_attempt(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.shared, &other.shared)
     }
 
     pub fn is_active(&self) -> bool {
@@ -292,7 +319,7 @@ impl ClientTunnel {
             .map_err(|error| format!("no UDP socket for the internet path: {error}"))?;
         *self.shared.node.lock().unwrap() = Some(node.clone());
         let keys = Keys::new(config.secret);
-        let local = tunnel::bindable_loopback(tunnel::loopback_for(78, &config.host_id));
+        let local = tunnel::bindable_loopback(ClientConfig::loopback_for(&config.host_id));
         let client_session: [u8; 16] = crate::crypto::random();
         let mut lookup = Some(look_up(&node, &keys));
         // What the LAN told is punched at once, while STUN and the DHT are asked: the punches
@@ -512,10 +539,15 @@ impl ClientTunnel {
             },
         )
         .map_err(|error| {
-            (
-                error.kind() == std::io::ErrorKind::AddrInUse,
-                format!("the PC's ports could not be opened on this device ({local}): {error}"),
-            )
+            let busy = error.kind() == std::io::ErrorKind::AddrInUse;
+            let message = if busy {
+                format!(
+                    "the PC's ports are already in use on {local}. Two connections cannot share the same local address and ports. Close the other connection and try again"
+                )
+            } else {
+                format!("the PC's ports could not be opened on this device ({local}): {error}")
+            };
+            (busy, message)
         })?;
         let receiving = tunnel.clone();
         node.set_handler(Box::new(move |datagram, from| {

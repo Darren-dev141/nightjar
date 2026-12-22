@@ -405,7 +405,7 @@ pub fn progress_message(relay: &str, pc: &str, progress: &Progress) -> Option<St
 
 pub fn no_relay_message(pc: &str) -> String {
     trf(
-        "{} can’t be woken from outside your home network yet. To wake it from away, turn on “Act as a LAN wake relay” in Nightjar on an always-on computer at home.",
+        "{} can’t be woken from outside your home network yet. To wake it from away, open Nightjar on an always-on computer at home and turn on “Remote wake relay” in Settings › Streaming.",
         &[&pc],
     )
 }
@@ -424,7 +424,7 @@ pub fn outcome_message(outcome: &Outcome, pc: &str, relays: &[String]) -> Option
             &[&pc],
         ),
         Outcome::TimedOut => trf(
-            "The wake signal reached your home network, but {} did not answer within 45 seconds. Check Wake-on-LAN setup in the PC menu.",
+            "The wake signal reached your home network, but {} did not answer within 45 seconds. Check that Wake-on-LAN is on in its firmware and its network adapter settings.",
             &[&pc],
         ),
         Outcome::RateLimited(secs) => trf(

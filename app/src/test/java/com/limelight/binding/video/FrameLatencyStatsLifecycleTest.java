@@ -53,7 +53,9 @@ public class FrameLatencyStatsLifecycleTest {
         FrameLatencyStats stats = new FrameLatencyStats();
         stats.onDecoderInput(1, 123, 1000000, 15000000, 20000000, (char) 0);
         stats.onDecoderQueued(123, 20000000);
-        stats.onDecoderOutput(0, 123, 22750000);
+        assertEquals(2750000L, stats.onDecoderOutput(0, 123, 22750000));
+        assertEquals(2750000L, stats.getInputToOutputNs(0));
+        assertEquals(0, stats.onDecoderOutput(1, 999, 22900000));
         stats.onOutputReleased(0, 23000000, true, true);
         stats.onFrameRendered(123, 27250000);
 

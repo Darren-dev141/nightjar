@@ -20,8 +20,10 @@ pub(super) fn launch_plan() -> LaunchPlan {
             monitor_resume: false,
         },
         resume: false,
+        reconnecting: false,
         negotiated_packet_size: 0,
         join: false,
+        joined: false,
         small_stream_input_only: false,
         mic_only: false,
         settings: Settings::default(),
@@ -476,8 +478,12 @@ fn a_reconnect_of_a_join_never_joins() {
     let mut plan = launch_plan();
     plan.resume = true;
     plan.join = true;
+    plan.joined = true;
     plan.app.control = nightjar_core::http::AppControl::None;
-    assert!(!rejoin(plan.clone(), AppRole::Stream).expect("a plan").join);
+    let again = rejoin(plan.clone(), AppRole::Stream).expect("a plan");
+    assert!(!again.join);
+    // The card of a reconnect that failed still knows that only joining leads back.
+    assert!(again.joined);
     assert!(
         !automatic_rejoin(&plan, AppRole::Stream, true, false, 0, false, true)
             .expect("a plan")
@@ -513,6 +519,35 @@ fn only_the_launch_the_user_answered_confirms_the_replace() {
     assert!(!asks_replace(&rejoined, AppRole::Stream, &prompt));
     let monitor = rejoin(plan, AppRole::RemoteMonitor).expect("a plan");
     assert!(!monitor.resume && !monitor.confirm_replace);
+}
+
+#[test]
+fn manual_monitor_and_input_only_rejoins_still_require_a_live_server_check() {
+    let plan = launch_plan();
+    assert!(!plan.reconnecting);
+    for role in [AppRole::RemoteMonitor, AppRole::InputOnly] {
+        let next = rejoin(plan.clone(), role).unwrap();
+        assert!(next.reconnecting);
+        assert!(!next.resume);
+        assert!(next.recovery.is_none());
+    }
+}
+
+#[test]
+fn sibling_launch_keeps_the_local_key_but_rejects_it_as_a_server_id() {
+    let mut plan = launch_plan();
+    plan.record.set_host_key("uid#123".into(), "uid");
+    assert_eq!(recent_game(&plan).unwrap().host, "uid#123");
+    plan.info.unique_id = "uid#123".into();
+    let shared = Shared::new(Arc::new(|| {}), 2);
+    let Err(error) = connect(&mut plan, shared, &Interrupt::default()) else {
+        panic!("a different PC cannot start the stream");
+    };
+    assert!(!error.retryable);
+    assert_eq!(
+        error.message,
+        tr("A different PC answered at this address.")
+    );
 }
 
 #[test]

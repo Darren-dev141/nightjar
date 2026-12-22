@@ -264,7 +264,7 @@ pub(super) fn start(
     if !caps.encrypted_control() {
         return Err(fail(
             Stage::ControlStreamInit,
-            error::FAILED,
+            error::UNUSABLE_ANSWER,
             "the host's control stream generation is not supported (GFE before 3.22)".into(),
         ));
     }

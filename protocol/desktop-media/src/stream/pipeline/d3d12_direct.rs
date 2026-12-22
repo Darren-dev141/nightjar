@@ -43,7 +43,8 @@ use super::native_common::{
     frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for, meta_color_trc,
     native_codec_of, parsed_centred_chroma, parsed_coded_size, parsed_display_size,
     parsed_is_keyframe, parsed_sei, parsed_transfer_characteristics, record_decode_window,
-    record_pipeline_full_drop, resolve_picture_geometry, sync_confirmed_decoded,
+    record_pipeline_full_drop, resolve_picture_geometry, starts_with_keyframe,
+    sync_confirmed_decoded,
 };
 use super::{Decoded, Shared, lock};
 use crate::media::{D3d12Meta, Picture};
@@ -164,6 +165,8 @@ pub(super) struct D3d12Direct {
     /// counted for the log line, deliberately uncapped — see
     /// `pipeline::rebuild_decision`.
     rebuilds: u64,
+    // Validate every shape before submitting the first picture of this AU.
+    shapes: Vec<(u32, u32, u32, u32, bool, bool)>,
 }
 
 impl D3d12Direct {
@@ -181,6 +184,7 @@ impl D3d12Direct {
             said_full: false,
             awaiting_idr: false,
             rebuilds: 0,
+            shapes: Vec::new(),
         }
     }
 
@@ -258,10 +262,7 @@ impl D3d12Direct {
                     );
                 }
             };
-            let au_is_keyframe = pictures
-                .iter()
-                .any(|parsed| parsed_is_keyframe(parsed, frame.frame_type));
-            if self.awaiting_idr && !au_is_keyframe {
+            if self.awaiting_idr && !starts_with_keyframe(&pictures, frame.frame_type) {
                 arm_stall_since(&mut self.stall_since_us, started);
                 return Ok(DecodeStatus::NeedIdr);
             }
@@ -274,8 +275,7 @@ impl D3d12Direct {
             // earlier picture of the same AU already queued. (`display_*, coded_*,
             // ten_bit, chroma444` below are per-picture; `ten_bit` is truthful from
             // the parsed depth — exactly 10 bits — and both ride `D3d12Meta`.)
-            let mut shapes: Vec<(u32, u32, u32, u32, bool, bool, bool)> =
-                Vec::with_capacity(pictures.len());
+            self.shapes.clear();
             for shape_parsed in &pictures {
                 let (display_w, display_h) = parsed_display_size(shape_parsed);
                 let (coded_w, coded_h) = parsed_coded_size(shape_parsed);
@@ -325,24 +325,17 @@ impl D3d12Direct {
                         _ => "native D3D12VA only decodes 8-bit 4:2:0 H.264".to_owned(),
                     });
                 }
-                shapes.push((
-                    display_w,
-                    display_h,
-                    coded_w,
-                    coded_h,
-                    supported_shape,
-                    ten_bit,
-                    chroma444,
-                ));
+                self.shapes
+                    .push((display_w, display_h, coded_w, coded_h, ten_bit, chroma444));
             }
             // Whether any picture of this AU was already submitted in this
             // attempt: a parameter-change rebuild below re-parses and
             // re-decodes the whole AU, so it is only sound before the first
             // submit (see the `ParameterChange` arm).
             let mut submitted_any = false;
-            for (parsed, shape) in pictures.iter().zip(&shapes) {
-                let (display_w, display_h, coded_w, coded_h, _supported_shape, ten_bit, chroma444) =
-                    *shape;
+            for (index, parsed) in pictures.iter().enumerate() {
+                let (display_w, display_h, coded_w, coded_h, ten_bit, chroma444) =
+                    self.shapes[index];
                 let sei = parsed_sei(parsed);
                 // The picture's parsed transfer rides its `D3d12Meta`
                 // (`meta_color_trc`): 18 for HLG, which the presenter draws

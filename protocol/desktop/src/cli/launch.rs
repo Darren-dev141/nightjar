@@ -28,12 +28,14 @@ pub fn find_host<'a>(
     wanted: &str,
 ) -> Result<u64, String> {
     let hosts: Vec<HostEntry> = hosts.into_iter().collect();
-    let found = match hosts
+    // A literal registry key wins. Keep case-insensitive UUID lookup only when unambiguous.
+    let keys: Vec<_> = hosts
         .iter()
-        .find(|h| !h.unique_id.is_empty() && h.unique_id.eq_ignore_ascii_case(wanted))
-    {
-        Some(host) => host,
-        None => {
+        .filter(|h| !h.unique_id.is_empty() && h.unique_id.eq_ignore_ascii_case(wanted))
+        .collect();
+    let found = match keys.as_slice() {
+        [host] => *host,
+        [] => {
             let named: Vec<&HostEntry> = hosts
                 .iter()
                 .filter(|h| {
@@ -51,6 +53,10 @@ pub fn find_host<'a>(
                 }
             }
         }
+        _ => keys
+            .into_iter()
+            .find(|h| h.unique_id == wanted)
+            .ok_or_else(|| format!("several saved PCs match {wanted}; give its exact UUID"))?,
     };
     if !found.paired {
         return Err(format!(

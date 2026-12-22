@@ -96,7 +96,7 @@ impl BlockSet {
 /// decoding and the inverse wavelets, and the presenter converts the planes to RGB.
 pub struct GpuStream {
     pub(super) gpu: GpuDecoder,
-    planes: std::sync::Arc<super::super::gpu_planes::Planes>,
+    pub(super) planes: std::sync::Arc<super::super::gpu_planes::Planes>,
     records: Records,
     early: Early,
     missed_start: bool,
@@ -259,25 +259,39 @@ impl GpuStream {
     }
 
     pub fn chunk(&mut self, first: bool, flags: u32, payload: &[u8]) {
-        if first {
-            let step = Instant::now();
-            self.stages.reset();
-            self.gpu.clear();
-            self.records.begin_frame();
-            self.pushed.clear();
-            self.early = Early::Active;
-            self.early_bytes = 4;
-            self.first_block_us = 0;
-            self.missed_start = false;
-            self.stages.add(GPU_CLEAR, step);
-        } else if self.early == Early::Off {
-            self.missed_start = true;
-            return;
+        self.chunks([(first, flags, payload)]);
+    }
+
+    /// Time the batch as a whole. A new frame resets the timing along with the decoder.
+    pub(super) fn chunks<'a>(&mut self, chunks: impl IntoIterator<Item = (bool, u32, &'a [u8])>) {
+        let mut start = None;
+        for (first, flags, payload) in chunks {
+            if first {
+                let step = Instant::now();
+                self.stages.reset();
+                self.gpu.clear();
+                self.records.begin_frame();
+                self.pushed.clear();
+                self.early = Early::Active;
+                self.early_bytes = 4;
+                self.first_block_us = 0;
+                self.missed_start = false;
+                start = Some(self.stages.lap(GPU_CLEAR, step));
+            } else if self.early == Early::Off {
+                self.missed_start = true;
+                continue;
+            }
+            if self.early == Early::Active {
+                start.get_or_insert_with(Instant::now);
+                self.take_chunk(flags, payload);
+            }
         }
-        if self.early != Early::Active {
-            return;
+        if let Some(step) = start {
+            self.stages.add(GPU_PUSH, step);
         }
-        let step = Instant::now();
+    }
+
+    fn take_chunk(&mut self, flags: u32, payload: &[u8]) {
         self.early_bytes += 8 + payload.len();
         if !self.records.feed_packet(flags, payload) {
             self.early = Early::Failed;
@@ -306,7 +320,6 @@ impl GpuStream {
         if !self.pushed.is_empty() && self.first_block_us == 0 {
             self.first_block_us = nightjar_core::session::now_us();
         }
-        self.stages.add(GPU_PUSH, step);
     }
 
     /// Passes over a frame that a newer one replaces: nothing is decoded and no plane set is
@@ -337,10 +350,12 @@ impl GpuStream {
         let records_envelope = data.starts_with(&[0, 0, 0, 0]);
         let whole_early =
             early == Early::Active && records_envelope && self.early_bytes == data.len();
-        let mut slot = self.planes.acquire();
-        while slot.is_none() && evict() {
-            slot = self.planes.acquire();
-        }
+        let slot = loop {
+            let slot = self.planes.try_acquire().map_err(Failure::Device)?;
+            if slot.is_some() || !evict() {
+                break slot;
+            }
+        };
         let Some((lease, after)) = slot else {
             // Keep the records cache current, so the frames after this one recover from it.
             if whole_early {

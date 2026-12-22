@@ -82,7 +82,7 @@ fn gpu_decoder(rig: &Rig, case: &Case, slots: usize) -> Pyrowave {
 
 /// Uploads `decoded` the way the presenter does and reads the texture back as RGBA32F.
 fn present(rig: &Rig, texture: &mut VideoTexture, decoded: &Decoded) -> Vec<f32> {
-    gpu_common::upload_and_readback(rig.renderer, texture, decoded, false)
+    gpu_common::upload_and_readback(rig.renderer, texture, decoded)
 }
 
 /// The most the GPU picture may be brighter or darker than the CPU one on average (encoded RGB):
@@ -97,7 +97,7 @@ const MEAN_LIMIT: f64 = 0.05 / 255.0;
 const REAL_MEAN_LIMIT: f64 = 0.1 / 255.0;
 
 fn cpu_picture(rig: &Rig, case: &Case, data: &[u8], setup: VideoSetup, hdr: bool) -> Vec<f32> {
-    gpu_common::cpu_picture(rig.renderer, case, data, setup, hdr, false)
+    gpu_common::cpu_picture(rig.renderer, case, data, setup, hdr)
 }
 
 fn gpu_picture(
@@ -107,7 +107,7 @@ fn gpu_picture(
     setup: VideoSetup,
     hdr: bool,
 ) -> Vec<f32> {
-    gpu_common::gpu_picture(rig.renderer, gpu, data, setup, hdr, false)
+    gpu_common::gpu_picture(rig.renderer, gpu, data, setup, hdr)
 }
 
 #[test]
@@ -245,7 +245,9 @@ fn frame_picture(
     let setup = setup(case.width, case.height, case.full, case.ten, 0);
     let mut texture = VideoTexture::default();
     texture.set_hdr_mode(false, None);
-    (present(rig, &mut texture, &decoded(output, setup)), source)
+    let pixels = present(rig, &mut texture, &decoded(output, setup));
+    texture.destroy();
+    (pixels, source)
 }
 
 #[test]
@@ -377,8 +379,8 @@ fn gpu_frames_wait_for_a_free_plane_set_by_dropping_the_oldest_picture() {
     assert_eq!(planes.free_count(), 0);
     held.push_back(newest);
 
-    // Showing a picture frees its set (the draw signals the reuse fence); the next decode waits
-    // for that on the GPU, and every picture is the same one.
+    // The presenter can retain the displayed set for a direct redraw. Replacing
+    // it must release the previous set behind the draw's reuse fence.
     let setup = setup(case.width, case.height, case.full, case.ten, 0);
     let mut texture = VideoTexture::default();
     texture.set_hdr_mode(false, None);
@@ -386,13 +388,16 @@ fn gpu_frames_wait_for_a_free_plane_set_by_dropping_the_oldest_picture() {
     for _ in 0..6 {
         let output = held.pop_front().unwrap();
         shown.push(present(&rig, &mut texture, &decoded(output, setup)));
-        held.push_back(gpu.frame(&data, &mut || false).unwrap());
+        if held.is_empty() {
+            held.push_back(gpu.frame(&data, &mut || false).unwrap());
+        }
     }
     assert!(
         shown.windows(2).all(|pair| pair[0] == pair[1]),
         "a reused plane set changed the picture"
     );
     drop(held);
+    texture.destroy();
     assert_eq!(
         planes.free_count(),
         2,
@@ -408,20 +413,31 @@ fn a_decode_that_never_finishes_is_a_loud_presenter_error() {
     let case = fixture_case(0);
     let packets = arrived(&host_packets(&bitstream(case.bin)), &[]);
     let mut gpu = gpu_decoder(&rig, &case, 2);
-    let mut output = gpu.frame(&envelope(&packets), &mut || false).unwrap();
-    // A fence value the decoder will never signal, as after a lost device.
-    let Picture::GpuPlanes { fence_value, .. } = &mut output.picture else {
-        panic!("a plane picture")
-    };
-    *fence_value += 1_000_000;
+    let data = envelope(&packets);
     let setup = setup(case.width, case.height, case.full, case.ten, 0);
     let mut texture = VideoTexture::default();
     texture.set_hdr_mode(false, None);
+    // Retarget the pass before aging its watchdog. The GPU must only ever
+    // receive waits for real submissions, even if the watchdog regresses.
+    let mut first = decoded(gpu.frame(&data, &mut || false).unwrap(), setup);
+    assert!(texture.upload_take(rig.renderer, &mut first));
+    texture.sdl_texture(rig.renderer);
+    assert!(texture.failure.is_none());
+    assert!(first.picture.is_taken());
+    texture.simulate_stalled_pyrowave_decode();
+    let output = gpu.frame(&data, &mut || false).unwrap();
     let started = std::time::Instant::now();
-    assert!(!texture.upload(rig.renderer, &decoded(output, setup)));
+    if texture.upload(rig.renderer, &decoded(output, setup)) {
+        texture.sdl_texture(rig.renderer);
+    }
     let failure = texture.failure.take().expect("the presenter says why");
+    texture.destroy();
     assert!(
-        failure.contains("PyroWave GPU decoding failed"),
+        !texture.upload_take(rig.renderer, &mut first),
+        "a texture reset cannot revive the spent lease"
+    );
+    assert!(
+        failure.contains("the PyroWave decode") && failure.contains("was not done within"),
         "{failure}"
     );
     assert!(
@@ -575,7 +591,7 @@ fn a_pacer_backlog_never_starves_the_decoder() {
 
 #[test]
 #[ignore = "needs the PyroWave SDK, a GPU and a display"]
-fn a_failed_signal_still_gives_the_plane_set_back() {
+fn a_failed_signal_retires_the_decoder_before_the_next_acquisition() {
     let _lock = gpu_lock();
     let rig = Rig::new();
     let case = fixture_case(0);
@@ -598,13 +614,31 @@ fn a_failed_signal_still_gives_the_plane_set_back() {
         result.unwrap_err().contains("device removed"),
         "the error still reaches the caller"
     );
+    assert!(!gpu.reusable(), "never park a failed decoder for reconnect");
+    assert!(planes.try_acquire().is_err());
+    drop(output);
     assert_eq!(
         planes.free_count(),
-        2,
-        "the set is not held by a failed draw"
+        0,
+        "dropping a picture cannot revive a failed pool"
     );
-    drop(output);
-    assert_eq!(planes.free_count(), 2, "and it is not given back twice");
+    assert!(matches!(
+        gpu.frame(&data, &mut || panic!("a failed device cannot be repaired by eviction")),
+        Err(Failure::Device(error)) if error.contains("device removed")
+    ));
+    // Also cover a park decision made before the last presentation finished.
+    use crate::stream::decoder_cache;
+    let key = decoder_cache::PyroWaveKey {
+        width: case.width,
+        height: case.height,
+        chroma444: case.full,
+        ten_bit: case.ten,
+        gpu: true,
+        device: rig.device().as_raw() as usize,
+        slots: 2,
+    };
+    decoder_cache::park_pyrowave(key, gpu, "PyroWave".into(), decoder_cache::generation());
+    assert!(decoder_cache::take_pyrowave(key).is_none());
 }
 
 #[test]
@@ -629,8 +663,8 @@ fn a_new_decoders_first_draw_lets_go_of_the_old_decoders_planes() {
     );
     assert_eq!(
         std::sync::Arc::strong_count(&old),
-        3,
-        "the decoder, this test and the pass that drew from it"
+        3 + (old.set_count() - old.free_count()),
+        "the decoder, this test, the plane pass and any lease held for redraw"
     );
     // The same picture format again, from a new decoder (a restarted stream): the pass keeps its
     // shader state but must not keep the old sets alive.
@@ -645,6 +679,7 @@ fn a_new_decoders_first_draw_lets_go_of_the_old_decoders_planes() {
         2,
         "only the decoder and this test hold the old sets now"
     );
+    texture.destroy();
 }
 
 /// The encoded RGB the shader should make of the CPU decoder's own float planes (limited range,

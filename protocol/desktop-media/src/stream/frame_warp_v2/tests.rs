@@ -101,15 +101,18 @@ fn every_shader_fills_and_probes_as_the_cpu_references() {
         "if (k > warpV2.y) break;".to_owned(),
         "float2 step = direction / reach / warp.zw * size;".to_owned(),
         "float2 probe = frameWarpEdgeV2(unfilled - k * step, size, probeFade);".to_owned(),
-        "if (reach <= 0 || any(warp.zw <= 0)) return source;".to_owned(),
+        "if (reach <= 0 || any(warp.zw <= 0)) return false;".to_owned(),
         // The source is always filled, and probed while the row reaches a cell.
         "float2 source = frameWarpEdgeV2(unfilled, size, edgeFade);".to_owned(),
-        "if (warpV2.y > 0) source = frameWarpProbe(unfilled, source, size, shift, edgeFade);".to_owned(),
+        "if (frameWarpHud(source, size)) {".to_owned(),
+        "if (warpV2.y <= 0) return q;".to_owned(),
+        "if (!frameWarpProbe(unfilled, source, size, shift, edgeFade)) return q;".to_owned(),
         // An all-zero `warp` row with zero cross terms draws the picture untouched.
         "if (all(warp == 0) && all(warpV2.zw == 0)) return q;".to_owned(),
     ] {
         assert!(HLSL.contains(&line), "frame_warp.hlsl lacks `{line}`");
     }
+    assert_eq!(HLSL.matches("frameWarpHud(source, size)").count(), 1);
     for gone in ["float2 frameWarpEdge(", "abs(q)", "0.35"] {
         assert!(!HLSL.contains(gone), "frame_warp.hlsl still has `{gone}`");
     }

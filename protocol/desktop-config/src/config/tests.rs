@@ -165,6 +165,23 @@ fn home_destination_is_local_to_each_pc_and_defaults_to_games() {
 }
 
 #[test]
+fn sibling_keys_round_trip_without_changing_literal_ids_or_unrelated_fields() {
+    let dir = std::env::temp_dir().join(format!("nightjar-siblings-{}", std::process::id()));
+    let store = Store::at(dir.clone()).unwrap();
+    let mut host: HostRecord = serde_json::from_str(r#"{"future":{"a":1}}"#).unwrap();
+    host.set_host_key("pc#123".into(), "pc");
+    store.save_hosts(&[host]).unwrap();
+    let mut saved = store.hosts().pop().unwrap();
+    assert_eq!(saved.unique_id, "pc#123");
+    assert!(saved.check_server_id("pc").is_ok());
+    assert!(saved.check_server_id("pc#123").is_err());
+    saved.set_host_key("pc#123".into(), "pc#123");
+    assert_eq!(saved.server_id(), "pc#123");
+    assert_eq!(saved.extra["future"]["a"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn recents_survive_a_restart() {
     let dir = std::env::temp_dir().join(format!("nightjar-recent-{}", std::process::id()));
     let store = Store::at(dir.clone()).unwrap();

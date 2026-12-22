@@ -46,7 +46,9 @@ pub use power::{
     UPDATE_MAX_WAIT_MS, UPDATE_POLL_MS, UPDATE_WAIT_MS, UpdateStepAction, UpdateTargetError,
     UpdateTracker, classify_sleep_unavailable, sleep_option, update_target,
 };
-pub use record::{ALIAS_MAX_CHARS, HostNames, IdentityFile, SharedHostFields};
+pub use record::{
+    ALIAS_MAX_CHARS, HostNames, IdentityFile, SharedHostFields, server_id, set_host_key,
+};
 pub use sanitize::keep_readable_hosts;
 
 #[cfg(test)]

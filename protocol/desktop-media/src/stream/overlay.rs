@@ -75,24 +75,24 @@ impl Compact {
 
 /// Device battery percentage sampled at most once every 15 seconds for the compact overlay.
 pub fn battery_percent() -> Option<u8> {
-    use std::sync::{Mutex, OnceLock};
+    use std::cell::Cell;
     use std::time::{Duration, Instant};
 
-    type CachedBattery = Option<(Instant, Option<u8>)>;
-
-    static CACHE: OnceLock<Mutex<CachedBattery>> = OnceLock::new();
     const REFRESH_INTERVAL: Duration = Duration::from_secs(15);
-
+    // Only the display thread draws the compact HUD. Keep its sample local,
+    // just like the adjacent local-clock cache.
+    thread_local! {
+        static CACHE: Cell<Option<(Instant, Option<u8>)>> = const { Cell::new(None) };
+    }
     let now = Instant::now();
-    let cache = CACHE.get_or_init(|| Mutex::new(None));
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    let stale = guard.is_none_or(|(at, _)| now.duration_since(at) >= REFRESH_INTERVAL);
-    if stale {
-        let sampled = sample_battery_percent();
-        *guard = Some((now, sampled));
+    if let Some((at, sampled)) = CACHE.get()
+        && now.duration_since(at) < REFRESH_INTERVAL
+    {
         return sampled;
     }
-    guard.expect("populated above").1
+    let sampled = sample_battery_percent();
+    CACHE.set(Some((now, sampled)));
+    sampled
 }
 
 fn sample_battery_percent() -> Option<u8> {

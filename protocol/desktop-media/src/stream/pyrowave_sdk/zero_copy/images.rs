@@ -54,8 +54,8 @@ pub struct SharedImages {
     /// semaphore waits execute against a real destination scope without CPU stalling.
     copy_sync_pool: vk::CommandPool,
     copy_sync_cmd: vk::CommandBuffer,
-    /// True after `wait_decode_gpu` submits `copy_sync_cmd` until `signal_reuse_after` submits
-    /// the reuse semaphore signal behind it on the queue.
+    /// A submitted sync command or a failed reuse signal leaves queued work
+    /// outside the last tracked timeline value. Cover it before teardown.
     copy_sync_pending: AtomicBool,
 }
 
@@ -577,8 +577,11 @@ impl SharedImages {
                 .queue_submit(self.queue, &[submit], vk::Fence::null());
             if result.is_ok() {
                 self.reused.store(value, Ordering::Release);
-                self.copy_sync_pending.store(false, Ordering::Release);
             }
+            // Even when decode was already complete (no wait command), a
+            // submitted SDL copy or draw may still be reading these images.
+            self.copy_sync_pending
+                .store(result.is_err(), Ordering::Release);
             SDL_UnlockMutex(self.lock);
             result
                 .map(|()| value)

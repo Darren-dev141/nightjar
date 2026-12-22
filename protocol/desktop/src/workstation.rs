@@ -5319,6 +5319,9 @@ impl WorkCoordinator {
                     ) {
                         state_changed = true;
                     }
+                    if let ChannelEvent::Other(record) = ev {
+                        rt.recycle_video(record);
+                    }
                     if idx + 1 == MAX_CHANNEL_POLLS_PER_TICK {
                         hit_drain_cap = true;
                     }

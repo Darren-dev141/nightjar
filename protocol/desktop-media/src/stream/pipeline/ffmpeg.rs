@@ -83,7 +83,7 @@ impl PictureDecoder for media::VideoDecoder {
 impl PictureDecoder for media::SwAv1 {
     type Picture = media::Frame;
     fn send(&mut self, data: &[u8], pts: i64) -> i32 {
-        media::SwAv1::send(self, data, pts)
+        media::SwAv1::send(self, data, pts, None)
     }
     fn receive(&mut self) -> Received {
         media::SwAv1::receive(self)

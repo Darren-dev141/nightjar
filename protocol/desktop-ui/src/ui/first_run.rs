@@ -273,7 +273,13 @@ impl Launcher {
             view.hosts.list.is_empty(),
             search_elapsed,
         ) {
-            (tr("Connect to your PC"), false)
+            // iOS doesn't say that Local Network was refused either: the search only stays empty.
+            // Adding a PC by its address needs the same permission.
+            if cfg!(target_os = "ios") {
+                (tr(help::LOCAL_NETWORK_IOS), false)
+            } else {
+                (tr("Connect to your PC"), false)
+            }
         } else if view.hosts.discovering {
             (tr("Searching for PCs…"), true)
         } else {
@@ -404,7 +410,11 @@ impl Launcher {
         let head_h = head.size().y;
         // A live browse can keep running indefinitely. Keep Add PC and local
         // help available, but reserve Search again for a stopped browse.
-        let hint = (self.identity_ready && self.identity_error.is_none()).then(|| {
+        // On iOS the heading of an empty search says it all.
+        let hint = (self.identity_ready
+            && self.identity_error.is_none()
+            && (searching || !cfg!(target_os = "ios")))
+        .then(|| {
             let mut job = egui::text::LayoutJob::simple(
                 if searching {
                     tr(PAIRING_STEPS[0].1)

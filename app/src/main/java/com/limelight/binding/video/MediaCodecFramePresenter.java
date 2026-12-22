@@ -473,10 +473,10 @@ final class MediaCodecFramePresenter {
     void noteDecoderOutput(int index, long ptsUs, long outputNs) {
         r.recovery.noteOutput(ptsUs);
         r.vulkanHelper.recordFrameWarpPts(index, ptsUs);
-        r.frameLatencyStats.onDecoderOutput(index, ptsUs, outputNs);
+        long decodeNs = r.frameLatencyStats.onDecoderOutput(index, ptsUs, outputNs);
         KeyframeSafetyNet safetyNet = r.keyframeSafetyNet;
         if (safetyNet == null) return;
-        safetyNet.onDecodeLatency(SystemClock.uptimeMillis(), r.frameLatencyStats.getInputToOutputNs(index) / 1_000_000f,
+        safetyNet.onDecodeLatency(SystemClock.uptimeMillis(), decodeNs / 1_000_000f,
                 r.streamFrameRateMilliHz);
         String event = safetyNet.takeEvent();
         if (event != null) LimeLog.info(event);

@@ -246,9 +246,11 @@ impl App {
     /// focuses the page's first item (`Launcher::controller_key`); the stream menu focuses Return
     /// to stream itself.
     pub(super) fn push_nav(&mut self, key: egui::Key) {
-        let events = if self.streaming.is_none() {
-            self.launcher.controller_key(&self.gui.ctx, key)
-        } else if self.gui.ctx.memory(|m| m.focused().is_none())
+        if self.streaming.is_none() {
+            self.gui.queue_launcher_nav(key);
+            return;
+        }
+        let events = if self.gui.ctx.memory(|m| m.focused().is_none())
             && !egui::Popup::is_any_open(&self.gui.ctx)
             && matches!(
                 key,
@@ -256,8 +258,7 @@ impl App {
                     | egui::Key::ArrowDown
                     | egui::Key::ArrowLeft
                     | egui::Key::ArrowRight
-            )
-        {
+            ) {
             gui::tap(egui::Key::Tab).to_vec()
         } else {
             gui::tap(key).to_vec()

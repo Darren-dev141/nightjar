@@ -64,12 +64,19 @@ pub fn send_event(tx: &Sender<Event>, event: Event) -> bool {
     ok
 }
 
+/// A PC found at an address the player typed.
+pub struct AddedPc {
+    pub uuid: String,
+    pub name: String,
+}
+
 /// What worker threads report to the main thread.
 pub enum Event {
     HostsChanged,
     /// What the TV says of its panel, which "native" streams follow.
     Panel(Display),
-    Added { result: Result<String, String> },
+    /// The answer to a PC added by hand, with the address as it was typed.
+    Added { address: String, result: Result<AddedPc, String> },
     Paired { uuid: String, result: Result<(), String> },
     /// The PC's games and its server info (boxed: the info is large beside the other events).
     Apps { uuid: String, result: Result<(Vec<HostApp>, Box<ServerInfo>), String> },
@@ -94,7 +101,8 @@ pub enum Event {
     /// The PC asks to confirm closing the running game before starting this one.
     ConfirmReplace { session_id: u64 },
     StreamFailed { session_id: u64, message: String },
-    StreamEnded { session_id: u64, message: String },
+    /// The stream is over, with the reason when it was not ended as asked.
+    StreamEnded { session_id: u64, reason: Option<String> },
     Rumble { session_id: u64, controller: u16, low: u16, high: u16 },
     ConnectionPoor { session_id: u64, poor: bool },
     /// The PC's answer to a bitrate change: the rate it now streams at.
@@ -150,12 +158,29 @@ struct LaunchSpec {
     intent: LaunchIntent,
 }
 
+impl LaunchSpec {
+    /// The way back to this stream: it resumes the game, beside another device's stream if it was
+    /// so before, and never starts or replaces one.
+    fn again(self) -> Self {
+        Self {
+            intent: LaunchIntent {
+                resume_only: true,
+                join_running: self.intent.join_running,
+                ..Default::default()
+            },
+            ..self
+        }
+    }
+}
+
 /// A start in progress: what the launcher's connecting scene shows, and how to stop it.
 struct Connecting {
     session_id: u64,
     view: ConnectingView,
     interrupt: Interrupt,
     launch: LaunchSpec,
+    /// The size, rate and bitrate asked for, on the card of a start that fails.
+    mode: String,
     /// Session-scoped events received while `Session::start` was finishing, replayed right after
     /// `Event::StreamStarted`.
     pending_events: Vec<Event>,

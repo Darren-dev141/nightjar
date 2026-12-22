@@ -14,6 +14,7 @@ public class EchoDirectAudioTest {
         int arrayWrites;
         int submitCalls;
         int arraySubmitCalls;
+        short[] lastArraySamples;
         boolean lastWantEchoMs;
 
         DirectHarness() {
@@ -33,7 +34,7 @@ public class EchoDirectAudioTest {
 
         @Override long submitDirectNativeAudio(long handle, long pcmPtr, int frames, int pendingMs,
                                                int reserveFrames, int lateBoundMs, int trimAfterMs,
-                                               boolean wantEchoMs, boolean needsFallback) {
+                                               boolean wantEchoMs, boolean needsFallback, float gain) {
             submitCalls++;
             lastWantEchoMs = wantEchoMs;
             if (pendingMs >= 100) {
@@ -47,7 +48,12 @@ public class EchoDirectAudioTest {
                                               int reserveFrames, int lateBoundMs, int trimAfterMs,
                                               boolean needsFallback) {
             arraySubmitCalls++;
+            lastArraySamples = samples;
             return AndroidAudioDirectTest.pack(NATIVE_DIRECT_DONE, queuedFrames, 0);
+        }
+
+        @Override void setNativeLocalGain(long handle, float gain) {
+            // The test stream handle is synthetic.
         }
 
         @Override
@@ -100,6 +106,31 @@ public class EchoDirectAudioTest {
         assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, 480, 5));
         assertFalse(renderer.lastWantEchoMs);
         assertEquals(3, renderer.submitCalls);
+    }
+
+    @Test
+    public void activeEchoKeepsSteadyAttenuationOnTheArrayPath() {
+        NightjarJni.ensureLibraryLoaded();
+        DirectHarness renderer = new DirectHarness();
+        short[] pcm = new short[480];
+        java.util.Arrays.fill(pcm, (short) 4000);
+        renderer.setLocalVolume(0.5f);
+        renderer.playDecodedAudio(pcm, pcm.length, 5); // Finish the volume ramp.
+        assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, pcm.length, 5));
+        EchoCanceller canceller = EchoCanceller.open();
+        assertNotNull(canceller);
+        try {
+            assertEquals(0, renderer.playDecodedAudioDirect(0x1234L, pcm.length, 5));
+            assertEquals(1, renderer.submitCalls);
+            renderer.playDecodedAudio(pcm, pcm.length, 5);
+            assertEquals(2, renderer.arraySubmitCalls);
+            assertEquals(2000, renderer.lastArraySamples[0]);
+            assertEquals(2000, renderer.lastArraySamples[pcm.length - 1]);
+            assertEquals(4000, pcm[0]);
+        } finally {
+            canceller.close();
+        }
+        assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, pcm.length, 5));
     }
 
     @Test

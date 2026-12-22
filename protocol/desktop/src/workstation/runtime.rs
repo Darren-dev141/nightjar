@@ -2402,6 +2402,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         Ok(event)
     }
 
+    pub(super) fn recycle_video(&mut self, record: Vec<u8>) {
+        if let Some(channels) = self.channels.as_mut() {
+            channels.transport().recycle_video(record);
+        }
+    }
+
     /// Polls the live TLS `Channels` non-blockingly, routing `RWVD` video datagrams,
     /// `RWBN` video and file negotiation replies, and `RWFT` bidirectional file transfer
     /// records, and immediately triggers [`Self::handle_connection_lost_with_hook`] if the peer

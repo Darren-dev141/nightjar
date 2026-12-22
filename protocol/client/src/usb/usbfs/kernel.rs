@@ -40,7 +40,7 @@ pub const URB_ZERO_PACKET: u32 = 0x40;
 
 /// `struct usbdevfs_urb`; as many [`IsoFrame`]s as `number_of_packets` follow it.
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Urb {
     pub kind: u8,
     pub endpoint: u8,

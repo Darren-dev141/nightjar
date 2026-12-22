@@ -266,6 +266,7 @@ pub fn connect(
         .then(|| Arc::new(super::ps_speaker::Owners::default()));
     input.set_ps_speaker(speaker_owners.clone());
     let shared = Arc::new(Shared {
+        input_pending: AtomicBool::new(!input.is_empty()),
         input: Mutex::new(input),
         video_signals: Mutex::new(Vec::new()),
         session: Mutex::new({
@@ -462,22 +463,24 @@ impl ControlClient {
         // and sent them all late (nightjar#97). Leave input in the queue instead, where a newer
         // controller state replaces the queued one, as moonlight-common-c waits for its packet to
         // leave and merges the newer state meanwhile.
-        let window_full = self.host.peer(self.peer).has_unsent_reliable();
-        let input_wake = {
-            let mut queue = lock(&self.shared.input);
-            self.input_waits_for_window = false;
+        self.input_waits_for_window = false;
+        let input_wake = if let Some(mut input) = self.shared.input_for_transmit(drain_input) {
+            let queue = &mut *input.queue;
             if drain_input {
                 queue.drain_batch(now, contact_lost, &mut self.input);
                 None
             } else {
-                let hold_reliable =
-                    window_full && !contact_lost && queue.len() < INPUT_HOLD_LIMIT;
+                let hold_reliable = !contact_lost
+                    && queue.len() < INPUT_HOLD_LIMIT
+                    && self.host.peer(self.peer).has_unsent_reliable();
                 let (wake, waited) =
                     queue.poll_batch_with_window(now, contact_lost, hold_reliable, &mut self.input);
                 // The acknowledgement that opens the window wakes the loop (see `run`).
                 self.input_waits_for_window = waited;
                 wake
             }
+        } else {
+            None
         };
         self.video_signals.clear();
         {
@@ -686,7 +689,8 @@ impl ControlClient {
                 self.teardown(&mut on_event);
                 return Outcome::Stopped;
             }
-            self.shared.wake_pending.store(false, Ordering::Release);
+            // Acquire the producer's publication before checking input_pending.
+            self.shared.wake_pending.swap(false, Ordering::AcqRel);
             // Swap to any newly bound roam socket before transmit/service so sends and receives
             // do not run on a dead interface's socket.
             self.install_next_socket();

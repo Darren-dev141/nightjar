@@ -1,9 +1,10 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 124] = [
+pub(super) const SOURCES: [(&str, &str); 125] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
+    ("failure_text.rs", include_str!("../../failure_text.rs")),
     ("gamepad_types.rs", include_str!("../../gamepad_types.rs")),
     (
         "open_play.rs",
@@ -471,7 +472,7 @@ pub(super) const SOURCES: [(&str, &str); 124] = [
 ];
 
 /// Read for its marked texts and its toasts only: the stream code keeps its own overlay lines.
-pub(super) const MARKED_ONLY: [(&str, &str); 48] = [
+pub(super) const MARKED_ONLY: [(&str, &str); 49] = [
     (
         "app/launch_probe.rs",
         include_str!("../../../../desktop/src/app/launch_probe.rs"),
@@ -527,6 +528,10 @@ pub(super) const MARKED_ONLY: [(&str, &str); 48] = [
     (
         "stream/connect.rs",
         include_str!("../../../../desktop-media/src/stream/connect.rs"),
+    ),
+    (
+        "stream/connect/failure_text.rs",
+        include_str!("../../../../desktop-media/src/stream/connect/failure_text.rs"),
     ),
     (
         "stream/stats.rs",

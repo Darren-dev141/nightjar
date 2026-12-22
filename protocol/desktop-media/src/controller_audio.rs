@@ -489,6 +489,24 @@ fn downmix(frame: &[f32]) -> [i16; 2] {
     })
 }
 
+const MAX_CALLBACK_SAMPLES: usize = 960 * 4;
+
+fn mix_playback<'a>(
+    playback: &Mutex<Playback>,
+    scratch: &'a mut [std::mem::MaybeUninit<i16>],
+) -> &'a mut [i16] {
+    // All three queues add to silence. Initialize only the requested prefix,
+    // leaving the unused part of the 20 ms stack buffer untouched.
+    const SILENCE: [i16; MAX_CALLBACK_SAMPLES] = [0; MAX_CALLBACK_SAMPLES];
+    let output = scratch.write_copy_of_slice(&SILENCE[..scratch.len()]);
+    let mut state = lock(playback);
+    let now = Instant::now();
+    state.speaker.render(output, 0, now);
+    state.headphones.render(output, 0, now);
+    state.haptics.render(output, 2, now);
+    output
+}
+
 unsafe extern "C" fn play(
     userdata: *mut c_void,
     stream: *mut SDL_AudioStream,
@@ -502,13 +520,10 @@ unsafe extern "C" fn play(
     if frames == 0 {
         return;
     }
-    let mut samples = [0i16; 960 * 4];
-    let output = &mut samples[..frames * 4];
-    let mut state = lock(state);
-    let now = Instant::now();
-    state.speaker.render(output, 0, now);
-    state.headphones.render(output, 0, now);
-    state.haptics.render(output, 2, now);
+    let mut samples = [std::mem::MaybeUninit::uninit(); MAX_CALLBACK_SAMPLES];
+    // The local mixed block is independent of the queues. Release their lock
+    // before SDL copies it so the producer can enqueue the next packet.
+    let output = mix_playback(state, &mut samples[..frames * 4]);
     // SAFETY: `stream` is the live SDL audio stream passed to this callback.
     unsafe {
         SDL_PutAudioStreamData(
@@ -960,6 +975,24 @@ mod tests {
             sequence,
             samples: bytes.repeat(frames),
         }
+    }
+
+    #[test]
+    fn short_callback_mixes_only_requested_frames_and_releases_playback() {
+        let playback = Mutex::new(Playback::default());
+        let mut scratch = [std::mem::MaybeUninit::new(19); MAX_CALLBACK_SAMPLES];
+        assert_eq!(mix_playback(&playback, &mut scratch[..4]), &[0; 4]);
+        let now = Instant::now();
+        {
+            let mut state = lock(&playback);
+            state.speaker.offer(pcm_frames(0, 480, [100, -500]), now);
+            state.headphones.offer(pcm_frames(0, 480, [400, 200]), now);
+            state.haptics.offer(pcm_frames(0, 480, [-600, 800]), now);
+        }
+        let mixed = mix_playback(&playback, &mut scratch[..480]);
+        let state = playback.try_lock().expect("queue lock released before SDL");
+        assert_eq!(state.speaker.frames, 360);
+        assert_eq!(&mixed[476..], &[500, -300, -600, 800]);
     }
 
     #[test]

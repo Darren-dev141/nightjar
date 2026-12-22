@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Доступне оновлення Rubylight %1$s</string>
-    <string name="host_update_stream_notice">Доступний Rubylight %1$s. Оновіть його на вкладці обслуговування в Rubylight.</string>
+    <string name="host_update_stream_notice">Доступний Rubylight %1$s. Оновіть його у вебінтерфейсі ПК, у розділі «Settings».</string>
     <string name="update_stream_notice">Доступний Nightjar %1$s. Відкрийте налаштування Nightjar для оновлення.</string>
     <string name="title_check_updates">Автоматично перевіряти оновлення</string>
     <string name="summary_check_updates">Автоматично перевіряти оновлення під час запуску без самостійного встановлення.</string>
     <string name="title_check_updates_now">Перевірити оновлення зараз</string>
     <string name="summary_check_updates_now">Перевірити негайно наявність новішої версії Nightjar.</string>
     <string name="update_up_to_date">Встановлено останню версію</string>
-    <string name="update_check_failed">Не вдалося перевірити оновлення</string>
+    <string name="update_check_failed">Не вдалося перевірити оновлення. Перевірте з’єднання з інтернетом або спробуйте пізніше.</string>
     <string name="update_available_title">Доступне оновлення</string>
     <string name="update_available_message">Доступна версія %1$s. Зараз встановлено %2$s.</string>
     <string name="update_action_update">Оновити</string>

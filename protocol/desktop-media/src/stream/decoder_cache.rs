@@ -468,7 +468,10 @@ pub(super) fn park_pyrowave(key: PyroWaveKey, decoder: Pyrowave, name: String, m
 
 /// The parked PyroWave decoder when it was opened for exactly this stream.
 pub(super) fn take_pyrowave(key: PyroWaveKey) -> Option<(Pyrowave, String)> {
-    let (decoder, name) = with_pyrowave(|cache| cache.take(|parked| *parked == key))?;
+    // The last presentation can return its planes after the decoder was
+    // parked. A failed reuse signal in that interval invalidates the pool.
+    let (decoder, name) = with_pyrowave(|cache| cache.take(|parked| *parked == key))
+        .filter(|(decoder, _)| decoder.reusable())?;
     #[cfg(test)]
     PYROWAVE_TAKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Some((decoder, name.unwrap_or_else(|| "PyroWave".to_owned())))

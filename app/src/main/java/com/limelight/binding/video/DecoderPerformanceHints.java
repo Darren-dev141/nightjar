@@ -48,16 +48,30 @@ final class DecoderPerformanceHints implements AutoCloseable {
     private long pendingDurationNs;
     private int pendingFrameRate;
     private boolean hasPendingThreads;
-    private int pendingThread1;
-    private int pendingThread2;
-    private int pendingThread3;
     private boolean pendingThreadsNewSet;
-    // Last thread set asked for (even when refused), for the once-per-set dedupe.
-    private int submitThreadId;
-    private int submitThreadId2;
-    private int submitThreadId3;
-    private boolean submitThreadsPending;
-    private long submitThreadsRetryNs;
+    // Publish the IDs together so repeated frames skip the mailbox lock. Retry
+    // and replacement still go through the mailbox and recheck this snapshot.
+    private volatile SubmitThreads requestedThreads;
+
+    private static final class SubmitThreads {
+        final int first, second, third;
+        final long retryNs;
+
+        SubmitThreads(int first, int second, int third, long retryNs) {
+            this.first = first;
+            this.second = second;
+            this.third = third;
+            this.retryNs = retryNs;
+        }
+
+        boolean matches(int first, int second, int third) {
+            return this.first == first && this.second == second && this.third == third;
+        }
+
+        boolean waiting() {
+            return retryNs == 0 || System.nanoTime() < retryNs;
+        }
+    }
     private boolean closeRequested;
     private boolean closed;
 
@@ -124,8 +138,7 @@ final class DecoderPerformanceHints implements AutoCloseable {
                 return;
             }
             for (;;) {
-                boolean handleThreads = false;
-                int first = 0, second = 0, third = 0;
+                SubmitThreads threads = null;
                 boolean newSet = false;
                 boolean handleReport = false;
                 long durationNs = 0;
@@ -139,10 +152,7 @@ final class DecoderPerformanceHints implements AutoCloseable {
                         }
                     }
                     if (hasPendingThreads) {
-                        handleThreads = true;
-                        first = pendingThread1;
-                        second = pendingThread2;
-                        third = pendingThread3;
+                        threads = requestedThreads;
                         newSet = pendingThreadsNewSet;
                         hasPendingThreads = false;
                         pendingThreadsNewSet = false;
@@ -156,8 +166,8 @@ final class DecoderPerformanceHints implements AutoCloseable {
                         break;
                     }
                 }
-                if (handleThreads) {
-                    session = applySubmitThreads(session, first, second, third, newSet);
+                if (threads != null) {
+                    session = applySubmitThreads(session, threads, newSet);
                 } else if (handleReport) {
                     reportOnOwner(session, durationNs, frameRate);
                 }
@@ -192,8 +202,10 @@ final class DecoderPerformanceHints implements AutoCloseable {
 
     @RequiresApi(Build.VERSION_CODES.S)
     private PerformanceHintManager.Session applySubmitThreads(
-            PerformanceHintManager.Session session, int first, int second, int third, boolean newSet) {
-        int[] threads = threadList(ownThreadId, first, second, third);
+            PerformanceHintManager.Session session, SubmitThreads request, boolean newSet) {
+        int first = request.first;
+        int second = request.second;
+        int[] threads = threadList(ownThreadId, first, second, request.third);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             // The owner catches everything so a report never escapes into the render loop.
             try {
@@ -201,9 +213,9 @@ final class DecoderPerformanceHints implements AutoCloseable {
             } catch (IllegalStateException e) {
                 // The session is not in the foreground (picture-in-picture): try again later.
                 synchronized (lock) {
-                    if (submitThreadId == first && submitThreadId2 == second && submitThreadId3 == third) {
-                        submitThreadsPending = true;
-                        submitThreadsRetryNs = System.nanoTime() + 1_000_000_000L;
+                    if (requestedThreads == request) {
+                        requestedThreads = new SubmitThreads(first, second, request.third,
+                                System.nanoTime() + 1_000_000_000L);
                     }
                 }
                 if (newSet) {
@@ -248,28 +260,19 @@ final class DecoderPerformanceHints implements AutoCloseable {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || (first == 0 && second == 0 && third == 0)) {
             return;
         }
-        boolean logNewSet = false;
+        SubmitThreads previous = requestedThreads;
+        if (previous != null && previous.matches(first, second, third) && previous.waiting()) return;
+        boolean logNewSet;
         synchronized (lock) {
             if (closed || !active) {
                 return;
             }
-            boolean sameSet = first == submitThreadId && second == submitThreadId2 && third == submitThreadId3;
+            previous = requestedThreads;
+            logNewSet = previous == null || !previous.matches(first, second, third);
             // A set refused because the app was not in the foreground is tried again once a second.
-            if (sameSet && (!submitThreadsPending || System.nanoTime() < submitThreadsRetryNs)) {
-                return;
-            }
-            if (!sameSet) {
-                // Remembered even when refused, so a lasting refusal is logged once and not retried every frame.
-                submitThreadId = first;
-                submitThreadId2 = second;
-                submitThreadId3 = third;
-                logNewSet = true;
-            }
-            submitThreadsPending = false;
-            pendingThread1 = first;
-            pendingThread2 = second;
-            pendingThread3 = third;
-            pendingThreadsNewSet = !sameSet;
+            if (!logNewSet && previous.waiting()) return;
+            requestedThreads = new SubmitThreads(first, second, third, 0);
+            pendingThreadsNewSet = logNewSet;
             hasPendingThreads = true;
             lock.notifyAll();
         }

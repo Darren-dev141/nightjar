@@ -114,7 +114,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private static native int nativeWriteAudioDirect(long handle, long pcmPtr, int frames);
     private static native long nativeAudioDirectSubmit(long handle, long pcmPtr, int frames,
             int pendingMs, int reserveFrames, int lateBoundMs, int trimAfterMs,
-            boolean wantEchoMs, boolean needsFallback);
+            boolean wantEchoMs, boolean needsFallback, float gain);
     private static native long nativeAudioArraySubmit(long handle, short[] samples, int length,
             int pendingMs, int reserveFrames, int lateBoundMs, int trimAfterMs, boolean needsFallback);
     private static native void nativeCopyShorts(long pcmPtr, short[] dst, int count);
@@ -398,33 +398,33 @@ public class AndroidAudioRenderer implements AudioRenderer {
         return !encodedOutput.isActive();
     }
 
-    private boolean isUnityLocalGain() {
-        return !localMuted && localVolume >= 1.0f;
-    }
-
     /**
-     * Direct native-memory fast path for AAudio (stereo and surround) without headphones, pending
-     * crossfade, or non-unity local gain. Returns 1 (or packed echo ms with low bits 11) when
+     * Direct native-memory fast path for AAudio (stereo and surround) at steady gain. Crossfades,
+     * gain ramps and attenuated echo references use the array path. Returns 1 (or packed echo
+     * ms with low bits 11) when
      * handled, 0 for transient fallback to short[], or -1 when AAudio is not active.
      */
     public int playDecodedAudioDirect(long pcmPtr, int length, int pendingMs) {
         if (nativeAudio == 0 || channels <= 0) return -1;
-        if ((headphoneSink != null && headphoneSink.active()) || trimHeadSamples > 0
-                || !isUnityLocalGain() || appliedNativeGain < 1.0f) return 0;
+        if ((headphoneSink != null && headphoneSink.active()) || trimHeadSamples > 0) return 0;
         return playDecodedAudioDirectLocked(pcmPtr, length, pendingMs);
     }
 
     private synchronized int playDecodedAudioDirectLocked(long pcmPtr, int length, int pendingMs) {
         if (stopped) return 1;
         if (nativeAudio == 0 || channels <= 0) return -1;
-        if (trimHeadSamples > 0 || !isUnityLocalGain() || appliedNativeGain < 1.0f) return 0;
+        float gain = effectiveLocalGain();
+        if (trimHeadSamples > 0 || gain != appliedNativeGain) return 0;
+        // The direct echo bridge sees the original PCM. AEC needs the attenuated
+        // signal that the array path already forwards to it.
+        boolean wantEchoMs = sampleRate == EchoCanceller.RATE && EchoCanceller.isActive();
+        if (gain < 1.0f && wantEchoMs) return 0;
         int frames = length / channels;
         int pending = pendingMs >= 0 ? pendingMs : pendingAudioMs();
-        boolean wantEchoMs = sampleRate == EchoCanceller.RATE && channels > 0 && EchoCanceller.isActive();
         boolean needsFallback = bufferPolicy != null && bufferPolicy.needsFallback();
         long packed = submitDirectNativeAudio(nativeAudio, pcmPtr, frames, pending, reserveFrames,
                 AudioBufferPolicy.LATE_BOUND_MS, AudioBufferPolicy.DriftTrim.TRIM_AFTER_MS,
-                wantEchoMs, needsFallback);
+                wantEchoMs, needsFallback, gain);
         int status = packedStatus(packed);
         int queuedFrames = packedQueuedFrames(packed);
         int echoOutputMs = (int)((packed >>> DIRECT_ECHO_MS_SHIFT) & DIRECT_ECHO_MS_MASK);
@@ -450,6 +450,13 @@ public class AndroidAudioRenderer implements AudioRenderer {
                 return wantEchoMs ? (echoOutputMs << 2) | 3 : 1;
             case NATIVE_DIRECT_STALLED:
             case NATIVE_DIRECT_STOPPED:
+                if (gain < 1.0f) {
+                    // A retry after reopening must play the same attenuated packet.
+                    if (scaledPcm.length < length) scaledPcm = new short[length];
+                    copyNativeShorts(pcmPtr, scaledPcm, length);
+                    scalePcmRamp(scaledPcm, scaledPcm, length, channels, gain, gain);
+                    return finishNativeWrite(status, scaledPcm, length, 0, 0, queuedFrames);
+                }
                 return finishNativeWrite(status, null, length, pcmPtr, frames, queuedFrames);
             default:
                 return 1;
@@ -901,9 +908,9 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     long submitDirectNativeAudio(long handle, long pcmPtr, int frames, int pendingMs,
                                  int reserveFrames, int lateBoundMs, int trimAfterMs,
-                                 boolean wantEchoMs, boolean needsFallback) {
+                                 boolean wantEchoMs, boolean needsFallback, float gain) {
         return nativeAudioDirectSubmit(handle, pcmPtr, frames, pendingMs, reserveFrames,
-                lateBoundMs, trimAfterMs, wantEchoMs, needsFallback);
+                lateBoundMs, trimAfterMs, wantEchoMs, needsFallback, gain);
     }
 
     long submitArrayNativeAudio(long handle, short[] samples, int length, int pendingMs,

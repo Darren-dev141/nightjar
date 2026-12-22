@@ -249,9 +249,9 @@ impl V4l2Direct {
         );
     }
 
-    fn push_pending_from_frame(&mut self, parsed: &Parsed, frame: &Frame, started: u64) {
+    fn push_pending_from_frame(&mut self, parsed: Parsed, frame: &Frame, started: u64) {
         self.pending.push_back(Pending {
-            parsed: parsed.clone(),
+            parsed,
             number: frame.number,
             rtp: frame.rtp_timestamp,
             receive_us: frame.receive_time_us,
@@ -528,11 +528,8 @@ impl V4l2Direct {
                 .as_ref()
                 .expect("opened above")
                 .queue_picture(frame.data(), frame.enqueue_time_us as i64);
-            let queued = match queue_result {
-                Ok(()) => {
-                    self.push_pending_from_frame(&parsed, frame, started);
-                    true
-                }
+            match queue_result {
+                Ok(()) => {}
                 Err(V4l2DecodeError::PipelineFull) => {
                     // Reclaim a queued picture from the presenter backlog and drain any
                     // finished capture pictures before retrying queue_picture once.
@@ -551,10 +548,7 @@ impl V4l2Direct {
                         .expect("opened above")
                         .queue_picture(frame.data(), frame.enqueue_time_us as i64);
                     match retry {
-                        Ok(()) => {
-                            self.push_pending_from_frame(&parsed, frame, started);
-                            true
-                        }
+                        Ok(()) => {}
                         Err(V4l2DecodeError::PipelineFull) => {
                             return Ok(record_pipeline_full_drop(
                                 &self.shared,
@@ -582,8 +576,9 @@ impl V4l2Direct {
                 }
             };
 
+            self.push_pending_from_frame(parsed, frame, started);
             let (drained, rebuild_after_drain) =
-                self.drain_pictures(frame.number, is_keyframe, rebuilt, queued)?;
+                self.drain_pictures(frame.number, is_keyframe, rebuilt, true)?;
             decoded_any |= drained;
             if rebuild_after_drain {
                 self.reset_for_rebuild();

@@ -94,12 +94,12 @@ impl Hosts {
         if !self.run_on(id, Lane::Asked, move || {
             let result = client_for(&identity, &record, &record.address).and_then(|client| {
                 let (capabilities, library) = if full {
+                    let caps = client
+                        .native_capabilities_with_files()
+                        .map_err(|e| describe(&e))?;
+                    record.check_server_id(&caps.capabilities.host.unique_id)?;
                     (
-                        Some(
-                            client
-                                .native_capabilities_with_files()
-                                .map_err(|e| describe(&e))?,
-                        ),
+                        Some(caps),
                         Some(client.library().map_err(|e| describe(&e))?),
                     )
                 } else {
@@ -278,9 +278,11 @@ impl Hosts {
         let client =
             client_for(&identity, &record, &record.address).map_err(Error::InvalidIdentity)?;
         // The PC list can outlive a Work attachment. Recheck before sending its token.
-        if !client
-            .native_capabilities_with_files()?
-            .offers_workstation_workspaces()
+        let caps = client.native_capabilities_with_files()?;
+        if record
+            .check_server_id(&caps.capabilities.host.unique_id)
+            .is_err()
+            || !caps.offers_workstation_workspaces()
         {
             return Err(Error::workspace_access_lost());
         }
@@ -779,6 +781,7 @@ impl Hosts {
         self.spawn("host-action", move || {
             let result = client_for(&identity, &record, &record.address).and_then(|client| {
                 let info = client.server_info_https().map_err(|e| describe(&e))?;
+                record.check_server_id(&info.unique_id)?;
                 let apps = client.app_list(&info.capabilities).map_err(|e| describe(&e))?;
                 if !apps.iter().any(|app| app.id == request.app_id && app.uuid == request.app_uuid && app.control == control) {
                     return Err(en("The PC action changed. Refresh the library and try again.").into());

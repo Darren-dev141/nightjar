@@ -24,8 +24,8 @@ use super::framing::CrosAnnexB;
 use super::hdr;
 use super::poc::{PocInput, PocState};
 use super::types::{
-    Codec, CodecParams, H264Params, H264PredWeightTable, MmcoOp, ParseError, PictureInfo,
-    RefMarking, RefPicListModification, SliceInfo, SliceKind,
+    Codec, CodecParamSet, CodecParams, H264Params, H264PredWeightTable, MmcoOp, ParseError,
+    PictureInfo, RefMarking, RefPicListModification, SliceInfo, SliceKind,
 };
 
 /// Upper bound on slices per picture accepted in one access unit; real streams use a
@@ -646,7 +646,7 @@ fn build_params(
 ) -> Result<CodecParams, ParseError> {
     let (coded_width, coded_height) = coded_size(sps)?;
     let (display_width, display_height) = display_size(sps, coded_width, coded_height)?;
-    Ok(CodecParams {
+    Ok(CodecParams::new(CodecParamSet {
         codec: Codec::H264,
         profile_idc: u32::from(sps.profile_idc),
         level_idc: sps.level_idc as u32,
@@ -754,7 +754,7 @@ fn build_params(
             chroma_qp_index_offset: pps.chroma_qp_index_offset,
             second_chroma_qp_index_offset: pps.second_chroma_qp_index_offset,
         }),
-    })
+    }))
 }
 
 #[cfg(test)]

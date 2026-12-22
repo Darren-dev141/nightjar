@@ -12,6 +12,7 @@
 //! Beyond that client, for the host's input and Frame Warp tests: `NIGHTJAR_CLI_MOUSE_HZ` (a
 //! one-count mouse jitter), `NIGHTJAR_CLI_LOOK` (a mouse-look pattern, `LookPattern`) and
 //! `NIGHTJAR_CLI_FRAME_WARP` (a CSV of the shift Frame Warp gives each picture, `WarpLog`).
+//! Set `NIGHTJAR_CLI_GF16=1` to require negotiated GF(2^16) video FEC for a stream test.
 
 mod decode;
 mod harness;
@@ -282,6 +283,13 @@ fn run() -> i32 {
         );
     }
     stream.audio_capabilities = CAPABILITY_DIRECT_SUBMIT;
+    let require_gf16 = match env("NIGHTJAR_CLI_GF16").as_deref() {
+        None | Some("0") => false,
+        Some("1") if !xbox => true,
+        Some("1") => usage_error("The Xbox profile uses conventional FEC"),
+        _ => usage_error("NIGHTJAR_CLI_GF16 must be 0 or 1"),
+    };
+    stream.fec_gf16 = require_gf16;
 
     let host = env("BUTTERPOLLO_TEST_HOST");
     let options = Options {
@@ -372,6 +380,15 @@ fn run() -> i32 {
             return 1;
         }
     };
+
+    if require_gf16 {
+        if !session.outcome().fec_gf16 {
+            eprintln!("GF(2^16) video FEC was requested but the host did not offer it");
+            session.stop();
+            return 1;
+        }
+        println!("FEC gf16");
+    }
 
     let c = &state.counters;
     // With a timing CSV, ask for host timing reports and probe the clock offset four times a

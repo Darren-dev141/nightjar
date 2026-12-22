@@ -78,6 +78,8 @@ pub struct Host {
     pub classic: Option<Arc<Library>>,
     /// Unpairing or changing PCs invalidates both native reads and app lists in flight.
     pub(super) native_epoch: u64,
+    /// Direct probes can outlive the credentials they would use for a tunnel.
+    pub(super) internet_polls: nightjar_core::hosts::poll::PollCancel,
     /// Counts native reads and actions, in the order they started or landed.
     pub(super) native_seq: u64,
     /// Reads started through this number belong to a connection the PC has since lost.
@@ -102,8 +104,8 @@ pub struct Host {
     /// starts once it answers instead of queueing behind it.
     pub(super) asked_poll: Option<u64>,
     pub(super) asked_again: bool,
-    /// Latest matching mDNS announcement. Its addresses are only hints until
-    /// serverinfo confirms this PC, and are never saved as a group.
+    /// Latest mDNS hints, accumulated across partial replies until the first
+    /// serverinfo identifies this PC. Never saved as a group.
     pub(super) announced: Vec<String>,
     /// Until then the PC is polled every second (see `RECHECK_WINDOW`).
     pub(super) recheck_until: Option<Instant>,
@@ -122,6 +124,11 @@ pub struct Host {
 }
 
 impl Host {
+    pub(super) fn invalidate_identity(&mut self) {
+        self.native_epoch += 1;
+        std::mem::take(&mut self.internet_polls).cancel();
+    }
+
     pub(super) fn reset_hub_state(&mut self) {
         self.hub_engine = nightjar_policy::hub_sync::SyncEngine::default();
         self.hub_cover_etags.clear();
@@ -444,5 +451,81 @@ impl Host {
             via_remote: self.via_remote.clone(),
             path_override: self.path().map(to_policy_path),
         }
+    }
+}
+
+/// Snapshot only the fields that decide where a worker may read or save a pin.
+/// The runtime ID distinguishes forgetting and re-adding the same registry key.
+#[derive(PartialEq, Eq)]
+pub struct Target {
+    pub(super) id: u64,
+    pub(super) server: String,
+    pub(super) entry: nightjar_core::hosts::HostEntry,
+    via_remote: Option<String>,
+    epoch: u64,
+}
+
+impl Host {
+    pub(super) fn target(&self) -> Target {
+        let r = &self.record;
+        let mut entry = nightjar_core::hosts::HostEntry {
+            shared: nightjar_policy::hosts::SharedHostFields {
+                unique_id: r.unique_id.clone(),
+                address: r.address.clone(),
+                http_port: super::http_port(r.http_port),
+                https_port: r.https_port,
+                pinned_address: r.pinned_address.clone(),
+                server_certificate: r.server_certificate.clone(),
+                other_http_ports: r.other_http_ports.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        entry.set_slots(&r.slots());
+        if r.unique_id.is_empty() {
+            // New hints invalidate a worker that could have missed a
+            // common address. Repeated announcements leave this list alone.
+            entry.shared.other_addresses.clone_from(&r.other_addresses);
+            entry
+                .shared
+                .other_addresses
+                .extend_from_slice(&self.announced);
+        }
+        Target {
+            id: self.id,
+            server: r.server_id().to_owned(),
+            entry,
+            via_remote: self.via_remote.clone(),
+            epoch: self.native_epoch,
+        }
+    }
+}
+
+impl Target {
+    /// STUN can update an unrelated WAN slot while the user is entering a PIN.
+    /// Keep a WAN endpoint if it is the one selected for this connection.
+    pub(super) fn pairing_route(&mut self) {
+        let r = &self.entry.shared;
+        if self.via_remote.is_none()
+            && self.entry.remote_endpoint.as_ref().is_some_and(|ep| {
+                ep.address != r.address && r.pinned_address.as_ref() != Some(&ep.address)
+            })
+        {
+            self.entry.remote_endpoint = None;
+        }
+    }
+
+    pub(super) fn primary(&self) -> Option<nightjar_core::hosts::EndpointSlot> {
+        let r = &self.entry.shared;
+        nightjar_core::hosts::EndpointSlot::new(
+            r.pinned_address.as_deref().unwrap_or(&r.address),
+            r.http_port,
+        )
+    }
+
+    pub(super) fn owns(&self, address: &str, port: u16) -> bool {
+        self.primary().is_some_and(|ep| {
+            ep.port == port && nightjar_core::hosts::siblings::same_address(&ep.address, address)
+        })
     }
 }

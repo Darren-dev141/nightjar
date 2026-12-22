@@ -1,0 +1,212 @@
+//! What a stream that failed or ended tells the player: what happened, and what to do about it. The
+//! same sentences as Nightjar Android's (`NvConnectionLaunch.launchFailure`, `GameStatusText`), so
+//! the translations are shared. The desktop's stream engine and the webOS app both speak from here;
+//! the engine's own words go to the log.
+
+use nightjar_policy::connect_text::{
+    LaunchFailureKind, StartupFailureKind, TerminationTextKey, classify_launch_failure,
+    classify_startup_failure, classify_termination, format_error_code,
+};
+use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
+use nightjar_policy::recovery::transport_termination;
+
+use crate::strings::{en, tr, trf};
+
+/// The ports of the stream's own connections, as moonlight-common-c names them for a stage
+/// (`LiGetPortFlagsFromStage`, without the UDP RTSP port only an old host uses), counted from the PC's HTTP port.
+fn stage_ports(stage: &str, http_port: u16) -> Vec<String> {
+    let port = |transport: &str, default: u16| {
+        let offset = i32::from(default) - i32::from(DEFAULT_HTTP_PORT);
+        u16::try_from(i32::from(http_port) + offset)
+            .ok()
+            .map(|port| format!("{transport} {port}"))
+    };
+    match stage {
+        "RTSP handshake" => vec![port("TCP", 48010), port("UDP", 48000)],
+        "control stream establishment" => vec![port("UDP", 47999)],
+        _ => Vec::new(),
+    }
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// `lead` with the ports a firewall has to let through, one per line.
+fn with_ports(lead: &str, ports: &[String]) -> String {
+    if ports.is_empty() {
+        return lead.to_owned();
+    }
+    format!(
+        "{lead}\n\n{}\n{}",
+        tr(
+            "Ports to allow in the PC’s firewall, and to forward on the router if you play over the internet:"
+        ),
+        ports.join("\n")
+    )
+}
+
+/// The stream started and no video packet ever came. The ports are the default ones: an ended
+/// stream's code says nothing about the PC it came from.
+pub fn no_video_text() -> String {
+    with_ports(
+        tr("The PC answered, but no video arrived. A firewall is probably blocking the stream."),
+        &["UDP 47998".to_owned(), "UDP 48000".to_owned()],
+    )
+}
+
+/// The PC did not answer at all.
+pub fn unreachable_text() -> &'static str {
+    tr(
+        "Could not connect to the PC. Check that its streaming app is running, both devices can reach each other, and the PC firewall allows streaming. Then try again.",
+    )
+}
+
+/// Nothing answered where a PC was just added by its address.
+pub fn no_pc_there_text() -> &'static str {
+    tr(
+        "No PC answered at this address. Check it, and that the PC is on and its streaming app is running.",
+    )
+}
+
+/// The app went to the background and took the stream with it.
+pub fn left_app_text() -> &'static str {
+    tr("The stream stopped when you left Nightjar. The game is still running on the PC.")
+}
+
+pub fn app_did_not_start_text() -> &'static str {
+    tr("Could not start the app. Check that it opens on the PC, then try again.")
+}
+
+/// The PC answered without starting the app and gave no reason.
+pub fn declined_text() -> String {
+    app_did_not_start_text().to_owned()
+}
+
+/// A launch or resume the PC refused with a status `code` and its own `message`.
+pub fn refused_text(code: i32, message: &str) -> String {
+    let message = message.trim();
+    match classify_launch_failure(false, code, message) {
+        LaunchFailureKind::PermissionDenied { has_reason } => {
+            let denied = tr(
+                "The PC denied this request. In the PC’s web UI, enable this device and allow viewing or launching apps.",
+            );
+            if has_reason {
+                format!("{denied}\n\n{message}")
+            } else {
+                denied.to_owned()
+            }
+        }
+        LaunchFailureKind::HostMessage { code } => trf(
+            "The PC could not start this stream: {} (error {})",
+            &[&message, &code],
+        ),
+        LaunchFailureKind::HostError { code } => host_error_text(code),
+        LaunchFailureKind::LocalOverride => app_did_not_start_text().to_owned(),
+    }
+}
+
+fn host_error_text(code: i32) -> String {
+    trf(
+        "The PC could not start this stream (error {}). Check the status in the PC’s web UI, refresh the app list and try again.",
+        &[&code],
+    )
+}
+
+fn not_started_text(code: i32) -> String {
+    trf(
+        "The stream could not start (error {}). Try again. If it keeps happening, update Nightjar and the PC’s streaming app.",
+        &[&format_error_code(code)],
+    )
+}
+
+/// A `stage` of the stream's own start (`Stage::name` of the engine) that failed with `code`, on a PC whose HTTP port is
+/// `http_port`. `reason` asks the PC why it refused the stream; a failure it had no part in does
+/// not ask.
+pub fn stage_failed_text(
+    stage: &str,
+    code: i32,
+    http_port: u16,
+    reason: impl FnOnce() -> Option<String>,
+) -> String {
+    let reason = nightjar_policy::launch::refused_in_handshake(Some(stage))
+        .then(reason)
+        .flatten()
+        .filter(|reason| !reason.trim().is_empty());
+    let body = match classify_startup_failure(false, Some(stage), false, code) {
+        StartupFailureKind::ConnectionFailed => unreachable_text().to_owned(),
+        // A PC that says why it gave up was reached: the ports are open.
+        StartupFailureKind::StreamBlocked if reason.is_some() => not_started_text(code),
+        StartupFailureKind::StreamBlocked => with_ports(
+            tr(
+                "The PC answered, but the stream could not connect to it. A firewall is probably blocking the stream.",
+            ),
+            &stage_ports(stage, http_port),
+        ),
+        StartupFailureKind::VideoStart => tr(
+            "Video could not start on this device. Choose a lower resolution or another video codec in the settings, then try again.",
+        )
+        .to_owned(),
+        StartupFailureKind::AudioStart => {
+            tr("Audio could not start on this device. Check its sound output, then try again.")
+                .to_owned()
+        }
+        StartupFailureKind::HostError(code) => host_error_text(code),
+        StartupFailureKind::NotStarted(code) => not_started_text(code),
+        // This device's decoder failures and connection messages have their own notices here.
+        StartupFailureKind::DecoderFailure | StartupFailureKind::ConnectionMessage => {
+            unreachable_text().to_owned()
+        }
+    };
+    with_host_reason(body, reason.as_deref())
+}
+
+/// Why a running stream ended, by the engine's code; `None` when it ended as asked.
+pub fn termination_text(code: i32) -> Option<String> {
+    // nightjar-core reports a lost connection with DISCONNECTED (-1, also passed as FAILED) or
+    // this device's own socket error, while the shared classifier's Disconnected case is -105:
+    // read those here, or a real disconnect is called an error of the PC's.
+    if transport_termination(code) {
+        return Some(en("The connection to the PC was lost.").into());
+    }
+    Some(match classify_termination(code) {
+        TerminationTextKey::Graceful => return None,
+        TerminationTextKey::NoVideoTraffic => {
+            no_video_text()
+        }
+        TerminationTextKey::NoVideoFrame => {
+            en("Video arrived, but no complete picture. Lower the bitrate or use a faster network, then try again.").into()
+        }
+        TerminationTextKey::UnexpectedEarly => {
+            en("The PC ended the stream before the first picture. The game may have closed; start it again.").into()
+        }
+        TerminationTextKey::ProtectedContent => en("The PC is showing protected video, which can’t be streamed. Close it on the PC, then start the stream again.").into(),
+        TerminationTextKey::FrameConversion => en("Video encoding failed on the PC.\nTurn off HDR or change the resolution.").into(),
+        TerminationTextKey::HostGone | TerminationTextKey::Disconnected => {
+            // Android has no disconnected case and falls back to its generic text with the
+            // code; desktop keeps the explicit words (the follow-up is Android's case).
+            en("The connection to the PC was lost.").into()
+        }
+        TerminationTextKey::VulkanRenderer => {
+            // The renderer's own failure reason is not in this code-only text's reach on
+            // desktop (Android reads it from its renderer); the code itself is.
+            let other = format_error_code(code);
+            trf("The video renderer failed on this device (error {}).", &[&other])
+        }
+        TerminationTextKey::Decoder => {
+            let other = format_error_code(code);
+            trf("The video decoder failed on this device (error {}).", &[&other])
+        }
+        TerminationTextKey::Unexpected(_) => {
+            let other = format_error_code(code);
+            trf("The PC ended the stream with an error ({}). Check the PC’s screen and its streaming app, then connect again.", &[&other])
+        }
+    })
+}
+
+/// The end-of-stream text with the PC's own reason for the failure, when it gave one.
+pub fn with_host_reason(body: String, reason: Option<&str>) -> String {
+    match reason {
+        Some(reason) => format!("{body}\n\n{}", trf("The PC reported: {}", &[&reason])),
+        None => body,
+    }
+}

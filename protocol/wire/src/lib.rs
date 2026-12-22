@@ -2,6 +2,8 @@
 pub mod aead_media;
 pub mod controller_audio;
 pub mod crypto;
+#[cfg(feature = "video-fec")]
+pub mod fec;
 pub mod fec_status;
 pub mod haptics;
 pub mod input;

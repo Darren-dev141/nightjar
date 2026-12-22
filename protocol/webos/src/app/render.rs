@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use nightjar_desktop_config::strings::notice_shown;
 use nightjar_desktop_ui::hosts_model::Art;
 use nightjar_desktop_ui::ui::{Dialog, View};
 
@@ -16,7 +17,11 @@ impl<'a> App<'a> {
             has_input: !self.input.is_empty(),
             has_waker: crate::sdl::has_waker(),
             repaint_at: self.repaint_at,
-            toast_at: self.overlay.toast.as_ref().map(|(_, at)| *at),
+            toast_until: self
+                .overlay
+                .toast
+                .as_ref()
+                .map(|(text, at)| *at + notice_shown(text)),
             shortcut_at: self.overlay.shortcut_held.as_ref().map(|(_, at)| *at),
             streaming: self.streaming(),
             launcher_awake_until: self.launcher_awake_until,
@@ -161,7 +166,7 @@ pub(super) struct WaitSchedule {
     pub(super) has_input: bool,
     pub(super) has_waker: bool,
     pub(super) repaint_at: Option<Instant>,
-    pub(super) toast_at: Option<Instant>,
+    pub(super) toast_until: Option<Instant>,
     pub(super) shortcut_at: Option<Instant>,
     pub(super) streaming: bool,
     pub(super) launcher_awake_until: Option<Instant>,
@@ -188,8 +193,8 @@ impl WaitSchedule {
         if let Some(at) = self.repaint_at {
             cap(at.saturating_duration_since(now));
         }
-        if let Some(at) = self.toast_at {
-            cap(Duration::from_secs(4).saturating_sub(now.saturating_duration_since(at)));
+        if let Some(until) = self.toast_until {
+            cap(until.saturating_duration_since(now));
         }
         if let Some(at) = self.shortcut_at {
             cap(Duration::from_millis(80).saturating_sub(now.saturating_duration_since(at)));

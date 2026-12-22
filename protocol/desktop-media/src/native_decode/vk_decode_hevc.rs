@@ -2054,8 +2054,8 @@ pub struct PocRef {
 /// merging the long-term mark: a slot that is both a short-term and a
 /// long-term reference keeps one entry with `long_term` set, instead of
 /// dropping the long-term meaning of the later entry.
-fn dedup_references(refs: &[PocRef]) -> Vec<PocRef> {
-    let mut out: Vec<PocRef> = Vec::with_capacity(refs.len());
+fn dedup_references(refs: &[PocRef]) -> smallvec::SmallVec<[PocRef; 16]> {
+    let mut out = smallvec::SmallVec::<[PocRef; 16]>::new();
     for reference in refs {
         if let Some(seen) = out.iter_mut().find(|seen| seen.slot == reference.slot) {
             seen.long_term |= reference.long_term;
@@ -2081,14 +2081,14 @@ struct PocSlot {
 /// Pure data structure; slot indices map onto the session's DPB images.
 #[derive(Clone, Debug)]
 pub struct HevcPocDpb {
-    slots: Vec<Option<PocSlot>>,
+    slots: smallvec::SmallVec<[Option<PocSlot>; 17]>,
 }
 
 impl HevcPocDpb {
     /// A pool of `capacity` slots (the session's slot count, clamped to at least one).
     pub fn new(capacity: usize) -> Self {
         Self {
-            slots: vec![None; capacity.max(1)],
+            slots: smallvec::smallvec![None; capacity.max(1)],
         }
     }
 
@@ -2125,8 +2125,8 @@ impl HevcPocDpb {
     /// [`VkHevcDecodeError::MissingReference`] (or any error) leaves the table
     /// untouched, so the caller can drop the access unit without state damage.
     /// Unused RPS entries never need a slot.
-    pub fn resolve(&self, info: &HevcPictureInfo) -> Result<Vec<PocRef>> {
-        let mut refs = Vec::new();
+    pub fn resolve(&self, info: &HevcPictureInfo) -> Result<smallvec::SmallVec<[PocRef; 16]>> {
+        let mut refs = smallvec::SmallVec::new();
         let set = &info.short_term_ref_pic_set;
         for (index, &delta) in set.delta_poc_s0.iter().enumerate() {
             let used = set.used_by_curr_pic_s0.get(index).copied().unwrap_or(false);
@@ -2303,7 +2303,7 @@ pub struct Session {
     pending_returns: std::collections::VecDeque<(u64, Arc<OutputLease>)>,
     core: SessionCore<StdVideoDecodeH265ReferenceInfo, vk::VideoDecodeH265DpbSlotInfoKHR<'static>>,
     /// Open-time parameter-set identity; any same-id redefinition refuses.
-    fingerprint: HevcSessionFingerprint,
+    opened_params: HevcParams,
     /// Pictures decoded with `pic_output_flag` clear (counted; see
     /// `decode_picture` for why their lease is still returned today).
     not_for_output: u64,
@@ -2347,7 +2347,7 @@ impl Session {
         // nothing (no instance, device, session or memory to clean up).
         let std_params = OwnedStdHevcParams::build(params)?;
         let (profile_base, mut usage_info, mut h265_profile) = video_profile_hevc(params)?;
-        let fingerprint = session_fingerprint(params);
+        let opened_params = params.clone();
         // SAFETY: plain Vulkan calls on handles made here (an owned open) or lent by the
         // caller (a shared open, whose instance/device this function never destroys);
         // the returned Session's Drop frees everything it created, in creation order.
@@ -2622,7 +2622,7 @@ impl Session {
             Ok(Self {
                 pending_returns: std::collections::VecDeque::new(),
                 core,
-                fingerprint,
+                opened_params,
                 not_for_output: 0,
                 // Capacity is the session slot count, so POC-table slots and image-pool
                 // slots always agree (a driver advertising fewer slots than the SPS
@@ -2683,12 +2683,15 @@ impl Session {
         au: &[u8],
         info: &HevcPictureInfo,
     ) -> Result<Option<DecodedPicture>> {
-        // The fingerprint covers the ids and every field the session/images
-        // were built from, so a same-id redefinition refuses too (see
-        // `HevcSessionFingerprint`); checked by reference without cloning.
-        self.fingerprint
-            .verify(&info.params)
-            .map_err(VkHevcDecodeError::ParameterChange)?;
+        // A shared snapshot cannot change in place. If a VPS/SPS/PPS was
+        // repeated or redefined, check every field frozen into this session,
+        // including same-id replacements. Remember equivalent snapshots too.
+        if !std::ptr::eq(&*self.opened_params, &*info.params) {
+            session_fingerprint(&self.opened_params)
+                .verify(&info.params)
+                .map_err(VkHevcDecodeError::ParameterChange)?;
+            self.opened_params = info.params.clone();
+        }
         let std_picture = build_std_picture_info(info, &self.poc_dpb)?;
         let refs = self.poc_dpb.resolve(info)?;
         // Reference entries, deduplicated by slot (long-term marks merged),

@@ -133,6 +133,9 @@ struct App {
     quitting_on_leave: Option<(u64, String)>,
     /// The message for a stream the PC failed, until the PC said why (`show_pending_end`).
     pending_end: Option<PendingEnd>,
+    /// A PC just added by its address, the page it was added on, and until when its first answer
+    /// starts the pairing (`pair_added_step`).
+    added: Option<(u64, Screen, Instant)>,
     identity: Option<Receiver<Result<ClientIdentity, String>>>,
     shortcut_file: Option<(bool, sdl::FileChoice)>,
     /// Where Export latency CSV saves the last stream's measurements, being chosen.
@@ -161,6 +164,8 @@ struct App {
     hdr_wait: Option<Instant>,
     /// The start a failed start's card offers to make again (`Command::RetryLaunch`).
     failed_launch: Option<(u64, i32, bool, LaunchKind)>,
+    /// The stream `failed_launch` goes back to had its microphone muted, and stays so.
+    muted_again: bool,
     /// A pairing link from the system, until the launcher can ask about it.
     links: Arc<link_channel::Inbox>,
     #[cfg(feature = "demo-library")]
@@ -1152,6 +1157,7 @@ fn init_app_inner(
         pending_replace: None,
         quitting_on_leave: None,
         pending_end: None,
+        added: None,
         identity: None,
         shortcut_file: None,
         latency_csv_file: None,
@@ -1165,6 +1171,7 @@ fn init_app_inner(
         network_launch: None,
         hdr_wait: None,
         failed_launch: None,
+        muted_again: false,
         links,
         #[cfg(feature = "demo-library")]
         demo: demo_driver::start(waker.clone()),

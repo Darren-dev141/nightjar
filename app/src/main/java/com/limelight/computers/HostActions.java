@@ -55,6 +55,8 @@ public final class HostActions {
         void onWakeSent(ComputerDetails computer);
         default void onWakeEnded(ComputerDetails computer) {}
         default void pairingChanged() {}
+        /** The player closed the PIN, or the message of a failed pairing, without trying again. */
+        default void onPairingCancelled() {}
         void pausePolling();
         void resumePolling();
     }
@@ -195,6 +197,7 @@ public final class HostActions {
                     if (!currentPairing(generation)) return;
                     cancelPairing();
                     callbacks.resumePolling();
+                    callbacks.onPairingCancelled();
                 });
         callbacks.pausePolling();
         LimeLog.info("Pairing started");
@@ -779,25 +782,33 @@ public final class HostActions {
                     .setPositiveButton(R.string.pair_try_again, (dialog, which) -> retry.run());
         }
         AlertDialog shown = builder.create();
-        keepError(shown, false);
+        keepError(shown);
         UiHelper.showDialog(activity, shown, ignored -> { if (errorDialog == shown) errorDialog = null; });
     }
 
     /** A pairing that failed says so where its PIN stood, on the pairing panel. */
     private void showPairingFailure(CharSequence message, Runnable retry) {
         if (gone()) return;
-        keepError(PairingCinemaSheet.showFailure(
-                activity, activity.getString(R.string.pair_pairing_title), message, retry), true);
+        final boolean[] retried = {false};
+        AlertDialog shown = PairingCinemaSheet.showFailure(activity, activity.getString(R.string.pair_pairing_title), message,
+                retry == null ? null : () -> {
+                    retried[0] = true;
+                    retry.run();
+                });
+        keepError(shown);
+        if (shown == null) return;
+        shown.setOnDismissListener(ignored -> {
+            if (errorDialog != shown) return;
+            errorDialog = null;
+            if (!retried[0] && !gone()) callbacks.onPairingCancelled();
+        });
     }
 
-    private void keepError(AlertDialog shown, boolean attachDismissListener) {
+    private void keepError(AlertDialog shown) {
         if (errorDialog != null && errorDialog != shown && errorDialog.isShowing()) {
             errorDialog.dismiss();
         }
         errorDialog = shown;
-        if (attachDismissListener && shown != null) {
-            shown.setOnDismissListener(ignored -> { if (errorDialog == shown) errorDialog = null; });
-        }
     }
 
     public boolean isShowingError() { return errorDialog != null && errorDialog.isShowing(); }

@@ -261,10 +261,15 @@ public class DecoderPerformanceHintsTest {
             assertEquals(1, session.setThreadsCalls.get());
             assertEquals(ownerThreadId.get().longValue(), session.setThreadsThreadId);
             assertArrayEquals(new int[] { callerTid, 111, 222 }, session.lastThreadSet);
-            // Same set again is a no-op, not another session call.
+            // The same IDs are a no-op, while an updated callback thread is a new set.
             hints.setSubmitThreads(111, 222);
+            session.setThreadsLatch = new CountDownLatch(1);
+            hints.setSubmitThreads(111, 222, 333);
+            assertTrue(session.setThreadsLatch.await(2, TimeUnit.SECONDS));
+            assertArrayEquals(new int[] { callerTid, 111, 222, 333 }, session.lastThreadSet);
+            hints.setSubmitThreads(111, 222, 333);
             hints.close();
-            assertEquals(1, session.setThreadsCalls.get());
+            assertEquals(2, session.setThreadsCalls.get());
             assertEquals(1, session.closeCalls.get());
             assertEquals(ownerThreadId.get().longValue(), session.closeThreadId);
             assertFalse(hints.isActive());

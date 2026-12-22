@@ -20,7 +20,56 @@ impl Hosts {
         let mut drained_any = false;
         while let Ok(event) = self.events.try_recv() {
             drained_any = true;
+            let mut resolved = None;
+            let event = match event {
+                Event::Checked(mut selection, event) => {
+                    if selection.current(self, &event) {
+                        resolved = selection.key.map(|key| (key, selection.migrate));
+                        *event
+                    } else {
+                        match *event {
+                            Event::Info { id, seq, .. } | Event::LanMiss { id, seq } => {
+                                // Two sightings may have started before either knew
+                                // the server ID. Retry against the new owner, never
+                                // against a replacement for a forgotten record.
+                                let again = self.poll_landed(id, seq);
+                                let forgotten =
+                                    selection.peers.iter().any(|p| self.get(p.id).is_none());
+                                if let Some(host) = self.get_mut(id).filter(|h| seq >= h.poll_seq) {
+                                    host.polling = false;
+                                    host.checking = false;
+                                    if !forgotten && host.record.unique_id.is_empty() {
+                                        self.poll_one(id);
+                                    } else {
+                                        self.fail_pending_pair(id, PAIR_UNVERIFIED);
+                                    }
+                                }
+                                if again {
+                                    self.start_poll(id, Lane::Asked);
+                                }
+                                continue;
+                            }
+                            Event::Paired { id, request, .. } => Event::Paired {
+                                id,
+                                request,
+                                result: Err(PAIR_UNVERIFIED.into()),
+                            },
+                            Event::Unpaired { id, .. } => Event::Unpaired {
+                                id,
+                                result: Err(UNPAIR_FAILED.into()),
+                            },
+                            Event::Invited { .. } => Event::Invited {
+                                id: None,
+                                result: Err(INVITE_KNOWN_PC.into()),
+                            },
+                            _ => continue,
+                        }
+                    }
+                }
+                event => event,
+            };
             match event {
+                Event::Checked(..) => unreachable!("worker envelopes are never nested"),
                 Event::LanMiss { id, seq } => {
                     // A miss must not supersede a slower full poll's answer.
                     if self.poll_landed(id, seq) {
@@ -50,7 +99,24 @@ impl Hosts {
                     };
                     let mut check = false;
                     if let Some(newest) = newest {
-                        changed |= self.apply_info(id, address, path, result);
+                        let answered = result.is_ok();
+                        let wrong_link_id = matches!(&self.pending_pair, Some((target, Secret::Link(link)))
+                            if target.id == id && !link.unique_id.is_empty() && result.as_ref().is_ok_and(|info| link.unique_id != info.unique_id));
+                        if (wrong_link_id
+                            || result.as_deref().is_err_and(|e| e == ANOTHER_PC_ANSWERS))
+                            && self.link_claims.contains_key(&id)
+                            && self.get(id).is_some_and(|h| h.record.unique_id.is_empty())
+                        {
+                            self.drop_link_claiming_known_pc(id);
+                            changed = true;
+                            continue;
+                        }
+                        changed |= self.apply_selected_info(id, address, path, result, resolved);
+                        if answered {
+                            self.resume_pairing(id);
+                        } else if !again {
+                            self.fail_pending_pair(id, PAIR_NETWORK);
+                        }
                         // Taken in for its address only: the pinned check that follows ends Checking….
                         check = self
                             .get_mut(id)
@@ -72,6 +138,7 @@ impl Hosts {
                 }
                 Event::InternetPlay {
                     id,
+                    epoch,
                     unique_id,
                     result,
                 } => {
@@ -80,7 +147,9 @@ impl Hosts {
                     };
                     match result {
                         // Another PC answers at this address by now: the reply is not its.
-                        Ok(text) if host.record.unique_id == unique_id => {
+                        Ok(text)
+                            if host.native_epoch == epoch && host.record.unique_id == unique_id =>
+                        {
                             if host.record.internet_play.as_deref() != Some(text.as_str()) {
                                 host.record.internet_play = Some(text);
                                 crate::logfile::add_secrets(&host.record);
@@ -95,13 +164,14 @@ impl Hosts {
                 }
                 Event::FoundationProbe {
                     id,
+                    epoch,
                     unique_id,
                     found,
                 } => {
                     if let Some(host) = self.get_mut(id) {
                         host.probing_foundation = false;
                         // Another PC answers at this address by now: the answer is not its.
-                        if host.record.unique_id == unique_id {
+                        if host.native_epoch == epoch && host.record.unique_id == unique_id {
                             host.foundation_probe = found;
                         }
                     }
@@ -140,8 +210,10 @@ impl Hosts {
                     }
                     let id = self.canonical_id(id);
                     self.pairing = None;
+                    self.link_claims.remove(&id);
                     if let (Ok(pem), Some(host)) = (&result, self.get_mut(id)) {
                         host.record.server_certificate = Some(pem.clone());
+                        host.invalidate_identity();
                         host.apps = Apps::NotLoaded;
                         changed = true;
                         self.poll_one(id);
@@ -786,6 +858,7 @@ impl Hosts {
         }
         host.internet_read = Some(Instant::now());
         let capabilities = info.capabilities.clone();
+        let epoch = host.native_epoch;
         let record = host.connect_record();
         self.spawn("internet-play", move || {
             let result = client_for(&identity, &record, &record.address).and_then(|c| {
@@ -795,6 +868,7 @@ impl Hosts {
             });
             Some(Event::InternetPlay {
                 id,
+                epoch,
                 unique_id: record.unique_id.clone(),
                 result,
             })
@@ -818,6 +892,7 @@ impl Hosts {
             return;
         }
         host.probing_foundation = true;
+        let epoch = host.native_epoch;
         let record = host.connect_record();
         self.spawn("network-capabilities", move || {
             let found = match client_for(&identity, &record, &record.address)
@@ -847,18 +922,31 @@ impl Hosts {
             };
             Some(Event::FoundationProbe {
                 id,
+                epoch,
                 unique_id: record.unique_id,
                 found,
             })
         });
     }
 
+    #[cfg(test)]
     pub(super) fn apply_info(
         &mut self,
         id: u64,
         address: String,
         path: InfoPath,
         result: Result<Box<ServerInfo>, String>,
+    ) -> bool {
+        self.apply_selected_info(id, address, path, result, None)
+    }
+
+    fn apply_selected_info(
+        &mut self,
+        id: u64,
+        address: String,
+        path: InfoPath,
+        result: Result<Box<ServerInfo>, String>,
+        resolved: Option<(String, bool)>,
     ) -> bool {
         let mut changed = false;
         let Some(index) = self.list.iter().position(|h| h.id == id) else {
@@ -877,11 +965,26 @@ impl Hosts {
         }
         // A newly found address may belong to a host already listed under another one.
         if let Ok(info) = &result {
+            let record = &self.list[index].record;
+            let key = resolved
+                .as_ref()
+                .map_or_else(
+                    || {
+                        if record.server_id() == info.unique_id {
+                            &record.unique_id
+                        } else {
+                            &info.unique_id
+                        }
+                    },
+                    |(key, _)| key,
+                )
+                .clone();
             if let Some(certificate) = self.link_claims.get(&id)
                 && !info.unique_id.is_empty()
                 && self.list.iter().any(|h| {
                     h.id != id
-                        && h.record.unique_id == info.unique_id
+                        && h.record.unique_id == key
+                        && h.record.server_id() == info.unique_id
                         && pins_another(&h.record, certificate)
                 })
             {
@@ -897,7 +1000,8 @@ impl Hosts {
             if let Some(other) = self.list.iter().position(|h| {
                 h.id != id
                     && !h.record.unique_id.is_empty()
-                    && h.record.unique_id == info.unique_id
+                    && h.record.unique_id == key
+                    && h.record.server_id() == info.unique_id
                     && !colliding_certs(h, &self.list[index])
             }) {
                 let (keep, drop) = if self.list[other].record.server_certificate.is_some()
@@ -913,8 +1017,17 @@ impl Hosts {
                 if kept.server_certificate.is_none() {
                     kept.server_certificate = dropped.server_certificate;
                 }
-                // The PC keeps the port it is listed under. It answered on the dropped one's too,
-                // so a sighting there is that PC from now on, also after Nightjar restarts.
+                // Keep a live alias on its listed port. A verified migration
+                // updates the primary and remembers the former port.
+                if resolved.as_ref().is_some_and(|(_, migrate)| *migrate) {
+                    let old = http_port(kept.http_port);
+                    kept.http_port = http_port(dropped.http_port);
+                    kept.other_http_ports.retain(|p| *p != kept.http_port);
+                    if !kept.other_http_ports.contains(&old) {
+                        kept.other_http_ports.push(old);
+                    }
+                    kept.set_primary_endpoint(&address, kept.http_port);
+                }
                 let own = http_port(kept.http_port);
                 for port in std::iter::once(dropped.http_port)
                     .chain(dropped.other_http_ports.iter().copied())
@@ -996,6 +1109,10 @@ impl Hosts {
                 }
                 return changed;
             }
+            if self.list[index].record.unique_id.is_empty() && key != info.unique_id {
+                self.list[index].record.set_host_key(key, &info.unique_id);
+                changed = true;
+            }
         }
         changed |= self.store_info(index, address, path, result);
         changed
@@ -1040,7 +1157,7 @@ impl Hosts {
                     host.announced.clear();
                     changed |= move_to(&mut host.record, &address);
                 }
-                if host.record.unique_id != info.unique_id {
+                if host.record.server_id() != info.unique_id {
                     // Another PC answers at this address: what the old one said and allowed is not its.
                     if !host.record.unique_id.is_empty() {
                         forget_uid = Some(host.record.unique_id.clone());
@@ -1057,11 +1174,14 @@ impl Hosts {
                     host.reset_hub_state();
                     host.apps = Apps::NotLoaded;
                     host.set_classic_apps(None);
-                    host.native_epoch += 1;
+                    host.invalidate_identity();
                     host.foundation_probe = None;
                 }
-                if host.record.unique_id != info.unique_id || host.record.name != info.hostname {
-                    host.record.unique_id = info.unique_id.clone();
+                if host.record.server_id() != info.unique_id || host.record.name != info.hostname {
+                    if host.record.server_id() != info.unique_id {
+                        host.record
+                            .set_host_key(info.unique_id.clone(), &info.unique_id);
+                    }
                     host.record.name = info.hostname.clone();
                     changed = true;
                 }
@@ -1097,12 +1217,13 @@ impl Hosts {
                         clear_hub_id = Some(host.record.unique_id.clone());
                     }
                     host.record.server_certificate = None;
+                    host.record.internet_play = None;
                     host.apps = Apps::NotLoaded;
                     // Its grants (folders, files, USB, co-op) went with the pairing; a read in flight is dropped.
                     host.native = Native::default();
                     host.reset_hub_state();
                     host.set_classic_apps(None);
-                    host.native_epoch += 1;
+                    host.invalidate_identity();
                     changed = true;
                 }
                 host.record.sync_slots_from_shared();
@@ -1175,16 +1296,12 @@ impl Hosts {
         let at_address = |h: &Host| {
             texts.contains(&h.record.address)
                 || h.record.other_addresses.iter().any(|a| texts.contains(a))
+                || (h.record.unique_id.is_empty() && h.announced.iter().any(|a| texts.contains(a)))
         };
         let listed = self
             .list
             .iter()
-            .position(|h| http_port(h.record.http_port) == port && at_address(h))
-            .or_else(|| {
-                self.list
-                    .iter()
-                    .position(|h| h.record.other_http_ports.contains(&port) && at_address(h))
-            });
+            .position(|h| http_port(h.record.http_port) == port && at_address(h));
         if let Some(host) = listed.map(|at| &mut self.list[at]) {
             if host.record.name.is_empty() {
                 host.record.name = name;
@@ -1217,8 +1334,24 @@ impl Hosts {
                 for address in &texts {
                     nightjar_core::report::redact::add_secret(address);
                 }
-                let fresh = host.announced != texts;
-                host.announced = texts;
+                let fresh = if record.unique_id.is_empty() {
+                    // Hold the union until identification so partial answers
+                    // cannot repeatedly displace each other and restart probes.
+                    let before = host.announced.len();
+                    for address in texts {
+                        if address != record.address
+                            && !record.other_addresses.contains(&address)
+                            && !host.announced.contains(&address)
+                        {
+                            host.announced.push(address);
+                        }
+                    }
+                    before != host.announced.len()
+                } else {
+                    let fresh = host.announced != texts;
+                    host.announced = texts;
+                    fresh
+                };
                 let id = host.id;
                 if host.asked_poll.is_none()
                     && (fresh || host.last_poll.is_none_or(|t| t.elapsed() >= POLL_INTERVAL))
@@ -1418,6 +1551,7 @@ mod drain_tracked_tests {
             .sender
             .send(Event::FoundationProbe {
                 id,
+                epoch: hosts.list[0].native_epoch,
                 unique_id: "uid-1".into(),
                 found: Some(true),
             })

@@ -5,6 +5,7 @@ use super::*;
 mod classic_and_links;
 mod covers;
 mod power_and_invites;
+mod services;
 
 #[test]
 fn the_read_for_a_selected_game_gives_up_at_its_deadline_and_says_why() {
@@ -1097,8 +1098,7 @@ fn a_sighting_is_a_listed_pc_at_its_address_and_port() {
     }
 }
 
-// The unique ID is the PC: a sighting that answers with a listed PC's is that PC, at
-// whatever address and port, and stays it when seen again.
+// Once the worker verifies an alias it still resolves to the listed PC.
 #[test]
 fn a_sighting_that_answers_with_a_listed_pcs_unique_id_is_that_pc() {
     for address in ["192.0.2.1", "192.0.2.7"] {
@@ -1133,6 +1133,8 @@ fn a_sighting_that_answers_with_a_listed_pcs_unique_id_is_that_pc() {
         );
         for _ in 0..2 {
             sight(&mut hosts, "Desk", address, DEFAULT_HTTP_PORT);
+            let checking = hosts.list[1].id;
+            info_lands(&mut hosts, checking, native_info_of("uid", true));
         }
         assert_eq!(hosts.list.len(), 1, "{address}: seen again, it is that PC");
 
@@ -1224,7 +1226,7 @@ fn a_pc_added_by_hand_with_a_port_stays_beside_the_one_found_at_the_default_port
 }
 
 // A PC that answered on a second port with its unique ID stays that PC there after Nightjar
-// restarts: the port is saved with it, so the next run lists no passing duplicate.
+// restarts. Recheck the port before treating a new sighting as that PC.
 #[test]
 fn a_port_that_answered_as_a_listed_pc_is_saved_with_it() {
     let mut record = paired_record("uid");
@@ -1242,6 +1244,8 @@ fn a_port_that_answered_as_a_listed_pc_is_saved_with_it() {
     assert_eq!(hosts.list[0].record.other_http_ports, [DEFAULT_HTTP_PORT]);
     // Seen and merged there again, the port is listed once.
     sight(&mut hosts, "Desk", "192.0.2.1", 0);
+    let checking = hosts.list[1].id;
+    info_lands(&mut hosts, checking, native_info_of("uid", true));
     assert_eq!(
         (
             hosts.list.len(),
@@ -1256,9 +1260,11 @@ fn a_port_that_answered_as_a_listed_pc_is_saved_with_it() {
     for port in [0, DEFAULT_HTTP_PORT] {
         sight(&mut hosts, "Desk", "192.0.2.1", port);
     }
-    assert_eq!(hosts.list.len(), 1, "the next run knows the port too");
+    assert_eq!(hosts.list.len(), 2, "one recheck for both announcements");
+    let checking = hosts.add_manual("192.0.2.1", None);
+    info_lands(&mut hosts, checking, native_info_of("uid", true));
     assert_eq!(
-        hosts.add_manual("192.0.2.1", None),
+        hosts.canonical_id(checking),
         hosts.list[0].id,
         "added by hand there, it is that PC too"
     );
@@ -1352,6 +1358,7 @@ fn the_bandwidth_test_is_offered_only_where_the_pc_has_one() {
         &mut hosts,
         Event::FoundationProbe {
             id,
+            epoch: 0,
             unique_id: "uid".into(),
             found: Some(false),
         },
@@ -1362,6 +1369,7 @@ fn the_bandwidth_test_is_offered_only_where_the_pc_has_one() {
         &mut hosts,
         Event::FoundationProbe {
             id,
+            epoch: 0,
             unique_id: "other".into(),
             found: Some(true),
         },
@@ -1371,6 +1379,7 @@ fn the_bandwidth_test_is_offered_only_where_the_pc_has_one() {
         &mut hosts,
         Event::FoundationProbe {
             id,
+            epoch: 0,
             unique_id: "uid".into(),
             found: Some(true),
         },

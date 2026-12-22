@@ -54,6 +54,8 @@ const MOVE_TUNE: spring::Tune = spring::Tune {
 
 /// The failure card's network test.
 pub enum CardTest {
+    /// This app has none (webOS).
+    Missing,
     Offered,
     Running(std::sync::mpsc::Receiver<conn_test::Outcome>),
     Done(conn_test::Outcome),
@@ -62,9 +64,9 @@ pub enum CardTest {
 /// What the network test found, in words.
 pub(crate) fn test_words(outcome: conn_test::Outcome) -> &'static str {
     match outcome {
-        conn_test::Outcome::Clear => {
-            tr("No blocked ports were found. Check that the PC is online.")
-        }
+        conn_test::Outcome::Clear => tr(
+            "This network lets streams out. If the stream still fails, check the firewall on the PC.",
+        ),
         conn_test::Outcome::Blocked => {
             tr("Internet streaming may be blocked.\nFor local streaming, check the PC firewall.")
         }
@@ -72,11 +74,22 @@ pub(crate) fn test_words(outcome: conn_test::Outcome) -> &'static str {
     }
 }
 
-fn failure_title(interrupted: bool) -> &'static str {
-    if interrupted {
-        tr("Connection interrupted")
-    } else {
-        tr("The stream could not start")
+/// What the card reports: it names the heading and the button that tries again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// A start that ended before its first picture.
+    Start,
+    /// A dropped stream that automatic reconnecting did not bring back.
+    Reconnect,
+    /// A running stream that ended with an error.
+    Stream,
+}
+
+fn failure_title(failure: Failure) -> &'static str {
+    match failure {
+        Failure::Start => tr("The stream could not start"),
+        Failure::Reconnect => tr("Connection interrupted"),
+        Failure::Stream => tr("The stream ended"),
     }
 }
 
@@ -228,7 +241,7 @@ impl Launcher {
         body: impl Into<String>,
         settings: Option<String>,
     ) {
-        self.connection_failed(launch, body.into(), settings, false);
+        self.connection_failed(launch, body.into(), settings, Failure::Start);
     }
 
     /// Remember the kind of attempt independently of the active worker, which is gone now.
@@ -237,14 +250,19 @@ impl Launcher {
         launch: ConnectingView,
         body: String,
         settings: Option<String>,
-        interrupted: bool,
+        failure: Failure,
     ) {
+        let test = if self.tv && !cfg!(target_os = "tvos") {
+            CardTest::Missing
+        } else {
+            CardTest::Offered
+        };
         self.ask(Dialog::ConnectFailed {
             launch,
-            interrupted,
+            failure,
             body,
             settings,
-            test: CardTest::Offered,
+            test,
         });
     }
 
@@ -255,9 +273,9 @@ impl Launcher {
             Dialog::Message { title, body } | Dialog::WakeFailed { title, body, .. } => {
                 Some(format!("{title}: {body}"))
             }
-            Dialog::ConnectFailed {
-                body, interrupted, ..
-            } => Some(format!("{}: {body}", failure_title(*interrupted))),
+            Dialog::ConnectFailed { body, failure, .. } => {
+                Some(format!("{}: {body}", failure_title(*failure)))
+            }
             _ => None,
         }
     }
@@ -286,6 +304,7 @@ impl Launcher {
     ) {
         let ctx = ui.ctx().clone();
         let screen = ctx.content_rect();
+        let ended: String;
         // A start under way takes precedence over a previous failure. Keep the PC and
         // game of the request, irrespective of changes to the library under the scene.
         let (launch, failed) = match (&view.connecting, &mut self.dialog) {
@@ -294,7 +313,7 @@ impl Launcher {
                 None,
                 Dialog::ConnectFailed {
                     launch,
-                    interrupted,
+                    failure,
                     body,
                     settings,
                     test,
@@ -309,10 +328,17 @@ impl Launcher {
                         Err(std::sync::mpsc::TryRecvError::Empty) => {}
                     }
                 }
-                let (body, primary) = remedy(view.hosts.get(launch.host_id), body);
+                let (advice, primary) = remedy(view.hosts.get(launch.host_id), body);
+                // Why a stream ended stays above what stands in the way of going back to it.
+                let body = if *failure == Failure::Stream && advice != tr(body) {
+                    ended = format!("{}\n\n{advice}", tr(body));
+                    &ended
+                } else {
+                    advice
+                };
                 let card = FailureCard {
                     launch,
-                    interrupted: *interrupted,
+                    failure: *failure,
                     body,
                     primary,
                     settings: settings.as_deref(),
@@ -363,7 +389,7 @@ impl Launcher {
         }
 
         if let Some(card) = failed {
-            let host = launch.host_id;
+            let (host, app) = (launch.host_id, launch.app_id);
             let action = card.draw(ui, std::mem::take(&mut self.focus_dialog));
             // A simultaneous Enter or pointer release must not retry a card dismissed with B.
             let action = if escape { Some(Remedy::Back) } else { action };
@@ -374,13 +400,40 @@ impl Launcher {
                 match action {
                     Remedy::Retry => commands.push(Command::RetryLaunch),
                     Remedy::Apps => commands.push(Command::OpenApps(host)),
-                    Remedy::Settings => self.open_settings(),
+                    Remedy::Pair => commands.push(Command::Pair(host)),
+                    Remedy::Settings => {
+                        self.open_stream_settings(view.hosts.get(host), app, commands)
+                    }
                     Remedy::Test => commands.push(Command::TestConnection),
                     Remedy::Back => {}
                 }
             }
         } else if Self::connecting_words(ui, screen, cover, launch, self.reconnecting) || escape {
             commands.push(Command::CancelConnect);
+        }
+    }
+
+    /// The settings this start used, where they can be changed: the game's own, else its PC's, else
+    /// the profile's in use, else the main ones.
+    fn open_stream_settings(&mut self, host: Option<&Host>, app: i32, commands: &mut Vec<Command>) {
+        if let Some(host) = host {
+            let game = match &host.apps {
+                Apps::Loaded(apps) => apps.iter().find(|a| a.id == app),
+                _ => None,
+            };
+            let own = |o: Option<&crate::config::Overrides>| o.is_some_and(|o| !o.is_empty());
+            if let Some(game) =
+                game.filter(|game| own(host.record.app_settings(&game.uuid, game.id)))
+            {
+                return self.open_app_settings(host.id, host, game.clone());
+            }
+            if own(host.record.settings.as_ref()) {
+                return self.open_host_settings(host.id, host);
+            }
+        }
+        match self.active_profile().map(|profile| profile.id) {
+            Some(profile) => commands.push(Command::ProfileSettings(profile)),
+            None => self.open_settings_section(en("Video")),
         }
     }
 
@@ -541,7 +594,7 @@ impl Launcher {
 
 struct FailureCard<'a> {
     launch: &'a ConnectingView,
-    interrupted: bool,
+    failure: Failure,
     body: &'a str,
     primary: Remedy,
     settings: Option<&'a str>,
@@ -609,7 +662,7 @@ impl FailureCard<'_> {
     fn show(&self, ui: &mut Ui, first: bool) -> Option<Remedy> {
         let short = ui.ctx().content_rect().height() < 560.0;
         let gap = if short { space::S } else { space::M };
-        heading(ui, self.launch, self.interrupted);
+        heading(ui, self.launch, self.failure);
         ui.add_space(gap);
         ui.add(
             egui::Label::new(
@@ -621,8 +674,9 @@ impl FailureCard<'_> {
         );
         ui.add_space(if short { space::M } else { space::L });
         let (label, id) = match self.primary {
-            Remedy::Retry if self.interrupted => (tr("Reconnect"), "launch-retry"),
-            Remedy::Retry => (tr("Try again"), "launch-retry"),
+            Remedy::Retry if self.failure == Failure::Start => (tr("Try again"), "launch-retry"),
+            Remedy::Retry => (tr("Reconnect"), "launch-retry"),
+            Remedy::Pair => (tr("Pair"), "launch-pair"),
             Remedy::Apps => (tr("Choose an app"), "launch-choose"),
             Remedy::Settings => (tr("Stream settings"), "launch-settings"),
             Remedy::Back => (tr("Back"), "launch-back"),
@@ -638,7 +692,10 @@ impl FailureCard<'_> {
             ACTION_SIZE,
             ui.available_width(),
         );
-        if first || self.primary == Remedy::Back {
+        // The PC can be unpaired while the card is up: Pair takes over from the button that went.
+        let orphaned =
+            self.primary == Remedy::Pair && ui.memory(|memory| memory.focused().is_none());
+        if first || orphaned || self.primary == Remedy::Back {
             main.request_focus();
         }
         let mut pressed = main.clicked().then_some(self.primary);
@@ -647,10 +704,11 @@ impl FailureCard<'_> {
         }
         if self.primary == Remedy::Retry {
             ui.add_space(gap);
-            let (running, result) = match self.test {
-                CardTest::Offered => (false, None),
-                CardTest::Running(_) => (true, Some(tr("Testing…"))),
-                CardTest::Done(outcome) => (false, Some(test_words(*outcome))),
+            let test = match self.test {
+                CardTest::Missing => None,
+                CardTest::Offered => Some((false, None)),
+                CardTest::Running(_) => Some((true, Some(tr("Testing…")))),
+                CardTest::Done(outcome) => Some((false, Some(test_words(*outcome)))),
             };
             let mut rows = Vec::new();
             if let Some(line) = self.settings {
@@ -661,12 +719,15 @@ impl FailureCard<'_> {
                     false,
                 ));
             }
-            rows.push((
-                Id::unique("launch-test"),
-                tr("Test the network"),
-                result,
-                running,
-            ));
+            if let Some((running, result)) = test {
+                rows.push((
+                    Id::unique("launch-test"),
+                    tr("Test the network"),
+                    result,
+                    running,
+                ));
+            }
+            let running = matches!(self.test, CardTest::Running(_));
             match card_rows(ui, &rows) {
                 Some(id) if id == Id::unique("launch-settings") => pressed = Some(Remedy::Settings),
                 Some(_) if !running => pressed = Some(Remedy::Test),
@@ -696,6 +757,7 @@ impl FailureCard<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Remedy {
     Retry,
+    Pair,
     Apps,
     Settings,
     Test,
@@ -717,7 +779,7 @@ fn remedy<'a>(pc: Option<&Host>, body: &'a str) -> (&'a str, Remedy) {
         return (body, Remedy::Back);
     }
     if !pc.paired() || body == tr("This PC is not paired.") {
-        return (tr("Pair with this PC first"), Remedy::Back);
+        return (tr("Pair with this PC first"), Remedy::Pair);
     }
     if body == tr(APP_GONE) || body == tr("The PC’s app list has no entry for this game.") {
         return (body, Remedy::Apps);
@@ -733,7 +795,7 @@ fn remedy<'a>(pc: Option<&Host>, body: &'a str) -> (&'a str, Remedy) {
 }
 
 /// The card's heading: a mark, what happened, and the game and PC it happened to.
-fn heading(ui: &mut Ui, launch: &ConnectingView, interrupted: bool) {
+fn heading(ui: &mut Ui, launch: &ConnectingView, failure: Failure) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = space::M;
         let (mark, _) = ui.allocate_exact_size(Vec2::splat(MARK), Sense::hover());
@@ -755,7 +817,7 @@ fn heading(ui: &mut Ui, launch: &ConnectingView, interrupted: bool) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add(
                 egui::Label::new(
-                    RichText::new(failure_title(interrupted))
+                    RichText::new(failure_title(failure))
                         .font(semibold(text::SECTION))
                         .color(*ON_SURFACE),
                 )

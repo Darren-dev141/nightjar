@@ -36,7 +36,7 @@
     <string name="pair_fail">Komputer zakończył parowanie, na przykład dlatego, że kod PIN nie został wpisany na czas. Rozpocznij parowanie ponownie i wpisz nowy kod PIN na komputerze.</string>
     <string name="pair_already_in_progress">Inna prośba o sparowanie oczekuje na zatwierdzenie. Dokończ parowanie na komputerze lub poczekaj, aż prośba wygaśnie, i spróbuj ponownie.</string>
     <string name="wol_pc_online">Komputer jest online</string>
-    <string name="wol_no_mac">Najpierw połącz się, gdy komputer jest włączony.\nZobacz Konfigurację Wake-on-LAN w menu komputera.</string>
+    <string name="wol_no_mac">Nightjar nie może jeszcze wybudzić tego komputera. Włącz go samodzielnie i pozwól Nightjar raz się z nim połączyć. Potem Nightjar może spróbować go wybudzić.</string>
     <string name="wol_waking_pc">Wybudzanie komputera…</string>
     <string name="wol_fail">Nie udało się wysłać pakietów Wake-on-LAN</string>
     <string name="unpair_success">Parowanie usunięte</string>
@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">Dekodowanie wideo wciąż zawodziło.\nUstawienia strumienia zostały zresetowane.</string>
     <string name="error_usb_prohibited">Administrator urządzenia zablokował dostęp do USB.</string>
     <string name="unable_to_pin_shortcut">Twój launcher nie może dodawać skrótów.</string>
-    <string name="video_decoder_init_failed">Nie udało się uruchomić wideo.\nSpróbuj niższej rozdzielczości lub liczby klatek.</string>
-    <string name="no_video_received_error">Nie odebrano wideo od komputera.</string>
-    <string name="no_frame_received_error">Zmniejsz szybkość transmisji lub użyj szybszej sieci.</string>
-    <string name="early_termination_error">Nie udało się uruchomić strumienia.\nZamknij chronione filmy lub uruchom ponownie komputer.</string>
+    <string name="video_decoder_init_failed">Nie udało się uruchomić wideo na tym urządzeniu. Wybierz w ustawieniach niższą rozdzielczość lub inny kodek wideo i spróbuj ponownie.</string>
+    <string name="no_video_received_error">Komputer odpowiedział, ale nie dotarło żadne wideo. Prawdopodobnie zapora blokuje strumień.</string>
+    <string name="no_frame_received_error">Wideo dotarło, ale bez ani jednego pełnego obrazu. Zmniejsz szybkość transmisji lub użyj szybszej sieci i spróbuj ponownie.</string>
+    <string name="early_termination_error">Komputer wyświetla chronione wideo, którego nie można strumieniować. Zamknij je na komputerze i uruchom strumień ponownie.</string>
     <string name="early_stop_error">Komputer zakończył strumień przed pierwszym obrazem.\nGra mogła zostać zamknięta. Uruchom ją ponownie.</string>
     <string name="host_failure_reason">Komputer zgłasza: %1$s</string>
     <string name="frame_conversion_error">Kodowanie wideo na komputerze nie powiodło się.\nWyłącz HDR lub zmień rozdzielczość.</string>
-    <string name="check_ports_msg">Sprawdź zaporę i przekierowanie portów:</string>
+    <string name="check_ports_msg">Porty, które trzeba dopuścić w zaporze komputera, a przy grze przez internet także przekierować na routerze:</string>
     <string name="conn_establishing_title">Łączenie</string>
     <string name="conn_establishing_msg">Nawiązywanie połączenia</string>
     <string name="conn_metered">Ta sieć może naliczać opłaty za dane, a strumieniowanie zużywa ich dużo.</string>
     <string name="conn_starting">Uruchamianie</string>
     <string name="conn_error_title">Nie udało się połączyć</string>
     <string name="conn_terminated_title">Transmisja zakończona</string>
-    <string name="conn_terminated_msg">Połączenie zostało przerwane.</string>
-    <string name="error_code_prefix">Kod błędu:</string>
     <string name="ip_hint">Adres IP lub nazwa komputera</string>
     <string name="searching_pc">Wyszukiwanie komputerów…</string>
     <string name="yes">Tak</string>
@@ -109,7 +107,7 @@
     <string name="addpc_success">Komputer dodany</string>
     <string name="addpc_unknown_host">Nie znaleziono komputera. Sprawdź adres.</string>
     <string name="addpc_enter_ip">Wpisz adres IP lub nazwę komputera</string>
-    <string name="addpc_wrong_sitelocal">Do strumieniowania przez internet użyj publicznego adresu IP routera.</string>
+    <string name="addpc_wrong_sitelocal">Ten adres należy do innej sieci domowej. Połącz to urządzenie z siecią komputera albo użyj VPN lub publicznego adresu routera.</string>
     <string name="title_resolution_list">Rozdzielczość</string>
     <string name="summary_resolution_list">Rozdzielczość obrazu wysyłana przez komputer. Wyższa daje ostrzejszy obraz, ale wymaga więcej pasma i mocy dekodowania.</string>
     <string name="title_fps_list">Liczba klatek</string>
@@ -370,11 +368,11 @@
     <string name="vulkan_reason_start">Nie udało się uruchomić renderera.</string>
     <string name="vulkan_overrides_upscaling">Renderowanie przez Vulkan jest włączone, więc skalowanie nie jest używane.</string>
     <string name="upscaling_vulkan_short">Wyłączone przy renderowaniu przez Vulkan</string>
-    <string name="vulkan_renderer_failed">Renderer Vulkan przestał działać: %1$s\n\nWyłącz „Renderowanie przez Vulkan” w ustawieniach wideo i uruchom strumień ponownie.</string>
-    <string name="stream_vulkan_behind">„Renderowanie przez Vulkan” nie nadąża na tym ekranie. Wyłącz je w ustawieniach wideo, aby obraz był płynny.</string>
+    <string name="vulkan_renderer_failed">Renderer Vulkan przestał działać: %1$s\n\nWyłącz „Renderowanie przez Vulkan” w sekcji Ustawienia, Zaawansowane i uruchom strumień ponownie.</string>
+    <string name="stream_vulkan_behind">„Renderowanie przez Vulkan” nie nadąża na tym ekranie. Wyłącz je w sekcji Ustawienia, Zaawansowane, aby obraz był płynny.</string>
     <string name="vulkan_failure_unknown">nieznany błąd</string>
     <string name="decoder_failed">Dekoder wideo przestał działać: %1$s\n\nUruchom strumień ponownie. Jeśli to się powtórzy, obniż rozdzielczość w ustawieniach.</string>
-    <string name="decoder_failed_vulkan">Dekoder wideo przestał działać: %1$s\n\nWyłącz „Renderowanie przez Vulkan” w ustawieniach wideo lub obniż rozdzielczość, a potem uruchom strumień ponownie.</string>
+    <string name="decoder_failed_vulkan">Dekoder wideo przestał działać: %1$s\n\nWyłącz „Renderowanie przez Vulkan” w sekcji Ustawienia, Zaawansowane lub obniż rozdzielczość, a potem uruchom strumień ponownie.</string>
     <string name="upscaling_fallback">Skalowanie: wyjście bezpośrednie. %1$s</string>
     <string name="upscaling_hdr">HDR/10-bit używa wyjścia bezpośredniego, aby zachować kolory i precyzję.</string>
     <string name="upscaling_pyrowave">Strumienie PyroWave używają SGSR na GPU zarówno dla FSR, jak i SGSR.</string>
@@ -546,7 +544,7 @@
     <string name="wake_relay_sent">Wysłano sygnał wybudzenia. Czekanie na uruchomienie: %1$s…</string>
     <string name="wake_relay_awake">Wybudzono: %1$s.</string>
     <string name="wake_relay_sent_no_answer">Sygnał wybudzenia dotarł do sieci domowej, ale przekaźnik wybudzania przestał odpowiadać. %1$s może się jeszcze uruchamiać, sprawdź ponownie za minutę.</string>
-    <string name="wake_relay_timed_out">Sygnał wybudzenia dotarł do sieci domowej, ale komputer %1$s nie odpowiedział w ciągu 45 sekund. Sprawdź Konfigurację Wake-on-LAN w menu komputera.</string>
+    <string name="wake_relay_timed_out">Sygnał wybudzenia dotarł do sieci domowej, ale komputer %1$s nie odpowiedział w ciągu 45 sekund. Sprawdź, czy Wake-on-LAN jest włączony w jego oprogramowaniu układowym i ustawieniach karty sieciowej.</string>
     <string name="wake_relay_rate_limited">Ostatnio było zbyt wiele próśb o wybudzenie: %1$s. Spróbuj ponownie za %2$d s.</string>
     <string name="wake_relay_refused">Przekaźnik wybudzania odrzucił prośbę. Sprawdź, czy zegar tego urządzenia jest prawidłowy, albo połącz się raz w sieci domowej, aby odświeżyć dostęp do wybudzania.</string>
     <string name="wake_relay_offline">Przekaźnik wybudzania (%1$s) jest offline, więc nie udało się zdalnie wybudzić: %2$s. Włącz przekaźnik albo wybudź %2$s z sieci domowej.</string>
@@ -1123,4 +1121,6 @@
     <string name="low_latency_release_fast_vsync">Szybki V-Sync</string>
     <string name="low_latency_release_immediate">Natychmiastowo</string>
     <string name="tag_unused_fast_vsync_rate">Wymaga zgodnej częstotliwości strumienia i ekranu</string>
+    <string name="stream_ended_by_pc_error">Komputer zakończył strumień z błędem (%1$s). Sprawdź ekran komputera i jego aplikację do strumieniowania, a potem połącz się ponownie.</string>
+    <string name="library_unpaired">%1$s nie rozpoznaje już tego urządzenia. Sparuj je ponownie, aby zobaczyć gry.</string>
 </resources>

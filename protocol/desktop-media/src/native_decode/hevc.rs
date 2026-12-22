@@ -1502,7 +1502,7 @@ fn build_params(sps: &CrosSps, pps: &CrosPps) -> Result<HevcParams, ParseError> 
             palette_predictor_initializer: ext.palette_predictor_initializer,
         }
     });
-    Ok(HevcParams {
+    Ok(HevcParams::new(crate::native_decode::types::HevcParamSet {
         vps,
         video_parameter_set_id: sps.video_parameter_set_id,
         sps_id: sps.seq_parameter_set_id,
@@ -1700,7 +1700,7 @@ fn build_params(sps: &CrosSps, pps: &CrosPps) -> Result<HevcParams, ParseError> 
         pps_range_extension,
         pps_scc_extension_flag: pps.scc_extension_flag,
         pps_scc_extension,
-    })
+    }))
 }
 
 fn map_vps(vps: &CrosVps) -> HevcVpsParams {

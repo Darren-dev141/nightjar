@@ -2,9 +2,11 @@
 <resources>
     <string name="startup_host_message">ПК не вдалося почати цю трансляцію: %1$s (помилка %2$d)</string>
     <string name="startup_launch_cancelled">Запуск скасовано.</string>
-    <string name="startup_confirmation_timed_out">Час на підтвердження минув. Щоб повторити, знову запустіть плитку.</string>
-    <string name="startup_confirmation_rejected">Сеанс на ПК змінився або підтвердження втратило чинність. Знову запустіть плитку.</string>
+    <string name="startup_confirmation_timed_out">Ви не підтвердили вчасно. Запустіть ще раз.</string>
+    <string name="startup_confirmation_rejected">Сеанс на ПК змінився до вашого підтвердження. Запустіть ще раз.</string>
     <string name="decoder_setup_rejected">Відеодекодер цього пристрою (%1$s) не зміг запустити %2$s у %3$dx%4$d при %5$d кадр/с: %6$s. Причина не в ПК. У налаштуваннях спробуйте H.264, нижчу роздільність або меншу частоту кадрів. Якщо це повторюється, скористайтеся «Повідомити про проблему».</string>
     <string name="decoder_setup_none">На цьому пристрої немає відеодекодера для %1$s. Виберіть інший відеокодек у налаштуваннях.</string>
     <string name="pyrowave_link_notice">PyroWave за %1$dx%2$d і %3$d кадрів/с потребує %4$d Мбіт/с; це може бути більше, ніж пропускає це з’єднання (%5$d Мбіт/с). Зменште роздільну здатність або частоту кадрів чи використайте HEVC або AV1.</string>
+    <string name="startup_not_started">Не вдалося запустити трансляцію (помилка %1$s). Спробуйте ще раз. Якщо це повторюється, оновіть Nightjar і застосунок для трансляції на ПК.</string>
+    <string name="startup_audio_failed">Не вдалося запустити звук на цьому пристрої. Перевірте аудіовихід і спробуйте ще раз.</string>
 </resources>

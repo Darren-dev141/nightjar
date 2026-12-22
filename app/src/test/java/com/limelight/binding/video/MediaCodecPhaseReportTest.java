@@ -110,6 +110,29 @@ public class MediaCodecPhaseReportTest {
         }
     }
 
+    @Test public void lowestLatencyGivesAHoldBackThoughLateFramesKeepReturning() {
+        long period = 8_333_333L;
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);
+            renderer.setStreamFrameRateMilliHz(120_000);
+            renderer.vsyncIntervalNs = period;
+            renderer.refreshSlotsEnabled = true;
+            int held = 0;
+            for (int i = 0; i < 600; i++) {
+                long sync = VSYNC_NS + i * period;
+                renderer.onFrameTimeline(sync, sync + 2 * period, sync + period);
+                // Every half second one frame misses the refresh the others make.
+                boolean late = i % 60 == 0 && i > 0;
+                long ready = sync + (late ? period + 1_000_000L : 5_000_000L);
+                long stamp = renderer.vsyncPacer.latencyDisplayNs(ready);
+                if (late || stamp == ready) continue;
+                held++;
+                assertTrue("still held " + i % 60 + " frames after a late one", i % 60 <= 38);
+            }
+            assertTrue("a late frame leaves a hold behind", held > 0);
+        }
+    }
+
     @Test public void fastPanelAgesTheCallbackIndependentlyOfItsEarlierGridAnchor() {
         long period = 8_333_333L;
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
@@ -522,6 +545,32 @@ public class MediaCodecPhaseReportTest {
             } finally {
                 OneFrameCodec.onHandoff = null;
                 renderer.videoDecoder.release();
+            }
+        }
+    }
+
+    // fastPanelSeparatesTheFirstRealCollisionAndKeepsReportingReadiness covers Lowest latency, which asks for none.
+    @Test public void evenPacingAtThePanelRateAsksForRoomBeforeTheLatch() {
+        for (boolean smoothest : new boolean[] {false, true}) {
+            for (int rate : new int[] {100_000, 60_000}) {
+                try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+                    MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);
+                    renderer.prefs.framePacing = smoothest ? PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS :
+                            PreferenceConfiguration.FRAME_PACING_BALANCED;
+                    renderer.setStreamFrameRateMilliHz(rate);
+                    renderer.refreshSlotsEnabled = true;
+                    SlackBridge.slacks.clear();
+                    samplePhase(renderer);
+                    long ready = VSYNC_NS + 5_000_000L;
+                    if (smoothest) renderer.vsyncPacer.smoothDisplayNs(ready);
+                    else renderer.vsyncPacer.planRefreshSlot(ready);
+                    // Only a stream at the panel's rate gives each frame its own refresh.
+                    boolean planned = rate == 100_000;
+                    assertEquals(planned ? 1 : 0, renderer.refreshSlots.planned());
+                    report(renderer, ready);
+                    assertEquals(Collections.singletonList(
+                            3_000_000L - (planned ? MediaCodecDecoderRenderer.SCHEDULED_LATCH_ROOM_NS : 0)), SlackBridge.slacks);
+                }
             }
         }
     }

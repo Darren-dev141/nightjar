@@ -37,7 +37,7 @@ use super::{DecodeStatus, Shared, VideoDecoder, error, now_us};
 use crate::control::driver::ControlHandle;
 #[cfg(test)]
 use crate::video::Frame;
-use crate::video::{FrameType, VideoReceiver, VideoSignal, VideoStats};
+use crate::video::{FrameType, ReceiveDatagram, VideoReceiver, VideoSignal, VideoStats};
 
 /// No video packet, or no complete key frame after the first packet, for this long ends the
 /// stream (`FIRST_FRAME_TIMEOUT_SEC`).
@@ -568,8 +568,7 @@ fn receive_thread(
                             last_published_stats: &mut last_published_stats,
                         },
                         0,
-                        |_| &[],
-                        |_| None,
+                        &mut batch,
                         |signals| route(&control, signals),
                     );
                     continue;
@@ -647,8 +646,7 @@ fn receive_thread(
                         last_published_stats: &mut last_published_stats,
                     },
                     0,
-                    |_| &[],
-                    |_| None,
+                    &mut batch,
                     |signals| route(&control, signals),
                 );
             }
@@ -677,8 +675,7 @@ fn receive_thread(
                 last_published_stats: &mut last_published_stats,
             },
             count,
-            |i| batch.datagram(i),
-            |i| batch.arrival_us(i),
+            &mut batch,
             |signals| route(&control, signals),
         );
         // Datagrams that completed no frame (a held request needs a frame or this to go out).
@@ -779,17 +776,44 @@ fn receive_batch_stamped<'b>(
             last_published_stats: &mut last_published_stats,
         },
         count,
-        datagram_at,
-        arrival_at,
+        TestBatch(datagram_at, arrival_at, std::marker::PhantomData),
         route_signals,
     )
 }
 
-fn receive_batch_stamped_inner<'b>(
+/// The socket lends one slot at a time. Tracing reads it before any in-place work.
+trait BatchPackets {
+    fn packet(&mut self, index: usize, writable: bool) -> (ReceiveDatagram<'_>, Option<u64>);
+}
+
+impl BatchPackets for &mut net::BatchReceiver {
+    fn packet(&mut self, index: usize, writable: bool) -> (ReceiveDatagram<'_>, Option<u64>) {
+        let arrival = self.arrival_us(index);
+        let packet = if writable {
+            ReceiveDatagram::Slot(self.datagram_mut(index))
+        } else {
+            ReceiveDatagram::Shared(self.datagram(index))
+        };
+        (packet, arrival)
+    }
+}
+
+#[cfg(test)]
+struct TestBatch<'a, F, G>(F, G, std::marker::PhantomData<&'a [u8]>);
+
+#[cfg(test)]
+impl<'a, F: Fn(usize) -> &'a [u8], G: Fn(usize) -> Option<u64>> BatchPackets
+    for TestBatch<'a, F, G>
+{
+    fn packet(&mut self, index: usize, _: bool) -> (ReceiveDatagram<'_>, Option<u64>) {
+        (ReceiveDatagram::Shared(self.0(index)), self.1(index))
+    }
+}
+
+fn receive_batch_stamped_inner(
     ctx: ReceiveBatchCtx<'_>,
     count: usize,
-    datagram_at: impl Fn(usize) -> &'b [u8],
-    arrival_at: impl Fn(usize) -> Option<u64>,
+    mut packets: impl BatchPackets,
     mut route_signals: impl FnMut(&mut Vec<VideoSignal>),
 ) -> Option<u64> {
     let ReceiveBatchCtx {
@@ -834,12 +858,11 @@ fn receive_batch_stamped_inner<'b>(
                 let (packet, now) = if let Some(now) = resume_at.take() {
                     (None, now)
                 } else {
-                    let datagram = datagram_at(next);
-                    let arrival = arrival_at(next);
+                    let (datagram, arrival) = packets.packet(next, receiver.can_decrypt_in_slot());
                     next += 1;
                     let now = arrival.unwrap_or_else(|| *section_us.get_or_insert_with(now_us));
                     if let Some(trace) = trace.as_mut() {
-                        trace.push(now, datagram);
+                        trace.push(now, datagram.as_ref());
                     }
                     (Some(datagram), now)
                 };

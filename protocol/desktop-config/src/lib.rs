@@ -6,6 +6,7 @@ pub const VERSION: &str = env!("NIGHTJAR_VERSION");
 
 pub mod app_types;
 pub mod config;
+pub mod failure_text;
 pub mod gamepad_types;
 pub mod host_error;
 pub mod hosts_types;

@@ -196,6 +196,7 @@ mod mock_va {
         pub create_context_calls: usize,
         pub destroy_context_ids: Vec<u32>,
         pub destroy_buffer_ids: Vec<u32>,
+        pub rendered: Vec<Vec<u32>>,
         pub begin_picture_calls: usize,
         pub end_picture_calls: usize,
         pub terminate_calls: usize,
@@ -231,6 +232,7 @@ mod mock_va {
                 create_context_calls: s.create_context_calls,
                 destroy_context_ids: s.destroy_context_ids.clone(),
                 destroy_buffer_ids: s.destroy_buffer_ids.clone(),
+                rendered: s.rendered.clone(),
                 begin_picture_calls: s.begin_picture_calls,
                 end_picture_calls: s.end_picture_calls,
                 terminate_calls: s.terminate_calls,
@@ -467,10 +469,16 @@ mod mock_va {
     unsafe extern "C" fn render_picture(
         _display: *mut c_void,
         _ctx: u32,
-        _bufs: *mut u32,
-        _num: c_int,
+        bufs: *mut u32,
+        num: c_int,
     ) -> c_int {
-        let fail = STATE.with(|cell| cell.borrow().fail_render_picture);
+        // SAFETY: render_buffers passed its live contiguous slice of IDs.
+        let ids = unsafe { std::slice::from_raw_parts(bufs, num as usize) };
+        let fail = STATE.with(|cell| {
+            let mut state = cell.borrow_mut();
+            state.rendered.push(ids.to_vec());
+            state.fail_render_picture
+        });
         if fail { -4 } else { 0 }
     }
 
@@ -647,6 +655,9 @@ fn decode_passes_borrowed_slice_pointers_without_heap_copy() {
 
     let _pic = session.decode_h264(&au, &info).unwrap();
     let st = mock_va::snapshot();
+    assert_eq!(st.rendered.len(), 1);
+    assert_eq!(st.rendered[0], st.destroy_buffer_ids);
+    assert!(st.rendered[0].windows(2).all(|pair| pair[0] < pair[1]));
     assert!(!st.slice_data_ptrs.is_empty());
     let start = au.as_ptr() as usize;
     let end = start + au.len();

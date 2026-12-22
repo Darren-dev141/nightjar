@@ -570,7 +570,7 @@ impl VideoTexture {
         self.run_upload(visible, is_plain, |this| match &decoded.picture {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             media::Picture::GpuPlanes { lease, fence_value } => {
-                this.upload_planes(renderer, setup, lease, *fence_value)
+                !lease.is_taken() && this.upload_planes(renderer, setup, lease, *fence_value)
             }
             #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
             media::Picture::GpuPlanes { .. } => false,
@@ -629,7 +629,7 @@ impl VideoTexture {
         self.run_upload(visible, is_plain, |this| match &decoded.picture {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             media::Picture::GpuPlanes { lease, fence_value } => {
-                this.upload_planes(renderer, setup, lease, *fence_value)
+                !lease.is_taken() && this.upload_planes(renderer, setup, lease, *fence_value)
             }
             #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
             media::Picture::GpuPlanes { .. } => false,
@@ -2421,19 +2421,6 @@ impl VideoTexture {
     pub fn copy_held(&mut self) {}
 }
 
-/// Whether `copy_d3d12_lease` must mark the lease copy-signalled: exactly once the
-/// copy is queued (`copy_queued`), whatever the `Signal` that follows it did
-/// (`signal_queued`). Before the copy is queued a failure leaves nothing reading
-/// the transient, so reuse needs no wait; after it, marking is what makes the
-/// session wait (bounded) on the presenter fence instead of overwriting the
-/// transient under the queued copy. Pure, so the ordering invariant is testable
-/// without D3D12 execution.
-#[cfg(windows)]
-fn d3d12_presenter_must_mark(copy_queued: bool, signal_queued: bool) -> bool {
-    let _ = signal_queued;
-    copy_queued
-}
-
 /// A D3D12VA lease opened on the presenter device with both shared fences opened and
 /// the immediate context ready: the setup phase `copy_d3d12_lease` (4:2:0) and
 /// `draw_d3d12_lease_444` (packed 4:4:4) share, with nothing queued yet.
@@ -2445,6 +2432,32 @@ struct OpenedD3d12Lease {
     desc: windows::Win32::Graphics::Direct3D11::D3D11_TEXTURE2D_DESC,
     session_fence11: windows::Win32::Graphics::Direct3D11::ID3D11Fence,
     presenter_fence11: windows::Win32::Graphics::Direct3D11::ID3D11Fence,
+}
+
+#[cfg(windows)]
+impl OpenedD3d12Lease {
+    /// Finish either a 4:2:0 copy or a packed 4:4:4 draw. An unmarked
+    /// transient means no read was queued, so record even a failed Signal.
+    fn finish_read(
+        &self,
+        lease: &crate::native_decode::d3d12_decode::OutputLease,
+    ) -> Result<(), String> {
+        // SAFETY: the live shared fence belongs to this presenter device.
+        if let Err(e) = unsafe {
+            self.context4
+                .Signal(&self.presenter_fence11, lease.presenter_fence_value())
+        } {
+            lease.mark_presenter_signal_failed();
+            return Err(format!(
+                "signalling the native D3D12VA presenter fence: {e}"
+            ));
+        }
+        lease.mark_presenter_copy_signalled();
+        // SAFETY: this live immediate context must submit the signal even
+        // when there is no subsequent Present to flush it.
+        unsafe { self.context.Flush() };
+        Ok(())
+    }
 }
 
 #[cfg(windows)]
@@ -2707,7 +2720,7 @@ fn open_d3d12_lease(
 /// The copy is queued behind `ID3D11DeviceContext4::Wait`, and `Context4::Signal` is
 /// queued behind the copy and immediately flushed (non-blocking) so WDDM dispatches the
 /// cross-device signal to D3D12 `copy_queue.Wait` even if `Present()` does not run next.
-/// Once the copy is queued the lease is always marked (`d3d12_presenter_must_mark`).
+/// A failed signal prevents the decoder from reusing this transient.
 #[cfg(windows)]
 fn copy_d3d12_lease(
     renderer: *mut SDL_Renderer,
@@ -2758,30 +2771,11 @@ fn copy_d3d12_lease(
             Some(&region),
         );
     }
-    // SAFETY: `presenter_fence11` is live on the presenter device; the signal queues
-    // on the immediate context behind the copy above.
-    let signalled = unsafe {
-        opened_lease.context4.Signal(
-            &opened_lease.presenter_fence11,
-            lease.presenter_fence_value(),
-        )
-    };
-    if d3d12_presenter_must_mark(true, signalled.is_ok()) {
-        lease.mark_presenter_copy_signalled();
-    }
-    if let Err(e) = signalled {
+    let signal = opened_lease.finish_read(lease);
+    if signal.is_err() {
         cache.clear();
-        return Err(format!(
-            "signalling the native D3D12VA presenter fence: {e}"
-        ));
     }
-    // Flush without blocking so WDDM submits the cross-device fence signal immediately
-    // for D3D12 `copy_queue.Wait` even if `Present()` does not run right away.
-    // SAFETY: `opened_lease.context` is live on the presenter device for this call.
-    unsafe {
-        opened_lease.context.Flush();
-    }
-    Ok(())
+    signal
 }
 
 /// Draws a packed 4:4:4 lease's slice 0 through `pass` (the 4:4:4 surface entry):
@@ -2821,31 +2815,12 @@ fn draw_d3d12_lease_444(
         parameters,
         &mut |submit: &mut dyn FnMut()| submit(),
     );
-    // SAFETY: `presenter_fence11` is live on the presenter device; the signal queues
-    // on the immediate context behind the draw above.
-    let signalled = unsafe {
-        opened_lease.context4.Signal(
-            &opened_lease.presenter_fence11,
-            lease.presenter_fence_value(),
-        )
-    };
-    if d3d12_presenter_must_mark(true, signalled.is_ok()) {
-        lease.mark_presenter_copy_signalled();
-    }
-    if signalled.is_ok() {
-        // Flush without blocking so WDDM submits the cross-device fence signal immediately
-        // for D3D12 `copy_queue.Wait` even if `Present()` does not run right away.
-        // SAFETY: `opened_lease.context` is live on the presenter device for this call.
-        unsafe {
-            opened_lease.context.Flush();
-        }
-    }
+    let signalled = opened_lease.finish_read(lease);
     if drawn.is_err() || signalled.is_err() {
         cache.clear();
     }
     drawn.map_err(|e| format!("drawing the native D3D12VA 4:4:4 picture failed: {e}"))?;
-    signalled.map_err(|e| format!("signalling the native D3D12VA presenter fence: {e}"))?;
-    Ok(())
+    signalled
 }
 
 /// Whether a Linux native Vulkan video image format carries 4:4:4 chroma planes.
@@ -2995,19 +2970,6 @@ mod d3d12_tests {
             !ok((1920, 1088), (0, 0), false, nv12, (1920, 1088)),
             "no display size"
         );
-    }
-
-    #[test]
-    fn a_queued_d3d12_copy_always_marks_the_lease_for_reuse_waiting() {
-        // Before the copy is queued (setup/Wait failure): nothing reads the
-        // transient, so no mark and the session's reuse waits nothing.
-        assert!(!d3d12_presenter_must_mark(false, false));
-        assert!(!d3d12_presenter_must_mark(false, true));
-        // Once queued: always mark, whatever the Signal did — a failed Signal
-        // then costs the session a bounded reuse-wait timeout (visible decode
-        // failure), never an overwrite of the transient under the queued copy.
-        assert!(d3d12_presenter_must_mark(true, true));
-        assert!(d3d12_presenter_must_mark(true, false));
     }
 }
 

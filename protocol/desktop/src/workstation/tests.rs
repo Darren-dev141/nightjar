@@ -2052,7 +2052,6 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
 fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_viewer_sync() {
     use nightjar_core::http::native_api::workstation::{ViewerEntry, Viewers};
     use nightjar_desktop_ui::ui::work::WorkMember;
-    use std::time::Duration;
 
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
@@ -2067,19 +2066,10 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
         &mut hosts,
     );
 
-    let server = bind_loopback(&identity);
-    let port = server.port();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let server_thread = std::thread::spawn(move || {
-        let mut tr = server
-            .accept_transport("b5_sync_tok", 7, Duration::from_secs(5))
-            .unwrap();
-        let _ = done_rx.recv();
-        tr.close();
-    });
+    let mut server = PassiveLoopbackServer::spawn(&identity, "b5_sync_tok", 7);
 
     // Initial `"apps"` attachment initializes BOTH WorkHostState and Runtime windows to AppWindows!
-    let ticket = control_ticket("b5_sync_tok", 7, "apps", port);
+    let ticket = control_ticket("b5_sync_tok", 7, "apps", server.port());
     deliver_ticket(
         &mut coord,
         &mut launcher,
@@ -2089,6 +2079,7 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
         SessionAction::Start {},
         ticket,
     );
+    server.wait_accepted();
     assert_eq!(
         hosts
             .get(id)
@@ -2264,9 +2255,8 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
     assert!(work_after.viewers.is_empty());
     assert_eq!(work_after.presentation, PresentationMode::Desktop);
 
-    let _ = done_tx.send(());
     coord.shutdown();
-    server_thread.join().unwrap();
+    server.close();
 }
 
 #[test]

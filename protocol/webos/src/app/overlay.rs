@@ -49,6 +49,7 @@ pub(super) struct Overlay {
     pub(super) toast: Option<(String, Instant)>,
     pub(super) stats: Vec<(String, String)>,
     pub(super) sample: Option<(Instant, u64, u64)>,
+    pub(super) timing: crate::media::Timing,
     pub(super) poor: bool,
     /// The bitrate the Picture card's slider shows, and a change on its way to the PC.
     pub(super) bitrate_kbps: u32,
@@ -93,6 +94,7 @@ impl Default for Overlay {
             toast: None,
             stats: Vec::new(),
             sample: None,
+            timing: crate::media::Timing::default(),
             poor: false,
             bitrate_kbps: 0,
             bitrate_busy: false,
