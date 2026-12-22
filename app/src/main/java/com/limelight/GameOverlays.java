@@ -113,6 +113,9 @@ final class GameOverlays {
             }
         }
         setNoFrameRatePreference(game.streamMenuHint);
+        setNoFrameRatePreference(game.findViewById(R.id.callNotice));
+        setNoFrameRatePreference(game.findViewById(R.id.callNoticeText));
+        setNoFrameRatePreference(game.findViewById(R.id.callNoticeKeep));
         setNoFrameRatePreference(game.notificationOverlayView);
         setNoFrameRatePreference(game.findViewById(R.id.backgroundTouchView));
         setNoFrameRatePreference(game.findViewById(R.id.localCursor));
@@ -168,7 +171,7 @@ final class GameOverlays {
     void showStreamMenuHint() {
         if ((game.prefConfig != null && game.prefConfig.disableWarnings)
                 || !game.foreground || !game.connected || game.isFinishing() || game.streamMenu != null || game.streamMenuHint == null ||
-                game.isHidingOverlays || com.limelight.ui.StreamMenuHint.seen(game)) {
+                game.isHidingOverlays || game.callNotice.showing() || com.limelight.ui.StreamMenuHint.seen(game)) {
             return;
         }
         String text = streamMenuHintText();
@@ -302,17 +305,21 @@ final class GameOverlays {
     }
 
     /**
-     * Puts the first-stream hint where it stands clear of the performance overlay and visible on-screen
-     * controls: below them when they share the hint's columns at the top, at the top otherwise.
+     * Puts the first-stream hint, or what a call says in its place, where it stands clear of the performance overlay
+     * and visible on-screen controls: below them when they share the hint's columns at the top, at the top otherwise.
      */
     void placeStreamMenuHint() {
-        if (game.streamMenuHint != null && game.streamMenuHint.getVisibility() == View.VISIBLE) {
+        placeStreamMenuHint(game.streamMenuHint);
+        placeStreamMenuHint(game.findViewById(R.id.callNotice));
+    }
+
+    private void placeStreamMenuHint(View hint) {
+        if (hint != null && hint.getVisibility() == View.VISIBLE) {
             View localOverlay = game.externalPresentation == null
                     ? game.performanceOverlayScroll
                     : game.findViewById(R.id.performanceOverlayScroll);
             if (localOverlay != null) {
-                com.limelight.ui.StreamMenuHint.place(
-                        game.streamMenuHint, localOverlay, this::collectOverlayObstacles);
+                com.limelight.ui.StreamMenuHint.place(hint, localOverlay, this::collectOverlayObstacles);
             }
         }
     }

@@ -403,6 +403,7 @@ public class SettingsKeysTest {
         reads.put("audio_output_device", new Read("auto", "hdmi", c -> c.audioOutputDevice));
         reads.put("checkbox_mute_audio", new Read(false, true, c -> c.muteAudio));
         reads.put("checkbox_mute_on_focus_loss", new Read(false, true, c -> c.muteOnFocusLoss));
+        reads.put("list_during_calls", new Read("pause", "keep", c -> c.keepPlayingDuringCalls));
         reads.put("checkbox_dual_screen", new Read(false, true, c -> c.dualScreen));
         reads.put("list_resolution_screen2", new Read("native", "1920x1080", c -> c.secondScreenResolution));
         reads.put("checkbox_enable_perf_overlay", new Read(false, true, c -> c.enablePerfOverlay));

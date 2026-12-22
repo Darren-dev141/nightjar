@@ -236,6 +236,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public boolean muteAudio;
     /** Mute in background: silence while another app is in front ({@code GameLifecycle.followFocusForAudio}). */
     public boolean muteOnFocusLoss;
+    /** During calls: a call in another app leaves the sound and the microphone on. A phone call always pauses them. */
+    public boolean keepPlayingDuringCalls;
     public boolean dualScreen;
     public String secondScreenResolution = SECOND_SCREEN_NATIVE;
     public boolean audioPassthrough;

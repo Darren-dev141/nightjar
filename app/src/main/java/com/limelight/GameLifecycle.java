@@ -52,6 +52,11 @@ final class GameLifecycle {
     private boolean topResumedActivity;
     private boolean callMuted;
     private boolean audioFocusMuted;
+    // The call on this device now: any, and one by phone.
+    private boolean inCall;
+    private boolean phoneCall;
+    // The player chose Keep playing during the call that is on.
+    private boolean keepPlaying;
     // The microphone was unmuted until the call muted it: only then does the call unmute it
     // again, so a user's own mute is never undone by a call ending.
     private boolean mutedMicForCall;
@@ -228,6 +233,7 @@ final class GameLifecycle {
                 game.overlays.setPerformanceOverlayVisible(false);
                 game.notificationOverlayView.setVisibility(View.GONE);
                 game.overlays.dismissStreamMenuHint(false);
+                game.callNotice.refresh();
                 game.radialWheel.dismiss(false);
 
                 // Disable sensors while in PiP mode
@@ -270,6 +276,7 @@ final class GameLifecycle {
                 }
 
                 game.notificationOverlayView.setVisibility(game.requestedNotificationOverlayVisibility);
+                game.callNotice.refresh();
 
                 // Enable sensors again after exiting PiP
                 game.controllerHandler.enableSensors();
@@ -393,7 +400,10 @@ final class GameLifecycle {
      */
     void startCallAudioWatch() {
         if (audioManager != null || DualScreen.isSecond(game.getIntent())) return;
+        // A reconnect in the call in which the player chose Keep playing. Had that call ended, the old screen would
+        // have dropped the choice.
         GameLifecycle replaced = soundOwner;
+        keepPlaying = replaced != null && replaced != this && replaced.keepPlaying;
         soundOwner = this;
         audioManager = (AudioManager) game.getSystemService(Context.AUDIO_SERVICE);
         if (audioManager == null) return;
@@ -427,7 +437,9 @@ final class GameLifecycle {
             mutedMicForCall = false;
         } else {
             restoreMicAfterCall();
+            game.callNotice.update(false, false);
         }
+        inCall = phoneCall = keepPlaying = false;
         if (callMuted || audioFocusMuted) {
             callMuted = false;
             audioFocusMuted = false;
@@ -520,12 +532,40 @@ final class GameLifecycle {
 
     // On the main thread (mode listener executor, or the poll above).
     private void onCallMode(int mode) {
-        boolean inCall = MicOnlySession.isCall(mode);
-        if (inCall == callMuted) return;
-        callMuted = inCall;
-        LimeLog.info(inCall ? "A call started on this device: silencing stream audio and the microphone"
-                : "The call on this device ended: stream audio and microphone restored");
-        if (inCall) {
+        inCall = MicOnlySession.isCall(mode);
+        phoneCall = MicOnlySession.isPhoneCall(mode);
+        // The choice ends with the call it was made in, and with a phone call that comes in between.
+        if (!inCall || phoneCall) keepPlaying = false;
+        followCall();
+    }
+
+    /** Keep playing: a call in another app no longer pauses the sound and the microphone. A phone call always does. */
+    void keepPlayingDuringCall() {
+        if (!inCall || phoneCall) return;
+        LimeLog.info("Keep playing during this call");
+        keepPlaying = true;
+        followCall();
+    }
+
+    private void followCall() {
+        boolean keeps = keepPlaying || (game.prefConfig != null && game.prefConfig.keepPlayingDuringCalls);
+        boolean paused = inCall && (phoneCall || !keeps);
+        if (paused != callMuted) pauseForCall(paused);
+        game.callNotice.update(paused && playsOrRecords(), !phoneCall);
+    }
+
+    // Without sound and without a microphone there is nothing to say.
+    private boolean playsOrRecords() {
+        if (game.prefConfig == null) return true;
+        boolean plays = !game.prefConfig.muteAudio && (game.app == null || game.app.getRole() != NvApp.Role.INPUT_ONLY);
+        return plays || game.prefConfig.enableMic;
+    }
+
+    private void pauseForCall(boolean paused) {
+        callMuted = paused;
+        LimeLog.info(paused ? "A call is on: silencing stream audio and the microphone"
+                : "The call ended or the player keeps playing: stream audio and microphone restored");
+        if (paused) {
             requestTransientAudioFocus();
             if (game.conn != null && !game.conn.isMicrophoneMuted()) {
                 game.conn.setMicrophoneMuted(true);
@@ -695,6 +735,7 @@ final class GameLifecycle {
 
     void onResume() {
         game.foreground = true;
+        game.callNotice.refresh();
         if (game.audioHapticsEngine != null) {
             game.audioHapticsEngine.setPaused(false);
         }
@@ -745,6 +786,7 @@ final class GameLifecycle {
         // Shown again on the next stream unless it was read.
         game.overlays.dismissStreamMenuHint(false);
         game.foreground = false;
+        game.callNotice.refresh();
         if (game.modernController != null) game.modernController.refreshGyro();
         maybeAutoSuspendForSleep(game.isScreenInteractive());
         if (game.audioHapticsEngine != null) {

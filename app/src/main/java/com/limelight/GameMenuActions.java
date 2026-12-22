@@ -403,6 +403,8 @@ final class GameMenuActions {
                 game.getString(R.string.launch_warning_virtual_display_disabled_by_client));
         options.encoderLoad = game.overlays.encoderLoad();
         options.dvr = game.streamDvr;
+        options.callPaused = game.callNotice.paused();
+        options.keepPlayingOffered = game.callNotice.canKeep();
         options.hostUpdateVersion = com.limelight.computers.HostMenu.streamUpdateOffer(game.conn.getHostDetails());
         options.privacyCurtainOffered = hostActions.offersPrivacyCurtain();
         options.privacyCurtainStatus = hostActions.privacyCurtainStatus();
@@ -501,6 +503,7 @@ final class GameMenuActions {
             case UPDATE_HOST: action = this::confirmUpdateHost; break;
             case SWITCH_DISPLAY: action = hostActions::showSwitchDisplayPicker; break;
             case SCREENSHOT: action = this::captureStreamScreenshot; break;
+            case KEEP_PLAYING: action = game.lifecycle::keepPlayingDuringCall; break;
             case SUSPEND_GAME:
             case RESUME_GAME: action = () -> hostActions.quickSuspend.choose(item); break;
             case SAVE_CLIP:

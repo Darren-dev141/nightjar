@@ -55,6 +55,9 @@ final class StreamMenuModulePage {
     private StepSlider bitrateSlider, volumeSlider;
     private TextView bitrateShown, volumeShown, audioNote, launchNotice, encoderLoad, dvrSaveNote, dvrRecordNote;
     private MaterialButton hostUpdateBanner;
+    // What a call paused, on Quick: a line, or the button that turns it on again.
+    private TextView callNote;
+    private MaterialButton keepPlayingBanner;
     private String hostUpdateShown;
     private MenuRow bitrateRow, monitorSwitchRow;
     private TileGrid.Tile streamMuteCard, privacyCurtainCard;
@@ -81,6 +84,8 @@ final class StreamMenuModulePage {
         bitrateShown = volumeShown = audioNote = launchNotice = encoderLoad = dvrSaveNote = dvrRecordNote = null;
         hostUpdateBanner = null;
         hostUpdateShown = null;
+        callNote = null;
+        keepPlayingBanner = null;
         bitrateRow = monitorSwitchRow = null;
         streamMuteCard = privacyCurtainCard = null;
         dvrShown = null;
@@ -142,6 +147,8 @@ final class StreamMenuModulePage {
         boolean monitorSwitch = ControlCenterModel.PICTURE.equals(tab)
                 && o.monitorDisplays != null && o.monitorDisplays.canSwitch();
         boolean screenshot = quick && o.screenshotAvailable;
+        boolean keepPlaying = quick && o.keepPlayingOffered;
+        boolean call = quick && o.callPaused && !o.keepPlayingOffered;
         return audio == (audioNote != null) && notice == (launchNotice != null) && encoder == (encoderLoad != null)
                 && java.util.Objects.equals(dvr, dvrShown)
                 && java.util.Objects.equals(update, hostUpdateShown)
@@ -151,7 +158,8 @@ final class StreamMenuModulePage {
                 && mute == streamMuteShown
                 && curtain == privacyCurtainShown
                 && monitorSwitch == monitorSwitchShown
-                && screenshot == screenshotShown;
+                && screenshot == screenshotShown
+                && keepPlaying == (keepPlayingBanner != null) && call == (callNote != null);
     }
 
     /**
@@ -162,7 +170,7 @@ final class StreamMenuModulePage {
         if (ControlCenterModel.QUICK.equals(page.module) && ((o.launchNotice != null && !o.launchNotice.isEmpty())
                 || (o.hostUpdateVersion != null && !o.hostUpdateVersion.isEmpty())
                 || (o.role == com.limelight.nvstream.http.NvApp.Role.STREAM && o.hostAudioUnread)
-                || o.screenshotAvailable)) return true;
+                || o.screenshotAvailable || o.callPaused)) return true;
         if (ControlCenterModel.AUDIO.equals(page.module) && (o.streamVolumeChange != null || o.streamMuteAvailable)) {
             return true;
         }
@@ -189,6 +197,18 @@ final class StreamMenuModulePage {
     void render(ControlCenterModel.Page page, Options o, List<Entry> offered, Map<String, String> labels,
                 List<KeyboardShortcuts.Shortcut> saved, boolean capsShown) {
         boolean quick = ControlCenterModel.QUICK.equals(page.module);
+        // Above the cards, but not the first one the focus lands on: A pressed too often must not choose it.
+        if (quick && o.keepPlayingOffered) {
+            Entry keepEntry = StreamMenuCatalog.action(Section.QUICK, Item.KEEP_PLAYING, R.string.during_calls_keep, R.drawable.ic_speaker);
+            keepPlayingBanner = view.addUpdateBanner(activity.getString(R.string.during_calls_keep),
+                    activity.getString(R.string.call_paused_stream));
+            keepPlayingBanner.setIconResource(R.drawable.ic_speaker);
+            host.put(keepEntry, keepPlayingBanner);
+            cellsById.put(StreamMenuCatalog.id(Item.KEEP_PLAYING), keepPlayingBanner);
+            keepPlayingBanner.setOnClickListener(pressed -> host.choose(keepEntry));
+        } else if (quick && o.callPaused) {
+            callNote = view.addNotice(R.drawable.ic_info, activity.getString(R.string.call_paused_stream));
+        }
         if (quick && o.launchNotice != null && !o.launchNotice.isEmpty()) {
             launchNotice = view.addNotice(R.drawable.ic_info, o.launchNotice);
         }

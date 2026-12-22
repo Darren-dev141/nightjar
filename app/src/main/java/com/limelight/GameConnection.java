@@ -620,6 +620,7 @@ final class GameConnection {
             game.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             UiHelper.notifyStreamConnected(game);
             game.videoOutput.hideSystemUi(1000);
+            game.callNotice.refresh();
             if (!game.prefConfig.disableWarnings && !StreamMenuHint.seen(game)) {
                 game.bitrateHandler.removeCallbacks(game.showStreamMenuHint);
                 game.bitrateHandler.postDelayed(game.showStreamMenuHint, 1500);

@@ -233,7 +233,7 @@ final class GameStreamUiSetup {
         game.streamMenuHint = game.findViewById(R.id.streamMenuHint);
         game.streamMenuHint.getViewTreeObserver().addOnGlobalLayoutListener(() ->
                 game.overlays.placeStreamMenuHint());
-        StreamGlass.dressHud(game.streamMenuHint, game.notificationOverlayView);
+        StreamGlass.dressHud(game.streamMenuHint, game.findViewById(R.id.callNotice), game.notificationOverlayView);
         game.overlayMode = PerformanceOverlay.normalizeMode(PreferenceManager.getDefaultSharedPreferences(game)
                 .getString("performance_overlay_mode", PerformanceOverlay.MODE_COMPACT));
         game.overlayCorner = OverlayPlacement.Corner.parse(game.prefConfig.overlayPosition);

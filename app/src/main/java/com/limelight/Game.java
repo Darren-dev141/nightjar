@@ -376,6 +376,8 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     // Clipboard sync (0x5508) while this stream's PC runs it.
     com.limelight.utils.ClipboardSync clipboardSync;
     final Runnable showStreamMenuHint = overlays::showStreamMenuHint;
+    // Says that a call paused the sound and the microphone, with the button that turns them on again.
+    final GameCallNotice callNotice = new GameCallNotice(this);
 
     MediaCodecDecoderRenderer decoderRenderer;
     volatile com.limelight.binding.audio.AndroidAudioRenderer audioRenderer;

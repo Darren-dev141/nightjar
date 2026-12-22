@@ -463,6 +463,8 @@ final class PreferenceReader {
                 prefs.getString(AUDIO_PASSTHROUGH_FORMAT_PREF_STRING, "auto"));
         config.muteAudio = prefs.getBoolean(MUTE_AUDIO_PREF_STRING, false);
         config.muteOnFocusLoss = prefs.getBoolean(MUTE_ON_FOCUS_LOSS_PREF_STRING, false);
+        // Anything but the chosen value pauses: nobody's private call reaches the PC by accident.
+        config.keepPlayingDuringCalls = "keep".equals(prefs.getString(DURING_CALLS_PREF_STRING, "pause"));
         config.dualScreen = prefs.getBoolean(DUAL_SCREEN_PREF_STRING, false);
         config.secondScreenResolution = prefs.getString(SECOND_SCREEN_RESOLUTION_PREF_STRING, SECOND_SCREEN_NATIVE);
         config.reduceRefreshRate = prefs.getBoolean(REDUCE_REFRESH_RATE_PREF_STRING, DEFAULT_REDUCE_REFRESH_RATE);
