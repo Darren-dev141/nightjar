@@ -56,6 +56,11 @@ public class StreamMenuModelAndShortcutsTest {
                 TileGrid.Tile out = (TileGrid.Tile) menu.row(DISCONNECT);
                 assertEquals("Y", row.hotkey());
                 assertEquals("X", out.hotkey());
+                // A tile's key stands at its end, so its words end earlier than on one without.
+                TileGrid.Tile keyed = (TileGrid.Tile) menu.reveal(OVERLAY), plain = (TileGrid.Tile) menu.reveal(PC_KEYBOARD);
+                assertEquals("RB", keyed.hotkey());
+                assertNull(plain.hotkey());
+                assertEquals("pad " + pad, pad, keyed.getPaddingEnd() > plain.getPaddingEnd());
                 assertEquals("pad " + pad, pad, row.capShown());
                 assertEquals("pad " + pad, pad, out.capShown());
                 assertEquals("pad " + pad, pad, row.getContentDescription().toString().endsWith(", Y"));

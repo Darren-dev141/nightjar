@@ -105,9 +105,9 @@ public final class TileGrid extends ViewGroup {
     }
 
     /**
-     * A tile. In the Control Center its icon stands before its name and its state ({@link #setCard}), with the controller button that
-     * runs it under the icon. Elsewhere the icon stands over a label of up to two lines, and a way out under the pages has the button at
-     * its end. On, it takes the selected fill and its ink; focused, the app's ring.
+     * A tile. In the Control Center its icon stands before its name and its state ({@link #setCard}); elsewhere the icon stands over a
+     * label of up to two lines. The controller button that runs it stands at the end of a Control Center's tile and of a way out under
+     * the pages. On, it takes the selected fill and its ink; focused, the app's ring.
      */
     public static final class Tile extends MaterialButton {
         private static final float[] NAME_STEPS = {1f, .933f, .867f};
@@ -136,6 +136,7 @@ public final class TileGrid extends ViewGroup {
         /** The controller button that runs it, {@code "Y"}, or null. */
         public void setHotkey(String hotkey) {
             this.hotkey = hotkey;
+            if (card) pad();
             invalidate();
         }
 
@@ -161,7 +162,9 @@ public final class TileGrid extends ViewGroup {
 
         private void pad() {
             int above = Math.round(6 * dp);
-            setPaddingRelative(side + iconSize + iconGap, above, side, above);
+            // The words end before the key, as before the tile's edge.
+            int keyRoom = hotkey != null && capShown ? Math.round(key.width(hotkey) + 8 * dp) : 0;
+            setPaddingRelative(side + iconSize + iconGap, above, side + keyRoom, above);
         }
 
         /** The height and the icon for a window as tall as it is now. */
@@ -210,6 +213,7 @@ public final class TileGrid extends ViewGroup {
         void setCapShown(boolean shown) {
             if (capShown == shown) return;
             capShown = shown;
+            if (card) pad();
             if (!card && hotkeyAtEnd && hotkey != null) {
                 int spacing = Math.round(8 * dp);
                 setPaddingRelative(getPaddingStart(), getPaddingTop(), shown ? spacing * 5 : spacing * 3 / 2, getPaddingBottom());
@@ -283,9 +287,7 @@ public final class TileGrid extends ViewGroup {
             }
             float middle = side + iconSize / 2f;
             if (rtl) middle = getWidth() - middle;
-            float between = 4 * dp;
-            float block = iconSize + (cap ? between + key.height() : 0f);
-            int top = Math.round((getHeight() - block) / 2f);
+            int top = Math.round((getHeight() - iconSize) / 2f);
             if (cardIcon != null) {
                 int left = Math.round(middle - iconSize / 2f);
                 if (cardTint != null) cardIcon.setTint(cardTint.getColorForState(getDrawableState(), getCurrentTextColor()));
@@ -293,7 +295,9 @@ public final class TileGrid extends ViewGroup {
                 cardIcon.setBounds(left, top, left + iconSize, top + iconSize);
                 cardIcon.draw(canvas);
             }
-            if (cap) key.draw(canvas, hotkey, middle, top + iconSize + between + key.height() / 2f, alpha);
+            if (!cap) return;
+            float in = side + key.width(hotkey) / 2f;
+            key.draw(canvas, hotkey, rtl ? in : getWidth() - in, getHeight() / 2f, alpha);
         }
     }
 
