@@ -41,7 +41,7 @@ const WEDGE_ARC_STEPS: usize = 16;
 /// Tessellation subdivisions along the selected sector's outer accent arc.
 const ACCENT_ARC_STEPS: usize = 18;
 
-/// Precomputed unit-circle directions for one radial sector (eliminates ~430 `sincosf` calls/frame).
+/// Precomputed unit-circle directions for one place (eliminates ~430 `sincosf` calls/frame).
 struct SectorUnitGeom {
     arc: [Vec2; WEDGE_ARC_STEPS + 1],
     accent: [Vec2; ACCENT_ARC_STEPS + 1],
@@ -50,8 +50,7 @@ struct SectorUnitGeom {
 
 static WHEEL_UNIT_GEOM: LazyLock<[SectorUnitGeom; SECTOR_COUNT]> = LazyLock::new(|| {
     std::array::from_fn(|idx| {
-        let sector = Sector::ALL[idx];
-        let center_deg = -90.0 + sector.angle_deg();
+        let center_deg = -90.0 + Place::ALL[idx].angle_deg();
         let start_deg = center_deg - SECTOR_SWEEP_DEG * 0.5 + SECTOR_GAP_DEG * 0.5;
         let end_deg = center_deg + SECTOR_SWEEP_DEG * 0.5 - SECTOR_GAP_DEG * 0.5;
         let start_rad = start_deg.to_radians();

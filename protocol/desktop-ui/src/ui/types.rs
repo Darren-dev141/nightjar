@@ -389,6 +389,7 @@ impl Screen {
             | Self::Controllers
             | Self::Shortcuts
             | Self::StreamHotkeys
+            | Self::WheelPlaces
             | Self::About
             | Self::LatencyBenchmark
             | Self::HdrCalibration => Self::Settings,
@@ -415,6 +416,7 @@ impl Screen {
             | Self::Controllers
             | Self::Shortcuts
             | Self::StreamHotkeys
+            | Self::WheelPlaces
             | Self::Help
             | Self::About
             | Self::LatencyBenchmark
