@@ -729,7 +729,8 @@ fn answers_at(hosts: &mut Hosts, id: u64, address: &str) {
 #[test]
 fn a_pin_typed_while_a_poll_finds_the_pcs_other_address_still_pairs() {
     // Alone, beside a second service of the same PC, and beside another PC with a copied ID.
-    let mut copy = saved("pc#copy", FIRST);
+    // The number in its key only tells the two apart; it is no port.
+    let mut copy = saved("pc#48990", FIRST);
     copy.address = "192.0.2.3".into();
     for (other, kept) in [
         (None, true),

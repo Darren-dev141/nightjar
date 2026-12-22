@@ -136,6 +136,11 @@ mod tests {
         }]
     }
 
+    /// Play over the internet on for this PC: the app's own switch is off until the settings are read.
+    fn internet_on() -> Option<crate::config::Overrides> {
+        Some(serde_json::from_str(r#"{"internet_play":true}"#).unwrap())
+    }
+
     fn paired() -> HostRecord {
         HostRecord {
             address: "192.168.50.20".into(),
@@ -191,6 +196,7 @@ mod tests {
             pc.address = address.into();
             pc.manual = true;
             pc.internet_play = Some(reply.clone());
+            pc.settings = internet_on();
             // As its first answer leaves it.
             pc.sync_slots_from_shared();
             assert!(pc.manual_endpoint.is_some());
@@ -229,6 +235,7 @@ mod tests {
             "ab".repeat(32)
         ));
         assert!(setup(&pc, None).key);
+        pc.settings = internet_on();
         let says = |version: u8| {
             ServerInfo::parse(
                 &format!(
