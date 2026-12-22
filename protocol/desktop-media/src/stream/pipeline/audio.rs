@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use super::super::playout::{Fed, Playout};
 use super::{Notice, Shared, lock};
 use crate::media;
-use nightjar_core::session::{self, AudioRenderer, AudioSetup};
+use nightjar_core::session::{self, AudioRenderer, AudioSetup, now_us};
 use sdl3_sys::everything::*;
 
 /// Said when the stream's sound has no output here.
@@ -861,16 +861,12 @@ impl Audio {
     }
 
     fn play_locked(&mut self, packet: Option<&[u8]>, playout: &Arc<Mutex<Playout>>) {
-        enum LogNote {
-            Burst {
-                queued_ms: f64,
-                target_lead_ms: f64,
-                concealed: u64,
-                underruns: u64,
-            },
-            Trimmed {
-                queued_ms: f64,
-            },
+        /// The reserve changed: it now holds sound for `reserve_ms` of lateness.
+        struct LogNote {
+            reserve_ms: f64,
+            queued_ms: f64,
+            concealed: u64,
+            skipped: u64,
         }
         // Apply local stream gain / quick-mute outside `StreamLock` (zero overhead at unity 1.0).
         let local_gain = self.sync_sdl_gain();
@@ -922,7 +918,7 @@ impl Audio {
             }
             let was_routed = playout.is_external_routed();
             let queued = sink.queued();
-            let fed = playout.packet(packet, (queued / bytes_per_sample) as usize);
+            let fed = playout.packet(packet, (queued / bytes_per_sample) as usize, now_us());
             let counters = &self.shared.counters;
             let bytes_per_us = f64::from(rate) * f64::from(bytes_per_sample) / 1_000_000.0;
             counters
@@ -931,36 +927,27 @@ impl Audio {
             counters
                 .audio_concealed
                 .fetch_add(playout.take_concealed(), Ordering::Relaxed);
-            let bursts_started = playout.take_bursts_started();
             let lead = match fed {
                 Fed::Play { lead, underrun } => {
                     if underrun {
                         counters.audio_underruns.fetch_add(1, Ordering::Relaxed);
                     }
-                    if bursts_started {
-                        log_note = Some(LogNote::Burst {
-                            queued_ms: f64::from(queued) / bytes_per_us / 1000.0,
-                            target_lead_ms: (playout.target_lead() as f64) * 1000.0
-                                / f64::from(rate),
-                            concealed: counters.audio_concealed.load(Ordering::Relaxed),
-                            underruns: counters.audio_underruns.load(Ordering::Relaxed),
-                        });
-                    }
                     Some(lead)
                 }
-                Fed::Dropped => {
+                Fed::Skipped => {
                     counters.audio_dropped.fetch_add(1, Ordering::Relaxed);
                     None
                 }
-                Fed::Trimmed => {
-                    counters.audio_dropped.fetch_add(1, Ordering::Relaxed);
-                    log_note = Some(LogNote::Trimmed {
-                        queued_ms: f64::from(queued) / bytes_per_us / 1000.0,
-                    });
-                    None
-                }
-                Fed::Failed => None,
+                Fed::Passed | Fed::Failed => None,
             };
+            if let Some(reserve_ms) = playout.take_reserve_change() {
+                log_note = Some(LogNote {
+                    reserve_ms,
+                    queued_ms: f64::from(queued) / bytes_per_us / 1000.0,
+                    concealed: counters.audio_concealed.load(Ordering::Relaxed),
+                    skipped: counters.audio_dropped.load(Ordering::Relaxed),
+                });
+            }
             if let Some(lead) = lead {
                 let pcm = playout.pcm();
                 if audio_haptics_enabled && channels > 0 {
@@ -1005,23 +992,16 @@ impl Audio {
             );
         }
         self.haptics_mono_scratch = haptics_mono;
-        match log_note {
-            Some(LogNote::Burst {
-                queued_ms,
-                target_lead_ms,
-                concealed,
-                underruns,
-            }) => {
-                eprintln!(
-                    "nightjar: audio: packets arrive in late bursts, keeping them to grow the cushion ({queued_ms:.1} ms queued before feed, target lead {target_lead_ms:.1} ms, concealed {concealed}, underruns {underruns})",
-                );
-            }
-            Some(LogNote::Trimmed { queued_ms }) => {
-                eprintln!(
-                    "nightjar: audio: clock drift, trimmed a packet with {queued_ms:.1} ms queued",
-                );
-            }
-            None => {}
+        if let Some(LogNote {
+            reserve_ms,
+            queued_ms,
+            concealed,
+            skipped,
+        }) = log_note
+        {
+            eprintln!(
+                "nightjar: audio: holding sound for packets up to {reserve_ms:.1} ms late ({queued_ms:.1} ms queued, so far {concealed} concealed, {skipped} left out)",
+            );
         }
     }
 }
@@ -1112,21 +1092,23 @@ impl Drop for StreamLock {
     }
 }
 
-/// SDL wants more than is queued: conceal it. SDL holds the stream's lock, so this never runs
-/// while `play` feeds the stream.
+/// SDL takes a device period, and wants `additional` bytes more than are queued: conceal them.
+/// SDL holds the stream's lock, so this never runs while `play` feeds the stream.
 unsafe extern "C" fn conceal(
     userdata: *mut c_void,
     stream: *mut SDL_AudioStream,
     additional: i32,
     _total: i32,
 ) {
+    // SAFETY: userdata is the `Arc` reference `init` leaked; it outlives the stream.
+    let mut playout = lock(unsafe { &*(userdata as *const Mutex<Playout>) });
+    let now = now_us();
+    playout.taken(now);
     if additional <= 0 {
         return;
     }
-    // SAFETY: userdata is the `Arc` reference `init` leaked; it outlives the stream.
-    let mut playout = lock(unsafe { &*(userdata as *const Mutex<Playout>) });
     let frame_bytes = 4 * playout.channels();
-    let pcm = playout.starve(additional as usize / frame_bytes);
+    let pcm = playout.starve(additional as usize / frame_bytes, now);
     if !pcm.is_empty() {
         // SAFETY: the stream is the one this callback was set on; pcm is valid for the call.
         unsafe {
@@ -1447,7 +1429,7 @@ mod drop_tests {
         let mut playout =
             Playout::with_sample_rate(AudioDecoder::Pcm24 { channels: 2 }, 96_000, 200, 0);
         let wire_pkt = vec![0u8; 200 * 2 * 3];
-        let fed = playout.packet(Some(&wire_pkt), 0);
+        let fed = playout.packet(Some(&wire_pkt), 0, 0);
         // 10 ms lead at 96 kHz = 960 frames, plus 200 decoded frames = 1160 frames (2320 samples).
         assert_eq!(
             fed,
@@ -1474,8 +1456,8 @@ mod drop_tests {
                 pkt.extend_from_slice(&[0x00, 0x00, 0x40]);
             }
             let mut total_out_frames = 0usize;
-            for i in 0..10 {
-                let fed = playout.packet(Some(&pkt), if i == 0 { 0 } else { 480 });
+            for i in 0..10u64 {
+                let fed = playout.packet(Some(&pkt), if i == 0 { 0 } else { 480 }, i * 2_000);
                 let lead = match fed {
                     Fed::Play { lead, .. } => lead,
                     other => panic!("{src_rate} Hz packet {i} unexpected status: {other:?}"),
@@ -1566,7 +1548,7 @@ mod drop_tests {
                         wire.extend_from_slice(&sample.to_le_bytes());
                     }
                 }
-                let Fed::Play { lead, .. } = playout.packet(Some(&wire), 0) else {
+                let Fed::Play { lead, .. } = playout.packet(Some(&wire), 0, 0) else {
                     panic!("expected Play for {channels}ch channel {active_ch}");
                 };
                 let active_pcm = &playout.pcm()[lead * channels..];
@@ -1704,7 +1686,7 @@ mod drop_tests {
                         wire.extend_from_slice(&sample.to_le_bytes());
                     }
                 }
-                let Fed::Play { lead, .. } = playout.packet(Some(&wire), 0) else {
+                let Fed::Play { lead, .. } = playout.packet(Some(&wire), 0, 0) else {
                     panic!("expected Play for {channels}ch channel {active_ch}");
                 };
                 let active_pcm = playout.pcm()[lead * channels..].to_vec();
@@ -1826,7 +1808,7 @@ mod drop_tests {
         let mut playout = Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, 480);
         let pkt: Vec<u8> = (0..480).flat_map(|_| 8192i16.to_le_bytes()).collect();
         assert!(matches!(
-            playout.packet(Some(&pkt), 0),
+            playout.packet(Some(&pkt), 0, 0),
             Fed::Play { lead: 480, .. }
         ));
 
@@ -1839,7 +1821,7 @@ mod drop_tests {
         // true -> true across steady packets and lost packets: never clears main sink again.
         for _ in 0..5 {
             assert_eq!(
-                playout.packet(None, 0),
+                playout.packet(None, 0, 0),
                 Fed::Play {
                     lead: 0,
                     underrun: false,
@@ -1852,14 +1834,14 @@ mod drop_tests {
             "steady external routing must not clear sink per packet"
         );
         assert!(playout.is_external_routed());
-        assert!(playout.starve(480).is_empty());
+        assert!(playout.starve(480, 0).is_empty());
 
         // true -> false: stops playout once so main sink restarts with fresh silence lead.
         apply_external_route_transition(&mut playout, true, false, || clears += 1);
         assert_eq!(clears, 1);
         assert!(!playout.is_external_routed());
         assert_eq!(
-            playout.packet(Some(&pkt), 0),
+            playout.packet(Some(&pkt), 0, 0),
             Fed::Play {
                 lead: 480,
                 underrun: false,

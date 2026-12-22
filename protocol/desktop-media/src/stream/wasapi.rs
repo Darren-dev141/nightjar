@@ -36,6 +36,8 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::core::{GUID, Interface, PCWSTR, implement};
 
+use nightjar_core::session::now_us;
+
 use super::pipeline::lock;
 use super::playout::Playout;
 
@@ -423,10 +425,13 @@ impl Default for Queue {
 pub(super) fn fill(queue: &mut Queue, out: &mut [f32]) {
     let needed = out.len() / CHANNELS;
     let queued = queue.pcm.len() / CHANNELS;
-    if queued < needed
-        && let Some(playout) = queue.playout.clone()
-    {
-        queue.pcm.extend(lock(&playout).starve(needed - queued));
+    if let Some(playout) = queue.playout.clone() {
+        let mut playout = lock(&playout);
+        let now = now_us();
+        playout.taken(now);
+        if queued < needed {
+            queue.pcm.extend(playout.starve(needed - queued, now));
+        }
     }
     let gain = super::pipeline::effective_stream_gain(
         queue.stream_gain.load(Ordering::Relaxed),
@@ -978,7 +983,7 @@ mod tests {
         )));
         let packet = vec![0x40u8; 2 * CHANNELS * 240];
         assert!(matches!(
-            lock(&playout).packet(Some(&packet), 0),
+            lock(&playout).packet(Some(&packet), 0, 0),
             super::super::playout::Fed::Play { .. }
         ));
         let mut queue = Queue {
