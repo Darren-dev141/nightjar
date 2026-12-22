@@ -80,4 +80,21 @@ public class GameTerminationFlowTest {
             cleanupRecovery(game);
         }
     }
+
+    /** A socket's errno is a lost connection, and only the PC's own codes are shown as codes. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void onlyAnErrorOfThePcShowsACode() {
+        Game game = establishedGame();
+        try {
+            for (int code : new int[] {104, 110, 10054}) {
+                assertEquals("code " + code, game.getString(R.string.lost_connection),
+                        GameTerminationFlow.terminationMessage(game, code));
+            }
+            assertEquals(game.getString(R.string.stream_ended_by_pc_error, "0x80004005"),
+                    GameTerminationFlow.terminationMessage(game, 0x80004005));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
 }

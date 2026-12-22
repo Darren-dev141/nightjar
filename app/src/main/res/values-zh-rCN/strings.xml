@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">视频解码持续失败。\n串流设置已重置。</string>
     <string name="error_usb_prohibited">你的设备管理员已阻止 USB 访问。</string>
     <string name="unable_to_pin_shortcut">你的启动器无法添加快捷方式。</string>
-    <string name="video_decoder_init_failed">无法启动视频。\n请尝试更低的分辨率或帧率。</string>
-    <string name="no_video_received_error">没有接收到来自电脑的视频。</string>
-    <string name="no_frame_received_error">请降低码率或使用更快的网络。</string>
-    <string name="early_termination_error">串流启动失败。\n请关闭受保护的视频或重启电脑。</string>
+    <string name="video_decoder_init_failed">无法在此设备上启动视频。请在设置中选择较低的分辨率或其他视频编解码器，然后重试。</string>
+    <string name="no_video_received_error">电脑已响应，但没有收到视频。可能是防火墙阻止了串流。</string>
+    <string name="no_frame_received_error">收到了视频，但没有完整的画面。请降低码率或使用更快的网络，然后重试。</string>
+    <string name="early_termination_error">电脑正在显示受保护的视频，无法串流。请在电脑上关闭它，然后重新开始串流。</string>
     <string name="early_stop_error">电脑在第一帧画面之前结束了串流。\n游戏可能已关闭。请重新启动。</string>
     <string name="host_failure_reason">电脑报告：%1$s</string>
     <string name="frame_conversion_error">电脑上的视频编码失败。\n请关闭 HDR 或更改分辨率。</string>
-    <string name="check_ports_msg">请检查以下端口的防火墙和转发设置：</string>
+    <string name="check_ports_msg">需要在电脑防火墙中放行的端口（通过互联网游玩时还需在路由器上转发）：</string>
     <string name="conn_establishing_title">正在连接</string>
     <string name="conn_establishing_msg">正在启动连接</string>
     <string name="conn_metered">此网络可能按流量计费，而串流会消耗大量流量。</string>
     <string name="conn_starting">正在启动</string>
     <string name="conn_error_title">无法连接</string>
     <string name="conn_terminated_title">串流已结束</string>
-    <string name="conn_terminated_msg">连接已终止。</string>
-    <string name="error_code_prefix">错误代码：</string>
     <string name="ip_hint">IP 地址或电脑名称</string>
     <string name="searching_pc">正在搜索电脑…</string>
     <string name="yes">是</string>
@@ -1117,4 +1115,5 @@
     <string name="low_latency_release_fast_vsync">快速 V-Sync</string>
     <string name="low_latency_release_immediate">即时输出</string>
     <string name="tag_unused_fast_vsync_rate">需要串流帧率与屏幕刷新率一致</string>
+    <string name="stream_ended_by_pc_error">电脑因错误结束了串流（%1$s）。请检查电脑屏幕及其串流应用，然后重新连接。</string>
 </resources>

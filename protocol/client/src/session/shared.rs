@@ -461,7 +461,11 @@ pub(super) fn rtsp_error_code(error: &RtspError) -> i32 {
         RtspError::Status { code, .. } => *code,
         RtspError::Io(e) => e.raw_os_error().unwrap_or(error::FAILED),
         RtspError::PackedRefused(_) => error::PACKED_444_REFUSED,
-        _ => error::FAILED,
+        RtspError::Interrupted => error::FAILED,
+        RtspError::Malformed(_)
+        | RtspError::Encryption(_)
+        | RtspError::Unsupported(_)
+        | RtspError::InvalidConfig(_) => error::UNUSABLE_ANSWER,
     }
 }
 

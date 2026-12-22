@@ -257,6 +257,27 @@ public class GameRecoveryTest {
         }
     }
 
+    /** Video that could not start on this device may start with other settings, or with another try. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aVideoStartFailureOffersAnotherTryAndTheSettings() {
+        Game game = recoveryGame();
+        game.connected = false;
+        game.connecting = true;
+        try {
+            game.stageFailed("video stream establishment", 0, -1);
+            android.app.Dialog dialog = game.streamMenu;
+            assertNotNull(dialog);
+            assertEquals(game.getString(R.string.video_decoder_init_failed),
+                    dialog.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString());
+            for (int button : new int[]{R.id.conn_retry, R.id.conn_settings}) {
+                assertEquals(android.view.View.VISIBLE, dialog.findViewById(button).getVisibility());
+            }
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void aMissingGameOrPairingRequiresANewChoiceAndAnUnsupportedFormatOffersSettings() {
@@ -385,7 +406,7 @@ public class GameRecoveryTest {
                 assertNull(ReflectionHelpers.getField(game, "streamMenu"));
                 if (!recoveryEnabled) {
                     String toast = org.robolectric.shadows.ShadowToast.getTextOfLatestToast();
-                    assertEquals(game.getString(R.string.lost_connection) + "\nError code: -1", toast);
+                    assertEquals(game.getString(R.string.lost_connection), toast);
                 }
                 assertTrue(LimeLog.getRedactedLog().contains("Connection terminated: -1"));
             } finally {
@@ -454,7 +475,7 @@ public class GameRecoveryTest {
             // Not a graceful exit: the reason shows in a message that outlives the stream.
             assertTrue(game.isFinishing());
             String toast = org.robolectric.shadows.ShadowToast.getTextOfLatestToast();
-            assertEquals(game.getString(R.string.lost_connection) + "\nError code: -1", toast);
+            assertEquals(game.getString(R.string.lost_connection), toast);
         } finally {
             cleanupRecovery(game);
         }
@@ -560,7 +581,7 @@ public class GameRecoveryTest {
             assertTrue(game.isFinishing());
             assertNull(ReflectionHelpers.getField(game, "streamMenu"));
             assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
-            assertEquals(game.getString(R.string.conn_terminated_title) + "\nError code: 503",
+            assertEquals(game.getString(R.string.stream_ended_by_pc_error, "503"),
                     org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
         } finally {
             cleanupRecovery(game);
@@ -570,8 +591,8 @@ public class GameRecoveryTest {
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void aHostShutdownOrLostConnectionReturnsToTheListWithAMessageInsteadOfADialog() {
-        // -1 is an ENet disconnect, 110 a connection timeout, 503 and 0x80030020 reasons from the PC.
-        for (int error : new int[] {-1, 110, 10054, 503, 0x80030020}) {
+        // -1 is an ENet disconnect, 110 and 10054 the socket's own errors, 503 a reason from the PC.
+        for (int error : new int[] {-1, 110, 10054, 503}) {
             Game game = establishedGame();
             PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
             prefs.autoReconnect = false;
@@ -583,14 +604,53 @@ public class GameRecoveryTest {
                 assertTrue("code " + error, game.isFinishing());
                 assertNull(ReflectionHelpers.getField(game, "streamMenu"));
                 assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
-                // Android 12+ shows two lines of a text toast: the title and the code.
-                String code = Math.abs(error) > 1000 ? Integer.toHexString(error) : Integer.toString(error);
-                String cause = game.getString(error == -1 ? R.string.lost_connection : R.string.conn_terminated_title);
-                assertEquals("code " + error, cause + "\nError code: " + code,
+                String cause = error == 503 ? game.getString(R.string.stream_ended_by_pc_error, "503")
+                        : game.getString(R.string.lost_connection);
+                assertEquals("code " + error, cause,
                         org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
             } finally {
                 cleanupRecovery(game);
             }
+        }
+    }
+
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void anErrorThePcEndedTheStreamWithKeepsTheDialog() {
+        Game game = establishedGame();
+        PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
+        prefs.autoReconnect = false;
+        ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+            @Override public boolean hasEndedSession() { return false; }
+        });
+        try {
+            game.connectionTerminated(0x80030020);
+            assertFalse(game.isFinishing());
+            assertNotNull(ReflectionHelpers.getField(game, "streamMenu"));
+            assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** A blocked network test is a hint of its own. It used to replace the reason the stream ended. */
+    @Test
+    @Config(shadows = BlockedPortsBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aBlockedNetworkTestKeepsTheReasonTheStreamEnded() {
+        Game game = establishedGame();
+        PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
+        prefs.autoReconnect = false;
+        ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+            @Override public boolean hasEndedSession() { return false; }
+        });
+        try {
+            game.connectionTerminated(-1);
+            assertFalse(game.isFinishing());
+            String cause = game.streamRecovery.lastFailureCause;
+            assertTrue(cause, cause.startsWith(game.getString(R.string.lost_connection)));
+            assertTrue(cause, cause.contains(game.getString(R.string.nettest_text_blocked)));
+        } finally {
+            cleanupRecovery(game);
         }
     }
 

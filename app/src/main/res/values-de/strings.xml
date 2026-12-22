@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">Das Dekodieren des Videos ist wiederholt fehlgeschlagen.\nDie Stream-Einstellungen wurden zurückgesetzt.</string>
     <string name="error_usb_prohibited">Deine Geräteverwaltung hat den USB-Zugriff gesperrt.</string>
     <string name="unable_to_pin_shortcut">Dein Launcher unterstützt keine Verknüpfungen.</string>
-    <string name="video_decoder_init_failed">Das Video konnte nicht starten.\nProbiere eine niedrigere Auflösung oder Bildrate.</string>
-    <string name="no_video_received_error">Kein Video vom PC empfangen.</string>
-    <string name="no_frame_received_error">Senke die Bitrate oder nutze ein schnelleres Netzwerk.</string>
-    <string name="early_termination_error">Stream konnte nicht starten.\nSchließe geschützte Videos oder starte den PC neu.</string>
+    <string name="video_decoder_init_failed">Das Video konnte auf diesem Gerät nicht starten. Wähle in den Einstellungen eine niedrigere Auflösung oder einen anderen Videocodec und versuche es erneut.</string>
+    <string name="no_video_received_error">Der PC hat geantwortet, aber es kam kein Video an. Wahrscheinlich blockiert eine Firewall den Stream.</string>
+    <string name="no_frame_received_error">Es kam Video an, aber kein vollständiges Bild. Senke die Bitrate oder nutze ein schnelleres Netzwerk und versuche es erneut.</string>
+    <string name="early_termination_error">Auf dem PC läuft ein geschütztes Video, das nicht gestreamt werden kann. Schließe es auf dem PC und starte den Stream erneut.</string>
     <string name="early_stop_error">Der PC hat den Stream vor dem ersten Bild beendet.\nVielleicht wurde das Spiel geschlossen. Starte es erneut.</string>
     <string name="host_failure_reason">Der PC meldet: %1$s</string>
     <string name="frame_conversion_error">Videofehler am PC.\nSchalte HDR aus oder ändere die Auflösung.</string>
-    <string name="check_ports_msg">Prüfe Firewall und Weiterleitung für Ports:</string>
+    <string name="check_ports_msg">Diese Ports in der Firewall des PCs erlauben und beim Spielen über das Internet im Router weiterleiten:</string>
     <string name="conn_establishing_title">Verbindung wird aufgebaut</string>
     <string name="conn_establishing_msg">Verbindung wird gestartet</string>
     <string name="conn_metered">In diesem Netzwerk können Kosten für Daten anfallen, und Streaming verbraucht viele Daten.</string>
     <string name="conn_starting">Wird gestartet</string>
     <string name="conn_error_title">Verbindung fehlgeschlagen</string>
     <string name="conn_terminated_title">Stream beendet</string>
-    <string name="conn_terminated_msg">Die Verbindung wurde beendet.</string>
-    <string name="error_code_prefix">Fehlercode:</string>
     <string name="ip_hint">IP-Adresse oder PC-Name</string>
     <string name="searching_pc">Suche nach PCs…</string>
     <string name="yes">Ja</string>
@@ -1119,4 +1117,5 @@
     <string name="low_latency_release_fast_vsync">Schnelles V-Sync</string>
     <string name="low_latency_release_immediate">Sofort</string>
     <string name="tag_unused_fast_vsync_rate">Erfordert übereinstimmende Stream- und Displayrate</string>
+    <string name="stream_ended_by_pc_error">Der PC hat den Stream mit einem Fehler beendet (%1$s). Sieh auf dem Bildschirm des PCs und in seiner Streaming-App nach und verbinde dich dann erneut.</string>
 </resources>

@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">Декодування відео постійно не вдавалося.\nНалаштування трансляції скинуто.</string>
     <string name="error_usb_prohibited">Адміністратор пристрою заблокував доступ до USB.</string>
     <string name="unable_to_pin_shortcut">Ваш лаунчер не може додавати ярлики.</string>
-    <string name="video_decoder_init_failed">Не вдалося запустити відео.\nСпробуйте нижчу роздільну здатність або частоту кадрів.</string>
-    <string name="no_video_received_error">Від ПК не отримано відео.</string>
-    <string name="no_frame_received_error">Знизьте бітрейт або використайте швидшу мережу.</string>
-    <string name="early_termination_error">Не вдалося почати трансляцію.\nЗакрийте захищені відео або перезапустіть ПК.</string>
+    <string name="video_decoder_init_failed">Не вдалося запустити відео на цьому пристрої. Виберіть у налаштуваннях нижчу роздільну здатність або інший відеокодек і спробуйте ще раз.</string>
+    <string name="no_video_received_error">ПК відповів, але відео не надійшло. Імовірно, трансляцію блокує брандмауер.</string>
+    <string name="no_frame_received_error">Відео надійшло, але без жодного повного кадру. Знизьте бітрейт або використайте швидшу мережу і спробуйте ще раз.</string>
+    <string name="early_termination_error">На ПК відкрито захищене відео, яке не можна транслювати. Закрийте його на ПК і почніть трансляцію знову.</string>
     <string name="early_stop_error">ПК завершив трансляцію до першого кадру.\nМожливо, гра закрилася. Запустіть її знову.</string>
     <string name="host_failure_reason">ПК повідомляє: %1$s</string>
     <string name="frame_conversion_error">Помилка кодування відео на ПК.\nВимкніть HDR або змініть роздільну здатність.</string>
-    <string name="check_ports_msg">Перевірте брандмауер і переадресацію для портів:</string>
+    <string name="check_ports_msg">Порти, які треба дозволити в брандмауері ПК, а для гри через інтернет — ще й переадресувати на роутері:</string>
     <string name="conn_establishing_title">Підключення</string>
     <string name="conn_establishing_msg">Встановлення з’єднання</string>
     <string name="conn_metered">За дані в цій мережі може стягуватися плата, а трансляція використовує їх багато.</string>
     <string name="conn_starting">Запуск</string>
     <string name="conn_error_title">Не вдалося підключитися</string>
     <string name="conn_terminated_title">Трансляцію завершено</string>
-    <string name="conn_terminated_msg">З’єднання було розірвано.</string>
-    <string name="error_code_prefix">Код помилки:</string>
     <string name="ip_hint">IP-адреса або ім’я ПК</string>
     <string name="searching_pc">Пошук ПК…</string>
     <string name="yes">Так</string>
@@ -1123,4 +1121,5 @@
     <string name="low_latency_release_fast_vsync">Швидкий V-Sync</string>
     <string name="low_latency_release_immediate">Негайно</string>
     <string name="tag_unused_fast_vsync_rate">Потрібен збіг FPS потоку та частоти екрана</string>
+    <string name="stream_ended_by_pc_error">ПК завершив трансляцію з помилкою (%1$s). Перевірте екран ПК і його застосунок для трансляції, потім підключіться знову.</string>
 </resources>

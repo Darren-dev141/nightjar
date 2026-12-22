@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">Giải mã video liên tục thất bại.\nCài đặt stream đã được đặt lại.</string>
     <string name="error_usb_prohibited">Quản trị viên thiết bị đã chặn quyền truy cập USB.</string>
     <string name="unable_to_pin_shortcut">Trình chạy của bạn không thể thêm lối tắt.</string>
-    <string name="video_decoder_init_failed">Không thể bắt đầu video.\nHãy thử độ phân giải hoặc tốc độ khung hình thấp hơn.</string>
-    <string name="no_video_received_error">Không nhận được video từ PC.</string>
-    <string name="no_frame_received_error">Hãy giảm tốc độ bit hoặc dùng mạng nhanh hơn.</string>
-    <string name="early_termination_error">Không thể bắt đầu stream.\nHãy đóng video được bảo vệ hoặc khởi động lại PC.</string>
+    <string name="video_decoder_init_failed">Không thể bắt đầu video trên thiết bị này. Hãy chọn độ phân giải thấp hơn hoặc codec video khác trong phần cài đặt rồi thử lại.</string>
+    <string name="no_video_received_error">PC đã trả lời nhưng không có video nào đến. Có thể tường lửa đang chặn stream.</string>
+    <string name="no_frame_received_error">Video đã đến nhưng không có hình ảnh hoàn chỉnh nào. Hãy giảm tốc độ bit hoặc dùng mạng nhanh hơn rồi thử lại.</string>
+    <string name="early_termination_error">PC đang hiển thị video được bảo vệ nên không thể stream. Hãy đóng video đó trên PC rồi bắt đầu lại stream.</string>
     <string name="early_stop_error">PC đã kết thúc stream trước hình ảnh đầu tiên.\nCó thể trò chơi đã đóng. Hãy khởi động lại.</string>
     <string name="host_failure_reason">PC báo: %1$s</string>
     <string name="frame_conversion_error">Mã hóa video trên PC thất bại.\nHãy tắt HDR hoặc đổi độ phân giải.</string>
-    <string name="check_ports_msg">Hãy kiểm tra tường lửa và chuyển tiếp cổng cho các cổng:</string>
+    <string name="check_ports_msg">Các cổng cần cho phép trong tường lửa của PC, và cần chuyển tiếp trên router nếu bạn chơi qua Internet:</string>
     <string name="conn_establishing_title">Đang kết nối</string>
     <string name="conn_establishing_msg">Đang bắt đầu kết nối</string>
     <string name="conn_metered">Mạng này có thể tính phí dữ liệu, và stream dùng rất nhiều dữ liệu.</string>
     <string name="conn_starting">Đang bắt đầu</string>
     <string name="conn_error_title">Không thể kết nối</string>
     <string name="conn_terminated_title">Đã kết thúc phiên phát</string>
-    <string name="conn_terminated_msg">Kết nối đã bị chấm dứt.</string>
-    <string name="error_code_prefix">Mã lỗi:</string>
     <string name="ip_hint">Địa chỉ IP hoặc tên PC</string>
     <string name="searching_pc">Đang tìm PC…</string>
     <string name="yes">Có</string>
@@ -1117,4 +1115,5 @@
     <string name="low_latency_release_fast_vsync">V-Sync nhanh</string>
     <string name="low_latency_release_immediate">Xuất ngay</string>
     <string name="tag_unused_fast_vsync_rate">Cần FPS luồng khớp tần số màn hình</string>
+    <string name="stream_ended_by_pc_error">PC đã kết thúc stream do lỗi (%1$s). Hãy kiểm tra màn hình PC và ứng dụng stream của PC rồi kết nối lại.</string>
 </resources>

@@ -80,6 +80,19 @@ public class ConnectingPreviewTest {
             failed.showFailure();
             capture(activity, failed, form + "-ended");
             failed.dismiss();
+            // The longest body: a stream a firewall blocks, with the ports to allow.
+            ConnectingScreen blocked = ConnectingScreen.failure(activity, "Racing Game", "Living room PC", cover,
+                    activity.getString(R.string.conn_error_title),
+                    activity.getString(R.string.startup_stream_blocked) + "\n\n"
+                            + activity.getString(R.string.check_ports_msg) + "\nTCP 48010\nUDP 47998\nUDP 47999\nUDP 48000",
+                    new ConnectingScreen.Failure() {
+                        @Override public void onTryAgain() { }
+                        @Override public void onBack() { }
+                        @Override public CharSequence testNetwork() { return null; }
+                    });
+            blocked.showFailure();
+            capture(activity, blocked, form + "-blocked");
+            blocked.dismiss();
         }
     }
 

@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">映像のデコードが繰り返し失敗しました。\nストリーミング設定をリセットしました。</string>
     <string name="error_usb_prohibited">デバイスの管理者が USB アクセスをブロックしています。</string>
     <string name="unable_to_pin_shortcut">お使いのランチャーはショートカットを追加できません。</string>
-    <string name="video_decoder_init_failed">映像を開始できませんでした。\n解像度またはフレームレートを下げてください。</string>
-    <string name="no_video_received_error">PC から映像を受信していません。</string>
-    <string name="no_frame_received_error">ビットレートを下げるか、より高速なネットワークを使用してください。</string>
-    <string name="early_termination_error">ストリームを開始できませんでした。\n保護された動画を閉じるか、PC を再起動してください。</string>
+    <string name="video_decoder_init_failed">このデバイスで映像を開始できませんでした。設定で解像度を下げるか別の動画コーデックを選んでから、もう一度お試しください。</string>
+    <string name="no_video_received_error">PC は応答しましたが、映像が届きませんでした。ファイアウォールがストリームをブロックしている可能性があります。</string>
+    <string name="no_frame_received_error">映像は届きましたが、完全な画面になりませんでした。ビットレートを下げるか、より高速なネットワークを使用して、もう一度お試しください。</string>
+    <string name="early_termination_error">PC で保護された動画が表示されているため、ストリーミングできません。PC でその動画を閉じてから、ストリームをもう一度開始してください。</string>
     <string name="early_stop_error">最初の映像の前に PC がストリームを終了しました。\nゲームが終了した可能性があります。もう一度起動してください。</string>
     <string name="host_failure_reason">PC からの報告: %1$s</string>
     <string name="frame_conversion_error">PC での映像のエンコードに失敗しました。\nHDR をオフにするか、解像度を変更してください。</string>
-    <string name="check_ports_msg">ファイアウォールと次のポートの転送設定を確認してください:</string>
+    <string name="check_ports_msg">PC のファイアウォールで許可するポート（インターネット経由でプレイする場合はルーターでも転送）：</string>
     <string name="conn_establishing_title">接続中</string>
     <string name="conn_establishing_msg">接続を開始しています</string>
     <string name="conn_metered">このネットワークではデータ通信料がかかる場合があります。ストリーミングは大量のデータを使用します。</string>
     <string name="conn_starting">開始しています</string>
     <string name="conn_error_title">接続できませんでした</string>
     <string name="conn_terminated_title">ストリームが終了しました</string>
-    <string name="conn_terminated_msg">接続が終了しました。</string>
-    <string name="error_code_prefix">エラーコード:</string>
     <string name="ip_hint">IP アドレスまたは PC 名</string>
     <string name="searching_pc">PC を検索しています…</string>
     <string name="yes">はい</string>
@@ -1117,4 +1115,5 @@
     <string name="low_latency_release_fast_vsync">高速 V-Sync</string>
     <string name="low_latency_release_immediate">即時</string>
     <string name="tag_unused_fast_vsync_rate">ストリームと画面のレート一致が必要</string>
+    <string name="stream_ended_by_pc_error">PC がエラーでストリームを終了しました（%1$s）。PC の画面とストリーミングアプリを確認してから、もう一度接続してください。</string>
 </resources>
