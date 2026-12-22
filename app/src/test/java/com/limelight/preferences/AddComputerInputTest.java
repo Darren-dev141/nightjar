@@ -301,6 +301,80 @@ public class AddComputerInputTest {
         LinkGate.reset();
     }
 
+    /** Back during a try, then the same link from the chat again: a second try would only hear "already used". */
+    @Test public void anInviteOpenedAgainWaitsForTheTryStillRunning() throws Exception {
+        java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
+        com.limelight.nvstream.http.ComputerDetails pc =
+                addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
+        AddComputerManually.KeptLink first = new AddComputerManually.KeptLink();
+        AddComputerManually.KeptLink second = new AddComputerManually.KeptLink();
+        first.redeem("invite", () -> {
+            answer.await();
+            return pc;
+        });
+        first.leave();
+        first.redeem("another invite", () -> pc);
+        java.util.concurrent.Callable<com.limelight.nvstream.http.ComputerDetails> again = () -> {
+            throw new AssertionError("asked twice");
+        };
+        java.util.concurrent.FutureTask<?> waited = second.redeem("invite", again);
+        // The first screen is closed only after the second one opened.
+        first.leave();
+        answer.countDown();
+        assertSame(pc, waited.get(5, java.util.concurrent.TimeUnit.SECONDS));
+        assertSame("until the player is told", waited, second.redeem("invite", again));
+        second.told();
+        assertNotSame(waited, second.redeem("invite", () -> pc));
+        second.told();
+        first.redeem("another invite", () -> pc);
+        first.told();
+    }
+
+    /** Back, the network repaired, the invite sent again: the answer to the first try is not the answer to this one. */
+    @Test public void anInviteThatFailedAfterBackIsTriedAgain() throws Exception {
+        LinkGate.reset();
+        java.util.concurrent.Semaphore asked = new java.util.concurrent.Semaphore(0);
+        java.util.concurrent.Semaphore answer = new java.util.concurrent.Semaphore(0);
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            Screen activity = controller.get();
+            ReflectionHelpers.setField(activity, "managerBinder",
+                    new com.limelight.computers.ComputerManagerService().new ComputerManagerBinder() {
+                @Override public boolean inviteClaimsKnownPc(com.limelight.nvstream.http.InviteLink invite) {
+                    asked.release();
+                    answer.acquireUninterruptibly();
+                    return true;
+                }
+            });
+            ReflectionHelpers.callInstanceMethod(activity, "startAddThread");
+            ((TextView) activity.findViewById(R.id.hostTextView)).setText(INVITE);
+            for (String attempt : new String[] {"first", "second"}) {
+                activity.findViewById(R.id.addPcButton).performClick();
+                assertTrue(attempt + " try is sent", asked.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS));
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                java.util.concurrent.FutureTask<?> sent = ReflectionHelpers.getField(
+                        ReflectionHelpers.getField(activity, "kept"), "redeem");
+                org.robolectric.shadows.ShadowDialog.getLatestDialog().onBackPressed();
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                answer.release();
+                assertThrows(java.util.concurrent.ExecutionException.class,
+                        () -> sent.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            }
+        }
+        LinkGate.reset();
+    }
+
+    /** A try that failed while the screen was made again has not been told yet: it is the answer, not a reason to ask. */
+    @Test public void aFailureNobodyLeftIsStillTheAnswer() throws Exception {
+        AddComputerManually.KeptLink kept = new AddComputerManually.KeptLink();
+        java.util.concurrent.FutureTask<?> failed = kept.redeem("invite", () -> {
+            throw new java.io.IOException("no network");
+        });
+        assertThrows(java.util.concurrent.ExecutionException.class,
+                () -> failed.get(5, java.util.concurrent.TimeUnit.SECONDS));
+        assertSame(failed, kept.redeem("invite", () -> null));
+        kept.told();
+    }
+
     /** Android makes a stopped screen again from what it saved when it stopped, whatever was answered since. */
     @Test public void anInviteAnsweredInTheBackgroundIsNotSentAgain() {
         LinkGate.reset();

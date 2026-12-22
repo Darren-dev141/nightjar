@@ -10,6 +10,8 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -87,22 +89,64 @@ public class AddComputerManually extends NightjarActivity {
         String text;
         /** The PC of an accepted invite, until its message is answered. */
         String accepted;
-        private String invite;
-        private FutureTask<ComputerDetails> redeem;
+        /** The tries at invites nobody was told the end of, for the whole app: leaving a screen does not stop one. */
+        private static final Map<String, Redeem> REDEEMS = new HashMap<>();
+        private Redeem redeem;
 
-        /** An invite works once and a try at it cannot be stopped: whoever asks meanwhile waits for the same answer. */
-        synchronized FutureTask<ComputerDetails> redeem(String invite, Callable<ComputerDetails> ask) {
-            if (redeem == null || !invite.equals(this.invite)) {
-                this.invite = invite;
-                redeem = new FutureTask<>(ask);
-                new Thread(redeem, "Invite").start();
+        private static final class Redeem extends FutureTask<ComputerDetails> {
+            /** Who tells the player; null once the player left. */
+            KeptLink waiting;
+            volatile boolean failed;
+
+            Redeem(Callable<ComputerDetails> ask) {
+                super(ask);
             }
-            return redeem;
+
+            @Override
+            protected void setException(Throwable t) {
+                failed = true;
+                super.setException(t);
+            }
+        }
+
+        /**
+         * An invite works once and a try at it cannot be stopped: whoever asks meanwhile waits for the same answer.
+         * Only a try the player left and that failed since is made again.
+         */
+        FutureTask<ComputerDetails> redeem(String invite, Callable<ComputerDetails> ask) {
+            synchronized (REDEEMS) {
+                Redeem running = REDEEMS.get(invite);
+                if (running == null || (running.waiting == null && running.failed)) {
+                    running = new Redeem(ask);
+                    REDEEMS.put(invite, running);
+                    new Thread(running, "Invite").start();
+                }
+                running.waiting = this;
+                redeem = running;
+                return running;
+            }
         }
 
         /** The player was told: opening the invite again is a new try. */
-        synchronized void told() {
-            redeem = null;
+        void told() {
+            synchronized (REDEEMS) {
+                REDEEMS.values().remove(redeem);
+                redeem = null;
+            }
+        }
+
+        /** The player does not wait for the answer any more. */
+        void leave() {
+            synchronized (REDEEMS) {
+                // Another screen may be waiting for the same try by now.
+                if (redeem != null && redeem.waiting == this) redeem.waiting = null;
+                redeem = null;
+            }
+        }
+
+        @Override
+        protected void onCleared() {
+            leave();
         }
     }
     private KeptLink kept;
@@ -551,6 +595,7 @@ public class AddComputerManually extends NightjarActivity {
     private void cancelAdd(Thread attempt) {
         if (addThread != attempt) return;
         attempt.interrupt();
+        kept.leave();
         if (openedFromLink) {
             // A link typed nothing into the form: Back leaves, as it does on the form itself.
             finish();
