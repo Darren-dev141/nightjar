@@ -1318,7 +1318,7 @@
 ["Enter up to 8 MAC addresses, such as 00:11:22:33:44:55", "En fazla 8 MAC adresi girin, örneğin 00:11:22:33:44:55"]
 ["How long to wait during a network outage before ending the stream. Raise if brief drops disconnect you; the PC timeout must match.", "Ağ kesintisinde yayını sonlandırmadan önce beklenecek süre. Kısa kesintiler bağlantıyı koparıyorsa artırın; bilgisayardaki zaman aşımı da aynı olmalıdır."]
 ["Play over the internet", "İnternet üzerinden oyna"]
-["Connect to your PC from outside your home network without port forwarding. Connect once on your home network first.", "Port yönlendirme olmadan ev ağınızın dışından bilgisayarınıza bağlanın. Önce ev ağınızdayken bir kez bağlanın."]
+["Connect to your PC from outside your home network without port forwarding. First connect once at home or through a VPN.", "Port yönlendirme olmadan ev ağınızın dışından bilgisayarınıza bağlanın. Önce ev ağınızdayken veya bir VPN üzerinden bir kez bağlanın."]
 ["Online · {}", "Çevrimiçi · {}"]
 ["Local network", "Yerel ağ"]
 ["Internet (IPv6)", "İnternet (IPv6)"]

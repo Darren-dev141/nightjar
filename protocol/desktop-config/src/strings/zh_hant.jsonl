@@ -1318,7 +1318,7 @@
 ["Enter up to 8 MAC addresses, such as 00:11:22:33:44:55", "請輸入最多 8 個 MAC 位址，例如 00:11:22:33:44:55"]
 ["How long to wait during a network outage before ending the stream. Raise if brief drops disconnect you; the PC timeout must match.", "網路中斷時，要等待多久才結束串流。若短暫斷線就會讓你離開串流，請調高；電腦端的逾時必須一致。"]
 ["Play over the internet", "透過網際網路遊玩"]
-["Connect to your PC from outside your home network without port forwarding. Connect once on your home network first.", "無需設定連接埠轉送，即可從家用網路外連線至電腦。請先在家用網路中連線一次。"]
+["Connect to your PC from outside your home network without port forwarding. First connect once at home or through a VPN.", "無需設定連接埠轉送，即可從家用網路外連線至電腦。請先在家用網路中或透過 VPN 連線一次。"]
 ["Online · {}", "線上 · {}"]
 ["Local network", "區域網路"]
 ["Internet (IPv6)", "網際網路 (IPv6)"]

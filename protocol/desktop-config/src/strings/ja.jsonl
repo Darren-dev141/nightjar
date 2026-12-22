@@ -1318,7 +1318,7 @@
 ["Enter up to 8 MAC addresses, such as 00:11:22:33:44:55", "MAC アドレスを 8 個まで入力してください（例: 00:11:22:33:44:55）"]
 ["How long to wait during a network outage before ending the stream. Raise if brief drops disconnect you; the PC timeout must match.", "通信断の際にストリームを終了するまでの待機時間です。一時的な切断で落ちる場合は延ばしてください（PC 側の設定と一致が必要です）。"]
 ["Play over the internet", "インターネット経由でプレイ"]
-["Connect to your PC from outside your home network without port forwarding. Connect once on your home network first.", "ポート開放なしで自宅ネットワークの外から PC に接続します。先に自宅ネットワーク内で一度接続してください。"]
+["Connect to your PC from outside your home network without port forwarding. First connect once at home or through a VPN.", "ポート開放なしで自宅ネットワークの外から PC に接続します。先に自宅ネットワーク内または VPN 経由で一度接続してください。"]
 ["Online · {}", "オンライン · {}"]
 ["Local network", "ローカルネットワーク"]
 ["Internet (IPv6)", "インターネット (IPv6)"]

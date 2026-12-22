@@ -1318,7 +1318,7 @@
 ["Enter up to 8 MAC addresses, such as 00:11:22:33:44:55", "Введите не более 8 MAC-адресов, например 00:11:22:33:44:55"]
 ["How long to wait during a network outage before ending the stream. Raise if brief drops disconnect you; the PC timeout must match.", "Сколько ждать при потере сети, прежде чем завершить трансляцию. Увеличьте, если вас отключают короткие обрывы; тайм-аут на ПК должен совпадать."]
 ["Play over the internet", "Игра через интернет"]
-["Connect to your PC from outside your home network without port forwarding. Connect once on your home network first.", "Подключайтесь к ПК вне домашней сети без проброса портов. Сначала подключитесь один раз в домашней сети."]
+["Connect to your PC from outside your home network without port forwarding. First connect once at home or through a VPN.", "Подключайтесь к ПК вне домашней сети без проброса портов. Сначала подключитесь один раз в домашней сети или через VPN."]
 ["Online · {}", "В сети · {}"]
 ["Local network", "Локальная сеть"]
 ["Internet (IPv6)", "Интернет (IPv6)"]

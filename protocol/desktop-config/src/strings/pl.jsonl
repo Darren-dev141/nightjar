@@ -1318,7 +1318,7 @@
 ["Enter up to 8 MAC addresses, such as 00:11:22:33:44:55", "Wpisz maksymalnie 8 adresów MAC, np. 00:11:22:33:44:55"]
 ["How long to wait during a network outage before ending the stream. Raise if brief drops disconnect you; the PC timeout must match.", "Czas oczekiwania podczas przerwy w sieci przed zakończeniem strumienia. Zwiększ, jeśli krótkie zaniki rozłączają sesję; limit na komputerze musi być taki sam."]
 ["Play over the internet", "Graj przez internet"]
-["Connect to your PC from outside your home network without port forwarding. Connect once on your home network first.", "Łącz się z komputerem spoza sieci domowej bez przekierowania portów. Najpierw połącz się raz w sieci domowej."]
+["Connect to your PC from outside your home network without port forwarding. First connect once at home or through a VPN.", "Łącz się z komputerem spoza sieci domowej bez przekierowania portów. Najpierw połącz się raz w sieci domowej lub przez VPN."]
 ["Online · {}", "Online · {}"]
 ["Local network", "Sieć lokalna"]
 ["Internet (IPv6)", "Internet (IPv6)"]
