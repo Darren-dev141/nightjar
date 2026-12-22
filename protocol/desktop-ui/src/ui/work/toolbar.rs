@@ -1,13 +1,11 @@
-//! Compact, auto-hiding opaque stream toolbar for Nightjar 8.0 Workstation Mode.
+//! Compact, auto-hiding opaque stream toolbar for Nightjar 8.0 Workstation Mode: one line over the work,
+//! with what is seldom used under More.
 //!
 //! Draws strictly on one neutral opaque surface with hairlines and one ruby action
 //! (**zero stream-time blur**). Remains reachable by keyboard, pointer, and controller at all
 //! times, including an always-usable local input release action.
 
-use egui::{
-    Align2, Area, Color32, Context, Frame, Id, Key, Margin, Order, RichText, Sense, Shape, Stroke,
-    Ui, vec2,
-};
+use egui::{Align2, Area, Context, Frame, Id, Key, Margin, Order, RichText, Shape, Ui, vec2};
 
 use crate::strings::{tr, trf};
 use crate::theme::{
@@ -17,8 +15,10 @@ use crate::theme::{
 use crate::ui::Icon;
 use crate::ui::design_tokens as t;
 use crate::ui::glass;
+use crate::ui::popover::{PopoverItem, PopoverLeading};
 use crate::ui::widgets::{Size, Tone, button_with};
 
+use super::bar::{self, Button, Choice, Do, Mark, Part, State, step};
 use super::dialogs::{WorkDialog, WorkDialogState};
 use super::model::{
     PresentationMode, WorkDisplayEntry, WorkHostState, WorkIntent, WorkMember, WorkRole,
@@ -42,6 +42,7 @@ pub const TOOLBAR_HANDOFF_CONFIRM_ID: &str = "work-toolbar-handoff-confirm";
 pub const TOOLBAR_DISCONNECT_ID: &str = "work-toolbar-disconnect";
 pub const TOOLBAR_RESTART_ID: &str = "work-toolbar-restart";
 pub const TOOLBAR_END_ID: &str = "work-toolbar-end";
+pub const TOOLBAR_MORE_ID: &str = "work-toolbar-more";
 pub const TOOLBAR_PIN_ID: &str = "work-toolbar-pin";
 
 const TOP_EDGE_HOTZONE_PX: f32 = 14.0;
@@ -213,6 +214,9 @@ pub struct WorkToolbar {
     pub auto_hide_delay_secs: f64,
     last_activity_secs: Option<f64>,
     viewers_open: bool,
+    more_open: bool,
+    /// More was opened with keys or a controller, which go on from its button.
+    more_by_focus: bool,
     focus_first: bool,
     last_area_rect: Option<egui::Rect>,
     last_agent_banner_rect: Option<egui::Rect>,
@@ -232,6 +236,8 @@ impl Default for WorkToolbar {
             auto_hide_delay_secs: DEFAULT_AUTO_HIDE_SECS,
             last_activity_secs: None,
             viewers_open: false,
+            more_open: false,
+            more_by_focus: false,
             focus_first: false,
             last_area_rect: None,
             last_agent_banner_rect: None,
@@ -261,7 +267,12 @@ impl WorkToolbar {
 
     /// Returns whether the expanded toolbar is currently visible at `now_secs`.
     pub fn is_expanded(&self, now_secs: f64) -> bool {
-        if self.pinned || self.viewers_open || self.dialog.is_open() || self.handoff_confirm_open {
+        if self.pinned
+            || self.viewers_open
+            || self.more_open
+            || self.dialog.is_open()
+            || self.handoff_confirm_open
+        {
             return true;
         }
         self.last_activity_secs
@@ -295,6 +306,7 @@ impl WorkToolbar {
         self.handoff_confirm_open = false;
         self.focus_handoff_cancel = false;
         self.viewers_open = false;
+        self.more_open = false;
         self.focus_first = false;
         self.last_area_rect = None;
         self.last_agent_banner_rect = None;
@@ -338,11 +350,12 @@ impl WorkToolbar {
     }
 
     /// Deterministic hit-test in egui logical points (H3): returns true if `pos` targets an
-    /// open confirmation modal, the last rendered toolbar/popover rect (collapsed or expanded),
+    /// open confirmation modal or menu, the last rendered toolbar/popover rect (collapsed or expanded),
     /// the clickable AI agent badge/feed (never the 2 px perimeter border), or the scaled
     /// top-edge reveal hotzone. Never relies on previous-frame egui pointer state!
     pub fn hit_test_point(&self, pos: egui::Pos2) -> bool {
-        if self.dialog.is_open() || self.handoff_confirm_open {
+        // A press beside the open menu closes it and goes no further.
+        if self.dialog.is_open() || self.handoff_confirm_open || self.more_open {
             return true;
         }
         if pos.y <= TOP_EDGE_HOTZONE_PX {
@@ -376,6 +389,7 @@ impl WorkToolbar {
         // Escape collapses viewer strip or auto-hides the unpinned toolbar (when no modal is open).
         if !self.dialog.is_open()
             && !self.handoff_confirm_open
+            && !self.more_open
             && ctx.input(|i| i.key_pressed(Key::Escape))
             && (self.viewers_open || (toolbar_focused && !self.pinned))
         {
@@ -386,6 +400,10 @@ impl WorkToolbar {
             }
         }
 
+        if !self.more_open {
+            // What it was open for may be gone, such as the attachment.
+            rows::close_menu(ctx, Id::unique(TOOLBAR_MORE_ID));
+        }
         let expanded = self.is_expanded(now);
         let focus_first = std::mem::take(&mut self.focus_first);
 
@@ -545,41 +563,44 @@ impl WorkToolbar {
         now: f64,
         intents: &mut Vec<WorkIntent>,
     ) {
-        opaque_bar_surface(ui, Margin::same(6), |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = space::S;
-                if state.recording_active {
-                    status_dot(ui, *ERROR, tr("Recording active"));
-                } else if state.sharing_active {
-                    status_dot(ui, *OK, tr("Sharing active"));
-                }
-                let reveal = compact_button(
-                    ui,
-                    Id::unique(TOOLBAR_REVEAL_ID),
-                    Some(Icon::Down),
+        const MARGIN: i8 = 6;
+        let release = release_words(state);
+        let mut states = Vec::new();
+        if state.recording_active {
+            states.push((*ERROR, tr("Recording active")));
+        } else if state.sharing_active {
+            states.push((*OK, tr("Sharing active")));
+        }
+        // Always-usable local input release stays one action away even when collapsed.
+        let line = [vec![
+            Part::States(
+                states
+                    .into_iter()
+                    .map(|(dot, words)| State {
+                        dot,
+                        words,
+                        words_to: 0,
+                    })
+                    .collect(),
+            ),
+            Part::Button(Button {
+                words_to: step::ICONS,
+                ..Button::new(
+                    Do::Reveal,
+                    TOOLBAR_REVEAL_ID,
+                    Mark::Icon(Icon::Down),
                     tr("Work toolbar"),
-                    Tone::Bare,
-                );
-                if reveal.clicked() {
-                    self.reveal(now);
-                }
-                // Always-usable local input release stays one action away even when collapsed.
-                let release_label = if state.input_release_shortcut.is_empty() {
-                    tr("Release input").to_owned()
-                } else {
-                    trf("Release input ({})", &[&state.input_release_shortcut])
-                };
-                let release = compact_button(
-                    ui,
-                    Id::unique(TOOLBAR_RELEASE_INPUT_ID),
-                    Some(Icon::Keyboard),
-                    &release_label,
-                    Tone::Primary,
-                );
-                if release.clicked() {
-                    intents.push(WorkIntent::ReleaseInput);
-                }
-            });
+                )
+            }),
+            Part::Button(release_button(&release)),
+        ]];
+        let room = bar_room(ui, MARGIN);
+        opaque_bar_surface(ui, Margin::same(MARGIN), |ui| {
+            match bar::show(ui, room, &line).used {
+                Some(Do::Reveal) => self.reveal(now),
+                Some(Do::Release) => intents.push(WorkIntent::ReleaseInput),
+                _ => {}
+            }
         });
     }
 
@@ -591,366 +612,348 @@ impl WorkToolbar {
         focus_first: bool,
         intents: &mut Vec<WorkIntent>,
     ) {
-        let max_w = (ui.ctx().content_rect().width() - 24.0).max(320.0);
-        ui.set_max_width(max_w);
-        opaque_bar_surface(ui, Margin::symmetric(10, 8), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-
-                // 1. Always-usable local input release (first stop for keyboard & controller).
-                let release_label = if state.input_release_shortcut.is_empty() {
-                    tr("Release input").to_owned()
-                } else {
-                    trf("Release input ({})", &[&state.input_release_shortcut])
-                };
-                let release = compact_button(
-                    ui,
-                    Id::unique(TOOLBAR_RELEASE_INPUT_ID),
-                    Some(Icon::Keyboard),
-                    &release_label,
-                    Tone::Primary,
-                );
-                if focus_first {
-                    release.request_focus();
-                }
-                if release.clicked() {
-                    self.last_activity_secs = Some(now);
-                    intents.push(WorkIntent::ReleaseInput);
-                }
-
-                bar_divider(ui);
-
-                // 2. Presentation mode & display switcher (role + capability gated).
-                let controller_active = state.can_control && state.role == WorkRole::Control;
-                let desktop_selected = matches!(state.presentation, PresentationMode::Desktop);
-                let can_desktop = controller_active && state.desktop_presentation;
-                let desktop_btn = compact_button_enabled(
-                    ui,
-                    Id::unique(TOOLBAR_MODE_DESKTOP_ID),
-                    Some(Icon::Monitor),
-                    tr("Desktop"),
-                    if desktop_selected {
-                        Tone::Selected
-                    } else {
-                        Tone::Bare
-                    },
-                    can_desktop || desktop_selected,
-                );
-                if desktop_btn.clicked() && can_desktop && !desktop_selected {
-                    self.last_activity_secs = Some(now);
-                    let non_self: Vec<&WorkMember> =
-                        state.viewers.iter().filter(|v| !v.is_self).collect();
-                    if !non_self.is_empty() {
-                        self.dialog.open(WorkDialog::ConfirmDesktopSharing {
-                            expected_generation: state.generation,
-                            expected_revision: state.revision,
-                            target: PresentationMode::Desktop,
-                            viewer_visit_ids: non_self.iter().map(|v| v.visit_id).collect(),
-                            viewer_count: non_self.len(),
-                            viewer_names: non_self.iter().map(|v| v.device.clone()).collect(),
-                        });
-                    } else {
-                        intents.push(WorkIntent::SwitchPresentation(PresentationMode::Desktop));
-                    }
-                }
-
-                let apps_selected = matches!(state.presentation, PresentationMode::AppWindows);
-                let can_apps = controller_active && state.multi_app;
-                let apps_btn = compact_button_enabled(
-                    ui,
-                    Id::unique(TOOLBAR_MODE_APPS_ID),
-                    Some(Icon::App),
-                    tr("App windows"),
-                    if apps_selected {
-                        Tone::Selected
-                    } else {
-                        Tone::Bare
-                    },
-                    can_apps || apps_selected,
-                );
-                if apps_btn.clicked() && can_apps && !apps_selected {
-                    self.last_activity_secs = Some(now);
-                    intents.push(WorkIntent::SwitchPresentation(PresentationMode::AppWindows));
-                }
-
-                if state.displays.len() > 1 {
-                    for (idx, disp) in state.displays.iter().enumerate() {
-                        let active = state.active_display_id == Some(disp.id)
-                            || matches!(
-                                state.presentation,
-                                PresentationMode::SingleMonitor { display_id }
-                                    if display_id == disp.id
-                            );
-                        let label = if disp.label.is_empty() {
-                            trf("Display {}", &[&(idx + 1).to_string()])
-                        } else {
-                            disp.label.clone()
-                        };
-                        let btn = compact_button_enabled(
-                            ui,
-                            Id::unique(("work-toolbar-display", disp.id)),
-                            None,
-                            &label,
-                            if active { Tone::Selected } else { Tone::Bare },
-                            can_desktop || active,
-                        );
-                        if btn.clicked() && can_desktop {
-                            self.last_activity_secs = Some(now);
-                            let target = PresentationMode::SingleMonitor {
-                                display_id: disp.id,
-                            };
-                            let non_self: Vec<&WorkMember> =
-                                state.viewers.iter().filter(|v| !v.is_self).collect();
-                            if !non_self.is_empty()
-                                && matches!(state.presentation, PresentationMode::AppWindows)
-                            {
-                                self.dialog.open(WorkDialog::ConfirmDesktopSharing {
-                                    expected_generation: state.generation,
-                                    expected_revision: state.revision,
-                                    target,
-                                    viewer_visit_ids: non_self.iter().map(|v| v.visit_id).collect(),
-                                    viewer_count: non_self.len(),
-                                    viewer_names: non_self
-                                        .iter()
-                                        .map(|v| v.device.clone())
-                                        .collect(),
-                                });
-                            } else {
-                                intents.push(WorkIntent::SelectActiveDisplay {
-                                    display_id: disp.id,
-                                });
-                            }
-                        }
-                    }
-                }
-
-                bar_divider(ui);
-
-                // 3. Live audio, mic, sharing, recording & quick access (Files / Clipboard).
-                if state.sharing_active {
-                    status_words(ui, *OK, tr("Sharing"));
-                }
-                if state.recording_active {
-                    status_words(ui, *ERROR, tr("Recording"));
-                }
-                if state.playback_active {
-                    status_words(ui, *OK, tr("Audio"));
-                }
-                if state.mic_active && state.can_control {
-                    let mic_label = if state.mic_muted {
-                        tr("Unmute mic")
-                    } else {
-                        tr("Mute mic")
-                    };
-                    let mic_btn = compact_button(
-                        ui,
-                        Id::unique(TOOLBAR_MIC_MUTE_ID),
-                        Some(Icon::Mic),
-                        mic_label,
-                        if state.mic_muted {
-                            Tone::Selected
-                        } else {
-                            Tone::Bare
-                        },
-                    );
-                    if mic_btn.clicked() {
-                        self.last_activity_secs = Some(now);
-                        intents.push(WorkIntent::ToggleMicrophoneMute);
-                    }
-                }
-
-                let files_label = if state.active_transfers > 0 {
-                    trf("Files ({})", &[&state.active_transfers.to_string()])
-                } else {
-                    tr("Files").to_owned()
-                };
-                let files_btn = compact_button(
-                    ui,
-                    Id::unique(TOOLBAR_FILES_ID),
-                    Some(Icon::Folder),
-                    &files_label,
-                    if state.active_transfers > 0 {
-                        Tone::Selected
-                    } else {
-                        Tone::Bare
-                    },
-                );
-                if files_btn.clicked() {
-                    self.last_activity_secs = Some(now);
-                    intents.push(WorkIntent::OpenWorkTab(WorkTab::Files));
-                }
-
-                let clip_btn = compact_button(
-                    ui,
-                    Id::unique(TOOLBAR_CLIPBOARD_ID),
-                    Some(Icon::Link),
-                    if state.clipboard_active {
-                        tr("Clipboard · On")
-                    } else {
-                        tr("Clipboard")
-                    },
-                    if state.clipboard_active {
-                        Tone::Selected
-                    } else {
-                        Tone::Bare
-                    },
-                );
-                if clip_btn.clicked() {
-                    self.last_activity_secs = Some(now);
-                    intents.push(WorkIntent::OpenWorkTab(WorkTab::Devices));
-                }
-            });
-
-            // Clean two-row structure eliminates orphaned wrapping dividers, saves vertical
-            // stream space, and separates session lifecycle actions from display/media controls.
-            ui.add_space(space::XS);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-
-                let audience_label = if state.viewers.is_empty() {
-                    tr("Audience (0)").to_owned()
-                } else {
-                    trf("Audience ({})", &[&state.viewers.len().to_string()])
-                };
-                let viewers_btn = compact_button(
-                    ui,
-                    Id::unique(TOOLBAR_VIEWERS_ID),
-                    Some(Icon::Eye),
-                    &audience_label,
-                    if self.viewers_open {
-                        Tone::Selected
-                    } else {
-                        Tone::Bare
-                    },
-                );
-                if viewers_btn.clicked() {
-                    self.last_activity_secs = Some(now);
-                    self.viewers_open = !self.viewers_open;
-                }
-
-                bar_divider(ui);
-
-                // 4. Handoff, Disconnect (work stays running), Restart, End.
-                if state.can_handoff {
-                    let handoff = compact_button(
-                        ui,
-                        Id::unique(TOOLBAR_HANDOFF_ID),
-                        Some(Icon::Link),
-                        if state.role == WorkRole::Control {
-                            tr("Hand off control")
-                        } else {
-                            tr("Continue here")
-                        },
-                        Tone::Bare,
-                    );
-                    if handoff.clicked() {
-                        self.last_activity_secs = Some(now);
-                        self.handoff_confirm_open = true;
-                        self.focus_handoff_cancel = true;
-                    }
-                }
-
-                let disconnect = compact_button(
-                    ui,
-                    Id::unique(TOOLBAR_DISCONNECT_ID),
-                    Some(Icon::Unlink),
-                    tr("Disconnect"),
-                    Tone::Bare,
-                )
-                .on_hover_text(tr(
-                    "Disconnects this device. Your workstation keeps running on the PC.",
-                ));
-                if disconnect.clicked() {
-                    self.last_activity_secs = Some(now);
-                    intents.push(WorkIntent::Disconnect);
-                }
-
-                if state.can_control {
-                    let restart = compact_button(
-                        ui,
-                        Id::unique(TOOLBAR_RESTART_ID),
-                        Some(Icon::Refresh),
-                        tr("Restart workstation"),
-                        Tone::Bare,
-                    )
-                    .on_hover_text(tr(
-                        "Restarts workstation applications only. Never reboots the PC.",
-                    ));
-                    if restart.clicked() {
-                        self.last_activity_secs = Some(now);
-                        self.dialog.open(WorkDialog::RestartWorkstation {
-                            expected_generation: state.generation,
-                            expected_revision: state.revision,
-                            affected_apps: state.running_apps.clone(),
-                        });
-                    }
-
-                    let end = compact_button(
-                        ui,
-                        Id::unique(TOOLBAR_END_ID),
-                        Some(Icon::Power),
-                        tr("End workstation"),
-                        Tone::Danger,
-                    )
-                    .on_hover_text(tr(
-                        "Signs out the workstation session. Unsaved documents will be lost.",
-                    ));
-                    if end.clicked() {
-                        self.last_activity_secs = Some(now);
-                        self.dialog.open(WorkDialog::EndWorkstation {
-                            expected_generation: state.generation,
-                            expected_revision: state.revision,
-                            running_apps: state.running_apps.clone(),
-                        });
-                    }
-                }
-
-                bar_divider(ui);
-
-                // Keep Pin / Auto-hide visually neutral so it never blends with destructive End.
-                let pin_label = if self.pinned {
-                    tr("Auto-hide")
-                } else {
-                    tr("Pin")
-                };
-                let pin = compact_button(
-                    ui,
-                    Id::unique(TOOLBAR_PIN_ID),
-                    Some(if self.pinned { Icon::Eye } else { Icon::Lock }),
-                    pin_label,
-                    Tone::Bare,
-                );
-                if pin.clicked() {
-                    self.last_activity_secs = Some(now);
-                    self.pinned = !self.pinned;
-                }
-            });
-
-            // Brief inline reassurance beside Disconnect so work continuity is always explicit.
-            ui.add_space(space::XS);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = space::M;
-                ui.label(
-                    RichText::new(tr("Disconnect leaves work running on the PC."))
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
-                );
-                if state.role == WorkRole::Viewer {
-                    ui.label(
-                        RichText::new(tr("Viewer mode · read-only presentation"))
-                            .font(semibold(text::CAPTION))
-                            .color(*WARN),
-                    );
-                }
-            });
-
+        const MARGIN: i8 = 8;
+        let room = bar_room(ui, MARGIN);
+        opaque_bar_surface(ui, Margin::same(MARGIN), |ui| {
+            let drawn = self.show_line(ui, state, room);
+            // The first stop for keyboard and controller.
+            if focus_first {
+                let release = Id::unique(TOOLBAR_RELEASE_INPUT_ID);
+                ui.ctx().memory_mut(|m| m.request_focus(release));
+            }
+            if let Some(what) = drawn.used {
+                self.run(what, state, now, intents);
+            }
+            let opened = drawn.used == Some(Do::More);
+            if let Some(what) = self.show_more(ui.ctx(), state, &drawn.left_out, opened) {
+                self.run(what, state, now, intents);
+            }
             if self.viewers_open {
+                ui.set_max_width(drawn.width.max(300.0_f32.min(room)));
                 ui.add_space(space::S);
                 ui.separator();
                 ui.add_space(space::S);
                 self.show_viewer_management(ui, state, now, intents);
             }
         });
+    }
+
+    /// The one line of the open toolbar: input first, then the view, what is used all the time, what is
+    /// the case at the moment, and the ways to leave at the end.
+    fn show_line(&self, ui: &mut Ui, state: &WorkToolbarState, room: f32) -> bar::Drawn {
+        let release = release_words(state);
+        let lit = |on: bool| if on { Tone::Selected } else { Tone::Bare };
+
+        let mut quick = Vec::new();
+        if state.mic_active && state.can_control {
+            let (mark, words) = if state.mic_muted {
+                (Mark::MicOff, tr("Unmute mic"))
+            } else {
+                (Mark::Icon(Icon::Mic), tr("Mute mic"))
+            };
+            quick.push(Part::Button(Button {
+                tone: lit(state.mic_muted),
+                stays_to: step::LAST,
+                ..Button::new(Do::Mic, TOOLBAR_MIC_MUTE_ID, mark, words)
+            }));
+        }
+        let files = files_words(state);
+        quick.push(Part::Button(Button {
+            count: state.active_transfers,
+            tone: lit(state.active_transfers > 0),
+            stays_to: step::FILES,
+            ..Button::new(
+                Do::Files,
+                TOOLBAR_FILES_ID,
+                Mark::Icon(Icon::Folder),
+                &files,
+            )
+        }));
+        quick.push(Part::Button(Button {
+            long: state.clipboard_active.then(|| tr("Clipboard · On")),
+            tone: lit(state.clipboard_active),
+            stays_to: step::FILES,
+            ..Button::new(
+                Do::Clipboard,
+                TOOLBAR_CLIPBOARD_ID,
+                Mark::Clipboard,
+                tr("Clipboard"),
+            )
+        }));
+        let audience = audience_words(state);
+        quick.push(Part::Button(Button {
+            count: state.viewers.len(),
+            tone: lit(self.viewers_open),
+            stays_to: step::AUDIENCE,
+            ..Button::new(
+                Do::Audience,
+                TOOLBAR_VIEWERS_ID,
+                Mark::Icon(Icon::Eye),
+                &audience,
+            )
+        }));
+
+        let mut leave = vec![
+            Part::Button(Button {
+                words_to: 0,
+                ..Button::new(
+                    Do::More,
+                    TOOLBAR_MORE_ID,
+                    Mark::Icon(Icon::Dots),
+                    tr("More"),
+                )
+            }),
+            Part::Button(Button {
+                hint: Some(tr(
+                    "Disconnects this device. Your workstation keeps running on the PC.",
+                )),
+                words_to: step::LEAVE,
+                ..Button::new(
+                    Do::Disconnect,
+                    TOOLBAR_DISCONNECT_ID,
+                    Mark::Icon(Icon::Exit),
+                    tr("Disconnect"),
+                )
+            }),
+        ];
+        if state.can_control {
+            leave.push(Part::Button(Button {
+                hint: Some(tr(
+                    "Signs out the workstation session. Unsaved documents will be lost.",
+                )),
+                tone: Tone::Danger,
+                words_to: step::LEAVE,
+                stays_to: step::END,
+                ..Button::new(
+                    Do::End,
+                    TOOLBAR_END_ID,
+                    Mark::Icon(Icon::Power),
+                    tr("End workstation"),
+                )
+            }));
+        }
+
+        let line = [
+            vec![Part::Button(release_button(&release))],
+            vec![Part::Switch(view_choices(state))],
+            quick,
+            vec![Part::States(states_now(state))],
+            leave,
+        ];
+        bar::show(ui, room, &line)
+    }
+
+    /// What More holds: what had no room on the line, then the displays and what is seldom used.
+    /// Answers what was picked.
+    fn show_more(
+        &mut self,
+        ctx: &Context,
+        state: &WorkToolbarState,
+        left_out: &[Do],
+        opened: bool,
+    ) -> Option<Do> {
+        let more = Id::unique(TOOLBAR_MORE_ID);
+        if opened {
+            self.more_by_focus = ctx.memory(|m| m.has_focus(more));
+        }
+        let entries = self.more_entries(state, left_out);
+        let items: Vec<PopoverItem> = entries.iter().map(|(_, item)| item.clone()).collect();
+        let picked = rows::menu_of(ctx, more, opened, &items);
+        let open = rows::menu_is_open(ctx);
+        if self.more_open && !open && !self.more_by_focus {
+            // The menu gives the focus to its button. After a press that would keep the keys from the PC.
+            ctx.memory_mut(|m| m.surrender_focus(more));
+        }
+        self.more_open = open;
+        picked.map(|n| entries[n].0)
+    }
+
+    fn more_entries(&self, state: &WorkToolbarState, left_out: &[Do]) -> Vec<(Do, PopoverItem)> {
+        let entry = |what: Do, id: String, icon: Icon, label: String, selected: bool| {
+            let item = PopoverItem {
+                id,
+                label,
+                count: None,
+                selected,
+                leading: PopoverLeading::Icon(icon),
+            };
+            (what, item)
+        };
+        let mut entries = Vec::new();
+        for choice in view_choices(state) {
+            if left_out.contains(&choice.what) {
+                entries.push(entry(
+                    choice.what,
+                    choice.words.to_owned(),
+                    choice.icon,
+                    choice.words.to_owned(),
+                    choice.current,
+                ));
+            }
+        }
+        let mut plain = |what: Do, id: &str, icon: Icon, label: String| {
+            entries.push(entry(what, id.to_owned(), icon, label, false));
+        };
+        let missing = |what: Do| left_out.contains(&what);
+        if missing(Do::Mic) {
+            let words = if state.mic_muted {
+                tr("Unmute mic")
+            } else {
+                tr("Mute mic")
+            };
+            plain(Do::Mic, TOOLBAR_MIC_MUTE_ID, Icon::Mic, words.to_owned());
+        }
+        if missing(Do::Files) {
+            plain(
+                Do::Files,
+                TOOLBAR_FILES_ID,
+                Icon::Folder,
+                files_words(state),
+            );
+        }
+        if missing(Do::Clipboard) {
+            let words = if state.clipboard_active {
+                tr("Clipboard · On")
+            } else {
+                tr("Clipboard")
+            };
+            plain(
+                Do::Clipboard,
+                TOOLBAR_CLIPBOARD_ID,
+                Icon::Link,
+                words.to_owned(),
+            );
+        }
+        if missing(Do::Audience) {
+            plain(
+                Do::Audience,
+                TOOLBAR_VIEWERS_ID,
+                Icon::Eye,
+                audience_words(state),
+            );
+        }
+        if state.displays.len() > 1 && can_show_desktop(state) {
+            for (n, display) in state.displays.iter().enumerate() {
+                let label = if display.label.is_empty() {
+                    trf("Display {}", &[&(n + 1).to_string()])
+                } else {
+                    display.label.clone()
+                };
+                let current = state.active_display_id == Some(display.id)
+                    || matches!(
+                        state.presentation,
+                        PresentationMode::SingleMonitor { display_id } if display_id == display.id
+                    );
+                entries.push(entry(
+                    Do::Display(display.id),
+                    format!("work-toolbar-display-{}", display.id),
+                    Icon::Monitor,
+                    label,
+                    current,
+                ));
+            }
+        }
+        let mut plain = |what: Do, id: &str, icon: Icon, words: &str| {
+            entries.push(entry(what, id.to_owned(), icon, words.to_owned(), false));
+        };
+        if state.can_handoff {
+            let words = if state.role == WorkRole::Control {
+                tr("Hand off control")
+            } else {
+                tr("Continue here")
+            };
+            plain(Do::Handoff, TOOLBAR_HANDOFF_ID, Icon::Link, words);
+        }
+        if state.can_control {
+            plain(
+                Do::Restart,
+                TOOLBAR_RESTART_ID,
+                Icon::Refresh,
+                tr("Restart workstation"),
+            );
+        }
+        if self.pinned {
+            plain(Do::Pin, TOOLBAR_PIN_ID, Icon::EyeOff, tr("Auto-hide"));
+        } else {
+            plain(Do::Pin, TOOLBAR_PIN_ID, Icon::Lock, tr("Pin"));
+        }
+        if missing(Do::End) {
+            plain(Do::End, TOOLBAR_END_ID, Icon::Power, tr("End workstation"));
+        }
+        entries
+    }
+
+    /// Does what was used on the line or picked from More.
+    fn run(&mut self, what: Do, state: &WorkToolbarState, now: f64, intents: &mut Vec<WorkIntent>) {
+        self.last_activity_secs = Some(now);
+        match what {
+            Do::Reveal | Do::More => {}
+            Do::Release => intents.push(WorkIntent::ReleaseInput),
+            Do::Desktop => {
+                if !can_show_desktop(state)
+                    || matches!(state.presentation, PresentationMode::Desktop)
+                {
+                    return;
+                }
+                if !self.ask_about_sharing(state, PresentationMode::Desktop) {
+                    intents.push(WorkIntent::SwitchPresentation(PresentationMode::Desktop));
+                }
+            }
+            Do::Apps => {
+                if can_show_apps(state)
+                    && !matches!(state.presentation, PresentationMode::AppWindows)
+                {
+                    intents.push(WorkIntent::SwitchPresentation(PresentationMode::AppWindows));
+                }
+            }
+            Do::Display(display_id) => {
+                if !can_show_desktop(state) {
+                    return;
+                }
+                let target = PresentationMode::SingleMonitor { display_id };
+                let shows_more = matches!(state.presentation, PresentationMode::AppWindows);
+                if !(shows_more && self.ask_about_sharing(state, target)) {
+                    intents.push(WorkIntent::SelectActiveDisplay { display_id });
+                }
+            }
+            Do::Mic => intents.push(WorkIntent::ToggleMicrophoneMute),
+            Do::Files => intents.push(WorkIntent::OpenWorkTab(WorkTab::Files)),
+            Do::Clipboard => intents.push(WorkIntent::OpenWorkTab(WorkTab::Devices)),
+            Do::Audience => self.viewers_open = !self.viewers_open,
+            Do::Handoff => {
+                self.handoff_confirm_open = true;
+                self.focus_handoff_cancel = true;
+            }
+            Do::Restart => self.dialog.open(WorkDialog::RestartWorkstation {
+                expected_generation: state.generation,
+                expected_revision: state.revision,
+                affected_apps: state.running_apps.clone(),
+            }),
+            Do::Pin => self.pinned = !self.pinned,
+            Do::Disconnect => intents.push(WorkIntent::Disconnect),
+            Do::End => self.dialog.open(WorkDialog::EndWorkstation {
+                expected_generation: state.generation,
+                expected_revision: state.revision,
+                running_apps: state.running_apps.clone(),
+            }),
+        }
+    }
+
+    /// Asks before others who watch see more than they do now. Answers whether anybody does.
+    fn ask_about_sharing(&mut self, state: &WorkToolbarState, target: PresentationMode) -> bool {
+        let others: Vec<&WorkMember> = state.viewers.iter().filter(|v| !v.is_self).collect();
+        if others.is_empty() {
+            return false;
+        }
+        self.dialog.open(WorkDialog::ConfirmDesktopSharing {
+            expected_generation: state.generation,
+            expected_revision: state.revision,
+            target,
+            viewer_visit_ids: others.iter().map(|v| v.visit_id).collect(),
+            viewer_count: others.len(),
+            viewer_names: others.iter().map(|v| v.device.clone()).collect(),
+        });
+        true
     }
 
     fn show_viewer_management(
@@ -1021,20 +1024,11 @@ impl WorkToolbar {
             Id::unique(TOOLBAR_FILES_ID),
             Id::unique(TOOLBAR_CLIPBOARD_ID),
             Id::unique(TOOLBAR_VIEWERS_ID),
-            Id::unique(TOOLBAR_HANDOFF_ID),
+            Id::unique(TOOLBAR_MORE_ID),
             Id::unique(TOOLBAR_DISCONNECT_ID),
-            Id::unique(TOOLBAR_RESTART_ID),
             Id::unique(TOOLBAR_END_ID),
-            Id::unique(TOOLBAR_PIN_ID),
         ];
         if fixed.contains(&focused) {
-            return true;
-        }
-        if state
-            .displays
-            .iter()
-            .any(|d| Id::unique(("work-toolbar-display", d.id)) == focused)
-        {
             return true;
         }
         state
@@ -1042,6 +1036,110 @@ impl WorkToolbar {
             .iter()
             .any(|v| Id::unique(("work-toolbar-remove-viewer", v.visit_id)) == focused)
     }
+}
+
+/// How wide the toolbar's line can be inside a surface with this margin.
+fn bar_room(ui: &Ui, margin: i8) -> f32 {
+    ui.ctx().content_rect().width() - 24.0 - 2.0 * f32::from(margin)
+}
+
+fn release_words(state: &WorkToolbarState) -> Option<String> {
+    (!state.input_release_shortcut.is_empty())
+        .then(|| trf("Release input ({})", &[&state.input_release_shortcut]))
+}
+
+fn release_button(long: &Option<String>) -> Button<'_> {
+    Button {
+        long: long.as_deref(),
+        tone: Tone::Primary,
+        words_to: step::ICONS,
+        ..Button::new(
+            Do::Release,
+            TOOLBAR_RELEASE_INPUT_ID,
+            Mark::Icon(Icon::Keyboard),
+            tr("Release input"),
+        )
+    }
+}
+
+fn files_words(state: &WorkToolbarState) -> String {
+    if state.active_transfers > 0 {
+        trf("Files ({})", &[&state.active_transfers.to_string()])
+    } else {
+        tr("Files").to_owned()
+    }
+}
+
+fn audience_words(state: &WorkToolbarState) -> String {
+    if state.viewers.is_empty() {
+        tr("Audience (0)").to_owned()
+    } else {
+        trf("Audience ({})", &[&state.viewers.len().to_string()])
+    }
+}
+
+fn is_controller(state: &WorkToolbarState) -> bool {
+    state.can_control && state.role == WorkRole::Control
+}
+
+fn can_show_desktop(state: &WorkToolbarState) -> bool {
+    is_controller(state) && state.desktop_presentation
+}
+
+fn can_show_apps(state: &WorkToolbarState) -> bool {
+    is_controller(state) && state.multi_app
+}
+
+/// The two views of a workstation, if there is another one to go to from here.
+fn view_choices(state: &WorkToolbarState) -> Vec<Choice<'static>> {
+    let desktop = matches!(state.presentation, PresentationMode::Desktop);
+    let apps = matches!(state.presentation, PresentationMode::AppWindows);
+    let (to_desktop, to_apps) = (
+        can_show_desktop(state) && !desktop,
+        can_show_apps(state) && !apps,
+    );
+    let mut choices = Vec::new();
+    if !to_desktop && !to_apps {
+        return choices;
+    }
+    if to_desktop || desktop {
+        choices.push(Choice {
+            what: Do::Desktop,
+            id: Id::unique(TOOLBAR_MODE_DESKTOP_ID),
+            icon: Icon::Monitor,
+            words: tr("Desktop"),
+            current: desktop,
+        });
+    }
+    if to_apps || apps {
+        choices.push(Choice {
+            what: Do::Apps,
+            id: Id::unique(TOOLBAR_MODE_APPS_ID),
+            icon: Icon::App,
+            words: tr("App windows"),
+            current: apps,
+        });
+    }
+    choices
+}
+
+/// What is the case at the moment and worth a dot.
+fn states_now(state: &WorkToolbarState) -> Vec<State<'static>> {
+    let viewer = state.role == WorkRole::Viewer;
+    [
+        (viewer, *WARN, tr("Viewer mode · read-only presentation")),
+        (state.sharing_active, *OK, tr("Sharing")),
+        (state.recording_active, *ERROR, tr("Recording")),
+        (state.playback_active, *OK, tr("Audio")),
+    ]
+    .into_iter()
+    .filter(|(on, ..)| *on)
+    .map(|(_, dot, words)| State {
+        dot,
+        words,
+        words_to: step::STATES,
+    })
+    .collect()
 }
 
 fn opaque_bar_surface(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
@@ -1070,16 +1168,6 @@ fn opaque_bar_surface(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
     ui.painter().set(place, Shape::Vec(shapes));
 }
 
-fn bar_divider(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(1.0, t::SIZE_TOUCH_MIN), Sense::hover());
-    let mid = rect.center().y;
-    ui.painter().vline(
-        rect.center().x,
-        (mid - 12.0)..=(mid + 12.0),
-        Stroke::new(1.0, *OUTLINE_VARIANT),
-    );
-}
-
 fn compact_button(
     ui: &mut Ui,
     id: Id,
@@ -1087,50 +1175,12 @@ fn compact_button(
     label: &str,
     tone: Tone,
 ) -> egui::Response {
-    compact_button_enabled(ui, id, icon, label, tone, true)
-}
-
-fn compact_button_enabled(
-    ui: &mut Ui,
-    id: Id,
-    icon: Option<Icon>,
-    label: &str,
-    tone: Tone,
-    enabled: bool,
-) -> egui::Response {
-    // V2: enforce full 48dp minimum interactive hit target while preserving compact horizontal silhouette.
     let size = Size {
         height: t::SIZE_TOUCH_MIN,
         pad: 10.0,
         font: text::LABEL,
     };
-    ui.add_enabled(enabled, |ui: &mut Ui| {
-        button_with(ui, Some(id), icon, label, None, tone, size)
-    })
-}
-
-/// A state of the stream: a dot and its word, in the height of the buttons beside it.
-fn status_words(ui: &mut Ui, dot: Color32, words: &str) {
-    const DOT: f32 = 8.0;
-    const PAD: f32 = 6.0;
-    let galley = ui
-        .painter()
-        .layout_no_wrap(words.to_owned(), semibold(text::LABEL), *ON_SURFACE);
-    let from = PAD + DOT + PAD;
-    let size = vec2(from + galley.size().x + PAD, t::SIZE_TOUCH_MIN);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
-    let middle = rect.center().y;
-    let at = egui::pos2(rect.left() + PAD + DOT / 2.0, middle);
-    ui.painter().circle_filled(at, DOT / 2.0, dot);
-    let at = egui::pos2(rect.left() + from, middle - galley.size().y / 2.0);
-    ui.painter().galley(at, galley, *ON_SURFACE);
-}
-
-fn status_dot(ui: &mut Ui, color: Color32, accessible_label: &str) {
-    let (rect, resp) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, accessible_label));
-    ui.painter().circle_filled(rect.center(), 4.5, color);
+    button_with(ui, Some(id), icon, label, None, tone, size)
 }
 
 #[cfg(test)]
