@@ -18,6 +18,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use nightjar_core::session::Interrupt;
+use nightjar_core::wol::Wakes;
 use nightjar_desktop_config::config::{MouseMode, Settings, Store};
 use nightjar_desktop_config::stream_types::Display;
 use nightjar_desktop_ui::hosts_model::{
@@ -99,7 +100,8 @@ pub enum Event {
     Quit { uuid: String, result: Result<(), String> },
     /// A detached native session action completed on the PC; refresh host state and game list.
     RefreshHost { uuid: String },
-    Woke { result: Result<(), String> },
+    /// The wake packets of wake `run` for the PC `host` went out, or none could.
+    Woke { host: u64, run: u64, result: Result<(), String> },
     Stage { session_id: u64, stage: String },
     StreamStarted { session_id: u64, running: Box<Running> },
     /// The PC asks to confirm closing the running game before starting this one.
@@ -236,6 +238,10 @@ pub struct App<'a> {
     next_session_id: u64,
     connecting: Option<Connecting>,
     failed: Option<LaunchSpec>,
+    /// The PC being woken: packets go out again until it answers, as on the desktop.
+    waking: Wakes,
+    /// When the PC being woken was last asked whether it is there.
+    wake_checked: Option<Instant>,
     /// A launch waiting on `Dialog::ConfirmReplace` before replacing another running game.
     pending_replace: Option<LaunchSpec>,
     running: Option<Running>,
@@ -355,6 +361,8 @@ impl<'a> App<'a> {
             next_session_id: 0,
             connecting: None,
             failed: None,
+            waking: Wakes::default(),
+            wake_checked: None,
             pending_replace: None,
             running: None,
             running_launch: None,

@@ -59,6 +59,7 @@ impl<'a> App<'a> {
         }
         self.follow_curtain();
         self.hold_ok_tick(Instant::now());
+        self.wake_step(Instant::now());
         // A held Guide opens the Control Center once held long enough; a short press goes to the PC.
         if self.streaming_input()
             && let Some(running) = &self.running
@@ -346,10 +347,9 @@ impl<'a> App<'a> {
                     self.load_apps(id);
                 }
             }
-            Event::Woke { result } => {
+            Event::Woke { host, run, result } => {
                 if let Err(e) = result {
-                    self.launcher.notify("Wake-on-LAN failed", e);
-                    self.dirty = true;
+                    self.wake_not_sent(host, run, e);
                 }
             }
             Event::Stage { session_id, stage } => {

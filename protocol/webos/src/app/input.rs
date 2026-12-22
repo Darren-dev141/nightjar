@@ -343,7 +343,10 @@ impl<'a> App<'a> {
                                 if self.overlay.page == MenuPage::Grid {
                                     self.overlay.center.request_step(forward);
                                 }
-                            } else if !self.streaming() && self.connecting.is_none() {
+                            } else if !self.streaming()
+                                && self.connecting.is_none()
+                                && self.waking.host().is_none()
+                            {
                                 let mut commands = Vec::new();
                                 self.launcher
                                     .step_destination(&self.egui, forward, &mut commands);

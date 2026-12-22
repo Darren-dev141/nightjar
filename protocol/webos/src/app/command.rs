@@ -1,15 +1,16 @@
 //! Launcher UI command dispatch, host power/pairing requests, per-host/per-app record
 //! persistence, and stream launch orchestration.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nightjar_core::session::Interrupt;
+use nightjar_core::wol::{WakeStep, WakeWait};
 use nightjar_desktop_config::config::{
     HostRecord, Settings, StartBitrateLayer, keep_start_bitrate,
 };
 use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::hosts_model::{
-    Apps, Host as UiHost, LaunchApp, launch_target, running_app_unlisted,
+    Apps, Host as UiHost, LaunchApp, Reach, launch_target, running_app_unlisted,
 };
 use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
 use nightjar_policy::recovery::Backoff;
@@ -33,6 +34,29 @@ fn start_settings(launcher: &Launcher, pc: &HostRecord, uuid: &str, id: i32) -> 
     let settings = pc.settings(&launcher.profiles.settings(&launcher.settings, network));
     pc.app_settings(uuid, id)
         .map_or_else(|| settings.clone(), |own| own.apply(&settings))
+}
+
+/// How often a PC being woken is asked whether it is there.
+const WAKE_CHECK: Duration = Duration::from_secs(2);
+
+pub(super) fn wake_check_due(checked: &mut Option<Instant>, now: Instant) -> bool {
+    let due = checked.is_none_or(|at| now.saturating_duration_since(at) >= WAKE_CHECK);
+    if due {
+        *checked = Some(now);
+    }
+    due
+}
+
+/// The card of a PC that did not wake, in the desktop's words. A slow one often answers on Retry.
+pub(super) fn wake_timed_out(host: u64, name: &str) -> Dialog {
+    Dialog::WakeFailed {
+        host,
+        title: tr("The PC did not wake up").to_owned(),
+        body: trf(
+            "{} did not answer within {} seconds. Check that Wake-on-LAN is on in its firmware and its network adapter settings.",
+            &[&name, &WakeWait::TIMEOUT.as_secs()],
+        ),
+    }
 }
 
 /// The app a launch starts: the PC's list has it, or a resume goes back into the game the PC runs
@@ -258,17 +282,16 @@ impl<'a> App<'a> {
             Command::Wake(host) => {
                 if !wake_allowed(&self.launcher, &self.model, host) {
                     self.launcher
-                        .toast("Wake-on-LAN is turned off in Settings.".to_owned());
+                        .toast(tr("Wake-on-LAN is turned off in Settings.").to_owned());
                     return;
                 }
-                if let Some(uuid) = self.uuid_of(host) {
-                    self.hosts.wake(&uuid);
-                    self.launcher.toast(
-                        "Wake-on-LAN sent. The PC can take a minute to come online.".to_owned(),
-                    );
+                let now = Instant::now();
+                if self.waking.start(host, now) {
+                    self.wake_checked = Some(now);
+                    self.wake_step(now);
                 }
             }
-            Command::CancelWake => {}
+            Command::CancelWake => self.waking.end(),
             Command::Refresh(host) | Command::ReadAppsAgain(host) => {
                 if let Some(uuid) = self.uuid_of(host) {
                     self.hosts.refresh(&uuid);
@@ -421,6 +444,58 @@ impl<'a> App<'a> {
             | Command::PinCancelled => {}
             Command::OpenWebUi(url) => self.launcher.message("Open on another device", url),
             _ => self.unavailable(),
+        }
+    }
+
+    /// Waking a PC, a step at a time: packets again every few seconds until it answers, and a card
+    /// with Retry when it never does.
+    pub(super) fn wake_step(&mut self, now: Instant) {
+        let Some(id) = self.waking.host() else {
+            return;
+        };
+        let (Some(uuid), Some(reach)) = (self.uuid_of(id), self.model.get(id).map(|h| h.reach))
+        else {
+            // Removed meanwhile.
+            self.waking.end();
+            self.dirty = true;
+            return;
+        };
+        let Some(waking) = self.waking.current() else {
+            return;
+        };
+        let run = waking.run;
+        match waking.wait.next(reach == Reach::Online, now) {
+            WakeStep::Send => self.hosts.wake(&uuid, id, run),
+            WakeStep::Wait => {}
+            WakeStep::Online => {
+                self.waking.end();
+                self.dirty = true;
+                return;
+            }
+            WakeStep::TimedOut => {
+                self.waking.end();
+                let name = self.host_name(id);
+                self.launcher.ask_after(wake_timed_out(id, &name));
+                self.dirty = true;
+                return;
+            }
+        }
+        // An absent PC is asked only every 12 seconds otherwise, too long to look at a spinner.
+        if wake_check_due(&mut self.wake_checked, now) {
+            self.hosts.refresh(&uuid);
+        }
+    }
+
+    /// The packets of wake `run` could not go out: that wake ends, saying why.
+    pub(super) fn wake_not_sent(&mut self, host: u64, run: u64, error: String) {
+        logf!("wake: {error}");
+        if self.waking.failed(host, run) {
+            self.launcher.ask_after(Dialog::WakeFailed {
+                host,
+                title: tr("Could not wake the PC").to_owned(),
+                body: error,
+            });
+            self.dirty = true;
         }
     }
 

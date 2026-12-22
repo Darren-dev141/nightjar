@@ -55,6 +55,46 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
 }
 
 #[test]
+fn waking_a_pc_goes_on_until_it_answers_and_offers_to_retry() {
+    use super::command::{wake_check_due, wake_timed_out};
+    use nightjar_core::wol::{WakeStep, WakeWait, Wakes};
+    use nightjar_desktop_ui::ui::Dialog;
+
+    let start = Instant::now();
+    let mut wakes = Wakes::default();
+    assert!(wakes.start(7, start));
+    assert!(!wakes.start(7, start), "a second press starts nothing new");
+    let wait = &mut wakes.current().unwrap().wait;
+    assert_eq!(wait.next(false, start), WakeStep::Send);
+    assert_eq!(wait.next(false, start + WakeWait::RESEND), WakeStep::Send);
+    assert_eq!(
+        wait.next(false, start + WakeWait::TIMEOUT),
+        WakeStep::TimedOut
+    );
+
+    // Asked every two seconds whether it is there, not at every turn of the main loop.
+    let mut checked = Some(start);
+    assert!(!wake_check_due(
+        &mut checked,
+        start + Duration::from_millis(1_900)
+    ));
+    assert!(wake_check_due(&mut checked, start + Duration::from_secs(2)));
+    assert!(!wake_check_due(
+        &mut checked,
+        start + Duration::from_secs(3)
+    ));
+
+    let Dialog::WakeFailed { host, body, .. } = wake_timed_out(7, "Den") else {
+        panic!("the card offers Retry");
+    };
+    assert_eq!(host, 7);
+    assert!(
+        body.starts_with("Den did not answer within 90 seconds."),
+        "{body}"
+    );
+}
+
+#[test]
 fn stream_controls_hint_names_start_plus_back_not_quit_combo() {
     for capture in [false, true] {
         let with_pad = stream_controls_hint(1, capture);

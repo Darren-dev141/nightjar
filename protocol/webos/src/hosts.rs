@@ -470,7 +470,8 @@ impl Hosts {
         });
     }
 
-    pub fn wake(&self, uuid: &str) {
+    /// Sends the PC's wake packets on a worker, for wake `run` of the interface's PC `host`.
+    pub fn wake(&self, uuid: &str, host: u64, run: u64) {
         let Some(s) = self.manager.get_snapshot(uuid) else {
             return;
         };
@@ -478,7 +479,7 @@ impl Hosts {
         let events = self.events.clone();
         std::thread::spawn(move || {
             let endpoints = vec![(shared.address.clone(), shared.http_port)];
-            let host = nightjar_core::wol::WakeHost {
+            let target = nightjar_core::wol::WakeHost {
                 mac: shared.mac.as_deref(),
                 endpoints: &endpoints,
                 wake_macs: &shared.wake_macs,
@@ -490,9 +491,9 @@ impl Hosts {
                 broadcasts: local_broadcasts(),
                 ..Default::default()
             };
-            let result = nightjar_core::wol::plan(&host, &links)
+            let result = nightjar_core::wol::plan(&target, &links)
                 .and_then(|plan| nightjar_core::wol::send_udp(&plan));
-            send_event(&events, Event::Woke { result });
+            send_event(&events, Event::Woke { host, run, result });
         });
     }
 
