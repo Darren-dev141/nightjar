@@ -31,6 +31,15 @@ fn make_device(
     Ok((device, context.unwrap()))
 }
 
+/// What Windows gives where there is no graphics card counts as software, with or without its flag.
+#[test]
+fn the_basic_render_driver_is_no_graphics_card() {
+    let (warp, _) = make_device(D3D_DRIVER_TYPE_WARP).expect("WARP device");
+    let (name, software) = crate::gpu_adapters::software_adapter(&warp);
+    eprintln!("{name}");
+    assert!(software, "{name}");
+}
+
 /// Tier 2.3: `CopySubresourceRegion1(..., D3D11_COPY_DISCARD)` copies pixel-exact NV12 data
 /// into a non-shared `D3D11_USAGE_DEFAULT` texture on WARP.
 #[test]
