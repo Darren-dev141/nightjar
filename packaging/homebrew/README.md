@@ -21,13 +21,16 @@ macOS users can install and update Nightjar with:
 
 ```sh
 brew tap ramazankara/tap
-brew install --cask --no-quarantine ramazankara/tap/nightjar
-brew upgrade --cask --no-quarantine nightjar
+brew install --cask ramazankara/tap/nightjar
+brew upgrade --cask nightjar
 ```
 
 The cask says `auto_updates true`: Nightjar's own **Update now** replaces the app in place, which
 Homebrew then leaves to it. A plain `brew upgrade` skips such a cask; naming it, as above, or
 `--greedy` still upgrades it through Homebrew.
+
+macOS does not recognise the app on its first start. Open Nightjar, close the warning, then choose
+**Open Anyway** under **System Settings → Privacy & Security** and confirm.
 
 `brew uninstall --zap --cask nightjar` also removes Nightjar's USB helper, when one was installed
 (the launchd job `io.github.ramazankara.nightjar.usb-helper` and its three files under `/Library`,
@@ -36,4 +39,4 @@ or an upgrade leaves the helper and the devices it was allowed.
 
 ## Signing and official `homebrew-cask`
 
-Nightjar's macOS release builds currently use an ad-hoc signature and are not notarized with an Apple Developer ID certificate. Because macOS Gatekeeper blocks quarantined unsigned/ad-hoc apps, users installing from a self-hosted tap need `--no-quarantine` (or `xattr -dr com.apple.quarantine /Applications/Nightjar.app`). Official `homebrew-cask` requires Apple Developer ID signing and notarization (at least for Apple Silicon); once Nightjar ships notarized macOS builds, the same cask definition without the quarantine caveat can be submitted upstream.
+Nightjar's macOS release builds currently use an ad-hoc signature and are not notarized with an Apple Developer ID certificate. Because macOS Gatekeeper blocks quarantined unsigned/ad-hoc apps, users installing from a self-hosted tap have to allow the app on its first start (**Open Anyway**, as above). Official `homebrew-cask` requires Apple Developer ID signing and notarization (at least for Apple Silicon); once Nightjar ships notarized macOS builds, the same cask definition without the quarantine caveat can be submitted upstream.
