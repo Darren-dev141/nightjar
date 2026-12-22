@@ -373,6 +373,8 @@ final class ConsoleHomeListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
                 // A card fills its column.
                 ViewGroup.LayoutParams params = card.getLayoutParams();
                 params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                // Without names under them a TV's covers would touch the next row's, which drew over the foot of the focus ring.
+                if (cover && !env.names) ((ViewGroup.MarginLayoutParams) params).bottomMargin = PageMetrics.of(context).px(AllGamesFrame.BETWEEN_ROWS_DP);
                 card.setLayoutParams(params);
                 return new ShelfAdapter.CardHolder(env, card, cover);
         }

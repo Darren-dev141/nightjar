@@ -25,7 +25,9 @@ import com.limelight.ui.ShellFrame;
 final class AllGamesFrame {
     /** Under the frame's bar, and between the head and the covers, whose own inset comes on top. */
     private static final int OVER_HEAD_DP = 8, UNDER_HEAD_DP = 8;
-    private static final int UNDER_LAST_DP = 16, BETWEEN_ROWS_DP = 16;
+    private static final int UNDER_LAST_DP = 16;
+    /** Between two rows of covers, as beside them: the focus ring has its room there. */
+    static final int BETWEEN_ROWS_DP = 16;
 
     private final Activity activity;
     private final PageMetrics metrics;

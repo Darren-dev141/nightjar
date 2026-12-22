@@ -131,6 +131,10 @@ public class HomeTvGridFocusTest {
     private static void assertRingOverFoot(RecyclerView list, View card) {
         float foot = card.getTop() + card.getHeight() + card.getTop() - ringTop(card);
         assertTrue("the ring's foot at " + foot + " in a list cut at " + list.getClipBounds().bottom, foot <= list.getClipBounds().bottom);
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View other = list.getChildAt(i);
+            if (other.getTop() > card.getTop()) assertTrue("the next row at " + other.getTop() + " covers the ring's foot at " + foot, other.getTop() >= foot);
+        }
     }
 
     /** As a key does: the window's focus search and the move, then the scroll it starts runs to its end. */
