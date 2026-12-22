@@ -1,7 +1,7 @@
 name: macOS desktop
 
-# Main is mirrored from RamazanKara/Rubylight only after nightjar-macos.yml passes there,
-# so this workflow runs on pull requests and manual dispatches rather than duplicating main pushes.
+# RamazanKara/Rubylight's nightjar-macos.yml tests main, which is mirrored from there, and release-apple.yml
+# waits for it: this workflow runs on pull requests and manual dispatches only.
 on:
   pull_request:
     paths:
