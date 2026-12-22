@@ -23,9 +23,9 @@ use super::hid::{
 use super::mapping::{init_and_probe, restore_lizard_mode};
 use super::{MAX_QUEUED_HAPTIC_CMDS, MAX_QUEUED_INPUT_EVENTS, MAX_REPORTS_PER_TICK};
 
-/// How often a lasting standard rumble is written again, as on Android.
-const RUMBLE_REFRESH: Duration = Duration::from_millis(100);
-const RUMBLE_REFRESH_BLE: Duration = Duration::from_millis(40);
+/// How often a lasting standard rumble is written again, as on Android. The controller stops it by
+/// itself after about 50 ms, over every connection.
+pub(super) const RUMBLE_REFRESH: Duration = Duration::from_millis(40);
 
 pub(super) enum WorkerCmd {
     EnsureScanning {
@@ -51,6 +51,8 @@ pub(super) enum WorkerCmd {
         path: String,
         low: u16,
         high: u16,
+        /// Ends by itself after this long, or lasts until zero when `None`.
+        lasts: Option<Duration>,
     },
     SendSettings {
         path: String,
@@ -216,6 +218,13 @@ fn invoke_waker(shared: &WorkerShared) {
     }
 }
 
+struct Rumble {
+    low: u16,
+    high: u16,
+    written_at: Instant,
+    ends_at: Option<Instant>,
+}
+
 struct WorkerDevice {
     info: HidDeviceInfo,
     device: Box<dyn HidDevice>,
@@ -223,20 +232,26 @@ struct WorkerDevice {
     linked: bool,
     last_keepalive_at: Instant,
     imu_enabled: bool,
-    /// Standard rumble the host has on (low, high), and when it was last written.
-    rumble: Option<(u16, u16, Instant)>,
+    /// The standard rumble that is on.
+    rumble: Option<Rumble>,
     /// The host sends `0x5504` haptics, so its standard rumble would be a second copy of them.
     steam_haptic_active: bool,
 }
 
 impl WorkerDevice {
     /// The host sends standard rumble only when it changes: keep it until zero arrives.
-    fn set_rumble(&mut self, low: u16, high: u16) {
+    fn set_rumble(&mut self, low: u16, high: u16, lasts: Option<Duration>) {
         if !self.linked || self.steam_haptic_active {
             return;
         }
         if (low, high) != (0, 0) {
-            self.rumble = Some((low, high, Instant::now()));
+            let now = Instant::now();
+            self.rumble = Some(Rumble {
+                low,
+                high,
+                written_at: now,
+                ends_at: lasts.map(|lasts| now + lasts),
+            });
         } else if self.rumble.take().is_none() {
             return;
         }
@@ -245,16 +260,14 @@ impl WorkerDevice {
 
     /// Writes a lasting rumble again before the firmware stops it by itself.
     fn refresh_rumble(&mut self, now: Instant) {
-        let interval = if self.is_ble() {
-            RUMBLE_REFRESH_BLE
-        } else {
-            RUMBLE_REFRESH
+        let Some(rumble) = &mut self.rumble else {
+            return;
         };
-        if let Some((low, high, written_at)) = &mut self.rumble
-            && now.saturating_duration_since(*written_at) >= interval
-        {
-            *written_at = now;
-            let (low, high) = (*low, *high);
+        if rumble.ends_at.is_some_and(|end| now >= end) {
+            self.set_rumble(0, 0, None);
+        } else if now.saturating_duration_since(rumble.written_at) >= RUMBLE_REFRESH {
+            rumble.written_at = now;
+            let (low, high) = (rumble.low, rumble.high);
             self.write_rumble(low, high);
         }
     }
@@ -502,6 +515,7 @@ enum ActorCmd {
     Rumble {
         low: u16,
         high: u16,
+        lasts: Option<Duration>,
     },
     SendSettings {
         report: [u8; FEATURE_REPORT_SIZE],
@@ -658,7 +672,7 @@ fn run_device_actor(
                     dev.rumble = None;
                     let _ = dev.device.write_output(&data[..len]);
                 }
-                ActorCmd::Rumble { low, high } => dev.set_rumble(low, high),
+                ActorCmd::Rumble { low, high, lasts } => dev.set_rumble(low, high, lasts),
                 ActorCmd::SendSettings {
                     report,
                     reapply_ble_link,
@@ -676,7 +690,7 @@ fn run_device_actor(
                 ActorCmd::Reset { reset_epoch } => {
                     if reset_epoch == epoch && dev.linked {
                         dev.steam_haptic_active = false;
-                        dev.set_rumble(0, 0);
+                        dev.set_rumble(0, 0, None);
                         dev.sync_imu(false);
                         let attributes = init_and_probe(dev.device.as_mut(), dev.info.pid);
                         push_worker_event(
@@ -997,9 +1011,14 @@ fn run_sc26_worker(
                         actor.send(ActorCmd::WriteOutput { data, len });
                     }
                 }
-                WorkerCmd::Rumble { path, low, high } => {
+                WorkerCmd::Rumble {
+                    path,
+                    low,
+                    high,
+                    lasts,
+                } => {
                     if let Some(actor) = actors.iter().find(|a| a.info.path == path) {
-                        actor.send(ActorCmd::Rumble { low, high });
+                        actor.send(ActorCmd::Rumble { low, high, lasts });
                     }
                 }
                 WorkerCmd::SendSettings {

@@ -4,7 +4,7 @@
 //! through 1080p, and Opus is decoded in software and played stereo through SDL, as the webOS
 //! 4.4 fork streams; the two clocks are independent there.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nightjar_core::control::HdrMetadata;
@@ -13,6 +13,7 @@ use nightjar_core::sdp::{
 };
 use nightjar_core::session::{AudioRenderer, AudioSetup, DecodeStatus, VideoDecoder, VideoSetup};
 use nightjar_core::video::{Frame, FrameType};
+use nightjar_desktop_config::strings::{en, tr};
 
 use crate::logf;
 use crate::ndl::{self, HdrInfo};
@@ -86,6 +87,12 @@ impl Timing {
 /// How long the TV may refuse every frame before Nightjar says so and loads the decoder again,
 /// and how long it then waits before it does that once more.
 const LOAD_AGAIN_US: u64 = 5_000_000;
+/// How often the decoder is loaded again for a stream the TV has not taken one frame of. Then it
+/// cannot play it, and waiting would show black for good.
+const LOADS_WITHOUT_A_FRAME: u32 = 2;
+const NEVER_TAKEN: &str = en(
+    "The TV’s decoder took no picture of this stream. Close other apps that play video, or choose another Video codec in Settings.",
+);
 
 #[derive(Clone, Copy, Default)]
 struct PendingHdr {
@@ -123,6 +130,8 @@ pub struct MediaShared {
     /// When to load the decoder again if the TV still refuses every frame, in the session's
     /// microseconds; 0 while it takes them.
     load_again_at_us: AtomicU64,
+    /// Times the decoder was due to load again before the TV took a first frame.
+    due_without_a_frame: AtomicU32,
     /// The TV has taken no frame for [`LOAD_AGAIN_US`]; the stream goes on.
     stalled: AtomicBool,
     pub audio_errors: AtomicU64,
@@ -151,6 +160,7 @@ impl MediaShared {
             control_messages: Mutex::new(Vec::new()),
             video_errors: AtomicU64::new(0),
             load_again_at_us: AtomicU64::new(0),
+            due_without_a_frame: AtomicU32::new(0),
             stalled: AtomicBool::new(false),
             audio_errors: AtomicU64::new(0),
             render_now: AtomicI32::new(-1),
@@ -211,7 +221,7 @@ impl MediaShared {
     /// The TV refused a frame at `now_us`; returns whether to load the decoder again. One refusal
     /// recovers with a key frame. A TV that takes none for [`LOAD_AGAIN_US`] gave the decoder to
     /// another app or lost it: the stream stays, says so ([`Self::stalled`]) and goes on as soon
-    /// as the TV takes frames again.
+    /// as the TV takes frames again. One that never took any ends the stream with the reason.
     fn frame_refused(&self, now_us: u64) -> bool {
         let due = self.load_again_at_us.load(Ordering::Relaxed);
         if due != 0 && now_us < due {
@@ -219,6 +229,14 @@ impl MediaShared {
         }
         self.load_again_at_us
             .store(now_us.saturating_add(LOAD_AGAIN_US), Ordering::Relaxed);
+        if due != 0
+            && self.frames.load(Ordering::Relaxed) == 0
+            && self.due_without_a_frame.fetch_add(1, Ordering::Relaxed) >= LOADS_WITHOUT_A_FRAME
+        {
+            self.fail(tr(NEVER_TAKEN).to_owned());
+            crate::sdl::wake();
+            return false;
+        }
         if due != 0 && !self.stalled.swap(true, Ordering::Relaxed) {
             logf!("video: the TV has taken no frame for five seconds");
             crate::sdl::wake();
@@ -1335,7 +1353,8 @@ mod tests {
         // Lets the next refused frame count as five seconds after the one before it.
         let five_seconds_pass = || shared.load_again_at_us.store(1, Ordering::Relaxed);
 
-        // A short refusal: nothing is said and nothing loads.
+        // The stream had a picture. A short refusal: nothing is said and nothing loads.
+        assert_eq!(video.submit_with(&ndl, &idr), DecodeStatus::Ok);
         VIDEO_FAIL.store(true, Ordering::SeqCst);
         assert_eq!(video.submit_with(&ndl, &idr), DecodeStatus::NeedIdr);
         assert_eq!(video.submit_with(&ndl, &idr), DecodeStatus::NeedIdr);
@@ -1371,6 +1390,19 @@ mod tests {
         five_seconds_pass();
         assert_eq!(video.submit_with(&ndl, &idr), DecodeStatus::NeedIdr);
         assert_eq!(loads(), before);
+    }
+
+    #[test]
+    fn a_tv_that_never_takes_a_frame_ends_the_stream_with_the_reason() {
+        let shared = MediaShared::new(AudioConfiguration::STEREO, false);
+        let refused_after = |waits: u64| shared.frame_refused(10 + waits * LOAD_AGAIN_US);
+        assert!(!refused_after(0));
+        for wait in [1, 2] {
+            assert!(refused_after(wait), "loads the decoder again");
+            assert!(shared.take_error().is_empty());
+        }
+        assert!(!refused_after(3));
+        assert_eq!(shared.take_error(), NEVER_TAKEN);
     }
 
     #[test]

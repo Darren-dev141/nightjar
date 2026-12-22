@@ -76,9 +76,13 @@ pub(super) fn dpb_slot_cap(probe_max: u32) -> u32 {
     probe_max.clamp(1, MAX_DPB_SLOTS)
 }
 
-/// Distinct output images a `slots`-slot session creates (`slots + 2`).
-pub(super) fn output_image_count(slots: u32) -> u32 {
-    slots + 2
+/// Distinct output images a `slots`-slot session creates while `held` pictures may be outside
+/// the decoder, waiting to be shown or on the screen: those and the one being decoded, at least
+/// `slots + 2`, and never more than the presenter wraps (see [`MAX_DPB_SLOTS`]).
+pub(super) fn output_image_count(slots: u32, held: u32) -> u32 {
+    (slots + 2)
+        .max(held.saturating_add(1))
+        .min(MAX_DPB_SLOTS + 2)
 }
 
 /// Whether the DPB must be one layered image (`arrayLayers = maxDpbSlots`, one
@@ -302,14 +306,15 @@ pub(super) fn plane0_bytes_per_sample(format: vk::Format) -> usize {
     }
 }
 
-/// The single-plane staging format a copy of plane 0 of a picture of `format`'s depth
-/// lands in: `R16_UNORM` for 10-bit, `R8_UNORM` for 8-bit (the plane formats the copy
-/// path and the presenter's probe use).
-pub(super) fn plane0_staging_format(format: vk::Format) -> vk::Format {
-    if ten_bit_two_plane_format(format) {
-        vk::Format::R16_UNORM
-    } else {
-        vk::Format::R8_UNORM
+/// The single-plane staging format a copy of `plane` of a 4:2:0 picture of `format`'s depth
+/// lands in: 16-bit samples for 10-bit, bytes for 8-bit, one for luma and a pair for chroma
+/// (the plane formats the copy path and the presenter's probe use).
+pub(super) fn plane_staging_format(format: vk::Format, plane: usize) -> vk::Format {
+    match (ten_bit_two_plane_format(format), plane) {
+        (true, 0) => vk::Format::R16_UNORM,
+        (true, _) => vk::Format::R16G16_UNORM,
+        (false, 0) => vk::Format::R8_UNORM,
+        (false, _) => vk::Format::R8G8_UNORM,
     }
 }
 /// Per-picture timeline wait, matching the verification gate's bound.
@@ -719,6 +724,8 @@ pub struct SharedDevice {
     /// The SDL mutex held around every queue submit on the shared device, as a raw
     /// `*mut SDL_Mutex`; null when the device has no such lock (an owned session).
     pub queue_lock: *mut std::ffi::c_void,
+    /// Pictures the lender may have waiting or on the screen at once.
+    pub held: u32,
     /// The `vkGetInstanceProcAddr` the lender's instance was loaded with (SDL's, for a
     /// renderer device): the session loads its instance-level video entry points
     /// through it, as an owned open loads them through its entry's static fn.
@@ -2042,6 +2049,7 @@ impl Session {
                 video_family_hint,
                 copy_family_hint,
                 queue_lock,
+                held,
                 instance_fns,
                 validation,
             } = vk_common::open_vulkan_source(source)?;
@@ -2261,6 +2269,7 @@ impl Session {
                     coded,
                     display: (params.display_width, params.display_height),
                     slots,
+                    held,
                     submit_scratch_len: active as usize + 2,
                     bitstream_capacity,
                     log_prefix: "nightjar vk_decode",
@@ -2622,8 +2631,13 @@ impl Session {
     /// Verification-only readback: copies plane 0 of `image` (a just-decoded output) into a
     /// host-visible linear image and returns its display rows tightly packed.
     pub fn copy_plane0_to_host(&mut self, image: vk::Image) -> Result<Vec<u8>> {
+        self.copy_plane_to_host(image, 0)
+    }
+
+    /// The same for either plane of a 4:2:0 picture.
+    pub fn copy_plane_to_host(&mut self, image: vk::Image, plane: usize) -> Result<Vec<u8>> {
         self.core.drain_ring()?;
-        self.core.copy_plane0_to_host(image)
+        self.core.copy_plane_to_host(image, plane)
     }
 }
 
@@ -2688,7 +2702,7 @@ pub(super) unsafe fn query_output_sharing_families(
     output_sharing_families(decode_family, copy_family, graphics)
 }
 
-/// Pre-copy barrier recorded on `copy_queue` in `copy_plane0_to_host` (after `drain_ring`
+/// Pre-copy barrier recorded on `copy_queue` in `copy_plane_to_host` (after `drain_ring`
 /// has fence-waited every decode submit on the host). Uses `VK_QUEUE_FAMILY_IGNORED` for
 /// both same-family (`EXCLUSIVE`) and cross-family (`CONCURRENT`) output images, and never
 /// puts `VIDEO_DECODE_KHR` stage/access masks on a non-decode copy queue
@@ -2723,7 +2737,7 @@ pub(super) fn readback_pre_copy_barrier(
 }
 
 /// Post-copy restore barrier recorded on `copy_queue` (and fence-waited before returning)
-/// in `copy_plane0_to_host`. Restores `TRANSFER_SRC_OPTIMAL` -> `VIDEO_DECODE_DST_KHR`
+/// in `copy_plane_to_host`. Restores `TRANSFER_SRC_OPTIMAL` -> `VIDEO_DECODE_DST_KHR`
 /// with `VK_QUEUE_FAMILY_IGNORED` and never puts `VIDEO_DECODE_KHR` stage/access masks on
 /// a non-decode copy queue (`VUID-vkCmdPipelineBarrier2-dstStageMask-03850`).
 pub(super) fn readback_post_copy_barrier(

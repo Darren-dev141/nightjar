@@ -393,6 +393,7 @@ final class GameLifecycle {
      */
     void startCallAudioWatch() {
         if (audioManager != null || DualScreen.isSecond(game.getIntent())) return;
+        GameLifecycle replaced = soundOwner;
         soundOwner = this;
         audioManager = (AudioManager) game.getSystemService(Context.AUDIO_SERVICE);
         if (audioManager == null) return;
@@ -404,6 +405,9 @@ final class GameLifecycle {
             mainHandler.post(callPoll);
         }
         onCallMode(audioManager.getMode());
+        // The old screen may have silenced the engine for a call that is over. It no longer gives the sound back, and
+        // before Android 10 nothing tells this one that it is in front.
+        if (replaced != null) applyAudioFrontState(replaced.lastInFront);
     }
 
     /** Releases the call watch: focus abandoned, mode listener/poll stopped, call mutes undone. */

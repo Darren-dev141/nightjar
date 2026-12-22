@@ -11,9 +11,11 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 
+import com.limelight.binding.input.AutomaticMouse;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.binding.input.StylusButtonMapper;
 import com.limelight.binding.input.capture.InputCaptureProvider;
+import com.limelight.binding.input.touch.TrackpadPointer;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -437,6 +439,29 @@ public class GameEscapeAndStylusTest {
         game.touchInput.setInputGrabState(false);
         assertEquals("Input ungrab must send LI_TOUCH_EVENT_CANCEL_ALL for active native pen hover",
                 Arrays.asList(expectedCancel), conn.penEvents);
+    }
+
+    @Test
+    public void aPenWithoutPcPenSupportMovesTheDrawnPointerOfAnAttachedMouseStepByStep() {
+        Game game = createGame(new RecordingConn());
+        game.inputCaptureProvider.enableCapture();
+        com.limelight.ui.StreamView streamView = new com.limelight.ui.StreamView(game);
+        streamView.layout(0, 0, 1000, 500);
+        game.streamView = streamView;
+        game.trackpadPointer = new TrackpadPointer(game.conn, streamView, null, false, null, null);
+        game.trackpadPointer.setReferenceSize(1920, 1080);
+        MotionEvent hover = stylusMotion(MotionEvent.ACTION_HOVER_MOVE, MotionEvent.TOOL_TYPE_STYLUS, 0);
+        try (AutomaticMouse automatic = new AutomaticMouse(1920, 1080)) {
+            game.trackpadPointer.setAutomaticMouse(automatic, null);
+            int y = Math.round(540 * 65535f / 1079);
+            game.trackpadPointer.onCursorState(AutomaticMouse.VISIBLE, Math.round(960 * 65535f / 1919), y, 0, 0, 0, 0);
+            new GameMouseInput(game).handleMouseOrStylusEvent(streamView, hover, InputDevice.SOURCE_STYLUS, null);
+            game.trackpadPointer.onCursorState(AutomaticMouse.VISIBLE, Math.round(961 * 65535f / 1919), y, 0, 0, 0, 0);
+            float drawnX = ReflectionHelpers.getField(game.trackpadPointer, "cursorX");
+            assertEquals(961, drawnX, 0.1f);
+        } finally {
+            hover.recycle();
+        }
     }
 
     private static MotionEvent mouseMotion(int action, int buttonState) {

@@ -32,6 +32,7 @@ import com.limelight.R;
 import com.limelight.binding.input.pad.PadNamedPresets;
 import com.limelight.files.FileTransferEngine;
 import com.limelight.nativeapi.JniNativeApiTransport;
+import com.limelight.pin.PinGate;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.StageView;
@@ -217,6 +218,13 @@ public class BackupSyncActivity extends NightjarActivity {
         super.onStart();
         started = true;
         if (transfer != null) transfer.resume();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // The PIN screen is on its way over this one: what waits would open above it.
+        if (PinGate.needsPinForApp(this)) return;
         Runnable next = onReturn;
         onReturn = null;
         if (next != null) next.run();
@@ -231,7 +239,7 @@ public class BackupSyncActivity extends NightjarActivity {
     }
 
     void whenStarted(Runnable next) {
-        if (started) next.run();
+        if (started && !PinGate.needsPinForApp(this)) next.run();
         else onReturn = next;
     }
 

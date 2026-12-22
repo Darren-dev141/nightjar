@@ -58,6 +58,18 @@ public class NvConnectionRevokedPairingTest {
                 stages.get(0), failurePorts.get(0), failures.get(0)));
     }
 
+    /** A hotspot's sign-in page or another program: its HTTP side gives no serverinfo, and that error says nothing. */
+    @Test public void anotherProgramAtTheAddressIsNamedWhateverItAnswersOverHttp() throws Exception {
+        for (TestHttpServer.Response plain : List.of(TestHttpServer.Response.text(404, ""),
+                TestHttpServer.Response.text(200, "<html><body>Sign in</body></html>"),
+                TestHttpServer.Response.text(302, "").header("Location", "http://192.0.2.1/"))) {
+            assertEquals(R.string.pc_another_answers,
+                    start(TestHttpServer.Response.xml(200, REFUSAL), TestHttpServer.otherCert(), plain));
+            assertEquals(List.of(HTTP_PORTS), failurePorts);
+            assertEquals(List.of(0), failures);
+        }
+    }
+
     /** Sunshine's web UI has the PC's certificate and answers this to everybody. */
     @Test public void theWebUisRefusalDoesNotSpeakForThePairing() throws Exception {
         assertEquals(R.string.startup_connection_failed, start(TestHttpServer.Response.json(401,
@@ -70,11 +82,16 @@ public class NvConnectionRevokedPairingTest {
     }
 
     private int start(TestHttpServer.Response refusal, X509Certificate pinned) throws Exception {
+        return start(refusal, pinned, TestHttpServer.Response.xml(200, SERVER_INFO));
+    }
+
+    private int start(TestHttpServer.Response refusal, X509Certificate pinned, TestHttpServer.Response plain)
+            throws Exception {
         failurePorts.clear();
         failures.clear();
         stages.clear();
         try (TestHttpServer server = new TestHttpServer(req -> "https".equals(req.scheme)
-                ? refusal : TestHttpServer.Response.xml(200, SERVER_INFO))) {
+                ? refusal : plain)) {
             NvApp app = new NvApp("Game", 73, false);
             NvConnection connection = new NvConnection(RuntimeEnvironment.getApplication(),
                     new ComputerDetails.AddressTuple("127.0.0.1", server.httpPort()), server.httpsPort(), "device",

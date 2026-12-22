@@ -2072,6 +2072,13 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
             if (stopped || gatt == null || writeChar == null) {
                 continue;
             }
+            if (activeRumbleReport != null && rumbleDeadlineMs == Long.MAX_VALUE) {
+                // Steam haptics take over from an ordinary rumble. Its zero would be ignored from
+                // here on, so nothing else would stop it.
+                handler.removeCallbacks(rumbleRefresh);
+                activeRumbleReport = null;
+                enqueueOutput(SteamController2026Driver.buildRumbleReport((short) 0, (short) 0));
+            }
             if (copy[0] == SteamController2026Driver.HAPTIC_RUMBLE_ID) {
                 handler.removeCallbacks(rumbleRefresh);
                 if (stopKey(copy, true) >= 0) {

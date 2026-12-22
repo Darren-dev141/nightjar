@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use nightjar_core::hosts::power::{self as core, Handed, PcPowerFailure, SleepFailure};
 use nightjar_core::http::{Error, HostClient, LateRefusal, PcPower};
+use nightjar_desktop_config::failure_text::ANOTHER_PC_ANSWERS;
 use nightjar_desktop_ui::hosts_model::{
     self as ui, PC_POWER_BUSY, SLEEP_BUSY, SLEEP_NOT_ALLOWED, SLEEP_UNSUPPORTED,
 };
@@ -82,7 +83,7 @@ pub fn describe(error: &Error) -> String {
             "The PC refused the connection. Is its streaming app running?".into()
         }
         Error::Status { code: 401, .. } | Error::NotPaired => "This PC is not paired.".into(),
-        Error::CertificateMismatch => "The PC presented a different certificate. Pair it again.".into(),
+        Error::CertificateMismatch => ANOTHER_PC_ANSWERS.into(),
         other => {
             let text = other.to_string();
             let mut chars = text.chars();

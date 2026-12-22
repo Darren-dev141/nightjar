@@ -578,9 +578,39 @@ pub struct HevcParamSet {
     pub pps_scc_extension: Option<HevcPpsSccExtension>,
 }
 
+/// What an HEVC slice signals for its own blocks (§7.3.6.1). Slices of one picture may differ
+/// in any of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HevcSliceHeader {
+    pub slice_type: SliceKind,
+    pub sao_luma_flag: bool,
+    pub sao_chroma_flag: bool,
+    /// Resolved (override or PPS default) active-minus-one counts.
+    pub num_ref_idx_l0_active_minus1: u8,
+    pub num_ref_idx_l1_active_minus1: u8,
+    pub ref_pic_list_modification: HevcRefPicListModification,
+    pub mvd_l1_zero_flag: bool,
+    pub cabac_init_flag: bool,
+    pub collocated_from_l0_flag: bool,
+    pub collocated_ref_idx: u8,
+    /// Present only when weighted prediction applies to this slice type.
+    pub pred_weight_table: Option<HevcPredWeightTable>,
+    pub five_minus_max_num_merge_cand: u8,
+    /// `slice_qp_delta` syntax value.
+    pub slice_qp_delta: i8,
+    pub slice_cb_qp_offset: i8,
+    pub slice_cr_qp_offset: i8,
+    pub deblocking_filter_disabled_flag: bool,
+    pub beta_offset_div2: i8,
+    pub tc_offset_div2: i8,
+    pub loop_filter_across_slices_enabled_flag: bool,
+}
+
 /// One HEVC slice segment's location and header extent inside its access unit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HevcSliceInfo {
+    /// A dependent segment has the header of the slice it continues.
+    pub header: std::sync::Arc<HevcSliceHeader>,
     /// The slice NAL payload range (2-byte NAL header included) in the AU.
     pub nal_range: Range<usize>,
     /// `slice_segment_address` (first CTB of the segment, raster scan).
@@ -642,8 +672,8 @@ pub struct HevcPredWeightTable {
 
 /// Everything parsed from one HEVC coded picture: the session parameters in
 /// force, the picture's identity for the DPB (`poc`, NAL type, temporal id),
-/// slice layout, the resolved short-term RPS and the first slice's header
-/// fields a hardware session mirrors (`StdVideoH265SliceHeader` inputs).
+/// slice layout, the resolved short-term RPS and the header fields every slice of
+/// a picture shares.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HevcPictureInfo {
     pub codec: Codec,
@@ -659,16 +689,12 @@ pub struct HevcPictureInfo {
     pub nal_unit_type: u8,
     pub nuh_layer_id: u8,
     pub temporal_id_plus1: u8,
-    /// Named slice type of the first independent slice segment.
-    pub slice_type: SliceKind,
-    /// Raw `slice_type` syntax value (0 = B, 1 = P, 2 = I).
-    pub slice_type_raw: u8,
     /// IDR_W_RADL (19) or IDR_N_LP (20).
     pub is_idr: bool,
     /// Any IRAP picture (BLA*, IDR*, CRA, reserved IRAP 22/23).
     pub is_irap: bool,
-    /// Whether the picture is a reference picture: every NAL type except the
-    /// sub-layer non-reference ones (TRAIL_N, TSA_N, STSA_N, RADL_N, RASL_N,
+    /// Whether pictures of the same sub-layer may refer to this one: every NAL type
+    /// except the sub-layer non-reference ones (TRAIL_N, TSA_N, STSA_N, RADL_N, RASL_N,
     /// RSV_VCL_N10/N12/N14).
     pub is_reference: bool,
     pub first_slice_segment_in_pic_flag: bool,
@@ -720,39 +746,8 @@ pub struct HevcPictureInfo {
     pub used_by_curr_pic_lt: Vec<bool>,
     pub delta_poc_msb_present_flag: Vec<bool>,
     pub delta_poc_msb_cycle_lt: Vec<u32>,
-    /// Slice-header `temporal_mvp_enabled_flag` of the first slice.
+    /// `slice_temporal_mvp_enabled_flag`, the same in every slice.
     pub temporal_mvp_enabled_flag: bool,
-    pub sao_luma_flag: bool,
-    pub sao_chroma_flag: bool,
-    pub num_ref_idx_active_override_flag: bool,
-    /// Resolved (override or PPS default) active-minus-one counts.
-    pub num_ref_idx_l0_active_minus1: u8,
-    pub num_ref_idx_l1_active_minus1: u8,
-    pub ref_pic_list_modification: HevcRefPicListModification,
-    pub mvd_l1_zero_flag: bool,
-    pub cabac_init_flag: bool,
-    pub collocated_from_l0_flag: bool,
-    pub collocated_ref_idx: u8,
-    /// Present only when weighted prediction applies to this slice type.
-    pub pred_weight_table: Option<HevcPredWeightTable>,
-    pub five_minus_max_num_merge_cand: u8,
-    pub use_integer_mv_flag: bool,
-    /// `slice_qp_delta` syntax value.
-    pub slice_qp_delta: i8,
-    pub slice_cb_qp_offset: i8,
-    pub slice_cr_qp_offset: i8,
-    pub slice_act_y_qp_offset: i8,
-    pub slice_act_cb_qp_offset: i8,
-    pub slice_act_cr_qp_offset: i8,
-    pub cu_chroma_qp_offset_enabled_flag: bool,
-    pub deblocking_filter_override_flag: bool,
-    pub deblocking_filter_disabled_flag: bool,
-    pub beta_offset_div2: i8,
-    pub tc_offset_div2: i8,
-    pub loop_filter_across_slices_enabled_flag: bool,
-    pub num_entry_point_offsets: u32,
-    pub offset_len_minus1: u8,
-    pub entry_point_offset_minus1: Vec<u32>,
     /// Sub-layer ordering resolved for this picture's temporal id: the values
     /// at index = temporal id when the SPS signals per-sub-layer values, else
     /// at `sps_max_sub_layers_minus1` (which then applies to all sub-layers).
@@ -763,6 +758,23 @@ pub struct HevcPictureInfo {
     pub slices: Vec<HevcSliceInfo>,
     /// Dynamic HDR metadata found in this access unit's SEI/RPU payloads.
     pub sei: crate::native_decode::SeiMetadata,
+}
+
+#[cfg(test)]
+impl HevcPictureInfo {
+    /// Changes the header of the first slice.
+    pub(crate) fn edit_slice(&mut self, edit: impl FnOnce(&mut HevcSliceHeader)) {
+        edit(std::sync::Arc::make_mut(&mut self.slices[0].header));
+    }
+
+    /// Makes the first slice predict from every picture its reference set offers.
+    pub(crate) fn read_every_reference(&mut self) {
+        self.edit_slice(|header| {
+            header.slice_type = SliceKind::P;
+            header.num_ref_idx_l0_active_minus1 = 14;
+            header.ref_pic_list_modification = Default::default();
+        });
+    }
 }
 
 /// AV1 `frame_type` (AV1 §6.8.11), raw discriminants as signalled.
@@ -1305,6 +1317,8 @@ pub struct PictureInfo {
     pub num_ref_idx_l1_active: u8,
     pub ref_list_modification_l0: Vec<RefPicListModification>,
     pub ref_list_modification_l1: Vec<RefPicListModification>,
+    /// Whether another slice has a different type or reference lists than the fields above.
+    pub slices_differ: bool,
     /// Every slice of the picture, in decoding order (bounded by the parser).
     pub slices: Vec<SliceInfo>,
     /// Dynamic HDR metadata found in this access unit's SEI/RPU payloads.
@@ -1325,6 +1339,8 @@ pub enum ParseError {
     MissingParameterSets,
     /// The bitstream itself is malformed (message from the underlying parser).
     Malformed(String),
+    /// A valid stream that uses what the native decoders do not decode.
+    Unsupported(&'static str),
 }
 
 impl fmt::Display for ParseError {
@@ -1336,6 +1352,7 @@ impl fmt::Display for ParseError {
             Self::NoVclNal => write!(f, "no slice NAL unit in access unit"),
             Self::MissingParameterSets => write!(f, "slice without SPS/PPS"),
             Self::Malformed(why) => write!(f, "malformed access unit: {why}"),
+            Self::Unsupported(what) => write!(f, "{what} is not decoded natively"),
         }
     }
 }

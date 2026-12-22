@@ -860,6 +860,10 @@ impl Streaming {
         if self.exit.is_some() || self.check_render_device_lost() {
             return false;
         }
+        // The planes gave up, or a color LUT took the pictures from them: the renderer shows them.
+        if self.reported_on_planes != self.kms_usable() {
+            self.send_display_caps(renderer);
+        }
         // An HDR stream whose output stops showing HDR for a held second plays on in SDR: an HDR10
         // picture is drawn tone mapped to the output (SDL's draw of the texture, or the direct and
         // plane passes, with SDL's tone map to the output's headroom), and HDR output that comes

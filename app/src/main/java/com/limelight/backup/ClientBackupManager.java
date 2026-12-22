@@ -223,8 +223,8 @@ public final class ClientBackupManager {
 
     /** This device could not write a restored settings file; the ones before it are replaced. */
     public static final class SettingsNotSavedException extends IOException {
-        SettingsNotSavedException() {
-            super("Could not save restored settings");
+        SettingsNotSavedException(IOException cause) {
+            super("Could not save restored settings", cause);
         }
     }
 
@@ -805,7 +805,11 @@ public final class ClientBackupManager {
 
             boolean identityRestored = false;
             if (decodedIdentity != null) {
-                writeFileBytesAtomic(new File(context.getFilesDir(), IDENTITY_FILE_NAME), decodedIdentity);
+                try {
+                    writeFileBytesAtomic(new File(context.getFilesDir(), IDENTITY_FILE_NAME), decodedIdentity);
+                } catch (IOException e) {
+                    throw new SettingsNotSavedException(e);
+                }
                 identityRestored = true;
             }
             return new RestoreResult(prefCount, profileCount, layoutCount, identityRestored);
@@ -1031,7 +1035,7 @@ public final class ClientBackupManager {
                 count++;
             }
         }
-        if (!editor.commit()) throw new SettingsNotSavedException();
+        if (!editor.commit()) throw new SettingsNotSavedException(null);
         return count;
     }
 

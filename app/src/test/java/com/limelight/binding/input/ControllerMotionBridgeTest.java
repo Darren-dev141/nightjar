@@ -67,6 +67,11 @@ public class ControllerMotionBridgeTest {
         }
 
         @Override
+        public boolean canSendControllerInput() {
+            return true;
+        }
+
+        @Override
         public int sendControllerArrivalEvent(byte slot, short activeMask, byte type,
                                               int buttons, short capabilities) {
             arrivals++;
@@ -443,6 +448,14 @@ public class ControllerMotionBridgeTest {
         return pad;
     }
 
+    private static SensorManager sensorsWithMotion() {
+        SensorManager sensors = (SensorManager) Shadow.newInstanceOf("android.hardware.SystemSensorManager");
+        MotionSensorThreadTest.RecordingSensors physical = Shadow.extract(sensors);
+        physical.addSensor(ShadowSensor.newInstance(Sensor.TYPE_GYROSCOPE));
+        physical.addSensor(ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER));
+        return sensors;
+    }
+
     /** What the host sends after the arrival of a pad whose virtual pad uses motion. */
     private static void requestMotion(ControllerHandler handler) {
         handler.handleSetMotionEventState((short) 0, MoonBridge.LI_MOTION_TYPE_ACCEL, (short) 200);
@@ -509,6 +522,7 @@ public class ControllerMotionBridgeTest {
     @Test public void phoneGyroReturnsAfterPlayerOnePadWithoutGyroLeaves() throws Exception {
         try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
             ControllerHandler handler = onscreenHandler(activity.get());
+            handler.conn.getHostDetails().caps = TestHosts.rubylight();
             try {
                 ControllerHandler.InputDeviceContext pad = playerOne(handler, null);
                 assertSame(handler.deviceSensorManager, pad.sensorManager);
@@ -558,14 +572,45 @@ public class ControllerMotionBridgeTest {
             try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
                 ControllerHandler handler = onscreenHandler(activity.get());
                 try {
-                    SensorManager padSensors = ownGyro ? Shadow.newInstanceOf(SensorManager.class) : null;
+                    requestMotion(handler);
+                    SensorManager padSensors = ownGyro ? sensorsWithMotion() : null;
                     ControllerHandler.InputDeviceContext pad = playerOne(handler, padSensors);
                     assertNoOnscreenListeners(handler);
+                    // The pad answers what the host asked before it came, from its own sensors or the phone's.
+                    MotionSensorThreadTest.RecordingSensors source = Shadow.extract(pad.sensorManager);
+                    assertTrue(source.hasListener(pad.gyroListener));
+                    assertTrue(source.hasListener(pad.accelListener));
+                    assertEquals(!ownGyro, handler.motion.forwardingDeviceGyro());
                     handler.onInputDeviceRemoved(pad.id);
                     assertPhoneGyroReachesHost(handler);
                 } finally {
                     handler.destroy();
                 }
+            }
+        }
+    }
+
+    // On Rubylight a pad without motion leaves a virtual pad without motion behind. The on-screen pad
+    // announces itself again, and the host asks it for motion as at the start.
+    @Test public void onscreenPadAnnouncesItselfAgainAfterAPadWithoutMotion() throws Exception {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            ControllerHandler handler = onscreenHandler(activity.get());
+            RecordingConnection connection = (RecordingConnection) handler.conn;
+            connection.getHostDetails().caps = TestHosts.rubylight();
+            handler.connectionStarted = true;
+            try {
+                ControllerHandler.InputDeviceContext pad = playerOne(handler, null);
+                int before = connection.arrivals;
+                handler.onInputDeviceRemoved(pad.id);
+                assertEquals(before + 1, connection.arrivals);
+                requestMotion(handler);
+                assertPhoneGyroReachesHost(handler);
+                // Once: the menu closing announces nothing more.
+                handler.disableSensors();
+                handler.enableSensors();
+                assertEquals(before + 1, connection.arrivals);
+            } finally {
+                handler.destroy();
             }
         }
     }

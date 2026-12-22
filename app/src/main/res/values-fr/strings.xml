@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Enregistrement du clip…</string>
     <string name="stream_dvr_clip_saved">Clip enregistré (%1$d s, %2$s)</string>
     <string name="stream_dvr_recording_saved">Enregistrement sauvegardé (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">La relecture instantanée est désactivée sur le PC hôte. Activez Stream DVR dans les paramètres du PC hôte pour enregistrer des clips.</string>
-    <string name="stream_dvr_reason_pyrowave">Impossible d’enregistrer des clips pendant un stream avec PyroWave. Passez à H.264, HEVC ou AV1 pour utiliser Stream DVR.</string>
+    <string name="stream_dvr_reason_disabled">La relecture instantanée est désactivée sur le PC hôte. Activez « Instant replay &amp; clips » dans les paramètres du PC hôte pour enregistrer des clips.</string>
+    <string name="stream_dvr_reason_pyrowave">Impossible d’enregistrer des clips pendant un stream avec PyroWave. Passez à H.264, HEVC ou AV1 pour utiliser « Instant replay &amp; clips ».</string>
     <string name="stream_dvr_reason_disk">Espace disque insuffisant sur le PC hôte pour enregistrer ce clip. Libérez de l’espace ou supprimez d’anciens clips.</string>
     <string name="stream_dvr_reason_no_keyframe">En attente d’une image complète du stream. Réessayez d’enregistrer dans un instant.</string>
     <string name="stream_dvr_reason_audio">Les clips nécessitent l’audio Opus. Passez le codec audio de passthrough à Opus pour enregistrer des clips.</string>

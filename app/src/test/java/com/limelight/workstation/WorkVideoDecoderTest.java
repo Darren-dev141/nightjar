@@ -223,6 +223,26 @@ public class WorkVideoDecoderTest {
         assertTrue(decoder.acceptsFrame(2 * second + 500_000_001L));
     }
 
+    /** As in a split-screen animation: the surface goes before the keyframe it asked for arrives. */
+    @Test
+    public void aSurfaceAfterOneThatWentEarlyAsksForItsOwnKeyframe() {
+        FakeFactory factory = new FakeFactory();
+        int[] keyframes = {0};
+        WorkVideoDecoder decoder = new WorkVideoDecoder(factory, () -> keyframes[0]++);
+        decoder.setSurface(7, surface());
+        assertEquals(1, keyframes[0]);
+        decoder.removeSurface(7);
+        decoder.decode(frame(7, "h264", 1280, 720, true, 1, "too late"));
+        assertTrue(factory.sinks.isEmpty());
+
+        decoder.setSurface(7, surface());
+        assertEquals(2, keyframes[0]);
+        decoder.decode(frame(7, "h264", 1280, 720, false, 2, "delta"));
+        assertEquals("once is enough", 2, keyframes[0]);
+        decoder.decode(frame(7, "h264", 1280, 720, true, 3, "idr"));
+        assertFalse(decoder.isBlanked());
+    }
+
     @Test
     public void decodeErrorReleasesRequestsIdrAndDropsDeltasUntilNextIdr() {
         FakeFactory factory = new FakeFactory();

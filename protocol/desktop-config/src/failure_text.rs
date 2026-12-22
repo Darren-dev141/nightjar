@@ -12,6 +12,12 @@ use nightjar_policy::recovery::transport_termination;
 
 use crate::strings::{en, tr, trf};
 
+/// Something with another certificate at the PC's address: the PC set up again, or a stranger. It
+/// never says to pair with whatever answers there.
+pub const ANOTHER_PC_ANSWERS: &str = en(
+    "Another PC or program answers at this PC’s address. If this PC was set up again, remove it and add it again.",
+);
+
 /// The ports of the stream's own connections, as moonlight-common-c names them for a stage
 /// (`LiGetPortFlagsFromStage`, without the UDP RTSP port only an old host uses), counted from the PC's HTTP port.
 fn stage_ports(stage: &str, http_port: u16) -> Vec<String> {

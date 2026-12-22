@@ -2,6 +2,7 @@
 #include <cerrno>
 #include <cstdarg>
 #include <cstring>
+#include <string>
 #include <type_traits>
 #include <vector>
 #include "../../main/jni/vulkan/hdr10plus_window.h"
@@ -164,7 +165,17 @@ static void metadataFollowsDecodedPtsAndOutlivesQueueEntries() {
     assert(frame == first && first.use_count() == 2 && second.use_count() == 2);
 }
 
+// The report must tell an HDR10 picture with HDR10+ from one without it (nightjar#360).
+static void theReportSaysWhetherHdr10PlusReachedTheWindow() {
+    assert(std::string(hdr10PlusReport(true, true, false)) == ", HDR10+ passed on");
+    assert(std::string(hdr10PlusReport(true, false, false)) == ", no HDR10+");
+    assert(std::string(hdr10PlusReport(true, false, true)) == ", HDR10+ refused by the window");
+    // SDR and HLG outputs never carry it, so they say nothing
+    assert(std::string(hdr10PlusReport(false, true, false)).empty());
+}
+
 int main() {
+    theReportSaysWhetherHdr10PlusReachedTheWindow();
     metadataFollowsDecodedPtsAndOutlivesQueueEntries();
     aFrontBufferReturnsToOrdinaryQueueingBeforeDecoderHandover();
     theMagicIsAndroidsWindowMagic();

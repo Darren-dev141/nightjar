@@ -970,13 +970,12 @@ pub enum Picture {
         lease: crate::native_decode::v4l2_decode::OutputLease,
         meta: V4l2Meta,
     },
-    /// A picture decoded by the native VA-API session into a leased pool surface:
-    /// the presenter syncs + exports it as DMA-BUFs through the same EGL importer a
-    /// VA-API picture's use (`upload_vaapi`, from the lease's descriptor); the lease
+    /// A picture decoded by the native VA-API session into a leased pool surface, which
+    /// the presenter imports as an FFmpeg VA-API picture's (`upload_vaapi`); the lease
     /// keeps the surface out of the pool until the picture goes. Carries the same
     /// [`V4l2Meta`] shape (both rungs present NV12 through the DMA-BUF importer). The
-    /// lease is boxed: inline it is 416 bytes (clippy's large-enum-variant), while boxed
-    /// the variant is pointer-sized like the others.
+    /// lease holds the export's descriptor, so it is boxed to keep the variant as small
+    /// as the others.
     #[cfg(target_os = "linux")]
     VaapiVideo {
         lease: Box<crate::native_decode::vaapi_decode::OutputLease>,

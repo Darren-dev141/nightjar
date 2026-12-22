@@ -137,6 +137,9 @@ final class GameOnscreenControls {
     private void ensureModernController() {
         if (game.modernController != null) return;
         String profile = gameProfileKey();
+        String other = game.app == null ? null : com.limelight.binding.input.TouchLayout.otherKey(profile,
+                game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.app.getAppUuid(), game.app.getStableId(),
+                game.app.getAppId());
         game.modernController = new ModernController(game,
                 (FrameLayout) game.streamView.getParent(), new HeldInputState.Sink() {
                     // The WASD stick: Windows virtual-key codes, sent like the PC keyboard's keys.
@@ -150,7 +153,7 @@ final class GameOnscreenControls {
                         if (game.controllerHandler != null) game.controllerHandler.reportOscState(buttons,
                                 leftX, leftY, rightX, rightY, leftTrigger, rightTrigger);
                     }
-                }, game.prefConfig, profile);
+                }, game.prefConfig, profile, other);
         if (game.app != null && !game.app.isMicOnly() && !game.app.isControlAction()) {
             game.modernController.setGyroInput(game.controllerHandler, () ->
                     game.foreground && game.connected && game.grabbedInput && game.desktopWindowFocused

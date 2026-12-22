@@ -38,7 +38,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Confirmation before a running game closes | Yes | Yes | Yes | |
 | Launch curtain: the game's cover over the stream while it starts | Yes | Yes | Yes | With a PC that offers it. Android keeps its connecting screen up; the desktop draws the cover over the stream. |
 | Quick Suspend: Suspend game and Resume game | Yes | Yes | Yes | On the Control Center's **Controls & PC** tab, with a PC that has Quick Suspend on. |
-| Instant Replay: save a clip, record | Yes | Yes | Yes | On the Control Center's **Quick** tab, with a PC that offers Stream DVR. |
+| Instant Replay: save a clip, record | Yes | Yes | Yes | On the Control Center's **Quick** tab, with a Rubylight PC that has **Instant replay & clips** on. |
 | Wake a sleeping PC from away through a wake relay | Yes | Yes | Yes | Both Android and desktop (Windows, Linux, macOS) can wake an offline PC from away through an enrolled relay with live status, Cancel and Retry. Desktop can also act as the LAN wake relay through **Settings → Streaming → Remote wake relay** (pausing automatically while streaming) or `nightjar wake-relay`. |
 | Continue here: move the running game's stream between devices | Yes | Yes | Yes | Hosts with `session.continue_here`, for a device with View and Launch |
 | Join co-op | Yes | Yes | Yes | |

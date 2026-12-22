@@ -14,6 +14,43 @@ fn interrupted() -> (Frames, ConnectingView) {
     (f, launch)
 }
 
+/// The player lets go: longer than the presses meant for the game keep the reconnect.
+fn rest(f: &mut Frames) {
+    for _ in 0..22 {
+        assert!(f.frame(Vec::new()).is_empty());
+    }
+}
+
+#[test]
+fn presses_meant_for_the_dropped_game_do_not_stop_the_reconnect() {
+    let (mut f, launch) = interrupted();
+    for key in [Key::Enter, Key::Escape, Key::Space, Key::Enter] {
+        assert!(f.press(key).is_empty(), "{key:?} was for the game");
+    }
+    rest(&mut f);
+    assert!(matches!(
+        f.press(Key::Enter).as_slice(),
+        [Command::CancelConnect]
+    ));
+
+    // The stream came back and dropped again much later, with no frame of the launcher between.
+    f.time += 600.0;
+    f.connecting = Some(launch);
+    assert!(f.press(Key::Escape).is_empty());
+    rest(&mut f);
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelConnect]
+    ));
+}
+
+#[test]
+fn a_click_stops_the_reconnect_at_once() {
+    let (mut f, _) = interrupted();
+    let commands = click_in_dialog(&mut f, "Stop reconnecting");
+    assert!(matches!(commands.as_slice(), [Command::CancelConnect]));
+}
+
 #[test]
 fn the_interruption_survives_the_workers_stage_changes_until_cancelled() {
     let (mut f, mut launch) = interrupted();
@@ -47,6 +84,7 @@ fn the_interruption_survives_the_workers_stage_changes_until_cancelled() {
         );
     }
     for key in [Key::Enter, Key::Escape] {
+        rest(&mut f);
         let events = f.l.controller_key(&f.ctx, key);
         assert!(matches!(
             f.frame(events).as_slice(),
@@ -80,7 +118,7 @@ fn a_start_says_how_to_open_the_control_center() {
     f.settle();
     assert!(!shows(&f, hint), "{:?}", f.drawn);
     f.l.reconnecting = false;
-    f.size = vec2(640.0, 230.0);
+    f.size = vec2(640.0, 190.0);
     f.settle();
     assert!(!shows(&f, hint), "{:?}", f.drawn);
     for word in ["Racing Game", "Checking network profile", "Cancel"] {
@@ -149,6 +187,7 @@ fn a_stream_that_ended_with_an_error_offers_the_way_back_to_it() {
 #[test]
 fn backing_out_wins_if_an_activation_arrives_in_the_same_frame() {
     let (mut f, launch) = interrupted();
+    rest(&mut f);
     let both = || [tap_key(Key::Escape), tap_key(Key::Enter)].concat();
     assert!(matches!(
         f.frame(both()).as_slice(),

@@ -15,7 +15,7 @@ use nightjar_core::hosts::pairing::{PairSecret, execute_pair_for_entry};
 use nightjar_core::hosts::{EndpointSlot, HostEntry};
 use nightjar_core::http::{Error as HttpError, HostClient};
 use nightjar_desktop_config::failure_text;
-use nightjar_desktop_config::strings::tr;
+use nightjar_desktop_config::strings::{en, tr};
 use nightjar_desktop_ui::hosts as words;
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
 use nightjar_policy::hosts::pairing::PairFailureKind;
@@ -32,9 +32,12 @@ const COVER_DISK_HIGH_WATER: u64 = COVER_DISK_BUDGET + 4 * 1024 * 1024;
 /// What the cache holds for a game whose PC has no cover. Never an empty file: a power cut leaves
 /// those where a cover was being written.
 const NO_COVER: &[u8] = b"no cover";
-/// The most memory one cover may take while it is decoded, about 24 million pixels: a TV gives an
-/// app little, and draws the cover at 360x480.
+/// The most memory a decoded cover may take: a TV gives an app little, and draws the cover at
+/// 360x480.
 const COVER_DECODE_BYTES: u64 = 96 * 1024 * 1024;
+/// The most pixels a cover may have on a side. A progressive JPEG's coefficients take about twice
+/// the decoded picture's memory on top, which the limit above does not count.
+const COVER_MOST_SIDE: u32 = 4096;
 
 const MDNS_SERVICE: &str = "_nvstream._tcp.local.";
 
@@ -104,9 +107,7 @@ const NOT_PAIRED: &str = "This PC is not paired.";
 pub fn request_text(error: &HttpError) -> String {
     logf!("the request to the PC failed: {error}");
     match error {
-        HttpError::CertificateMismatch => {
-            tr("The PC presented a different certificate. Pair it again.").into()
-        }
+        HttpError::CertificateMismatch => tr(failure_text::ANOTHER_PC_ANSWERS).into(),
         HttpError::NotPaired => tr(NOT_PAIRED).into(),
         HttpError::Status { code, message } => failure_text::refused_text(*code, message),
         _ => failure_text::unreachable_text().into(),
@@ -412,7 +413,7 @@ impl Hosts {
             .manager
             .rename_computer(uuid, (!alias.is_empty()).then_some(alias))
         {
-            save_failed(&self.events, "the PC's name", e);
+            not_changed(&self.events, NAME_KEPT, &e);
         }
         send_event(&self.events, Event::HostsChanged);
     }
@@ -427,10 +428,10 @@ impl Hosts {
         match self.manager.pin_address(uuid, endpoint) {
             Ok(true) => self.refresh(uuid),
             Ok(false) => {
-                let text = "Another PC uses this address now, so it was not chosen.";
+                let text = tr("Another PC uses this address now, so it was not chosen.");
                 send_event(&self.events, Event::Toast(text.into()));
             }
-            Err(e) => save_failed(&self.events, "the PC's address", e),
+            Err(e) => not_changed(&self.events, ADDRESS_KEPT, &e),
         }
         send_event(&self.events, Event::HostsChanged);
     }
@@ -511,6 +512,18 @@ fn pinned_slot(entry: &HostEntry, address: &str) -> Option<EndpointSlot> {
             };
             EndpointSlot::new(address, port)
         })
+}
+
+/// The host manager takes a new name or address only once it is saved, so the old one stays.
+const NAME_KEPT: &str =
+    en("The PC’s name was not changed: it could not be saved. The storage may be full.");
+const ADDRESS_KEPT: &str =
+    en("The PC’s address was not changed: it could not be saved. The storage may be full.");
+
+/// Says every time that a change was not made; [`save_failed`] is for ones that apply unsaved.
+fn not_changed(events: &Sender<Event>, text: &'static str, error: &std::io::Error) {
+    logf!("{text} {error}");
+    send_event(events, Event::Toast(tr(text).into()));
 }
 
 fn save_failed(events: &Sender<Event>, what: &'static str, error: std::io::Error) {
@@ -794,6 +807,8 @@ fn thumbnail_within(bytes: &[u8], most: u64) -> Option<image::RgbaImage> {
         .ok()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(most);
+    limits.max_image_width = Some(COVER_MOST_SIDE);
+    limits.max_image_height = Some(COVER_MOST_SIDE);
     reader.limits(limits);
     let cover = reader
         .decode()
@@ -908,6 +923,45 @@ mod tests {
     }
 
     #[test]
+    fn a_name_or_address_that_was_not_saved_is_said_every_time() {
+        let dir = std::env::temp_dir().join(format!("nightjar-webos-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let (events, said) = std::sync::mpsc::channel();
+        let hosts = Hosts {
+            manager: HostManager::open(&dir, None).expect("open"),
+            events,
+            _mdns: None,
+            adding: Arc::default(),
+            refreshing: Arc::default(),
+            covers: std::sync::mpsc::channel().0,
+        };
+        let mut entry = HostEntry::default();
+        entry.shared.unique_id = "pc".into();
+        entry.shared.name = "Gaming PC".into();
+        entry.local_endpoint = EndpointSlot::new("192.0.2.5", 47989);
+        entry.sync_shared_from_slots();
+        hosts.manager.upsert_tuple(entry);
+        // A folder in the file's place: writing it fails.
+        std::fs::create_dir(dir.join("host_meta.json")).expect("block the file");
+        for _ in 0..2 {
+            hosts.rename("pc", "Den");
+            hosts.pin_address("pc", Some("192.0.2.5"));
+        }
+        let toasts: Vec<String> = said
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::Toast(text) => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(toasts, [NAME_KEPT, ADDRESS_KEPT, NAME_KEPT, ADDRESS_KEPT]);
+        let pc = hosts.manager.get_snapshot("pc").expect("known");
+        assert_eq!((pc.alias, pc.pinned_endpoint), (None, None));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_cover_is_decoded_only_within_its_memory_limit() {
         let mut png = std::io::Cursor::new(Vec::new());
         image::RgbaImage::new(600, 800)
@@ -917,6 +971,15 @@ mod tests {
         let size = thumbnail(&png).expect("a usual cover").dimensions();
         assert_eq!(size, (360, 480));
         assert!(thumbnail_within(&png, 600 * 800 * 4 - 1).is_none());
+        let wide = |width| {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::new(width, 16)
+                .write_to(&mut png, image::ImageFormat::Png)
+                .expect("encode");
+            png.into_inner()
+        };
+        assert!(thumbnail(&wide(COVER_MOST_SIDE)).is_some());
+        assert!(thumbnail(&wide(COVER_MOST_SIDE + 1)).is_none());
         // What a power cut leaves is no cover, and not the mark for a game without one either.
         assert!(thumbnail(b"").is_none());
         assert!(!NO_COVER.is_empty() && thumbnail(NO_COVER).is_none());
@@ -924,9 +987,11 @@ mod tests {
 
     #[test]
     fn a_chosen_address_keeps_the_port_the_pc_answers_on_there() {
-        let mut entry = HostEntry::default();
-        entry.local_endpoint = EndpointSlot::new("192.0.2.5", 47989);
-        entry.remote_endpoint = EndpointSlot::new("198.51.100.7", 48989);
+        let mut entry = HostEntry {
+            local_endpoint: EndpointSlot::new("192.0.2.5", 47989),
+            remote_endpoint: EndpointSlot::new("198.51.100.7", 48989),
+            ..Default::default()
+        };
         entry.sync_shared_from_slots();
         for (address, port) in [
             ("192.0.2.5", 47989),

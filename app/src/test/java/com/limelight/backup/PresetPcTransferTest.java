@@ -565,6 +565,35 @@ public class PresetPcTransferTest {
         idle();
     }
 
+    /** The document picker must not open above the PIN screen: whoever holds the device could make a file without the PIN. */
+    @Test public void aBackupWaitsForThePin() throws Exception {
+        com.limelight.pin.PinGate.resetForTests();
+        com.limelight.pin.PinStore.clearForTests(activity);
+        try {
+            pressBackup();
+            EditText first = password(dialog().getWindow().getDecorView());
+            first.setText("password");
+            ((EditText) ((ViewGroup) first.getParent()).getChildAt(1)).setText("password");
+            screen.pause().stop();
+            confirm();
+            drainIo();
+            var store = new com.limelight.pin.PinStore(activity);
+            store.setPin("2468".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            store.setMode(com.limelight.pin.PinStore.Mode.APP);
+            screen.restart().resume();
+            idle();
+            assertNull("the PIN comes first", shadowOf(activity).getNextStartedActivityForResult());
+            screen.pause().stop();
+            com.limelight.pin.PinGate.unlockApp();
+            screen.restart().resume();
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT,
+                    shadowOf(activity).getNextStartedActivityForResult().intent.getAction());
+        } finally {
+            com.limelight.pin.PinGate.resetForTests();
+            com.limelight.pin.PinStore.clearForTests(activity);
+        }
+    }
+
     /** Choosing the document creates it, so the password comes first: Cancel leaves no empty file behind. */
     @Test public void aBackupIsLockedBeforeItsDocumentIsMade() throws Exception {
         pressBackup();

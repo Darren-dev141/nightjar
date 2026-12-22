@@ -53,7 +53,10 @@ jobs:
               j["name"] == "release" and j["conclusion"] == "skipped" for j in jobs
           ):
               raise SystemExit(0)
-          failed = [j for j in jobs if j["conclusion"] not in ("success", "skipped")]
+          # A release goes out without these, so their build failure must not cost a required job its retry.
+          optional = ("tvos", "webos44", "desktop-linux (aarch64,")
+          failed = [j for j in jobs if j["conclusion"] not in ("success", "skipped")
+                    and not (j["conclusion"] == "failure" and j["name"].startswith(optional))]
           if not failed:
               raise SystemExit(0)
           for job in failed:

@@ -8,6 +8,7 @@
 pub mod advice;
 pub mod audio_haptics;
 pub mod bitrate;
+pub mod channel_scan;
 pub mod choices;
 pub mod client_hint;
 pub mod collections;

@@ -26,8 +26,8 @@ Discovery does not cross guest networks, VLANs or VPNs. Add the PC by its addres
 ## PIN flow
 
 1. In Nightjar, select your PC and choose **Pair**. Leave the four digits on screen.
-2. On the PC, open the streaming app. In Rubylight, sign in to the console and choose **Review in Devices** on the pairing request. You can also open **Devices → Use PIN**. Other hosts may put pairing in their settings. Nightjar shows the Devices instructions when the PC advertises that it supports them.
-3. Check that the request is from your device. Enter the PIN you see in Nightjar and choose **Pair device**. If several devices are waiting, select the right request first.
+2. On the PC, open the streaming app. In Rubylight, sign in to the console and choose **Review in Devices** on the pairing request. You can also open **Devices → Pair a device → Use PIN**. Other hosts may put pairing in their settings. Nightjar shows the Devices instructions when the PC advertises that it supports them.
+3. Check that the request is from your device. Enter the PIN you see in Nightjar and choose **Approve** (**Pair device** on older hosts). If several devices are waiting, select the right request first.
 4. Wait for Nightjar to confirm the pairing, then open the PC's library. If a game is already running, use **Resume** to return to it.
 
 **Still waiting for confirmation?** Leave Nightjar open and use **Check again** on the PC. If Nightjar reports a rejected or expired PIN, cancel the pending attempt and start again on that device. Use only the new digits. If the PC refuses pairing during a stream, wait until that stream ends.
@@ -56,7 +56,7 @@ The PIN expires in three minutes. Create a fresh PIN if you change the passphras
 
 ## Pair with a QR code
 
-A host with QR pairing (Rubylight 3.0) shows a QR code on its **Devices** page for each of the PC's network addresses. The code carries a one-time PIN that works once and expires after three minutes.
+A host with QR pairing (Rubylight 3.0) shows a QR code under **Devices → Pair a device** for each of the PC's network addresses. The code carries a one-time PIN that works once and expires after three minutes.
 
 - **Android:** choose **Add PC**, then **Scan QR code**, and point the camera at the code; the viewfinder's corners light up when they read a pairing code. Nightjar asks for camera access only at this point; without it, enter the address instead. Devices without a camera do not show the button.
 - **Windows and Linux:** choose **Copy pairing link** under the code on the PC, then **Paste link** in Nightjar's **Add PC** dialog, or paste the link into its address field.

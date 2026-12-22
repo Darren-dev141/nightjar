@@ -10,9 +10,10 @@ use nightjar_core::connect::LocalLaunchFailure;
 use nightjar_core::connect::launch::{
     ConfirmChoice, ConfirmReplace, HostClientLaunch, LaunchFlowError, LaunchFlowOptions,
     LaunchOutcome, LaunchTarget, execute_launch_or_resume, is_retryable_http_error,
+    resume_moved_to,
 };
 use nightjar_core::control::{ConnectionStatus, ControlEvent};
-use nightjar_core::http::{HostClient, LaunchRequest};
+use nightjar_core::http::{Error as HttpError, HostClient, LaunchRequest, StreamMove};
 use nightjar_core::route::{RouteWaitOutcome, route_problem, wait_for_route};
 use nightjar_core::sdp::*;
 use nightjar_core::session::{
@@ -21,7 +22,7 @@ use nightjar_core::session::{
 use nightjar_desktop_config::failure_text;
 use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_policy::continue_here::APP_GONE;
-use nightjar_policy::http::{App, AppControl, AppRole, Feature};
+use nightjar_policy::http::{App, AppControl, AppRole, Feature, ServerInfo};
 use nightjar_policy::recovery::{self, Backoff, OpenStreamRefusal};
 
 use crate::app::{Event, send_event};
@@ -164,6 +165,8 @@ pub struct Request {
     pub options: StreamOptions,
     pub gamepad_mask: u16,
     pub intent: LaunchIntent,
+    /// The PC can name another device that took the game over (Continue here).
+    pub names_other_device: bool,
     /// This start brings back a stream that dropped, within what is left of the retry budget.
     pub recovery: Option<Backoff>,
 }
@@ -256,6 +259,8 @@ enum ConnectError {
         why: OpenStreamRefusal,
     },
     ConfirmReplace,
+    /// This other device plays the game now.
+    Moved(String),
 }
 
 impl From<String> for ConnectError {
@@ -523,8 +528,42 @@ fn unless_cancelled<T, E: Into<ConnectError>>(
     ask().map_err(Into::into)
 }
 
+/// Continue here: moves the stream to this TV and reads the PC again. A PC shows a running game to
+/// its owner only, so what it said before the move was that nothing runs.
+fn move_here<T>(
+    interrupt: &Interrupt,
+    take: impl FnOnce() -> Result<T, HttpError>,
+    read_again: impl FnOnce() -> Result<ServerInfo, HttpError>,
+) -> Result<ServerInfo, ConnectError> {
+    unless_cancelled(interrupt, || take().map_err(|e| Refusal::of(&e)))?;
+    unless_cancelled(interrupt, || read_again().map_err(|e| Refusal::of(&e)))
+}
+
+/// Before a resume: a game that another device took over looks ended from here, so the PC is asked
+/// who plays it (`offered`: it can say so).
+fn still_here(
+    info: &ServerInfo,
+    target: &LaunchTarget,
+    offered: bool,
+    read: impl FnOnce() -> Result<StreamMove, HttpError>,
+) -> Result<(), ConnectError> {
+    let running = target.matches_running_app(info.current_game, info.current_game_uuid.as_deref());
+    let mut unread = None;
+    let moved = resume_moved_to(info.paired, running, offered, || {
+        read().inspect_err(|e| unread = Some(request_text(e)))
+    });
+    match moved {
+        Ok(None) => Ok(()),
+        Ok(Some(device)) => Err(ConnectError::Moved(device)),
+        Err(e) => Err(ConnectError::Message {
+            text: unread.unwrap_or(e.message),
+            retry: e.retryable,
+        }),
+    }
+}
+
 /// Starts `request` on a worker thread; the result arrives as `Event::StreamStarted`,
-/// `Event::ConfirmReplace`, or `Event::StreamFailed`.
+/// `Event::ConfirmReplace`, `Event::StreamMoved`, or `Event::StreamFailed`.
 pub fn start(
     client: Result<SelectedClient, String>,
     request: Request,
@@ -569,6 +608,9 @@ pub fn start(
                 }
                 Err(ConnectError::ConfirmReplace) => {
                     send_event(&events, Event::ConfirmReplace { session_id });
+                }
+                Err(ConnectError::Moved(device)) => {
+                    send_event(&events, Event::StreamMoved { session_id, device });
                 }
                 Err(
                     ConnectError::Message { text, .. }
@@ -731,12 +773,14 @@ fn connect(
         return Err("Cancelled.".to_owned().into());
     }
     stage("Contacting the PC…");
-    let (client, info) = client.verify()?;
+    let (client, mut info) = client.verify()?;
     if request.intent.continue_here {
         stage("Moving the stream here…");
-        unless_cancelled(interrupt, || {
-            client.continue_here().map_err(|e| Refusal::of(&e))
-        })?;
+        info = move_here(
+            interrupt,
+            || client.continue_here(),
+            || client.server_info_https(),
+        )?;
         if interrupt.is_interrupted() {
             return Err("Cancelled.".to_owned().into());
         }
@@ -795,6 +839,13 @@ fn connect(
         small_stream_input_only: false,
         mic_only: false,
     };
+    if request.intent.resume_only && !request.intent.join_running {
+        unless_cancelled(interrupt, || {
+            still_here(&info, &target, request.names_other_device, || {
+                client.stream_move()
+            })
+        })?;
+    }
     let opts = launch_flow_options(request.intent, hdr);
     let confirm = ReplacePolicy {
         allow: request.intent.confirm_replace,
@@ -993,11 +1044,11 @@ pub fn stop(running: Running, quit: Option<(HostClient, Sender<Event>, String)>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nightjar_policy::http::MovedTo;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn a_failure_never_shows_the_engines_own_words() {
-        use nightjar_core::http::Error as HttpError;
         let refused = |code, message: &str| {
             flow_error_text(LaunchFlowError::HostStatus {
                 code,
@@ -1067,6 +1118,95 @@ mod tests {
             matches!(result, Err(ConnectError::Message { text, retry: false }) if text == "Cancelled.")
         );
         assert!(!asked, "the game must not start after Cancel");
+    }
+
+    #[test]
+    fn continue_here_resumes_the_game_the_pc_shows_after_the_move() {
+        let interrupt = Interrupt::default();
+        let moved = std::cell::Cell::new(false);
+        let read = || {
+            // Another device's game is not shown to this one.
+            let game = if moved.get() { 7 } else { 0 };
+            Ok(ServerInfo::parse(
+                &format!(
+                    r#"<root status_code="200"><uniqueid>pc</uniqueid><PairStatus>1</PairStatus><currentgame>{game}</currentgame><state>SUNSHINE_SERVER_BUSY</state></root>"#
+                ),
+                47989,
+            )
+            .expect("an answer"))
+        };
+        let info = move_here(
+            &interrupt,
+            || {
+                moved.set(true);
+                Ok(())
+            },
+            read,
+        );
+        assert!(matches!(info, Ok(info) if info.current_game == 7));
+
+        // The PC refused the move: nothing is resumed.
+        let refused = || -> Result<(), HttpError> {
+            Err(HttpError::Status {
+                code: 409,
+                message: "not_playing".into(),
+            })
+        };
+        assert!(move_here(&interrupt, refused, || panic!("not moved")).is_err());
+    }
+
+    #[test]
+    fn a_game_another_device_took_over_names_it() {
+        let info = |game: i32| {
+            ServerInfo::parse(
+                &format!(
+                    r#"<root status_code="200"><uniqueid>pc</uniqueid><PairStatus>1</PairStatus><currentgame>{game}</currentgame><state>SUNSHINE_SERVER_BUSY</state></root>"#
+                ),
+                47989,
+            )
+            .expect("an answer")
+        };
+        let target = LaunchTarget {
+            app_id: 7,
+            app_uuid: String::new(),
+            app_name: "Racing Game".into(),
+            control: AppControl::None,
+            role: AppRole::Stream,
+            monitor_resume: false,
+            small_stream_input_only: false,
+            mic_only: false,
+        };
+        let phone = || {
+            Ok(StreamMove {
+                moved_to: Some(MovedTo {
+                    device: "Phone".into(),
+                    since_unix_ms: 1,
+                }),
+                ..Default::default()
+            })
+        };
+        // The reconnect stops at once and says who plays, not that the game is gone.
+        let mut tries = 0;
+        let taken = recover::<()>(Backoff::default(), &|| 0, &|_, _| true, &mut |_| {
+            tries += 1;
+            still_here(&info(0), &target, true, phone)
+        });
+        assert!(matches!(taken, Err(ConnectError::Moved(device)) if device == "Phone"));
+        assert_eq!(tries, 1);
+
+        // The game is this TV's, or the PC cannot say: it is not asked.
+        let unasked = || panic!("not asked");
+        assert!(still_here(&info(7), &target, true, unasked).is_ok());
+        assert!(still_here(&info(0), &target, false, unasked).is_ok());
+        // Nobody took it: it ended. No answer: the next attempt asks again.
+        assert!(still_here(&info(0), &target, true, || Ok(StreamMove::default())).is_ok());
+        let lost = still_here(&info(0), &target, true, || {
+            Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into())
+        });
+        assert!(
+            matches!(lost, Err(ConnectError::Message { text, retry: true })
+            if text == failure_text::unreachable_text())
+        );
     }
 
     #[test]

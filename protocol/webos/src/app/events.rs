@@ -16,7 +16,7 @@ use crate::stream;
 
 use super::overlay::{MenuPage, Overlay};
 use super::session::stream_controls_hint;
-use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE};
+use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE, LaunchSpec};
 
 impl<'a> App<'a> {
     pub fn pump(&mut self) {
@@ -475,6 +475,18 @@ impl<'a> App<'a> {
                             Failure::Start
                         },
                     );
+                    self.dirty = true;
+                }
+            }
+            Event::StreamMoved { session_id, device } => {
+                if self.is_connecting_session(session_id)
+                    && let Some(connecting) = self.connecting.take()
+                {
+                    logf!("the game to resume plays on another device");
+                    self.restore_pads();
+                    let LaunchSpec { host, app, .. } = connecting.launch;
+                    self.launcher
+                        .ask_after(Dialog::NowPlaying { host, app, device });
                     self.dirty = true;
                 }
             }

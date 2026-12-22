@@ -205,7 +205,7 @@ pub(crate) unsafe fn prime_export(
             height: descriptor.height,
         },
         exported: std::cell::OnceCell::from(Ok(descriptor)),
-        decline: decline.clone(),
+        decline: Some(decline.clone()),
     }))
 }
 

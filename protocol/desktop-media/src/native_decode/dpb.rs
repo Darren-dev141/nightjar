@@ -737,6 +737,7 @@ mod tests {
             num_ref_idx_l1_active: 0,
             ref_list_modification_l0: Vec::new(),
             ref_list_modification_l1: Vec::new(),
+            slices_differ: false,
             slices: Vec::new(),
             sei: Default::default(),
         }

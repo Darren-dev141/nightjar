@@ -388,7 +388,12 @@ public class GameRecoveryTest {
             game.getIntent().putExtra(Game.EXTRA_PC_NAME, "Desk");
             try {
                 game.displayMessage(game.getString(reason));
-                game.stageFailed("Game", 0, 0);
+                // Another PC at the address comes with the HTTP ports for a recovery's sake; none is in question.
+                RecoveryBridge.connectivityTests = 0;
+                game.stageFailed("Game", reason == R.string.pc_another_answers
+                        ? com.limelight.nvstream.jni.MoonBridge.ML_PORT_FLAG_TCP_47984
+                                | com.limelight.nvstream.jni.MoonBridge.ML_PORT_FLAG_TCP_47989 : 0, 0);
+                assertEquals(0, RecoveryBridge.connectivityTests);
                 android.app.Dialog dialog = game.streamMenu;
                 assertNotNull(dialog);
                 assertEquals(game.getString(reason),
@@ -404,6 +409,50 @@ public class GameRecoveryTest {
                 assertTrue(game.isFinishing());
                 assertNull(game.pendingRecovery);
                 assertNull(org.robolectric.Shadows.shadowOf(game).getNextStartedActivity());
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** A router may forward another port to the PC, whose stream still uses the ports beside its own. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void theNamedPortsAreCountedFromThePcsOwnPort() {
+        for (int own : new int[] {47989, 0}) {
+            com.limelight.nvstream.http.ComputerDetails pc = new com.limelight.nvstream.http.ComputerDetails();
+            pc.externalPort = own;
+            Game game = recoveryGame();
+            game.conn = new MuteConnection() {
+                @Override public com.limelight.nvstream.http.ComputerDetails getHostDetails() { return pc; }
+            };
+            game.connected = false;
+            game.connecting = true;
+            game.getIntent().putExtra(Game.EXTRA_PORT, 50000);
+            RecoveryBridge.portsNamedFrom = 0;
+            try {
+                game.stageFailed("RTSP handshake", com.limelight.nvstream.jni.MoonBridge.ML_PORT_FLAG_TCP_48010, 110);
+                assertEquals("until the PC named its port, the one dialled", own == 0 ? 50000 : own,
+                        RecoveryBridge.portsNamedFrom);
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** The device may have been on another network for a while: Reconnect stays once automatic reconnecting stopped. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReconnectThatOnlyMetAnotherPcCanBeTriedAgain() {
+        for (boolean exhausted : new boolean[] {true, false}) {
+            Game game = recoveryGame();
+            game.conn = new MuteConnection() {
+                @Override public int getStartupFailureMessage() { return R.string.pc_another_answers; }
+            };
+            try {
+                game.streamRecovery.showStartupFailure("Another PC", false, exhausted);
+                assertEquals(exhausted ? android.view.View.VISIBLE : android.view.View.GONE,
+                        game.streamMenu.findViewById(R.id.conn_retry).getVisibility());
             } finally {
                 cleanupRecovery(game);
             }

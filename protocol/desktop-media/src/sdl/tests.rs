@@ -522,6 +522,50 @@ fn macos_skips_display_mode_switches_on_scaled_or_matching_modes_and_checks_boun
         mode(2560, 1440, 1.0, 60.0),
         (2560, 1440, 60.0)
     ));
+    for (desktop_hz, stream_hz) in [(120.0, 60.0), (119.88, 60.0), (360.0, 60.0), (240.0, 30.0)] {
+        assert!(
+            !needs_display_mode_switch(
+                true,
+                Some(mode(2560, 1440, 1.0, desktop_hz)),
+                mode(2560, 1440, 1.0, stream_hz),
+                (2560, 1440, stream_hz)
+            ),
+            "{desktop_hz} Hz shows {stream_hz} fps evenly"
+        );
+    }
+    // A refresh that is no whole multiple of the stream's rate shows it unevenly, so the display
+    // switches to a mode that is one, and only to such a mode.
+    for (desktop_hz, stream_hz) in [
+        (144.0, 120.0),
+        (144.0, 60.0),
+        (75.0, 60.0),
+        (100.0, 60.0),
+        (165.0, 120.0),
+    ] {
+        let desktop = Some(mode(2560, 1440, 1.0, desktop_hz));
+        assert!(
+            needs_display_mode_switch(
+                true,
+                desktop,
+                mode(2560, 1440, 1.0, stream_hz),
+                (2560, 1440, stream_hz)
+            ),
+            "{desktop_hz} Hz shows {stream_hz} fps unevenly"
+        );
+        assert!(!needs_display_mode_switch(
+            true,
+            desktop,
+            mode(2560, 1440, 1.0, desktop_hz),
+            (2560, 1440, stream_hz)
+        ));
+    }
+    // A display that does not tell its refresh is left alone.
+    assert!(!needs_display_mode_switch(
+        true,
+        Some(mode(2560, 1440, 1.0, 0.0)),
+        mode(2560, 1440, 1.0, 60.0),
+        (2560, 1440, 60.0)
+    ));
     // Unscaled 1x macOS display still switches for more of the stream's pixels or its refresh.
     assert!(needs_display_mode_switch(
         true,

@@ -1433,9 +1433,7 @@ pub(crate) fn unreadable_list(hosts: &Hosts, host: u64) -> &'static str {
 /// app list that first reported them. Other failures keep the context of the read.
 pub(crate) fn list_failure(reason: &str) -> String {
     let reason = tr(reason);
-    if reason == tr("This PC is not paired.")
-        || reason == tr("The PC presented a different certificate. Pair it again.")
-    {
+    if reason == tr("This PC is not paired.") || reason == tr(hosts::ANOTHER_PC_ANSWERS) {
         reason.to_owned()
     } else {
         trf("The app list could not be loaded. {}", &[&reason])

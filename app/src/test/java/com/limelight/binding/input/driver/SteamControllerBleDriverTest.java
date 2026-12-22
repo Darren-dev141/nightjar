@@ -839,6 +839,20 @@ public class SteamControllerBleDriverTest {
         fx.closeQuietly();
     }
 
+    // Once Steam haptics arrive the driver ignores ordinary rumble, its zero included.
+    @Test
+    public void aSteamHapticEndsAnOrdinaryRumble() {
+        BleFixture fx = BleFixture.withDeviceAndFeature(0x5C11, "AA:BB:CC:DD:EE:11");
+        fx.driver.rumble((short) 0x1234, (short) 0x2345);
+        fx.idleHandler();
+        assertNotNull(ReflectionHelpers.getField(fx.driver, "activeRumbleReport"));
+
+        fx.driver.steamHaptic(new byte[] {(byte) 0x82, 1, 2, (byte) 0xFA});
+        fx.idleHandler();
+        assertNull(ReflectionHelpers.getField(fx.driver, "activeRumbleReport"));
+        fx.closeQuietly();
+    }
+
     @Test
     public void stopDisablesSubscribedAndLizardCccdsAndForcesWriteWithResponse() {
         BluetoothGattCharacteristic featureChar = featureChar(BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE);

@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">クリップを保存中…</string>
     <string name="stream_dvr_clip_saved">クリップを保存しました（%1$d 秒、%2$s）</string>
     <string name="stream_dvr_recording_saved">録画を保存しました（%1$s、%2$s）</string>
-    <string name="stream_dvr_reason_disabled">ホスト PC でインスタントリプレイがオフになっています。クリップを保存するには、ホスト PC の設定で Stream DVR をオンにしてください。</string>
-    <string name="stream_dvr_reason_pyrowave">PyroWave でストリーミング中はクリップを保存できません。Stream DVR を使うには H.264、HEVC、AV1 のいずれかに切り替えてください。</string>
+    <string name="stream_dvr_reason_disabled">ホスト PC でインスタントリプレイがオフになっています。クリップを保存するには、ホスト PC の設定で 「Instant replay &amp; clips」 をオンにしてください。</string>
+    <string name="stream_dvr_reason_pyrowave">PyroWave でストリーミング中はクリップを保存できません。「Instant replay &amp; clips」 を使うには H.264、HEVC、AV1 のいずれかに切り替えてください。</string>
     <string name="stream_dvr_reason_disk">ホスト PC の空きディスク容量が足りないため、このクリップを保存できません。空き容量を増やすか、古いクリップを削除してください。</string>
     <string name="stream_dvr_reason_no_keyframe">ストリームが完全なフレームを取得するのを待っています。少ししてからもう一度保存してください。</string>
     <string name="stream_dvr_reason_audio">クリップには Opus 音声が必要です。クリップを録画するには、オーディオコーデックをパススルーから Opus に切り替えてください。</string>

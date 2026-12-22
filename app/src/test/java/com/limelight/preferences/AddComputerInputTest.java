@@ -280,7 +280,7 @@ public class AddComputerInputTest {
             Screen first = controller.get();
             AddComputerManually.KeptLink kept = new androidx.lifecycle.ViewModelProvider(first)
                     .get(AddComputerManually.KeptLink.class);
-            kept.redeem(com.limelight.nvstream.http.InviteLink.parse(INVITE).text, () -> {
+            kept.redeem(com.limelight.nvstream.http.InviteLink.parse(INVITE).text, ignored -> true, () -> {
                 asked.incrementAndGet();
                 answer.await();
                 return addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
@@ -334,26 +334,41 @@ public class AddComputerInputTest {
                 addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
         AddComputerManually.KeptLink first = new AddComputerManually.KeptLink();
         AddComputerManually.KeptLink second = new AddComputerManually.KeptLink();
-        first.redeem("invite", () -> {
+        first.redeem("invite", ignored -> true, () -> {
             answer.await();
             return pc;
         });
         first.leave();
-        first.redeem("another invite", () -> pc);
+        first.redeem("another invite", ignored -> true, () -> pc);
         java.util.concurrent.Callable<com.limelight.nvstream.http.ComputerDetails> again = () -> {
             throw new AssertionError("asked twice");
         };
-        java.util.concurrent.FutureTask<?> waited = second.redeem("invite", again);
+        java.util.concurrent.FutureTask<?> waited = second.redeem("invite", ignored -> true, again);
         // The first screen is closed only after the second one opened.
         first.leave();
         answer.countDown();
         assertSame(pc, waited.get(5, java.util.concurrent.TimeUnit.SECONDS));
-        assertSame("until the player is told", waited, second.redeem("invite", again));
+        assertSame("until the player is told", waited, second.redeem("invite", ignored -> true, again));
         second.told();
-        assertNotSame(waited, second.redeem("invite", () -> pc));
+        assertNotSame(waited, second.redeem("invite", ignored -> true, () -> pc));
         second.told();
-        first.redeem("another invite", () -> pc);
+        first.redeem("another invite", ignored -> true, () -> pc);
         first.told();
+    }
+
+    /** The PC of a try left with Back was removed since: "It is on your list now" would be wrong. */
+    @Test public void anInviteWhosePcIsGoneIsOpenedAgain() throws Exception {
+        com.limelight.nvstream.http.ComputerDetails pc =
+                addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
+        AddComputerManually.KeptLink kept = new AddComputerManually.KeptLink();
+        java.util.concurrent.FutureTask<?> first = kept.redeem("invite", ignored -> true, () -> pc);
+        assertSame(pc, first.get(5, java.util.concurrent.TimeUnit.SECONDS));
+        assertSame("nobody left it", first, kept.redeem("invite", ignored -> false, () -> pc));
+        kept.leave();
+        assertSame("still listed", first, kept.redeem("invite", listed -> listed == pc, () -> pc));
+        kept.leave();
+        assertNotSame(first, kept.redeem("invite", ignored -> false, () -> pc));
+        kept.told();
     }
 
     /** Back, the network repaired, the invite sent again: the answer to the first try is not the answer to this one. */
@@ -392,12 +407,12 @@ public class AddComputerInputTest {
     /** A try that failed while the screen was made again has not been told yet: it is the answer, not a reason to ask. */
     @Test public void aFailureNobodyLeftIsStillTheAnswer() throws Exception {
         AddComputerManually.KeptLink kept = new AddComputerManually.KeptLink();
-        java.util.concurrent.FutureTask<?> failed = kept.redeem("invite", () -> {
+        java.util.concurrent.FutureTask<?> failed = kept.redeem("invite", ignored -> true, () -> {
             throw new java.io.IOException("no network");
         });
         assertThrows(java.util.concurrent.ExecutionException.class,
                 () -> failed.get(5, java.util.concurrent.TimeUnit.SECONDS));
-        assertSame(failed, kept.redeem("invite", () -> null));
+        assertSame(failed, kept.redeem("invite", ignored -> true, () -> null));
         kept.told();
     }
 
@@ -654,6 +669,8 @@ public class AddComputerInputTest {
             ReflectionHelpers.callInstanceMethod(controller.get(), "setSubmitting",
                     ReflectionHelpers.ClassParameter.from(boolean.class, false));
             controller.recreate();
+            // Made again while it was away, it is still away: the message waits for the player's return.
+            controller.restart().resume();
             Screen activity = controller.get();
             awaitMessage("It was used already.");
             assertTrue("not sent again", queue(activity).isEmpty());
@@ -666,6 +683,44 @@ public class AddComputerInputTest {
             controller.recreate();
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
             assertFalse("read once is enough", org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing());
+        }
+        LinkGate.reset();
+    }
+
+    /** A second link opens a screen over the first: back on that one, the first link's failure is old news. */
+    @Test public void anOldFailureIsNotTakenForTheAnswerToANewerLink() throws Exception {
+        for (boolean closedMeanwhile : new boolean[] {false, true}) {
+            LinkGate.reset();
+            android.os.Bundle state = new android.os.Bundle();
+            var first = Robolectric.buildActivity(Screen.class).setup();
+            try {
+                ((TextView) first.get().findViewById(R.id.hostTextView)).setText(INVITE);
+                first.get().findViewById(R.id.addPcButton).performClick();
+                first.get().addFailed("Could not join", "It was used already.");
+                ReflectionHelpers.callInstanceMethod(first.get(), "setSubmitting",
+                        ReflectionHelpers.ClassParameter.from(boolean.class, false));
+                awaitMessage("It was used already.");
+                first.pause().stop().saveInstanceState(state);
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+
+                LinkGate.confirm(LINK);
+                try (var second = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
+                    assertEquals(LINK, queue(second.get()).peek());
+                }
+                org.robolectric.shadows.ShadowDialog.reset();
+                if (closedMeanwhile) {
+                    first.destroy();
+                    first = Robolectric.buildActivity(Screen.class).setup(state);
+                } else {
+                    first.restart().resume();
+                }
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                assertNull(org.robolectric.shadows.ShadowDialog.getLatestDialog());
+                assertNull(((TextInputLayout) first.get().findViewById(R.id.host_input)).getError());
+                assertTrue(queue(first.get()).isEmpty() || !closedMeanwhile);
+            } finally {
+                first.close();
+            }
         }
         LinkGate.reset();
     }

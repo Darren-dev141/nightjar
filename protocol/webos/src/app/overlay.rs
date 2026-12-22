@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use egui::{Align2, vec2};
+use nightjar_desktop_config::strings::{en, tr};
 use nightjar_desktop_ui::glyphs::Icon;
 use nightjar_desktop_ui::input_source::InputSource;
 use nightjar_desktop_ui::menu_style;
@@ -189,7 +190,7 @@ impl<'a> App<'a> {
             );
         }
         if self.overlay.stalled {
-            stream_hud::toast(ctx, DECODER_BUSY);
+            stream_hud::toast(ctx, tr(DECODER_BUSY));
         } else if should_show_poor_connection_toast(
             self.overlay.poor,
             self.launcher.settings.hide_connection_warnings,
@@ -723,7 +724,9 @@ impl<'a> App<'a> {
 }
 
 /// Shown for as long as the TV takes no frames (`MediaShared::stalled`).
-const DECODER_BUSY: &str = "The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.";
+const DECODER_BUSY: &str = en(
+    "The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.",
+);
 
 /// Whether the live `"Poor connection"` HUD toast should be drawn; suppressed by default while
 /// `hide_connection_warnings` is enabled (the Stream Doctor still receives `poor_connection`).

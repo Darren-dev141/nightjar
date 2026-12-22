@@ -479,6 +479,31 @@ public class SteamController2026DriverTest {
         }
     }
 
+    // The controller stops by itself after about 50 ms, so a slower refresh turns a rumble into pulses.
+    @Test
+    public void aLongRumbleIsRefreshedBeforeTheControllerStopsIt() throws Exception {
+        assertTrue(SteamController2026Driver.RUMBLE_REFRESH_MS < 50L);
+        UsbPads.Connection.inputReport = buildInputReport(
+                0, (short) 0, (short) 0, (short) 0, (short) 0, (short) 0, (short) 0,
+                (short) 0, (short) 0, 0, (short) 0, (short) 0, 0, (short) 0, (short) 0, (short) 0);
+        UsbDevice usb = sc26Device("/dev/bus/usb/001/037", SteamController2026Driver.PRODUCT_ID_USB);
+        UsbDeviceConnection conn = Shadow.newInstanceOf(UsbDeviceConnection.class);
+        SteamController2026Driver driver = new SteamController2026Driver(usb, conn, 10, listener);
+        assertTrue(driver.start());
+        try {
+            driver.rumble((short) 0x1234, (short) 0x2345);
+            UsbPads.await(() -> !UsbPads.Connection.outputs.isEmpty());
+            int first = UsbPads.Connection.outputs.size();
+            long startedNs = System.nanoTime();
+            UsbPads.await(() -> UsbPads.Connection.outputs.size() >= first + 10);
+            long averageMs = (System.nanoTime() - startedNs) / 10_000_000L;
+            assertTrue("refreshed every " + averageMs + " ms", averageMs < 80L);
+        } finally {
+            driver.stop();
+            UsbPads.await(() -> UsbPads.Connection.closes.get() == 1);
+        }
+    }
+
     @Test
     public void readLoopFastFailDisconnectExitsCleanlyAndNotifiesRemoved() throws Exception {
         // Leaving inputReport == null causes bulkTransfer to fail fast (-1 in ~4 ms),

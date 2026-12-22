@@ -26,8 +26,10 @@ MANIFEST = "io.github.ramazankara.nightjar.yml"
 REPO = "https://github.com/RamazanKara/nightjar"
 RAW = "https://raw.githubusercontent.com/RamazanKara/nightjar"
 LOCK = "protocol/Cargo.lock"
+RELEASE = ".github/workflows/release.yml"
 # What the manifest's other modules, build commands and permissions follow.
 WATCHED = (
+    RELEASE,
     ".gitmodules",
     "protocol/desktop-media/build.rs",
     "protocol/desktop-media/ffmpeg-decode-only.sh",
@@ -102,8 +104,15 @@ def fetch(commit: str, path: str) -> bytes | None:
         raise
 
 
+def relevant(path: str, text: bytes | None) -> object:
+    """Of the release workflow only the host revisions, which PyroWave patch 0002 comes from."""
+    if path == RELEASE and text is not None:
+        return re.findall(rb"(?m)^\s*RUBYLIGHT_SHA:\s*(\S+)", text)
+    return text
+
+
 def changed(old: str, new: str, get: Callable[[str, str], bytes | None] = fetch) -> list[str]:
-    return [path for path in WATCHED if get(old, path) != get(new, path)]
+    return [path for path in WATCHED if relevant(path, get(old, path)) != relevant(path, get(new, path))]
 
 
 def main() -> int:

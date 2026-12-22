@@ -701,6 +701,8 @@ pub struct Streaming {
     /// Whether an HDR stream is shown on HDR output, as it settles (`present` follows it); None
     /// for a stream without HDR.
     hdr_output: Option<HdrOutput>,
+    /// The last display report (`send_display_caps`) counted on video planes for HDR.
+    reported_on_planes: bool,
     timings: VecDeque<(u32, u64)>,
     /// Frame Warp's shift for each present, while the stream runs it (`Facts::frame_warp`).
     frame_warp: Option<frame_warp::Presenter>,
@@ -1361,13 +1363,15 @@ impl Streaming {
     }
 
     /// Tells a host that asks what this display shows. Straight to the display the video planes,
-    /// not the renderer, put HDR out, so a stream calls it again once they are open.
+    /// not the renderer, put HDR out, so a stream calls it again once they are open, and `present`
+    /// when they stop.
     pub fn send_display_caps(&mut self, renderer: *mut SDL_Renderer) {
+        self.reported_on_planes = self.kms_usable();
         if self.facts.display_caps && self.facts.role != AppRole::InputOnly {
             let caps = crate::sdl::reported_display_caps(
                 crate::sdl::display_caps(renderer),
                 self.settings.hdr,
-                self.kms_usable(),
+                self.reported_on_planes,
                 self.plan.hdr_calibration,
             );
             let _ = self.session.send(ClientMessage::DisplayCaps(caps));

@@ -1,2 +1,2 @@
 ## en
-- Help and error messages point to the right place in Settings.
+- On Android, help and error messages point to the right place in Settings.

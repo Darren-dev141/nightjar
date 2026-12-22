@@ -337,6 +337,7 @@ final class ControllerSlotRouter {
             }
         }
         boolean notifyTypeChanged = false;
+        boolean tookPlayerOne = false;
         boolean recheckJoyConMotion = false;
         short joyConSlot = 0;
         short joyConGyroHz = 0;
@@ -375,12 +376,16 @@ final class ControllerSlotRouter {
                         // Report attributes of this new controller to the host before releasing the lock
                         // so concurrent arrival/input readers never observe half-assigned slot state.
                         context.sendControllerArrival();
+                        tookPlayerOne = context.controllerNumber == 0 && handler.prefConfig.sendControllers;
                     }
                 }
             } finally {
                 topologyGen.incrementAndGet();
                 assignmentsInFlight.decrementAndGet();
             }
+        }
+        if (tookPlayerOne) {
+            handler.motion.passOnOnscreenMotion();
         }
         if (recheckJoyConMotion) {
             reapplyMotionRates(joyConSlot, joyConGyroHz, joyConAccelHz);
@@ -586,6 +591,13 @@ final class ControllerSlotRouter {
         return NightjarInputJni.announcesOnscreenPad(
                 handler.slotStateHandle, handler.prefConfig.sendControllers, handler.prefConfig.onscreenController,
                 handler.layoutGamepadUsed, hasSlotZeroDevice);
+    }
+
+    /** Announces the on-screen pad after another pad gave player one back. False when it can't yet. */
+    boolean announceOnscreenPadAgain() {
+        if (!handler.connectionStarted || !handler.conn.canSendControllerInput() || !announcesOnscreenPad()) return false;
+        sendOnscreenPadArrival();
+        return true;
     }
 
     void sendOnscreenPadArrival() {

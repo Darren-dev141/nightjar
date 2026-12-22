@@ -540,6 +540,7 @@ impl Streaming {
             needs_redraw: true,
             overlay_redraw_at: None,
             hdr_output: hdr_stream.then(|| HdrOutput::new(true)),
+            reported_on_planes: false,
             timings: VecDeque::new(),
             frame_warp: warp_presenter,
             lut: color_lut,

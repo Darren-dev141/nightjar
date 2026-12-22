@@ -85,6 +85,14 @@
 //!    adversarial crafted streams are outside it. There is no pre-validation guard for
 //!    this class and none is claimed.
 //!
+//! 7. Global motion, a wrong picture rather than a panic: without a primary reference frame
+//!    cros predicts the parameters of ALTREF_FRAME and the sixth parameter of every reference
+//!    from 0 instead of the identity (lines 2996ff, exclusive ranges), and its subexp reader
+//!    leaves `mk` out of the longest codes (reader.rs line 198). A picture with global motion
+//!    is refused, so FFmpeg decodes such a stream. libaom and SVT-AV1 use it when the picture
+//!    turns or zooms. A turn also overflows an `i32` in `setup_shear` (line 2914), which
+//!    panics in a debug build before this module can refuse the picture.
+//!
 //! Malformed-stream abort risk: this parser runs only when a native rung that uses it
 //! is enabled in settings or via `NIGHTJAR_NATIVE_DECODER=1`. The default FFmpeg
 //! path never reaches cros AV1 parsing. The workspace builds with
@@ -161,6 +169,7 @@ use smallvec::SmallVec;
 use cros_codecs::codec::av1::parser::{
     BitDepth, FrameHeaderObu as CrosFrameHeader, FrameType as CrosFrameType, ObuAction, ParsedObu,
     Parser as CrosParser, SequenceHeaderObu as CrosSequence, TileInfo as CrosTileInfo,
+    WarpModelType as CrosWarpModel,
 };
 
 use super::types::{
@@ -437,6 +446,14 @@ impl Av1Parser {
                             .parse_frame_header_obu(&obu)
                             .map_err(|e| ParseError::Malformed(brief(e)))?;
                         *opened_header = !fh.show_existing_frame;
+                        if fh
+                            .global_motion_params
+                            .gm_type
+                            .iter()
+                            .any(|&model| model != CrosWarpModel::Identity)
+                        {
+                            return Err(ParseError::Unsupported("AV1 global motion"));
+                        }
                         (fh, walked.range.clone())
                     };
                     if !fh.show_existing_frame {
@@ -2435,6 +2452,19 @@ mod tests {
             "cros's internal ref_info[0].ref_order_hint must be 12, not 0"
         );
         assert_eq!(inter.frame.expected_frame_id[0], 7);
+    }
+
+    /// libaom's first frames of a picture that zooms.
+    #[test]
+    fn global_motion_is_left_to_ffmpeg() {
+        let clip = include_bytes!("../../tests/fixtures/av1-global-motion.mp4");
+        let samples = crate::mp4::read(clip).unwrap().samples;
+        let mut parser = Av1Parser::new();
+        parser.parse_access_unit(&samples[0]).expect("a key frame");
+        assert_eq!(
+            parser.parse_access_unit(&samples[1]),
+            Err(ParseError::Unsupported("AV1 global motion"))
+        );
     }
 
     #[test]

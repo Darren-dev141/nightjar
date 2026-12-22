@@ -7,7 +7,7 @@ use super::super::vk_common::test_helpers::{
 };
 use super::super::vk_decode::{
     DeviceGuard, DeviceOwnership, SemaphoreGuard, color_range, find_memory_type,
-    plane0_bytes_per_sample, plane0_staging_format, readback_post_copy_barrier,
+    plane_staging_format, plane0_bytes_per_sample, readback_post_copy_barrier,
     readback_pre_copy_barrier,
 };
 use super::*;
@@ -2180,7 +2180,7 @@ fn probe_plane0_from_dpb_to_host(session: &mut Session, dpb: usize) -> Result<Pr
         pool_initial_layout(true),
         read_write,
         vk::ImageAspectFlags::PLANE_0,
-        plane0_staging_format(session.core.output_format),
+        plane_staging_format(session.core.output_format, 0),
         false,
         coded,
         coded,
@@ -2210,7 +2210,7 @@ fn probe_plane0_from_output_to_host(
         pool_initial_layout(false),
         vk::AccessFlags2::VIDEO_DECODE_WRITE_KHR,
         vk::ImageAspectFlags::PLANE_0,
-        plane0_staging_format(session.core.output_format),
+        plane_staging_format(session.core.output_format, 0),
         false,
         coded,
         coded,
@@ -4011,4 +4011,37 @@ fn validate_av1_bitstream_pack_rejects_out_of_order_tiles_and_overflow() {
         pic.plan(&au, &info),
         Err(VkAv1DecodeError::BadParams(_))
     ));
+}
+
+#[test]
+fn restoration_units_become_exponents() {
+    let sizes = |uses_lr, units| {
+        restoration_sizes(&Av1LoopRestorationInfo {
+            uses_lr,
+            loop_restoration_size: units,
+            ..Default::default()
+        })
+    };
+    assert_eq!(sizes(true, [64, 32, 32]).unwrap(), [1, 0, 0]);
+    assert_eq!(sizes(true, [256, 128, 128]).unwrap(), [3, 2, 2]);
+    assert_eq!(sizes(false, [0; 3]).unwrap(), [1; 3], "as FFmpeg has them");
+    assert!(sizes(true, [96, 48, 48]).is_err());
+}
+
+#[test]
+fn a_frame_and_a_reference_have_their_own_size() {
+    let (_, mut info) = first_picture();
+    let session = vk::Extent2D {
+        width: 1920,
+        height: 1088,
+    };
+    let extent = frame_extent(&info.frame, session).unwrap();
+    assert_eq!((extent.width, extent.height), (1920, 1080));
+    let mut mirror = Av1SlotMirror::new(9);
+    (info.frame.upscaled_width, info.frame.frame_height) = (1280, 720);
+    info.frame.refresh_frame_flags = 1;
+    mirror.apply_refresh(&info.frame, 2);
+    assert_eq!(mirror.entry(0).unwrap().size, (1280, 720));
+    info.frame.upscaled_width = 1922;
+    assert!(frame_extent(&info.frame, session).is_err());
 }

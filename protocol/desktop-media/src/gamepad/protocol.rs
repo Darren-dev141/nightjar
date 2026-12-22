@@ -771,7 +771,7 @@ impl Gamepads {
             map.insert(pad.key.clone(), pad.rumble_supported());
         }
         for entry in self.sc26.pad_entries() {
-            map.entry(entry.key).or_insert(false);
+            map.entry(entry.key).or_insert(true);
         }
         map
     }
@@ -780,6 +780,7 @@ impl Gamepads {
     /// connected controller (strictly matching `pad_key` when `Some`, or the first connected pad
     /// when `None`), shaped by `feel`. Returns `true` when SDL accepted the rumble command,
     /// `false` when no matching controller exists or the controller does not support rumble.
+    /// A directly opened Steam Controller (2026) gets the pulse from its own worker.
     pub fn test_rumble_pad(
         &mut self,
         pad_key: Option<&str>,
@@ -790,14 +791,15 @@ impl Gamepads {
             Some(key) => self.pads.iter_mut().find(|p| p.key == key),
             None => self.pads.first_mut(),
         };
+        let low = shape(0x7000, feel);
+        let high = shape(0xB000, feel);
         let Some(pad) = pad else {
-            return false;
+            let lasts = std::time::Duration::from_millis(Self::STUDIO_RUMBLE_TEST_MS.into());
+            return self.sc26.rumble_pulse(pad_key, low, high, lasts);
         };
         if !pad.rumble_supported() {
             return false;
         }
-        let low = shape(0x7000, feel);
-        let high = shape(0xB000, feel);
         // SAFETY: `pad.handle` is an open gamepad on the UI thread; pulse is strictly bounded.
         let ok = unsafe { SDL_RumbleGamepad(pad.handle, low, high, Self::STUDIO_RUMBLE_TEST_MS) };
         if !ok {
@@ -1755,10 +1757,10 @@ mod tests {
             assert_eq!(pads.pads.len(), 1);
             let real_key = pads.pads[0].key.clone();
 
-            // Requesting rumble for an unknown / disconnected / SC26 key must NOT fall back to
+            // Requesting rumble for an unknown or disconnected key must NOT fall back to
             // rumbling the first connected SDL pad.
             assert!(!pads.test_rumble_pad(
-                Some("disconnected-or-sc26-key"),
+                Some("disconnected-key"),
                 nightjar_policy::rumble::RumbleFeel::Standard
             ));
 
