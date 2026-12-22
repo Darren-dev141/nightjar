@@ -3029,3 +3029,4 @@
 ["The GPU renderer has no HDR output here. Set Renderer to Automatic for HDR.", "El renderizador por GPU no tiene salida HDR aquí. Pon Renderizador en Automático para usar HDR."]
 ["Everything is ready", "Todo está listo"]
 ["Choose a game to play it. Nightjar has already picked the settings for this device and {}, so you don’t need to change anything.", "Elige un juego para jugar. Nightjar ya ha elegido los ajustes para este dispositivo y {}, así que no tienes que cambiar nada."]
+["Open system settings", "Abrir los ajustes del sistema"]

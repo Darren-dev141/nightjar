@@ -3029,3 +3029,4 @@
 ["The GPU renderer has no HDR output here. Set Renderer to Automatic for HDR.", "ここではGPUレンダラーのHDR出力を利用できません。HDRを使うにはレンダラーを自動に設定してください。"]
 ["Everything is ready", "準備ができました"]
 ["Choose a game to play it. Nightjar has already picked the settings for this device and {}, so you don’t need to change anything.", "ゲームを選ぶとプレイできます。設定は Nightjar がこのデバイスと {} に合わせて選んであるので、何も変更する必要はありません。"]
+["Open system settings", "システム設定を開く"]

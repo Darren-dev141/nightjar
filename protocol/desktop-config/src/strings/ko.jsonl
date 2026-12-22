@@ -3029,3 +3029,4 @@
 ["The GPU renderer has no HDR output here. Set Renderer to Automatic for HDR.", "여기서는 GPU 렌더러에 HDR 출력이 없습니다. HDR을 사용하려면 렌더러를 자동으로 설정하세요."]
 ["Everything is ready", "모든 준비가 끝났습니다"]
 ["Choose a game to play it. Nightjar has already picked the settings for this device and {}, so you don’t need to change anything.", "게임을 선택하면 플레이할 수 있습니다. Nightjar가 이 기기와 {}에 맞는 설정을 이미 골랐으므로 아무것도 바꿀 필요가 없습니다."]
+["Open system settings", "시스템 설정 열기"]

@@ -3029,3 +3029,4 @@
 ["The GPU renderer has no HDR output here. Set Renderer to Automatic for HDR.", "GPU 渲染器在此沒有 HDR 輸出。要使用 HDR，請將渲染器設為自動。"]
 ["Everything is ready", "一切就緒"]
 ["Choose a game to play it. Nightjar has already picked the settings for this device and {}, so you don’t need to change anything.", "選擇一個遊戲即可開始玩。Nightjar 已為此裝置和 {} 選好設定，你不需要變更任何內容。"]
+["Open system settings", "開啟系統設定"]

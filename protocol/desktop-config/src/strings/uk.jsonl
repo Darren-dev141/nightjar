@@ -3029,3 +3029,4 @@
 ["The GPU renderer has no HDR output here. Set Renderer to Automatic for HDR.", "GPU-рендерер тут не має виведення HDR. Для HDR установіть для параметра «Рендерер» значення «Автоматично»."]
 ["Everything is ready", "Усе готово"]
 ["Choose a game to play it. Nightjar has already picked the settings for this device and {}, so you don’t need to change anything.", "Виберіть гру, щоб почати. Nightjar уже підібрав налаштування для цього пристрою та {}, тож нічого змінювати не потрібно."]
+["Open system settings", "Відкрити налаштування системи"]
