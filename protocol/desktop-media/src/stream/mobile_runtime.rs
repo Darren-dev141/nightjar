@@ -442,7 +442,7 @@ impl MobileRuntime {
     pub fn touch_config(settings: &Settings, host_supports_multi_touch: bool) -> TouchConfig {
         TouchConfig {
             mode: settings.touch_mode,
-            sensitivity: (settings.mouse_speed as f32 / 100.0).clamp(0.25, 3.0),
+            sensitivity: nightjar_policy::touch_modes::touch_sensitivity(settings.mouse_speed),
             pinch_to_zoom: settings.pinch_to_zoom,
             three_finger_tap: settings.three_finger_tap,
             four_finger_tap: settings.four_finger_tap,
