@@ -166,56 +166,34 @@ fn settings_has_no_back_but_its_sub_pages_do() {
     assert!(back_rect(&f).is_some(), "Back is there on a sub-page");
 }
 
-/// However far a long page scrolled, Back is one click away: it rises with the page, then holds in
-/// the bar where the brand gave way to it. It takes the click over the cover passing beneath.
+/// The way back stands under the bar and says where it leads; it goes away with the page, while the bar
+/// stays the same.
 #[test]
-fn back_holds_in_the_bar_when_the_page_scrolled_far() {
+fn the_way_back_names_the_page_above_and_scrolls_with_its_page() {
     let mut f = home_with_games(70);
     f.l.open(Screen::AllGames);
     f.settle();
-    let rest = back_rect(&f).expect("Back on All games");
-    assert_eq!(rest.top(), chrome::PAGE_TOP, "at rest it heads the page");
-    assert!(
-        shows(&f, "Nightjar"),
-        "the brand is there at rest: {:?}",
-        f.drawn
-    );
+    let rest = back_rect(&f).expect("the way back on All games");
+    assert_eq!(rest.top(), frame::bar_end(&f.ctx), "right under the bar");
+    let words = f
+        .placed
+        .iter()
+        .find(|(t, r, _)| t == "Games" && rest.contains(r.center()));
+    assert!(words.is_some(), "it says where it leads: {:?}", f.placed);
+    let bar = |f: &Frames| {
+        ["top-search-button", "top-pc", "top-power"].map(|id| {
+            f.ctx
+                .read_response(Id::unique(id))
+                .expect("in the bar")
+                .rect
+        })
+    };
+    let still = bar(&f);
     f.scroll_to_end();
-    let held = back_rect(&f).expect("Back after scrolling");
-    assert!(
-        (held.top() - chrome::BAR_TOP).abs() < 0.5 && held.left() == rest.left(),
-        "held in the bar: {held:?}"
-    );
-    assert!(!shows(&f, "Nightjar"), "the brand gave way: {:?}", f.drawn);
-    f.click_at(held.center(), egui::PointerButton::Primary);
-    assert_eq!(
-        f.l.screen,
-        Screen::Home,
-        "the click left the page and opened no game"
-    );
-    assert_eq!(
-        chrome::brand_alpha(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), None),
-        1.0,
-        "Home keeps its brand"
-    );
-}
-
-/// The brand fades over the same stretch of scrolling each time, so Back never rides over its words.
-#[test]
-fn the_brand_is_gone_before_back_reaches_it() {
-    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0));
-    let alpha_at = |scrolled: f32| chrome::brand_alpha(screen, Some(chrome::PAGE_TOP - scrolled));
-    assert_eq!(alpha_at(0.0), 1.0);
-    assert_eq!(alpha_at(16.0), 1.0);
-    assert!(alpha_at(26.0) > 0.0 && alpha_at(26.0) < 1.0);
-    assert_eq!(alpha_at(36.0), 0.0);
-    // Back's top passes the mark's foot (59) at 29 scrolled: the brand is mostly gone by then.
-    assert!(alpha_at(29.0) < 0.4);
-    assert_eq!(
-        chrome::back_top(screen, chrome::PAGE_TOP - 500.0),
-        chrome::BAR_TOP
-    );
-    assert_eq!(chrome::back_top(screen, chrome::PAGE_TOP), chrome::PAGE_TOP);
+    assert!(back_rect(&f).is_none_or(|r| r.bottom() < 0.0));
+    assert_eq!(bar(&f), still);
+    f.press(Key::Escape);
+    assert_eq!(f.l.screen, Screen::Home);
 }
 
 /// Under a short list of PCs: the search goes on, and How to connect opens the pairing guide.
@@ -538,7 +516,7 @@ fn a_found_pc_rises_in_with_pair_and_add_pc_steps_down() {
     let name = |f: &Frames| {
         f.placed
             .iter()
-            .find(|(t, r, _)| t == "Game Room" && r.top() > chrome::PAGE_TOP)
+            .find(|(t, r, _)| t == "Game Room" && r.top() > 72.0)
             .map(|p| p.1)
             .unwrap_or_else(|| panic!("{:?}", f.drawn))
     };

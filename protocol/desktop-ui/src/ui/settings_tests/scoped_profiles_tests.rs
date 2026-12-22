@@ -164,7 +164,7 @@ fn controller_can_reset_the_value_it_just_selected_in_each_scope() {
                 .expect("focused control")
                 .rect;
             assert!(
-                rect.top() >= chrome::page_top(&f.ctx) - 0.5 && rect.bottom() <= f.size.y + 0.5,
+                rect.top() >= frame::page_top(&f.ctx) - 0.5 && rect.bottom() <= f.size.y + 0.5,
                 "{scope} {label} at {rect:?}"
             );
             assert!(

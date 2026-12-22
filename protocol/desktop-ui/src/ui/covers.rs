@@ -310,8 +310,41 @@ pub(super) fn paint_cover(
 pub(super) enum Badge {
     None,
     Running,
+    /// Its PC put it to sleep: it goes on where it was.
+    Suspended,
     /// In the PC's library but not installed: the art steps back.
     NotInstalled,
+}
+
+impl Badge {
+    /// The word for it under a cover or in a line.
+    pub(super) fn words(self) -> Option<&'static str> {
+        match self {
+            Badge::None => None,
+            Badge::Running => Some(tr("Running")),
+            Badge::Suspended => Some(tr("Suspended")),
+            Badge::NotInstalled => Some(tr("Not installed")),
+        }
+    }
+
+    /// The dot before that word, for a game that is on.
+    pub(super) fn dot(self) -> Option<Color32> {
+        match self {
+            Badge::Running => Some(*OK),
+            Badge::Suspended => Some(*WARN),
+            Badge::None | Badge::NotInstalled => None,
+        }
+    }
+
+    /// The game `name` as a screen reader says it.
+    pub(super) fn said(self, name: &str) -> String {
+        match self {
+            Badge::None => name.to_owned(),
+            Badge::Running => trf("{}, running", &[&name]),
+            Badge::Suspended => format!("{name}, {}", tr("Suspended")),
+            Badge::NotInstalled => trf("{}, not installed", &[&name]),
+        }
+    }
 }
 
 /// The words under a cover. A whole row keeps the same room for them.
@@ -355,13 +388,9 @@ pub(super) fn poster(
     let size = vec2(width, height + caption_height(caption.lines));
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let response = ui.interact(rect, ui.scope_id().with(("slot", cover_id)), Sense::click());
-    let said = match badge {
-        Badge::Running => trf("{}, running", &[&name]),
-        Badge::NotInstalled => trf("{}, not installed", &[&name]),
-        Badge::None => name.to_owned(),
-    };
+    let said = badge.said(name);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
-    if !ui.is_rect_visible(rect.expand(glass::focus_reach())) {
+    if !ui.is_rect_visible(rect.expand(glass::focus_reach(ui.ctx()))) {
         return response;
     }
     let ctx = ui.ctx().clone();
@@ -395,25 +424,20 @@ pub(super) fn poster(
         caption_name(ui, &response, at, name, width);
     }
     if caption.lines > 1 {
-        let (dot, words) = match badge {
-            Badge::Running => (true, Some(tr("Running"))),
-            Badge::NotInstalled => (false, Some(tr("Not installed"))),
-            Badge::None => (false, caption.about),
-        };
-        if let Some(words) = words {
-            caption_about(ui, at + vec2(0.0, CAPTION_LINE), words, dot, width);
+        if let Some(words) = badge.words().or(caption.about) {
+            caption_about(ui, at + vec2(0.0, CAPTION_LINE), words, badge.dot(), width);
         }
     }
     response
 }
 
-/// The second line under a cover: a green dot when it runs, and a word or two in the quieter ink.
-fn caption_about(ui: &Ui, at: Pos2, words: &str, dot: bool, width: f32) {
+/// The second line under a cover: a dot when the game runs or sleeps, and a word or two in the quieter ink.
+fn caption_about(ui: &Ui, at: Pos2, words: &str, dot: Option<Color32>, width: f32) {
     let ink = *ON_SURFACE_VARIANT;
     let mut x = at.x;
-    if dot {
+    if let Some(dot) = dot {
         let center = pos2(x + DOT / 2.0, at.y + CAPTION_LINE / 2.0 + 0.5);
-        ui.painter().circle_filled(center, DOT / 2.0, *OK);
+        ui.painter().circle_filled(center, DOT / 2.0, dot);
         x += DOT + DOT_GAP;
     }
     let mut job =

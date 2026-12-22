@@ -874,7 +874,7 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
             .and_then(|i| f.ctx.read_response(i))
             .map(|r| r.rect)
             .filter(|r| {
-                r.center().y >= chrome::page_top(&f.ctx) && r.width() >= 48.0 && r.height() == 48.0
+                r.center().y >= frame::page_top(&f.ctx) && r.width() >= 48.0 && r.height() == 48.0
             })
     };
     let mut f = Frames::with(

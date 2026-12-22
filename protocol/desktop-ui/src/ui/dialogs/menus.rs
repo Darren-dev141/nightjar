@@ -653,13 +653,13 @@ pub(super) fn popover(
 /// the whole safe area.
 fn menu_room(ctx: &egui::Context, screen: Rect, anchor: Anchor) -> Rect {
     let safe = safe_area::safe_area(ctx);
-    let clear = if anchor == Anchor::Center {
-        0.0
+    let top = if anchor == Anchor::Center {
+        safe.top
     } else {
-        chrome::BAR_TOP + chrome::BAR_H
+        frame::bar_band(ctx).max
     };
     Rect::from_min_max(
-        Pos2::new(screen.left() + safe.left, screen.top() + safe.top + clear),
+        Pos2::new(screen.left() + safe.left, screen.top() + top),
         Pos2::new(screen.right() - safe.right, screen.bottom() - safe.bottom),
     )
 }
@@ -877,7 +877,6 @@ fn pc_row(ui: &mut Ui, host: &Host, current: bool) -> Response {
     lift_shapes(&mut shapes, ui.ctx(), rect, 14.0, lit, pressed);
     chrome::pc_dot(
         &mut shapes,
-        ui.ctx(),
         Pos2::new(rect.left() + 14.0 + 4.5, rect.center().y),
         host,
     );

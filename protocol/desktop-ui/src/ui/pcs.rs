@@ -16,8 +16,6 @@ const PC_CARD_PAD: f32 = 22.0;
 const SCREEN_W: f32 = 132.0;
 const ACTION_H: f32 = 48.0;
 const HOVER_RISE: f32 = 2.0;
-/// Where the PCs' cards start below the page's title.
-const TITLE_GAP: f32 = 18.0;
 /// Centre of the icon and label in a PC-generated cover, measured from its top.
 const APP_ART_Y: f32 = 0.41;
 /// What is left out at each side of such a cover: at its very edge the far side is mixed in.
@@ -708,17 +706,6 @@ impl Launcher {
             self.restore_key.clone_from(&self.focused_key);
         }
         self.found_shown = false;
-        if ui.ctx().content_rect().height() >= 540.0 {
-            ui.horizontal(|ui| {
-                ui.set_min_height(44.0);
-                ui.label(
-                    RichText::new(tr("PCs"))
-                        .font(bold(text::LARGE_TITLE))
-                        .color(ON_SURFACE),
-                );
-            });
-            ui.add_space(TITLE_GAP - ui.spacing().item_spacing.y);
-        }
         let (columns, width) = card_grid_on(ui, CARD_GAP);
         for (row, chunk) in view.hosts.list.chunks(columns).enumerate() {
             let (band, _) =
@@ -987,7 +974,9 @@ impl Launcher {
                 egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{label}, {name}"))
             });
             let feel = glass::feel(ui.ctx(), &settings, 1.0, 1.0);
-            chrome::hover_lift(ui, gear, design_tokens::RADIUS_CONTROL, feel);
+            let mut lift = Vec::new();
+            paint_lift(&mut lift, ui.ctx(), gear, t::RADIUS_CONTROL, feel.lift);
+            ui.painter().extend(lift);
             icons::paint(
                 ui.painter(),
                 Icon::Gear,

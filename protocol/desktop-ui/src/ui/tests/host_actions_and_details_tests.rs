@@ -1777,7 +1777,7 @@ fn the_top_bar_marks_the_destination_of_the_page_shown() {
     assert_eq!(Screen::Game { host: 1, app: 2 }.destination(), Screen::Home);
     assert_eq!(Screen::AllGames.destination(), Screen::Home);
     assert_eq!(Screen::Profiles.destination(), Screen::Settings);
-    for (_, screen) in DESTINATIONS {
+    for screen in [Screen::Home, Screen::Hosts, Screen::Settings, Screen::Help] {
         assert_eq!(screen.destination(), screen, "a destination marks itself");
     }
     // Drawn: the marked tab is filled, the others are not.

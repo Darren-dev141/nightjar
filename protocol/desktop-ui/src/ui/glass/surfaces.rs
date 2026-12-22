@@ -252,16 +252,16 @@ pub(super) fn slice_middle(side: egui::Rangef, baked: f32) -> (f32, f32) {
 
 /// The ring's width and gap: the TV's (`focus.ringWidthTv`, `focus.gapTv`) on an Apple TV, read
 /// from across a room.
-fn ring_width() -> f32 {
-    if cfg!(target_os = "tvos") {
+fn ring_width(ctx: &Context) -> f32 {
+    if crate::ui::safe_area::is_tv(ctx) {
         t::FOCUS_RING_WIDTH_TV
     } else {
         t::FOCUS_RING_WIDTH
     }
 }
 
-fn ring_gap() -> f32 {
-    if cfg!(target_os = "tvos") {
+fn ring_gap(ctx: &Context) -> f32 {
+    if crate::ui::safe_area::is_tv(ctx) {
         t::FOCUS_GAP_TV
     } else {
         t::FOCUS_GAP
@@ -269,11 +269,11 @@ fn ring_gap() -> f32 {
 }
 
 /// How far the ring stands out of what has the focus, to keep it clear of a scroll area's edge.
-pub fn focus_reach() -> f32 {
+pub fn focus_reach(ctx: &Context) -> f32 {
     if high_contrast() {
         t::HC_FOCUS_GAP + t::HC_FOCUS_RING_WIDTH
     } else {
-        ring_gap() + ring_width()
+        ring_gap(ctx) + ring_width(ctx)
     }
 }
 
@@ -298,8 +298,8 @@ pub fn focus(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, on_moon: b
         };
         (
             ring.get(),
-            ring_width(),
-            ring_gap(),
+            ring_width(ctx),
+            ring_gap(ctx),
             shade::FOCUS_GAP_COLOR.get(),
         )
     };

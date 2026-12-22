@@ -125,6 +125,8 @@ pub(crate) struct Face<'a> {
     said: Option<&'a str>,
     /// What it started still runs: a spinner stands for its icon.
     working: bool,
+    /// It stands over a game's art, where the usual neutral fill would drown by day.
+    on_art: bool,
 }
 
 impl<'a> Face<'a> {
@@ -137,6 +139,7 @@ impl<'a> Face<'a> {
             size,
             said: None,
             working: false,
+            on_art: false,
         }
     }
 
@@ -147,6 +150,11 @@ impl<'a> Face<'a> {
 
     pub(crate) const fn working(mut self, working: bool) -> Self {
         self.working = working;
+        self
+    }
+
+    pub(crate) const fn on_art(mut self) -> Self {
+        self.on_art = true;
         self
     }
 

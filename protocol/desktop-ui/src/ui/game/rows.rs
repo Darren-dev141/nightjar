@@ -1,21 +1,18 @@
-//! Game detail page rows on the art: settings, facts, profiles, and switch painting.
+//! How a game streams, as rows on one surface: its settings, controller and profile, what leaving does,
+//! hiding it, and the same game elsewhere.
 
 use super::*;
 
-/// The settings' switch in a row on the art, faded where the row does nothing now.
-fn paint_switch(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, id: Id, on: bool, enabled: bool) {
-    let along = spring::animate(ui.ctx(), id, if on { 1.0 } else { 0.0 }, SWITCH_TUNE);
-    let from = out.len();
-    crate::ui::widgets::switch_shapes(out, ui.ctx(), rect, along);
-    if !enabled {
-        for shape in &mut out[from..] {
-            egui::epaint::shape_transform::adjust_colors(shape, |c| *c = c.gamma_multiply(0.4));
-        }
-    }
-}
+/// A row's inner margin, across and down.
+const ROW_PAD: f32 = 18.0;
+const ROW_V_PAD: f32 = 11.0;
+const SWITCH_TUNE: spring::Tune = spring::Tune {
+    stiffness: t::MOTION_SWITCH_STIFFNESS,
+    ratio: t::MOTION_SWITCH_RATIO,
+};
 
 impl Launcher {
-    /// The rows on the art: stream settings, what happens on leaving, hiding, and the same game on
+    /// The rows: stream settings and the controller, what happens on leaving, hiding, and the same game on
     /// other PCs.
     pub(super) fn game_rows(
         &self,
@@ -24,7 +21,7 @@ impl Launcher {
         game: &rubylight_native_api::library::Game,
         state: &PlayState,
         sources: &[Source<'_>],
-    ) -> Vec<ArtRow> {
+    ) -> Vec<GameRow> {
         use nightjar_policy::launch::{self, InputOnlyBlocker};
         let classic = state.classic.as_ref();
         let kind = self.network.kind(&self.profiles.home_wifi);
@@ -79,15 +76,24 @@ impl Launcher {
         if let Some(scope) = scope {
             summary = format!("{scope}  ·  {summary}");
         }
-        let mut rows = vec![ArtRow {
+        let mut rows = vec![GameRow {
             key: "settings".into(),
             label: tr("Stream settings").to_owned(),
             sub: Some((summary, *ON_SURFACE_VARIANT)),
             said: None,
-            wrap: true,
             enabled: classic.is_some(),
             act: classic.map_or(RowAct::Nothing, |app| RowAct::Settings(app.clone())),
         }];
+        // The controller's settings hold for every game, so its editor opens in Settings.
+        let parts = tr("Sticks, triggers, motion, vibration and buttons");
+        rows.push(GameRow {
+            key: "controller-editor".into(),
+            label: tr("Controller").to_owned(),
+            sub: Some((tr("Applies to every game").to_owned(), *ON_SURFACE_VARIANT)),
+            said: Some(format!("{} \u{b7} {parts}", tr("Applies to every game"))),
+            enabled: true,
+            act: RowAct::ControllerEditor,
+        });
         if !self.profiles.entries.is_empty() {
             // A profile kept for this screen decides as a network choice does.
             let decided = self.profiles.for_screen().is_some()
@@ -111,12 +117,11 @@ impl Launcher {
                 .find(|p| Some(p.id) == shown)
                 .map_or(tr("Main settings"), |p| p.name.as_str())
                 .to_owned();
-            rows.push(ArtRow {
+            rows.push(GameRow {
                 key: "profile".into(),
                 label: tr("Active profile").to_owned(),
                 sub: Some((name, *ON_SURFACE_VARIANT)),
                 said: None,
-                wrap: false,
                 enabled: true,
                 act: RowAct::Profile { decided },
             });
@@ -129,19 +134,19 @@ impl Launcher {
             )
         {
             let on = host.record.quits_on_leave(&app.uuid, app.id);
-            rows.push(ArtRow {
+            rows.push(GameRow {
                 key: "quit-on-leave".into(),
                 label: tr("Quit game when I leave").to_owned(),
-                sub: None,
-                said: Some(
+                sub: Some((
                     if on {
                         tr("On · Unsaved progress may be lost when you leave.")
                     } else {
                         tr("Off · You can resume if the PC keeps the session open.")
                     }
                     .to_owned(),
-                ),
-                wrap: false,
+                    *ON_SURFACE_VARIANT,
+                )),
+                said: None,
                 enabled: true,
                 act: RowAct::QuitOnLeave {
                     uuid: app.uuid.clone(),
@@ -150,18 +155,18 @@ impl Launcher {
                 },
             });
         }
-        if !host.record.unique_id.is_empty() {
+        // A TV hides games from the menu: its page is low.
+        if !host.record.unique_id.is_empty() && !self.tv {
             let on = console::is_hidden(source, &game.install_id, game.app_id, &self.hidden_games);
             let target = GameTarget::Library {
                 app: game.app_id,
                 favourite: false,
             };
-            rows.push(ArtRow {
+            rows.push(GameRow {
                 key: "hide".into(),
                 label: tr("Hide game").to_owned(),
                 sub: None,
                 said: None,
-                wrap: false,
                 enabled: true,
                 act: RowAct::Hide {
                     games: hide_keys_of(host, target, sources),
@@ -194,12 +199,11 @@ impl Launcher {
                     *ON_SURFACE_VARIANT,
                 ),
             };
-            rows.push(ArtRow {
+            rows.push(GameRow {
                 key: "input-only".into(),
                 label: tr("Input-only").to_owned(),
                 sub: Some((note, ink)),
                 said: None,
-                wrap: false,
                 enabled: blocker.is_none() && state.can_play,
                 act: RowAct::InputOnly {
                     app: app.id,
@@ -252,12 +256,11 @@ impl Launcher {
                 tr("Also on")
             }
             .to_owned();
-            rows.push(ArtRow {
+            rows.push(GameRow {
                 key: format!("copy:{}:{}", copy.host, copy.app_id),
                 label,
                 sub: Some((name, *ON_SURFACE_VARIANT)),
                 said: None,
-                wrap: false,
                 enabled: true,
                 act: RowAct::Copy {
                     host: copy.host,
@@ -265,297 +268,205 @@ impl Launcher {
                 },
             });
         }
-        // Last, after what is this game's own: every controller setting in one place; they hold for every game, so the editor opens in Settings.
-        rows.push(ArtRow {
-            key: "controller-editor".into(),
-            label: tr("Controller").to_owned(),
-            sub: Some((
-                tr("Sticks, triggers, motion, vibration and buttons").to_owned(),
-                *ON_SURFACE_VARIANT,
-            )),
-            said: Some(format!(
-                "{} · {}",
-                tr("Applies to every game"),
-                tr("Sticks, triggers, motion, vibration and buttons")
-            )),
-            wrap: false,
-            enabled: true,
-            act: RowAct::ControllerEditor,
-        });
         rows
     }
 
-    /// The group of rows at the top of `area`. Returns its foot.
+    /// The rows on one surface, down the column.
     pub(super) fn paint_rows(
         &mut self,
         ui: &mut Ui,
-        rows: &[ArtRow],
-        area: Rect,
+        rows: &[GameRow],
         host: &Host,
         commands: &mut Vec<Command>,
-    ) -> f32 {
-        let ctx = ui.ctx().clone();
-        let width = area.width();
-        // Set first: the group's height is what its words need.
-        let set: Vec<_> = rows
-            .iter()
-            .map(|row| {
-                let scope_tag = matches!(row.act, RowAct::ControllerEditor) && width >= 340.0;
-                let scope_w = if scope_tag {
-                    ui.painter()
-                        .layout_no_wrap(
-                            tr("All games").to_owned(),
-                            regular(t::TYPE_CAPTION_SIZE),
-                            *ON_SURFACE_VARIANT,
-                        )
-                        .size()
-                        .x
-                        + 12.0
-                } else {
-                    0.0
-                };
-                let trailing = if row.switch().is_some() {
-                    SWITCH.x
-                } else {
-                    16.0 + scope_w
-                };
-                let room = width - 2.0 * ROW_PAD - trailing - 12.0;
-                let ink = if row.enabled { *ON_SURFACE } else { *OUTLINE };
-                let mut label = egui::text::LayoutJob::simple(
-                    row.label.clone(),
-                    semibold(t::TYPE_BODY_SIZE),
-                    ink,
-                    room,
-                );
-                label.wrap.max_rows = 2;
-                label.wrap.overflow_character = Some('\u{2026}');
-                let label = ui.painter().layout_job(label);
-                let sub = row.sub.as_ref().map(|(words, sub_ink)| {
-                    let job = if row.wrap {
-                        egui::text::LayoutJob::simple(
-                            words.clone(),
-                            regular(t::TYPE_SUB_SIZE),
-                            *sub_ink,
-                            room,
-                        )
-                    } else {
-                        let mut job = egui::text::LayoutJob::simple_singleline(
-                            words.clone(),
-                            regular(t::TYPE_SUB_SIZE),
-                            *sub_ink,
-                        );
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-                        job
-                    };
-                    ui.painter().layout_job(job)
-                });
-                let words = label.size().y + sub.as_ref().map_or(0.0, |s| s.size().y + 2.0);
-                let h = (words + 2.0 * ROW_V_PAD).max(t::SIZE_ROW_HEIGHT);
-                (label, sub, h)
-            })
-            .collect();
-        let total: f32 = set.iter().map(|s| s.2).sum();
-        let group = Rect::from_min_size(area.min, vec2(width, total));
-        let mut out = Vec::new();
-        glass::group(
-            &mut out,
-            &ctx,
-            group,
-            t::RADIUS_GROUP,
-            shade::TINT_GROUP_FILL.get(),
-        );
-        ui.painter().extend(out);
-        let mut y = group.top();
-        for (n, (row, (label, sub, h))) in rows.iter().zip(set).enumerate() {
-            let rect = Rect::from_min_size(pos2(group.left(), y), vec2(width, h));
-            let id = Id::unique(("game-row", &row.key));
-            let sense = if row.enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            };
-            let response = ui.interact(rect, id, sense);
-            let said = row
-                .said
-                .clone()
-                .or_else(|| row.sub.as_ref().map(|(w, _)| w.clone()))
-                .unwrap_or_default();
-            response.widget_info(|| match row.switch() {
-                Some(on) => egui::WidgetInfo::selected(
-                    egui::Role::Switch,
-                    row.enabled,
-                    on,
-                    row.label.clone(),
-                ),
-                None => {
-                    egui::WidgetInfo::labeled(egui::Role::Button, row.enabled, row.label.clone())
-                }
-            });
-            if !said.is_empty() {
-                name_for_readers(ui, &response, &row.label, &said);
-            }
-            let feel = glass::feel(&ctx, &response, 1.0, 1.0);
-            let inner = rect.shrink2(vec2(4.0, 3.0));
-            let mut out = Vec::new();
-            if row.enabled {
-                paint_lift(&mut out, &ctx, inner, ROW_INNER_R, feel.lift);
-            }
-            if n > 0 {
-                out.push(Shape::hline(
-                    rect.left() + ROW_PAD..=rect.right(),
-                    y,
-                    Stroke::new(1.0, shade::TINT_SEPARATOR.get()),
-                ));
-            }
-            let words_h = label.size().y + sub.as_ref().map_or(0.0, |s| s.size().y + 2.0);
-            let mut text_y = rect.center().y - words_h / 2.0;
-            let cut = sub.as_ref().is_some_and(|s| s.elided);
-            let ink = if row.enabled { *ON_SURFACE } else { *OUTLINE };
-            let label_h = label.size().y;
-            out.push(Shape::galley(
-                pos2(rect.left() + ROW_PAD, text_y),
-                label,
-                ink,
-            ));
-            text_y += label_h + 2.0;
-            if let Some(sub) = sub {
-                let sub_ink = row.sub.as_ref().map_or(*ON_SURFACE_VARIANT, |s| s.1);
-                out.push(Shape::galley(
-                    pos2(rect.left() + ROW_PAD, text_y),
-                    sub,
-                    sub_ink,
-                ));
-            }
-            match row.switch() {
-                Some(on) => {
-                    let track = Rect::from_min_size(
-                        pos2(
-                            rect.right() - ROW_PAD - SWITCH.x,
-                            rect.center().y - SWITCH.y / 2.0,
-                        ),
-                        SWITCH,
-                    );
-                    paint_switch(ui, &mut out, track, id.with("switch"), on, row.enabled);
-                }
-                None if matches!(row.act, RowAct::Nothing) => {}
-                None => {
-                    let tip = pos2(rect.right() - ROW_PAD - 3.0, rect.center().y);
-                    let ink: Color32 = if row.enabled {
-                        *ON_SURFACE_VARIANT
-                    } else {
-                        *OUTLINE
-                    };
-                    if matches!(row.act, RowAct::ControllerEditor) && width >= 340.0 {
-                        let tag = ui.painter().layout_no_wrap(
-                            tr("All games").to_owned(),
-                            regular(t::TYPE_CAPTION_SIZE),
-                            *ON_SURFACE_VARIANT,
-                        );
-                        out.push(Shape::galley(
-                            pos2(
-                                tip.x - 14.0 - tag.size().x,
-                                rect.center().y - tag.size().y / 2.0,
-                            ),
-                            tag,
-                            *ON_SURFACE_VARIANT,
-                        ));
-                    }
-                    out.push(Shape::line(
-                        vec![tip + vec2(-5.0, -6.0), tip, tip + vec2(-5.0, 6.0)],
-                        Stroke::new(1.8, ink),
-                    ));
-                }
-            }
-            if let Some(bounds) = focus_bounds(&ctx, inner, &response) {
-                glass::focus(&mut out, &ctx, bounds, ROW_INNER_R, false);
-            }
-            ui.painter().extend(out);
-            if cut {
-                let full = row.sub.as_ref().map_or_else(String::new, |s| s.0.clone());
-                let _ = response.clone().on_hover_text(full);
-            }
+    ) {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for row in rows {
+            let response = self.paint_row(ui, row);
             self.focus_item(&response, &row.key, false);
             if response.clicked() {
-                use nightjar_policy::ui_feedback_contract::Event as FeedbackEvent;
-                match &row.act {
-                    RowAct::QuitOnLeave { .. } | RowAct::Hide { .. } => {
-                        super::feedback_hook::report(&ctx, FeedbackEvent::Toggle);
-                    }
-                    RowAct::InputOnly { .. } => {
-                        super::feedback_hook::report(&ctx, FeedbackEvent::LaunchStart);
-                    }
-                    RowAct::Nothing => {}
-                    _ => {
-                        super::feedback_hook::report(&ctx, FeedbackEvent::Confirm);
-                    }
-                }
-                match &row.act {
-                    RowAct::Settings(app) => commands.push(Command::AppSettings {
-                        host: host.id,
-                        app: app.clone(),
-                    }),
-                    RowAct::QuitOnLeave { uuid, id, on } => {
-                        commands.push(Command::SetQuitOnLeave {
-                            host: host.id,
-                            uuid: uuid.clone(),
-                            id: *id,
-                            enabled: !on,
-                        })
-                    }
-                    RowAct::Hide { games, on } => commands.push(Command::SetHidden {
-                        games: games.clone(),
-                        hidden: !on,
-                    }),
-                    RowAct::InputOnly { app, resume } => commands.push(Command::LaunchInputOnly {
-                        host: host.id,
-                        app: *app,
-                        resume: *resume,
-                    }),
-                    RowAct::Copy { host, app } => self.go(Screen::Game {
-                        host: *host,
-                        app: *app,
-                    }),
-                    RowAct::Profile { decided } => {
-                        if *decided {
-                            self.open(Screen::Profiles);
-                        }
-                    }
-                    RowAct::ControllerEditor => self.open_settings_section(en("Controller")),
-                    RowAct::Nothing => {}
-                }
+                self.press_row(ui.ctx(), row, host, commands);
             }
             if matches!(row.act, RowAct::Profile { decided: false }) {
-                // The click above opens the list (the popup toggles on it); a pick is what the
-                // Profiles page's Active profile does.
-                let active = self.profiles.active;
-                let choices: Vec<(Option<u64>, String)> =
-                    std::iter::once((None, tr("Main settings").to_owned()))
-                        .chain(
-                            self.profiles
-                                .entries
-                                .iter()
-                                .map(|p| (Some(p.id), p.name.clone())),
-                        )
-                        .collect();
-                let mut picked = None;
-                let _ = egui::Popup::menu(&response).show(|ui| {
-                    for (id, name) in choices {
-                        if ui.selectable_label(active == id, name).clicked() {
-                            picked = Some(id);
-                        }
-                    }
-                });
-                if let Some(id) = picked
-                    && id != active
-                {
-                    self.profiles.active = id;
-                    commands.push(Command::SaveProfiles);
+                self.pick_profile(&response, commands);
+            }
+        }
+    }
+
+    /// One row: what it is, a line about it, and its switch or a chevron. All of it is the target.
+    fn paint_row(&self, ui: &mut Ui, row: &GameRow) -> Response {
+        const CHEVRON: f32 = 18.0;
+        const LINE_GAP: f32 = 1.0;
+        let switch = vec2(t::SIZE_SWITCH_W, t::SIZE_SWITCH_H);
+        let width = ui.available_width();
+        let trailing = match (row.switch(), &row.act) {
+            (Some(_), _) => switch.x,
+            (None, RowAct::Nothing) => 0.0,
+            (None, _) => CHEVRON - 4.0,
+        };
+        let room = (width - 2.0 * ROW_PAD - trailing - space::L).max(40.0);
+        let ink = if row.enabled { *ON_SURFACE } else { *OUTLINE };
+        let set = |words: &str, font: egui::FontId, line: f32, ink: Color32, rows: usize| {
+            let format = egui::TextFormat {
+                font_id: font,
+                color: ink,
+                line_height: Some(line),
+                ..Default::default()
+            };
+            let mut job = egui::text::LayoutJob::single_section(words.to_owned(), format);
+            job.wrap.max_width = room;
+            job.wrap.max_rows = rows;
+            job.wrap.overflow_character = Some('\u{2026}');
+            ui.painter().layout_job(job)
+        };
+        let name_font = semibold(t::TYPE_BODY_SIZE);
+        let label = set(&row.label, name_font, t::TYPE_BODY_LINE, ink, 2);
+        let sub = row.sub.as_ref().map(|(words, ink)| {
+            let font = regular(t::TYPE_SUB_SIZE);
+            set(words, font, t::TYPE_SUB_LINE, *ink, usize::MAX)
+        });
+        let words_h = label.size().y + sub.as_ref().map_or(0.0, |s| s.size().y + LINE_GAP);
+        let least = if self.tv {
+            t::SIZE_ROW_HEIGHT_TV
+        } else {
+            t::SIZE_ROW_HEIGHT
+        };
+        let height = (words_h + 2.0 * ROW_V_PAD).max(least);
+        let rect = surface_row(ui, height, ROW_PAD);
+        let id = Id::unique(("game-row", &row.key));
+        let sense = if row.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let mut response = ui.interact(rect, id, sense);
+        if row.enabled {
+            response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
+        response.widget_info(|| match row.switch() {
+            Some(on) => egui::WidgetInfo::selected(egui::Role::Switch, row.enabled, on, &row.label),
+            None => egui::WidgetInfo::labeled(egui::Role::Button, row.enabled, &row.label),
+        });
+        let said = row
+            .said
+            .as_deref()
+            .or(row.sub.as_ref().map(|(words, _)| words.as_str()));
+        if let Some(said) = said {
+            name_for_readers(ui, &response, &row.label, said);
+        }
+        let ctx = ui.ctx();
+        let feel = glass::feel(ctx, &response, 1.0, 1.0);
+        let r = f32::from(radius::CONTROL);
+        let inner = rect.shrink2(vec2(4.0, 4.0));
+        let mut out = Vec::new();
+        if row.enabled {
+            paint_lift(&mut out, ctx, inner, r, feel.lift);
+        }
+        let left = rect.left() + ROW_PAD;
+        let top = rect.center().y - words_h / 2.0;
+        let below = top + label.size().y + LINE_GAP;
+        out.push(Shape::galley(pos2(left, top), label, ink));
+        if let Some(sub) = sub {
+            out.push(Shape::galley(pos2(left, below), sub, ink));
+        }
+        let end = pos2(rect.right() - ROW_PAD, rect.center().y);
+        if let Some(on) = row.switch() {
+            let track = Rect::from_min_size(end - vec2(switch.x, switch.y / 2.0), switch);
+            let to = if on { 1.0 } else { 0.0 };
+            let along = spring::animate(ctx, id.with("switch"), to, SWITCH_TUNE);
+            switch_shapes(&mut out, ctx, track, along);
+        } else if !matches!(row.act, RowAct::Nothing) {
+            let glyph =
+                Rect::from_center_size(end + vec2(4.0 - CHEVRON / 2.0, 0.0), Vec2::splat(CHEVRON));
+            let ink = if row.enabled {
+                *ON_SURFACE_VARIANT
+            } else {
+                *OUTLINE
+            };
+            out.extend(icons::shapes(Icon::Right, glyph, ink));
+        }
+        ui.painter().extend(out);
+        if let Some(bounds) = focus_bounds(ui.ctx(), inner, &response) {
+            let mut ring = Vec::new();
+            glass::focus(&mut ring, ui.ctx(), bounds, r, false);
+            // Over the row under it, which is drawn later.
+            glass::defer_focused(ui, ring);
+        }
+        response
+    }
+
+    fn press_row(
+        &mut self,
+        ctx: &egui::Context,
+        row: &GameRow,
+        host: &Host,
+        commands: &mut Vec<Command>,
+    ) {
+        use nightjar_policy::ui_feedback_contract::Event as FeedbackEvent;
+        let felt = match &row.act {
+            RowAct::QuitOnLeave { .. } | RowAct::Hide { .. } => Some(FeedbackEvent::Toggle),
+            RowAct::InputOnly { .. } => Some(FeedbackEvent::LaunchStart),
+            RowAct::Nothing => None,
+            _ => Some(FeedbackEvent::Confirm),
+        };
+        if let Some(felt) = felt {
+            super::feedback_hook::report(ctx, felt);
+        }
+        match &row.act {
+            RowAct::Settings(app) => commands.push(Command::AppSettings {
+                host: host.id,
+                app: app.clone(),
+            }),
+            RowAct::QuitOnLeave { uuid, id, on } => commands.push(Command::SetQuitOnLeave {
+                host: host.id,
+                uuid: uuid.clone(),
+                id: *id,
+                enabled: !on,
+            }),
+            RowAct::Hide { games, on } => commands.push(Command::SetHidden {
+                games: games.clone(),
+                hidden: !on,
+            }),
+            RowAct::InputOnly { app, resume } => commands.push(Command::LaunchInputOnly {
+                host: host.id,
+                app: *app,
+                resume: *resume,
+            }),
+            RowAct::Copy { host, app } => self.go(Screen::Game {
+                host: *host,
+                app: *app,
+            }),
+            RowAct::Profile { decided } => {
+                if *decided {
+                    self.open(Screen::Profiles);
                 }
             }
-            y += h;
+            RowAct::ControllerEditor => self.open_settings_section(en("Controller")),
+            RowAct::Nothing => {}
         }
-        y
+    }
+
+    /// The list of profiles under their row: a click opens it, a pick is what the Profiles page's Active
+    /// profile does.
+    fn pick_profile(&mut self, row: &Response, commands: &mut Vec<Command>) {
+        let active = self.profiles.active;
+        let own = self.profiles.entries.iter();
+        let choices: Vec<(Option<u64>, String)> =
+            std::iter::once((None, tr("Main settings").to_owned()))
+                .chain(own.map(|p| (Some(p.id), p.name.clone())))
+                .collect();
+        let mut picked = None;
+        let _ = egui::Popup::menu(row).show(|ui| {
+            for (id, name) in choices {
+                if ui.selectable_label(active == id, name).clicked() {
+                    picked = Some(id);
+                }
+            }
+        });
+        if let Some(id) = picked
+            && id != active
+        {
+            self.profiles.active = id;
+            commands.push(Command::SaveProfiles);
+        }
     }
 }
-
-const ROW_INNER_R: f32 = 16.0;

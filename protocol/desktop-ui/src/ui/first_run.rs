@@ -4,7 +4,6 @@
 mod card;
 mod pulse;
 
-use super::chrome::{capsule_width, control_capsule, play_button, play_width};
 use super::design_tokens as t;
 use super::pcs::{action_button, pc_line_of};
 use super::*;
@@ -12,6 +11,18 @@ use super::{glass, spring};
 use egui::Shape;
 use pulse::Pulse;
 use std::sync::Arc;
+
+/// Where the page starts under the bar.
+const PAGE_TOP: f32 = 88.0;
+
+/// The page's main action and the ones beside it.
+const fn main_face(icon: Icon, words: &str) -> Face<'_> {
+    Face::new(Some(icon), words, Tone::Primary, Size::PLAY)
+}
+
+const fn quiet_face(icon: Icon, words: &str) -> Face<'_> {
+    Face::new(Some(icon), words, Tone::Quiet, Size::CONTROL)
+}
 
 /// Past this many PCs found it is a list, whatever their state.
 const MOST_FOUND: usize = 3;
@@ -81,11 +92,11 @@ impl SearchActions {
         let middle = room.center().x;
         let label = tr("Add PC");
         let add_w = if primary {
-            play_width(ui, label)
+            main_face(Icon::Plus, label).width(ui)
         } else {
-            capsule_width(ui, label)
+            quiet_face(Icon::Plus, label).width(ui)
         };
-        let again_w = capsule_width(ui, tr("Search again"));
+        let again_w = quiet_face(Icon::Refresh, tr("Search again")).width(ui);
         let beside = retry && add_w + ACTIONS_GAP + again_w <= room.width();
         let height = if primary { ADD_H } else { STEPPED_DOWN_H };
         let row_w = if beside {
@@ -120,10 +131,9 @@ fn message(ui: &Ui, key: &str, role: egui::Role, at: Pos2, text: Arc<egui::Galle
 
 fn content_room(ctx: &egui::Context) -> Rect {
     let room = ctx.content_rect();
-    room.with_min_y(room.top() + chrome::page_top(ctx) - chrome::PAGE_TOP)
-        .with_max_y(
-            room.bottom() - safe_area::safe_area(ctx).bottom - chrome::home_footer_height(ctx),
-        )
+    let foot = safe_area::safe_area(ctx).bottom.max(frame::foot(ctx));
+    room.with_min_y(room.top() + frame::page_top(ctx) - PAGE_TOP)
+        .with_max_y(room.bottom() - foot)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -162,14 +172,14 @@ fn arrive(ctx: &egui::Context, id: Id) -> f32 {
 /// Where a block `height` tall starts in this window: [`ABOVE`] of the room the chrome leaves over
 /// it, and at that room's top once the window is too short (the page scrolls then).
 fn block_top(screen: Rect, height: f32) -> f32 {
-    let top = screen.top() + chrome::PAGE_TOP;
+    let top = screen.top() + PAGE_TOP;
     let room = screen.bottom() - space::M - top;
     top + ((room - height) * ABOVE).max(0.0)
 }
 
 /// The pulse's centre and radius in this window, over `under` of words and actions.
 fn pulse_place(screen: Rect, under: f32) -> (Pos2, f32) {
-    let room = screen.bottom() - space::M - screen.top() - chrome::PAGE_TOP;
+    let room = screen.bottom() - space::M - screen.top() - PAGE_TOP;
     let wanted = PULSE_R * (screen.height() / 800.0).clamp(0.75, 1.5);
     let radius = wanted
         .min((room - under - PULSE_TO_WORDS) / 2.0)
@@ -299,25 +309,11 @@ impl Launcher {
         let label = tr("Add PC");
         let rect = actions.add.translate(shift);
         let add = if self.found_shown {
-            control_capsule(
-                ui,
-                rect,
-                Id::unique("first-run-add-small"),
-                Icon::Plus,
-                label,
-                label,
-                true,
-            )
+            let id = Id::unique("first-run-add-small");
+            button_in(ui, rect, id, quiet_face(Icon::Plus, label), true)
         } else {
-            play_button(
-                ui,
-                rect,
-                Id::unique("first-run-add"),
-                Icon::Plus,
-                label,
-                true,
-                false,
-            )
+            let id = Id::unique("first-run-add");
+            button_in(ui, rect, id, main_face(Icon::Plus, label), true)
         };
         self.focus_item(&add, "first-run-add", !self.found_shown);
         if add.clicked() {
@@ -326,15 +322,9 @@ impl Launcher {
         }
         if let Some(again) = actions.again {
             let label = tr("Search again");
-            let r = control_capsule(
-                ui,
-                again.translate(shift),
-                Id::unique("first-run-search-again"),
-                Icon::Refresh,
-                label,
-                label,
-                true,
-            );
+            let id = Id::unique("first-run-search-again");
+            let face = quiet_face(Icon::Refresh, label);
+            let r = button_in(ui, again.translate(shift), id, face, true);
             self.focus_item(&r, "first-run-search-again", false);
             if r.clicked() {
                 commands.push(Command::SearchAgain);
@@ -523,7 +513,7 @@ impl Launcher {
         // One width for every card's action, so they stand in a column.
         let action_w = list
             .iter()
-            .map(|host| play_width(ui, self.pc_action(host).words()))
+            .map(|host| main_face(Icon::Lock, self.pc_action(host).words()).width(ui))
             .fold(0.0, f32::max);
         let card_h = card::height(card_w, action_w);
         let cards_h = list.len() as f32 * (card_h + card::GAP) - card::GAP;
@@ -647,15 +637,8 @@ impl Launcher {
             ui.painter().extend(out);
             let id = id.with("pair");
             pair = Some(if first {
-                play_button(
-                    ui,
-                    parts.action,
-                    id,
-                    action.icon().unwrap_or(Icon::Lock),
-                    words,
-                    true,
-                    false,
-                )
+                let face = main_face(action.icon().unwrap_or(Icon::Lock), words);
+                button_in(ui, parts.action, id, face, true)
             } else {
                 action_button(
                     ui,
@@ -729,7 +712,7 @@ mod tests {
                 "{w}x{h}: {radius}"
             );
             assert!(
-                center.y - radius >= chrome::PAGE_TOP - 0.5,
+                center.y - radius >= PAGE_TOP - 0.5,
                 "{w}x{h}: under the chrome, {center:?} {radius}"
             );
             let foot = center.y + radius + PULSE_TO_WORDS + under;
@@ -783,12 +766,9 @@ mod tests {
     #[test]
     fn a_block_too_tall_for_the_window_starts_under_the_chrome() {
         let screen = window(1280.0, 480.0);
-        assert_eq!(block_top(screen, 900.0), chrome::PAGE_TOP);
+        assert_eq!(block_top(screen, 900.0), PAGE_TOP);
         let top = block_top(screen, 200.0);
-        assert!(
-            top > chrome::PAGE_TOP && top + 200.0 < 480.0 - space::M,
-            "{top}"
-        );
+        assert!(top > PAGE_TOP && top + 200.0 < 480.0 - space::M, "{top}");
     }
 
     #[test]

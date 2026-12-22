@@ -765,7 +765,7 @@ fn recovery_actions_fit_with_controller_focus_in_high_contrast_and_narrow_window
                 "{width} {rect:?}"
             );
             assert!(rects[..i].iter().all(|other| !other.intersects(*rect)));
-            assert!(rect.bottom() + 6. <= height - chrome::home_footer_height(&f.ctx));
+            assert!(rect.bottom() + 6. <= height - frame::foot(&f.ctx));
         }
         assert!(focused(&f, "library-wake", id));
         let next = if rects[1].top() > rects[0].bottom() {
@@ -1021,7 +1021,7 @@ fn narrow_pc_libraries_keep_the_title_and_running_controls_clear_of_each_other()
         };
         let title = visible(&f)
             .into_iter()
-            .find(|(t, r)| t == heading && r.top() >= chrome::page_top(&f.ctx))
+            .find(|(t, r)| t == heading && r.top() >= frame::page_top(&f.ctx))
             .unwrap()
             .1;
         let at = |key| f.ctx.read_response(Id::unique((key, host))).unwrap().rect;

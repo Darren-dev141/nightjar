@@ -700,59 +700,43 @@ fn a_long_word_on_a_tile_stays_whole() {
     assert_eq!(rows, [1], "one line");
 }
 
-/// At 760 wide the Help tab ran under the search button. The tabs give way to what is on their right:
-/// first their padding, then their words, and each keeps its name for a screen reader and the pointer.
+/// The bar's buttons stand beside each other in every window that has it, whole and reachable, and every
+/// destination keeps its name for a screen reader.
 #[test]
-fn the_tabs_never_run_under_the_search_button_in_a_narrow_window() {
-    for (width, worded) in [
-        (1280.0, true),
-        (900.0, true),
-        (760.0, false),
-        (506.0, false),
-    ] {
-        let mut f = demo_frames(vec2(width, 700.0));
-        // The global navigation remains available on the full library.
-        // Home has its own Games / Work tabs, covered by destination_tests.
-        f.l.go(Screen::AllGames);
-        f.settle();
-        let in_bar = |rect: &&Rect| rect.top() < 60.0;
-        let pc = f
-            .placed
-            .iter()
-            .filter(|(text, ..)| text.contains("Living Room PC"))
-            .map(|(_, rect, _)| rect)
-            .rfind(in_bar)
-            .copied()
-            .or_else(|| f.ctx.read_response(Id::unique("top-pc")).map(|r| r.rect))
-            .expect("the PC capsule");
-        let help = f
-            .placed
-            .iter()
-            .filter(|(text, ..)| text == "Help")
-            .map(|(_, rect, _)| rect)
-            .find(in_bar)
-            .copied();
-        assert_eq!(help.is_some(), worded, "{width}: the tabs' words");
-        if let Some(help) = help {
-            // The search button, its gaps and the PC capsule's own padding sit between them.
+fn the_bars_buttons_never_meet_in_any_window() {
+    use crate::config::Language;
+    for language in [Language::English, Language::German, Language::Japanese] {
+        for width in [
+            600.0, 640.0, 720.0, 840.0, 960.0, 1099.0, 1100.0, 1280.0, 1920.0,
+        ] {
+            let mut f = demo_frames(vec2(width, 700.0));
+            f.l.settings.language = language;
+            f.settle();
+            let ids = [
+                Id::unique(("nav", "Games")),
+                Id::unique(("nav", "PCs")),
+                Id::unique(("nav", "Settings")),
+                Id::unique("top-search-button"),
+                Id::unique("top-pc"),
+                Id::unique(("nav", "Help")),
+                Id::unique("top-power"),
+            ];
+            let slots = ids.map(|id| f.ctx.read_response(id).expect("in the bar").rect);
+            let what = format!("{width} in {language:?}: {slots:?}");
             assert!(
-                help.right() + 40.0 < pc.left(),
-                "{width}: Help ends at {}, the PC's name starts at {}",
-                help.right(),
-                pc.left()
+                slots.windows(2).all(|w| w[0].right() <= w[1].left() + 0.5),
+                "{what}"
             );
+            assert!(
+                slots
+                    .iter()
+                    .all(|r| r.width() >= 48.0 && r.height() >= 48.0),
+                "{what}"
+            );
+            // The last one's empty edge may reach past the margin, never past the window.
+            assert!(slots[0].left() > 0.0 && slots[6].right() <= width, "{what}");
         }
     }
-    assert_eq!(
-        super::chrome::nav_fit(&[50.0, 30.0, 60.0, 35.0], 1000.0),
-        (18.0, true)
-    );
-    let (pad, worded) = super::chrome::nav_fit(&[50.0, 30.0, 60.0, 35.0], 400.0);
-    assert!(worded && (10.0..18.0).contains(&pad), "{pad}");
-    assert_eq!(
-        super::chrome::nav_fit(&[50.0, 30.0, 60.0, 35.0], 250.0),
-        (10.0, false)
-    );
 }
 
 /// Every page is one area the size of the window: what it holds moves up beneath the chrome and is
@@ -901,7 +885,7 @@ fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
             last = id;
             walked += 1;
             assert!(
-                rect.top() >= chrome::PAGE_TOP - 8.0,
+                rect.top() >= frame::bar_end(&f.ctx) - 8.0,
                 "{name}: {rect:?} rests beneath the chrome"
             );
             assert!(
@@ -972,7 +956,7 @@ fn the_side_list_stays_below_the_chrome_while_the_rows_scroll() {
         .map(|p| p.1.top())
         .fold(f32::MAX, f32::min);
     assert!(
-        search_top >= chrome::PAGE_TOP,
+        search_top >= frame::bar_end(&f.ctx),
         "and stops below the chrome: {search_top}"
     );
     // The window too short for the list: it goes with the page, or its end could never be seen.
@@ -1021,7 +1005,7 @@ fn a_help_section_jump_lands_below_the_chrome() {
         })
         .expect("the chips");
     assert!(
-        (chrome::PAGE_TOP - 1.0..chrome::PAGE_TOP + 24.0).contains(&chip.top()),
+        (frame::bar_end(&f.ctx) - 1.0..frame::bar_end(&f.ctx) + 24.0).contains(&chip.top()),
         "the chips are held: {chip:?}"
     );
     assert!(
