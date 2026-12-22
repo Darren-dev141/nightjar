@@ -441,6 +441,8 @@ fn toolbar(
     editor: &mut EditorState,
 ) -> Option<EditorAction> {
     let mut action = None;
+    // The words and the slider stand on the buttons' middle.
+    ui.spacing_mut().interact_size.y = crate::ui::Size::CONTROL.height;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::Vec2::splat(space::S);
         ui.add_space(space::S);

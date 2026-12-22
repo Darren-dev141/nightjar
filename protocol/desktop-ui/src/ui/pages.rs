@@ -805,32 +805,14 @@ impl Launcher {
             } else {
                 en("Downloading {}: {} of {}")
             };
-            ui.label(
-                RichText::new(trf(
-                    template,
-                    &[&transfer.name, &size_text(done), &size_text(total)],
-                ))
-                .color(ON_SURFACE_VARIANT),
-            );
-            ui.horizontal(|ui| {
-                let fraction = if total == 0 {
-                    0.0
-                } else {
-                    done as f32 / total as f32
-                };
-                let wide = if safe_area::duo_narrow(ui.ctx()) {
-                    180.0
-                } else {
-                    320.0
-                };
-                ui.add(egui::ProgressBar::new(fraction).desired_width(wide));
-                cancel = quiet_button(ui, "Cancel").clicked();
+            let sizes = (size_text(done), size_text(total));
+            let words = trf(template, &[&transfer.name, &sizes.0, &sizes.1]);
+            let stays = tr("Leaving this page cancels the transfer.");
+            let bar = |ui: &mut Ui| progress_bar(ui, done, total);
+            cancel = item_row(ui, &words, stays, *ON_SURFACE_VARIANT, bar, |ui| {
+                quiet_button(ui, "Cancel").clicked()
             });
-            ui.label(
-                RichText::new(tr("Leaving this page cancels the transfer."))
-                    .font(regular(text::CAPTION))
-                    .color(ON_SURFACE_VARIANT),
-            );
+            ui.add_space(space::S);
         }
         if let Some(error) = &open.transfer_error {
             ui.label(RichText::new(error).color(ERROR));
@@ -841,7 +823,7 @@ impl Launcher {
         if let Some(done) = &open.done {
             ui.label(RichText::new(done).color(ON_SURFACE));
         }
-        ui.add_space(6.0);
+        ui.add_space(space::S);
         match &open.place {
             Place::Folders => {
                 if !open.loading && open.error.is_none() && open.folders.is_empty() {
@@ -996,24 +978,11 @@ impl Launcher {
         }
         if let Some(dl) = &open.downloading {
             let (done, total) = dl.progress.get();
-            ui.label(
-                RichText::new(trf(
-                    en("Saving {}: {} of {}"),
-                    &[&dl.title, &size_text(done), &size_text(total)],
-                ))
-                .color(ON_SURFACE_VARIANT),
-            );
-            let fraction = if total == 0 {
-                0.0
-            } else {
-                (done as f32 / total as f32).clamp(0.0, 1.0)
-            };
-            let wide = if safe_area::duo_narrow(ui.ctx()) {
-                180.0
-            } else {
-                320.0
-            };
-            ui.add(egui::ProgressBar::new(fraction).desired_width(wide));
+            let sizes = (size_text(done), size_text(total));
+            let words = trf(en("Saving {}: {} of {}"), &[&dl.title, &sizes.0, &sizes.1]);
+            let bar = |ui: &mut Ui| progress_bar(ui, done, total);
+            item_row(ui, &words, "", *ON_SURFACE_VARIANT, bar, |_| {});
+            ui.add_space(space::S);
         }
         if let Some(error) = &open.action_error {
             ui.label(RichText::new(error).color(ERROR));
@@ -1037,7 +1006,7 @@ impl Launcher {
         {
             commands.push(Command::ShareFile(saved.clone()));
         }
-        ui.add_space(6.0);
+        ui.add_space(space::S);
         if !open.loading && open.error.is_none() && open.clips.is_empty() {
             ui.label(
                 RichText::new(tr(en("No clips saved on this PC yet."))).color(ON_SURFACE_VARIANT),
@@ -1075,7 +1044,7 @@ impl Launcher {
                                 ui.data(|d| d.get_temp::<String>(asked)).as_ref() != Some(&clip.id);
                             let yes = ui
                                 .add_enabled_ui(!busy_delete, |ui| {
-                                    quiet_button(ui, en("Confirm delete"))
+                                    danger_button(ui, en("Confirm delete"))
                                 })
                                 .inner;
                             let no = text_button(ui, "Cancel");
@@ -1194,8 +1163,9 @@ pub(super) fn item_row<R>(
             ui.horizontal(|ui| out = Some(control(ui)));
             return;
         }
-        // The control keeps the width it took last time; the words get the rest.
-        let kept = ui.scope_id().with(("item-control", name));
+        // The control keeps the width it took last time; the words get the rest. The row is known by its
+        // place: its name can count bytes.
+        let kept = ui.next_auto_id().with("item-control");
         let taken = ui.data(|d| d.get_temp::<f32>(kept)).unwrap_or(180.0);
         ui.horizontal(|ui| {
             let room = (ui.available_width() - taken - space::L).max(120.0);
@@ -1211,6 +1181,22 @@ pub(super) fn item_row<R>(
         });
     });
     out.expect("a row draws what it holds")
+}
+
+/// How far a transfer is: a thin ruby line on its track.
+pub(super) fn progress_bar(ui: &mut Ui, done: u64, total: u64) {
+    const WIDEST: f32 = 320.0;
+    let fraction = (done as f64 / total.max(1) as f64).clamp(0.0, 1.0);
+    ui.add_space(space::XS);
+    ui.scope(|ui| {
+        ui.visuals_mut().extreme_bg_color = shade::TINT_TRACK_FILL.get();
+        ui.add(
+            egui::ProgressBar::new(fraction as f32)
+                .desired_width(ui.available_width().min(WIDEST))
+                .desired_height(4.0)
+                .fill(*MOON),
+        );
+    });
 }
 
 /// What the remote access check found; an error as it came.

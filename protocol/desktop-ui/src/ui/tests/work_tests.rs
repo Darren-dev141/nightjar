@@ -31,9 +31,9 @@ use crate::ui::work::{
     toolbar::{
         TOOLBAR_CLIPBOARD_ID, TOOLBAR_DISCONNECT_ID, TOOLBAR_END_ID, TOOLBAR_FILES_ID,
         TOOLBAR_HANDOFF_CANCEL_ID, TOOLBAR_HANDOFF_CONFIRM_ID, TOOLBAR_HANDOFF_ID,
-        TOOLBAR_MIC_MUTE_ID, TOOLBAR_MODE_APPS_ID, TOOLBAR_MODE_DESKTOP_ID, TOOLBAR_PIN_ID,
-        TOOLBAR_RELEASE_INPUT_ID, TOOLBAR_RESTART_ID, TOOLBAR_REVEAL_ID, TOOLBAR_VIEWERS_ID,
-        WorkToolbar, WorkToolbarState,
+        TOOLBAR_MIC_MUTE_ID, TOOLBAR_MODE_APPS_ID, TOOLBAR_MODE_DESKTOP_ID, TOOLBAR_MORE_ID,
+        TOOLBAR_PIN_ID, TOOLBAR_RELEASE_INPUT_ID, TOOLBAR_RESTART_ID, TOOLBAR_REVEAL_ID,
+        TOOLBAR_VIEWERS_ID, WorkToolbar, WorkToolbarState,
     },
 };
 use rubylight_native_api::workspace::Template;
@@ -395,20 +395,20 @@ fn pick(f: &mut Frames, trigger: Id, key: &str) -> Vec<HostWorkIntent> {
     intents
 }
 
-/// Opens the drop-down `key` and picks the option that reads `option`.
+/// Opens the first drop-down that shows `shown` and picks the option that reads `option`.
 fn choose(f: &mut Frames, shown: &str, option: &str) {
-    let at = |f: &Frames, words: &str| {
-        let found = f.placed.iter().rev().find(|(t, _, _)| t == words);
+    let place = |found: Option<&(String, Rect, Rect)>, words: &str| {
         found
             .unwrap_or_else(|| panic!("{words} is not drawn"))
             .1
             .center()
     };
-    let place = at(f, shown);
-    f.click_at(place, egui::PointerButton::Primary);
+    // The same words can stand in the other column too, and an open list is drawn last.
+    let at = place(f.placed.iter().find(|(t, _, _)| t == shown), shown);
+    f.click_at(at, egui::PointerButton::Primary);
     f.settle();
-    let place = at(f, option);
-    f.click_at(place, egui::PointerButton::Primary);
+    let at = place(f.placed.iter().rev().find(|(t, _, _)| t == option), option);
+    f.click_at(at, egui::PointerButton::Primary);
     f.settle();
 }
 
@@ -1557,11 +1557,6 @@ fn compact_toolbar_auto_hides_keeps_input_release_reachable_and_confirms_lifecyc
     assert!(toolbar.is_expanded(time));
     assert!(drawn.iter().any(|t| t == "Sharing"));
     assert!(drawn.iter().any(|t| t == "Recording"));
-    assert!(
-        drawn
-            .iter()
-            .any(|t| t == "Disconnect leaves work running on the PC.")
-    );
     assert_eq!(
         ctx.memory(|m| m.focused()),
         Some(Id::unique(TOOLBAR_RELEASE_INPUT_ID))
@@ -1622,15 +1617,41 @@ fn compact_toolbar_auto_hides_keeps_input_release_reachable_and_confirms_lifecyc
         )
     };
 
+    // What More holds: opens it with the pointer and uses the entry `key`.
+    let pick_tb = |ctx: &egui::Context,
+                   toolbar: &mut WorkToolbar,
+                   state: &WorkToolbarState,
+                   time: &mut f64,
+                   key: &str|
+     -> Vec<WorkIntent> {
+        let more = Id::unique(TOOLBAR_MORE_ID);
+        let (intents, _) = click_tb(ctx, toolbar, state, time, more);
+        assert!(intents.is_empty(), "opening More does nothing");
+        for _ in 0..2 {
+            let _ = run(ctx, toolbar, state, time, Vec::new());
+        }
+        assert!(rows::menu_is_open(ctx));
+        assert!(
+            toolbar.hit_test_point(pos2(20.0, 700.0)),
+            "a press beside the menu closes it and never reaches the PC"
+        );
+        let entry = (0..12)
+            .map(|n| rows::menu_entry(more, n, key))
+            .find(|id| ctx.read_response(*id).is_some())
+            .unwrap_or_else(|| panic!("no {key} in More"));
+        let (intents, _) = click_tb(ctx, toolbar, state, time, entry);
+        assert!(!rows::menu_is_open(ctx), "a pick closes the menu");
+        intents
+    };
+
     // Pin toolbar, switch presentation, open viewers & remove viewer, handoff, disconnect.
-    click_tb(
-        &ctx,
-        &mut toolbar,
-        &state,
-        &mut time,
-        Id::unique(TOOLBAR_PIN_ID),
-    );
+    pick_tb(&ctx, &mut toolbar, &state, &mut time, TOOLBAR_PIN_ID);
     assert!(toolbar.pinned);
+    assert_eq!(
+        ctx.memory(|m| m.focused()),
+        None,
+        "after a pick with the pointer the keys go to the PC again"
+    );
     let (intents, _) = click_tb(
         &ctx,
         &mut toolbar,
@@ -1659,13 +1680,7 @@ fn compact_toolbar_auto_hides_keeps_input_release_reachable_and_confirms_lifecyc
         Id::unique(("work-toolbar-remove-viewer", 9u64)),
     );
     assert_eq!(intents, vec![WorkIntent::RemoveViewer { visit_id: 9 }]);
-    let (intents, _) = click_tb(
-        &ctx,
-        &mut toolbar,
-        &state,
-        &mut time,
-        Id::unique(TOOLBAR_HANDOFF_ID),
-    );
+    let intents = pick_tb(&ctx, &mut toolbar, &state, &mut time, TOOLBAR_HANDOFF_ID);
     assert!(intents.is_empty());
     assert!(toolbar.has_open_dialog());
     let _ = run(&ctx, &mut toolbar, &state, &mut time, Vec::new());
@@ -1691,14 +1706,25 @@ fn compact_toolbar_auto_hides_keeps_input_release_reachable_and_confirms_lifecyc
     );
     assert_eq!(intents, vec![WorkIntent::Disconnect]);
 
-    // Restart & End from toolbar require confirmation dialogs with Cancel focused by default.
-    let (intents, _) = click_tb(
-        &ctx,
-        &mut toolbar,
-        &state,
-        &mut time,
-        Id::unique(TOOLBAR_RESTART_ID),
+    // Disconnect says on hover that the work goes on.
+    let disconnect = ctx
+        .read_response(Id::unique(TOOLBAR_DISCONNECT_ID))
+        .expect("Disconnect is on the line")
+        .rect
+        .center();
+    let hover = vec![egui::Event::PointerMoved(disconnect)];
+    let mut said = run(&ctx, &mut toolbar, &state, &mut time, hover).1;
+    for _ in 0..15 {
+        said = run(&ctx, &mut toolbar, &state, &mut time, Vec::new()).1;
+    }
+    assert!(
+        said.iter()
+            .any(|t| t.contains("Your workstation keeps running on the PC.")),
+        "{said:?}"
     );
+
+    // Restart & End from toolbar require confirmation dialogs with Cancel focused by default.
+    let intents = pick_tb(&ctx, &mut toolbar, &state, &mut time, TOOLBAR_RESTART_ID);
     assert!(intents.is_empty());
     assert!(toolbar.has_open_dialog());
     let _ = run(&ctx, &mut toolbar, &state, &mut time, Vec::new());
@@ -1748,13 +1774,7 @@ fn compact_toolbar_auto_hides_keeps_input_release_reachable_and_confirms_lifecyc
     );
 
     // Unpinning and advancing time past auto_hide_delay_secs auto-hides the toolbar again.
-    click_tb(
-        &ctx,
-        &mut toolbar,
-        &state,
-        &mut time,
-        Id::unique(TOOLBAR_PIN_ID),
-    );
+    pick_tb(&ctx, &mut toolbar, &state, &mut time, TOOLBAR_PIN_ID);
     click_tb(
         &ctx,
         &mut toolbar,
@@ -2327,6 +2347,144 @@ fn toolbar_quick_access_mic_mute_and_desktop_sharing_confirmation_work() {
     );
 }
 
+/// The toolbar pinned open with everything on it, in a window `size` large: its place and its words.
+fn open_toolbar(
+    state: &WorkToolbarState,
+    lang: crate::strings::Lang,
+    size: egui::Vec2,
+) -> (egui::Context, WorkToolbar, Vec<String>) {
+    crate::theme::own_palette();
+    crate::strings::set(lang);
+    let ctx = egui::Context::default();
+    crate::theme::apply(&ctx);
+    crate::theme::fonts_for(&ctx, lang);
+    let mut toolbar = WorkToolbar::default();
+    toolbar.pinned = true;
+    let mut drawn = Vec::new();
+    for n in 0..4 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            time: Some(f64::from(n) * 0.1),
+            focused: true,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |_| {
+            let _ = toolbar.show(&ctx, state);
+        });
+        output.textures_delta.clear();
+        drawn.clear();
+        for clipped in &output.shapes {
+            collect_text(&clipped.shape, &mut drawn);
+        }
+    }
+    crate::strings::set(crate::strings::Lang::En);
+    (ctx, toolbar, drawn)
+}
+
+#[test]
+fn the_toolbar_is_one_line_in_every_language_and_window() {
+    use crate::strings::{Lang, translate};
+
+    let mut state = WorkToolbarState::from(&rich_work_preview_state());
+    assert!(state.sharing_active && state.recording_active && state.playback_active);
+    for lang in Lang::all() {
+        for (width, muted) in [
+            (1920.0, false),
+            (1280.0, false),
+            (1280.0, true),
+            (720.0, false),
+            (320.0, true),
+        ] {
+            state.mic_muted = muted;
+            let (ctx, toolbar, drawn) = open_toolbar(&state, lang, vec2(width, 720.0));
+            let bar = toolbar.last_area_rect().expect("the toolbar is drawn");
+            assert!(
+                bar.height() < 80.0 && bar.left() >= 0.0 && bar.right() <= width,
+                "{lang:?} at {width}: {bar:?}"
+            );
+            for id in [
+                TOOLBAR_RELEASE_INPUT_ID,
+                TOOLBAR_MORE_ID,
+                TOOLBAR_DISCONNECT_ID,
+            ] {
+                let place = ctx.read_response(Id::unique(id)).expect(id).rect;
+                assert!(bar.contains_rect(place), "{lang:?} at {width}: {id}");
+            }
+            if width >= 1280.0 {
+                let short = translate(lang, "Release input");
+                let long = translate(lang, "Release input ({})")
+                    .replace("{}", &state.input_release_shortcut);
+                let says = drawn.iter().any(|t| *t == short || *t == long);
+                assert!(says, "{lang:?} at {width}: {drawn:?}");
+            }
+        }
+    }
+    state.mic_muted = false;
+    let (_, _, drawn) = open_toolbar(&state, Lang::En, vec2(1280.0, 720.0));
+    for words in [
+        "Desktop",
+        "App windows",
+        "Disconnect",
+        "End workstation",
+        "Recording",
+    ] {
+        assert!(drawn.iter().any(|t| t == words), "{words}: {drawn:?}");
+    }
+}
+
+#[test]
+fn more_opened_with_keys_gives_the_focus_back_and_holds_what_has_no_room() {
+    let state = WorkToolbarState::from(&rich_work_preview_state());
+    let size = vec2(320.0, 640.0);
+    let (ctx, mut toolbar, _) = open_toolbar(&state, crate::strings::Lang::En, size);
+    let more = Id::unique(TOOLBAR_MORE_ID);
+    let mut time = 1.0;
+    let mut run = |toolbar: &mut WorkToolbar, events: Vec<egui::Event>| {
+        time += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            time: Some(time),
+            events,
+            focused: true,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |_| {
+            let _ = toolbar.show(&ctx, &state);
+        });
+        output.textures_delta.clear();
+    };
+    ctx.memory_mut(|m| m.request_focus(more));
+    run(&mut toolbar, Vec::new());
+    run(&mut toolbar, tap_key(Key::Enter).to_vec());
+    for _ in 0..2 {
+        run(&mut toolbar, Vec::new());
+    }
+    assert!(rows::menu_is_open(&ctx));
+    for key in [
+        TOOLBAR_FILES_ID,
+        TOOLBAR_CLIPBOARD_ID,
+        TOOLBAR_VIEWERS_ID,
+        TOOLBAR_HANDOFF_ID,
+        TOOLBAR_RESTART_ID,
+        TOOLBAR_PIN_ID,
+    ] {
+        let on_line = ctx.read_response(Id::unique(key)).is_some();
+        let in_menu = (0..12).any(|n| ctx.read_response(rows::menu_entry(more, n, key)).is_some());
+        assert!(in_menu && !on_line, "{key} is in More");
+    }
+    run(&mut toolbar, tap_key(Key::Escape).to_vec());
+    run(&mut toolbar, Vec::new());
+    assert!(!rows::menu_is_open(&ctx));
+    assert_eq!(ctx.memory(|m| m.focused()), Some(more));
+
+    // A menu never outlives the attachment it was opened for.
+    run(&mut toolbar, tap_key(Key::Enter).to_vec());
+    assert!(rows::menu_is_open(&ctx));
+    toolbar.reset_for_attachment();
+    run(&mut toolbar, Vec::new());
+    assert!(!rows::menu_is_open(&ctx));
+}
+
 #[test]
 fn v2_toolbar_48dp_targets_progress_bar_contrast_and_h7_write_only_share_upload() {
     use crate::config::Theme;
@@ -2360,11 +2518,9 @@ fn v2_toolbar_48dp_targets_progress_bar_contrast_and_h7_write_only_share_upload(
         TOOLBAR_FILES_ID,
         TOOLBAR_CLIPBOARD_ID,
         TOOLBAR_VIEWERS_ID,
-        TOOLBAR_HANDOFF_ID,
+        TOOLBAR_MORE_ID,
         TOOLBAR_DISCONNECT_ID,
-        TOOLBAR_RESTART_ID,
         TOOLBAR_END_ID,
-        TOOLBAR_PIN_ID,
     ] {
         let rect = ctx
             .read_response(Id::unique(id_key))
@@ -3096,15 +3252,57 @@ fn work_toolbar_screenshots() {
         return;
     };
     std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
-    for (name, theme, high_contrast, lang, width, asks) in [
-        ("night", Theme::Dark, false, Lang::En, 1280.0, false),
-        ("day", Theme::Light, false, Lang::En, 1280.0, false),
-        ("oled", Theme::Oled, false, Lang::En, 1280.0, false),
-        ("contrast", Theme::Dark, true, Lang::En, 1280.0, false),
-        ("de", Theme::Dark, false, Lang::De, 1280.0, false),
-        ("small", Theme::Dark, false, Lang::En, 720.0, false),
-        ("ask", Theme::Dark, false, Lang::En, 1280.0, true),
-        ("de-ask", Theme::Light, false, Lang::De, 1280.0, true),
+    #[derive(Clone, Copy, PartialEq)]
+    enum Open {
+        Nothing,
+        Question,
+        More,
+    }
+    for (name, theme, high_contrast, lang, width, open) in [
+        ("night", Theme::Dark, false, Lang::En, 1280.0, Open::Nothing),
+        ("day", Theme::Light, false, Lang::En, 1280.0, Open::Nothing),
+        ("oled", Theme::Oled, false, Lang::En, 1280.0, Open::Nothing),
+        (
+            "contrast",
+            Theme::Dark,
+            true,
+            Lang::En,
+            1280.0,
+            Open::Nothing,
+        ),
+        ("de", Theme::Dark, false, Lang::De, 1280.0, Open::Nothing),
+        ("fr", Theme::Dark, false, Lang::Fr, 1280.0, Open::Nothing),
+        ("uk", Theme::Dark, false, Lang::Uk, 1280.0, Open::Nothing),
+        ("ja", Theme::Light, false, Lang::Ja, 1280.0, Open::Nothing),
+        ("wide", Theme::Dark, false, Lang::En, 1920.0, Open::Nothing),
+        (
+            "wide-de",
+            Theme::Dark,
+            false,
+            Lang::De,
+            1920.0,
+            Open::Nothing,
+        ),
+        ("small", Theme::Dark, false, Lang::En, 720.0, Open::Nothing),
+        ("least", Theme::Dark, false, Lang::En, 360.0, Open::Nothing),
+        ("more", Theme::Dark, false, Lang::En, 1280.0, Open::More),
+        (
+            "least-more",
+            Theme::Light,
+            false,
+            Lang::De,
+            360.0,
+            Open::More,
+        ),
+        ("ask", Theme::Dark, false, Lang::En, 1280.0, Open::Question),
+        (
+            "de-ask",
+            Theme::Light,
+            false,
+            Lang::De,
+            1280.0,
+            Open::Question,
+        ),
     ] {
         let look = crate::theme::Look::of(theme, false, high_contrast);
         crate::theme::own_look(look);
@@ -3141,8 +3339,12 @@ fn work_toolbar_screenshots() {
         for _ in 0..4 {
             frame(&mut toolbar, Vec::new());
         }
-        if asks {
-            let id = Id::unique(TOOLBAR_MODE_DESKTOP_ID);
+        if open != Open::Nothing {
+            let id = Id::unique(if open == Open::More {
+                TOOLBAR_MORE_ID
+            } else {
+                TOOLBAR_MODE_DESKTOP_ID
+            });
             let pos = ctx.read_response(id).expect("drawn").rect.center();
             let press = |pressed| egui::Event::PointerButton {
                 pos,
@@ -3156,7 +3358,8 @@ fn work_toolbar_screenshots() {
             for _ in 0..4 {
                 frame(&mut toolbar, Vec::new());
             }
-            assert!(toolbar.active_dialog().is_some());
+            assert_eq!(toolbar.active_dialog().is_some(), open == Open::Question);
+            assert_eq!(rows::menu_is_open(&ctx), open == Open::More);
         }
         let primitives = ctx.tessellate(shapes, 1.0);
         let mut canvas = crate::shot::Canvas::new(size.x as usize, size.y as usize);

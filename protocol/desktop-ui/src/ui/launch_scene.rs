@@ -31,8 +31,6 @@ const BACK_H: f32 = t::SIZE_TOUCH_MIN + 16.0;
 
 /// The failure page's network test.
 pub enum CardTest {
-    /// This app has none (webOS).
-    Missing,
     Offered,
     Running(std::sync::mpsc::Receiver<conn_test::Outcome>),
     Done(conn_test::Outcome),
@@ -151,17 +149,12 @@ impl Launcher {
         settings: Option<String>,
         failure: Failure,
     ) {
-        let test = if self.tv && !cfg!(target_os = "tvos") {
-            CardTest::Missing
-        } else {
-            CardTest::Offered
-        };
         self.ask(Dialog::ConnectFailed {
             launch,
             failure,
             body,
             settings,
-            test,
+            test: CardTest::Offered,
         });
     }
 
@@ -574,6 +567,11 @@ impl FailurePage<'_> {
         if first || orphaned || self.primary == Remedy::Back {
             main.request_focus();
         }
+        if first || orphaned {
+            // Under a long reason in a low window it starts below the edge.
+            let still = egui::style::ScrollAnimation::none();
+            ui.scroll_to_rect_animation(rect.expand(space::S), None, still);
+        }
         // The card comes without a press, with the focus on its button: a screen reader hears
         // there what happened and why.
         ui.ctx().accesskit_node_builder(main.id, |node| {
@@ -613,24 +611,22 @@ impl FailurePage<'_> {
 
     /// Where the settings are that this start used, and the network test.
     fn details(&self, ui: &mut Ui) -> Option<Remedy> {
-        let test = match self.test {
-            CardTest::Missing => None,
-            CardTest::Offered => Some((false, None)),
-            CardTest::Running(_) => Some((true, Some(tr("Testing…")))),
-            CardTest::Done(outcome) => Some((false, Some(test_words(*outcome)))),
+        let (running, result) = match self.test {
+            CardTest::Offered => (false, None),
+            CardTest::Running(_) => (true, Some(tr("Testing…"))),
+            CardTest::Done(outcome) => (false, Some(test_words(*outcome))),
         };
         let settings = self.settings.map(|line| {
             let id = Id::unique("launch-settings");
             (id, tr("Stream settings"), Some(line), false)
         });
-        let test = test.map(|(running, result)| {
-            let id = Id::unique("launch-test");
-            (id, tr("Test the network"), result, running)
-        });
-        let rows: Vec<_> = settings.into_iter().chain(test).collect();
-        if rows.is_empty() {
-            return None;
-        }
+        let test = (
+            Id::unique("launch-test"),
+            tr("Test the network"),
+            result,
+            running,
+        );
+        let rows: Vec<_> = settings.into_iter().chain([test]).collect();
         ui.add_space(space::S);
         ui.label(
             RichText::new(tr("Details"))
@@ -642,7 +638,6 @@ impl FailurePage<'_> {
         column(ui, t::LAYOUT_SETTINGS_MAX_WIDTH, |ui| {
             pressed = detail_rows(ui, &rows);
         });
-        let running = matches!(self.test, CardTest::Running(_));
         match pressed? {
             id if id == Id::unique("launch-settings") => Some(Remedy::Settings),
             _ if running => None,

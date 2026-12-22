@@ -28,7 +28,7 @@ use nightjar_policy::http::{
     Reason, RemoteFile, TransferCancel, Uploaded,
 };
 
-use super::pages::{folder_line, item_row};
+use super::pages::{folder_line, item_row, progress_bar};
 use super::{
     Command, Launcher, View, primary_button, quiet_button, section, text_button, waiting_row,
 };
@@ -862,7 +862,7 @@ impl Launcher {
                     }
                     let running = matches!(transfer.state, State::Running { .. });
                     if let Some(fraction) = transfer.fraction().filter(|_| running) {
-                        ui.add(egui::ProgressBar::new(fraction as f32).desired_height(4.0));
+                        progress_bar(ui, (fraction * 1000.0) as u64, 1000);
                     }
                 };
                 let ink = if failed { *ERROR } else { *ON_SURFACE_VARIANT };

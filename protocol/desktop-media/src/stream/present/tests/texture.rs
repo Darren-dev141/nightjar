@@ -411,6 +411,154 @@ fn the_texture_gets_the_display_white_and_the_peak_as_headroom() {
     assert_eq!(hdr_properties(true, 1.0, None).headroom, None);
     let empty = nightjar_core::control::HdrMetadata::default();
     assert_eq!(hdr_properties(true, 1.0, Some(empty)).headroom, None);
+    // On an output without HDR SDL needs one to tone map from.
+    assert_eq!(unnamed_headroom(false, 1.0, None), Some(12.5));
+    assert_eq!(unnamed_headroom(false, 2.5, Some(empty)), Some(5.0));
+    assert_eq!(unnamed_headroom(false, 1.0, Some(metadata)), None, "named");
+    assert_eq!(unnamed_headroom(true, 1.0, None), None, "HDR output");
+    assert_eq!(unnamed_headroom(false, f32::NAN, None), None);
+}
+
+/// VideoToolbox pictures get textures of their own, and without any peak they had no headroom:
+/// everything above SDR white was cut off on an output without HDR.
+#[test]
+fn a_videotoolbox_picture_without_a_peak_is_tone_mapped_on_an_output_without_hdr() {
+    let named = nightjar_core::control::HdrMetadata {
+        max_display_luminance: 4000,
+        ..Default::default()
+    };
+    let headroom = |output_hdr, metadata, dynamic| {
+        videotoolbox_headroom(true, output_hdr, 2.5, metadata, dynamic)
+    };
+    assert_eq!(headroom(false, None, None), Some(5.0), "1000 nits over 200");
+    assert_eq!(headroom(true, None, None), None, "HDR output shows it");
+    // The stream's peak comes first, then the picture's own.
+    assert_eq!(headroom(false, Some(named), Some(600.0)), Some(20.0));
+    assert_eq!(headroom(false, None, Some(600.0)), Some(3.0));
+    assert_eq!(headroom(true, None, Some(600.0)), Some(3.0));
+    assert_eq!(headroom(false, None, Some(f32::NAN)), Some(5.0));
+    assert_eq!(headroom(false, None, Some(0.0)), Some(5.0));
+    // An SDR picture has nothing above white.
+    assert_eq!(videotoolbox_headroom(false, false, 2.5, None, None), None);
+    assert_eq!(
+        videotoolbox_headroom(false, false, 2.5, None, Some(600.0)),
+        None
+    );
+}
+
+/// Packed 4:4:4 is drawn straight into the window only where nothing has to be tone mapped. A
+/// stream that named no peak counted as fitting everywhere, and was cut off at SDR white.
+#[test]
+fn packed_hdr_without_a_peak_is_not_drawn_straight_into_an_output_without_hdr() {
+    let peak = |nits| {
+        Some(nightjar_core::control::HdrMetadata {
+            max_content_light_level: nits,
+            ..Default::default()
+        })
+    };
+    assert!(!packed_peak_fits(false, 1.0, 1.0, None));
+    assert!(!packed_peak_fits(false, 1.0, 1.0, peak(0)));
+    assert!(packed_peak_fits(true, 4.0, 2.5, None), "HDR output");
+    // A named peak decides alone, on either output.
+    assert!(packed_peak_fits(true, 5.0, 2.5, peak(1000)));
+    assert!(!packed_peak_fits(true, 4.0, 2.5, peak(1000)));
+    assert!(packed_peak_fits(false, 1.0, 1.0, peak(80)));
+}
+
+/// HDR turned off in the desktop, or the window moved to an SDR monitor, in an HDR stream: its
+/// plane pictures are still drawn, with the peak SDL tone maps them down from. They were refused
+/// here once, and the stream ended although the notice says that it goes on in SDR.
+#[test]
+fn an_hdr10_plane_picture_is_drawn_on_an_output_without_hdr() {
+    // SAFETY: SDL calls on a surface and renderer made and used on this thread.
+    unsafe {
+        let surface = SDL_CreateSurface(64, 64, SDL_PIXELFORMAT_RGBA32);
+        assert!(!surface.is_null(), "{}", crate::sdl::error());
+        let renderer = SDL_CreateSoftwareRenderer(surface);
+        assert!(!renderer.is_null(), "{}", crate::sdl::error());
+        assert!(!crate::sdl::hdr_available(renderer));
+        let mut video = VideoTexture {
+            hdr_mode: Some(true),
+            hdr_stream: true,
+            hdr_frame: true,
+            hdr_metadata: Some(nightjar_core::control::HdrMetadata {
+                max_display_luminance: 1000,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let info = frame(TRC_PQ, 9, 1);
+        let layout = media::PlanarLayout {
+            width: 1920,
+            height: 1080,
+            chroma444: false,
+            ten_bit: true,
+        };
+        let parameters = video.planar_target(renderer, &info, layout, 1.0, true);
+        assert!(parameters.is_some(), "{:?}", video.failure);
+        assert_eq!(
+            parameters.map(|parameters| parameters[6] & 2),
+            Some(2),
+            "read as PQ, not as SDR"
+        );
+        let headroom = SDL_GetFloatProperty(
+            SDL_GetTextureProperties(video.texture),
+            SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT,
+            0.0,
+        );
+        assert_eq!(headroom, 12.5, "1000 nits over the 80-nit white of SDR");
+        video.destroy();
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroySurface(surface);
+    }
+}
+
+/// A PC that sends no peak with its HDR10 stream, on an output without HDR: everything above SDR
+/// white was cut off instead of tone mapped.
+#[test]
+fn an_hdr10_picture_without_a_peak_is_tone_mapped_on_an_output_without_hdr() {
+    // SAFETY: SDL calls on a surface and renderer made and used on this thread.
+    unsafe {
+        let surface = SDL_CreateSurface(64, 64, SDL_PIXELFORMAT_RGBA32);
+        assert!(!surface.is_null(), "{}", crate::sdl::error());
+        let renderer = SDL_CreateSoftwareRenderer(surface);
+        assert!(!renderer.is_null(), "{}", crate::sdl::error());
+        let headroom = |video: &VideoTexture| {
+            SDL_GetFloatProperty(
+                SDL_GetTextureProperties(video.texture),
+                SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT,
+                0.0,
+            )
+        };
+        let mut video = VideoTexture {
+            hdr_mode: Some(true),
+            hdr_frame: true,
+            ..Default::default()
+        };
+        let ensure = |video: &mut VideoTexture| {
+            video.ensure(
+                renderer,
+                SDL_PIXELFORMAT_RGBA64_FLOAT,
+                64,
+                64,
+                SDL_COLORSPACE_SRGB_LINEAR,
+                1.0,
+            )
+        };
+        assert!(ensure(&mut video), "{:?}", video.failure);
+        assert_eq!(headroom(&video), 12.5, "1000 nits over the 80-nit white");
+        let made = video.texture;
+        assert!(ensure(&mut video));
+        assert_eq!(video.texture, made, "made once, not for every picture");
+        // An SDR picture has nothing above white.
+        video.destroy();
+        video.hdr_frame = false;
+        assert!(ensure(&mut video));
+        assert!(headroom(&video) <= 1.0, "{}", headroom(&video));
+        video.destroy();
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroySurface(surface);
+    }
 }
 
 #[test]
@@ -685,7 +833,7 @@ fn planar_pictures_get_the_plane_shader_flags_of_their_colour_description() {
     assert!(
         planar_hlg(&hdr, true, 2.5, 4.0).is_none() && planar_hlg(&hlg, false, 1.0, 1.0).is_none()
     );
-    // So an HLG picture keeps the stream going when the output loses HDR; a PQ one ends it.
+    // An HLG picture follows an output that loses HDR; a PQ one is tone mapped there.
     let texture = VideoTexture {
         hlg_frame: true,
         hdr_mode: Some(true),

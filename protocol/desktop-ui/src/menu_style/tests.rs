@@ -109,6 +109,7 @@ fn long_switch_labels_wrap_without_overlapping_the_toggle() {
         let mut toggles = [false; 4];
         let mut rects = [Rect::NOTHING; 4];
         let mut group_rect = Rect::NOTHING;
+        let mut names = [0.0f32; 4];
         let mut shapes = Vec::new();
         for _ in 0..3 {
             let input = egui::RawInput {
@@ -125,6 +126,7 @@ fn long_switch_labels_wrap_without_overlapping_the_toggle() {
                             .scope(|ui| {
                                 group(ui, |ui| {
                                     for (i, label) in labels.iter().enumerate() {
+                                        names[i] = name_width(ui, label);
                                         rects[i] =
                                             switch(ui, Icon::Speaker, label, &mut toggles[i]).rect;
                                     }
@@ -168,13 +170,20 @@ fn long_switch_labels_wrap_without_overlapping_the_toggle() {
                 !drawn.2,
                 "label {label:?} wrapped instead of truncating at width {width}"
             );
-            if i < 3 {
-                assert!(
-                    drawn.1 >= 2,
-                    "long label {label:?} wrapped onto multiple lines at width {width}"
-                );
-            }
+            // On one line where it fits beside the switch, on more only where it does not.
+            let room = width - 2.0 * PAD - t::SIZE_SWITCH_W - space::M;
+            assert_eq!(
+                drawn.1 >= 2,
+                names[i] > room,
+                "{label:?} is {} wide in {room} at width {width}: {} lines",
+                names[i],
+                drawn.1
+            );
         }
+        assert!(
+            names[0] > group_rect.width() - t::SIZE_SWITCH_W,
+            "the longest label has to wrap at width {width}"
+        );
     }
 }
 
@@ -284,6 +293,77 @@ fn note_and_problem_wrap_inside_group_without_expanding_width() {
     }
 }
 
+/// Every slider starts at the labels' left edge and its number box ends at the controls' right one, and
+/// a slider moves nothing under it (each one used to push the page four points to the left).
+#[test]
+fn a_slider_fills_its_column_and_leaves_the_next_row_in_place() {
+    crate::theme::own_palette();
+    let ctx = egui::Context::default();
+    crate::theme::apply(&ctx);
+    for width in [376.0f32, 328.0] {
+        let (mut column, mut sliders) = (Rect::NOTHING, Vec::new());
+        for _ in 0..3 {
+            sliders.clear();
+            run(&ctx, Vec::new(), |ui| {
+                ui.set_width(width);
+                column = ui.available_rect_before_wrap();
+                for (mut volume, name) in [(5u16, "Game volume"), (120, "Voice volume")] {
+                    let slider = cards::wide(ui, Icon::Speaker, name, None, |ui| {
+                        crate::theme::column_slider(
+                            ui,
+                            &mut volume,
+                            0..=200,
+                            5.0,
+                            crate::theme::percent,
+                            |rail| rail,
+                            |field| field.suffix("%"),
+                        )
+                    });
+                    sliders.push(slider.rect);
+                }
+                sliders.push(cards::status_row(ui, "Video encoder", "62%").shrink2(vec2(PAD, 0.0)));
+            });
+        }
+        for rect in &sliders {
+            assert!(
+                (rect.left() - column.left() - PAD).abs() <= 1.0
+                    && (rect.right() - column.right() + PAD).abs() <= 1.0,
+                "{rect:?} does not fill {column:?} at {width}"
+            );
+        }
+    }
+}
+
+/// What is done at once is one tile with its explanation: a press on either does it.
+#[test]
+fn an_explained_action_is_one_press_area() {
+    crate::theme::own_palette();
+    let ctx = egui::Context::default();
+    crate::theme::apply(&ctx);
+    let detail =
+        "Leave the stream. The game keeps running and the session stays suspended on the PC.";
+    let mut rect = Rect::NOTHING;
+    let mut shapes = Vec::new();
+    for _ in 0..3 {
+        shapes = run(&ctx, Vec::new(), |ui| {
+            rect = explained(ui, Icon::Leave, "Disconnect", detail, false).rect;
+        })
+        .shapes;
+    }
+    let drawn: Vec<Rect> = shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) if ["Disconnect", detail].contains(&t.galley.text()) => {
+                Some(t.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(drawn.len(), 2, "the name and the explanation");
+    assert!(drawn.iter().all(|words| rect.contains_rect(*words)));
+    assert!(drawn[0].bottom() <= drawn[1].top() + 1.0);
+}
+
 /// Hover lightens a row one step, a little past its words, and focus rings it: nothing moves.
 #[test]
 fn a_row_lightens_on_hover_and_focus_does_not_move_it() {
@@ -293,7 +373,7 @@ fn a_row_lightens_on_hover_and_focus_does_not_move_it() {
     let frame = |events, focus: bool| {
         let mut rect = Rect::NOTHING;
         let output = run(&ctx, events, |ui| {
-            let r = action(ui, Icon::Reconnect, "Reconnect", None);
+            let r = opens(ui, "Reconnect", None);
             if focus {
                 r.request_focus();
             }
@@ -467,7 +547,15 @@ fn keys_too_wide_for_a_tile_close_up_instead_of_being_cut() {
         }
         out
     };
-    let narrow = texts(136.0, "Ctrl + Shift + Esc");
+    // Two points short of what the keys need with their spaces.
+    let mut whole = 0.0;
+    run(&ctx, Vec::new(), |ui| {
+        let font = regular(text::LABEL);
+        let keys = "Ctrl + Shift + Esc".to_owned();
+        let keys = ui.painter().layout_no_wrap(keys, font, Color32::WHITE);
+        whole = keys.size().x;
+    });
+    let narrow = texts(whole + 2.0 * 11.0 - 2.0, "Ctrl + Shift + Esc");
     assert!(narrow.iter().all(|(_, elided)| !elided), "{narrow:?}");
     assert!(
         narrow.iter().any(|(text, _)| text == "Ctrl+Shift+Esc"),
@@ -728,7 +816,7 @@ fn leaving_sits_right_under_the_grid() {
             "Disconnect is the footer's"
         );
     }
-    let cards = function_source(menu, "fn cards_for_modules(");
+    let cards = function_source(menu, "pub fn tab_cards_for_platform(");
     assert!(
         cards.contains("focus_first && index == 0"),
         "the first card takes the focus"

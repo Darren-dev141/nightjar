@@ -59,6 +59,8 @@ struct Plan {
     /// Where the words start, and the widest they get.
     left: f32,
     width: f32,
+    /// The room for the actions beside each other, which may run past the words up to the scan's bird.
+    across: f32,
     /// The words end here with their actions, unless they need more room under `top`.
     foot: f32,
     top: f32,
@@ -86,6 +88,7 @@ impl Plan {
                 scan: Place { center, step },
                 left: page.left(),
                 width: page.width().min(WORDS_MOST),
+                across: page.width(),
                 foot,
                 top: foot,
             };
@@ -102,13 +105,17 @@ impl Plan {
         } else {
             (height * 0.56).clamp(400.0, 760.0) - 24.0
         };
+        let scan = Place {
+            center: pos2(screen.left() + width * along, screen.top() + height * 0.34),
+            step: (height * 0.096).clamp(40.0, 104.0),
+        };
+        let words = (page.width() * share).min(WORDS_MOST);
+        let bird = scan.center.x - scan.step - space::M;
         Self {
-            scan: Place {
-                center: pos2(screen.left() + width * along, screen.top() + height * 0.34),
-                step: (height * 0.096).clamp(40.0, 104.0),
-            },
+            scan,
             left: page.left(),
-            width: (page.width() * share).min(WORDS_MOST),
+            width: words,
+            across: words.max(bird - page.left()),
             foot: screen.top() + foot,
             top,
         }
@@ -139,9 +146,22 @@ impl Action {
     }
 }
 
-/// The actions of the page: each one's place from the start of the first row, wrapped at `room`.
+/// The actions of the page: each one's place from the start of the first row, wrapped at `room`. On a
+/// phone those that do not fit beside each other take the page's width, one under the other.
 fn rows(ui: &Ui, actions: &[Action], room: f32) -> Vec<Rect> {
     let mut at = Pos2::ZERO;
+    let gaps = ACTIONS_GAP * actions.len().saturating_sub(1) as f32;
+    let asked: f32 = actions.iter().map(|a| a.face().width(ui)).sum();
+    if Form::of(ui.ctx()) == Form::Phone && asked + gaps > room {
+        return actions
+            .iter()
+            .map(|action| {
+                let rect = Rect::from_min_size(at, vec2(room, action.size.height));
+                at.y = rect.bottom() + ACTIONS_GAP;
+                rect
+            })
+            .collect();
+    }
     actions
         .iter()
         .map(|action| {
@@ -235,7 +255,8 @@ impl Launcher {
             ..plan.scan
         };
         radar::paint(&ctx, &mut out, place, scan);
-        ui.painter().extend(out);
+        // The rings run to the window's edge, under the bar and the button hints.
+        ui.painter().with_clip_rect(ctx.content_rect()).extend(out);
         let y = self.first_run_words(ui, view, &plan, &words, searching, commands);
         let foot = if found {
             self.first_run_found(ui, view, y + TO_FOUND, &words, searching, commands)
@@ -368,7 +389,7 @@ impl Launcher {
         // after starting the PC's streaming app.
         let retry = !searching && self.identity_ready && self.identity_error.is_none();
         let actions = self.first_run_actions(retry);
-        let places = rows(ui, &actions, plan.width);
+        let places = rows(ui, &actions, plan.across);
         let actions_h = places.iter().map(|r| r.bottom()).fold(0.0, f32::max);
         let hint_h = hint
             .as_ref()

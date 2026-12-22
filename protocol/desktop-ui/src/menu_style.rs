@@ -1,6 +1,7 @@
-//! The rows, buttons and captions of the stream's own pages: the Control Center's modules, its
-//! sub-pages, the shortcut sheet and the Session page. Rows stand on the panel without a surface or an
-//! icon of their own, a label at the left and what it does or shows at the right. Everything here is
+//! The rows, tiles, buttons and captions of the stream's own pages: the Control Center's modules, its
+//! sub-pages, the shortcut sheet and the Session page. What is done at once is a tile with its icon
+//! ([`action`], [`explained`]). What opens more is a row on the panel itself, its label at the left and
+//! a chevron at the right ([`lead`], [`opens`], [`fold`]); a setting is a row too. Everything here is
 //! drawn only while a menu is open; a closed menu costs the stream nothing: no blur, no layer, no
 //! texture bound.
 //!
@@ -286,24 +287,91 @@ fn with_keys(label: &str, keys: Option<&str>) -> String {
     keys.map_or_else(|| label.to_owned(), |keys| format!("{label}, {keys}"))
 }
 
+/// A tile's least height across the page.
+const ACTION_H: f32 = 56.0;
+
+/// Something that is done at once: a tile across the page with its icon and its name, and `detail`, what
+/// comes of it, under the name. All of it takes the press, and it grows with its words.
+fn tile_row(ui: &mut Ui, glyph: Icon, label: &str, detail: Option<&str>, ink: Color32) -> Response {
+    ui.add_space((TILE_GAP - ui.spacing().item_spacing.y).max(0.0));
+    let width = ui.available_width();
+    let left = cards::PAD_X + cards::ICON + cards::ICON_GAP;
+    let room = (width - left - cards::PAD_X).max(40.0);
+    let quiet = *ON_SURFACE_VARIANT;
+    let name = ui
+        .painter()
+        .layout(label.to_owned(), label_font(), ink, room);
+    let detail = detail.map(|detail| {
+        ui.painter()
+            .layout(detail.to_owned(), regular(text::LABEL), quiet, room)
+    });
+    let detail_h = detail.as_ref().map_or(0.0, |g| g.size().y + 2.0);
+    let height = (name.size().y + detail_h + 2.0 * ROW_AIR).max(ACTION_H);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    cards::surface(ui, rect, false, &response);
+    let icon = Rect::from_center_size(
+        Pos2::new(
+            rect.left() + cards::PAD_X + cards::ICON / 2.0,
+            rect.center().y,
+        ),
+        Vec2::splat(cards::ICON),
+    );
+    glyphs::icon(ui.painter(), icon, glyph, *ON_SURFACE);
+    let top = rect.center().y - (name.size().y + detail_h) / 2.0;
+    let under = top + name.size().y + 2.0;
+    ui.painter()
+        .galley(Pos2::new(rect.left() + left, top), name, ink);
+    if let Some(detail) = detail {
+        // Why something can't be done now stays as readable as the rest.
+        let mut painter = ui.painter().clone();
+        painter.set_opacity(1.0);
+        painter.galley(Pos2::new(rect.left() + left, under), detail, quiet);
+    }
+    response
+}
+
+/// Room under a main button for the ring it wears with the focus, and a little more.
+pub fn clear_ring(ui: &mut Ui) {
+    let gap = glass::focus_reach(ui.ctx()) + 4.0;
+    ui.add_space((gap - ui.spacing().item_spacing.y).max(0.0));
+}
+
 fn say_button(ui: &Ui, response: &Response, said: &str) {
     let enabled = ui.is_enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, said));
 }
 
-/// An action: its label and, right, the keys that do it in a stream. `_glyph` is what webOS still
-/// passes; a row is words alone.
-pub fn action(ui: &mut Ui, _glyph: Icon, label: &str, shortcut: Option<Action>) -> Response {
+/// An action: a tile across the page. The keys that do it in a stream show on hover and are read out.
+pub fn action(ui: &mut Ui, glyph: Icon, label: &str, shortcut: Option<Action>) -> Response {
     let keys = stream_keys(ui, shortcut);
-    action_keys(ui, label, keys.as_deref())
+    let response = tile_row(ui, glyph, label, None, *ON_SURFACE);
+    say_button(ui, &response, &with_keys(label, keys.as_deref()));
+    match keys {
+        Some(keys) => response.on_hover_text(keys),
+        None => response,
+    }
 }
 
-/// An action with the keys it trails given as text.
-pub fn action_keys(ui: &mut Ui, label: &str, keys: Option<&str>) -> Response {
-    let trail = keys.map_or(Trail::None, Trail::Keys);
-    let response = action_row(ui, None, None, label, trail, *ON_SURFACE);
-    say_button(ui, &response, &with_keys(label, keys));
+/// [`action`] that says under its name what comes of it, or why it can't be done now. `ends` puts the
+/// name in the error colour: it ends something on the PC.
+pub fn explained(ui: &mut Ui, glyph: Icon, label: &str, detail: &str, ends: bool) -> Response {
+    let ink = if ends { *ERROR } else { *ON_SURFACE };
+    let response = tile_row(ui, glyph, label, Some(detail), ink);
+    say_button(ui, &response, label);
+    name_for_readers(ui, &response, label, detail);
     response
+}
+
+/// A row that opens more about one of a list (a shortcut to edit, a command to run). `keys` are read out
+/// with its name and show on hover.
+pub fn opens(ui: &mut Ui, label: &str, keys: Option<&str>) -> Response {
+    let response = action_row(ui, None, None, label, Trail::Page(None), *ON_SURFACE);
+    say_button(ui, &response, &with_keys(label, keys));
+    match keys {
+        Some(keys) => response.on_hover_text(keys),
+        None => response,
+    }
 }
 
 /// The way back at the top of a page one level down, with the key that also goes back.
@@ -330,13 +398,6 @@ pub fn lead(
         Some(keys) => response.on_hover_text(keys),
         None => response,
     }
-}
-
-/// Ending something on the PC, in the error colour: set apart by its caller.
-pub fn danger(ui: &mut Ui, label: &str) -> Response {
-    let response = action_row(ui, None, None, label, Trail::None, *ERROR);
-    say_button(ui, &response, label);
-    response
 }
 
 /// The type of a button whose words are too long for the usual one.
@@ -595,6 +656,13 @@ pub fn note(ui: &mut Ui, text_: &str) {
 pub fn problem(ui: &mut Ui, text_: &str) {
     words(ui, text_, regular(text::LABEL), *ERROR);
     ui.add_space(space::XS);
+}
+
+/// What is asked before something is done, in line with the rows' labels.
+pub fn question(ui: &mut Ui, text_: &str) {
+    ui.add_space(space::XS);
+    words(ui, text_, regular(text::BODY), *ON_SURFACE);
+    ui.add_space(space::M);
 }
 
 /// Body text inside a fold.

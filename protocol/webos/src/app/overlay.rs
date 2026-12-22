@@ -459,10 +459,11 @@ impl<'a> App<'a> {
                             .collect();
                         if tab == Module::Picture {
                             ui.add_space(cards::GAP);
-                            if menu_style::action(
+                            if menu_style::lead(
                                 ui,
-                                Icon::Gauge,
+                                stream_menu::card_id("doctor"),
                                 tr("Why did my stream stutter?"),
+                                None,
                                 None,
                             )
                             .clicked()
@@ -538,20 +539,23 @@ impl<'a> App<'a> {
                                             )
                                             .clicked()
                                         }
-                                        "controller_settings" => menu_style::action(
+                                        "controller_settings" => menu_style::lead(
                                             ui,
-                                            Icon::Controller,
+                                            stream_menu::card_id(id),
                                             tr("Controller settings"),
+                                            None,
                                             None,
                                         )
                                         .clicked(),
                                         "picture" => {
-                                            let state =
-                                                if overlay_on { tr("On") } else { tr("Off") };
-                                            let label =
-                                                format!("{}: {state}", tr("Performance overlay"));
-                                            menu_style::action(ui, Icon::Overlay, &label, None)
-                                                .clicked()
+                                            let mut on = overlay_on;
+                                            menu_style::switch(
+                                                ui,
+                                                Icon::Overlay,
+                                                tr("Performance overlay"),
+                                                &mut on,
+                                            )
+                                            .changed()
                                         }
                                         _ => menu_style::action(
                                             ui,
@@ -577,6 +581,13 @@ impl<'a> App<'a> {
                             stream_menu::confirm_disconnect(ui, disconnect_quits, focus_first);
                     }
                     MenuPage::Doctor => {
+                        let back = menu_style::back(ui, tr("Back"), None);
+                        if focus_first {
+                            back.request_focus();
+                        }
+                        if back.clicked() {
+                            next = Some(MenuPage::Grid);
+                        }
                         if let Some(diagnosis) = &diagnosis {
                             doctor_action = nightjar_desktop_ui::ui::doctor_card::show(
                                 ui,
@@ -594,14 +605,6 @@ impl<'a> App<'a> {
                                     extra_advice: &[],
                                 },
                             );
-                        }
-                        ui.add_space(nightjar_desktop_ui::theme::space::M);
-                        let back = menu_style::action(ui, Icon::Back, tr("Back"), None);
-                        if focus_first {
-                            back.request_focus();
-                        }
-                        if back.clicked() {
-                            next = Some(MenuPage::Grid);
                         }
                     }
                     MenuPage::Shortcuts => {
@@ -629,10 +632,14 @@ impl<'a> App<'a> {
                         }
                     }
                     MenuPage::Commands => {
+                        let back = menu_style::back(ui, tr("Back"), None);
+                        if back.clicked() {
+                            next = Some(MenuPage::Grid);
+                        }
                         let mut focused_first = false;
                         for (index, name) in commands.iter().enumerate() {
                             if !name.is_empty() {
-                                let resp = menu_style::action(ui, Icon::Terminal, name, None);
+                                let resp = menu_style::opens(ui, name, None);
                                 if focus_first && !focused_first {
                                     resp.request_focus();
                                     focused_first = true;
@@ -642,18 +649,13 @@ impl<'a> App<'a> {
                                 }
                             }
                         }
-                        ui.add_space(nightjar_desktop_ui::theme::space::M);
-                        let back = menu_style::action(ui, Icon::Back, tr("Back"), None);
                         if focus_first && !focused_first {
                             back.request_focus();
-                        }
-                        if back.clicked() {
-                            next = Some(MenuPage::Grid);
                         }
                     }
                     MenuPage::ConfirmCommand(index) => {
                         let name = commands.get(index).cloned().unwrap_or_default();
-                        menu_style::text_block(ui, &trf("Run ‘{}’ on the PC?", &[&name]));
+                        menu_style::question(ui, &trf("Run ‘{}’ on the PC?", &[&name]));
                         ui.horizontal(|ui| {
                             let yes = menu_style::button(ui, tr("Run command"));
                             let no = menu_style::button(ui, tr("Cancel"));

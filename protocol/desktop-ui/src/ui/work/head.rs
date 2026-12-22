@@ -400,7 +400,7 @@ fn show_actions(
         let items = [
             Item {
                 key: ACTION_RESTART_ID,
-                icon: Icon::Power,
+                icon: Icon::Refresh,
                 words: tr("Restart workstation"),
             },
             Item {
