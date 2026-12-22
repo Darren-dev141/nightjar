@@ -1,110 +1,96 @@
-/** Shared backend response types returned by Nightjar's Decky Python plugin. */
+/** What the plugin's backend answers. The parts from Nightjar are docs/json-interface.md's. */
 
-export interface CachedAppInfo {
-  id: number;
-  name: string;
-  uuid: string;
-  running: boolean;
+export interface Refusal {
+  code: string;
+  message: string;
 }
 
-export interface HostStatus {
-  unique_id: string;
-  cli_ref: string;
+/** Every answer: its own fields when `ok`, else `error`. */
+export type Answer<T> = ({ ok: true; error?: undefined } & T) | { ok: false; error: Refusal };
+
+export interface NightjarCopy {
+  kind: "flatpak" | "appimage";
+  version: string | null;
+}
+
+export interface Host {
+  id: string;
   name: string;
-  host_name: string;
-  address: string;
-  online: boolean;
-  paired: boolean;
+  state: "on" | "playing" | "away" | "unpaired";
   can_wake: boolean;
-  running_app_id: number;
-  running_app_name: string | null;
-  running_app_ref: string | null;
-  transport: "https" | "http" | "offline" | "none";
-  app_version: string | null;
-  apps: CachedAppInfo[];
-  error: string | null;
+  running: { id: number; uuid: string; name: string | null } | null;
 }
 
-export interface FlatpakInfo {
-  installed: boolean;
-  app_id: string;
-  version: string | null;
-  branch: string | null;
-  origin: string | null;
-  installation: "user" | "system" | null;
-  commit: string | null;
-  error: string | null;
+export interface Game {
+  id: number;
+  uuid: string;
+  name: string;
+  running: boolean;
+  favourite: boolean;
+  hidden: boolean;
+  /** Seconds since 1970. */
+  last_played: number | null;
+  /** A file on this device. */
+  cover: string | null;
+  /** The game's own entry in the Steam library, if the player made one. */
+  steam_app_id: number | null;
 }
 
-export interface PluginStatusResponse {
-  config_dir: string | null;
-  config_source: "env" | "flatpak" | "native" | "none";
-  has_identity: boolean;
-  total_hosts: number;
-  flatpak: FlatpakInfo;
-  hosts: HostStatus[];
+/** The last second's measurements; null is not measured. */
+export interface Live {
+  shown_fps: number | null;
+  received_fps: number | null;
+  mbps: number | null;
+  network_ms: number | null;
+  host_ms: number | null;
+  decode_ms: number | null;
+  loss_percent: number | null;
 }
 
-export interface HostsResponse {
-  config_dir: string | null;
-  config_source: "env" | "flatpak" | "native" | "none";
-  total_hosts: number;
-  hosts: HostStatus[];
+export interface Stream {
+  host: string;
+  host_name: string;
+  /** Its uuid, empty where the PC has none. */
+  game: string;
+  game_id: number;
+  game_name: string;
+  width: number;
+  height: number;
+  fps: number;
+  hdr: boolean;
+  codec: string;
+  bitrate_kbps: number;
+  seconds: number;
+  live: Live;
 }
 
-export interface WakeResponse {
-  ok: boolean;
-  macs: string[];
-  packets_sent: number;
-  error: string | null;
+export interface NightjarState {
+  /** A Nightjar window is open. */
+  open: boolean;
+  starting: boolean;
+  stream: Stream | null;
 }
 
-export interface LaunchResponse {
-  ok: boolean;
-  pid: number | null;
-  argv: string[];
-  command: string;
-  resumed_directly?: boolean;
-  error: string | null;
+/** 0 is the display's own size or rate, and an automatic bitrate. */
+export interface StreamSettings {
+  width: number;
+  height: number;
+  /** The percentage of this screen's size that 0 stands for. */
+  native_scale: number;
+  fps: number;
+  bitrate_kbps: number;
+  hdr: boolean;
 }
 
-export interface FlatpakUpdateCheckResponse {
-  checked: boolean;
-  installed: boolean;
-  update_available: boolean;
-  current_version: string | null;
-  available_version: string | null;
-  available_commit?: string | null;
-  branch: string | null;
-  installation: "user" | "system" | null;
-  origin: string | null;
-  error: string | null;
-}
-
-export interface FlatpakUpdateApplyResponse {
-  ok: boolean;
-  updated: boolean;
-  version: string | null;
-  message: string | null;
-  error: string | null;
-}
-
-export interface SteamLaunchSpecResponse {
-  ok: boolean;
+/** What a Steam shortcut of the plugin must say. */
+export interface ShortcutSpec {
+  /** The game it belongs to; null for the panel's own. */
+  key: string | null;
   shortcut_name: string;
   exe: string;
   start_dir: string;
   launch_options: string;
-  argv: string[];
-  command: string;
   managed_app_id: number | null;
-  host: string | null;
-  app: string | null;
-  resumed_directly?: boolean;
-  error: string | null;
-}
-
-export interface ManagedShortcutSaveResponse {
-  ok: boolean;
-  app_id: number | null;
+  /** The key of the game's own entry when that one still starts another copy of Nightjar. */
+  moved_entry: string | null;
 }

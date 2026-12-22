@@ -2,8 +2,10 @@ package com.limelight.binding.input.keyboard;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The keys of the on-screen PC keyboard, row by row. Every layout shares the physical key positions
@@ -12,6 +14,9 @@ import java.util.Locale;
  * the ISO key between Shift and Y, swaps Z and Y, and gives AltGr to the right Alt key. French adds
  * the ISO key between Shift and W, swaps A and Q and Z and W, moves M beside L, and gives AltGr to
  * the right Alt key.
+ *
+ * <p>{@link PcKeyGroups} says which groups of keys are shown. The letters keep their places in every
+ * combination; what is left fills the width and the height the full keyboard would take.
  */
 public final class PcKeyboardLayout {
     public static final String AUTO = "auto";
@@ -20,20 +25,39 @@ public final class PcKeyboardLayout {
     public static final String FR = "fr";
     public static final String[] IDS = {US, DE, FR};
 
-    /** Width of the main block plus the navigation block, in key units. */
+    /** Rows of the keyboard with every group shown. */
+    public static final int FULL_ROWS = 6;
+    /** Width of the main block, and of it plus the navigation block, in key units. */
+    private static final float MAIN_WIDTH = 15;
     private static final float WIDTH = 18.5f;
     private static final float NAV_X = 15.5f;
 
-    private static final PcKeyboardLayout LAYOUT_US = build(US);
-    private static final PcKeyboardLayout LAYOUT_DE = build(DE);
-    private static final PcKeyboardLayout LAYOUT_FR = build(FR);
+    /** Built once each, on the main thread or a test's, so a layout can be compared by identity. */
+    private static final Map<String, PcKeyboardLayout> BUILT = new HashMap<>();
 
     public final String id;
+    public final PcKeyGroups groups;
     private final List<List<PcKey>> rows;
 
-    private PcKeyboardLayout(String id, List<List<PcKey>> rows) {
+    private PcKeyboardLayout(String id, PcKeyGroups groups, List<List<PcKey>> rows) {
         this.id = id;
+        this.groups = groups;
         this.rows = rows;
+    }
+
+    private static synchronized PcKeyboardLayout of(String id, PcKeyGroups groups) {
+        String name = id + groups.hashCode();
+        PcKeyboardLayout layout = BUILT.get(name);
+        if (layout == null) {
+            layout = build(id, groups);
+            BUILT.put(name, layout);
+        }
+        return layout;
+    }
+
+    /** The same layout showing the given groups of keys. */
+    public PcKeyboardLayout with(PcKeyGroups groups) {
+        return of(id, groups);
     }
 
     public List<List<PcKey>> rows() {
@@ -45,7 +69,7 @@ public final class PcKeyboardLayout {
     }
 
     public float widthUnits() {
-        return WIDTH;
+        return groups.navigation ? WIDTH : MAIN_WIDTH;
     }
 
     /** The key with the given id, or null. Ids name the US key at that position, such as "Y" or "Backquote". */
@@ -58,18 +82,16 @@ public final class PcKeyboardLayout {
         return null;
     }
 
+    /** The layout with every group of keys. */
     public static PcKeyboardLayout byId(String id) {
-        if (FR.equals(id)) return LAYOUT_FR;
-        return DE.equals(id) ? LAYOUT_DE : LAYOUT_US;
+        return of(FR.equals(id) || DE.equals(id) ? id : US, PcKeyGroups.ALL);
     }
 
     /** The layout for the preference value ("auto", "us", "de" or "fr"); auto follows the system language. */
     public static PcKeyboardLayout resolve(String preference, Locale locale) {
-        if (FR.equals(preference)) return LAYOUT_FR;
-        if (DE.equals(preference)) return LAYOUT_DE;
-        if (US.equals(preference)) return LAYOUT_US;
-        if (usesGermanKeys(locale)) return LAYOUT_DE;
-        return usesFrenchKeys(locale) ? LAYOUT_FR : LAYOUT_US;
+        if (FR.equals(preference) || DE.equals(preference) || US.equals(preference)) return byId(preference);
+        if (usesGermanKeys(locale)) return byId(DE);
+        return byId(usesFrenchKeys(locale) ? FR : US);
     }
 
     /** QWERTZ is the norm in Germany, Austria, Luxembourg and Liechtenstein; Swiss and other German speakers differ. */
@@ -87,7 +109,7 @@ public final class PcKeyboardLayout {
         return country.isEmpty() || "FR".equals(country) || "MC".equals(country);
     }
 
-    private static PcKeyboardLayout build(String id) {
+    private static PcKeyboardLayout build(String id, PcKeyGroups groups) {
         boolean de = DE.equals(id);
         boolean fr = FR.equals(id);
         String esc = fr ? "Échap" : "Esc";
@@ -102,68 +124,74 @@ public final class PcKeyboardLayout {
         String caps = de ? "⇪" : fr ? "Verr. maj" : "Caps";
         String ctrl = de ? "Strg" : "Ctrl";
         List<List<PcKey>> rows = new ArrayList<>();
-        Row r = new Row(rows);
+        Row r;
 
-        // Function row.
-        r.add("Esc", 0x1B, esc, 1, false);
-        r.gap(1);
-        for (int i = 0; i < 12; i++) {
-            if (i == 4 || i == 8) r.gap(0.5f);
-            r.add("F" + (i + 1), 0x70 + i, "F" + (i + 1), 1, true);
+        // Function row. PrtSc, ScrLk and Pause go with it or with the navigation keys below them.
+        if (groups.function) {
+            r = new Row(rows);
+            r.add("Esc", 0x1B, esc, 1, false);
+            r.gap(1);
+            for (int i = 0; i < 12; i++) {
+                if (i == 4 || i == 8) r.gap(0.5f);
+                r.add("F" + (i + 1), 0x70 + i, "F" + (i + 1), 1, true);
+            }
+            if (groups.navigation) {
+                r.at(NAV_X);
+                r.add("PrtSc", 0x2C, prtSc, 1, false);
+                r.add("ScrLk", 0x91, scrLk, 1, false);
+                r.add("Pause", 0x13, "Pause", 1, false);
+            }
         }
-        r.at(NAV_X);
-        r.add("PrtSc", 0x2C, prtSc, 1, false);
-        r.add("ScrLk", 0x91, scrLk, 1, false);
-        r.add("Pause", 0x13, "Pause", 1, false);
 
         // Number row.
-        r = r.next();
-        if (de) {
-            r.add("Backquote", 0xC0, "^", "°", null, 1);
-            r.add("1", 0x31, "1", "!", null, 1);
-            r.add("2", 0x32, "2", "\"", "²", 1);
-            r.add("3", 0x33, "3", "§", "³", 1);
-            r.add("4", 0x34, "4", "$", null, 1);
-            r.add("5", 0x35, "5", "%", null, 1);
-            r.add("6", 0x36, "6", "&", null, 1);
-            r.add("7", 0x37, "7", "/", "{", 1);
-            r.add("8", 0x38, "8", "(", "[", 1);
-            r.add("9", 0x39, "9", ")", "]", 1);
-            r.add("0", 0x30, "0", "=", "}", 1);
-            r.add("Minus", 0xBD, "ß", "?", "\\", 1);
-            r.add("Equal", 0xBB, "´", "`", null, 1);
-        } else if (fr) {
-            r.add("Backquote", 0xC0, "²", null, null, 1);
-            r.add("1", 0x31, "&", "1", null, 1);
-            r.add("2", 0x32, "é", "2", "~", 1);
-            r.add("3", 0x33, "\"", "3", "#", 1);
-            r.add("4", 0x34, "'", "4", "{", 1);
-            r.add("5", 0x35, "(", "5", "[", 1);
-            r.add("6", 0x36, "-", "6", "|", 1);
-            r.add("7", 0x37, "è", "7", "`", 1);
-            r.add("8", 0x38, "_", "8", "\\", 1);
-            r.add("9", 0x39, "ç", "9", "^", 1);
-            r.add("0", 0x30, "à", "0", "@", 1);
-            r.add("Minus", 0xBD, ")", "°", "]", 1);
-            r.add("Equal", 0xBB, "=", "+", "}", 1);
-        } else {
-            r.add("Backquote", 0xC0, "`", "~", null, 1);
-            String shifted = "!@#$%^&*()";
-            for (int i = 1; i <= 10; i++) {
-                String digit = String.valueOf(i % 10);
-                r.add(digit, 0x30 + i % 10, digit, String.valueOf(shifted.charAt(i - 1)), null, 1);
+        if (groups.numbers) {
+            r = new Row(rows);
+            // Without the function row Esc sits where a compact keyboard has it; Backspace gives up the room.
+            if (!groups.function) r.add("Esc", 0x1B, esc, 1, false);
+            if (de) {
+                r.add("Backquote", 0xC0, "^", "°", null, 1);
+                r.add("1", 0x31, "1", "!", null, 1);
+                r.add("2", 0x32, "2", "\"", "²", 1);
+                r.add("3", 0x33, "3", "§", "³", 1);
+                r.add("4", 0x34, "4", "$", null, 1);
+                r.add("5", 0x35, "5", "%", null, 1);
+                r.add("6", 0x36, "6", "&", null, 1);
+                r.add("7", 0x37, "7", "/", "{", 1);
+                r.add("8", 0x38, "8", "(", "[", 1);
+                r.add("9", 0x39, "9", ")", "]", 1);
+                r.add("0", 0x30, "0", "=", "}", 1);
+                r.add("Minus", 0xBD, "ß", "?", "\\", 1);
+                r.add("Equal", 0xBB, "´", "`", null, 1);
+            } else if (fr) {
+                r.add("Backquote", 0xC0, "²", null, null, 1);
+                r.add("1", 0x31, "&", "1", null, 1);
+                r.add("2", 0x32, "é", "2", "~", 1);
+                r.add("3", 0x33, "\"", "3", "#", 1);
+                r.add("4", 0x34, "'", "4", "{", 1);
+                r.add("5", 0x35, "(", "5", "[", 1);
+                r.add("6", 0x36, "-", "6", "|", 1);
+                r.add("7", 0x37, "è", "7", "`", 1);
+                r.add("8", 0x38, "_", "8", "\\", 1);
+                r.add("9", 0x39, "ç", "9", "^", 1);
+                r.add("0", 0x30, "à", "0", "@", 1);
+                r.add("Minus", 0xBD, ")", "°", "]", 1);
+                r.add("Equal", 0xBB, "=", "+", "}", 1);
+            } else {
+                r.add("Backquote", 0xC0, "`", "~", null, 1);
+                String shifted = "!@#$%^&*()";
+                for (int i = 1; i <= 10; i++) {
+                    String digit = String.valueOf(i % 10);
+                    r.add(digit, 0x30 + i % 10, digit, String.valueOf(shifted.charAt(i - 1)), null, 1);
+                }
+                r.add("Minus", 0xBD, "-", "_", null, 1);
+                r.add("Equal", 0xBB, "=", "+", null, 1);
             }
-            r.add("Minus", 0xBD, "-", "_", null, 1);
-            r.add("Equal", 0xBB, "=", "+", null, 1);
+            r.add("Backspace", 0x08, "⌫", groups.function ? 2 : 1, true);
+            if (groups.navigation) insertRow(r, ins, home, pgUp);
         }
-        r.add("Backspace", 0x08, "⌫", 2, true);
-        r.at(NAV_X);
-        r.add("Ins", 0x2D, ins, 1, true);
-        r.add("Home", 0x24, home, 1, true);
-        r.add("PgUp", 0x21, pgUp, 1, true);
 
         // Top letter row.
-        r = r.next();
+        r = new Row(rows);
         r.add("Tab", 0x09, "Tab", 1.5f, true);
         String top = "QWERTYUIOP";
         String topFr = "AZERTYUIOP";
@@ -189,13 +217,14 @@ public final class PcKeyboardLayout {
             r.add("BracketRight", 0xDD, "]", "}", null, 1);
             r.add("Backslash", 0xDC, "\\", "|", null, 1.5f);
         }
-        r.at(NAV_X);
-        r.add("Del", 0x2E, del, 1, true);
-        r.add("End", 0x23, end, 1, true);
-        r.add("PgDn", 0x22, pgDn, 1, true);
+        // Without the number row the two navigation rows move down one, into the gap beside the home row.
+        if (groups.navigation) {
+            if (groups.numbers) deleteRow(r, del, end, pgDn);
+            else insertRow(r, ins, home, pgUp);
+        }
 
         // Home row.
-        r = r.next();
+        r = new Row(rows);
         r.add("Caps", 0x14, caps, de || fr ? 2.25f : 1.75f, false);
         String homeRow = "ASDFGHJKL";
         String homeRowFr = "QSDFGHJKL";
@@ -217,8 +246,10 @@ public final class PcKeyboardLayout {
             r.add("Enter", 0x0D, "↵", 2.25f, true);
         }
 
+        if (groups.navigation && !groups.numbers) deleteRow(r, del, end, pgDn);
+
         // Bottom letter row.
-        r = r.next();
+        r = new Row(rows);
         r.modifier("ShiftL", PcModifier.SHIFT, de ? "⇧" : fr ? "Maj" : "Shift", de || fr ? 1.25f : 2.25f);
         if (de) r.add("IntlBackslash", 0xE2, "<", ">", "|", 1);
         else if (fr) r.add("IntlBackslash", 0xE2, "<", ">", null, 1);
@@ -251,44 +282,60 @@ public final class PcKeyboardLayout {
                 r.add("Slash", 0xBF, "/", "?", null, 1);
             }
         }
-        r.modifier("ShiftR", PcModifier.SHIFT, de ? "⇧" : fr ? "Maj" : "Shift", 2.75f);
-        r.at(NAV_X + 1);
-        r.add("Up", 0x26, "↑", 1, true);
+        r.modifier("ShiftR", PcModifier.SHIFT, de ? "⇧" : fr ? "Maj" : "Shift", groups.numbers ? 2.75f : 1.25f);
+        // Without the number row Backspace sits where phone keyboards have it; Shift gives up the room.
+        if (!groups.numbers) r.add("Backspace", 0x08, "⌫", 1.5f, true);
+        if (groups.navigation) {
+            r.at(NAV_X + 1);
+            r.add("Up", 0x26, "↑", 1, true);
+        }
 
-        // Space row.
-        r = r.next();
+        // Space row. With neither row above the letters Esc comes here, and Space gives up the room.
+        r = new Row(rows);
+        boolean escHere = !groups.function && !groups.numbers;
+        if (escHere) r.add("Esc", 0x1B, esc, 1.25f, false);
         r.modifier("CtrlL", PcModifier.CTRL, ctrl, 1.25f);
         r.modifier("WinL", PcModifier.WIN, "Win", 1.25f);
         r.modifier("AltL", PcModifier.ALT, "Alt", 1.25f);
-        r.add("Space", 0x20, " ", 6.25f, true);
+        r.add("Space", 0x20, " ", escHere ? 5 : 6.25f, true);
         if (de || fr) r.modifier("AltGr", PcModifier.ALTGR, "AltGr", 1.25f);
         else r.modifier("AltR", PcModifier.ALT, "Alt", 1.25f);
         r.modifier("WinR", PcModifier.WIN, "Win", 1.25f);
         r.add("Menu", 0x5D, "Menu", 1.25f, false);
         r.modifier("CtrlR", PcModifier.CTRL, ctrl, 1.25f);
-        r.at(NAV_X);
-        r.add("Left", 0x25, "←", 1, true);
-        r.add("Down", 0x28, "↓", 1, true);
-        r.add("Right", 0x27, "→", 1, true);
+        if (groups.navigation) {
+            r.at(NAV_X);
+            r.add("Left", 0x25, "←", 1, true);
+            r.add("Down", 0x28, "↓", 1, true);
+            r.add("Right", 0x27, "→", 1, true);
+        }
 
         List<List<PcKey>> frozen = new ArrayList<>();
         for (List<PcKey> row : rows) frozen.add(Collections.unmodifiableList(row));
-        return new PcKeyboardLayout(id, Collections.unmodifiableList(frozen));
+        return new PcKeyboardLayout(id, groups, Collections.unmodifiableList(frozen));
+    }
+
+    private static void insertRow(Row r, String ins, String home, String pgUp) {
+        r.at(NAV_X);
+        r.add("Ins", 0x2D, ins, 1, true);
+        r.add("Home", 0x24, home, 1, true);
+        r.add("PgUp", 0x21, pgUp, 1, true);
+    }
+
+    private static void deleteRow(Row r, String del, String end, String pgDn) {
+        r.at(NAV_X);
+        r.add("Del", 0x2E, del, 1, true);
+        r.add("End", 0x23, end, 1, true);
+        r.add("PgDn", 0x22, pgDn, 1, true);
     }
 
     /** Appends keys left to right to the current row. */
     private static final class Row {
-        private final List<List<PcKey>> rows;
         private final List<PcKey> keys = new ArrayList<>();
         private float cursor;
 
         Row(List<List<PcKey>> rows) {
-            this.rows = rows;
             rows.add(keys);
-        }
-
-        Row next() {
-            return new Row(rows);
         }
 
         void gap(float width) {

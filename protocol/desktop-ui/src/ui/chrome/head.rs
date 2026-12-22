@@ -49,7 +49,7 @@ impl Launcher {
             (Some(cover), Some(count)) => PageName {
                 over: Some(format!("{title} {count}")),
                 title: cover.name,
-                aside: cover.says.map(str::to_owned),
+                aside: cover.says.map(|words| words.into_owned()),
             },
             (_, count) => PageName {
                 over: Some(String::new()),
@@ -82,6 +82,7 @@ impl Launcher {
             Screen::Controllers => tr("Button remapping"),
             Screen::Shortcuts => tr("Keyboard shortcuts"),
             Screen::StreamHotkeys => tr("Stream hotkeys"),
+            Screen::WheelPlaces => tr("Places on the wheel"),
             Screen::About => tr("About"),
             Screen::LatencyBenchmark => tr("Latency benchmark"),
             Screen::HdrCalibration => tr("HDR display calibration"),
@@ -103,6 +104,7 @@ impl Launcher {
             | Screen::Controllers
             | Screen::Shortcuts
             | Screen::StreamHotkeys
+            | Screen::WheelPlaces
             | Screen::About
             | Screen::LatencyBenchmark
             | Screen::HdrCalibration => tr("Back to Settings"),

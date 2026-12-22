@@ -325,6 +325,7 @@ impl Streaming {
         match local_controller_action(sc26_action, self.pads_focused()) {
             Some(Action::Quit) => self.exit = Some(Exit::User),
             Some(Action::Menu) => self.guide_menu = true,
+            Some(Action::Shortcut(combo)) => self.send_pad_shortcut(pads, combo),
             _ => {}
         }
         if let Some(notice) = pads.take_sc26_permission_notice() {
@@ -462,7 +463,10 @@ impl Streaming {
                         .rumble_mixer
                         .set_device_host_amplitude(dev_amp, now_ms);
                     #[cfg(any(target_os = "ios", target_os = "tvos"))]
-                    if self.settings.device_haptics_fallback && pads.pads.is_empty() {
+                    if super::mobile_runtime::device_rumbles(
+                        self.settings.device_haptics_fallback,
+                        pads.pads.iter().map(|pad| pad.rumble_supported()),
+                    ) {
                         crate::ios_bridge::set_haptics_rumble(
                             f32::from(low_frequency) / 65535.0,
                             f32::from(high_frequency) / 65535.0,
@@ -623,15 +627,20 @@ impl Streaming {
             #[cfg(target_os = "ios")]
             ControlEvent::TextInput(notice) => {
                 if self.facts.text_input && self.settings.keyboard_follows_text_fields {
+                    let playing = self.session.input(|q| q.playing(Instant::now()));
                     self.text_field.notice_ios(
                         &notice,
                         crate::ios_bridge::known_foldable(),
                         text_field::request(true, &self.plan.info.capabilities).field_rect,
+                        playing,
                     );
                 }
             }
             #[cfg(not(target_os = "ios"))]
-            ControlEvent::TextInput(notice) => self.text_field.notice(&notice),
+            ControlEvent::TextInput(notice) => {
+                let playing = self.session.input(|q| q.playing(Instant::now()));
+                self.text_field.notice(&notice, playing);
+            }
             ControlEvent::ClipboardSync(frame) => {
                 if let Some(step) = self
                     .clipboard_sync

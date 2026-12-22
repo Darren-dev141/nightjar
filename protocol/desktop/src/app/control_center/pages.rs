@@ -41,6 +41,7 @@ pub(super) struct Host<'a> {
     pub(super) osc_editor: &'a mut ui::onscreen_pad::EditorState,
     /// Translucent On-Screen PC Keyboard overlay state.
     pub(super) pc_keyboard: &'a mut ui::pc_keyboard::PcKeyboardState,
+    pub(super) magnifier: &'a mut magnifier::StreamMagnifier,
     /// Deferred request to open the system soft keyboard after closing Control Center.
     pub(super) open_soft_keyboard: &'a mut bool,
     /// Async in-stream Privacy Curtain control (`Feature::PrivacyCurtain`).
@@ -354,10 +355,11 @@ impl Host<'_> {
     }
 
     /// What this device and the PC say is wrong with the stream right now, each in a line, with
-    /// Reconnect under them where a reconnect helps. A line goes with its cause: this device's at
-    /// once, the PC's with its next answer.
+    /// Reconnect under them where a reconnect helps. The picture's colours come last, each with the
+    /// button for the PC's remedy or its undo. A line goes with its cause: this device's at once,
+    /// the PC's with its next answer.
     fn problems(&mut self, ui: &mut egui::Ui) {
-        use nightjar_desktop_ui::ui::doctor_card::copy;
+        use nightjar_desktop_ui::ui::doctor_card::{colour_line, copy};
         for text in self.s.problems_here(self.pads) {
             cards::notice_row(ui, &text);
             ui.add_space(cards::GAP);
@@ -369,22 +371,33 @@ impl Host<'_> {
             }
             ui.add_space(cards::GAP);
         }
-        let problems = self.s.pc_problems(self.pads);
+        let page = self.s.pc_problems(self.pads);
         // A still picture draws no frames of its own: the page asks for the next look.
         ui.ctx()
             .request_repaint_after(stream::doctor_v2::PROBLEMS_EVERY);
-        for text in problems
+        for text in page
+            .problems
             .iter()
             .filter_map(|&problem| copy::problem(problem))
         {
             cards::notice_row(ui, text);
             ui.add_space(cards::GAP);
         }
-        if nightjar_policy::stream_problems::reconnect_helps(&problems) {
+        if page.reconnect {
             if menu_style::action(ui, Icon::Reconnect, tr("Reconnect"), None).clicked() {
                 reconnect(self.s);
             }
             ui.add_space(cards::GAP);
+        }
+        for line in &page.colour {
+            cards::notice_row(ui, &copy::colour(line));
+            ui.add_space(cards::GAP);
+            if let Some(press) = colour_line(ui, line) {
+                self.s.doctor_pick(stream::doctor_v2::Pick::Colour(press));
+            }
+            if line.press().is_some() {
+                ui.add_space(cards::GAP);
+            }
         }
     }
 
@@ -619,6 +632,11 @@ impl Host<'_> {
                         s.set_virtual_keyboard_open(window, false);
                         s.toggle_menu(window, pads);
                     } else {
+                        // It is closed, so changing its keys lets go of nothing.
+                        self.pc_keyboard.set_shown(
+                            ui::pc_keyboard::KeyGroups::from_settings(&s.settings),
+                            &mut Vec::new(),
+                        );
                         self.pc_keyboard.open(false);
                         // Opening VK while Control Center is open keeps the pre-menu capture state
                         // intact; `toggle_menu` closes Control Center while leaving capture off.
@@ -640,6 +658,12 @@ impl Host<'_> {
                     s.mobile.pan_y = 0.0;
                     s.needs_redraw = true;
                 }
+                // Open, it is there to be moved: the panel would cover part of it.
+                "magnifier" => {
+                    if self.magnifier.toggle(s, window) {
+                        s.toggle_menu(window, pads);
+                    }
+                }
                 "onscreen_controls" => {
                     s.toggle_onscreen_controls(pads);
                 }
@@ -652,6 +676,11 @@ impl Host<'_> {
                 }
                 "flip_screen" => {
                     s.settings.flip_screen = !s.settings.flip_screen;
+                    s.needs_redraw = true;
+                }
+                "video_output" => {
+                    // `follow_monitor` moves the picture on the next pass.
+                    s.settings.external_display = !s.on_monitor();
                     s.needs_redraw = true;
                 }
                 "audio_haptics" => {
@@ -1281,12 +1310,14 @@ fn doctor(ui: &mut egui::Ui, s: &mut Streaming, window: *mut SDL_Window) {
         replaced: look.replaced,
         technical: &look.technical,
         extra_advice: &look.extra_advice,
+        colour: &look.colour,
     };
     match doctor_card::show(ui, &view) {
         Some(Asked::Apply(remedy)) => s.doctor_pick(Pick::Apply(remedy)),
         Some(Asked::UndoBitrate) => s.doctor_pick(Pick::UndoBitrate),
         Some(Asked::UndoWifiKeepAwake) => s.doctor_pick(Pick::UndoWifiKeepAwake),
         Some(Asked::UndoResolution) => s.doctor_pick(Pick::UndoResolution),
+        Some(Asked::Colour(press)) => s.doctor_pick(Pick::Colour(press)),
         Some(Asked::Copy) => s.copy_report(&doctor_card::report(&view)),
         None => {}
     }

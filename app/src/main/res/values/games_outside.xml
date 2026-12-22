@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_games_outside">Show games outside Nightjar</string>
+    <string name="summary_games_outside">Lets a TV’s search and home screen, and Nightjar’s icon on a phone, show games of your PCs by name. Not every TV or launcher shows them. Nightjar sends the names nowhere else. A PIN lock turns this off.</string>
+    <string name="games_outside_locked">Off while the PIN lock is on</string>
+    <string name="games_outside_search">Games on your PCs</string>
+</resources>

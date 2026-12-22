@@ -5,6 +5,7 @@ use super::design_tokens as t;
 use super::frame::Form;
 use super::*;
 use egui::Shape;
+use std::borrow::Cow;
 
 /// The gap between covers in a row, and between the rows of a grid.
 pub(super) const POSTER_GAP: f32 = 16.0;
@@ -342,20 +343,24 @@ pub(super) enum Badge {
     Suspended,
     /// In the PC's library but not installed: the art steps back.
     NotInstalled,
+    /// Its store has an update to finish first. It can be played, so the art stays bright.
+    Update(console::UpdateLine),
     /// A word of its own: what a control of the PC does ("View only"), or that a game is hidden.
     Says(&'static str),
 }
 
 impl Badge {
     /// The word for it under a cover or in a line.
-    pub(super) fn words(self) -> Option<&'static str> {
-        match self {
-            Badge::None => None,
-            Badge::Running => Some(tr("Running")),
-            Badge::Suspended => Some(tr("Suspended")),
-            Badge::NotInstalled => Some(tr("Not installed")),
-            Badge::Says(words) => Some(words),
-        }
+    pub(super) fn words(self) -> Option<Cow<'static, str>> {
+        let words = match self {
+            Badge::None => return None,
+            Badge::Running => tr("Running"),
+            Badge::Suspended => tr("Suspended"),
+            Badge::NotInstalled => tr("Not installed"),
+            Badge::Update(line) => return Some(update_words(line).into()),
+            Badge::Says(words) => words,
+        };
+        Some(words.into())
     }
 
     /// The dot before that word, for a game that is on.
@@ -363,7 +368,7 @@ impl Badge {
         match self {
             Badge::Running => Some(*OK),
             Badge::Suspended => Some(*WARN),
-            Badge::None | Badge::NotInstalled | Badge::Says(_) => None,
+            Badge::None | Badge::NotInstalled | Badge::Update(_) | Badge::Says(_) => None,
         }
     }
 
@@ -374,8 +379,38 @@ impl Badge {
             Badge::Running => trf("{}, running", &[&name]),
             Badge::Suspended => format!("{name}, {}", tr("Suspended")),
             Badge::NotInstalled => trf("{}, not installed", &[&name]),
+            Badge::Update(line) => format!("{name}, {}", update_words(line)),
             Badge::Says(words) => format!("{name}, {words}"),
         }
+    }
+}
+
+/// "Update waiting, 12 GB", "Updating, 40 %".
+pub(super) fn update_words(line: console::UpdateLine) -> String {
+    use console::UpdateLine::{Paused, Updating, Waiting};
+    let percent = |value: u8| trf("{} %", &[&value]);
+    match line {
+        Waiting { bytes: Some(bytes) } => {
+            // "12 GB", not "12.0 GB".
+            let size = super::files::size(bytes).replace(".0 ", " ");
+            trf("Update waiting, {}", &[&size])
+        }
+        Updating {
+            percent: Some(done),
+        } => trf("Updating, {}", &[&percent(done)]),
+        Paused {
+            percent: Some(done),
+        } => trf("Update paused, {}", &[&percent(done)]),
+        _ => update_state(line).to_owned(),
+    }
+}
+
+/// [`update_words`] without its number, for a cover too narrow for both.
+fn update_state(line: console::UpdateLine) -> &'static str {
+    match line {
+        console::UpdateLine::Waiting { .. } => tr("Update waiting"),
+        console::UpdateLine::Updating { .. } => tr("Updating…"),
+        console::UpdateLine::Paused { .. } => tr("Update paused"),
     }
 }
 
@@ -460,7 +495,13 @@ pub(super) fn poster(
     if caption.lines > 1
         && let Some(words) = badge.words()
     {
-        caption_about(ui, at + vec2(0.0, CAPTION_LINE), words, badge.dot(), width);
+        let words = match badge {
+            Badge::Update(line) if chrome::measure(ui, &words, regular(text::LABEL)) > width => {
+                update_state(line).into()
+            }
+            _ => words,
+        };
+        caption_about(ui, at + vec2(0.0, CAPTION_LINE), &words, badge.dot(), width);
     }
     response
 }

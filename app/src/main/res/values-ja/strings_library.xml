@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="library_host_asks_named">PC は %1$s を終了する前に確認します</string>
-    <string name="library_host_asks">PC は実行中のゲームを終了する前に確認します</string>
+    <string name="library_host_asks_named">%1$s を終了する前に、PC で確認が表示されます</string>
+    <string name="library_host_asks">実行中のゲームを終了する前に、PC で確認が表示されます</string>
     <string name="library_quit_named_and_play">%1$s を終了してプレイ</string>
     <string name="library_quit_and_play">実行中のゲームを終了してプレイ</string>
     <string name="library_replace_message_named">%1$s を終了して %2$s を開始しますか？\n保存していない進行状況は失われます。</string>

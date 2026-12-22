@@ -86,9 +86,9 @@ public:
     // renderer's draw fence to be signaled before returning the slot for another decode.
     void finishPresent() { drawing_ = -1; }
 
-    // Frame Warp only: keeps the picture just shown, `index`, to draw again with a newer shift
-    // (beginRedraw()) until a newer picture is ready. reserve() takes it for a decode only then,
-    // and beginPresent() lets it go. Without hold() the schedule is as it was.
+    // Frame Warp and the magnifier: keeps the picture just shown, `index`, to draw again with a
+    // newer shift or lens (beginRedraw()) until a newer picture is ready. reserve() takes it for a
+    // decode only then, and beginPresent() lets it go. Without hold() the schedule is as it was.
     void hold(int index) {
         if (index >= 0 && index < SLOT_COUNT && !decoding_[index] && !isReady(index)) held_ = index;
     }

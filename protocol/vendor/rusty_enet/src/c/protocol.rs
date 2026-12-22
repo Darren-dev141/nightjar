@@ -10,8 +10,8 @@ use crate::{
         PEER_PACKET_THROTTLE_COUNTER, PEER_PACKET_THROTTLE_SCALE, PEER_RELIABLE_WINDOWS,
         PEER_RELIABLE_WINDOW_SIZE, PEER_UNSEQUENCED_WINDOW_SIZE, PEER_WINDOW_SIZE_SCALE,
         PROTOCOL_MAXIMUM_CHANNEL_COUNT, PROTOCOL_MAXIMUM_FRAGMENT_COUNT, PROTOCOL_MAXIMUM_MTU,
-        PROTOCOL_MAXIMUM_PEER_ID, PROTOCOL_MAXIMUM_WINDOW_SIZE, PROTOCOL_MINIMUM_CHANNEL_COUNT,
-        PROTOCOL_MINIMUM_MTU, PROTOCOL_MINIMUM_WINDOW_SIZE,
+        PROTOCOL_MAXIMUM_PACKET_COMMANDS, PROTOCOL_MAXIMUM_PEER_ID, PROTOCOL_MAXIMUM_WINDOW_SIZE,
+        PROTOCOL_MINIMUM_CHANNEL_COUNT, PROTOCOL_MINIMUM_MTU, PROTOCOL_MINIMUM_WINDOW_SIZE,
     },
     enet_free, enet_host_bandwidth_throttle, enet_list_clear, enet_list_insert, enet_list_remove,
     enet_malloc, enet_packet_destroy, enet_peer_disconnect,
@@ -1438,6 +1438,19 @@ unsafe fn enet_protocol_resend_after_silence<S: Socket>(
     {
         return;
     }
+    // With a resend cap the early resends do it, and the timeouts, which also time the test for
+    // giving up on the peer, stay.
+    if (*peer).resend_cap_multiple != 0 {
+        let sentinel = core::ptr::addr_of_mut!((*peer).sent_reliable_commands.sentinel);
+        let mut current = (*sentinel).next;
+        while current != sentinel {
+            let command: *mut ENetOutgoingCommand = current.cast();
+            current = (*current).next;
+            (*command).resend_soon = true;
+            (*peer).resent_since_acknowledge = true;
+        }
+        return;
+    }
     let base = ((*peer).round_trip_time)
         .wrapping_add(4_u32.wrapping_mul((*peer).round_trip_time_variance));
     let mut rearmed = false;
@@ -1479,8 +1492,180 @@ unsafe fn enet_protocol_resend_after_silence<S: Socket>(
         (*peer).next_timeout = next_timeout;
     }
 }
+// Rubylight: early resends, off unless `Peer::set_resend_cap` turns them on. ENet doubles a
+// command's timeout with each resend, up to two seconds, so a message sent during a network
+// outage can wait about as long again after it. With the cap, a command that went unanswered
+// is sent again no later than `resend_cap_multiple` times the round trip time plus four
+// variances after it last went out (at least `resend_cap_minimum` ms). These resends are extra
+// copies: the command stays where it is in the sent list with its sent time, timeout and
+// attempts, so ENet's own resends and its test for giving up on the peer run exactly when they
+// would without them. No copy goes out within one round trip time plus four variances of
+// another. Commands without a packet (pings, disconnects) and fragments, which are bulk data,
+// get none, and a round of them is at most EARLY_RESEND_DATAGRAMS datagrams.
+const EARLY_RESEND_DATAGRAMS: u32 = 4;
+unsafe fn enet_protocol_resend_base<S: Socket>(peer: *mut ENetPeer<S>) -> u32 {
+    ((*peer).round_trip_time)
+        .saturating_add((*peer).round_trip_time_variance.saturating_mul(4))
+        .clamp(1, 10_000)
+}
+unsafe fn enet_protocol_resend_cap<S: Socket>(peer: *mut ENetPeer<S>) -> u32 {
+    enet_protocol_resend_base(peer)
+        .saturating_mul((*peer).resend_cap_multiple)
+        .max((*peer).resend_cap_minimum)
+}
+/// When ENet's own resend of a sent command is due. One that falls right after an early resend
+/// waits until that could have been acknowledged.
+pub(crate) unsafe fn enet_protocol_resend_due<S: Socket>(
+    peer: *mut ENetPeer<S>,
+    command: *const ENetOutgoingCommand,
+) -> u32 {
+    let due = ((*command).sent_time).wrapping_add((*command).round_trip_timeout);
+    if !(*command).resent_early {
+        return due;
+    }
+    let answered = ((*command).last_sent).wrapping_add(enet_protocol_resend_base(peer));
+    if enet_time_less(due, answered) {
+        answered
+    } else {
+        due
+    }
+}
+/// When a sent command goes out again early, if it does, seen from `now`.
+unsafe fn enet_protocol_early_resend_due<S: Socket>(
+    peer: *mut ENetPeer<S>,
+    command: *const ENetOutgoingCommand,
+    now: u32,
+) -> Option<u32> {
+    if (*command).packet.is_null()
+        || (*command).command.header.command & ENET_PROTOCOL_COMMAND_MASK as u8
+            != ENET_PROTOCOL_COMMAND_SEND_RELIABLE as u8
+    {
+        return None;
+    }
+    let base = enet_protocol_resend_base(peer);
+    let wait = if (*command).resend_soon {
+        base
+    } else if (*command).send_attempts <= 1 && !(*command).resent_early {
+        // Only overdue when ENet, which looks at the oldest command's timeout, is late.
+        (*command).round_trip_timeout.max(base)
+    } else {
+        enet_protocol_resend_cap(peer)
+    };
+    let early = ((*command).last_sent).wrapping_add(wait);
+    // Leave it to ENet's own resend when that comes before a copy could be acknowledged: ENet
+    // would then wait for the copy, and give up on a dead peer at another moment. After a silence
+    // a copy can be long overdue, so count from when it could really go out. ENet looks at a
+    // command's timeout no sooner than `next_timeout`.
+    let due = ((*command).sent_time).wrapping_add((*command).round_trip_timeout);
+    let later = |a: u32, b: u32| if enet_time_less(a, b) { b } else { a };
+    let own = later(due, (*peer).next_timeout);
+    let at = later(early, now);
+    if enet_time_less(at, own) && enet_time_difference(at, own) < base {
+        return Some(own);
+    }
+    Some(early)
+}
+/// When the next early resend of a peer is due.
+pub(crate) unsafe fn enet_protocol_next_early_resend<S: Socket>(
+    peer: *mut ENetPeer<S>,
+) -> Option<u32> {
+    if (*peer).resend_cap_multiple == 0 || (*peer).state != ENET_PEER_STATE_CONNECTED {
+        return None;
+    }
+    let now = (*(*peer).host).service_time;
+    let sentinel = core::ptr::addr_of_mut!((*peer).sent_reliable_commands.sentinel);
+    let mut current = (*sentinel).next;
+    let mut next = None;
+    while current != sentinel {
+        let command: *mut ENetOutgoingCommand = current.cast();
+        current = (*current).next;
+        if let Some(due) = enet_protocol_early_resend_due(peer, command, now) {
+            next = match next {
+                Some(next) if !enet_time_less(due, next) => Some(next),
+                _ => Some(due),
+            };
+        }
+    }
+    if (*peer).early_resend_datagrams >= EARLY_RESEND_DATAGRAMS {
+        let round = ((*peer).early_resend_epoch).wrapping_add(enet_protocol_resend_cap(peer));
+        next = next.map(|next| {
+            if enet_time_less(next, round) {
+                round
+            } else {
+                next
+            }
+        });
+    }
+    next
+}
+/// Adds the early resends that are due to the datagram being built.
+unsafe fn enet_protocol_send_early_resends<S: Socket>(
+    host: *mut ENetHost<S>,
+    peer: *mut ENetPeer<S>,
+) {
+    if (*peer).resend_cap_multiple == 0 || (*peer).state != ENET_PEER_STATE_CONNECTED {
+        return;
+    }
+    let now = (*host).service_time;
+    let sentinel = core::ptr::addr_of_mut!((*peer).sent_reliable_commands.sentinel);
+    let mut current = (*sentinel).next;
+    let mut counted = false;
+    while current != sentinel {
+        let command: *mut ENetOutgoingCommand = current.cast();
+        current = (*current).next;
+        match enet_protocol_early_resend_due(peer, command, now) {
+            Some(due) if !enet_time_less(now, due) => {}
+            _ => continue,
+        }
+        if !counted {
+            if enet_time_difference(now, (*peer).early_resend_epoch)
+                >= enet_protocol_resend_cap(peer)
+            {
+                (*peer).early_resend_epoch = now;
+                (*peer).early_resend_datagrams = 0;
+            }
+            if (*peer).early_resend_datagrams >= EARLY_RESEND_DATAGRAMS {
+                return;
+            }
+        }
+        let command_size = COMMAND_SIZES
+            [((*command).command.header.command & ENET_PROTOCOL_COMMAND_MASK as u8) as usize];
+        let length = (*command).fragment_length as usize;
+        if (*host).command_count >= PROTOCOL_MAXIMUM_PACKET_COMMANDS as usize
+            || (*host).buffer_count + 1 >= BUFFER_MAXIMUM as usize
+            || ((*peer).mtu as usize).saturating_sub((*host).packet_size) < command_size + length
+        {
+            // The rest goes with the next datagram of this pass.
+            if (*host).command_count != 0 {
+                (*peer).flags =
+                    ((*peer).flags as i32 | ENET_PEER_FLAG_CONTINUE_SENDING as i32) as u16;
+            }
+            return;
+        }
+        if !counted {
+            counted = true;
+            (*peer).early_resend_datagrams += 1;
+        }
+        let slot = ((*host).commands).as_mut_ptr().add((*host).command_count);
+        *slot = (*command).command;
+        let buffer = ((*host).buffers).as_mut_ptr().add((*host).buffer_count);
+        (*buffer).data = slot.cast();
+        (*buffer).data_length = command_size;
+        let buffer = buffer.add(1);
+        (*buffer).data = ((*(*command).packet).data).add((*command).fragment_offset as usize);
+        (*buffer).data_length = length;
+        (*host).command_count += 1;
+        (*host).buffer_count += 2;
+        (*host).packet_size += command_size + length;
+        (*host).header_flags =
+            ((*host).header_flags as i32 | ENET_PROTOCOL_HEADER_FLAG_SENT_TIME as i32) as u16;
+        (*command).last_sent = now;
+        (*command).resent_early = true;
+        (*command).resend_soon = false;
+    }
+}
 // Rubylight: ENET_TIME_LESS and ENET_TIME_DIFFERENCE.
-fn enet_time_less(a: u32, b: u32) -> bool {
+pub(crate) fn enet_time_less(a: u32, b: u32) -> bool {
     a.wrapping_sub(b) >= 86400000
 }
 fn enet_time_difference(a: u32, b: u32) -> u32 {
@@ -1882,6 +2067,11 @@ unsafe fn enet_protocol_check_timeouts<S: Socket>(
         } else {
             ((*host).service_time).wrapping_sub((*outgoing_command).sent_time)
         }) < (*outgoing_command).round_trip_timeout
+            // Rubylight: an early resend just went out; see enet_protocol_resend_due.
+            || enet_time_less(
+                (*host).service_time,
+                enet_protocol_resend_due(peer, outgoing_command),
+            )
         {
             continue;
         }
@@ -2108,6 +2298,9 @@ unsafe fn enet_protocol_check_outgoing_commands<S: Socket>(
                     enet_list_remove(&mut (*outgoing_command).outgoing_command_list),
                 );
                 (*outgoing_command).sent_time = (*host).service_time;
+                (*outgoing_command).last_sent = (*host).service_time;
+                (*outgoing_command).resent_early = false;
+                (*outgoing_command).resend_soon = false;
                 (*host).header_flags = ((*host).header_flags as i32
                     | ENET_PROTOCOL_HEADER_FLAG_SENT_TIME as i32)
                     as u16;
@@ -2286,6 +2479,9 @@ unsafe fn enet_protocol_send_outgoing_commands<S: Socket>(
                             current_peer,
                             &mut sent_unreliable_commands,
                         );
+                    }
+                    if check_for_timeouts != 0_i32 {
+                        enet_protocol_send_early_resends(host, current_peer);
                     }
                     if (*host).command_count != 0_i32 as usize {
                         if (*current_peer).packet_loss_epoch == 0_i32 as u32 {

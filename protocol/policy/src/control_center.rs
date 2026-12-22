@@ -88,7 +88,9 @@ pub fn module_of(tile: &str) -> Option<Module> {
         "bitrate" | "rate_change" | "video_output" | "overlay_page" | "picture" | "color_lut"
         | "video_scaling" | "automatic_quality" | "automatic_bitrate" | "stream_size"
         | "stream_health" | "monitor_switch" | "export_statistics" | "picture_position"
-        | "flip_screen" | "zoom" | "zoom_reset" | "picture_in_picture" => Module::Picture,
+        | "flip_screen" | "zoom" | "zoom_reset" | "magnifier" | "picture_in_picture" => {
+            Module::Picture
+        }
         // Local stream volume and the PC's night mode / headphone surround sit beside the microphone.
         "stream_volume" | "microphone" | "mic_button" | "mic_input_device" | "night_mode"
         | "headphone_surround" | "audio_haptics" | "controller_audio" => Module::Audio,
@@ -621,7 +623,7 @@ mod tests {
         for id in ["pc_keyboard", "mouse_cursor", "keyboard_keys"] {
             assert_eq!(module_of(id), Some(Module::Controller));
         }
-        for id in ["zoom", "zoom_reset", "picture_in_picture"] {
+        for id in ["zoom", "zoom_reset", "magnifier", "picture_in_picture"] {
             assert_eq!(module_of(id), Some(Module::Picture));
         }
         let (module, index) = d.hotkey(Hotkey::X).unwrap();

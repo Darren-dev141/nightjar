@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_link_copy">拷貝連結</string>
+    <string name="play_link_copy_note">從備忘錄或其他 App 開啟 Nightjar 中這個遊戲的頁面，然後按一下「開始玩」即可啟動。</string>
+    <string name="play_link_copied">已拷貝連結</string>
+    <string name="play_link_copy_failed">無法拷貝連結</string>
+    <string name="play_link_failed">無法打開連結</string>
+    <string name="play_link_newer">此連結由較新版本的 Nightjar 建立。請更新 Nightjar，然後重新打開連結。</string>
+    <string name="play_link_invalid">此遊戲連結已損壞。請從遊戲頁面重新拷貝。</string>
+    <string name="play_link_not_paired">此連結對應的電腦尚未配對。請先配對，然後重新打開連結。</string>
+    <string name="play_link_no_pc">此連結對應的電腦不在此裝置上。請先新增，然後重新打開連結。</string>
+    <string name="play_link_no_game">Nightjar 在那部電腦上不認識這個遊戲。請先在 Nightjar 中開啟該電腦一次，然後重新開啟連結。</string>
+</resources>

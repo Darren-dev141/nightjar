@@ -34,7 +34,7 @@ use sink::{Direct, Sink};
 use super::net::{self, NextSocket, PingHandle, Pinger, REBIND_WAIT};
 use super::shared::{JoinOutcome, TEARDOWN_JOIN_BUDGET, join_bounded, join_bounded_outcome};
 use super::trace::{PacketTrace, Stream};
-use super::{DecodeStatus, Shared, VideoDecoder, error, now_us};
+use super::{DecodeStatus, Shared, Timeline, VideoDecoder, error, now_us};
 use crate::control::driver::ControlHandle;
 #[cfg(test)]
 use crate::video::Frame;
@@ -113,12 +113,35 @@ pub struct VideoShared {
     pub(super) reanchor: Mutex<ReanchorState>,
     /// Lock-free mirror of `reanchor.gate.is_holding()` so clean streams pay zero mutex overhead.
     pub(super) reanchor_active: AtomicBool,
+    /// The launch that ends with this stream's first frame, and where its line is logged.
+    launch: Option<(Arc<Timeline>, Arc<Shared>)>,
 }
 
 impl VideoShared {
     #[cfg(test)]
     pub fn new(receiver: VideoReceiver) -> Self {
         Self::with_queue_bound(receiver, DECODE_UNIT_QUEUE_BOUND)
+    }
+
+    /// Logs `launch` once the decoder took the first frame.
+    pub(super) fn with_launch(mut self, launch: Arc<Timeline>, session: Arc<Shared>) -> Self {
+        self.launch = Some((launch, session));
+        self
+    }
+
+    /// Hands a frame to the decoder with `submit`, and counts it.
+    pub(super) fn submitted<T>(&self, submit: impl FnOnce() -> T) -> T {
+        let earlier = self.counters.submitted.fetch_add(1, Ordering::Relaxed);
+        let Some((timeline, session)) = self.launch.as_ref().filter(|_| earlier == 0) else {
+            return submit();
+        };
+        let status = timeline.step("first decode", submit);
+        if let Some((total, steps)) = timeline.finish() {
+            session.log(&format!(
+                "Launch timing: the decoder took the first frame after {total} ms (step=start+duration in ms): {steps}"
+            ));
+        }
+        status
     }
 
     /// With a decode-unit queue of at most [`decode_queue_bound`]`(bound)` frames.
@@ -137,6 +160,7 @@ impl VideoShared {
                 losses: std::collections::VecDeque::new(),
             }),
             reanchor_active: AtomicBool::new(false),
+            launch: None,
         }
     }
 
@@ -681,6 +705,9 @@ fn receive_thread(
                 "Received first video packet after {} ms",
                 waiting_since.elapsed().as_millis()
             ));
+            if let Some((timeline, _)) = &shared.launch {
+                timeline.mark("first packet");
+            }
             Instant::now()
         });
         if !shared.key_frame.load(Ordering::Relaxed) && first.elapsed() >= FIRST_FRAME_TIMEOUT {
@@ -1075,8 +1102,7 @@ fn decode_loop(
             route_signals(&mut signals);
             continue;
         }
-        shared.counters.submitted.fetch_add(1, Ordering::Relaxed);
-        let status = decoder.submit(&frame);
+        let status = shared.submitted(|| decoder.submit(&frame));
         let need_idr = status == DecodeStatus::NeedIdr;
         let decoded_idr = status == DecodeStatus::Ok
             && (std::mem::take(&mut skipped_idr) || frame.frame_type == FrameType::Idr);

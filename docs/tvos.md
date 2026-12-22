@@ -2,7 +2,7 @@
 
 [Nightjar docs](index.md) › [Get started](index.md#get-started) · [Building](building.md) · [Code map](code-map.md) · [iOS and iPadOS](ios.md)
 
-Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s VideoToolbox decoder, Metal renderer and audio session, with the TV layout shared with webOS. To install it, download `nightjar-tvos-<version>-arm64.ipa` from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) and re-sign it with an Apple TV provisioning profile using Sideloadly or another compatible tool. Pair the Apple TV with the computer over your network first. With a free Apple ID the signature lasts 7 days, then you have to sign the app again. Releases up to 8.0.1 have no Apple TV package.
+Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s VideoToolbox decoder, Metal renderer and audio session, with the TV layout shared with webOS. To install it, download `nightjar-tvos-<version>-arm64.ipa` from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) and re-sign it with an Apple TV provisioning profile using Sideloadly or another compatible tool. Pair the Apple TV with the computer over your network first. With a free Apple ID the signature lasts 7 days, then you have to sign the app again. Releases up to 8.0.1 have no Apple TV package. It follows a new release by some hours.
 
 ## Controls
 
@@ -11,6 +11,8 @@ Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s V
 - Connect an Xbox, DualSense, DualShock 4 or MFi controller with an extended gamepad profile to play. Nightjar keeps the remote out of the PC’s controller list. Button hints follow the remote, game controller or keyboard you used last.
 
 Settings lists each section separately. Apple TV leaves out Workstation Mode, touch controls, microphone and clipboard sharing, USB forwarding, file pickers, PIN setup and battery and mobile data options. When a link needs a browser, Nightjar shows the address so you can open it on another device.
+
+Nightjar looks for a new stable release when it starts, at most every 12 hours, and says so. Download and sign it on your computer as before. Turn this off under Settings › App › **Check for updates automatically**.
 
 ## Where settings are kept
 

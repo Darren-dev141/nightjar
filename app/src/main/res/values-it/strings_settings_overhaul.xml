@@ -8,9 +8,9 @@
     <string name="settings_hide_details">Nascondi dettagli</string>
     <string name="settings_essentials">Essenziali</string>
     <string name="settings_only_changes">Solo le impostazioni modificate qui sostituiscono quelle predefinite.</string>
-    <string name="settings_overrides">Eccezioni e profili</string>
-    <string name="settings_reset_overrides">Reimposta eccezioni</string>
+    <string name="settings_overrides">Personalizzazioni e profili</string>
+    <string name="settings_reset_overrides">Ripristina personalizzazioni</string>
     <string name="game_uses_defaults">Usa le impostazioni predefinite</string>
-    <string name="game_uses_overrides">Impostazioni specifiche per questo gioco</string>
+    <string name="game_uses_overrides">Personalizzazioni per questo gioco</string>
     <string name="game_uses_pc">Usa le impostazioni di questo PC</string>
 </resources>

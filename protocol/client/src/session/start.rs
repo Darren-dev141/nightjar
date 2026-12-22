@@ -140,6 +140,8 @@ pub(super) fn start(
     // The addresses are probed at once (`net::probe`). Only an alternate RTSP port is tried a
     // second time, a second later, as the C core does: the host may not listen on it yet,
     // while the standard ports always listen.
+    let timeline = config.timeline.clone();
+    let began = Instant::now();
     let remote = net::resolve(&host.address, test_ports)
         .or_else(|e| {
             if rtsp_port == rtsp::DEFAULT_RTSP_PORT {
@@ -165,6 +167,7 @@ pub(super) fn start(
     check_interrupt(Stage::NameResolution)?;
     let local = net::local_address_toward(net::with_port(remote, rtsp_port))
         .map_err(|e| fail(Stage::NameResolution, io_code(&e), e.to_string()))?;
+    timeline.took("address", began, began.elapsed());
     parts.remote = Some(remote);
     parts.local = Some(local);
     listener.stage_complete(Stage::NameResolution);
@@ -195,16 +198,23 @@ pub(super) fn start(
     let mut rtsp_address = remote;
     rtsp_address.set_port(handshake.rtsp_port());
     let interrupted = interrupt.flag.clone();
-    while let Some(request) = handshake.next_request().map_err(rtsp_fail)? {
-        let response = rtsp::transact(
-            rtsp_address,
-            &request,
-            &interrupted,
-            config.network_priority,
-            |m| listener.warn(m),
-        )
-        .map_err(rtsp_fail)?;
-        handshake.handle_response(&response).map_err(rtsp_fail)?;
+    loop {
+        let requests = handshake.next_requests().map_err(rtsp_fail)?;
+        if requests.is_empty() {
+            break;
+        }
+        let responses = timeline
+            .step("rtsp", || {
+                rtsp::transact_together(
+                    rtsp_address,
+                    &requests,
+                    &interrupted,
+                    config.network_priority,
+                    |m| listener.warn(m),
+                )
+            })
+            .map_err(rtsp_fail)?;
+        handshake.handle_responses(&responses).map_err(rtsp_fail)?;
         if parts.audio_socket.is_none()
             && let Some(port) = handshake.audio_port()
         {
@@ -241,11 +251,14 @@ pub(super) fn start(
     listener.host_control_messages(&outcome.host_control_messages);
     listener.capture_timing(outcome.capture_timing);
     listener.host_packed444_modes(outcome.host_packed444_modes);
-    listener.announced_hdr_format(if outcome.dolby_vision_full_range {
-        outcome.hdr_format | rubylight_protocol::hdr::DV_81_FULL_RANGE
-    } else {
-        outcome.hdr_format
-    });
+    let mut hdr_format = outcome.hdr_format;
+    if outcome.dolby_vision_full_range {
+        hdr_format |= rubylight_protocol::hdr::DV_81_FULL_RANGE;
+    }
+    if outcome.packed_hdr10_plus {
+        hdr_format |= rubylight_protocol::hdr::PACKED_HDR10_PLUS;
+    }
+    listener.announced_hdr_format(hdr_format);
     listener.stage_complete(Stage::RtspHandshake);
     check_interrupt(Stage::RtspHandshake)?;
     ping_audio_after_play(parts.audio_pinger.as_ref());
@@ -335,10 +348,10 @@ pub(super) fn start(
             .shared
             .log("Video arrival feedback is on: the host adapts to the network from it");
     }
-    let video_shared = Arc::new(video::VideoShared::with_queue_bound(
-        receiver,
-        config.decode_queue_bound,
-    ));
+    let video_shared = Arc::new(
+        video::VideoShared::with_queue_bound(receiver, config.decode_queue_bound)
+            .with_launch(timeline.clone(), parts.shared.clone()),
+    );
     if video_shared.queue.bound() != DECODE_UNIT_QUEUE_BOUND {
         parts.shared.log(&format!(
             "Decode queue holds up to {} frames (setting); a decoder that takes frames directly has none",
@@ -358,16 +371,17 @@ pub(super) fn start(
         capture_timing: outcome.capture_timing,
         chacha20_key: chacha_session_key,
     };
-    let (client, control) =
-        driver::connect(driver_config, caps, &stream.remote_input_aes_key, options).map_err(
-            |e| {
-                let code = match &e {
-                    driver::ConnectError::Io(io) => io_code(io),
-                    _ => error::FAILED,
-                };
-                fail(Stage::ControlStreamStart, code, e.to_string())
-            },
-        )?;
+    let (client, control) = timeline
+        .step("control", || {
+            driver::connect(driver_config, caps, &stream.remote_input_aes_key, options)
+        })
+        .map_err(|e| {
+            let code = match &e {
+                driver::ConnectError::Io(io) => io_code(io),
+                _ => error::FAILED,
+            };
+            fail(Stage::ControlStreamStart, code, e.to_string())
+        })?;
     parts.control = Some(control.clone());
     if let Some(warp) = config.frame_warp.as_ref().filter(|_| !config.remote_monitor) {
         if stream.fps > 0 {
@@ -481,7 +495,7 @@ pub(super) fn start(
             color_range: stream.color_range,
         };
         let video_fail = |code: i32, message: String| fail(Stage::VideoStreamStart, code, message);
-        if let Err(code) = decoder.setup(&setup) {
+        if let Err(code) = timeline.step("decoder", || decoder.setup(&setup)) {
             return Err(video_fail(code, "the video decoder setup failed".into()));
         }
         let socket = match net::bind_udp_sized(local, video_buffer, Qos::Video, config.network_priority, |m| {
@@ -504,7 +518,7 @@ pub(super) fn start(
                 return Err(video_fail(io_code(&e), e.to_string()));
             }
         };
-        decoder.start();
+        timeline.step("decoder start", || decoder.start());
         let start = video::VideoStart {
             socket,
             target: video_target,
@@ -582,7 +596,7 @@ pub(super) fn start(
             pcm_format,
         };
         let audio_fail = |code: i32, message: String| fail(Stage::AudioStreamStart, code, message);
-        if let Err(code) = renderer.init(&setup) {
+        if let Err(code) = timeline.step("audio", || renderer.init(&setup)) {
             return Err(audio_fail(code, "the audio renderer init failed".into()));
         }
         renderer.start();

@@ -19,6 +19,7 @@ pub mod gui;
 pub mod host_page;
 pub mod hosts_model;
 pub mod input_source;
+pub mod lens_frame;
 pub mod live_glass;
 pub mod menu_style;
 pub mod nav_repeat;

@@ -12,4 +12,5 @@
     <string name="settings_profile_unsaved_context">Ungespeicherte Änderungen für diesen PC</string>
     <string name="settings_profile_reset_message">Standardwerte für alle PCs verwenden. Speichere, um diese Änderung auf diesen PC anzuwenden.</string>
     <string name="settings_profile_display_immediate">Der Displaymodus wird in seinem Dialog separat gespeichert.</string>
+    <string name="settings_search_also">Auch: %1$s</string>
 </resources>

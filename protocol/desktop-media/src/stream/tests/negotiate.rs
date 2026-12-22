@@ -237,7 +237,7 @@ fn a_chosen_bitrate_below_pyrowaves_minimum_is_warned_in_the_settings() {
     assert_eq!(
         german.as_deref(),
         Some(
-            "PyroWave liegt unter dem Niveau, auf dem die Testbilder des Projekts Details behielten: 187 Mbit/s oder mehr bei 1920x1080, 60 fps. Text und Texturen können Details verlieren; erhöhe die Bitrate oder nutze HEVC oder AV1."
+            "PyroWave liegt unter dem Niveau, auf dem die Testbilder des Projekts Details behielten: 187 Mbit/s oder mehr bei 1920x1080, 60 FPS. Text und Texturen können Details verlieren; erhöhe die Bitrate oder nutze HEVC oder AV1."
         )
     );
     assert_eq!(
@@ -307,7 +307,7 @@ fn a_pyrowave_link_notice_names_the_mode_the_rate_and_the_link() {
     });
     assert_eq!(
         german,
-        "PyroWave bei 3840×2160 mit 120 fps verlangt 1493 Mbps; das kann mehr sein, als diese Verbindung trägt (900 Mbps). Senke die Auflösung oder Bildrate oder nutze HEVC oder AV1."
+        "PyroWave bei 3840×2160 mit 120 FPS verlangt 1493 Mbit/s; das ist vielleicht mehr, als diese Verbindung schafft (900 Mbit/s). Senke die Auflösung oder Bildrate oder nutze HEVC oder AV1."
     );
     // 1080p60 is far under the unknown link's cap, and a chosen rate above it is named too.
     assert_eq!(
@@ -902,7 +902,7 @@ fn a_codec_this_device_does_not_decode_is_told_with_the_one_streamed() {
     });
     assert_eq!(
         german.map(|(_, n)| n).as_deref(),
-        Some("Dieses Gerät decodiert HEVC nicht, daher nutzt Nightjar H.264.")
+        Some("Dieses Gerät dekodiert HEVC nicht, daher nutzt Nightjar H.264.")
     );
 }
 
@@ -972,7 +972,7 @@ fn packed_full_chroma_on_av1_that_streams_hevc_is_told() {
     assert_eq!(
         german.map(|(_, n)| n).as_deref(),
         Some(
-            "4:4:4-Vollfarbe kann AV1 mit diesem PC und Gerät nicht nutzen, daher nutzt Nightjar HEVC."
+            "4:4:4-Vollfarbe geht mit diesem PC und Gerät nicht mit AV1, daher nutzt Nightjar HEVC."
         )
     );
 }
@@ -1278,6 +1278,99 @@ fn a_chosen_pyrowave_that_does_not_stream_is_logged_and_told() {
         german.as_deref(),
         Some("Dieser PC bietet PyroWave nicht an, daher nutzt Nightjar HEVC.")
     );
+}
+
+/// HDR was on and the stream ran in 8-bit SDR, as with a PC set to HEVC without Main10, and the
+/// start said nothing.
+#[test]
+fn a_stream_that_lost_hdr_says_so_once_per_pc() {
+    let hdr = |codec| Settings {
+        codec,
+        hdr: true,
+        ..Default::default()
+    };
+    let text = "The PC and this device share no HDR codec, so the stream is in SDR.";
+    for codec in [
+        CodecPreference::Auto,
+        CodecPreference::Hevc,
+        CodecPreference::Av1,
+        CodecPreference::PyroWave,
+        CodecPreference::PyroWave444,
+    ] {
+        for (negotiated, told) in [
+            (VIDEO_FORMAT_H264, true),
+            (VIDEO_FORMAT_H265, true),
+            (VIDEO_FORMAT_AV1_MAIN8, true),
+            (VIDEO_FORMAT_PYROWAVE, true),
+            (VIDEO_FORMAT_H265_MAIN10, false),
+            (VIDEO_FORMAT_AV1_MAIN10, false),
+            (VIDEO_FORMAT_PYROWAVE_MAIN10, false),
+        ] {
+            assert_eq!(
+                hdr_notice(&hdr(codec), negotiated).as_deref(),
+                told.then_some(text),
+                "{codec:?} streaming {negotiated:#x}"
+            );
+            let sdr = Settings {
+                hdr: false,
+                ..hdr(codec)
+            };
+            assert_eq!(hdr_notice(&sdr, negotiated), None, "HDR off");
+        }
+    }
+    assert_eq!(
+        hdr_notice(&hdr(CodecPreference::H264), VIDEO_FORMAT_H264),
+        None,
+        "H.264 was chosen, which has no HDR"
+    );
+    // Once per PC, until HDR streams from it; a 10-bit SDR stream is no HDR.
+    let mut pc = HostRecord::default();
+    let mut notice = |hdr, lost, format| hdr_lost_notice(&mut pc, hdr, lost, format);
+    let first = (Some(text.to_owned()), true);
+    assert_eq!(notice(true, Some(text), VIDEO_FORMAT_H265), first);
+    let quiet = (None, false);
+    assert_eq!(notice(true, Some(text), VIDEO_FORMAT_H265), quiet);
+    assert_eq!(notice(false, None, VIDEO_FORMAT_H265_MAIN10), quiet);
+    assert_eq!(notice(true, Some(text), VIDEO_FORMAT_H265), quiet);
+    assert_eq!(notice(true, None, VIDEO_FORMAT_H265_MAIN10), (None, true));
+    assert_eq!(notice(true, Some(text), VIDEO_FORMAT_H265), first);
+}
+
+/// A PC tests each PyroWave mode on its own, so one can have 8-bit PyroWave and no 10-bit. The
+/// handshake takes PyroWave first: an HDR stream ran in 8-bit SDR although both ends had HEVC HDR.
+#[test]
+fn hdr_stays_when_the_pcs_pyrowave_has_none() {
+    let offered = |codec, hdr, scm| plain_formats(codec, hdr, scm, color_probe::BASE_FORMATS);
+    let hevc = SCM_H264 | SCM_HEVC | SCM_HEVC_MAIN10;
+    let hevc_formats = VIDEO_FORMAT_H264 | VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10;
+    for codec in [CodecPreference::PyroWave, CodecPreference::PyroWave444] {
+        let scm = hevc | SCM_PYROWAVE | SCM_PYROWAVE_444;
+        let formats = offered(codec, true, scm);
+        assert_eq!(formats, hevc_formats, "HEVC HDR instead of 8-bit PyroWave");
+        let (log, notice) =
+            pyrowave_fallback(codec, (scm, scm), formats, VIDEO_FORMAT_H265_MAIN10).expect("told");
+        assert!(log.contains("the host has no PyroWave HDR"), "{log}");
+        assert!(
+            notice.starts_with("This PC has no PyroWave HDR, so the HDR stream uses HEVC"),
+            "{notice}"
+        );
+        // PyroWave stays without HDR, with a PyroWave HDR mode, and where no codec has HDR.
+        assert_ne!(
+            offered(codec, false, scm) & VIDEO_FORMAT_MASK_PYROWAVE,
+            0,
+            "SDR"
+        );
+        assert_ne!(
+            offered(codec, true, scm | SCM_PYROWAVE_MAIN10) & VIDEO_FORMAT_PYROWAVE_MAIN10,
+            0
+        );
+        assert_ne!(
+            offered(codec, true, scm & !SCM_HEVC_MAIN10) & VIDEO_FORMAT_MASK_PYROWAVE,
+            0
+        );
+        // A PC that lists no codecs may have it.
+        assert_ne!(offered(codec, true, 0) & VIDEO_FORMAT_PYROWAVE_MAIN10, 0);
+    }
 }
 
 #[test]

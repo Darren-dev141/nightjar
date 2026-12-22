@@ -91,9 +91,10 @@ impl NumpadState {
         }
     }
 
-    /// Appends a digit `'0'..='9'` or decimal separator `'.'` (when decimals are allowed).
+    /// Appends a digit `'0'..='9'` or decimal separator `'.'` (when decimals are allowed). A comma
+    /// is one too: it is what the number block of a German or French keyboard types.
     pub fn push_char(&mut self, ch: char) {
-        if ch == '.' {
+        if matches!(ch, '.' | ',') {
             if !self.allow_decimal {
                 return;
             }
@@ -389,7 +390,7 @@ pub fn show(ctx: &Context) {
         i.events.retain(|ev| match ev {
             egui::Event::Text(s) => {
                 for ch in s.chars() {
-                    if ch.is_ascii_digit() || ch == '.' {
+                    if ch.is_ascii_digit() || matches!(ch, '.' | ',') {
                         typed.push(ch);
                     }
                 }
@@ -519,6 +520,13 @@ mod tests {
         pad.push_char('.'); // duplicate decimal ignored
         assert_eq!(pad.buffer, "85.5");
         assert_eq!(pad.confirm(), 85.5);
+
+        // A German number block types a comma: 8,5 is not 85.
+        let mut comma = NumpadState::open(id, 20.0, 0.5, 500.0, 0.5, true);
+        for ch in "8,5".chars() {
+            comma.push_char(ch);
+        }
+        assert_eq!(comma.confirm(), 8.5);
 
         pad.backspace();
         pad.backspace();

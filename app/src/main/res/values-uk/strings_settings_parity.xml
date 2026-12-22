@@ -9,7 +9,7 @@
         <item>Увімкнено</item>
     </string-array>
     <string name="title_controllers">Контролери</string>
-    <string name="summary_controllers">Окремі гравці призначає кожному контролеру свій слот. Один гравець об’єднує всі контролери в Гравця 1; Вимкнено вимикає введення з контролерів.</string>
+    <string name="summary_controllers">«Окремі гравці» дає кожному контролеру власне місце. «Один гравець» об’єднує всі контролери в Гравця 1; «Вимкнено» вимикає введення з контролерів.</string>
     <string-array name="controllers_names">
         <item>Вимкнено</item>
         <item>Один гравець</item>
@@ -32,14 +32,14 @@
     <string name="settings_category_connection">З’єднання</string>
     <string name="sharp_color_unavailable_pc">Цей ПК не підтримує повний колір 4:4:4.</string>
     <string name="sharp_color_unavailable_device">Цей пристрій не підтримує повний колір 4:4:4.</string>
-    <string name="sharp_color_stopped">Повний колір 4:4:4 зупинено. Перепід’єднання у стандартному кольорі.</string>
+    <string name="sharp_color_stopped">Повний колір 4:4:4 зупинено. Повторне підключення зі звичайним кольором.</string>
     <string name="sharp_color_hdr_dropped">Трансляція в SDR, оскільки цей ПК не підтримує HDR із повним кольором 4:4:4.</string>
-    <string name="hint_show_onscreen_controls">Показувати сенсорний геймпад поверх екрана для гри без фізичного контролера. Зменште Непрозорість, щоб краще бачити гру.</string>
+    <string name="hint_show_onscreen_controls">Показує поверх трансляції сенсорний геймпад для гри без фізичного контролера. Зменште «Непрозорість», щоб краще бачити гру.</string>
     <string name="hint_mouse_speed">Швидкість курсора для фізичної миші. Сенсорні режими мають окремі налаштування швидкості.</string>
     <string name="hint_trackpad_speed">Швидкість вказівника й камери в сенсорних режимах трекпада та на екранному тачпаді. Вище — швидший рух, але менша точність.</string>
     <string name="hint_local_cursor_speed">Швидкість вказівника в сенсорному режимі Локальний курсор. Стандартно відповідає руху пальця 1:1.</string>
     <string name="hint_pc_keyboard_size">Висота екранної клавіатури ПК. Більша дає більші клавіші; менша відкриває більше гри.</string>
-    <string name="hint_pc_keyboard_opacity">Прозорість екранної клавіатури ПК. Менші значення краще показують гру під клавіатурою.</string>
+    <string name="hint_pc_keyboard_opacity">Непрозорість екранної клавіатури ПК. Що менше значення, то краще видно гру під клавіатурою.</string>
     <string name="hint_vibrate_osc">Вібрувати при натисканні сенсорних кнопок (якщо увімкнено системний тактильний відгук) і при вібрації гри без фізичного контролера.</string>
     <string name="hint_show_guide_button">Додати кнопку Guide (Home/PS) на екранний геймпад.</string>
     <string name="hint_host_audio">Відтворювати звук гри на динаміках ПК одночасно з цим пристроєм.</string>

@@ -26,13 +26,13 @@
         <item quantity="many">%d posti liberi</item>
         <item quantity="other">%d posti liberi</item>
     </plurals>
-    <string name="coop_cannot_join">Questo dispositivo non può unirsi a questa sessione ora.</string>
+    <string name="coop_cannot_join">Al momento questo dispositivo non può unirsi a questa sessione.</string>
     <string name="coop_return">Torna al tuo posto</string>
     <string name="coop_return_note">Giocatore %1$d</string>
     <string name="coop_refresh">Controlla di nuovo</string>
     <string name="coop_joining">Accesso a %1$s…</string>
-    <string name="coop_unavailable_no_reason">Il PC non può eseguire sessioni co-op ora.</string>
-    <string name="coop_problem_permission">«Can join co-op games» è disattivato per questo dispositivo</string>
+    <string name="coop_unavailable_no_reason">Al momento il PC non può eseguire sessioni co-op.</string>
+    <string name="coop_problem_permission">«Partecipazione alla co-op» è disattivata per questo dispositivo</string>
     <string name="coop_problem_refused">%1$s ha rifiutato l’accesso</string>
     <string name="coop_problem_gone">La sessione co-op non esiste più</string>
     <string name="coop_problem_busy">Il co-op è occupato su %1$s</string>

@@ -54,6 +54,153 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
     assert!(wake_allowed(&launcher, &model, a));
 }
 
+/// Pair, Cancel, Pair again: the PC ends the first request while the second PIN is on the screen.
+#[test]
+fn an_older_pairings_answer_leaves_the_new_pin_on_the_screen() {
+    use super::events::pairing_ended;
+    use super::{Display, Launcher};
+    use nightjar_desktop_ui::ui::Dialog;
+
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 60.0,
+        refresh_reported: true,
+    };
+    let mut launcher = Launcher::new(
+        Settings::default(),
+        Default::default(),
+        Default::default(),
+        display,
+    );
+    let pairing = crate::pairing::Attempts::default();
+    let shown = |launcher: &Launcher| match &launcher.dialog {
+        Dialog::Pairing { host: 7, pin } => Some(pin.clone()),
+        _ => None,
+    };
+
+    let first = pairing.begin();
+    pairing.cancel();
+    let second = pairing.begin();
+    launcher.dialog = Dialog::Pairing {
+        host: 7,
+        pin: "2222".into(),
+    };
+    for late in [Err("The PC ended the pairing.".to_owned()), Ok(())] {
+        assert!(!pairing_ended(&mut launcher, &pairing, 7, first, late));
+        assert_eq!(shown(&launcher).as_deref(), Some("2222"));
+    }
+    assert!(pairing_ended(&mut launcher, &pairing, 7, second, Ok(())));
+    assert_eq!(shown(&launcher), None);
+}
+
+/// "Startup screen" Home: the TV's app starts on the PC list, and goes on to Home when a PC's
+/// library comes in before the player did anything.
+#[test]
+fn the_start_goes_on_to_home_once_a_library_is_there() {
+    use super::events::opens_home;
+    use super::{Display, Launcher, UiHosts};
+    use nightjar_desktop_config::config::HostRecord;
+    use nightjar_desktop_ui::ui::Screen;
+
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 60.0,
+        refresh_reported: true,
+    };
+    let mut launcher = Launcher::new(
+        Settings::default(),
+        Default::default(),
+        Default::default(),
+        display,
+    );
+    let paired = HostRecord {
+        server_certificate: Some("pem".into()),
+        ..Default::default()
+    };
+    let mut model = UiHosts::without_discovery(vec![paired], std::sync::Arc::new(|| {}));
+    assert!(
+        !opens_home(true, &launcher, &model),
+        "no library to show yet"
+    );
+    model.list[0].native.library = Some(std::sync::Arc::new(
+        serde_json::from_value(serde_json::json!({
+            "revision": "r1",
+            "games": [{
+                "install_id": "a", "app_id": 7, "title": "Racing Game", "game_id": null,
+                "store": null, "installed": true, "running": false,
+                "artwork": {"cover": null, "hero": null, "version": ""},
+                "last_played": null, "playtime_minutes": null, "collections": []
+            }]
+        }))
+        .unwrap(),
+    ));
+    assert!(opens_home(true, &launcher, &model));
+    assert!(
+        !opens_home(false, &launcher, &model),
+        "the player is already choosing"
+    );
+    launcher.go(Screen::Settings);
+    assert!(!opens_home(true, &launcher, &model));
+    launcher.go(Screen::Hosts);
+    launcher.settings.console_home = false;
+    assert!(
+        !opens_home(true, &launcher, &model),
+        "Show my PCs stays on the PCs"
+    );
+}
+
+/// The overlay and the hidden warnings chosen for one PC hold for its streams, not only the main
+/// settings'.
+#[test]
+fn a_stream_shows_what_its_pc_chose() {
+    use super::command::start_settings;
+    use super::overlay::StreamShows;
+    use super::{Display, Launcher};
+    use nightjar_desktop_config::config::HostRecord;
+
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 60.0,
+        refresh_reported: true,
+    };
+    let launcher = Launcher::new(
+        Settings::default(),
+        Default::default(),
+        Default::default(),
+        display,
+    );
+    let plain = HostRecord::default();
+    let own = HostRecord {
+        settings: Some(
+            serde_json::from_value(serde_json::json!({
+                "overlay": true, "overlay_opacity": 40, "hide_connection_warnings": false
+            }))
+            .unwrap(),
+        ),
+        ..Default::default()
+    };
+    let shows = |pc: &HostRecord| StreamShows::of(&start_settings(&launcher, pc, "", 1));
+    assert_eq!(
+        shows(&plain),
+        StreamShows {
+            overlay: false,
+            overlay_opacity: 100,
+            hide_warnings: true
+        }
+    );
+    assert_eq!(
+        shows(&own),
+        StreamShows {
+            overlay: true,
+            overlay_opacity: 40,
+            hide_warnings: false
+        }
+    );
+}
+
 #[test]
 fn waking_a_pc_goes_on_until_it_answers_and_offers_to_retry() {
     use super::command::{wake_check_due, wake_timed_out};
@@ -229,6 +376,30 @@ fn the_way_back_into_a_stream_only_resumes_it() {
             }
         );
     }
+}
+
+/// Remote Monitor runs beside a game: a resume would ask the PC for a game it is not.
+#[test]
+fn the_way_back_into_a_control_tile_starts_it_again() {
+    let monitor = LaunchSpec {
+        host: 3,
+        app: 9,
+        intent: LaunchIntent {
+            control_tile: true,
+            confirm_replace: true,
+            ..Default::default()
+        },
+    };
+    let again = monitor.again();
+    assert_eq!((again.host, again.app), (3, 9));
+    assert_eq!(
+        again.intent,
+        LaunchIntent {
+            control_tile: true,
+            ..Default::default()
+        }
+    );
+    assert_eq!(again.again(), again);
 }
 
 #[test]

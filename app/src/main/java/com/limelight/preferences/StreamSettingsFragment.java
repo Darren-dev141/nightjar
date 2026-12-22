@@ -304,6 +304,7 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         boolean controllers = SettingRules.controllersOn(prefs);
         for (String key : SettingRules.CONTROLLER_ROWS) setShown(key, controllers);
         boolean controllerMouse = SettingRules.controllerMouseApplies(prefs);
+        setShown("radial_wheel_places", SettingRules.radialWheelApplies(prefs));
         setShown("analog_scrolling", controllerMouse);
         setShown("checkbox_mouse_emulation_fixed_step", controllerMouse);
         setShown(PreferenceConfiguration.MOUSE_EMULATION_SENSITIVITY_PREF_STRING, controllerMouse);
@@ -565,6 +566,8 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
             searchSummariesStale = true;
         }
         updateSimpleScreenSummary();
+        // The PIN lock's own page is one of the places the player comes back from.
+        StreamSettingsRowBindings.showGamesOutside(this);
         // Microphone access can be withdrawn in Android settings; the switch follows it.
         SwitchPreference mic = (SwitchPreference) findPreference(PreferenceConfiguration.ENABLE_MIC_PREF_STRING);
         boolean micRevoked = false;

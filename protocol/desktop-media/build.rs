@@ -177,6 +177,7 @@ fn main() {
             ("macos_activity", "src/stream/macos_activity.m", true),
             ("vt444_presenter", "src/metal/vt444_presenter.m", false),
             ("ios_bridge", "src/ios_bridge.m", true),
+            ("ios_monitor", "src/ios_bridge/monitor.m", true),
         ];
         let mut objects = Vec::with_capacity(objc_sources.len());
         for (name, rel, strict) in objc_sources {
@@ -237,9 +238,11 @@ fn main() {
         if !ios_sim {
             println!("cargo:rustc-link-lib=framework=MetalFX");
         }
-        // Device motion (the gyro fallback for controllers without one) is iPhone and iPad only.
+        // Device motion (the gyro fallback for controllers without one) and Spotlight are iPhone
+        // and iPad only.
         if !tvos {
             println!("cargo:rustc-link-lib=framework=CoreMotion");
+            println!("cargo:rustc-link-lib=framework=CoreSpotlight");
         }
         for syslib in ["iconv", "z", "bz2", "c++"] {
             println!("cargo:rustc-link-lib={syslib}");
@@ -272,7 +275,7 @@ fn main() {
             if windows {
                 "#include <libavcodec/avcodec.h>\n#include <libavutil/hwcontext.h>\n#include <libavutil/pixdesc.h>\n#include <libavutil/hwcontext_d3d11va.h>\n#include <libavutil/hdr_dynamic_metadata.h>\n#include <libavutil/dovi_meta.h>\n"
             } else {
-                "#include <libavcodec/avcodec.h>\n#include <libavutil/hwcontext.h>\n#include <libavutil/pixdesc.h>\n"
+                "#include <libavcodec/avcodec.h>\n#include <libavutil/hwcontext.h>\n#include <libavutil/pixdesc.h>\n#include <libavutil/hdr_dynamic_metadata.h>\n"
             },
         )
         .allowlist_type("AV.*|RcOverride|UINT")

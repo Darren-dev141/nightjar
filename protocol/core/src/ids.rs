@@ -9,9 +9,9 @@
 
 use crate::{
     capture_latency, clipboard_sync, control, controller_identity, cursor_shape, fec_report,
-    frame_warp, keyboard_layout, launch_curtain, motion_cover, party_audio, pen, phase_lock,
-    pipeline_rates, ps_speaker_pcm, quick_suspend, rate_change, steam_controller, stream_dvr,
-    text_input, transport_feedback, usb,
+    frame_warp, input_repeat, keyboard_layout, launch_curtain, motion_cover, party_audio, pen,
+    phase_lock, pipeline_rates, ps_speaker_pcm, quick_suspend, rate_change, screen_change,
+    steam_controller, stream_dvr, text_input, transport_feedback, usb,
 };
 use core::ops::RangeInclusive;
 
@@ -120,7 +120,15 @@ pub const CONTROL_IDS: &[(u16, &str)] = &[
         party_audio::PARTY_AUDIO_CONTROL_MESSAGE_TYPE,
         "couch party audio",
     ),
+    (
+        input_repeat::INPUT_REPEAT_MESSAGE_TYPE,
+        "numbered input (client to host), confirmation (host to client)",
+    ),
     (motion_cover::MOTION_COVER_MESSAGE_TYPE, "motion cover"),
+    (
+        screen_change::SCREEN_CHANGE_MESSAGE_TYPE,
+        "screen change of a foldable",
+    ),
     (0x5601, "DualSense haptics"),
     (
         ps_speaker_pcm::PS_SPEAKER_PCM_MESSAGE_TYPE,
@@ -283,8 +291,11 @@ mod tests {
             .filter(|id| RUBYLIGHT_71_CONTROL_IDS.contains(id))
             .collect();
         new.sort_unstable();
+        // One line per id, so items that add one merge cleanly.
         let expected: &[u16] = &[
+            0x5554, // numbered input
             0x5559, // motion cover
+            0x555E, // screen change
         ];
         assert_eq!(new, expected);
     }

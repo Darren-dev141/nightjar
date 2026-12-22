@@ -126,7 +126,14 @@ impl Plan {
 }
 
 /// Keep painted progress and instructions available to screen readers.
-fn message(ui: &Ui, key: &str, role: egui::Role, at: Pos2, text: Arc<egui::Galley>, ink: Color32) {
+pub(super) fn message(
+    ui: &Ui,
+    key: &str,
+    role: egui::Role,
+    at: Pos2,
+    text: Arc<egui::Galley>,
+    ink: Color32,
+) {
     let rect = Rect::from_min_size(at, text.size());
     ui.interact(rect, Id::unique(key), Sense::hover())
         .widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), text.text()));
@@ -134,24 +141,24 @@ fn message(ui: &Ui, key: &str, role: egui::Role, at: Pos2, text: Arc<egui::Galle
 }
 
 /// One of the page's actions: how it looks, and how the page knows it.
-struct Action {
-    icon: Option<Icon>,
-    words: &'static str,
-    tone: Tone,
-    size: Size,
-    id: Id,
-    key: &'static str,
+pub(super) struct Action {
+    pub icon: Option<Icon>,
+    pub words: &'static str,
+    pub tone: Tone,
+    pub size: Size,
+    pub id: Id,
+    pub key: &'static str,
 }
 
 impl Action {
-    fn face(&self) -> Face<'static> {
+    pub(super) fn face(&self) -> Face<'static> {
         Face::new(self.icon, self.words, self.tone, self.size)
     }
 }
 
 /// The actions of the page: each one's place from the start of the first row, wrapped at `room`. On a
 /// phone those that do not fit beside each other take the page's width, one under the other.
-fn rows(ui: &Ui, actions: &[Action], room: f32) -> Vec<Rect> {
+pub(super) fn rows(ui: &Ui, actions: &[Action], room: f32) -> Vec<Rect> {
     let mut at = Pos2::ZERO;
     let gaps = ACTIONS_GAP * actions.len().saturating_sub(1) as f32;
     let asked: f32 = actions.iter().map(|a| a.face().width(ui)).sum();
@@ -307,7 +314,12 @@ impl Launcher {
         radar::paint(&ctx, &mut out, place, scan);
         // The rings run to the window's edge, under the bar and the button hints.
         ui.painter().with_clip_rect(ctx.content_rect()).extend(out);
-        let y = self.first_run_words(ui, view, &plan, &words, searching, commands);
+        let mut y = self.first_run_words(ui, view, &plan, &words, searching, commands);
+        // Over the PCs found: it can save them the PIN.
+        if let Some(card) = from_moonlight::Card::of(ui, self) {
+            let at = pos2(plan.left, y + TO_FOUND);
+            y = self.moonlight_card(ui, card, at, commands);
+        }
         let foot = if found {
             self.first_run_found(ui, view, y + TO_FOUND, &words, searching, commands)
         } else {

@@ -547,6 +547,19 @@ impl Streaming {
         if let Some(line) = &cover_line {
             lines.push(("Lost frames".into(), line.clone()));
         }
+        // Packed 4:4:4 in HDR: whether the picture follows each scene (HDR10+), or why not.
+        let packed_hdr_line = self
+            .texture
+            .is_hdr()
+            .then(|| {
+                self.facts
+                    .packed_hdr10_plus
+                    .line(self.texture.packed_peak())
+            })
+            .flatten();
+        if let Some(line) = &packed_hdr_line {
+            lines.push(("HDR".into(), line.clone()));
+        }
         // With the Automatic mouse mode setting: the mode it is in, locked, or why it is not.
         let mouse_line = self.mouse_overlay_line();
         if let Some(line) = mouse_line {
@@ -684,6 +697,7 @@ impl Streaming {
         let mut statistics = overlay::statistics(&lines[0].1, &measures);
         statistics.extend(frame_warp_line.map(|line| ("Frame Warp".to_owned(), line)));
         statistics.extend(cover_line.map(|line| ("Lost frames".to_owned(), line)));
+        statistics.extend(packed_hdr_line.map(|line| ("HDR".to_owned(), line)));
         statistics.extend(mouse_line.map(|line| ("Mouse".to_owned(), line.to_owned())));
         if let Some(line) = overlay::device_line(self.power.text(), heat) {
             statistics.push(("This device".to_owned(), line.clone()));

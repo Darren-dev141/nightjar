@@ -1,7 +1,7 @@
 name: macOS desktop
 
-# Main is mirrored from RamazanKara/Rubylight only after nightjar-macos.yml passes there,
-# so this workflow runs on pull requests and manual dispatches rather than duplicating main pushes.
+# RamazanKara/Rubylight's nightjar-macos.yml tests main, which is mirrored from there, and release-apple.yml
+# waits for it: this workflow runs on pull requests and manual dispatches only.
 on:
   pull_request:
     paths:
@@ -60,6 +60,9 @@ jobs:
       RUSTUP_TOOLCHAIN: '1.98.1'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
+      # The dev profile aborts on a panic as the release does, but tests always unwind: with a program in the same
+      # command Cargo would compile all of its 190 dependencies twice.
+      CARGO_PROFILE_DEV_PANIC: unwind
       CARGO_PROFILE_TEST_DEBUG: '0'
     defaults: &mac-defaults
       run:
@@ -91,8 +94,11 @@ jobs:
         id: media-cache
         with:
           path: &media-path protocol/target/macos-native/${{ env.MEDIA_ARCH }}-*/prefix
-          key: macos-media-${{ env.MEDIA_ARCH }}-regular-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch') }}
+          key: macos-media-${{ env.MEDIA_ARCH }}-regular-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch') }}
+      # On Apple silicon the Universal job does this, next to the bundle it builds anyway: tests unwind and
+      # an app aborts on a panic, so here it compiled all 235 dependencies a second time, for 6 minutes.
       - name: Build the application and verify a relocated copy
+        if: matrix.runner != 'macos-26'
         run: |
           python3 desktop/package-macos.py --debug
           python3 desktop/tests/verify_macos_bundle.py target/debug/Nightjar.app
@@ -156,7 +162,7 @@ jobs:
         id: metal-cache
         with:
           path: &metal-path protocol/target/macos-native/arm64-*/prefix
-          key: macos-media-arm64-metal-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/metal-gpu-textures.patch', 'protocol/desktop-media/pyrowave-sdk.pin') }}
+          key: macos-media-arm64-metal-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch', 'protocol/vendor/sdl3-src/patches/metal-gpu-textures.patch', 'protocol/desktop-media/pyrowave-sdk.pin') }}
       - name: Package the native Metal PyroWave decoder
         run: |
           python3 desktop/package-macos.py --debug --pyrowave-metal
@@ -187,6 +193,16 @@ jobs:
           python3 desktop/tests/verify_macos_bundle.py --arch universal --pyrowave-metal "$dmg"
           python3 -m unittest discover -s desktop/tests -p "test_package_macos_universal.py"
           python3 -m unittest discover -s ../scripts -p "test_gen_homebrew_cask.py"
+      # The bundle without the Metal decoder, on the desktop job's media libraries. Last, because it
+      # replaces target/debug/Nightjar.app, and after the Metal libraries were saved: both share a folder.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *metal-path
+          key: macos-media-arm64-regular-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch') }}
+      - name: Build the application and verify a relocated copy
+        run: |
+          python3 desktop/package-macos.py --debug
+          python3 desktop/tests/verify_macos_bundle.py target/debug/Nightjar.app
       - *save-media
       - name: Build and verify the Apple Silicon DMG
         run: |

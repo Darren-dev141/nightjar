@@ -1,5 +1,5 @@
 //! How a game streams, as rows on one surface: its settings, controller and profile, what leaving does,
-//! hiding it, and the same game elsewhere.
+//! hiding it, a link or a shortcut to it, and the same game elsewhere.
 
 use super::*;
 
@@ -20,6 +20,7 @@ impl Launcher {
         source: &Source<'_>,
         game: &rubylight_native_api::library::Game,
         state: &PlayState,
+        update: Option<console::UpdateLine>,
         sources: &[Source<'_>],
     ) -> Vec<GameRow> {
         use nightjar_policy::launch::{self, InputOnlyBlocker};
@@ -87,6 +88,24 @@ impl Launcher {
             enabled: classic.is_some(),
             act: classic.map_or(RowAct::Nothing, |app| RowAct::Settings(app.clone())),
         }];
+        // First, under Play: the line over the title says what waits.
+        if update.is_some_and(console::UpdateLine::can_start)
+            && host.info.as_ref().is_some_and(|info| {
+                info.capabilities
+                    .has(nightjar_policy::http::Feature::GameUpdates)
+            })
+        {
+            let row = GameRow {
+                key: "update".into(),
+                label: tr("Update now").to_owned(),
+                sub: None,
+                brief: None,
+                said: update.map(update_words),
+                enabled: true,
+                act: RowAct::Update { app: game.app_id },
+            };
+            rows.insert(0, row);
+        }
         // The controller's settings hold for every game, so its editor opens in Settings.
         let parts = tr("Sticks, triggers, motion, vibration and buttons");
         rows.push(GameRow {
@@ -179,6 +198,56 @@ impl Launcher {
                     games: hide_keys_of(host, target, sources),
                     on,
                 },
+            });
+        }
+        if self.play_links
+            && host.paired()
+            && let Some(chosen) = open_game_of(
+                host,
+                GameTarget::Library {
+                    app: game.app_id,
+                    favourite: false,
+                },
+                &self.favourites,
+            )
+        {
+            let note = if cfg!(target_os = "ios") {
+                tr(
+                    "Opens this game’s page in Nightjar. For an icon on the Home Screen, paste it into Open URLs in the Shortcuts app and choose Add to Home Screen.",
+                )
+            } else {
+                tr(
+                    "Opens this game’s page in Nightjar, from a note or another app. One press on Play then starts it.",
+                )
+            };
+            rows.push(GameRow {
+                key: "copy-link".into(),
+                label: tr("Copy link").to_owned(),
+                sub: Some((note.to_owned(), *ON_SURFACE_VARIANT)),
+                brief: None,
+                said: None,
+                enabled: true,
+                act: RowAct::CopyLink(chosen),
+            });
+        }
+        if self.game_shortcuts
+            && host.paired()
+            && !host.record.unique_id.is_empty()
+            && let Some(app) = classic
+        {
+            let note = if cfg!(windows) {
+                tr("On your desktop. It wakes the PC first if needed.")
+            } else {
+                tr("In your app menu. It wakes the PC first if needed.")
+            };
+            rows.push(GameRow {
+                key: "shortcut".into(),
+                label: tr("Create shortcut").to_owned(),
+                sub: Some((note.to_owned(), *ON_SURFACE_VARIANT)),
+                brief: None,
+                said: None,
+                enabled: true,
+                act: RowAct::Shortcut(app.clone()),
             });
         }
         if let Some(app) = classic
@@ -390,7 +459,7 @@ impl Launcher {
             let to = if on { 1.0 } else { 0.0 };
             let along = spring::animate(ctx, id.with("switch"), to, SWITCH_TUNE);
             switch_shapes(&mut out, ctx, track, along);
-        } else if !matches!(row.act, RowAct::Nothing) {
+        } else if let Some(mark) = row.mark() {
             let glyph =
                 Rect::from_center_size(end + vec2(4.0 - CHEVRON / 2.0, 0.0), Vec2::splat(CHEVRON));
             let ink = if row.enabled {
@@ -398,7 +467,7 @@ impl Launcher {
             } else {
                 *OUTLINE
             };
-            out.extend(icons::shapes(Icon::Right, glyph, ink));
+            out.extend(icons::shapes(mark, glyph, ink));
         }
         ui.painter().extend(out);
         if let Some(bounds) = focus_bounds(ui.ctx(), inner, &response) {
@@ -446,6 +515,15 @@ impl Launcher {
                 host: host.id,
                 app: *app,
                 resume: *resume,
+            }),
+            RowAct::CopyLink(game) => commands.push(Command::CopyPlayLink(game.clone())),
+            RowAct::Shortcut(app) => commands.push(Command::CreateShortcut {
+                host: host.id,
+                app: app.clone(),
+            }),
+            RowAct::Update { app } => commands.push(Command::UpdateGame {
+                host: host.id,
+                app: *app,
             }),
             RowAct::Copy { host, app } => self.go(Screen::Game {
                 host: *host,

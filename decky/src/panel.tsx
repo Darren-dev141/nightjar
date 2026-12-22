@@ -1,383 +1,239 @@
-/** SteamOS Quick Access Panel UI for Nightjar. */
+/** The plugin's page in the Quick Access menu. */
 
+import { PanelSection, useQuickAccessVisible } from "@decky/ui";
 import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useState } from "react";
-import { toaster } from "@decky/api";
-import { ButtonItem, Field, PanelSection, PanelSectionRow } from "@decky/ui";
 import {
-  applyFlatpakUpdate,
-  checkFlatpakUpdate,
-  getLaunchSpec,
-  getStatus,
-  launchHost,
-  resumeGame,
-  setManagedShortcutId,
+  checkUpdate,
+  getHosts,
+  getNightjar,
+  installNightjar,
+  updateNightjar,
   wakeHost,
 } from "./backend";
-import { launchViaSteamShortcut } from "./steam";
-import type {
-  FlatpakUpdateCheckResponse,
-  HostStatus,
-  PluginStatusResponse,
-} from "./types";
+import { HostPage } from "./games";
+import { play } from "./play";
+import { SettingsSection } from "./settings";
+import { StreamSection, useNightjarState } from "./stream";
+import type { Host, NightjarCopy, NightjarState, Refusal } from "./types";
+import { Button, Note, tell, useWork, wordsOf } from "./ui";
 
-interface ErrorBoundaryState {
-  hasError: boolean;
-  message: string;
-}
+/** A PC that is starting up is asked this often, for this long. */
+const WAKE_ASK_MS = 5000;
+const WAKE_LIMIT_MS = 120000;
 
-export class PluginErrorBoundary extends Component<
-  { children: ReactNode },
-  ErrorBoundaryState
-> {
-  state: ErrorBoundaryState = { hasError: false, message: "" };
+export class PluginErrorBoundary extends Component<{ children: ReactNode }, { problem: string | null }> {
+  state = { problem: null };
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, message: error.message || "Unexpected plugin error" };
+  static getDerivedStateFromError(error: Error) {
+    return { problem: wordsOf(error) };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("Nightjar Decky panel error:", error, info.componentStack);
+    console.error("Nightjar panel:", error, info.componentStack);
   }
 
   render(): ReactNode {
-    if (this.state.hasError) {
-      return (
-        <PanelSection title="Nightjar">
-          <PanelSectionRow>
-            <Field
-              label="Panel Error"
-              description={this.state.message}
-              bottomSeparator="none"
-            />
-          </PanelSectionRow>
-        </PanelSection>
+    if (this.state.problem === null) {
+      return this.props.children;
+    }
+    return (
+      <PanelSection title="Nightjar">
+        <Note label="The panel stopped working">{this.state.problem}</Note>
+      </PanelSection>
+    );
+  }
+}
+
+/** A PC's state in words. */
+export function stateOf(host: Host, state: NightjarState | null): string {
+  if (state?.stream?.host === host.id) {
+    return `Streaming ${state.stream.game_name || "to this device"}`;
+  }
+  switch (host.state) {
+    case "playing":
+      return `On, playing ${host.running?.name ?? "a game"}`;
+    case "on":
+      return "On";
+    case "unpaired":
+      return "Not paired. Open Nightjar to pair it.";
+    default:
+      return host.can_wake ? "Asleep or off" : "Not reachable";
+  }
+}
+
+function Hosts(props: { state: NightjarState | null; onOpen: (host: Host) => void }) {
+  const [hosts, setHosts] = useState<Host[] | null>(null);
+  const [problem, setProblem] = useState<Refusal | null>(null);
+  const [waking, setWaking] = useState<{ id: string; until: number } | null>(null);
+  const { busy, work } = useWork();
+
+  const read = useCallback(async () => {
+    const answer = await getHosts();
+    setProblem(answer.ok ? null : answer.error);
+    if (answer.ok) {
+      setHosts(answer.hosts);
+      setWaking((now) =>
+        now &&
+        Date.now() < now.until &&
+        answer.hosts.some((host) => host.id === now.id && host.state === "away")
+          ? { ...now }
+          : null,
       );
     }
-    return this.props.children;
-  }
+  }, []);
+  // Again when a stream starts or ends: its PC's state changed.
+  const streaming = props.state?.stream?.host ?? null;
+  useEffect(() => void read().catch(() => undefined), [read, streaming]);
+  useEffect(() => {
+    if (!waking) {
+      return;
+    }
+    const timer = setTimeout(() => void read().catch(() => setWaking(null)), WAKE_ASK_MS);
+    return () => clearTimeout(timer);
+  }, [waking, read]);
+
+  const wake = (host: Host) =>
+    void work("wake", async () => {
+      const answer = await wakeHost(host.id);
+      if (!answer.ok) {
+        throw new Error(answer.error.message);
+      }
+      setWaking({ id: host.id, until: Date.now() + WAKE_LIMIT_MS });
+    });
+
+  return (
+    <PanelSection title="PCs">
+      {problem && <Note label={problem.message} />}
+      {!hosts && !problem && <Note label="Looking for your PCs…" />}
+      {hosts?.length === 0 && (
+        <Note label="No PC yet">Open Nightjar and pair your PC. It shows up here afterwards.</Note>
+      )}
+      {hosts?.map((host) => {
+        const isWaking = waking?.id === host.id;
+        const canWake = host.state === "away" && host.can_wake;
+        return (
+          <Button
+            key={host.id}
+            label={host.name}
+            description={isWaking ? "Waking up…" : stateOf(host, props.state)}
+            disabled={busy !== null || isWaking || host.state === "unpaired"}
+            onClick={() => (canWake ? wake(host) : props.onOpen(host))}
+          >
+            {canWake ? "Wake" : "Games"}
+          </Button>
+        );
+      })}
+      {hosts && (
+        <Button disabled={busy !== null} onClick={() => void work("read", read)}>
+          {busy === "read" ? "Refreshing…" : "Refresh"}
+        </Button>
+      )}
+    </PanelSection>
+  );
 }
 
-function hostSummary(host: HostStatus): string {
-  if (host.online && host.running_app_id > 0) {
-    const label = host.running_app_name ?? `Game #${host.running_app_id}`;
-    return `Online • Playing ${label}`;
-  }
-  if (host.online) {
-    return host.address ? `Online • ${host.address}` : "Online";
-  }
-  return host.address ? `Offline • ${host.address}` : "Offline";
-}
+function NightjarSection(props: { copy: NightjarCopy | null; onChange: (copy: NightjarCopy | null) => void }) {
+  const { copy, onChange } = props;
+  const [newer, setNewer] = useState<string | null>(null);
+  const { busy, work } = useWork();
+  const change = (name: string, run: typeof checkUpdate, done: (newer: string | null) => void) =>
+    void work(name, async () => {
+      const answer = await run();
+      if (!answer.ok) {
+        throw new Error(answer.error.message);
+      }
+      onChange(answer.copy);
+      setNewer(answer.newer);
+      done(answer.newer);
+    });
 
-function notify(title: string, body: string): void {
-  toaster.toast({ title, body });
+  if (!copy) {
+    return (
+      <PanelSection title="Nightjar">
+        <Note label="Nightjar is not installed yet">
+          The Flatpak updates with your other apps. The first installation can take some minutes.
+        </Note>
+        <Button
+          disabled={busy !== null}
+          onClick={() =>
+            change("flatpak", () => installNightjar("flatpak"), () => tell("Nightjar", "Installed."))
+          }
+        >
+          {busy === "flatpak" ? "Installing…" : "Install Nightjar"}
+        </Button>
+        <Button
+          disabled={busy !== null}
+          onClick={() =>
+            change("appimage", () => installNightjar("appimage"), () => tell("Nightjar", "Installed."))
+          }
+        >
+          {busy === "appimage" ? "Installing…" : "Install as AppImage"}
+        </Button>
+      </PanelSection>
+    );
+  }
+  return (
+    <PanelSection title="Nightjar">
+      <Button
+        label={`Nightjar ${copy.version ?? ""}`.trim()}
+        description={copy.kind === "flatpak" ? "Flatpak" : "AppImage"}
+        disabled={busy !== null}
+        onClick={() => void work("open", () => play(null, null))}
+      >
+        {busy === "open" ? "Opening…" : "Open Nightjar"}
+      </Button>
+      {newer ? (
+        <Button
+          disabled={busy !== null}
+          onClick={() => change("update", updateNightjar, () => tell("Nightjar", "Updated."))}
+        >
+          {busy === "update" ? "Updating…" : `Update to ${newer}`}
+        </Button>
+      ) : (
+        <Button
+          disabled={busy !== null}
+          onClick={() =>
+            change("check", checkUpdate, (found) => found ?? tell("Nightjar", "This is the latest version."))
+          }
+        >
+          {busy === "check" ? "Checking…" : "Check for updates"}
+        </Button>
+      )}
+    </PanelSection>
+  );
 }
 
 export function NightjarPanel() {
-  const [status, setStatus] = useState<PluginStatusResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [expandedHost, setExpandedHost] = useState<string | null>(null);
-  const [updateInfo, setUpdateInfo] = useState<FlatpakUpdateCheckResponse | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(null);
-
-  const refresh = useCallback(async (quiet = false) => {
-    if (!quiet) {
-      setLoading(true);
-    }
-    try {
-      const next = await getStatus();
-      setStatus(next);
-      setErrorText(null);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorText(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const visible = useQuickAccessVisible();
+  // Undefined until the backend has looked for it.
+  const [copy, setCopy] = useState<NightjarCopy | null | undefined>(undefined);
+  const [open, setOpen] = useState<Host | null>(null);
+  const state = useNightjarState(visible && Boolean(copy));
 
   useEffect(() => {
-    void refresh(false);
-  }, [refresh]);
+    void getNightjar().then(
+      (answer) => setCopy(answer.ok ? answer.copy : null),
+      () => setCopy(null),
+    );
+  }, []);
 
-  const launchWithSteamOrFallback = async (
-    hostId: string | null,
-    appRef: string | null,
-    resume: boolean,
-  ): Promise<{ ok: boolean; error: string | null }> => {
-    const spec = await getLaunchSpec(hostId, appRef, resume);
-    if (!spec.ok) {
-      return { ok: false, error: spec.error };
-    }
-    const steam = await launchViaSteamShortcut(spec, async (appId) => {
-      const saved = await setManagedShortcutId(appId);
-      if (!saved.ok) throw new Error("Could not save the Nightjar shortcut ID.");
-    });
-    if (steam.launched) {
-      return { ok: true, error: null };
-    }
-    if (steam.error) {
-      return { ok: false, error: steam.error };
-    }
-    if (resume && hostId) {
-      const res = await resumeGame(hostId, appRef);
-      return { ok: res.ok, error: res.error };
-    }
-    const res = await launchHost(hostId, appRef);
-    return { ok: res.ok, error: res.error };
-  };
-
-  const handleOpenNightjar = async (hostId?: string | null, appRef?: string | null, _label?: string) => {
-    const key = `launch:${hostId ?? "home"}:${appRef ?? ""}`;
-    setBusyKey(key);
-    try {
-      const res = await launchWithSteamOrFallback(hostId ?? null, appRef ?? null, false);
-      if (!res.ok) {
-        notify("Nightjar Launch Failed", res.error ?? "Could not start Nightjar Flatpak");
-      }
-    } catch (err) {
-      notify("Nightjar Launch Failed", err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleResume = async (host: HostStatus) => {
-    const key = `resume:${host.cli_ref}`;
-    setBusyKey(key);
-    try {
-      const res = await launchWithSteamOrFallback(host.cli_ref, host.running_app_ref, true);
-      if (!res.ok) {
-        notify("Resume Failed", res.error ?? "Could not resume stream");
-      }
-    } catch (err) {
-      notify("Resume Failed", err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleWake = async (host: HostStatus) => {
-    const key = `wake:${host.cli_ref}`;
-    setBusyKey(key);
-    try {
-      const res = await wakeHost(host.cli_ref);
-      if (!res.ok) {
-        notify("Wake-on-LAN Failed", res.error ?? "No MAC address configured");
-      }
-    } catch (err) {
-      notify("Wake-on-LAN Failed", err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleCheckUpdate = async () => {
-    setBusyKey("check-update");
-    try {
-      const res = await checkFlatpakUpdate();
-      setUpdateInfo(res);
-      if (!res.checked) {
-        notify("Flatpak Update Check", res.error ?? "Update check failed");
-      }
-      // An available update shows in this panel (the install button); up-to-date needs no toast.
-    } catch (err) {
-      notify("Flatpak Update Check", err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleApplyUpdate = async () => {
-    setBusyKey("apply-update");
-    try {
-      const res = await applyFlatpakUpdate();
-      if (res.ok) {
-        setUpdateInfo(null);
-        await refresh(true);
-      } else {
-        notify("Flatpak Update Failed", res.error ?? "Update failed");
-      }
-    } catch (err) {
-      notify("Flatpak Update Failed", err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const hosts = status?.hosts ?? [];
-  const flatpakInstalled = status?.flatpak.installed ?? false;
-  const versionLabel = status?.flatpak.version
-    ? `v${status.flatpak.version}`
-    : flatpakInstalled
-      ? "Installed"
-      : "Not installed";
-
+  if (copy === undefined) {
+    return (
+      <PanelSection title="Nightjar">
+        <Note label="Looking for Nightjar…" />
+      </PanelSection>
+    );
+  }
+  if (open) {
+    return <HostPage host={open} onBack={() => setOpen(null)} />;
+  }
+  // The version is the key: after an update everything is read again.
   return (
     <>
-      <PanelSection title="Paired PCs">
-        <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            disabled={loading || busyKey !== null}
-            onClick={() => void refresh(false)}
-          >
-            {loading ? "Refreshing PCs..." : "Refresh Status"}
-          </ButtonItem>
-        </PanelSectionRow>
-
-        {errorText && (
-          <PanelSectionRow>
-            <Field label="Error" description={errorText} bottomSeparator="none" />
-          </PanelSectionRow>
-        )}
-
-        {!loading && hosts.length === 0 && (
-          <PanelSectionRow>
-            <Field
-              label="No paired PCs found"
-              description={
-                status?.config_dir
-                  ? `Pair a PC in Nightjar first (${status.config_source} config).`
-                  : "Launch Nightjar once and pair a PC to populate this panel."
-              }
-              bottomSeparator="none"
-            />
-          </PanelSectionRow>
-        )}
-
-        {hosts.map((host) => {
-          const isExpanded = expandedHost === host.cli_ref;
-          const isRunning = host.online && host.running_app_id > 0;
-          const quickApps = host.apps.slice(0, 6);
-
-          return (
-            <div key={host.unique_id || host.cli_ref}>
-              <PanelSectionRow>
-                <Field
-                  label={host.name}
-                  description={hostSummary(host)}
-                  bottomSeparator="none"
-                />
-              </PanelSectionRow>
-
-              {isRunning && (
-                <PanelSectionRow>
-                  <ButtonItem
-                    layout="below"
-                    disabled={!flatpakInstalled || busyKey !== null}
-                    onClick={() => void handleResume(host)}
-                  >
-                    {busyKey === `resume:${host.cli_ref}`
-                      ? "Resuming..."
-                      : `Resume ${host.running_app_name ?? "Running Game"}`}
-                  </ButtonItem>
-                </PanelSectionRow>
-              )}
-
-              {host.online && (
-                <PanelSectionRow>
-                  <ButtonItem
-                    layout="below"
-                    disabled={!flatpakInstalled || busyKey !== null}
-                    onClick={() => void handleOpenNightjar(host.cli_ref, null, host.name)}
-                  >
-                    {busyKey === `launch:${host.cli_ref}:` ? "Opening..." : `Open ${host.name}`}
-                  </ButtonItem>
-                </PanelSectionRow>
-              )}
-
-              {!host.online && host.can_wake && (
-                <PanelSectionRow>
-                  <ButtonItem
-                    layout="below"
-                    disabled={busyKey !== null}
-                    onClick={() => void handleWake(host)}
-                  >
-                    {busyKey === `wake:${host.cli_ref}` ? "Sending Wake Packet..." : "Wake PC"}
-                  </ButtonItem>
-                </PanelSectionRow>
-              )}
-
-              {host.online && quickApps.length > 0 && (
-                <PanelSectionRow>
-                  <ButtonItem
-                    layout="below"
-                    disabled={busyKey !== null}
-                    onClick={() => setExpandedHost(isExpanded ? null : host.cli_ref)}
-                  >
-                    {isExpanded ? "Hide Games" : `Quick Launch (${quickApps.length})`}
-                  </ButtonItem>
-                </PanelSectionRow>
-              )}
-
-              {isExpanded &&
-                quickApps.map((app) => {
-                  const appRef = app.uuid || app.name;
-                  return (
-                    <PanelSectionRow key={`${host.cli_ref}:${app.id}`}>
-                      <ButtonItem
-                        layout="below"
-                        disabled={!flatpakInstalled || busyKey !== null}
-                        onClick={() => void handleOpenNightjar(host.cli_ref, appRef, app.name)}
-                      >
-                        {app.running ? `Resume: ${app.name}` : app.name}
-                      </ButtonItem>
-                    </PanelSectionRow>
-                  );
-                })}
-            </div>
-          );
-        })}
-      </PanelSection>
-
-      <PanelSection title="Nightjar Flatpak">
-        <PanelSectionRow>
-          <Field
-            label="Nightjar"
-            description={
-              flatpakInstalled
-                ? `${versionLabel}${status?.flatpak.installation ? ` (${status.flatpak.installation})` : ""}`
-                : status?.flatpak.error ?? "Install Nightjar Flatpak first"
-            }
-            bottomSeparator="none"
-          />
-        </PanelSectionRow>
-
-        <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            disabled={!flatpakInstalled || busyKey !== null}
-            onClick={() => void handleOpenNightjar(null, null)}
-          >
-            {busyKey === "launch:home:" ? "Launching..." : "Open Nightjar"}
-          </ButtonItem>
-        </PanelSectionRow>
-
-        <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            disabled={!flatpakInstalled || busyKey !== null}
-            onClick={() => void handleCheckUpdate()}
-          >
-            {busyKey === "check-update" ? "Checking for Updates..." : "Check Flatpak Update"}
-          </ButtonItem>
-        </PanelSectionRow>
-
-        {updateInfo?.checked && updateInfo.update_available && (
-          <PanelSectionRow>
-            <ButtonItem
-              layout="below"
-              disabled={busyKey !== null}
-              onClick={() => void handleApplyUpdate()}
-            >
-              {busyKey === "apply-update"
-                ? "Updating Nightjar..."
-                : `Install Update (${updateInfo.available_version ?? "latest"})`}
-            </ButtonItem>
-          </PanelSectionRow>
-        )}
-      </PanelSection>
+      {state?.stream && <StreamSection stream={state.stream} />}
+      {copy && <Hosts key={`pcs ${copy.version}`} state={state} onOpen={setOpen} />}
+      {copy && <SettingsSection key={`settings ${copy.version}`} />}
+      <NightjarSection copy={copy} onChange={setCopy} />
     </>
   );
 }

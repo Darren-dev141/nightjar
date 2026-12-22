@@ -7,6 +7,7 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 mod browser;
+mod clipboard_retry;
 pub mod dispatch;
 pub mod files;
 pub mod present;
@@ -47,9 +48,9 @@ use nightjar_desktop_ui::ui::work::toolbar::{
     WorkAgentAction, WorkAgentActionTarget, WorkAgentHud, WorkAgentOrigin,
 };
 use nightjar_desktop_ui::ui::work::{
-    AppLaunchState, HostWorkIntent, PeripheralClass, PresentationMode, WebAuthnBannerAction,
-    WorkAttachmentTag, WorkFileOffer, WorkFileOfferState, WorkIntent, WorkRole, WorkSessionPhase,
-    WorkToolbar, WorkToolbarState,
+    AppLaunchState, HostWorkIntent, NO_WINDOW_OPEN, PeripheralClass, PresentationMode,
+    WebAuthnBannerAction, WorkAttachmentTag, WorkFileOffer, WorkFileOfferState, WorkIntent,
+    WorkRole, WorkSessionPhase, WorkToolbar, WorkToolbarState,
 };
 use nightjar_policy::workstation::{
     LossReason,
@@ -1518,12 +1519,20 @@ impl WorkCoordinator {
                     work.readiness.webauthn_channel_bound = false;
                     changed = true;
                 }
+                if let Some(work) = host.native.work.as_mut()
+                    && work.status_notice.as_deref() == Some(NO_WINDOW_OPEN)
+                {
+                    work.status_notice = None;
+                    changed = true;
+                }
             }
+            self.toolbar_state.no_window = false;
             return changed;
         };
         let host_id = rt.host_id();
         let webauthn_bound = rt.has_webauthn_route();
         let video_notice = rt.take_video_negotiation_notice();
+        let no_window = rt.no_window_open();
         let transfers = rt.file_transfer_snapshots();
         let offers: Vec<WorkFileOffer> = rt
             .media_clipboard()
@@ -1569,7 +1578,17 @@ impl WorkCoordinator {
                 launcher.toast(notice);
                 changed = true;
             }
+            if no_window != self.toolbar_state.no_window {
+                // The page says it too, for a Work session that has no window here yet.
+                if no_window {
+                    work.status_notice = Some(NO_WINDOW_OPEN.to_owned());
+                } else if work.status_notice.as_deref() == Some(NO_WINDOW_OPEN) {
+                    work.status_notice = None;
+                }
+                changed = true;
+            }
             let mut next_toolbar_state = WorkToolbarState::from(&*work);
+            next_toolbar_state.no_window = no_window;
             next_toolbar_state.agent_hud = self.effective_agent_hud();
             next_toolbar_state.agent_feedback = self
                 .remote_agent_feedback
@@ -1733,7 +1752,7 @@ impl WorkCoordinator {
                         });
                     if !still_allowed {
                         launcher.toast(en(
-                            "Download cancelled because Files read grant or capability is no longer active.",
+                            "Download cancelled because “Read files” or the feature is no longer on.",
                         ));
                         continue;
                     }
@@ -1863,7 +1882,7 @@ impl WorkCoordinator {
                     if !still_allowed {
                         drop(local_file);
                         launcher.toast(en(
-                            "Upload cancelled because Files write grant is no longer active.",
+                            "Upload cancelled because “Write files” is no longer on.",
                         ));
                         continue;
                     }
@@ -1941,9 +1960,9 @@ impl WorkCoordinator {
                             .and_then(|h| h.native.work.as_ref())
                             .is_some_and(|w| !w.grants.can_clipboard_write())
                         {
-                            en("Requires Clipboard write grant on the PC.")
+                            en("Requires “Write clipboard” on the PC.")
                         } else {
-                            en("Uploading files requires the Files write grant on this PC.")
+                            en("Uploading files requires “Write files” on this PC.")
                         };
                         if let Some(work) = hosts
                             .get_mut(identity.host_id)
@@ -2543,9 +2562,7 @@ impl WorkCoordinator {
             return;
         };
         if !work.grants.can_files_write() {
-            launcher.toast(en(
-                "Uploading files requires the Files write grant on this PC.",
-            ));
+            launcher.toast(en("Uploading files requires “Write files” on this PC."));
             return;
         }
         // H7: Never silently redirect a dropped file to a different share if the active
@@ -3213,10 +3230,10 @@ impl WorkCoordinator {
                     .and_then(|h| h.native.work.as_ref())
                     .map(|w| (w.grants.can_clipboard_write(), w.grants.can_files_write()));
                 let msg = match grants {
-                    Some((false, _)) => Some(en("Requires Clipboard write grant on the PC.")),
-                    Some((_, false)) => Some(en(
-                        "Uploading files requires the Files write grant on this PC.",
-                    )),
+                    Some((false, _)) => Some(en("Requires “Write clipboard” on the PC.")),
+                    Some((_, false)) => {
+                        Some(en("Uploading files requires “Write files” on this PC."))
+                    }
                     None => Some(en("This PC does not currently offer Work control.")),
                     Some((true, true)) => None,
                 };
@@ -4916,6 +4933,10 @@ impl WorkCoordinator {
             return;
         };
         let record = host.connect_record();
+        let window_end = self
+            .hosts
+            .get(&host_id)
+            .is_some_and(|entry| entry.extras.capabilities.window_end);
         let connect_result =
             if let Some(detached) = self.detached_sessions.remove(&host_id).filter(|_| retained) {
                 WorkSessionRuntime::reattach_from_ticket(
@@ -4925,14 +4946,16 @@ impl WorkCoordinator {
                     &record,
                     &identity,
                     SdlWindowBackend::new(),
+                    window_end,
                 )
             } else {
-                WorkSessionRuntime::connect_from_ticket(
+                WorkSessionRuntime::connect(
                     host_id,
                     ticket.clone(),
                     &record,
                     &identity,
                     SdlWindowBackend::new(),
+                    window_end,
                 )
                 .map(|runtime| (runtime, false))
             };

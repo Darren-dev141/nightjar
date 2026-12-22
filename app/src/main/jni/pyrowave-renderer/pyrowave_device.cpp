@@ -290,6 +290,7 @@ bool Renderer::createDevice() {
     LOGI("Decode and presentation queues: %s", queueCount == 2 ? "separate" : "shared");
     VkPhysicalDeviceProperties props;
     vk.GetPhysicalDeviceProperties(physicalDevice, &props);
+    maxViewport = float(std::min(props.limits.maxViewportDimensions[0], props.limits.maxViewportDimensions[1]));
     VkPhysicalDeviceDriverProperties driverProps = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
     VkPhysicalDeviceProperties2 props2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
     if (core12 || hasExtension(extensions, VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME)) props2.pNext = &driverProps;

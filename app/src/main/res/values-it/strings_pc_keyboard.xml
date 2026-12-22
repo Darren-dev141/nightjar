@@ -10,4 +10,11 @@
     <string name="pc_keyboard_size_title">Dimensione della tastiera</string>
     <string name="pc_keyboard_opacity_title">Opacità della tastiera</string>
     <string name="pc_keyboard_layout_fr">Francese (AZERTY)</string>
+    <string name="pc_keyboard_function_title">Mostra tasti funzione</string>
+    <string name="pc_keyboard_function_summary">Esc e F1–F12 sulla tastiera PC a schermo. Se disattivato, gli altri tasti sono più grandi ed Esc passa nella riga dei numeri o accanto a Ctrl.</string>
+    <string name="pc_keyboard_numbers_title">Mostra riga dei numeri</string>
+    <string name="pc_keyboard_numbers_summary">Numeri e simboli sopra le lettere della tastiera PC a schermo. Se disattivato, gli altri tasti sono più grandi e Backspace passa alla fine dell’ultima riga di lettere.</string>
+    <string name="pc_keyboard_navigation_title">Mostra tasti di navigazione e frecce</string>
+    <string name="pc_keyboard_navigation_summary">Frecce, Home, Fine, Pag su, Pag giù e Canc sulla tastiera PC a schermo. Se disattivato, gli altri tasti sono più grandi.</string>
+    <string name="pc_keyboard_keys">Tasti</string>
 </resources>

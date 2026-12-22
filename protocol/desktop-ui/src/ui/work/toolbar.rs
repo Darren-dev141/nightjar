@@ -5,9 +5,11 @@
 //! (**zero stream-time blur**). Remains reachable by keyboard, pointer, and controller at all
 //! times, including an always-usable local input release action.
 
-use egui::{Align2, Area, Context, Frame, Id, Key, Margin, Order, RichText, Shape, Ui, vec2};
+use egui::{
+    Align2, Area, Color32, Context, Frame, Id, Key, Margin, Order, RichText, Shape, Ui, Vec2, vec2,
+};
 
-use crate::strings::{tr, trf};
+use crate::strings::{en, tr, trf};
 use crate::theme::{
     ERROR, OK, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_LOW,
     SURFACE_LOWEST, WARN, high_contrast, regular, semibold, space, text,
@@ -106,6 +108,29 @@ pub struct WorkAgentAction {
     pub target: WorkAgentActionTarget,
 }
 
+/// Shown instead of a picture, and on the Work page, while Work has no window.
+pub const NO_WINDOW_OPEN: &str = en("No window open in Work");
+
+/// A short message on an opaque surface of its own.
+fn show_note(
+    ctx: &Context,
+    id: &str,
+    (anchor, offset): (Align2, Vec2),
+    (message, size): (&str, f32),
+    ink: Color32,
+) {
+    Area::new(Id::unique(id))
+        .order(Order::Foreground)
+        .interactable(false)
+        .fade_in(false)
+        .anchor(anchor, offset)
+        .show(ctx, |ui| {
+            opaque_bar_surface(ui, Margin::symmetric(14, 8), |ui| {
+                ui.label(RichText::new(message).font(semibold(size)).color(ink));
+            });
+        });
+}
+
 /// Live snapshot consumed by [`WorkToolbar`] during an active workstation stream.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkToolbarState {
@@ -133,6 +158,8 @@ pub struct WorkToolbarState {
     pub agent_feed_open: bool,
     /// Optional status/error feedback from a remote host agent control action `(message, is_error)`.
     pub agent_feedback: Option<(String, bool)>,
+    /// Work goes on without a window and waits for the next one.
+    pub no_window: bool,
 }
 
 impl Default for WorkToolbarState {
@@ -161,6 +188,7 @@ impl Default for WorkToolbarState {
             agent_hud: None,
             agent_feed_open: false,
             agent_feedback: None,
+            no_window: false,
         }
     }
 }
@@ -203,6 +231,7 @@ impl From<&WorkHostState> for WorkToolbarState {
             agent_hud: None,
             agent_feed_open: false,
             agent_feedback: None,
+            no_window: false,
         }
     }
 }
@@ -484,20 +513,23 @@ impl WorkToolbar {
             .filter(|(msg, _)| !msg.trim().is_empty())
         {
             let ink = if *is_error { *ERROR } else { *ON_SURFACE };
-            Area::new(Id::unique("work-agent-feedback"))
-                .order(Order::Foreground)
-                .interactable(false)
-                .fade_in(false)
-                .anchor(Align2::CENTER_TOP, vec2(0.0, feedback_y))
-                .show(ctx, |ui| {
-                    opaque_bar_surface(ui, Margin::symmetric(14, 8), |ui| {
-                        ui.label(
-                            RichText::new(message)
-                                .font(semibold(text::LABEL))
-                                .color(ink),
-                        );
-                    });
-                });
+            show_note(
+                ctx,
+                "work-agent-feedback",
+                (Align2::CENTER_TOP, vec2(0.0, feedback_y)),
+                (message, text::LABEL),
+                ink,
+            );
+        }
+
+        if state.no_window {
+            show_note(
+                ctx,
+                "work-no-window",
+                (Align2::CENTER_CENTER, Vec2::ZERO),
+                (tr(NO_WINDOW_OPEN), text::BODY),
+                *ON_SURFACE,
+            );
         }
 
         // Lifecycle confirmation dialogs render above everything with Cancel focused by default.

@@ -43,7 +43,7 @@ use rand_core::{OsRng, RngCore};
 use rubylight_protocol::roaming::PROBE_FLAG_MEDIA_REBOUND;
 #[cfg(test)]
 use rusty_enet::{PacketReceived, MTU_MAX};
-use rusty_enet::{Event, Host, HostSettings, Packet, PacketKind, PeerID, PeerState};
+use rusty_enet::{Event, Host, HostSettings, Packet, PacketKind, Peer, PeerID, PeerState};
 
 use super::events::ControlEvent;
 use super::messages::FrameFecStatus;
@@ -191,6 +191,32 @@ impl RoamTriggers {
             self.retry_at = Some(now + ROAM_RETRY_AFTER);
         }
     }
+}
+
+/// Sets up a connected host peer: how long ENet waits before it gives up and how it resends.
+/// Public for the outage test (tests/enet_outage.rs).
+#[doc(hidden)]
+pub fn configure_peer<S: rusty_enet::Socket>(peer: &mut Peer<S>, timeout: Duration) {
+    let timeout = timeout.as_millis().min(u128::from(u32::MAX)) as u32;
+    // Give up after the (grace) timeout. The limit only decides when ENet may give up, not how
+    // long it waits between resends.
+    peer.set_timeout(2, timeout, timeout);
+    // ENet's packet throttle shrinks the reliable window toward one MTU (and drops unreliable
+    // packets) for every acknowledgement slower than the last round trip plus twice its
+    // variance: jitter on a mobile or VPN link, not congestion. Control traffic is a few kB/s,
+    // so it keeps the full window and input leaves at once instead of after the next
+    // acknowledgement (nightjar#97).
+    peer.set_throttle(
+        rusty_enet::consts::PEER_PACKET_THROTTLE_INTERVAL,
+        rusty_enet::consts::PEER_PACKET_THROTTLE_ACCELERATION,
+        0,
+    );
+    // ENet doubles the wait before each resend, up to two seconds, so a button pressed in a
+    // short dropout could wait about as long again after it. Resend at least every two round
+    // trips plus variance, and no more often than every 30 ms on a fast link.
+    peer.set_resend_cap(2, 30);
+    // After a second or more of silence, resend with the host's first datagram.
+    peer.set_resend_after_silence(true);
 }
 
 /// Connects the control stream and queues Start A and B. Blocks up to the connect timeout.
@@ -347,19 +373,7 @@ pub fn connect(
     }
     // Send the verify acknowledgement now.
     host.flush();
-    let timeout = config.peer_timeout().as_millis().min(u128::from(u32::MAX)) as u32;
-    // Back off at most to twice the round trip, and give up after the (grace) timeout.
-    host.peer_mut(peer).set_timeout(2, timeout, timeout);
-    // ENet's packet throttle shrinks the reliable window toward one MTU (and drops unreliable
-    // packets) for every acknowledgement slower than the last round trip plus twice its
-    // variance: jitter on a mobile or VPN link, not congestion. Control traffic is a few kB/s,
-    // so it keeps the full window and input leaves at once instead of after the next
-    // acknowledgement (nightjar#97).
-    host.peer_mut(peer).set_throttle(
-        rusty_enet::consts::PEER_PACKET_THROTTLE_INTERVAL,
-        rusty_enet::consts::PEER_PACKET_THROTTLE_ACCELERATION,
-        0,
-    );
+    configure_peer(host.peer_mut(peer), config.peer_timeout());
     lock(&shared.session).start(Instant::now());
     let direct_input = if direct_input_enabled {
         host.socket().socket.try_clone().ok().map(|cloned| {
@@ -501,9 +515,10 @@ impl ControlClient {
             for (at, signal) in self.video_signals.drain(..) {
                 apply_video_signal(&mut session, signal, at);
             }
-            self.input.for_each(|data, channel, delivery| {
-                let _ = session.send_input(data, channel, delivery);
-            });
+            self.input
+                .for_each(|message_type, data, channel, delivery| {
+                    let _ = session.send_input_as(message_type, data, channel, delivery);
+                });
             let wake = session.poll(now);
             self.outgoing
                 .extend(std::iter::from_fn(|| session.poll_transmit()));
@@ -528,15 +543,21 @@ impl ControlClient {
             // incoming events so outgoing packets leave in the same turn.
             self.host.flush();
         }
-        match (input_wake, session_wake) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        // After ENet's datagram, so events that travel over ENet alone keep their place.
+        let repeat_wake = self
+            .shared
+            .input_for_transmit(false)
+            .and_then(|mut input| input.queue.poll_repeat(Instant::now()));
+        [input_wake, session_wake, repeat_wake]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Services ENet until it has no event. Returns whether any arrived, or an error.
     fn service(&mut self) -> io::Result<bool> {
         let mut any = false;
+        let mut confirmed = None;
         while let Some(event) = self.host.service()? {
             any = true;
             let now = Instant::now();
@@ -544,6 +565,7 @@ impl ControlClient {
             match event {
                 Event::Receive { packet, .. } => {
                     let _ = session.handle_datagram(now, packet.data());
+                    confirmed = confirmed.max(session.take_input_confirmed());
                 }
                 Event::Disconnect { .. } => {
                     // Before the termination it brings, so whoever reports it can tell.
@@ -556,6 +578,9 @@ impl ControlClient {
             if session.terminated().is_some() {
                 break;
             }
+        }
+        if let Some(seq) = confirmed {
+            self.shared.edit_input().queue.repeat_confirmed(seq);
         }
         Ok(any)
     }

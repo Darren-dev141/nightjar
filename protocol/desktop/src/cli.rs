@@ -8,6 +8,9 @@
 //! error (exit code 1) instead of leaving the launcher open; a wrong command line exits with 64.
 //! Cancelling the start closes Nightjar with exit code 0.
 //!
+//! `--keep-open`, which the shortcuts Nightjar makes use (`game_shortcut`), starts the game as Play
+//! in the window does: questions and failures show there, and Nightjar stays open.
+//!
 //! moonlight-qt's form works too, for tools written for it (MoonDeck):
 //! `nightjar [options] stream <host> <app>`, which closes Nightjar when the stream ends, with
 //! moonlight-qt's stream options (`--resolution 1920x1080`, `--fps`, `--bitrate` in Kbps, `--hdr`,
@@ -49,7 +52,7 @@ pub use wake_relay::WakeRelay;
 #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
 pub use wake_relay::run as run_wake_relay;
 
-pub const USAGE: &str = "usage: nightjar [--kms | --no-kms] [--disable-ui-gamepad] [--version | --host <name|uuid> [--app <name|uuid>] [--quit-on-exit] [stream options] | [stream options] stream <host> <app> | list <host> [--verbose] | json <request> | wake-relay [--name <name>] [--enroll] | wake-relay --leave | <pairing link>]
+pub const USAGE: &str = "usage: nightjar [--kms | --no-kms] [--disable-ui-gamepad] [--version | --host <name|uuid> [--app <name|uuid>] [--quit-on-exit | --keep-open] [stream options] | [stream options] stream <host> <app> | list <host> [--verbose] | json <request> | wake-relay [--name <name>] [--enroll] | wake-relay --leave | <pairing link>]
 stream options, as moonlight-qt's: --resolution <W>x<H>, --720, --1080, --1440, --4K, --fps <n>, --bitrate <Kbps>,
   --packet-size <bytes>, --video-codec auto|H.264|HEVC|AV1, --video-decoder auto|software|hardware, --audio-config stereo|5.1-surround|7.1-surround,
   --display-mode fullscreen|windowed|borderless, --capture-system-keys never|fullscreen|always, and these with their --no- forms:
@@ -91,6 +94,9 @@ pub struct Launch {
     pub host: String,
     pub app: Option<String>,
     pub quit_on_exit: bool,
+    /// `--keep-open`, as a shortcut Nightjar made starts: once the PC answers, the game goes on
+    /// like Play in the window, questions included, and a start that fails says why there.
+    pub keep_open: bool,
     /// The game the PC runs for another device, joined by its id: the second screen of a first
     /// screen that joined it (`--second-screen-join`). The PC reports no running game to this
     /// device then, so `app` cannot find it.
@@ -462,6 +468,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Parsed, String
     let mut host = None;
     let mut app = None;
     let mut quit_on_exit = false;
+    let mut keep_open = false;
     let mut options = StreamOptions::default();
     // moonlight-qt's `stream <host> <app>` or `list <host>`, as its words come.
     let mut words: Vec<String> = Vec::new();
@@ -515,6 +522,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Parsed, String
             "--help" | "-h" if inline.is_none() => return Ok(Parsed::Help),
             "--version" if inline.is_none() => return Ok(Parsed::Version),
             "--quit-on-exit" if inline.is_none() => quit_on_exit = true,
+            "--keep-open" if inline.is_none() => keep_open = true,
             "--verbose" | "--csv" if inline.is_none() => list_flags.push(flag.clone()),
             "--enroll" | "--leave" if inline.is_none() => relay_flags.push(flag.clone()),
             "--name" => {
@@ -570,6 +578,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Parsed, String
             || host.is_some()
             || app.is_some()
             || quit_on_exit
+            || keep_open
             || options.any()
             || !list_flags.is_empty()
         {
@@ -584,7 +593,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Parsed, String
         .first()
         .is_some_and(|w| w.eq_ignore_ascii_case("list"))
     {
-        if host.is_some() || app.is_some() || quit_on_exit || options.any() {
+        if host.is_some() || app.is_some() || quit_on_exit || keep_open || options.any() {
             return Err("list takes only a host and --verbose: list <host> [--verbose]".into());
         }
         if list_flags.iter().any(|f| f == "--csv") {
@@ -620,16 +629,22 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Parsed, String
         // moonlight-qt closes when the stream it started from the command line ends.
         (host, app, quit_on_exit) = (Some(stream_host), Some(stream_app), true);
     }
+    // The start becomes one of the window's own, which knows neither.
+    if keep_open && (quit_on_exit || options.any()) {
+        return Err("--keep-open takes only --host and --app".into());
+    }
     match host {
         Some(host) => Ok(Parsed::Launch(Launch {
             host,
             app,
             quit_on_exit,
+            keep_open,
             join: None,
             options,
         })),
         None if app.is_some() => Err("--app needs --host".into()),
         None if quit_on_exit => Err("--quit-on-exit needs --host".into()),
+        None if keep_open => Err("--keep-open needs --host".into()),
         None if options.any() => Err("stream options need --host or stream <host> <app>".into()),
         None => Ok(Parsed::Gui),
     }
@@ -638,7 +653,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Parsed, String
 /// Whether an error that ends Nightjar is shown in a box too. A frontend start only writes it to
 /// stderr and the log: a box could open behind the fullscreen frontend and keep Nightjar open.
 pub fn shows_error_box(launch: Option<&Launch>) -> bool {
-    launch.is_none()
+    launch.is_none_or(|launch| launch.keep_open)
 }
 
 /// Whether this build has a console for the usage text: a Windows release build has none.

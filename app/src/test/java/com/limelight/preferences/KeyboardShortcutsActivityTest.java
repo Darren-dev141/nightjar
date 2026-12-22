@@ -8,6 +8,7 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.limelight.R;
 import com.limelight.binding.input.KeyboardShortcuts;
+import com.limelight.binding.input.PadShortcuts;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -240,6 +241,72 @@ public class KeyboardShortcutsActivityTest {
             assertEquals(1, entries.size());
             assertEquals("Desktop", entries.get(0).name);
             assertArrayEquals(KeyboardShortcuts.parseChord("WIN + D"), entries.get(0).keys());
+        }
+    }
+
+    private static void openEditor(KeyboardShortcutsActivity activity, String id) {
+        // A dialog tells of its closing and opening by message: the last editor's end, then this one's Save button.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        for (KeyboardShortcuts.Shortcut entry : KeyboardShortcuts.load(activity)) {
+            if (entry.id.equals(id)) {
+                ReflectionHelpers.callInstanceMethod(activity, "edit",
+                        ReflectionHelpers.ClassParameter.from(KeyboardShortcuts.Shortcut.class, entry));
+            }
+        }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+    }
+
+    private static String comboOf(android.content.Context context, String id) {
+        int combo = PadShortcuts.comboOf(PadShortcuts.owners(context, KeyboardShortcuts.load(context)), id);
+        return combo == PadShortcuts.NONE ? "none" : PadShortcuts.label(context, combo, 0);
+    }
+
+    @Test public void theEditorGivesAShortcutOneFreeComboAndOtherKeysTakeItAway() {
+        try (var controller = Robolectric.buildActivity(KeyboardShortcutsActivity.class).setup()) {
+            KeyboardShortcutsActivity activity = controller.get();
+            saveThree(activity);
+            assertTrue(PadShortcuts.assign(activity, "a", 0));
+            openEditor(activity, "b");
+            AlertDialog editor = (AlertDialog) ShadowDialog.getLatestDialog();
+            android.widget.TextView row = ReflectionHelpers.getField(activity, "editComboRow");
+            assertTrue(row.isFocusable());
+            assertTrue(row.getText().toString().startsWith(activity.getString(R.string.keyboard_shortcuts_combo)));
+            row.performClick();
+            android.widget.ListView choices = ((AlertDialog) ShadowDialog.getLatestDialog()).getListView();
+            assertEquals(PadShortcuts.COUNT + 1, choices.getAdapter().getCount());
+            assertFalse("A has it", choices.getAdapter().isEnabled(1));
+            assertTrue(choices.getAdapter().getItem(1).toString()
+                    .contains(activity.getString(R.string.keyboard_shortcuts_combo_taken, "A")));
+            assertTrue(choices.getAdapter().isEnabled(2));
+            choices.performItemClick(null, 2, 2);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertTrue(row.getText().toString().endsWith("Select+B"));
+            assertEquals("not before Save", "none", comboOf(activity, "b"));
+            editor.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            assertEquals("Select+B", comboOf(activity, "b"));
+            assertEquals("Select+X", comboOf(activity, "a"));
+
+            // The keys change: the row says so at once, and Save leaves it without.
+            openEditor(activity, "b");
+            row = ReflectionHelpers.getField(activity, "editComboRow");
+            assertTrue(row.getText().toString().endsWith("Select+B"));
+            ((EditText) ReflectionHelpers.getField(activity, "editChord")).setText("WIN + E");
+            assertTrue(row.getText().toString().endsWith(activity.getString(R.string.keyboard_shortcuts_combo_none)));
+            ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            assertEquals("none", comboOf(activity, "b"));
+            assertEquals("Select+X", comboOf(activity, "a"));
+        }
+    }
+
+    @Test public void aChosenComboSurvivesRecreation() {
+        try (var controller = Robolectric.buildActivity(KeyboardShortcutsActivity.class).setup()) {
+            saveThree(controller.get());
+            openEditor(controller.get(), "c");
+            ReflectionHelpers.callInstanceMethod(controller.get(), "showCombo",
+                    ReflectionHelpers.ClassParameter.from(int.class, 1));
+            controller.recreate();
+            ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            assertEquals("Select+B", comboOf(controller.get(), "c"));
         }
     }
 }

@@ -50,4 +50,13 @@
     <string name="stick_calibration_left_stick">Left stick</string>
     <string name="stick_calibration_right_stick">Right stick</string>
     <string name="radial_wheel_unavailable">Unavailable</string>
+    <string name="wheel_places_title">Places on the wheel</string>
+    <string name="wheel_places_summary">Choose what sits in each of the eight places: a wheel action, a built-in shortcut such as Alt+Tab, a Control Center tile, a saved shortcut, or nothing.</string>
+    <string name="wheel_places_help">Select a place, then choose what it runs. Disconnect and Quit game always count down for two seconds first, so you can still cancel.</string>
+    <string name="wheel_places_last_way_out">The wheel always keeps one place for Control Center or Disconnect.</string>
+    <string name="wheel_places_windows">Suggested for Windows</string>
+    <string name="wheel_places_actions">Wheel actions</string>
+    <string name="wheel_places_built_in">Built-in shortcuts</string>
+    <string name="wheel_place_top">Top</string>
+    <string name="wheel_place_bottom">Bottom</string>
 </resources>

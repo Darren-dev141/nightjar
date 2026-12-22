@@ -1839,6 +1839,31 @@ fn the_top_bar_marks_the_destination_of_the_page_shown() {
     assert!(!filled(&f, settings), "Settings is not");
 }
 
+/// An install from before the setup card that never saved its settings keeps leaving the stream with
+/// Start+Select+LB+RB, the default it had. A saved choice stays, and a new install starts with Off.
+#[test]
+fn an_old_install_without_saved_settings_keeps_its_exit_shortcut() {
+    use crate::config::GamepadQuitCombo as Quit;
+    let mut l = launcher(true, true);
+    assert_eq!(l.settings.gamepad_quit_combo, Quit::Off);
+    assert!(l.paired_before_setup_card(true), "to be saved");
+    assert_eq!(l.settings.gamepad_quit_combo, Quit::StartSelectLbRb);
+    // Turned off afterwards, it stays off.
+    l.settings.gamepad_quit_combo = Quit::Off;
+    assert!(!l.paired_before_setup_card(true));
+    assert_eq!(l.settings.gamepad_quit_combo, Quit::Off);
+
+    for saved in [Quit::Off, Quit::LbRbAB] {
+        let mut l = launcher(true, true);
+        l.settings.gamepad_quit_combo = saved;
+        assert!(l.paired_before_setup_card(false));
+        assert_eq!(l.settings.gamepad_quit_combo, saved);
+    }
+    let mut l = launcher(true, true);
+    assert!(l.offer_setup_card(5, 1));
+    assert_eq!(l.settings.gamepad_quit_combo, Quit::Off);
+}
+
 /// The first pairing on an install offers Home's setup card for that PC; a later pairing, or an
 /// install that offered it before, does not. A PC whose last answer predates the pairing counts.
 #[test]
@@ -1853,8 +1878,8 @@ fn the_first_pairing_offers_the_setup_card_once() {
     assert_eq!(l.settings.setup_card_host, None);
     // An install from before the card starts with its PC paired: pairing it again offers nothing.
     let mut l = launcher(true, true);
-    assert!(l.paired_before_setup_card(), "to be saved");
-    assert!(!l.paired_before_setup_card());
+    assert!(l.paired_before_setup_card(false), "to be saved");
+    assert!(!l.paired_before_setup_card(false));
     assert!(!l.offer_setup_card(5, 1) && l.settings.setup_card_host.is_none());
     let mut l = launcher(true, true);
     assert!(
@@ -1906,6 +1931,7 @@ fn multiple_copies_on_same_or_other_pc_get_distinct_click_targets_and_labels() {
         last_played: None,
         playtime_minutes: None,
         collections: Vec::new(),
+        update: None,
     };
     let mut f = home_with_games(1);
     let mut hosts = Hosts::without_discovery(
@@ -2014,6 +2040,7 @@ fn a_games_page_opens_the_controller_editor() {
             last_played: None,
             playtime_minutes: None,
             collections: Vec::new(),
+            update: None,
         }],
     }));
     f.l.go(Screen::Game { host: pc, app: 100 });

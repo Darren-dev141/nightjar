@@ -22,6 +22,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use nightjar_core::hosts::client_pool::{HostClientPool, PooledHostClient};
 use nightjar_core::http::native_api::audio::{Audio, AudioWrite};
+use nightjar_core::http::native_api::library::{UpdateReply, UpdateRequest};
 use nightjar_core::http::native_api::radeon::{Radeon, SettingsWrite};
 use nightjar_core::http::native_api::session::{ActionId, CouchMenu, CouchMenuRequest, Session};
 use nightjar_core::http::native_api::wake::Wake;
@@ -87,6 +88,7 @@ pub trait Host {
     fn library(&self) -> Result<NativeLibrary, Error>;
     fn library_with_unadded(&self, include_unadded: bool) -> Result<NativeLibrary, Error>;
     fn add_to_library(&self, game_id: &str) -> Result<Option<AddedGame>, Error>;
+    fn update_game(&self, install_id: &str) -> Result<UpdateReply, Error>;
     fn session(&self) -> Result<Session, Error>;
     fn session_action(&self, action: ActionId) -> Result<Session, Error>;
     fn stream_move(&self) -> Result<StreamMove, Error>;
@@ -177,6 +179,9 @@ impl Host for HostClient {
     }
     fn add_to_library(&self, game_id: &str) -> Result<Option<AddedGame>, Error> {
         HostClient::add_to_library(self, game_id)
+    }
+    fn update_game(&self, install_id: &str) -> Result<UpdateReply, Error> {
+        HostClient::update_game(self, install_id)
     }
     fn session(&self) -> Result<Session, Error> {
         HostClient::session(self)
@@ -600,6 +605,10 @@ pub fn execute(host: &dyn Host, op: &str, argument: &str) -> String {
                 Err(e) => ok::<Value>(Err(e)),
             }
         }
+        "library_update" => match serde_json::from_str::<UpdateRequest>(argument) {
+            Ok(request) => ok(host.update_game(&request.install_id)),
+            Err(e) => argument_error(format!("game update: {e}")),
+        },
         "workstation.workspaces" => {
             // Validate before touching the network. A parse error may include private values.
             let Some(request) = (argument.len() <= workspaces::MAX_REQUEST_BYTES)

@@ -33,6 +33,7 @@ pub(super) fn draw_controller_section(
     style: crate::glyphs::Style,
     commands: &mut Vec<Command>,
     open_controllers: &mut Option<bool>,
+    open_page: &mut Option<Screen>,
 ) {
     rows.section(ui, en("Controller"));
     if open == en("Controller") && !rows.searching() {
@@ -211,7 +212,7 @@ pub(super) fn draw_controller_section(
             rows,
             &["osc_opacity"],
             "On-screen controls opacity",
-            "Transparency of the virtual touch gamepad overlay.",
+            "Opacity of the virtual touch gamepad overlay.",
             |ui, s| {
                 slider(
                     ui,
@@ -235,7 +236,7 @@ pub(super) fn draw_controller_section(
                 slider(
                     ui,
                     &mut s.osc_scale,
-                    50..=180,
+                    nightjar_policy::onscreen_pad::PAD_SIZES,
                     5.0,
                     percent,
                     |rail| rail.step_by(5.0),
@@ -357,6 +358,28 @@ pub(super) fn draw_controller_section(
         "Sends controller gyro and accelerometer data for motion aiming. Turn off if games switch to wrong PlayStation button prompts.",
         |ui, s| toggle(ui, &mut s.controller_motion),
     );
+    rows.when(s.controller_motion);
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["gyro_button"],
+        "Gyro button",
+        "Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game. If a game ignores the gyro, turn on Steam Input for it on the PC.",
+        |ui, s| {
+            Combo::from_id_salt("gyro-button")
+                .selected_text(gyro_button_name(s.gyro_button))
+                .height(480.0)
+                .show_ui(ui, |ui| {
+                    for each in nightjar_policy::controller::gyro_button::GyroButton::ALL {
+                        ui.selectable_value(&mut s.gyro_button, each, gyro_button_name(each));
+                    }
+                })
+                .response
+        },
+    );
+    rows.always();
+    rows.when(s.controllers);
     setting_row(
         ui,
         s,
@@ -379,8 +402,8 @@ pub(super) fn draw_controller_section(
             Combo::from_id_salt("gamepad-quit-combo")
                 .selected_text(style.quit_combo(s.gamepad_quit_combo))
                 .show_ui(ui, |ui| {
-                    for combo in crate::config::GamepadQuitCombo::ALL
-                        .into_iter()
+                    for combo in std::iter::once(crate::config::GamepadQuitCombo::Off)
+                        .chain(crate::config::GamepadQuitCombo::ALL)
                         .filter(|&combo| Some(combo) != menu.quit())
                     {
                         ui.selectable_value(
@@ -393,7 +416,7 @@ pub(super) fn draw_controller_section(
                 .response
         },
     );
-    // Reset (or a file) can give the exit shortcut the Control Center's combo; that one goes back to its
+    // A file can give the exit shortcut the Control Center's combo; that one goes back to its
     // default, Start+Select, which no exit shortcut is.
     resolve_combo_conflict(s, rows);
     setting_row(
@@ -470,6 +493,27 @@ pub(super) fn draw_controller_section(
         "Hold Start to open an 8-sector quick wheel for Control Center, mouse mode, keyboard, stats, screenshot, clip, mic mute, and disconnect. Short-tapping Start still goes to the game, and leaving this off keeps Hold Start for controller mouse mode.",
         |ui, s| toggle(ui, &mut s.gamepad_radial_wheel),
     );
+    if !layered {
+        rows.when(s.gamepad_radial_wheel);
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["radial_wheel_slots"],
+            "Places on the wheel",
+            "Choose what sits in each of the eight places: a wheel action, a built-in shortcut such as Alt+Tab, a Control Center tile, a saved shortcut, or nothing.",
+            |ui, _| {
+                let places = quiet_button(ui, "Change");
+                if places.clicked() {
+                    *open_page = Some(Screen::WheelPlaces);
+                }
+                links.push(("wheel-places-link", places.clone()));
+                places
+            },
+        );
+        rows.always();
+        rows.when(s.controllers);
+    }
     setting_row(
         ui,
         s,

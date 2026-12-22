@@ -25,7 +25,7 @@ Each section holds what the stream, this device and the PC allow; entries marked
 | Section | What it holds |
 | --- | --- |
 | Quick | What you need most: **Keyboard** (Y, system keyboard; Android), **Mouse** (X, controller mouse), **Overlay** (RB), **Screenshot** (desktop), Touch mode (Android), **Shortcuts** (LB) with your own [shortcuts](#custom-keyboard-shortcuts) and **Add shortcut**, and on desktop **Help**. When this device or the PC knows what is wrong with the stream, it says so here at the top, with **Reconnect** where that helps. |
-| Picture | The live **bitrate**, **Change bitrate / frame rate** with **Lower bitrate when the network is busy** and **Keep my bitrate**, **Why did my stream stutter?** ([stream health](stream-health.md)) and the monitor to show. On Android also Video output, **Diagnostics**, [Video size](video-and-latency.md#video-size), [Picture position](video-and-latency.md#picture-position), **Flip screen 180°**, Zoom, Picture-in-picture and Automatic stream quality. On desktop also the performance overlay and its position, Stream size, Export statistics and the PC's video encoder load when reported. |
+| Picture | The live **bitrate**, [**Magnifier**](#magnifier), **Change bitrate / frame rate** with **Lower bitrate when the network is busy** and **Keep my bitrate**, **Why did my stream stutter?** ([stream health](stream-health.md)) and the monitor to show. On Android also Video output, **Diagnostics**, [Video size](video-and-latency.md#video-size), [Picture position](video-and-latency.md#picture-position), **Flip screen 180°**, Zoom, Picture-in-picture and Automatic stream quality. On desktop also the performance overlay and its position, Stream size, Export statistics and the PC's video encoder load when reported. |
 | Audio | **Microphone** and the [microphone button](#microphone), the stream's volume, the PC's night mode and headphone surround, and **Party audio** (Couch Party Audio mixer: game/voice balance, voice ducking at Off / Subtle -6 dB / Clear -12 dB, per-guest volume/mute/stereo pan, and PC speaker mirroring for the session owner on hosts advertising `audio.party` / `0x554C`). On desktop also **DualSense USB audio and waveform haptics**. |
 | Clips | **Save clip** and **Start recording** with a PC that offers Stream DVR ([Instant Replay](console.md#instant-replay)). |
 | PC | **Send clipboard** and **Get clipboard**, clipboard images, the privacy curtain, **Session and graphics** ([Rubylight 3.0](console.md#session-and-graphics)), **PC commands**, **Files** ([sharing](sharing.md)), the host menu, **Open the PC's web UI** and one-tap **Update host** when an update is ready. |
@@ -65,6 +65,12 @@ Open **Sticks, triggers and D-pad** after selecting a controller. Each output st
 ### Your phone as the gyro
 
 Does your controller have no motion sensors? Turn on **Settings → Controller → More settings → Use device motion sensors** (off by default; **Use device motion sensor** on iPhone and iPad). Nightjar then sends the phone's or tablet's own gyroscope and accelerometer for Player 1, so clip the device to the controller and aim by moving both. **Motion controls** must be on as well; fresh installations on Android 12 start with it off. The PC may treat the controller as a PlayStation controller, and the game has to read motion, directly or through Steam Input.
+
+### Aim with the gyro while you hold a button
+
+**Settings → Controller → Gyro button** lets the gyro through only while you hold a button, such as **Hold L2 (LT)**, the one many games aim with. **L3 turns it on and off** and the same for R3 switch it with a click; it starts off in every stream. **Always**, the default, sends the gyro whenever the game asks for it.
+
+It works for a phone with a clip-on controller (turn on **Use device motion sensors**), for an iPhone or iPad, for a Steam Deck and for a controller with a gyro of its own. Each controller follows its own button, and the button still does its job in the game. The game has to read a controller's gyro, or Steam Input on the PC has to turn it into aiming. A touch zone's own gyro aiming keeps its own buttons.
 
 ### Gyroscope mapping
 
@@ -145,7 +151,17 @@ Unplugging the controller releases every button and stops motion on the host; en
 
 Enable **Hold Start radial wheel** in Controller settings (off by default), then hold **Start** for about 0.4 seconds during a stream. Select an action and release **Start** to run it. A short press still goes to the game.
 
-The wheel has eight fixed actions. You can open Control Center, switch mouse mode, open the PC keyboard, change the performance overlay, take a screenshot, save a clip, mute or unmute the mic, or disconnect. To send a [saved keyboard shortcut](#custom-keyboard-shortcuts), choose **Control Center** on the wheel, then select the shortcut on **Quick** or open **Shortcuts** (LB by default).
+The wheel has eight places. Until you change them, you can open Control Center, switch mouse mode, open the PC keyboard, change the performance overlay, take a screenshot, save a clip, mute or unmute the mic, or disconnect.
+
+To choose your own, open **Settings → Controller → Places on the wheel**. Select a place, on the wheel or in the list, and choose what it runs:
+
+- one of the wheel's own actions
+- a built-in shortcut such as Alt+Tab, the Windows key or Task Manager
+- a Control Center tile such as **Quality** or **Quit game**
+- a [saved keyboard shortcut](#custom-keyboard-shortcuts); if you delete the shortcut, its place stays empty
+- nothing
+
+**Suggested for Windows** fills in the keys a Windows PC needs most, and **Reset** brings the usual eight back. What the current stream doesn't offer is dimmed on the wheel. **Disconnect** and **Quit game** count down for two seconds wherever they are, and **B** cancels. One place always leads to Control Center or Disconnect.
 
 ### Controller mouse mode
 
@@ -236,7 +252,7 @@ In Automatic, **Ctrl+Alt+Shift+M** switches to the other mode and locks it there
 
 ### Keyboard follows text fields
 
-On a Rubylight PC, the on-screen keyboard opens when you tap, click or type into a text field in the stream, and closes when the field loses focus. It fits the field: digits for a number field, no suggestions for a password. A field a game focuses by itself leaves the keyboard closed, and once you close it, it stays closed for that field, also when you come back to it, while any other field opens it again. The stream moves up so the field stays above the keyboard. An attached hardware keyboard keeps typing instead. **Settings → Touch & keyboard → Keyboard follows text fields** (**Mouse & keyboard** on Windows, Linux and macOS) is on by default. Nightjar for Windows and Linux does the same where the system has an on-screen keyboard.
+On a Rubylight PC, the on-screen keyboard opens when you tap, click or type into a text field in the stream, and closes when the field loses focus. It fits the field: digits for a number field, no suggestions for a password. A field a game focuses by itself leaves the keyboard closed, and once you close it, it stays closed for that field, also when you come back to it, while any other field opens it again. The stream moves up so the field stays above the keyboard. An attached hardware keyboard keeps typing instead. **Settings → Touch & keyboard → Keyboard follows text fields** (**Mouse & keyboard** on Windows, Linux and macOS) is on by default. Nightjar for Windows, Linux and macOS opens its own PC keyboard, or the system's where there is one, as soon as a field has the focus. It never opens by itself while you play with a controller: not while a button, trigger or stick is held, nor in the five seconds after, nor later for that same field. With the controller in mouse mode, a click into a field opens it as usual. On an LG TV the TV's own keyboard opens (**Mouse & keyboard → Auto-open keyboard for text fields**), not while you type on a USB keyboard, and **BACK** closes it.
 
 Nightjar also tells a Rubylight PC this device's keyboard layout, so games that read raw keys get the keys printed on your keyboard, German included.
 
@@ -246,11 +262,15 @@ A stylus sends its pressure and tilt to hosts that take native pen input. Nightj
 
 ### PC keyboard
 
-**PC keyboard** on the Control Center's Quick page, **Ctrl+Alt+Shift+K** or a finger-tap gesture set to **PC keyboard** opens a full PC keyboard over the bottom of the stream: Esc and F1-F12, the number row, letters, Tab, Caps, Enter, Backspace, Space, arrows, Home, End, PgUp, PgDn, Ins, Del and PrtSc. It is for keys a phone keyboard lacks, such as F-keys, Ctrl combinations and Win. Opening it closes the desktop panel and the system keyboard, and the other way round.
+**PC keyboard** on the Control Center's Quick page, **Ctrl+Alt+Shift+K** or a finger-tap gesture set to **PC keyboard** opens a full PC keyboard over the bottom of the stream: Esc and F1-F12, the number row, letters, Tab, Caps, Enter, Backspace, Space, arrows, Home, End, PgUp, PgDn, Ins, Del and PrtSc. It is for keys a phone keyboard lacks, such as F-keys, Ctrl combinations and Win. Opening it closes the desktop panel and the system keyboard, and the other way round. Nightjar for Windows, Linux and macOS has its own version, described [below](#pc-keyboard-on-windows-linux-and-macos).
 
 - **Modifiers are sticky.** Tap Ctrl, Alt, Shift or Win once to apply it to the next key (blue). Tap Ctrl, Alt or Shift a second time to lock it (amber) and a third time to release it; locked modifiers stay held on the PC until released. Tap Win a second time while armed to press and release the Windows key by itself (for example, to open the Start menu). An Alt that was locked and never combined with a key sends a neutral key first when released, so it does not steal focus to a menu bar.
 - **Keys repeat** while held, like a PC keyboard, and several fingers can press at once.
 - **Layout.** English (US), German (QWERTZ) or French (AZERTY), chosen from the system language (German legends only for German, Austrian, Luxembourg and Liechtenstein locales, so Swiss German gets US; French AZERTY for France and Monaco, so Belgian, Canadian and Swiss French get US). Change it for this stream with the layout label in the keyboard's header, or permanently in **Settings → Touch & keyboard → Keyboard → Keyboard layout**. The keys send key positions, not characters, so the Windows layout on the PC decides which character appears. Set both to the same layout.
+- **Choose the keys.** The **Keys** button in the keyboard's header opens three switches: **F1–F12**, **123** (the number row) and **←↑↓→** (arrows and navigation keys). A hidden group gives its room to the keys that stay, and your choice is kept for the next stream. The same switches are in **Settings → Touch & keyboard → Keyboard** (**Mouse & keyboard** on iPhone, iPad and desktop): **Show function keys**, **Show number row** and **Show navigation keys and arrows**. Letters, modifiers, Tab, Caps, Enter, Backspace, Space and Esc always stay.
+  - Without the function keys, Esc sits left of the number row, as on a compact keyboard. Without the number row too, it sits at the left end of the Space row, so the letters keep their size. PrtSc, ScrLk and Pause need both the function keys and the navigation keys.
+  - Without the number row, Backspace sits right of the right Shift key, as on a phone keyboard. On AZERTY the number row also holds é, è, ç and à, on QWERTZ ß.
+  - Showing or hiding keys releases everything the keyboard holds, including locked modifiers.
 - **Size and opacity** are in the same settings: the keyboard takes 30-70% of the screen height (default 50%) and 30-100% opacity (default 90%). It only covers the bottom of the stream and respects display cutouts and system bars. It fits landscape phones, handhelds and TVs.
 - **Closing releases everything.** Closing the keyboard, leaving the stream or losing input releases every key and modifier it pressed, so none stays stuck on the PC.
 
@@ -258,8 +278,8 @@ While the keyboard is open, controllers and TV remotes steer it and the game get
 
 | Control | Action |
 | --- | --- |
-| D-pad or left stick | Move focus between keys (the focused key has a white outline). Holding repeats the move. Up from the top row moves focus to the close button in the header; Down returns to the keys. |
-| A (OK on a TV remote, Select) | Press the focused key. Hold to repeat. Modifier keys arm, lock and release. On the close button, close the keyboard. |
+| D-pad or left stick | Move focus between keys (the focused key has a white outline). Holding repeats the move. Up from the top row moves focus to the close button in the header, Left from there to **Keys** and its switches; Down returns to the keys. |
+| A (OK on a TV remote, Select) | Press the focused key. Hold to repeat. Modifier keys arm, lock and release. In the header, press the selected button or switch. |
 | B (or the controller's own Back, or Back on a TV remote) | Close the keyboard. |
 | X | Backspace |
 | Y | Space |
@@ -267,6 +287,16 @@ While the keyboard is open, controllers and TV remotes steer it and the game get
 | Start | Enter |
 
 With **Nintendo button layout** on, A/B and X/Y swap here as they do in games, and a button you remapped for that controller in the button map does what its target does here (a disabled button does nothing). A TV remote uses the D-pad and OK. A controller that reports its D-pad both as keys and as a hat moves the selection once. This works for Android-mapped and USB-driver controllers alike; [gamepad navigation](gamepad-navigation.md) describes how each type of controller is handled.
+
+On iPhone, iPad and desktop, **View** (**Share** on PlayStation, **−** on Nintendo) opens the switches for the keys. Left and Right choose one, the confirm button changes it, and the back button or Down returns to the keys.
+
+#### PC keyboard on Windows, Linux and macOS
+
+Open and close it with **Ctrl+Alt+Shift+K** (**Control+Option+Shift+K** on a Mac) or **PC keyboard** on the Control Center's Quick page. It has US legends and two sizes: **Standard** has every row from Esc and F1-F12 to the arrows, **Compact** has only the numbers, letters and most-used keys, but larger. The button in its header switches between the two, and the one beside it closes the keyboard.
+
+Ctrl, Alt, Shift and Win work as on Android: tap once for the next key, twice to lock and a third time to release. Click the keys, or steer with a controller: A presses the selected key, B closes, X is Backspace, Y is Space, LB is Shift, RB switches the size and Start is Enter. While it is open, your mouse and keyboard stay with Nightjar; Esc closes it. Closing it, opening the Control Center or leaving the window releases every key it holds.
+
+With **Keyboard follows text fields** on, it also opens by itself for a text field on the PC where your computer has no on-screen keyboard of its own.
 
 ### Keyboard options
 
@@ -284,6 +314,14 @@ In a stream, open **Shortcuts** (LB) on the Control Center's Quick page and choo
 **Settings → Touch & keyboard → Keyboard → Keyboard shortcuts** lists the same buttons outside a stream. There, **Add shortcut** takes a name and the keys typed as a chord, such as `CTRL + SHIFT + ESC`, `WIN + D` or `ALT + F4`. Unsaved editor text survives screen rotation.
 
 Your buttons are cards at the end of the Control Center's Quick page and on its **Shortcuts** page. **Keyboard & mouse → Shortcuts** on the Quick page has them too. Tapping one closes the Control Center, presses its modifiers and then its other keys, and releases them in reverse order. If input was released before the Control Center opened, the stream captures it again for the shortcut; without the host's keyboard permission a short message says the shortcut was not sent. Panel modifier selections reset when a shortcut is sent unless you enabled the keep-selected option. Shortcuts use the same input path as the built-in panel keys.
+
+**Controller combo** in that editor gives a shortcut a combo: hold Select (Share, −), then press X, B, A or a D-pad direction, and the PC gets the shortcut without the Control Center opening. It is off until you choose one, and each combo belongs to one shortcut. The buttons count by their place on the controller, even when you remapped them.
+
+- While any shortcut has a combo, the PC gets a short press of Select when you let go, and a long one a quarter of a second late. Any other button or a pulled trigger sends Select at once, before itself. Without a combo nothing about Select changes.
+- After a combo, neither button reaches the PC until both are up. The other button first and then Select is no combo.
+- Joy-Cons count one by one on Android, also when they are combined: with Select (−) on the left one, only the D-pad combos work there. On desktop, a pair that shows up as one controller has all of them.
+- Combos rest while the controller is the mouse and while the Control Center, the Hold Start wheel, an on-screen keyboard or the touch layout editor is open. If Back is Guide, or opens the Control Center on desktop, it is no Select, and no combo runs.
+- A combo stays on this device: it is not in an exported shortcut file, and importing one removes the combos here. Changing a shortcut's keys or deleting it removes its combo; renaming and moving keep it.
 
 Key names are case-insensitive. Use letters `A`–`Z`, digits `0`–`9`, `F1`–`F24`, modifiers `CTRL`, `SHIFT`, `ALT`, `WIN`, and names such as `ESC`, `TAB`, `ENTER`, `BACKSPACE`, `DELETE`, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`, `LEFT`, `RIGHT`, `UP`, `DOWN` and `SPACE`. `CTRL_RIGHT`, `SHIFT_RIGHT`, `ALT_RIGHT` and `META_RIGHT` select right-hand modifiers; `NUMPAD_0`–`NUMPAD_9` select number-pad keys. Other Android key names are accepted only when Nightjar can forward them to the host.
 
@@ -394,6 +432,16 @@ To move a layout from Artemis, export it there (**Export keyboard layout** for t
 
 Artemis saves pixel positions without the screen size, so Nightjar reads them against this device's screen in landscape. A layout made on a larger screen is scaled down to fit, and the summary says so; check the placement either way. A Custom Keys file on its own has no positions, so its keys are laid out in rows as Artemis does, made smaller where needed (as on a portrait screen) so that every key fits without covering another. Custom keys placed in a layout file need the Custom Keys file picked together with it; otherwise they are listed as skipped. Layouts of Artemis's fixed virtual gamepad are not exported by Artemis and so cannot be imported.
 
+### Magnifier
+
+**Magnifier** on the Control Center's Picture tab puts a small window over the stream that shows one part of the picture larger, such as a minimap, while the rest keeps its size (Android, Windows, macOS, Linux, iPhone and iPad). Drag it to move it, pinch it or turn the mouse wheel over it to zoom from 1.25× to 6×, and drag its lower right corner to change its size. The **X** in its corner or the tile closes it. Touches and clicks beside it reach the game as before, and nothing done on it reaches the PC. A captured mouse has no pointer to put on it; on a computer, open the Control Center and use the mouse on the magnifier beside it.
+
+It stays open when the stream reconnects. Place, size and zoom are kept on the device for the next stream, which starts without it. Screenshots leave it out, and picture-in-picture hides it.
+
+On Android the magnifier draws the picture a second time on the GPU, so Nightjar has to draw the stream itself: with **Render through Vulkan**, PyroWave, upscaling, Frame Warp or a 3D color LUT. Otherwise the tile says which setting to change. It does not work with **Vulkan front buffer** in use, and is not offered while the picture is on an external display.
+
+On a computer, iPhone or iPad no setting is needed. Only where Linux shows the video on a display plane of its own, without a desktop, the tile says that the picture can't be magnified. **Magnifier** can also be put on the quick wheel. Apple TV and LG TV have no magnifier.
+
 ### Tablet zoom and external displays
 
 Choose **Zoom** on the Control Center's Quick page (**Enable pinch zoom and pan**). Pinch to zoom freely from 0.5× to 4× and drag two fingers anywhere within the screen, including across black borders (so edges and corners of full-screen windows, such as upper-right close buttons, can be pulled inward into clickable reach while keeping a small part of the picture on screen). Even without toggling **Zoom**, pinching past the gesture threshold zooms in or out across the same range and pinching back to 1× resets the view and restores two-finger scrolling. One finger keeps the selected touch mode, and touch, pen and absolute mouse positions map through the active zoom and pan. Trackpad movement stays relative; in Local cursor mode the drawn pointer stays over the same spot of the zoomed image. While zoom is enabled, two fingers move the view instead of scrolling on the PC; a quick two-finger tap still right-clicks in Trackpad and Local cursor modes. **Reset zoom** on the Quick page restores the full image.
@@ -404,7 +452,7 @@ Select **This device** to return; unplugging the display does the same. The choi
 
 Nightjar follows the external display's refresh rate. With hosts and decoders that support [in-place reconfiguration](recovery-and-quality.md#choosing-automatic-quality) (Rubylight 3.0), a stream that follows the display rate updates its frame rate and automatic-quality ceiling without reconnecting.
 
-On an external display, **Balanced** pacing uses the lowest-latency path for the session and says so, because Android's frame callbacks follow the built-in display. The saved pacing setting is unchanged. Phase-lock timing is not sent for external displays.
+On an external display, **Balanced** pacing shows pictures as they arrive, because Android's frame callbacks follow the built-in display. With direct output, a fixed refresh rate and a stream within 2 % of it, Nightjar learns the external display's refreshes from when pictures were shown. Once several pictures within a second narrowly miss a refresh, one that would share a refresh with the picture before it waits for the next, so neither is lost. A picture waits one refresh at most, and over more than a few seconds all of them wait half a refresh on average at most (8.3 ms at 60 Hz, 4.2 ms at 120 Hz); nothing waits while pictures arrive in good time, or with **Lowest latency**. At any other rate, with VRR or with **Render through Vulkan**, the session uses the lowest-latency path throughout and says so. The saved pacing setting is unchanged. Phase-lock timing is not sent for external displays.
 
 ### Touch mapping and video scaling
 
@@ -475,7 +523,7 @@ Both clients take the same stream hotkeys, as Moonlight's desktop client does. *
 | Ctrl+Alt+Shift+V / Ctrl+Alt+Shift+C | Send this computer's clipboard to the PC / copy the PC's clipboard here. | Desktop |
 | Ctrl+Alt+Shift+X | Toggle fullscreen. | Desktop |
 | Ctrl+Alt+Shift+D | Minimize the window. | Desktop |
-| Ctrl+Alt+Shift+K | Show or hide the PC keyboard. | Android |
+| Ctrl+Alt+Shift+K | Show or hide the PC keyboard. | Both |
 | Ctrl+Alt+Shift+P | Show or hide the local cursor and recapture input if needed. With a mouse attached, **Show mouse cursor** on the Control Center's Quick page does the same. | Android |
 
 On Android, the earlier Ctrl+Alt+Shift+C (cursor) still works while that hotkey is unchanged; the first use says where it moved. Ctrl+Alt+Shift+M, which opened the Control Center on Android before, now switches the mouse mode on both clients.
@@ -499,15 +547,15 @@ Nightjar can also put games on the Android home screen: **Create shortcut** in a
 
 ## Nightjar for Windows and Linux
 
-The desktop client takes a keyboard, a mouse, a touchpad and controllers. It has no on-screen controls; those are Android-only by design. A touch screen scrolls the launcher: a finger drag moves its pages, lists and drop-down menus, a tap still clicks, and a drag that ends over a row does not click it. Its settings are listed in the [desktop settings reference](settings.md#nightjar-for-windows-and-linux). Nightjar for macOS uses the same keys with Control and Option in place of Ctrl and Alt (**Control+Option+Shift+Tab** opens the Control Center).
+The desktop client takes a keyboard, a mouse, a touchpad and controllers. It has no on-screen controls; those are Android-only by design. A touch screen scrolls the launcher: a finger drag moves its pages, lists and drop-down menus, a tap still clicks, and a drag that ends over a row does not click it. In a stream every touch goes to the PC at once, and a tap with three fingers opens the Control Center, one with four the keyboard; choose other actions in **Settings → Controls → Three-finger tap** and **Four-finger tap** (Windows and Linux, shown when the computer has a touch screen). Windows 11 keeps such touches for its own gestures until you turn off **Three- and four-finger touch gestures** in Windows Settings under **Bluetooth & devices → Touch**; until then, a round button for the Control Center appears while you use the touch screen. Its settings are listed in the [desktop settings reference](settings.md#nightjar-for-windows-and-linux). Nightjar for macOS uses the same keys with Control and Option in place of Ctrl and Alt (**Control+Option+Shift+Tab** opens the Control Center).
 
 | Input | What it does |
 | --- | --- |
 | The [stream hotkeys](#stream-hotkeys) | Control Center, disconnect, input, overlay, shortcuts, mouse mode, clipboard, fullscreen and minimize. **Help** on the Control Center's Quick page lists them with your changes, and Esc or B from there goes back to the Control Center; the chord on the **Session and graphics** page shows the list over the Control Center. |
-| Start+Back on a controller | Open or close the Control Center. With **Back button** on **Control Center**, the controller's Back button opens it alone. |
+| Start+Back on a controller | Open or close the Control Center; Start+Back+LB+RB opens it too, as on Android, unless you chose that combination to leave the stream. With **Back button** on **Control Center**, the controller's Back button opens it alone. |
 | Hold Guide for a second | Open the Control Center (**Hold Guide to open the Control Center** sets the time or turns it off); a short press still goes to the PC as Guide. |
 | The controller menu combo | Open or close the Control Center, Start+Back by default (Start+Select+LB+RB on Android). **Buttons to show/hide the Control Center**, the first row of **Control Center** in Controller settings, chooses another in its place: Select+LB+RB+Y, Start+LB+RB+A, Start+LB+RB+B, LB+RB+X+Y, LB+RB+A+B, or the other platform's default (Start+Select+LB+RB on desktop, Start+Select on Android); on Android, Start+Select chosen there is no longer also Guide for a controller without a Guide button; **Unset** turns it off, and **Reset** sets the default back. Hold Guide and the Back button setting work either way. One combination can't do both: the one chosen to leave the stream isn't offered here, and the one chosen here isn't offered to leave. While another combination is chosen, a button of it pressed alone in the Control Center acts when let go rather than when pressed, and pressed together with another of its buttons does nothing there. |
-| The controller quit combo | Leave the stream. The combo is Start+Select+LB+RB by default, and **Buttons to leave the stream** offers five others. With **Back button** on **Control Center**, a combo with Select works as long as Select isn't the first of its buttons pressed. |
+| The controller quit combo | Leave the stream without the Control Center. Off by default; **Stream exit shortcut** in the Controller settings offers Start+Select+LB+RB, as in Moonlight, and five others. Settings saved by a version before 8.0.3, where Start+Select+LB+RB left the stream, keep that choice. With **Back button** on **Control Center**, a combo with Select works as long as Select isn't the first of its buttons pressed. |
 | F12 | Save a screenshot of the window to the `screenshots` folder in the configuration folder. |
 | Hold Start on a controller | Open the [radial wheel](#hold-start-radial-wheel) if enabled. Otherwise hold for 750 ms to toggle controller mouse mode. The stick moves the pointer, A and B click and the D-pad scrolls. |
 

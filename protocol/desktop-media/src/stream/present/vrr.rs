@@ -51,17 +51,17 @@ pub struct VrrPacing {
     pub windowed_fallback: bool,
 }
 
-/// Display-check verdict synthesized directly from Linux KMS plane VRR engagement
-/// (`kms::plan::vrr_engaged`), so direct scanout drives `VrrPacing` without waiting for a
-/// renderer-level probe that KMS bypasses.
-pub fn kms_vrr_verdict(tearing: bool, kms_vrr: bool) -> crate::stream::scanline::Verdict {
+/// The display check's verdict where something else than the probe tells whether the display follows
+/// presents: the KMS plane on Linux (`kms::plan::vrr_engaged`), and on a Mac the times Metal shows
+/// pictures at (`macos_metal_present::Follows`).
+pub fn told_vrr_verdict(tearing: bool, vrr: bool) -> crate::stream::scanline::Verdict {
     let capability = crate::stream::scanline::RaceCapability {
         tearing,
-        vrr: kms_vrr,
+        vrr,
         flip_inferred: false,
         scanline: false,
     };
-    if kms_vrr {
+    if vrr {
         crate::stream::scanline::Verdict::Off(
             crate::stream::scanline::Reason::VrrNoScanline,
             capability,

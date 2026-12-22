@@ -56,7 +56,7 @@ pub use manager::Sc26Manager;
 pub use mapping::{SC26_JOYSTICK_ID_BASE, sc26_joystick_id};
 pub(crate) use mapping::{
     Sc26ChordState, moonlight_buttons_to_sdl_mask, sc26_arrival_spec, sdl_button_bit_to_moonlight,
-    synth_removed_event,
+    synth_removed_event, with_sdl_buttons,
 };
 
 /// How often the manager rescans for hotplugged physical SC26 HID endpoints.

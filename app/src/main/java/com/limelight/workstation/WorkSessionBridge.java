@@ -177,7 +177,16 @@ public interface WorkSessionBridge {
     default void setCapabilities(boolean securityKey, boolean wheelInput, boolean penInput,
                                  boolean clipboardImage, boolean filesDownload, boolean fileCancel,
                                  boolean multiApp, boolean microphone,
-                                 boolean desktopPresentation, boolean tabletGranted) {
+                                 boolean desktopPresentation, boolean windowEnd,
+                                 boolean tabletGranted) {
+    }
+
+    /**
+     * True once when the host stopped a window again right after it came back. The native session
+     * keeps asking for it on its own.
+     */
+    default boolean takeWindowFailing() {
+        return false;
     }
 
     /** True when the native handle survives a transient disconnect for reconnect + file resume. */
@@ -366,6 +375,11 @@ public interface WorkSessionBridge {
 
     /** True when the last poll indicated the decoder needs a fresh keyframe. */
     default boolean lastRequestKeyframe() {
+        return false;
+    }
+
+    /** Whether Work goes on without a window. The next one that opens shows by itself. */
+    default boolean isNoWindowOpen() {
         return false;
     }
 

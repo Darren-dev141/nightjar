@@ -25,7 +25,50 @@ const DPAD_DOWN: u8 = 1 << 1;
 const DPAD_LEFT: u8 = 1 << 2;
 const DPAD_RIGHT: u8 = 1 << 3;
 
-/// The 8 clockwise radial quick-wheel sectors starting at North (0 deg).
+/// One of the wheel's 8 places, clockwise from North (0 deg). What sits in it is the player's choice
+/// (`crate::wheel_slots`); the state machine and the geometry only know places.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Place(u8);
+
+impl Place {
+    /// All 8 places in clockwise order starting at North (index 0..8).
+    pub const ALL: [Place; SECTOR_COUNT] = [
+        Place(0),
+        Place(1),
+        Place(2),
+        Place(3),
+        Place(4),
+        Place(5),
+        Place(6),
+        Place(7),
+    ];
+
+    /// 0-based clockwise index (`0..SECTOR_COUNT`).
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Maps a 0-based index (`0..SECTOR_COUNT`) back to a [`Place`].
+    pub const fn from_index(index: usize) -> Option<Self> {
+        if index < SECTOR_COUNT {
+            Some(Self(index as u8))
+        } else {
+            None
+        }
+    }
+
+    /// Center angle of this place in degrees clockwise from North (`0.0..360.0`).
+    pub const fn angle_deg(self) -> f32 {
+        (self.0 as f32) * 45.0
+    }
+
+    /// This place in a mask of places, as [`RadialWheelState::set_countdown_places`] takes.
+    pub const fn bit(self) -> u8 {
+        1 << self.0
+    }
+}
+
+/// The wheel's own 8 actions, in the places they have until the player moves them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Sector {
@@ -60,32 +103,17 @@ impl Sector {
         Sector::Disconnect,
     ];
 
-    /// 0-based clockwise index (`0..SECTOR_COUNT`).
-    pub const fn index(self) -> usize {
-        self as usize
+    /// The place this action has on the usual wheel.
+    pub const fn place(self) -> Place {
+        Place(self as u8)
     }
 
-    /// Maps a 0-based sector index (`0..SECTOR_COUNT`) back to a [`Sector`].
-    pub const fn from_index(index: usize) -> Option<Self> {
-        match index {
-            0 => Some(Self::ControlCenter),
-            1 => Some(Self::ControllerMouse),
-            2 => Some(Self::VirtualKeyboard),
-            3 => Some(Self::StatsOverlay),
-            4 => Some(Self::Screenshot),
-            5 => Some(Self::SaveClip),
-            6 => Some(Self::MicMute),
-            7 => Some(Self::Disconnect),
-            _ => None,
-        }
+    /// The action [`Self::key`] names.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|sector| sector.key() == key)
     }
 
-    /// Center angle of this sector in degrees clockwise from North (`0.0..360.0`).
-    pub const fn angle_deg(self) -> f32 {
-        (self as u8 as f32) * 45.0
-    }
-
-    /// Whether committing this sector opens the cancelable 2-second confirmation countdown
+    /// Whether choosing this action opens the cancelable 2-second confirmation countdown
     /// instead of firing immediately.
     pub const fn requires_countdown(self) -> bool {
         matches!(self, Self::Disconnect)
@@ -137,9 +165,9 @@ pub enum StartUpAction {
     Pass,
     /// Released before [`HOLD_DELAY_MS`]: emit a short Start tap (down + up) to the host.
     Tap,
-    /// Released on a valid immediate sector: hide wheel and execute the sector action.
-    Commit(Sector),
-    /// Released on [`Sector::Disconnect`]: transition to the 2-second cancelable countdown UI.
+    /// Released on a place that runs at once: hide wheel and run what sits there.
+    Commit(Place),
+    /// Released on a way out of the stream: transition to the 2-second cancelable countdown UI.
     StartDisconnectCountdown,
     /// Released at neutral (or canceled): close wheel cleanly without running an action.
     Cancel,
@@ -154,32 +182,51 @@ pub enum PollAction {
     None,
     /// Hold timer expired while enabled: release held host inputs and show the radial wheel.
     OpenWheel,
-    /// 2-second disconnect countdown elapsed without cancellation: disconnect the stream.
-    DisconnectReady,
+    /// The 2-second countdown elapsed without cancellation: run the way out in this place.
+    DisconnectReady(Place),
 }
 
 /// Pure, zero-allocation (`Copy`) state machine for the Hold-Start 8-sector radial quick wheel.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RadialWheelState {
     phase: Phase,
     owner: Option<ControllerId>,
-    selected_sector: Option<Sector>,
+    selected_place: Option<Place>,
     hold_deadline_ms: u64,
     disconnect_deadline_ms: u64,
     dpad_mask: u8,
+    /// [`Place::bit`] of each place whose choice counts down first.
+    countdown_places: u8,
+}
+
+impl Default for RadialWheelState {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl RadialWheelState {
-    /// Creates an idle radial quick-wheel state machine.
+    /// Creates an idle radial quick-wheel state machine for the usual 8 actions.
     pub const fn new() -> Self {
         Self {
             phase: Phase::Idle,
             owner: None,
-            selected_sector: None,
+            selected_place: None,
             hold_deadline_ms: 0,
             disconnect_deadline_ms: 0,
             dpad_mask: 0,
+            countdown_places: Sector::Disconnect.place().bit(),
         }
+    }
+
+    /// Which places count down before they run (`wheel_slots::Wheel::countdown_places`): the ways
+    /// out of the stream, wherever the player put them. Set it before the wheel opens.
+    pub fn set_countdown_places(&mut self, places: u8) {
+        self.countdown_places = places;
+    }
+
+    const fn counts_down(&self, place: Place) -> bool {
+        self.countdown_places & place.bit() != 0
     }
 
     pub const fn phase(&self) -> Phase {
@@ -206,8 +253,8 @@ impl RadialWheelState {
         matches!(self.owner, Some(id) if id == candidate)
     }
 
-    pub const fn selected_sector(&self) -> Option<Sector> {
-        self.selected_sector
+    pub const fn selected_place(&self) -> Option<Place> {
+        self.selected_place
     }
 
     /// Remaining milliseconds before a pending hold opens the wheel (`0` unless `HoldPending`).
@@ -254,7 +301,7 @@ impl RadialWheelState {
             }
             self.owner = Some(candidate);
             self.phase = Phase::HoldPending;
-            self.selected_sector = None;
+            self.selected_place = None;
             self.hold_deadline_ms = now_ms.saturating_add(HOLD_DELAY_MS);
             self.dpad_mask = 0;
             return StartDownAction::HoldStart;
@@ -285,7 +332,7 @@ impl RadialWheelState {
                 }
                 if now_ms >= self.hold_deadline_ms {
                     self.phase = Phase::WheelOpen;
-                    self.selected_sector = None;
+                    self.selected_place = None;
                     self.hold_deadline_ms = 0;
                     self.dpad_mask = 0;
                     return PollAction::OpenWheel;
@@ -293,8 +340,9 @@ impl RadialWheelState {
                 PollAction::None
             }
             Phase::DisconnectCountdown => {
+                let place = self.selected_place;
                 if self.poll_disconnect_countdown(now_ms) {
-                    PollAction::DisconnectReady
+                    place.map_or(PollAction::None, PollAction::DisconnectReady)
                 } else {
                     PollAction::None
                 }
@@ -310,7 +358,7 @@ impl RadialWheelState {
     pub fn on_hold_expired(&mut self, candidate: ControllerId) -> bool {
         if self.phase == Phase::HoldPending && self.owner == Some(candidate) {
             self.phase = Phase::WheelOpen;
-            self.selected_sector = None;
+            self.selected_place = None;
             self.hold_deadline_ms = 0;
             self.dpad_mask = 0;
             return true;
@@ -325,7 +373,7 @@ impl RadialWheelState {
         if self.phase == Phase::HoldPending && self.owner == Some(candidate) {
             self.phase = Phase::Idle;
             self.owner = None;
-            self.selected_sector = None;
+            self.selected_place = None;
             self.hold_deadline_ms = 0;
             self.dpad_mask = 0;
             return true;
@@ -348,27 +396,27 @@ impl RadialWheelState {
             Phase::HoldPending => {
                 self.phase = Phase::Idle;
                 self.owner = None;
-                self.selected_sector = None;
+                self.selected_place = None;
                 StartUpAction::Tap
             }
             Phase::WheelOpen => {
-                let committed = self.selected_sector;
+                let committed = self.selected_place;
                 self.phase = Phase::Idle;
                 self.owner = None;
-                self.selected_sector = None;
+                self.selected_place = None;
                 match committed {
-                    Some(sector) if sector.requires_countdown() => {
-                        self.start_disconnect_countdown(now_ms);
+                    Some(place) if self.counts_down(place) => {
+                        self.start_disconnect_countdown(place, now_ms);
                         StartUpAction::StartDisconnectCountdown
                     }
-                    Some(sector) => StartUpAction::Commit(sector),
+                    Some(place) => StartUpAction::Commit(place),
                     None => StartUpAction::Cancel,
                 }
             }
             Phase::SwallowUntilUp => {
                 self.phase = Phase::Idle;
                 self.owner = None;
-                self.selected_sector = None;
+                self.selected_place = None;
                 StartUpAction::Swallow
             }
             Phase::Idle | Phase::DisconnectCountdown => StartUpAction::Pass,
@@ -383,9 +431,9 @@ impl RadialWheelState {
         if self.phase != Phase::WheelOpen || self.dpad_mask != 0 {
             return false;
         }
-        let next = sector_for_stick(x, y, self.selected_sector);
-        if next != self.selected_sector {
-            self.selected_sector = next;
+        let next = place_for_stick(x, y, self.selected_place);
+        if next != self.selected_place {
+            self.selected_place = next;
             return true;
         }
         false
@@ -399,9 +447,9 @@ impl RadialWheelState {
         if self.phase != Phase::WheelOpen {
             return false;
         }
-        let next = sector_for_dpad(hat_x, hat_y);
-        if next != self.selected_sector {
-            self.selected_sector = next;
+        let next = place_for_dpad(hat_x, hat_y);
+        if next != self.selected_place {
+            self.selected_place = next;
             return true;
         }
         false
@@ -452,39 +500,39 @@ impl RadialWheelState {
         } else {
             0.0
         };
-        let next = sector_for_dpad(hx, hy);
-        if next != self.selected_sector {
-            self.selected_sector = next;
+        let next = place_for_dpad(hx, hy);
+        if next != self.selected_place {
+            self.selected_place = next;
             return true;
         }
         false
     }
 
     /// Sets the highlighted sector directly (e.g. from mouse/touch hover) while the wheel is open.
-    pub fn set_selected_sector(&mut self, sector: Option<Sector>) -> bool {
+    pub fn set_selected_place(&mut self, place: Option<Place>) -> bool {
         if self.phase != Phase::WheelOpen {
             return false;
         }
-        if sector != self.selected_sector {
-            self.selected_sector = sector;
+        if place != self.selected_place {
+            self.selected_place = place;
             return true;
         }
         false
     }
 
-    /// Directly commits `sector` (e.g. from touch tap or mouse click) while the wheel is open.
+    /// Directly commits `place` (e.g. from touch tap or mouse click) while the wheel is open.
     /// If Start is still held by a controller, transitions to `SwallowUntilUp` for immediate
-    /// sectors or begins the 2-second countdown for [`Sector::Disconnect`].
-    pub fn select_sector_directly(&mut self, sector: Sector, now_ms: u64) -> StartUpAction {
+    /// places or begins the 2-second countdown for a way out.
+    pub fn select_place_directly(&mut self, place: Place, now_ms: u64) -> StartUpAction {
         if self.phase != Phase::WheelOpen {
             return StartUpAction::Pass;
         }
-        if sector.requires_countdown() {
-            self.start_disconnect_countdown(now_ms);
+        if self.counts_down(place) {
+            self.start_disconnect_countdown(place, now_ms);
             StartUpAction::StartDisconnectCountdown
         } else {
             self.dismiss(true);
-            StartUpAction::Commit(sector)
+            StartUpAction::Commit(place)
         }
     }
 
@@ -501,11 +549,11 @@ impl RadialWheelState {
         }
     }
 
-    /// Begins the 2-second cancelable disconnect confirmation countdown.
-    pub fn start_disconnect_countdown(&mut self, now_ms: u64) {
+    /// Begins the 2-second cancelable confirmation countdown for the way out in `place`.
+    pub fn start_disconnect_countdown(&mut self, place: Place, now_ms: u64) {
         self.phase = Phase::DisconnectCountdown;
         self.owner = None;
-        self.selected_sector = Some(Sector::Disconnect);
+        self.selected_place = Some(place);
         self.hold_deadline_ms = 0;
         self.dpad_mask = 0;
         self.disconnect_deadline_ms = now_ms.saturating_add(DISCONNECT_COUNTDOWN_MS);
@@ -538,7 +586,7 @@ impl RadialWheelState {
         if self.phase == Phase::DisconnectCountdown && now_ms >= self.disconnect_deadline_ms {
             self.phase = Phase::Idle;
             self.owner = None;
-            self.selected_sector = None;
+            self.selected_place = None;
             self.disconnect_deadline_ms = 0;
             return true;
         }
@@ -552,7 +600,7 @@ impl RadialWheelState {
         }
         self.phase = Phase::Idle;
         self.owner = None;
-        self.selected_sector = None;
+        self.selected_place = None;
         self.disconnect_deadline_ms = 0;
         true
     }
@@ -571,7 +619,7 @@ impl RadialWheelState {
             self.phase = Phase::Idle;
             self.owner = None;
         }
-        self.selected_sector = None;
+        self.selected_place = None;
         self.hold_deadline_ms = 0;
         self.dpad_mask = 0;
         self.disconnect_deadline_ms = 0;
@@ -581,7 +629,7 @@ impl RadialWheelState {
 
 /// Computes the 8-sector selection for a stick vector (`x` right positive, `y` down positive)
 /// with inner hysteresis against `current`. Returns `None` inside the deadzone or on non-finite input.
-pub fn sector_for_stick(x: f32, y: f32, current: Option<Sector>) -> Option<Sector> {
+pub fn place_for_stick(x: f32, y: f32, current: Option<Place>) -> Option<Place> {
     if !x.is_finite() || !y.is_finite() {
         return None;
     }
@@ -594,31 +642,31 @@ pub fn sector_for_stick(x: f32, y: f32, current: Option<Sector>) -> Option<Secto
     if mag < threshold {
         return None;
     }
-    Some(sector_from_vector(x, y))
+    Some(place_from_vector(x, y))
 }
 
 /// Computes the 8-sector selection for D-pad/hat axes (`hat_x` right positive, `hat_y` down
 /// positive). Returns `None` when centered or non-finite.
-pub fn sector_for_dpad(hat_x: f32, hat_y: f32) -> Option<Sector> {
+pub fn place_for_dpad(hat_x: f32, hat_y: f32) -> Option<Place> {
     if !hat_x.is_finite() || !hat_y.is_finite() {
         return None;
     }
     if hat_x.abs() < DPAD_THRESHOLD && hat_y.abs() < DPAD_THRESHOLD {
         return None;
     }
-    Some(sector_from_vector(hat_x, hat_y))
+    Some(place_from_vector(hat_x, hat_y))
 }
 
 /// Maps any non-zero vector (`x` right positive, `y` down positive) to one of the 8 clockwise
-/// sectors starting at North (`x = 0, y = -1`, 0 deg).
-pub fn sector_from_vector(x: f32, y: f32) -> Sector {
+/// places starting at North (`x = 0, y = -1`, 0 deg).
+pub fn place_from_vector(x: f32, y: f32) -> Place {
     // Angle clockwise from North (0, -1): atan2(x, -y) gives 0 at N, +90 at E, +/-180 at S, -90 at W.
     let mut angle_deg = f64::from(x).atan2(-f64::from(y)).to_degrees();
     if angle_deg < 0.0 {
         angle_deg += 360.0;
     }
     let idx = (((angle_deg + 22.5) / 45.0).floor() as usize) % SECTOR_COUNT;
-    Sector::from_index(idx).unwrap_or(Sector::ControlCenter)
+    Place(idx as u8)
 }
 
 #[cfg(test)]
@@ -629,13 +677,16 @@ mod tests {
     fn sectors_are_complete_ordered_and_copy_zero_alloc() {
         assert_eq!(Sector::ALL.len(), SECTOR_COUNT);
         for (i, sector) in Sector::ALL.iter().copied().enumerate() {
-            assert_eq!(sector.index(), i);
-            assert_eq!(Sector::from_index(i), Some(sector));
-            assert_eq!(sector.angle_deg(), (i as f32) * 45.0);
-            assert!(!sector.key().is_empty());
+            let place = sector.place();
+            assert_eq!(place, Place::ALL[i]);
+            assert_eq!(place.index(), i);
+            assert_eq!(Place::from_index(i), Some(place));
+            assert_eq!(place.angle_deg(), (i as f32) * 45.0);
+            assert_eq!(Sector::from_key(sector.key()), Some(sector));
             assert_eq!(sector.requires_countdown(), sector == Sector::Disconnect);
         }
-        assert_eq!(Sector::from_index(SECTOR_COUNT), None);
+        assert_eq!(Place::from_index(SECTOR_COUNT), None);
+        assert_eq!(Sector::from_key("alt_tab"), None);
 
         // Compile-time check that the full state machine is `Copy` (zero heap allocations).
         let state = RadialWheelState::new();
@@ -695,14 +746,14 @@ mod tests {
     #[test]
     fn hold_opens_wheel_selects_all_8_sectors_and_commits_on_release() {
         let vectors = [
-            (0.0_f32, -1.0_f32, Sector::ControlCenter),
-            (0.8, -0.8, Sector::ControllerMouse),
-            (1.0, 0.0, Sector::VirtualKeyboard),
-            (0.8, 0.8, Sector::StatsOverlay),
-            (0.0, 1.0, Sector::Screenshot),
-            (-0.8, 0.8, Sector::SaveClip),
-            (-1.0, 0.0, Sector::MicMute),
-            (-0.8, -0.8, Sector::Disconnect),
+            (0.0_f32, -1.0_f32, Sector::ControlCenter.place()),
+            (0.8, -0.8, Sector::ControllerMouse.place()),
+            (1.0, 0.0, Sector::VirtualKeyboard.place()),
+            (0.8, 0.8, Sector::StatsOverlay.place()),
+            (0.0, 1.0, Sector::Screenshot.place()),
+            (-0.8, 0.8, Sector::SaveClip.place()),
+            (-1.0, 0.0, Sector::MicMute.place()),
+            (-0.8, -0.8, Sector::Disconnect.place()),
         ];
 
         for (x, y, expected) in vectors {
@@ -716,10 +767,10 @@ mod tests {
             assert!(wheel.is_overlay_visible());
 
             assert!(wheel.update_stick(x, y));
-            assert_eq!(wheel.selected_sector(), Some(expected));
+            assert_eq!(wheel.selected_place(), Some(expected));
 
             let up = wheel.on_start_up(3, 600);
-            if expected == Sector::Disconnect {
+            if expected == Sector::Disconnect.place() {
                 assert_eq!(up, StartUpAction::StartDisconnectCountdown);
                 assert!(wheel.is_disconnect_countdown_active());
                 assert!(wheel.is_overlay_visible());
@@ -737,10 +788,13 @@ mod tests {
         wheel.on_start_down(true, 1, false, 0);
         assert!(wheel.on_hold_expired(1));
         assert!(wheel.update_stick(0.9, 0.0));
-        assert_eq!(wheel.selected_sector(), Some(Sector::VirtualKeyboard));
+        assert_eq!(
+            wheel.selected_place(),
+            Some(Sector::VirtualKeyboard.place())
+        );
         // Return inside cancel radius -> returns to neutral.
         assert!(wheel.update_stick(0.1, 0.0));
-        assert_eq!(wheel.selected_sector(), None);
+        assert_eq!(wheel.selected_place(), None);
         assert_eq!(wheel.on_start_up(1, 500), StartUpAction::Cancel);
         assert_eq!(wheel.phase(), Phase::Idle);
     }
@@ -748,34 +802,37 @@ mod tests {
     #[test]
     fn stick_deadzone_hysteresis_and_non_finite_values() {
         // From neutral, must reach STICK_ACTIVATE_RADIUS (0.42).
-        assert_eq!(sector_for_stick(0.0, -0.41, None), None);
+        assert_eq!(place_for_stick(0.0, -0.41, None), None);
         assert_eq!(
-            sector_for_stick(0.0, -0.43, None),
-            Some(Sector::ControlCenter)
+            place_for_stick(0.0, -0.43, None),
+            Some(Sector::ControlCenter.place())
         );
 
         // Once active, stays selected between STICK_CANCEL_RADIUS (0.28) and 0.42.
         assert_eq!(
-            sector_for_stick(0.0, -0.35, Some(Sector::ControlCenter)),
-            Some(Sector::ControlCenter)
+            place_for_stick(0.0, -0.35, Some(Sector::ControlCenter.place())),
+            Some(Sector::ControlCenter.place())
         );
         assert_eq!(
-            sector_for_stick(0.35, 0.0, Some(Sector::ControlCenter)),
-            Some(Sector::VirtualKeyboard)
+            place_for_stick(0.35, 0.0, Some(Sector::ControlCenter.place())),
+            Some(Sector::VirtualKeyboard.place())
         );
 
         // Drops back to neutral below 0.28.
         assert_eq!(
-            sector_for_stick(0.0, -0.27, Some(Sector::ControlCenter)),
+            place_for_stick(0.0, -0.27, Some(Sector::ControlCenter.place())),
             None
         );
 
         // Non-finite stick/hat inputs never select a sector.
         for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            assert_eq!(sector_for_stick(bad, 0.0, None), None);
-            assert_eq!(sector_for_stick(0.0, bad, Some(Sector::SaveClip)), None);
-            assert_eq!(sector_for_dpad(bad, 0.0), None);
-            assert_eq!(sector_for_dpad(0.0, bad), None);
+            assert_eq!(place_for_stick(bad, 0.0, None), None);
+            assert_eq!(
+                place_for_stick(0.0, bad, Some(Sector::SaveClip.place())),
+                None
+            );
+            assert_eq!(place_for_dpad(bad, 0.0), None);
+            assert_eq!(place_for_dpad(0.0, bad), None);
         }
     }
 
@@ -787,26 +844,26 @@ mod tests {
 
         // Digital D-pad diagonal Down+Left -> SaveClip (SW).
         assert!(wheel.update_dpad_key(false, true, false, false, true));
-        assert_eq!(wheel.selected_sector(), Some(Sector::Screenshot));
+        assert_eq!(wheel.selected_place(), Some(Sector::Screenshot.place()));
         assert!(wheel.update_dpad_key(false, false, true, false, true));
-        assert_eq!(wheel.selected_sector(), Some(Sector::SaveClip));
+        assert_eq!(wheel.selected_place(), Some(Sector::SaveClip.place()));
 
         // Stick input while digital D-pad is held is ignored so stick drift cannot hijack selection.
         assert!(!wheel.update_stick(1.0, 0.0));
-        assert_eq!(wheel.selected_sector(), Some(Sector::SaveClip));
+        assert_eq!(wheel.selected_place(), Some(Sector::SaveClip.place()));
 
         // Opposite directions cancel to neutral.
         assert!(wheel.update_dpad_key(true, false, false, true, true));
-        assert_eq!(wheel.selected_sector(), None);
+        assert_eq!(wheel.selected_place(), None);
 
         // Releasing all D-pad keys lets hat and stick control selection again.
         wheel.update_dpad_key(true, true, true, true, false);
         assert!(wheel.update_hat(-1.0, -1.0));
-        assert_eq!(wheel.selected_sector(), Some(Sector::Disconnect));
+        assert_eq!(wheel.selected_place(), Some(Sector::Disconnect.place()));
         assert!(wheel.update_hat(0.0, 0.0));
-        assert_eq!(wheel.selected_sector(), None);
+        assert_eq!(wheel.selected_place(), None);
         assert!(wheel.update_stick(0.0, -0.9));
-        assert_eq!(wheel.selected_sector(), Some(Sector::ControlCenter));
+        assert_eq!(wheel.selected_place(), Some(Sector::ControlCenter.place()));
     }
 
     #[test]
@@ -827,12 +884,15 @@ mod tests {
         assert_eq!(wheel.poll(true, 2_999), PollAction::None);
 
         // Completes at exactly 2000 ms elapsed.
-        assert_eq!(wheel.poll(true, 3_000), PollAction::DisconnectReady);
+        assert_eq!(
+            wheel.poll(true, 3_000),
+            PollAction::DisconnectReady(Sector::Disconnect.place())
+        );
         assert_eq!(wheel.phase(), Phase::Idle);
         assert_eq!(wheel.disconnect_remaining_ms(3_000), 0);
 
         // Cancel via Start press during countdown swallows Start until release.
-        wheel.start_disconnect_countdown(5_000);
+        wheel.start_disconnect_countdown(Sector::Disconnect.place(), 5_000);
         assert_eq!(
             wheel.on_start_down(true, 2, false, 5_500),
             StartDownAction::CancelCountdown
@@ -846,7 +906,7 @@ mod tests {
         assert_eq!(wheel.phase(), Phase::Idle);
 
         // Cancel via B/Back button during countdown.
-        wheel.start_disconnect_countdown(7_000);
+        wheel.start_disconnect_countdown(Sector::Disconnect.place(), 7_000);
         assert!(wheel.on_cancel_button());
         assert_eq!(wheel.phase(), Phase::Idle);
         assert!(!wheel.on_cancel_button());
@@ -892,8 +952,8 @@ mod tests {
         wheel.on_start_down(true, 1, false, 0);
         assert!(wheel.on_hold_expired(1));
         assert_eq!(
-            wheel.select_sector_directly(Sector::Screenshot, 500),
-            StartUpAction::Commit(Sector::Screenshot)
+            wheel.select_place_directly(Sector::Screenshot.place(), 500),
+            StartUpAction::Commit(Sector::Screenshot.place())
         );
         assert_eq!(wheel.phase(), Phase::SwallowUntilUp);
         assert_eq!(wheel.on_start_up(1, 550), StartUpAction::Swallow);
@@ -902,14 +962,50 @@ mod tests {
         wheel.on_start_down(true, 1, false, 1_000);
         assert!(wheel.on_hold_expired(1));
         assert_eq!(
-            wheel.select_sector_directly(Sector::Disconnect, 1_500),
+            wheel.select_place_directly(Sector::Disconnect.place(), 1_500),
             StartUpAction::StartDisconnectCountdown
         );
         assert!(wheel.is_disconnect_countdown_active());
 
         // Saturating timestamp arithmetic never panics near u64::MAX.
-        wheel.start_disconnect_countdown(u64::MAX - 10);
+        wheel.start_disconnect_countdown(Sector::Disconnect.place(), u64::MAX - 10);
         assert!(wheel.disconnect_remaining_ms(u64::MAX - 10) <= DISCONNECT_COUNTDOWN_MS);
-        assert_eq!(wheel.poll(true, u64::MAX), PollAction::DisconnectReady);
+        assert_eq!(
+            wheel.poll(true, u64::MAX),
+            PollAction::DisconnectReady(Sector::Disconnect.place())
+        );
+    }
+
+    #[test]
+    fn a_way_out_counts_down_in_every_place_and_only_there() {
+        for way_out in Place::ALL {
+            for chosen in Place::ALL {
+                let mut wheel = RadialWheelState::new();
+                wheel.set_countdown_places(way_out.bit());
+                wheel.on_start_down(true, 1, false, 0);
+                assert!(wheel.on_hold_expired(1));
+                assert!(wheel.set_selected_place(Some(chosen)));
+                // A finger or the mouse picks it directly: the same answer as letting go of Start.
+                let mut touched = wheel;
+                let direct = touched.select_place_directly(chosen, 1_000);
+                let released = wheel.on_start_up(1, 1_000);
+                assert_eq!(direct, released);
+                if chosen != way_out {
+                    assert_eq!(released, StartUpAction::Commit(chosen));
+                    continue;
+                }
+                assert_eq!(released, StartUpAction::StartDisconnectCountdown);
+                assert_eq!(wheel.selected_place(), Some(way_out));
+                assert_eq!(wheel.poll(true, 2_999), PollAction::None);
+                let mut canceled = wheel;
+                assert!(canceled.on_cancel_button());
+                assert_eq!(canceled.poll(true, 9_000), PollAction::None);
+                assert_eq!(
+                    wheel.poll(true, 3_000),
+                    PollAction::DisconnectReady(way_out)
+                );
+                assert_eq!(wheel.phase(), Phase::Idle);
+            }
+        }
     }
 }

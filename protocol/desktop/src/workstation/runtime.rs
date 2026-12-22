@@ -12,7 +12,7 @@ use std::fs::File as FsFile;
 use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use nightjar_core::http::native_api::workstation::{
     AttachmentTicket, FileEntrySummary, PreparedUpload, WORK_ALPN, WorkRole as WireRole,
@@ -33,7 +33,8 @@ use nightjar_core::work_files::{
 };
 use nightjar_core::work_input::Error as InputError;
 use nightjar_core::work_video::{
-    self, Error as VideoError, Negotiation as VideoNegotiation, Picture, Track, Video,
+    self, Error as VideoError, LayoutRenewal, Negotiation as VideoNegotiation, Picture, Track,
+    Video,
 };
 use nightjar_core::work_webauthn::{CancelReason as WebAuthnCancelReason, Error as WebAuthnError};
 use nightjar_desktop_config::strings::{en, trf};
@@ -67,6 +68,7 @@ use sdl3_sys::everything::{SDL_Event, SDL_Keymod, SDL_Scancode};
 
 use crate::config::HostRecord;
 
+use super::clipboard_retry::ClipboardRetry;
 use super::files::{
     ManagedFileTransfer, PendingFileNegotiation, StagingReservation, StreamingSha256,
     TransferOrigin, cleanup_verified_staging_handle, clipboard_download_file,
@@ -84,27 +86,6 @@ use super::windows::{
 /// Maximum automatic retries for transient `work_video` negotiation failures (`Denied`/`Conflict`/`Unavailable`)
 /// before surfacing an explicit terminal video negotiation error without starving other channels (B1).
 const MAX_VIDEO_NEGOTIATION_RETRIES: u8 = 2;
-/// Shortest and longest wait between two keyframe requests after decode failures.
-const KEYFRAME_REQUEST_MIN: Duration = Duration::from_secs(1);
-const KEYFRAME_REQUEST_MAX: Duration = Duration::from_secs(30);
-
-/// How long to wait after a keyframe request sent `now`, or `None` while the last one
-/// still has to wait. A request briefly releases input in every window, so a window that
-/// fails again right after its fresh keyframe is asked for less and less often.
-fn next_keyframe_wait(last: Option<(Instant, Duration)>, now: Instant) -> Option<Duration> {
-    let Some((at, wait)) = last else {
-        return Some(KEYFRAME_REQUEST_MIN);
-    };
-    let elapsed = now.saturating_duration_since(at);
-    if elapsed < wait {
-        None
-    } else if elapsed < wait * 4 {
-        Some((wait * 2).min(KEYFRAME_REQUEST_MAX))
-    } else {
-        Some(KEYFRAME_REQUEST_MIN)
-    }
-}
-
 /// Bounded queue of authenticated stream ids whose RWFC cancellation could
 /// not yet be delivered on the current connection. Survives detach/reattach
 /// for the same controller owner and is flushed before new file activity.
@@ -518,13 +499,18 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     video_keyframe_needed_on_resume: bool,
     /// Windows that lost a picture and can't show another one before a keyframe.
     lost_pictures: BTreeSet<SurfaceKey>,
-    /// Time of the last keyframe request for them and the wait after it.
-    keyframe_request: Option<(Instant, Duration)>,
+    /// When to ask for them again, and whether any window is left.
+    layout_renewal: LayoutRenewal,
+    window_notice: Option<&'static str>,
     has_presented_frame: bool,
     confirmed_clipboard_access: Option<ClipboardAccess>,
     pending_clipboard_bind: Option<(ClipboardAccess, bool)>,
-    last_observed_local_clipboard_seq: u64,
+    last_observed_local_clipboard_seq: Option<u64>,
+    /// A local copy the workstation doesn't have yet. It waits here while the clipboard
+    /// route is closed, as it is whenever another application has the focus.
     local_outbound_sync_pending: bool,
+    outbound_retry: ClipboardRetry,
+    inbound_retry: ClipboardRetry,
     /// Whether automatic OS clipboard text/image sync is locally enabled in each direction.
     /// Explicit clipboard-file uploads still negotiate the clipboard route while these stay
     /// false, without reading or publishing the OS clipboard.
@@ -647,12 +633,15 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             soft_suspended: false,
             video_keyframe_needed_on_resume: false,
             lost_pictures: BTreeSet::new(),
-            keyframe_request: None,
+            layout_renewal: LayoutRenewal::default(),
+            window_notice: None,
             has_presented_frame: false,
             confirmed_clipboard_access: None,
             pending_clipboard_bind: None,
-            last_observed_local_clipboard_seq: 0,
+            last_observed_local_clipboard_seq: None,
             local_outbound_sync_pending: false,
+            outbound_retry: ClipboardRetry::default(),
+            inbound_retry: ClipboardRetry::default(),
             os_clipboard_sync_read: true,
             os_clipboard_sync_write: true,
             clipboard_grants: None,
@@ -737,6 +726,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         record: &HostRecord,
         identity: &ClientIdentity,
         backend: B,
+        window_end: bool,
     ) -> Result<(Self, bool), String> {
         let endpoint = WorkTlsEndpoint::prepare(&ticket, record, identity)?;
         if detached.retired_token(&ticket) {
@@ -750,7 +740,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 transfer.cancel();
             }
             drop(detached);
-            return Self::connect_from_ticket(host_id, ticket, record, identity, backend)
+            return Self::connect(host_id, ticket, record, identity, backend, window_end)
                 .map(|runtime| (runtime, false));
         }
         let scope = Scope {
@@ -778,6 +768,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         runtime.pending_file_cancels = detached.pending_file_cancels;
         runtime.pending_file_cancels_overflowed = detached.pending_file_cancels_overflowed;
         runtime.file_transfers = detached.transfers;
+        runtime.capabilities.window_end = window_end;
         if let Err(err) = runtime.dial_and_attach(identity) {
             runtime.shutdown_now();
             return Err(err);
@@ -823,6 +814,25 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// the live [`Channels`] and starting authenticated `work_video` negotiation.
     /// On dial failure, tears down locally and returns a truthful error without
     /// falling back to GameStream.
+    pub fn connect(
+        host_id: u64,
+        ticket: AttachmentTicket,
+        record: &HostRecord,
+        identity: &ClientIdentity,
+        backend: B,
+        window_end: bool,
+    ) -> Result<Self, String> {
+        let mut runtime = Self::open_from_ticket(host_id, ticket, record, identity, backend)?;
+        // The first video request already depends on it.
+        runtime.capabilities.window_end = window_end;
+        if let Err(err) = runtime.dial_and_attach(identity) {
+            runtime.shutdown_now();
+            return Err(err);
+        }
+        Ok(runtime)
+    }
+
+    #[cfg(test)]
     pub fn connect_from_ticket(
         host_id: u64,
         ticket: AttachmentTicket,
@@ -830,12 +840,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         identity: &ClientIdentity,
         backend: B,
     ) -> Result<Self, String> {
-        let mut runtime = Self::open_from_ticket(host_id, ticket, record, identity, backend)?;
-        if let Err(err) = runtime.dial_and_attach(identity) {
-            runtime.shutdown_now();
-            return Err(err);
-        }
-        Ok(runtime)
+        Self::connect(host_id, ticket, record, identity, backend, false)
     }
 
     /// Dials the validated mutual-TLS 1.3 ALPN `rubylight-work/1` endpoint,
@@ -1011,7 +1016,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     pub fn take_video_negotiation_notice(&mut self) -> Option<&'static str> {
-        self.pending_video_error_notice.take()
+        self.pending_video_error_notice
+            .take()
+            .or_else(|| self.window_notice.take())
     }
 
     #[cfg(test)]
@@ -1132,10 +1139,10 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     }
                 };
                 (!allowed).then_some((*id, match managed.origin {
-                    TransferOrigin::DirectDownload => "Download stopped because the Files read grant was revoked.",
-                    TransferOrigin::DirectUpload => "Upload stopped because the Files write grant was revoked.",
-                    TransferOrigin::ClipboardDownload => "Clipboard download stopped because the Clipboard read or Files read grant was revoked.",
-                    TransferOrigin::ClipboardUpload => "Clipboard upload stopped because the Clipboard write or Files write grant was revoked.",
+                    TransferOrigin::DirectDownload => "Download cancelled because “Read files” or the feature is no longer on.",
+                    TransferOrigin::DirectUpload => "Upload cancelled because “Write files” is no longer on.",
+                    TransferOrigin::ClipboardDownload => "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
+                    TransferOrigin::ClipboardUpload => "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
                 }))
             })
             .collect();
@@ -1414,6 +1421,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.pending_input_surface = None;
         self.input_blocked_surface = None;
         self.pending_video = None;
+        self.layout_renewal = LayoutRenewal::default();
         self.abort_pending_file(en("Connection lost; confirm resume after reattaching."));
         self.transport_failed = false;
         self.flush_pending_file_cancels();
@@ -1438,7 +1446,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             return Err(VideoError::Conflict);
         }
         let next_rev = self.video_revision.saturating_add(1).max(1);
-        let pending = work_video::Pending::new(&mut self.controller, self.stamp, next_rev)?;
+        let pending = work_video::Pending::new(&mut self.controller, self.stamp, next_rev)?
+            .with_window_end(self.capabilities.window_end);
         let workspace = self.video_workspace;
         let Some(channels) = self.channels.as_mut() else {
             return Err(VideoError::Unavailable);
@@ -1499,6 +1508,30 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.lost_pictures.insert(surface);
     }
 
+    /// The host stopped a window because it closed, changed its size or can't be encoded.
+    /// Only a new layout tells which, so ask for one like after a lost picture. A closed
+    /// window is gone then. If one comes back and stops again, tell the player.
+    fn note_ended_window(&mut self, surface: SurfaceKey, now: Instant) {
+        self.note_lost_picture(surface);
+        if self
+            .layout_renewal
+            .window_ended(surface, &self.controller, now)
+        {
+            self.tell_window_keeps_failing();
+        }
+    }
+
+    fn tell_window_keeps_failing(&mut self) {
+        self.window_notice = Some(en(
+            "The PC can’t show one of your windows right now. Nightjar keeps trying.",
+        ));
+    }
+
+    /// Whether Work goes on without a window. The next one that opens shows by itself.
+    pub fn no_window_open(&self) -> bool {
+        self.is_active() && self.layout_renewal.no_window()
+    }
+
     /// The host sends keyframes only on request. After a lost picture, ask for one or the
     /// window stays frozen until the next focus or layout change.
     fn request_lost_keyframes(&mut self, now: Instant) {
@@ -1511,7 +1544,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 .descriptor(surface)
                 .is_some_and(|window| window.visible && !window.minimized)
         });
-        if !visible
+        if !(visible || self.layout_renewal.no_window())
             || self.soft_suspended
             || self.desired.video
             || self.video_terminal_error.is_some()
@@ -1519,8 +1552,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         {
             return;
         }
-        if let Some(wait) = next_keyframe_wait(self.keyframe_request, now) {
-            self.keyframe_request = Some((now, wait));
+        if self.layout_renewal.ask(now) {
             self.request_video_renegotiation();
         }
     }
@@ -1557,6 +1589,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 self.video_keyframe_needed_on_resume = false;
                 // The host starts every new subscription with a keyframe.
                 self.lost_pictures.clear();
+                if self.layout_renewal.accepted() {
+                    self.tell_window_keeps_failing();
+                }
                 if pending.request_gen >= self.video_request_gen {
                     self.desired.video = false;
                 }
@@ -1604,6 +1639,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 self.reconcile_channels();
                 true
             }
+            Err(VideoError::Denied) if self.keep_waiting_for_a_window(sink) => {
+                if pending.request_gen >= self.video_request_gen {
+                    self.desired.video = false;
+                }
+                self.reconcile_channels();
+                false
+            }
             Err(err) => {
                 // B1: Preserve `self.desired.video = true`; retry wire refusals / transient
                 // failures up to MAX_VIDEO_NEGOTIATION_RETRIES (wire REFUSED maps to `Denied`),
@@ -1625,6 +1667,29 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 false
             }
         }
+    }
+
+    /// The host refused a layout, and `request_lost_keyframes` asks again on its own: either
+    /// no window is open, or one that stopped isn't back yet. Everything else goes on.
+    fn keep_waiting_for_a_window<S: WindowedWorkVideoSink>(&mut self, sink: &mut S) -> bool {
+        let waited = self.layout_renewal.no_window();
+        if self.endpoint.role != Role::Control
+            || !self
+                .layout_renewal
+                .refused(&self.controller, Instant::now())
+        {
+            return !self.lost_pictures.is_empty();
+        }
+        if !self.has_host_video_tracks && self.video_retry_attempts < MAX_VIDEO_NEGOTIATION_RETRIES
+        {
+            return false;
+        }
+        if !waited {
+            self.pending_decode_pictures.clear();
+            self.media_video.clear_all(sink);
+            self.windows.clear_all_frames();
+        }
+        true
     }
 
     fn refresh_authenticated_window_apps(&mut self) {
@@ -2081,7 +2146,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             Ok(received) => received,
             Err(_) => return false,
         };
-        if received.request_keyframe {
+        if received.ended {
+            self.note_ended_window(surface, Instant::now());
+        } else if received.request_keyframe {
             self.note_lost_picture(surface);
         }
         if let Some(picture) = received.picture {
@@ -2586,9 +2653,10 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         &mut self,
         backend: &C,
     ) {
-        self.last_observed_local_clipboard_seq = backend.local_change_seq();
+        self.last_observed_local_clipboard_seq = Some(backend.local_change_seq());
         self.media_clipboard.note_local_clipboard_change();
         self.local_outbound_sync_pending = true;
+        self.outbound_retry = ClipboardRetry::default();
     }
 
     /// Synchronizes local OS clipboard and inbound remote clipboard pastes (H5):
@@ -2601,31 +2669,90 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         backend: &mut C,
         local_changed: bool,
     ) {
+        self.sync_clipboard_with_os_at(backend, local_changed, Instant::now());
+    }
+
+    pub(super) fn sync_clipboard_with_os_at<C: WorkClipboardBackend + ?Sized>(
+        &mut self,
+        backend: &mut C,
+        local_changed: bool,
+        now: Instant,
+    ) {
         let backend_seq = backend.local_change_seq();
-        if local_changed || backend_seq != self.last_observed_local_clipboard_seq {
-            self.last_observed_local_clipboard_seq = backend_seq;
+        // What was copied before this session is the baseline, never a new copy.
+        let previous = self.last_observed_local_clipboard_seq.replace(backend_seq);
+        if local_changed || previous.is_some_and(|seq| seq != backend_seq) {
             self.media_clipboard.note_local_clipboard_change();
             self.local_outbound_sync_pending = true;
+            self.outbound_retry = ClipboardRetry::default();
         }
-        let pending_outbound = std::mem::take(&mut self.local_outbound_sync_pending);
-        if self.os_clipboard_sync_write
-            && pending_outbound
-            && self.media_clipboard.access().write
-            && self.routes.clipboard.is_some()
-            && let Ok(Some(payload)) = self.media_clipboard.read_outbound_from_os(backend)
-        {
-            if self.send_clipboard_copy(payload.clone()).is_ok() {
-                self.media_clipboard.note_outbound_payload_synced(&payload);
-            }
+        if self.local_outbound_sync_pending && self.sync_local_copy(backend, now) {
             self.flush_interleaved_clipboard();
             return;
         }
-        if self.os_clipboard_sync_read {
-            let _ = self.media_clipboard.publish_inbound_to_os(backend);
-        } else {
+        if !self.os_clipboard_sync_read {
             self.media_clipboard.discard_pending_inbound();
+        } else if self.media_clipboard.has_pending_os_publish() {
+            if self.inbound_retry.due(now) {
+                let published = if self.inbound_retry.last() {
+                    self.media_clipboard.publish_inbound_to_os(backend)
+                } else {
+                    self.media_clipboard.try_publish_inbound_to_os(backend)
+                };
+                if published.is_err() {
+                    self.inbound_retry.refused(now);
+                } else {
+                    self.inbound_retry = ClipboardRetry::default();
+                }
+            }
+        } else {
+            self.inbound_retry = ClipboardRetry::default();
         }
         self.flush_interleaved_clipboard();
+    }
+
+    /// Sends the waiting local copy once the workstation can take it. True when it went out.
+    fn sync_local_copy<C: WorkClipboardBackend + ?Sized>(
+        &mut self,
+        backend: &C,
+        now: Instant,
+    ) -> bool {
+        let wanted = self.os_clipboard_sync_write
+            && self
+                .desired
+                .clipboard
+                .is_some_and(|(access, _)| access.write);
+        if !wanted {
+            self.local_outbound_sync_pending = false;
+            return false;
+        }
+        // The route comes back with the focus, and an earlier copy finishes first.
+        let Some(route) = self.routes.clipboard.as_ref() else {
+            return false;
+        };
+        let busy = self
+            .channels
+            .as_mut()
+            .is_none_or(|channels| channels.clipboard_copy_pending(route));
+        if busy || !self.outbound_retry.due(now) {
+            return false;
+        }
+        let sent = match self.media_clipboard.read_outbound_from_os(backend) {
+            Ok(None) => {
+                self.local_outbound_sync_pending = false;
+                return false;
+            }
+            Ok(Some(payload)) => {
+                let sent = self.send_clipboard_copy(payload.clone()).is_ok();
+                if sent {
+                    self.media_clipboard.note_outbound_payload_synced(&payload);
+                }
+                sent
+            }
+            Err(_) => false,
+        };
+        self.local_outbound_sync_pending = !sent && self.outbound_retry.refused(now);
+        sent
     }
 
     /// Sets whether automatic local OS clipboard text/image sync is allowed in each
@@ -2905,7 +3032,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.ensure_file_transfer_slot_available()?;
         if !self.clipboard_file_download_ready() {
             return Err(en(
-                "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+                "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
             )
             .to_owned());
         }
@@ -3062,7 +3189,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.ensure_file_transfer_slot_available()?;
         if !self.clipboard_file_upload_ready() {
             return Err(en(
-                "To send clipboard files, connect with Clipboard write and Files write enabled.",
+                "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
             )
             .to_owned());
         }
@@ -3235,15 +3362,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         || !self.clipboard_file_download_ready()
                     {
                         return Err(en(
-                            "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+                            "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
                         )
                         .to_owned());
                     }
                 } else {
                     if !self.files_read_granted {
-                        return Err(
-                            en("Files read grant is required to resume downloads.").to_owned()
-                        );
+                        return Err(en("“Read files” is required to resume downloads.").to_owned());
                     }
                     if origin == TransferOrigin::DirectDownload && !self.capabilities.files_download
                     {
@@ -3263,12 +3388,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         || !self.clipboard_file_upload_ready()
                     {
                         return Err(en(
-                            "To send clipboard files, connect with Clipboard write and Files write enabled.",
+                            "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
                         )
                         .to_owned());
                     }
                 } else if !self.files_write_granted {
-                    return Err(en("Files write grant is required to resume uploads.").to_owned());
+                    return Err(en("“Write files” is required to resume uploads.").to_owned());
                 }
             }
         }
@@ -3908,22 +4033,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
 
     /// Dispatches one queued [`InputId`] over the live TLS input route if bound.
     pub fn dispatch_input(&mut self, id: InputId) -> Result<(), InputError> {
-        if self.channels.is_none() {
-            // When running locally before the host TLS listener is attached, consume
-            // via WindowController so held-input tracking stays accurate.
-            self.controller
-                .dispatch(id)
-                .map(|_| ())
-                .map_err(|_| InputError::Stale)?;
-            return Ok(());
-        }
-        let (Some(channels), Some(route)) = (self.channels.as_mut(), self.routes.input.as_ref())
-        else {
-            // Never record phantom local held input while the TLS input route is
-            // absent or negotiating; that would block the clean next bind.
-            return Err(InputError::Unavailable);
-        };
-        channels.dispatch(&mut self.controller, route, id)
+        dispatch_over(
+            self.channels.as_mut(),
+            self.routes.input.as_ref(),
+            &mut self.controller,
+            id,
+        )
     }
 
     /// Handles an SDL keyboard event on a managed Work window. Intercepts
@@ -3943,28 +4058,21 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             }
             return None;
         }
-        let dispatch = self
-            .media_input
-            .translate_key_stateful(scancode, modifiers, down, repeat);
-        for code in dispatch.modifier_releases {
-            if let Ok(id) = self.controller.queue_key(u32::from(code), false) {
-                let _ = self.dispatch_input(id);
-            }
-        }
-        for code in dispatch.modifier_presses {
-            if let Ok(id) = self.controller.queue_key(u32::from(code), true) {
-                let _ = self.dispatch_input(id);
-            }
-        }
-        match dispatch.key {
-            TranslatedKey::ReleaseInput => Some(self.handle_release_input(sink)),
-            TranslatedKey::HidKey { code, down } => {
-                if let Ok(id) = self.controller.queue_key(u32::from(code), down) {
-                    let _ = self.dispatch_input(id);
-                }
-                None
-            }
-            TranslatedKey::Ignored => None,
+        let mut channels = self.channels.as_mut();
+        let route = self.routes.input.as_ref();
+        let key = self.media_input.queue_sdl_key(
+            &mut self.controller,
+            scancode,
+            modifiers,
+            down,
+            repeat,
+            |controller, id| {
+                let _ = dispatch_over(channels.as_deref_mut(), route, controller, id);
+            },
+        );
+        match key {
+            Ok(TranslatedKey::ReleaseInput) => Some(self.handle_release_input(sink)),
+            _ => None,
         }
     }
 
@@ -4352,6 +4460,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             self.video_keyframe_needed_on_resume = true;
         }
         self.media_audio.teardown();
+        // A copy cut off halfway goes out again when the focus is back.
+        if let (Some(channels), Some(route)) =
+            (self.channels.as_mut(), self.routes.clipboard.as_ref())
+            && channels.clipboard_copy_pending(route)
+        {
+            self.local_outbound_sync_pending = true;
+        }
         self.media_clipboard.teardown();
         let webauthn_cancel = match reason {
             TeardownReason::FocusLoss => self.webauthn.on_focus_lost(),
@@ -4441,6 +4556,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.pending_service_bind = None;
         self.pending_clipboard_bind = None;
         self.local_outbound_sync_pending = false;
+        self.outbound_retry = ClipboardRetry::default();
+        self.inbound_retry = ClipboardRetry::default();
         self.active_transfer_id = None;
         self.needs_transport_reset = false;
         self.desired = DesiredChannels::default();
@@ -4541,6 +4658,27 @@ impl<B: NativeWindowBackend> Drop for WorkSessionRuntime<B> {
             self.shutdown_now();
         }
     }
+}
+
+/// Sends one queued input over the live TLS input route.
+fn dispatch_over(
+    channels: Option<&mut Channels>,
+    route: Option<&Route>,
+    controller: &mut WindowController,
+    id: InputId,
+) -> Result<(), InputError> {
+    let Some(channels) = channels else {
+        // When running locally before the host TLS listener is attached, consume
+        // via WindowController so held-input tracking stays accurate.
+        return controller
+            .dispatch(id)
+            .map(|_| ())
+            .map_err(|_| InputError::Stale);
+    };
+    // Never record phantom local held input while the TLS input route is
+    // absent or negotiating; that would block the clean next bind.
+    let route = route.ok_or(InputError::Unavailable)?;
+    channels.dispatch(controller, route, id)
 }
 
 fn parse_presentation_id(scope: &str) -> u64 {

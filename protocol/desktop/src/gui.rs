@@ -707,6 +707,15 @@ impl Gui {
         Ok(())
     }
 
+    /// iPhone and iPad, once a turn of the main loop (`Accessibility::follow`).
+    #[cfg(target_os = "ios")]
+    pub fn follow_screen_reader(&mut self, window: *mut SDL_Window) {
+        let readable = self.readable;
+        if let Some(a11y) = &mut self.a11y {
+            a11y.follow(window, readable);
+        }
+    }
+
     /// The launcher and a stream's menu are read to screen readers; a stream's frames without its
     /// menu (the overlay, toasts) build no tree, which would cost every frame at the stream's rate.
     pub fn set_readable(&mut self, readable: bool) {

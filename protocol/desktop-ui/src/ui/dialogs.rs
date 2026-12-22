@@ -362,6 +362,8 @@ pub enum GameAction {
     OpenOnStart,
     /// It is that game: back to the PCs.
     StopOpenOnStart,
+    /// Copy a link that opens its page.
+    CopyLink,
 }
 
 impl GameAction {
@@ -379,6 +381,7 @@ impl GameAction {
             Self::Library => (Icon::Grid, en("Open library")),
             Self::OpenOnStart => (Icon::Play, en("Open this when Nightjar starts")),
             Self::StopOpenOnStart => (Icon::Stop, en("Stop opening this when Nightjar starts")),
+            Self::CopyLink => (Icon::Link, en("Copy link")),
         };
         let hint = if enter {
             Some(en("Enter"))
@@ -465,6 +468,7 @@ impl Launcher {
         } else if !matches!(dialog, Dialog::ConnectFailed { .. }) {
             let _ = self.draw_host_dialog(ctx, view, commands, &mut dialog, &mut flow)
                 || self.draw_pair_dialog(ctx, view, commands, &mut dialog, &mut flow)
+                || self.draw_backup_dialog(ctx, commands, &mut dialog, &mut flow)
                 || self.draw_session_dialog(ctx, view, commands, &mut dialog, &mut flow);
         }
         self.dialog = dialog;
@@ -543,6 +547,8 @@ impl Launcher {
             Dialog::ConfirmStreamReset => Some(settings::STREAM_RESET_LINK),
             Dialog::ConfirmPreset(preset) => Some(settings::preset_key(preset)),
             Dialog::ColorLut => Some(settings::COLOR_LUT_LINK),
+            Dialog::BackupSave { .. } => Some("backup_and_sync"),
+            Dialog::BackupOpen { .. } | Dialog::BackupReview { .. } => Some("backup_restore"),
             Dialog::NetworkTest { calibrate, .. } => Some(if calibrate {
                 settings::PACE_TEST_LINK
             } else {
@@ -581,6 +587,7 @@ impl Launcher {
                 | Dialog::ApprovePairing { .. }
                 | Dialog::Otp { .. }
                 | Dialog::AddHost { .. }
+                | Dialog::FromMoonlight
                 | Dialog::Pairing { .. }
                 | Dialog::PairError { .. }
                 | Dialog::PairingHelp
@@ -785,6 +792,11 @@ impl Launcher {
                 }
             }
             (GameAction::StopOpenOnStart, _) => commands.push(Command::OpenOnStart(None)),
+            (GameAction::CopyLink, _) => {
+                if let Some(chosen) = open_game_of(host, game, &self.favourites) {
+                    commands.push(Command::CopyPlayLink(chosen));
+                }
+            }
             (GameAction::Settings, _) => {
                 if let Some(app) = classic_of(host, game, &self.favourites) {
                     commands.push(Command::AppSettings {
@@ -1023,12 +1035,14 @@ impl Launcher {
     }
 }
 
+mod backup_dialogs;
 mod host_dialogs;
 mod menus;
 mod pair_dialogs;
-mod pairing_panel;
+pub(super) mod pairing_panel;
 mod parts;
 mod session_dialogs;
+mod shortcut_combo;
 
 #[cfg(test)]
 pub(super) use menus::menu_fill;
@@ -1042,7 +1056,7 @@ pub(super) use menus::{
     approve_dialog, classic_of, game_menu, hide_keys_of, hover_takes_focus, open_game_of,
     open_on_start_action, short_device_name, waking,
 };
-use parts::{asking_line, name_dialog, two_rows, waiting_line, waiting_width};
+use parts::{asking_line, choice_row, name_dialog, two_rows, waiting_line, waiting_width};
 pub(super) use parts::{
     dialog_buttons, dialog_field, dialog_title, fit_width, ring_shapes, waiting_row,
 };

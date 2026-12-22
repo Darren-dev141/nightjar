@@ -24,7 +24,7 @@ fn ai_enhancement_is_in_effect_only_where_it_runs() {
 /// not apply.
 #[test]
 fn an_unconfirmed_mode_says_automatic_quality_stopped_only_when_it_was_on() {
-    assert!(unconfirmed_mode_toast(true).contains("Automatic quality stopped"));
+    assert!(unconfirmed_mode_toast(true).contains("Adaptive quality stopped"));
     let manual = unconfirmed_mode_toast(false);
     assert!(!manual.contains("Automatic quality"), "{manual}");
     assert!(manual.contains("did not apply"), "{manual}");
@@ -240,6 +240,109 @@ fn pictures_of_the_size_before_a_confirmed_change_are_still_cropped() {
         ],
         "the old size expires after SWITCH_GRACE"
     );
+}
+
+/// The size a Rubylight PC encodes `asked` at under its Maximum stream resolution `cap`
+/// (`capped_encode_size` in rust/core/media-policy/src/display_policy.rs).
+fn capped(asked: (i32, i32), cap: (i32, i32)) -> (i32, i32) {
+    if asked.0 <= cap.0 && asked.1 <= cap.1 {
+        return asked;
+    }
+    let scale = (f64::from(cap.0) / f64::from(asked.0)).min(f64::from(cap.1) / f64::from(asked.1));
+    let fit = |side: i32| (f64::from(side) * scale).round() as i32 & !1;
+    (fit(asked.0), fit(asked.1))
+}
+
+/// A PC that limits the size it encodes never sends a picture of the size asked for: the app put
+/// the size and rate back after five seconds and turned automatic quality off, though the PC had
+/// applied both.
+#[test]
+fn a_size_change_on_a_pc_that_limits_the_size_is_seen() {
+    let sizes = [
+        (1280, 720),
+        (1920, 1080),
+        (2560, 1440),
+        (3840, 2160),
+        (2560, 1600),
+        (3440, 1440),
+        (5120, 1440),
+        (2184, 1968),
+        (1968, 2184),
+        (1080, 2400),
+    ];
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    for cap in [(1280, 720), (1920, 1080), (2560, 1440), (7680, 4320)] {
+        for start in sizes {
+            for asked in sizes {
+                let what = format!("{start:?} to {asked:?} under {cap:?}");
+                let (old, new) = (capped(start, cap), capped(asked, cap));
+                let mut stream = StreamSizes::new(start);
+                assert_eq!(stream.arrive_mode(old, None, at(0)), (old, false, false));
+                stream.ask(asked);
+                let pending = Some((asked, at(10)));
+                if old == new && old == start && asked != start {
+                    // The app has seen no limit yet, and a PC that ignored the request sends the
+                    // same pictures: this one still counts as not applied.
+                    assert!(!stream.shows(asked), "{what}");
+                    continue;
+                }
+                if old == new {
+                    // No picture can show the change: the rate has to (`fps_evidence_step`).
+                    assert!(stream.shows(asked), "{what}");
+                    stream.applied();
+                } else {
+                    let (_, confirmed, _) = stream.arrive_mode(old, pending, at(20));
+                    assert!(!confirmed, "{what}: an old picture");
+                    assert!(!stream.shows(asked), "{what}: an old picture");
+                    let (visible, confirmed, _) = stream.arrive_mode(new, pending, at(30));
+                    assert_eq!((visible, confirmed), (new, true), "{what}");
+                }
+                assert_eq!(stream.size(), asked, "{what}");
+                assert!(stream.shows(asked), "{what}: a change of the rate alone");
+                assert_eq!(
+                    stream.arrive_mode(new, None, at(40)),
+                    (new, false, false),
+                    "{what}: the change is reported once"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_limited_size_that_arrives_after_the_timeout_reports_itself() {
+    let t0 = Instant::now();
+    let mut sizes = StreamSizes::new((1280, 720));
+    sizes.ask((3840, 2160));
+    assert_eq!(
+        sizes.arrive_mode((1280, 720), None, t0 + Duration::from_secs(6)),
+        ((1280, 720), false, false),
+        "still the old size"
+    );
+    assert_eq!(
+        sizes.arrive_mode((1920, 1080), None, t0 + Duration::from_secs(7)),
+        ((1920, 1080), false, true)
+    );
+}
+
+/// A PC without a limit still has to send the size asked for: its smaller pictures are the old
+/// ones, also where both sizes have one shape, and one of another shape is another stream's.
+#[test]
+fn pictures_of_another_size_do_not_confirm_a_larger_one() {
+    let shown = stream(
+        (1920, 1080),
+        Some(((3840, 2160), 0)),
+        &[
+            ((1920, 1080), 10),
+            ((1920, 1080), 4900),
+            ((1600, 1200), 4950),
+        ],
+    );
+    assert!(shown.iter().all(|&(_, confirmed)| !confirmed), "{shown:?}");
+    let mut sizes = StreamSizes::new((1920, 1080));
+    sizes.ask((3840, 2160));
+    assert!(!sizes.shows((3840, 2160)));
 }
 
 #[test]

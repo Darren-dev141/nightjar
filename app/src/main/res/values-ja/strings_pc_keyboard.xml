@@ -10,4 +10,11 @@
     <string name="pc_keyboard_size_title">キーボードのサイズ</string>
     <string name="pc_keyboard_opacity_title">キーボードの不透明度</string>
     <string name="pc_keyboard_layout_fr">フランス語 (AZERTY)</string>
+    <string name="pc_keyboard_function_title">ファンクションキーを表示</string>
+    <string name="pc_keyboard_function_summary">画面の PC キーボードの Esc と F1～F12 です。オフにすると他のキーが大きくなり、Esc は数字キーの列か Ctrl の横に移ります。</string>
+    <string name="pc_keyboard_numbers_title">数字キーの列を表示</string>
+    <string name="pc_keyboard_numbers_summary">画面の PC キーボードで文字キーの上にある数字と記号です。オフにすると他のキーが大きくなり、Backspace は一番下の文字キーの列の右端に移ります。</string>
+    <string name="pc_keyboard_navigation_title">ナビゲーションキーと矢印キーを表示</string>
+    <string name="pc_keyboard_navigation_summary">画面の PC キーボードの矢印、Home、End、Page Up、Page Down、Delete です。オフにすると他のキーが大きくなります。</string>
+    <string name="pc_keyboard_keys">キー</string>
 </resources>

@@ -24,7 +24,10 @@ public final class StartRadialWheelState {
     /** Total number of sectors on the radial quick wheel. */
     public static final int SECTOR_COUNT = 8;
 
-    /** The 8 clockwise sectors starting at North (0 deg), aligned 1:1 with Nightjar Desktop. */
+    /**
+     * The wheel's own 8 actions, aligned 1:1 with Nightjar Desktop; {@code index} is the place each has until the player
+     * moves it ({@link WheelSlots}). Everything else in this class counts places, clockwise from North (0 deg).
+     */
     public enum Sector {
         CONTROL_CENTER(0),
         MOUSE_EMULATION(1),
@@ -76,7 +79,7 @@ public final class StartRadialWheelState {
         PASS,
         /** Released before {@link #HOLD_DELAY_MS}: emit a short Start tap to the host. */
         TAP,
-        /** Released while wheel was open on a valid sector: run {@link #lastCommittedSector()}. */
+        /** Released while the wheel was open on a place: run what sits in {@link #lastCommittedPlace()}. */
         COMMIT_SECTOR,
         /** Released while wheel was open at neutral (or canceled): close wheel cleanly. */
         CANCEL,
@@ -87,7 +90,7 @@ public final class StartRadialWheelState {
     private Phase phase = Phase.IDLE;
     private Object owner;
     private int selectedSector = SECTOR_NONE;
-    private Sector lastCommittedSector;
+    private int lastCommittedPlace = SECTOR_NONE;
     private long disconnectDeadlineMs;
     private int dpadMask;
     private boolean countdownCanceledByStart;
@@ -121,8 +124,8 @@ public final class StartRadialWheelState {
         return selectedSector;
     }
 
-    public synchronized Sector lastCommittedSector() {
-        return lastCommittedSector;
+    public synchronized int lastCommittedPlace() {
+        return lastCommittedPlace;
     }
 
     /**
@@ -211,12 +214,12 @@ public final class StartRadialWheelState {
             return StartUpAction.TAP;
         }
         if (phase == Phase.WHEEL_OPEN) {
-            Sector committed = Sector.fromIndex(selectedSector);
+            int committed = selectedSector;
             phase = Phase.IDLE;
             owner = null;
             selectedSector = SECTOR_NONE;
-            if (committed != null) {
-                lastCommittedSector = committed;
+            if (committed != SECTOR_NONE) {
+                lastCommittedPlace = committed;
                 return StartUpAction.COMMIT_SECTOR;
             }
             return StartUpAction.CANCEL;
@@ -310,11 +313,11 @@ public final class StartRadialWheelState {
         return false;
     }
 
-    /** Begins the 2-second cancelable disconnect confirmation countdown. */
-    public synchronized void startDisconnectCountdown(long nowMs) {
+    /** Begins the 2-second cancelable confirmation countdown for the way out in {@code place}. */
+    public synchronized void startDisconnectCountdown(int place, long nowMs) {
         phase = Phase.DISCONNECT_COUNTDOWN;
         owner = null;
-        selectedSector = Sector.DISCONNECT.index;
+        selectedSector = place;
         dpadMask = 0;
         disconnectDeadlineMs = nowMs + DISCONNECT_COUNTDOWN_MS;
     }

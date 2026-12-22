@@ -21,6 +21,11 @@ pub struct HostEntry<'a> {
     pub paired: bool,
 }
 
+/// Whether two names are one, ignoring case in every alphabet.
+fn same_name(a: &str, b: &str) -> bool {
+    a == b || a.to_lowercase() == b.to_lowercase()
+}
+
 /// The saved PC with this unique id, or else the one with this name (its own or the one given
 /// on this device), ignoring case. Unknown, ambiguous and unpaired PCs are errors.
 pub fn find_host<'a>(
@@ -39,8 +44,7 @@ pub fn find_host<'a>(
             let named: Vec<&HostEntry> = hosts
                 .iter()
                 .filter(|h| {
-                    h.name.eq_ignore_ascii_case(wanted)
-                        || h.alias.is_some_and(|a| a.eq_ignore_ascii_case(wanted))
+                    same_name(h.name, wanted) || h.alias.is_some_and(|a| same_name(a, wanted))
                 })
                 .collect();
             match named.as_slice() {
@@ -80,7 +84,7 @@ pub fn find_app<'a>(apps: &'a [App], wanted: &str) -> Result<&'a App, String> {
                 .filter(|a| {
                     // A list read before the client stripped `legacy_ordering`'s prefix.
                     let bare = |s: &str| s.trim_start_matches(['\u{200b}', '\u{200c}']).to_owned();
-                    bare(&a.name).eq_ignore_ascii_case(&bare(wanted))
+                    same_name(&bare(&a.name), &bare(wanted))
                 })
                 .collect();
             match named.as_slice() {
@@ -175,6 +179,8 @@ pub enum Step {
     Wake(u64),
     /// Host, app, and whether to resume it.
     Launch(u64, i32, bool),
+    /// Host and app of a `--keep-open` start: Play in the window takes over from here.
+    Play(u64, i32),
     Fail(String),
     /// The user cancelled the start: close without an error.
     Close,
@@ -336,6 +342,10 @@ impl CliLaunch {
                 self.in_time(Step::Wait)
             }
             AppsSeen::Failed(e) => Step::Fail(format!("could not load the apps: {e}")),
+            AppsSeen::Loaded(apps) if self.launch.keep_open => match find_app(apps, &wanted) {
+                Ok(app) => Step::Play(self.host, app.id),
+                Err(why) => Step::Fail(why),
+            },
             AppsSeen::Loaded(apps) => {
                 let found =
                     find_app(apps, &wanted).and_then(|app| Ok((app.id, resume(host, apps, app)?)));

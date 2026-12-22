@@ -22,6 +22,7 @@ pub(super) fn home_with_games(count: u32) -> Frames {
             last_played: None,
             playtime_minutes: None,
             collections: Vec::new(),
+            update: None,
         })
         .collect();
     let mut f = Frames::with(
@@ -410,6 +411,7 @@ pub(super) fn home_with_stores(games: &[(&str, &str, bool)]) -> Frames {
             last_played: None,
             playtime_minutes: None,
             collections: Vec::new(),
+            update: None,
         })
         .collect();
     let mut f = Frames::with(

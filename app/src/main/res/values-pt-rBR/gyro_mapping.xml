@@ -2,7 +2,7 @@
 <resources>
     <!-- Ajustes › Controles › Mapeamento do giroscópio (GyroProfileEditor) -->
     <string name="title_gyro_mapping">Mapeamento do giroscópio</string>
-    <string name="summary_gyro_mapping">Ajusta eixos e sensibilidade da mira por movimento por controle. Deixe em Padrão a menos que a mira vá para o lado errado ou pareça rápida ou lenta demais.</string>
+    <string name="summary_gyro_mapping">Ajusta, para cada controle, os eixos e a sensibilidade da mira por movimento. Deixe em Padrão a menos que a mira vá para o lado errado ou pareça rápida ou lenta demais.</string>
     <string name="gyro_mapping_device_row">%1$s: %2$s</string>
     <string name="gyro_mapping_choice_title">Giroscópio de %1$s</string>
     <string name="gyro_choice_standard">Padrão</string>
@@ -26,7 +26,7 @@
     <string name="gyro_profile_axis_x">Para cima e para baixo (X)</string>
     <string name="gyro_profile_axis_y">Esquerda e direita (Y)</string>
     <string name="gyro_profile_axis_z">Inclinação (Z)</string>
-    <string name="gyro_profile_source_axis">%1$s com %2$s</string>
+    <string name="gyro_profile_source_axis">%1$s: eixo %2$s</string>
     <string name="gyro_profile_invert">Inverter</string>
     <string name="gyro_profile_horizontal">Sensibilidade esquerda e direita</string>
     <string name="gyro_profile_vertical">Sensibilidade para cima e para baixo</string>

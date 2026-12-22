@@ -542,6 +542,21 @@
             android:max="100"
             seekbar:step="5"
             android:text="%" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_pc_keyboard_function_keys"
+            android:title="@string/pc_keyboard_function_title"
+            android:dialogMessage="@string/pc_keyboard_function_summary"
+            android:defaultValue="true" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_pc_keyboard_number_row"
+            android:title="@string/pc_keyboard_numbers_title"
+            android:dialogMessage="@string/pc_keyboard_numbers_summary"
+            android:defaultValue="true" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_pc_keyboard_navigation_keys"
+            android:title="@string/pc_keyboard_navigation_title"
+            android:dialogMessage="@string/pc_keyboard_navigation_summary"
+            android:defaultValue="true" />
         <Preference android:key="keyboard_shortcuts_editor"
             android:title="@string/keyboard_shortcuts_title"
             android:summary="@string/keyboard_shortcuts_summary" />
@@ -691,6 +706,13 @@
             android:title="@string/title_checkbox_gamepad_motion_fallback"
             android:dialogMessage="@string/summary_checkbox_gamepad_motion_fallback"
             android:defaultValue="false" />
+        <ListPreference
+            android:key="list_gyro_button"
+            android:title="@string/title_list_gyro_button"
+            android:dialogMessage="@string/summary_list_gyro_button"
+            android:entries="@array/gyro_button_names"
+            android:entryValues="@array/gyro_button_values"
+            android:defaultValue="always" />
         <!-- Opens each connected controller's gyroscope mapping (GyroProfileEditor); stores nothing here. -->
         <Preference
             android:key="gyro_mapping_profiles"
@@ -733,6 +755,10 @@
             android:title="@string/title_gamepad_radial_wheel"
             android:dialogMessage="@string/summary_gamepad_radial_wheel"
             android:defaultValue="false" />
+        <Preference
+            android:key="radial_wheel_places"
+            android:title="@string/wheel_places_title"
+            android:summary="@string/wheel_places_summary" />
         <com.limelight.preferences.MaterialListPreference
             android:key="analog_scrolling"
             android:title="@string/title_analog_scrolling"
@@ -1177,6 +1203,12 @@
             android:defaultValue="true" />
         <Preference android:key="pin_lock" android:title="@string/pin_lock_title"
             android:summary="@string/pin_lock_summary" android:persistent="false" />
+        <!-- Without effect while a PIN lock is on (GamesOutside, nightjar-policy's games_outside). -->
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_games_outside"
+            android:title="@string/title_games_outside"
+            android:dialogMessage="@string/summary_games_outside"
+            android:defaultValue="false" />
         <Preference android:key="backup_and_sync" android:title="@string/backup_sync_title"
             android:summary="@string/backup_sync_summary" android:persistent="false" />
         <com.limelight.preferences.MaterialSwitchPreference

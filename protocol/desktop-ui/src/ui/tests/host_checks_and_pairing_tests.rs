@@ -1109,3 +1109,80 @@ fn down_from_the_search_field_reaches_the_games() {
         "a game below the bar: {focused:?}"
     );
 }
+
+/// A PC that was set up again never answers its card again. The card says so, and leads to
+/// pairing it again and to removing the card.
+#[test]
+fn a_card_whose_pc_was_set_up_again_offers_pair_again_and_remove() {
+    use crate::ui::pcs::PcAction;
+    const WHY: &str = "This PC was set up again, or another PC has its address.";
+    let mut f = Frames::new(record("Den", true, true), Reach::Offline);
+    let id = f.hosts.list[0].id;
+    let remove = egui::Id::unique(("pc-action", id)).with("remove");
+    f.hosts.list[0].error = Some("The PC did not answer.".into());
+    f.settle();
+    assert_eq!(f.l.pc_action(&f.hosts.list[0]), PcAction::Wake);
+    assert!(!shows(&f, WHY));
+
+    f.hosts.list[0].error = Some(crate::hosts::ANOTHER_PC_ANSWERS.into());
+    // One narrow card, and a wide one.
+    for width in [360.0, 1280.0] {
+        f.size.x = width;
+        f.settle();
+        assert_eq!(f.l.pc_action(&f.hosts.list[0]), PcAction::PairAgain);
+        assert!(shows(&f, WHY), "{:?}", f.drawn);
+        let commands = click_text(&mut f, "Pair again");
+        assert!(matches!(commands.as_slice(), [Command::PairAgain(pc)] if *pc == id));
+
+        let button = f.ctx.read_response(remove).expect("Remove is on the card");
+        let commands = f.click_at(button.rect.center(), egui::PointerButton::Primary);
+        assert!(!removes(&commands), "it asks first");
+        assert!(matches!(&f.l.dialog, Dialog::ConfirmRemove { host, .. } if *host == id));
+        f.l.dialog = Dialog::None;
+        f.settle();
+    }
+
+    // One that was known but never paired is no different.
+    f.hosts.list[0].record.server_certificate = None;
+    f.settle();
+    let commands = click_text(&mut f, "Pair again");
+    assert!(matches!(commands.as_slice(), [Command::PairAgain(pc)] if *pc == id));
+    assert!(shows(&f, WHY) && f.ctx.read_response(remove).is_some());
+}
+
+/// The ring of a line of Home's list may leave the scroll area, whose edge would cut it: it is deferred, in a
+/// clip wider than the area's.
+#[test]
+fn a_lines_ring_is_deferred_past_the_scroll_edge() {
+    crate::theme::own_palette();
+    let ctx = egui::Context::default();
+    crate::theme::apply(&ctx);
+    let mut deferred = None;
+    for pass in 0..2 {
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let area = ui.clip_rect();
+            let line = crate::ui::cards::list_row(
+                ui,
+                Id::unique("line"),
+                "Portal",
+                "Steam",
+                None,
+                crate::ui::covers::Badge::None,
+            );
+            if pass == 0 {
+                line.request_focus();
+            } else {
+                deferred = Some((area, glass::take_deferred(ui)));
+            }
+        });
+        let mut delta = output.textures_delta;
+        delta.clear();
+    }
+    let (area, deferred) = deferred.expect("two passes");
+    assert_eq!(deferred.len(), 1, "the ring");
+    assert!(
+        deferred[0].0.width() > area.width() && !deferred[0].1.is_empty(),
+        "{:?}",
+        deferred[0].0
+    );
+}

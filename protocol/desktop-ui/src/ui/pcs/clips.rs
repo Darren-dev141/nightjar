@@ -281,6 +281,13 @@ impl DvrClips {
         }
     }
 
+    /// Whether a clip is being saved on this device, which leaving the PC's page cancels.
+    pub fn downloading(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|open| open.downloading.is_some())
+    }
+
     /// Polls async results and closes the browser cleanly when leaving its Host Details page.
     /// Returns an optional toast message for completed saves or deletes.
     pub fn poll(&mut self, page: Option<u64>) -> Option<String> {
@@ -363,6 +370,9 @@ impl DvrClips {
                             }
                             let msg = tr(en("Clip deleted.")).to_owned();
                             open.done = Some(msg.clone());
+                            // A clip saved while this one went: its Share and folder would stand
+                            // beside "Clip deleted."
+                            open.saved = None;
                             open.action_error = None;
                             toast = Some(msg);
                         }

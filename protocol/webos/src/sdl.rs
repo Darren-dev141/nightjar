@@ -53,6 +53,10 @@ pub const CONTROLLERTOUCHPADUP: u32 = 0x658;
 pub const CONTROLLERSENSORUPDATE: u32 = 0x659;
 pub const USEREVENT: u32 = 0x8000;
 
+/// webOS lists its Magic Remote as a game controller too (found by moonlight-tv): its vendor and
+/// product, as SDL's hint for the controllers to ignore takes them.
+pub const SMART_REMOTE: &str = "0x9998/0x9998";
+
 // SDL_SensorType.
 pub const SENSOR_ACCEL: i32 = 1;
 pub const SENSOR_GYRO: i32 = 2;

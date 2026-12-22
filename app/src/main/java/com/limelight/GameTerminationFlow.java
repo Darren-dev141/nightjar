@@ -4,6 +4,7 @@
  */
 package com.limelight;
 
+import android.content.Context;
 import android.view.WindowManager;
 import android.widget.Toast;
 
@@ -250,7 +251,7 @@ final class GameTerminationFlow {
                     lost += "\n\n" + game.getString(R.string.network_grace_gave_up, game.prefConfig.networkGraceSeconds);
                 }
                 return lost;
-            case "no_video_traffic": return game.getResources().getString(R.string.no_video_received_error);
+            case "no_video_traffic": return noVideoText(game, game.conn != null && game.conn.sentJumboUntested());
             case "no_video_frame":
                 MediaCodecDecoderRenderer frames = game.decoderRenderer;
                 return game.getResources().getString(frames != null && frames.isPyroWaveHlgLost()
@@ -273,6 +274,12 @@ final class GameTerminationFlow {
             default:
                 return game.getResources().getString(R.string.stream_ended_by_pc_error, Game.errorCodeText(errorCode));
         }
+    }
+
+    static String noVideoText(Context context, boolean jumboUntested) {
+        String text = context.getString(R.string.no_video_received_error);
+        // The pass is used up, so the next start tests again.
+        return jumboUntested ? text + "\n\n" + context.getString(R.string.jumbo_untested_no_video) : text;
     }
 
     private static void endTerminatedStream(Game game, GameConnection conn, int errorCode, String movedTo,

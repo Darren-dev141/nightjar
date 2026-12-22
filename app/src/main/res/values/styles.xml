@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <!--
         Application theme. Colour roles come from colors.xml, which follows the system's night mode
@@ -7,6 +7,7 @@
         ThemePaletteTest checks that they match.
     -->
     <style name="Base.Theme.Nightjar" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:editTextStyle">@style/Widget.Nightjar.EditText</item>
         <item name="glassCanvas">@color/glass_canvas</item>
         <item name="glassPlaceholder">@color/glass_placeholder</item>
         <item name="glassSelectedFill">@color/glass_selectedfill</item>
@@ -166,6 +167,7 @@
         palette, whatever the system theme, so nothing light flashes over a game.
     -->
     <style name="Theme.Nightjar.Stream" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:editTextStyle">@style/Widget.Nightjar.EditText</item>
         <item name="glassCanvas">@color/night_glass_canvas</item>
         <item name="glassPlaceholder">@color/night_glass_placeholder</item>
         <item name="glassSelectedFill">@color/night_glass_selectedfill</item>
@@ -591,6 +593,20 @@
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="backgroundTint">?attr/glassSelectedFill</item>
         <item name="shapeAppearance">@style/ShapeAppearance.Nightjar.Segment</item>
+    </style>
+
+    <!-- A field that code makes: the control fill with its ring, as every other field has it, where Android draws an underline. -->
+    <style name="Widget.Nightjar.EditText" parent="android:Widget.Material.EditText">
+        <item name="android:background">@drawable/field_control</item>
+        <item name="android:textAppearance">@style/TextAppearance.Nightjar.Body</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textColorHint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:paddingStart">@dimen/nj_space_l</item>
+        <item name="android:paddingEnd">@dimen/nj_space_l</item>
+        <item name="android:paddingTop">@dimen/nj_space_s</item>
+        <item name="android:paddingBottom">@dimen/nj_space_s</item>
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="o">false</item>
     </style>
     <!-- The platform's slider, for the few places that still use it, with the same look. -->
     <style name="Widget.Nightjar.SeekBar" parent="Widget.AppCompat.SeekBar">

@@ -12,6 +12,7 @@ import com.limelight.GameKeyboardOverlayTest.RecordingConnection;
 import com.limelight.binding.input.ControllerButtonMap;
 import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.keyboard.PcKey;
+import com.limelight.binding.input.keyboard.PcKeyGroups;
 import com.limelight.binding.input.keyboard.PcKeyboardController;
 import com.limelight.binding.input.keyboard.PcKeyboardLayout;
 import com.limelight.binding.input.keyboard.PcModifier;
@@ -456,5 +457,107 @@ public class GamePcKeyboardOverlayTest {
         int alphaAt40 = android.graphics.Color.alpha(ReflectionHelpers.<Integer>callInstanceMethod(bg, "fillColor"));
         assertTrue("tray backdrop becomes noticeably more transparent at 40% (" + alphaAt40 + " < " + alphaAt90 + ")",
                 alphaAt40 < alphaAt90);
+    }
+
+    private static void layOut(PcKeyboardOverlay overlay, int width, int height) {
+        overlay.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST));
+        overlay.layout(0, 0, overlay.getMeasuredWidth(), overlay.getMeasuredHeight());
+    }
+
+    /** The header's switches hide keys at once, save the choice, and the keyboard opens with it again. */
+    @Test
+    public void theHeadersSwitchesHideKeysAndTheChoiceIsKept() {
+        RecordingConnection connection = new RecordingConnection();
+        Game game = pcKeyboardGame(connection);
+        ReflectionHelpers.callInstanceMethod(game.keyboardInput, "togglePcKeyboard");
+        PcKeyboardOverlay overlay = ReflectionHelpers.getField(game, "pcKeyboard");
+        PcKeyboardController keyboard = pcKeyboardController(game);
+        assertEquals("everything until the player chooses", PcKeyGroups.ALL, keyboard.layout().groups);
+        android.widget.CheckedTextView[] switches = ReflectionHelpers.getField(overlay, "groupSwitches");
+        View names = ReflectionHelpers.getField(overlay, "names");
+        View choices = ReflectionHelpers.getField(overlay, "choices");
+        View keysButton = ReflectionHelpers.getField(overlay, "keysButton");
+        assertEquals(View.VISIBLE, names.getVisibility());
+        assertEquals(View.GONE, choices.getVisibility());
+        keysButton.performClick();
+        assertEquals(View.GONE, names.getVisibility());
+        assertEquals(View.VISIBLE, choices.getVisibility());
+
+        keyboard.engine().tapModifier(PcModifier.CTRL);
+        keyboard.engine().tapModifier(PcModifier.CTRL);
+        android.widget.CheckedTextView navigation = switches[PcKeyGroups.Group.NAVIGATION.ordinal()];
+        assertTrue(navigation.isChecked());
+        assertEquals(game.getString(R.string.pc_keyboard_navigation_title), navigation.getContentDescription());
+        navigation.performClick();
+        assertFalse(navigation.isChecked());
+        assertNull(keyboard.layout().key("Up"));
+        Map<Short, Byte> pressed = ReflectionHelpers.getField(game.keyboardInput, "pressedKeys");
+        assertTrue("Ctrl went up with its lock", pressed.isEmpty());
+        assertEquals(new PcKeyGroups(true, true, false),
+                com.limelight.preferences.PreferenceConfiguration.readPcKeyGroups(game));
+
+        // Closed, changed in Settings, and opened again: the cached keyboard shows the new choice.
+        ReflectionHelpers.callInstanceMethod(game.keyboardInput, "togglePcKeyboard");
+        com.limelight.preferences.PreferenceConfiguration.savePcKeyGroups(game, new PcKeyGroups(false, true, true));
+        ReflectionHelpers.callInstanceMethod(game.keyboardInput, "togglePcKeyboard");
+        assertEquals(new PcKeyGroups(false, true, true), keyboard.layout().groups);
+        assertEquals("the header opens on its names", View.VISIBLE, names.getVisibility());
+        assertFalse(switches[PcKeyGroups.Group.FUNCTION.ordinal()].isChecked());
+        assertTrue(navigation.isChecked());
+    }
+
+    /** A narrow phone with the largest text: every header button keeps its touch target inside the screen. */
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi", fontScale = 2f)
+    public void theHeaderFitsANarrowPhoneWithLargeText() {
+        Game game = pcKeyboardGame(new RecordingConnection());
+        game.prefConfig.pcKeyboardLayout = "de";
+        ReflectionHelpers.callInstanceMethod(game.keyboardInput, "togglePcKeyboard");
+        PcKeyboardOverlay overlay = ReflectionHelpers.getField(game, "pcKeyboard");
+        layOut(overlay, 320, 640);
+        View keysButton = ReflectionHelpers.getField(overlay, "keysButton");
+        View closeButton = ReflectionHelpers.getField(overlay, "closeButton");
+        for (View button : new View[] {keysButton, closeButton}) {
+            assertEquals(48, button.getWidth());
+            assertEquals(48, button.getHeight());
+        }
+        assertEquals("the close button ends at the edge", 320, closeButton.getRight());
+        TextView layoutName = ReflectionHelpers.getField(overlay, "layoutName");
+        assertTrue(layoutName.getWidth() >= 48);
+        assertTrue(layoutName.getRight() <= keysButton.getLeft());
+
+        keysButton.performClick();
+        layOut(overlay, 320, 640);
+        android.widget.CheckedTextView[] switches = ReflectionHelpers.getField(overlay, "groupSwitches");
+        for (View view : switches) {
+            assertTrue("a switch is " + view.getWidth() + " wide", view.getWidth() >= 48);
+            assertEquals(48, view.getHeight());
+        }
+    }
+
+    /** Hidden rows and columns become larger keys: the keyboard is no lower and its keys are taller and wider. */
+    @Test
+    public void theKeysLeftGrowIntoTheRoom() {
+        for (int[] size : new int[][] {{800, 360}, {360, 800}, {1280, 800}}) {
+            Game game = pcKeyboardGame(new RecordingConnection());
+            com.limelight.preferences.PreferenceConfiguration.savePcKeyGroups(game, PcKeyGroups.ALL);
+            ReflectionHelpers.callInstanceMethod(game.keyboardInput, "togglePcKeyboard");
+            PcKeyboardOverlay overlay = ReflectionHelpers.getField(game, "pcKeyboard");
+            View keys = ReflectionHelpers.getField(overlay, "keys");
+            PcKeyboardController keyboard = pcKeyboardController(game);
+            layOut(overlay, size[0], size[1]);
+            int height = keys.getHeight();
+            float key = height / (float) keyboard.layout().rowCount();
+            for (PcKeyGroups.Group group : PcKeyGroups.Group.values()) {
+                keyboard.toggleGroup(group);
+                layOut(overlay, size[0], size[1]);
+                float now = keys.getHeight() / (float) keyboard.layout().rowCount();
+                assertTrue(size[0] + "x" + size[1] + " without " + group, keys.getHeight() >= height && now >= key);
+                assertTrue("never more than its share of the screen", overlay.getHeight() <= Math.max(48 + height, size[1] / 2 + 1));
+                key = now;
+            }
+            assertEquals(4, keyboard.layout().rowCount());
+        }
     }
 }

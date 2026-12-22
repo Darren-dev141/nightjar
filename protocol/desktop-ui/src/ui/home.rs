@@ -314,7 +314,9 @@ impl Launcher {
                     badge: match playing {
                         Some(console::Playing::Running) => Badge::Running,
                         Some(console::Playing::Suspended) => Badge::Suspended,
-                        None => Badge::None,
+                        None => entry
+                            .and_then(|e| copy_update(e, host, app))
+                            .map_or(Badge::None, Badge::Update),
                     },
                     game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
                     key,
@@ -628,6 +630,13 @@ fn cover_of(entry: &console::Entry, host: u64, app: u32) -> Option<(u64, u32)> {
     own.or_else(|| entry.cover()).map(|c| (c.host, c.app_id))
 }
 
+/// What the store of a game's copy on `host` has to finish first.
+fn copy_update(entry: &console::Entry, host: u64, app: u32) -> Option<console::UpdateLine> {
+    let own = |c: &&console::Copy| c.host == host && c.app_id == app;
+    let copy = entry.copies.iter().find(own)?;
+    copy.update.filter(|_| !entry.running())
+}
+
 /// A game on a shelf or in a grid.
 pub(super) struct CoverItem<'a> {
     /// The copy it opens.
@@ -666,7 +675,7 @@ pub(super) fn badge_of(entry: &console::Entry) -> Badge {
     if entry.running() {
         Badge::Running
     } else if entry.installed() {
-        Badge::None
+        entry.update().map_or(Badge::None, Badge::Update)
     } else {
         Badge::NotInstalled
     }

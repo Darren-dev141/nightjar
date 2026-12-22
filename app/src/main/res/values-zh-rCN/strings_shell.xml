@@ -34,7 +34,7 @@
     <string name="pairing_pin_erase">删除数字</string>
     <string name="pairing_waiting_for">正在等待 %1$s…</string>
     <string name="pairing_approved">%1$s 已配对</string>
-    <string name="pairing_none_waiting">在新设备上,在 Nightjar 或 Moonlight 中选择 %1$s。</string>
+    <string name="pairing_none_waiting">请在新设备的 Nightjar 或 Moonlight 中选择 %1$s。</string>
     <string name="host_restart_title">重启 %1$s？</string>
     <string name="host_shutdown_title">关闭 %1$s？</string>
     <string name="host_power_message">电脑上有未保存工作的应用可能会阻止此操作。</string>
@@ -73,10 +73,10 @@
     <string name="reduce_motion_full">完整</string>
     <!-- tv-mode-toggle -->
     <string name="title_ui_mode">界面布局</string>
-    <string name="summary_ui_mode">自动会匹配你的设备。外接屏幕如需大号手柄友好行距可选电视，触控布局可选掌机。</string>
+    <string name="summary_ui_mode">“自动”会匹配你的设备。外接屏幕上需要适合手柄的大行距时，请选择“电视”；触控布局请选择“掌机”。</string>
     <string name="ui_mode_auto">自动</string>
     <string name="ui_mode_tv">电视</string>
-    <string name="ui_mode_handheld">手持</string>
+    <string name="ui_mode_handheld">掌机</string>
     <string name="title_control_center_scale">控制中心大小</string>
     <string name="summary_control_center_scale">在不缩放游戏画面的情况下调整串流内控制中心的大小。自动跟随界面缩放。</string>
     <string name="host_menu_hibernate">休眠电脑</string>

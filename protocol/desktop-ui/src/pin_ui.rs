@@ -281,6 +281,11 @@ impl PinLock {
         }
     }
 
+    /// Whether a PIN lock of any kind is on, unlocked or not.
+    pub fn lock_on(&self) -> bool {
+        self.store.mode() != Mode::Off
+    }
+
     /// The app lock's screen is up.
     pub fn app_locked(&self) -> bool {
         matches!(self.pad.as_ref().map(|p| &p.purpose), Some(Purpose::App))

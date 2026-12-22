@@ -54,19 +54,23 @@ fn transfer_resume_access(
     let (allowed, refusal) = match (transfer.origin, transfer.direction) {
         (TransferOrigin::Clipboard, TransferDirection::Upload) => (
             work.grants.can_clipboard_write() && work.grants.can_files_write(),
-            en("To send clipboard files, connect with Clipboard write and Files write enabled."),
+            en(
+                "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
+            ),
         ),
         (TransferOrigin::Clipboard, TransferDirection::Download) => (
             work.grants.can_clipboard_read() && work.grants.can_files_read(),
-            en("To receive clipboard files, connect with Clipboard read and Files read enabled."),
+            en(
+                "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
+            ),
         ),
         (TransferOrigin::Direct, TransferDirection::Upload) => (
             work.grants.can_files_write(),
-            en("Files write grant is required to resume uploads."),
+            en("“Write files” is required to resume uploads."),
         ),
         (TransferOrigin::Direct, TransferDirection::Download) => (
             work.grants.can_files_read(),
-            en("Files read grant is required to resume downloads."),
+            en("“Read files” is required to resume downloads."),
         ),
     };
     (allowed, (!allowed).then_some(refusal))
@@ -83,7 +87,7 @@ fn show_offers(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>)
     } else if !grants.can_files_read() && !grants.can_files_write() {
         rows::note_row(
             ui,
-            tr("File sharing requires Files read or Files write grants on the PC."),
+            tr("File sharing requires “Read files” or “Write files” on the PC."),
         );
     }
 
@@ -93,9 +97,9 @@ fn show_offers(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>)
         let mut lines = vec![Line::facts(tr("Only the file you choose is sent."))];
         if controller && !can_send {
             lines.push(Line::facts(if grants.can_clipboard_write() {
-                tr("Uploading files requires the Files write grant on this PC.")
+                tr("Uploading files requires “Write files” on this PC.")
             } else {
-                tr("Requires Clipboard write grant on the PC.")
+                tr("Requires “Write clipboard” on the PC.")
             }));
         }
         let name = tr("Send file via clipboard");
@@ -119,9 +123,9 @@ fn show_offers(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>)
         rows::note_row(
             ui,
             if grants.can_clipboard_read() {
-                tr("Downloading files requires the Files read grant on this PC.")
+                tr("Downloading files requires “Read files” on this PC.")
             } else {
-                tr("Requires Clipboard read grant on the PC.")
+                tr("Requires “Read clipboard” on the PC.")
             },
         );
     }
@@ -477,7 +481,7 @@ fn show_drives(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent>)
             tr("Selected drive mounting is not yet supported by this host."),
         );
     } else if !work.grants.can_mount() {
-        rows::note_row(ui, tr("Drive mounts require the Mounts grant on the PC."));
+        rows::note_row(ui, tr("Drive mounts need permission on the PC."));
     } else if work.drive_mounts.is_empty() {
         rows::note_row(ui, tr("No local drives selected for mounting."));
     }

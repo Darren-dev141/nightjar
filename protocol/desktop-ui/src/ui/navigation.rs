@@ -25,7 +25,7 @@ impl Launcher {
         // The stream's overlay runs without the launcher and resolves Auto itself (`Gui::follow_auto_zoom`).
         ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, crate::gui::AutoZoom(s.ui_zoom == 0)));
         let zoom = if s.ui_zoom == 0 {
-            auto_zoom_now(ctx) as f32 / 100.0
+            self.auto_zoom.unwrap_or_else(|| auto_zoom_now(ctx)) as f32 / 100.0
         } else {
             crate::config::nearest_zoom(s.ui_zoom) as f32 / 100.0
         };
@@ -64,7 +64,7 @@ impl Launcher {
         let Some(step) = step else { return false };
         let stored = self.settings.ui_zoom;
         let current = if stored == 0 {
-            auto_zoom_now(ctx)
+            self.auto_zoom.unwrap_or_else(|| auto_zoom_now(ctx))
         } else {
             stored
         };
@@ -119,6 +119,7 @@ impl Launcher {
             | Screen::Controllers
             | Screen::Shortcuts
             | Screen::StreamHotkeys
+            | Screen::WheelPlaces
             | Screen::About
             | Screen::LatencyBenchmark
             | Screen::HdrCalibration => self.leave_subpage(),
@@ -525,6 +526,11 @@ impl Launcher {
         }
     }
 
+    /// Whether a pressed Play waits for its PC or for its PC's app list.
+    pub fn play_waits(&self) -> bool {
+        self.pending_play.is_some()
+    }
+
     /// Shows `text` over the launcher for a few seconds, like Android's toasts.
     pub fn toast(&mut self, text: impl Into<String>) {
         self.toast = Some((text.into(), std::time::Instant::now()));
@@ -646,6 +652,7 @@ impl Launcher {
                 Screen::Profiles
                 | Screen::Shortcuts
                 | Screen::StreamHotkeys
+                | Screen::WheelPlaces
                 | Screen::About
                 | Screen::LatencyBenchmark
                 | Screen::HdrCalibration => self.leave_subpage(),
@@ -765,6 +772,15 @@ impl Launcher {
         self.folders.transferring()
     }
 
+    /// Whether a transfer needs the screen on: an iPhone or iPad that locks itself suspends
+    /// Nightjar, and the transfer fails. Elsewhere it goes on with the screen off.
+    pub fn transfer_needs_screen(&self) -> bool {
+        self.ios
+            && (self.files.transferring()
+                || self.folders.transferring()
+                || self.dvr_clips.downloading())
+    }
+
     /// The page's actions at the right edge of its row, registered left to right so Tab reaches
     /// them in reading order. What the row's title leaves them is said to it next frame.
     pub(super) fn actions(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
@@ -819,6 +835,7 @@ pub(super) fn page_area(screen: Screen) -> Id {
         Screen::Controllers => Id::unique("controller-mapping"),
         Screen::Shortcuts => Id::unique("shortcuts"),
         Screen::StreamHotkeys => Id::unique("stream-hotkeys"),
+        Screen::WheelPlaces => Id::unique("wheel-places"),
         Screen::Help => Id::unique("help"),
         Screen::About => Id::unique("about"),
         Screen::LatencyBenchmark => Id::unique("latency-benchmark"),

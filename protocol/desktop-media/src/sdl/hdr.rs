@@ -3,9 +3,37 @@
 use sdl3_sys::everything::*;
 
 pub fn hdr_available(renderer: *mut SDL_Renderer) -> bool {
+    // An iPhone's or iPad's picture on a connected monitor: that one counts, not the window's screen.
+    if let Some(shown) = crate::ios_bridge::monitor::hdr() {
+        return shown && swapchain_takes_hdr(renderer);
+    }
     // SAFETY: The renderer is live.
     let enabled = unsafe { SDL_GetBooleanProperty(SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_HDR_ENABLED_BOOLEAN, false) };
     enabled && swapchain_takes_hdr(renderer)
+}
+
+/// The patched SDL's renderer property (`texture-headroom.patch`): draws read a texture's HDR
+/// headroom property each time, so a video texture can follow its pictures' peaks.
+// Linux and macOS (unix) build SDL with the patch; the test runs everywhere.
+#[cfg(any(unix, test))]
+const TEXTURE_HEADROOM_FOLLOWS: &std::ffi::CStr = c"SDL.renderer.texture_headroom_follows";
+
+/// Whether `renderer`'s draws follow a texture's changed headroom ([`TEXTURE_HEADROOM_FOLLOWS`]).
+// Linux and macOS (unix): Windows has its own draw pass.
+#[cfg(unix)]
+pub fn texture_headroom_follows(renderer: *mut SDL_Renderer) -> bool {
+    // SAFETY: The renderer is live.
+    unsafe { SDL_GetBooleanProperty(SDL_GetRendererProperties(renderer), TEXTURE_HEADROOM_FOLLOWS.as_ptr(), false) }
+}
+
+#[cfg(test)]
+#[test]
+fn the_headroom_patch_has_the_property_asked_for_and_is_built_for_macos() {
+    let patch = include_str!("../../../vendor/sdl3-src/patches/texture-headroom.patch");
+    assert!(patch.contains(&format!("\"{}\"", TEXTURE_HEADROOM_FOLLOWS.to_str().unwrap())));
+    assert!(patch.contains("SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT"));
+    // Linux applies every patch (vendor/sdl3-src/build.rs).
+    assert!(include_str!("../../macos-deps.sh").contains("texture-headroom.patch"));
 }
 
 /// Whether the window's display has HDR on: SDL's display property, read without a renderer.
@@ -15,6 +43,22 @@ pub fn window_display_hdr(window: *mut SDL_Window) -> bool {
         let display = SDL_GetDisplayForWindow(window);
         SDL_GetBooleanProperty(SDL_GetDisplayProperties(display), SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false)
     }
+}
+
+/// Whether the monitor `window` is on shows HDR now, asked of DXGI. [`window_display_hdr`] keeps the
+/// state from when SDL added the display, and the window's own flag ([`compositor_window_hdr`]) the
+/// last display's when the window moves to another.
+#[cfg(windows)]
+pub fn window_monitor_hdr(window: *mut SDL_Window) -> bool {
+    hdr_monitors(window).0
+}
+
+/// `gpu_adapters::hdr_monitors` of `window`.
+#[cfg(windows)]
+fn hdr_monitors(window: *mut SDL_Window) -> (bool, bool) {
+    // SAFETY: a live window; the property is its HWND.
+    let hwnd = unsafe { SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, std::ptr::null_mut()) };
+    crate::gpu_adapters::hdr_monitors(hwnd)
 }
 
 /// What a GPU renderer's swapchain answer depends on, read with cheap property queries: the device,
@@ -305,6 +349,28 @@ pub fn any_display_hdr() -> bool {
     }
 }
 
+/// [`any_display_hdr`] for what `window` can show or could show elsewhere. Windows' stock SDL keeps
+/// what each display had when it was added, so DXGI is asked there ([`windows_display_hdr_for`]).
+fn any_display_hdr_for(window: *mut SDL_Window) -> bool {
+    #[cfg(windows)]
+    {
+        windows_display_hdr_for(compositor_window_hdr(window), hdr_monitors(window))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        any_display_hdr()
+    }
+}
+
+/// The window's own monitor counts by SDL's flag for the window, which a stream's start needs too
+/// ([`hdr_available`]), not by DXGI: that also says HDR on a monitor no brighter than Windows' SDR
+/// white, where SDL finds no headroom and the stream would be refused.
+#[cfg(any(windows, test))]
+pub(super) fn windows_display_hdr_for(window_hdr: bool, (_own, another): (bool, bool)) -> bool {
+    window_hdr || another
+}
+
 /// A saved setting of a PC, game or profile asks for HDR. Set before the first renderer: an SDR-only
 /// user keeps the SDR swapchain on a window with no HDR report yet, whatever another display has.
 static HDR_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -322,8 +388,10 @@ pub(super) fn hdr_asked() -> bool {
 }
 
 /// Compositor-reported `SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN` on `window`, excluding any synthetic
-/// flag Nightjar wrote itself for gamescope or KMS.
-fn compositor_window_hdr(window: *mut SDL_Window) -> bool {
+/// flag Nightjar wrote itself for gamescope or KMS. SDL's scRGB renderer takes its headroom from
+/// the same report ([`hdr_available`]). On Windows it follows the HDR switch while Nightjar runs;
+/// [`window_display_hdr`] keeps what the display had when SDL added it, as stock SDL does.
+pub fn compositor_window_hdr(window: *mut SDL_Window) -> bool {
     if window.is_null() {
         return false;
     }
@@ -366,14 +434,14 @@ pub fn resolve_display_hdr_capable(
 /// Home's setup card, and display/HDR hotplug refreshes).
 ///
 /// Unifies:
-/// - [`any_display_hdr`] (Windows, macOS, and Wayland compositors reporting display HDR),
+/// - [`any_display_hdr_for`] (Windows, macOS, and Wayland compositors reporting display HDR),
 /// - `SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN` on `window` (for Wayland compositors with frog color
 ///   management that only report HDR on windows, filtered against Nightjar's own synthetic flag),
 /// - Linux KMS connector + EDID HDR capability (`kms_scanout::display_hdr`) when drawing straight
 ///   to the display (`nightjar#276`), and
 /// - Gamescope's HDR swapchain offer (when a GPU renderer is active) or gamescope fallback.
 pub fn display_hdr_capable(window: *mut SDL_Window, renderer: *mut SDL_Renderer) -> bool {
-    let any_display = any_display_hdr();
+    let any_display = any_display_hdr_for(window);
     let window_hdr = compositor_window_hdr(window);
     #[cfg(target_os = "linux")]
     let kms_hdr = !window.is_null()
@@ -409,13 +477,13 @@ pub fn display_hdr_capable(window: *mut SDL_Window, renderer: *mut SDL_Renderer)
     resolve_display_hdr_capable(any_display, window_hdr, kms_hdr, gamescope, gamescope_gpu_offered)
 }
 
-/// [`any_display_hdr`], compositor-reported window HDR, and straight to the display (KMS), where
+/// [`any_display_hdr_for`], compositor-reported window HDR, and straight to the display (KMS), where
 /// SDL reports no display's HDR, whether `window`'s connector takes HDR metadata and BT.2020 and
 /// its display's EDID says PQ, as for HDR on video planes (`kms_scanout::display_hdr`). Mesa's
 /// KHR_display (25.3 and later) sets the connector's Colorspace and HDR metadata from the GPU
 /// renderer's HDR10 swapchain.
 pub fn display_hdr_for(window: *mut SDL_Window) -> bool {
-    any_display_hdr() || compositor_window_hdr(window) || kms_display_hdr(window)
+    any_display_hdr_for(window) || compositor_window_hdr(window) || kms_display_hdr(window)
 }
 
 #[cfg(target_os = "linux")]
@@ -445,7 +513,13 @@ pub fn window_hdr_may_come(renderer: *mut SDL_Renderer) -> bool {
 
 /// What an HDR stream refused here can do about it.
 pub fn hdr_refusal(renderer: *mut SDL_Renderer) -> crate::handheld::HdrRefusal {
-    crate::handheld::hdr_refusal(swapchain_takes_hdr(renderer), display_hdr_for(render_window(renderer)))
+    let window = render_window(renderer);
+    #[cfg(windows)]
+    let unseen_here = !compositor_window_hdr(window) && window_monitor_hdr(window);
+    // Windows' stock SDL alone leaves the flag behind when the window moves.
+    #[cfg(not(windows))]
+    let unseen_here = false;
+    crate::handheld::hdr_refusal(swapchain_takes_hdr(renderer), display_hdr_for(window), unseen_here)
 }
 
 /// What the log adds to a window's HDR report (`handheld::describe_levels`): the compositor's SDR

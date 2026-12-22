@@ -22,6 +22,7 @@ pub mod feedback_hook;
 pub mod files;
 mod first_run;
 mod frame;
+mod from_moonlight;
 mod game;
 pub mod glass;
 mod hdr_calibration;
@@ -55,6 +56,7 @@ mod stage;
 mod store_badges;
 pub mod stream_hud;
 mod types;
+mod wheel_page;
 mod widgets;
 pub mod work;
 
@@ -79,8 +81,10 @@ pub use about::SOURCE as ABOUT_SOURCE;
 pub use cards::focus_has_options;
 use cards::*;
 pub(crate) use chrome::BACK_SIZE;
+pub(crate) use frame::foot as page_foot;
 use covers::*;
 use dialogs::*;
+pub use from_moonlight::FromMoonlight;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
 pub use launch_scene::{Failure, settings_line};
 use library::*;
@@ -141,6 +145,9 @@ pub struct Launcher {
     /// Drawn on a TV (the webOS and Apple TV apps): Settings leaves out what only the desktop app
     /// does (`settings::tv`).
     pub tv: bool,
+    /// The size Interface scale's Auto stands for, in percent, where the app knows it better than
+    /// the screen's size tells: the webOS app's TV size. None: `viewport_scale::auto_percent`.
+    pub auto_zoom: Option<u32>,
     /// Drawn on iOS / iPadOS: Settings hides desktop-only rows and exposes mobile touch,
     /// orientation, on-screen controls, and haptics settings (`settings::ios`).
     pub ios: bool,
@@ -151,6 +158,8 @@ pub struct Launcher {
     /// The device in the hand: what the button hints name.
     pub input_source: crate::input_source::InputSource,
     pub shortcuts: crate::shortcuts::Shortcuts,
+    /// The controller combos of the saved shortcuts; None hides their row (webOS has none).
+    pub pad_shortcuts: Option<nightjar_policy::shortcuts::pad::PadShortcuts>,
     /// Games streamed before, latest first.
     pub recents: Vec<crate::config::Recent>,
     /// Starred games, newest star first.
@@ -159,6 +168,10 @@ pub struct Launcher {
     pub open_game: Option<crate::config::OpenGame>,
     /// Whether Nightjar starts at sign-in; None hides the row (no way to set it here).
     pub sign_in: Option<bool>,
+    /// Whether this system has a desktop or an app menu to put a game's shortcut in.
+    pub game_shortcuts: bool,
+    /// Whether links to a game can be copied here: a system clipboard, and links that open Nightjar.
+    pub play_links: bool,
     /// The games hidden on this device (hidden-games.json).
     pub hidden_games: Vec<crate::config::Favourite>,
     /// A PC's library page lists its hidden games too.
@@ -251,6 +264,9 @@ pub struct Launcher {
     back_pressed: bool,
     /// The PC whose empty list is being read again: its page holds still until the answer.
     refreshing_empty: Option<u64>,
+    /// Where Moonlight's PCs can be taken over from; None on devices without Moonlight's settings
+    /// (a TV, a phone).
+    pub from_moonlight: Option<FromMoonlight>,
     /// The first run shows a found PC: when it first does, its Pair takes the focus.
     found_shown: bool,
     /// Play pressed before the PC's app list arrived: it starts when the list lands.
@@ -294,6 +310,13 @@ pub struct Launcher {
     /// SDL can show an on-screen keyboard here (`SDL_HasScreenKeyboardSupport`), for Keyboard follows
     /// text fields' note; the main loop sets it.
     pub screen_keyboard: bool,
+    /// This device has a touch screen (Windows and Linux), for the finger taps' rows; the main loop
+    /// sets it.
+    pub touch_screen: bool,
+    /// The launcher's last input was a finger, for the way to the Control Center a stream names.
+    pub finger: bool,
+    /// The system keeps three- and four-finger touches for itself (Windows 11's own gestures).
+    pub taps_kept: bool,
     /// SDL runs on a Wayland desktop, for HDR brightness follows the desktop's note.
     pub wayland: bool,
     /// The details page's remote access check.
@@ -368,7 +391,7 @@ fn auto_zoom_now(ctx: &egui::Context) -> u32 {
 impl Launcher {
     /// Whether this platform and display offer VRR in the settings UI: matches `startup.rs`,
     /// where Linux checks DRM `vrr_capable` (plus opt-in GR10 dock recovery), Windows queries the
-    /// DXGI swap chain, macOS requires a variable display + `NIGHTJAR_MAC_VRR=1`, and iOS leaves
+    /// DXGI swap chain, macOS asks for a display that refreshes at any moment, and iOS leaves
     /// `tearing_supported` off.
     pub(in crate::ui) fn vrr_offered_for(tearing_supported: bool) -> bool {
         tearing_supported
@@ -409,16 +432,20 @@ impl Launcher {
             custom_fps: None,
             controller_key: String::new(),
             tv: cfg!(target_os = "tvos"),
+            auto_zoom: None,
             ios: cfg!(target_os = "ios"),
             controller_mapping: crate::gamepad_types::Mapping::default(),
             controller_test: false,
             test_exit_hold: None,
             input_source: crate::input_source::InputSource::None,
             shortcuts,
+            pad_shortcuts: None,
             recents: Vec::new(),
             favourites: Vec::new(),
             open_game: None,
             sign_in: None,
+            game_shortcuts: false,
+            play_links: false,
             hidden_games: Vec::new(),
             show_hidden_apps: false,
             logo: None,
@@ -470,6 +497,7 @@ impl Launcher {
             page_to_top: false,
             back_pressed: false,
             refreshing_empty: None,
+            from_moonlight: None,
             found_shown: false,
             pending_play: None,
             tearing_supported: false,
@@ -489,6 +517,9 @@ impl Launcher {
             look: None,
             system_light: false,
             screen_keyboard: false,
+            touch_screen: false,
+            finger: false,
+            taps_kept: false,
             wayland: false,
             remote: Default::default(),
             folders: Default::default(),
@@ -812,6 +843,7 @@ impl Launcher {
                                 Screen::StreamHotkeys => {
                                     self.stream_hotkeys_page(ui, &mut commands)
                                 }
+                                Screen::WheelPlaces => self.wheel_page(ui, &mut commands),
                                 Screen::Help => self.help_page(ui, &view, &mut commands),
                                 Screen::About => self.about_page(ui, &mut commands),
                                 Screen::LatencyBenchmark => {

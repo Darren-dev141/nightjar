@@ -211,6 +211,8 @@ public class HomeTvGridFocusTest {
             ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
             View line = press(list, View.FOCUS_DOWN);
             assertEquals("Down goes to the first line", desktop + 3, list.getChildAdapterPosition(line));
+            assertEquals("a line is as wide as the list", list.getWidth() - list.getPaddingLeft() - list.getPaddingRight(), line.getWidth());
+            assertTrue("and lower than a poster: " + line.getHeight(), line.getHeight() < laidOut(list, desktop).getHeight() / 2 + 1);
             View back = press(list, View.FOCUS_UP);
             assertEquals("Up goes back to Desktop, not to Playnite", desktop, list.getChildAdapterPosition(back));
 

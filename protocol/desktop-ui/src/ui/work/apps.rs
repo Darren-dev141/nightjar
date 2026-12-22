@@ -280,7 +280,7 @@ fn show_terminal(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent
     // Strictly hidden unless both control and separate terminal grant are active.
     if !work.grants.can_open_terminal() {
         let reason = tr(
-            "Integrated Terminal is hidden until the PC owner enables the separate Terminal grant for this device.",
+            "Integrated Terminal is hidden until the PC owner turns on “Integrated terminal” for this device.",
         );
         rows::row(ui, tr("Grant required"), &[Line::facts(reason)], &[]);
         return;

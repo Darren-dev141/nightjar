@@ -34,6 +34,7 @@ public class NightjarApplication extends Application {
         com.limelight.pin.PinGate.install(this);
         com.limelight.console.OpenPlay.install(this);
         com.limelight.console.SetupCard.atStartAsync(this);
+        com.limelight.outside.GamesOutside.install(this);
         AppStart.whenUsable(() -> com.limelight.binding.usb.UsbForwarding.syncPersistentPermission(this));
     }
 }

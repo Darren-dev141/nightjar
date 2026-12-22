@@ -44,6 +44,8 @@ final class HomeChrome {
     private final View card;
     /** The room the first row leaves above itself for the card; 0 without it. */
     private int cardRoom;
+    /** Where the card stands in the page while it scrolls with the rows. */
+    private int cardTop;
     private int left, top, right, bottom;
     private boolean placed;
     private HomeSearch search;
@@ -83,11 +85,13 @@ final class HomeChrome {
         });
         // Its size is known a layout after it shows; the list's rows cannot change inside that layout.
         card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            // A layout puts it back at the page's top.
+            if (fixedStage == null) card.offsetTopAndBottom(cardTop - card.getTop());
             if (b - t != ob - ot) card.post(this::fitSetupCard);
         });
         // The card scrolls with the list but is not in it: a key that lands on its button brings it in whole.
         if (fixedStage == null) card.findViewById(R.id.home_setup_dismiss).setOnFocusChangeListener((v, focused) -> {
-            int at = Math.round(card.getTranslationY());
+            int at = card.getTop();
             if (focused) list.scrollBy(0, ShelfLayoutManager.rowShift(at, at + card.getHeight(), top, list.getHeight() - list.getPaddingBottom()));
         });
         // The card's room belongs to the row under it, not to the list's padding: it scrolls away with that row.
@@ -235,7 +239,9 @@ final class HomeChrome {
         View under = rows == null ? null : rows.findViewByPosition(firstRow());
         float at = empty ? top + metrics.px(GAP_DP) : under == null ? -card.getHeight() - frame.windowTop()
                 : list.getTop() + under.getTop() - topMargin(under) - cardRoom;
-        card.setTranslationY(at);
+        // Moved in the layout, not by a translation: the focus search does not see one, and Up from the tabs went down to its button.
+        cardTop = Math.round(at);
+        card.offsetTopAndBottom(cardTop - card.getTop());
         // A remote does not land on a button that is under the bar.
         View close = card.findViewById(R.id.home_setup_dismiss);
         boolean reach = at + card.getHeight() / 2f > top || empty;

@@ -1,0 +1,12 @@
+--- a/src/render/metal/SDL_render_metal.m
++++ b/src/render/metal/SDL_render_metal.m
+@@ -834,6 +834,9 @@
+             texturedata.conversionBufferOffset = offset;
+         }
+ #endif
++        /* Nightjar: the texture's own MTLTexture. The stream on a connected monitor is drawn into a
++           target texture and copied from there into the monitor's layer. */
++        SDL_SetPointerProperty(SDL_GetTextureProperties(texture), "SDL.texture.metal.texture", (__bridge void *)mtltexture);
+         texture->internal = (void *)CFBridgingRetain(texturedata);
+ 
+         return true;

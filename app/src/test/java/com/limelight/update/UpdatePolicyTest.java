@@ -64,6 +64,7 @@ public class UpdatePolicyTest {
     @Test
     public void google_play_updates_the_app_itself() {
         assertTrue(UpdatePolicy.isManagedByStore("com.android.vending"));
+        assertTrue(UpdatePolicy.isManagedByStore("dev.imranr.obtainium"));
         assertFalse(UpdatePolicy.isManagedByStore(null));
         assertFalse(UpdatePolicy.isManagedByStore("com.butterpollo.client"));
         assertFalse(UpdatePolicy.isManagedByStore("com.google.android.packageinstaller"));

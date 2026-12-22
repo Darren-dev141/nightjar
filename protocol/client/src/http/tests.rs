@@ -209,6 +209,173 @@ fn the_cancel_request_has_no_read_timeout() {
     assert_eq!((cancel.connect, cancel.read), (LONG_CONNECT_TIMEOUT, None));
 }
 
+/// One request as [`keeping_host`] saw it: its connection, path and `Connection` field.
+type Seen = (usize, String, String);
+
+/// A paired PC on loopback that keeps connections and says so with `keep_alive`. `answers` says
+/// for each request in turn whether it is answered, or the connection dropped without a word.
+fn keeping_host(
+    keep_alive: &'static str,
+    answers: &'static [bool],
+) -> (HostClient, std::thread::JoinHandle<Vec<Seen>>) {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    let identity = Arc::new(identity::tests::fixture());
+    let certificate = identity.certificate_der().to_vec();
+    let key = PrivatePkcs8KeyDer::from(identity.private_key_pkcs8().to_vec());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from(certificate.clone())],
+            PrivateKeyDer::Pkcs8(key),
+        )
+        .unwrap();
+    let config = Arc::new(config);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let mut seen: Vec<Seen> = Vec::new();
+        let mut connection = 0;
+        while seen.len() < answers.len() {
+            let (socket, _) = listener.accept().unwrap();
+            let session = rustls::ServerConnection::new(config.clone()).unwrap();
+            let mut tls = rustls::StreamOwned::new(session, socket);
+            connection += 1;
+            while seen.len() < answers.len() {
+                let mut head = Vec::new();
+                let mut byte = [0];
+                while !head.ends_with(b"\r\n\r\n") && matches!(tls.read(&mut byte), Ok(1)) {
+                    head.push(byte[0]);
+                }
+                if head.is_empty() {
+                    break;
+                }
+                let head = String::from_utf8(head).unwrap();
+                let path = head.split(['/', '?']).nth(1).unwrap().to_owned();
+                let field = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Connection: "))
+                    .unwrap()
+                    .to_owned();
+                let closes = field == "close";
+                let answered = answers[seen.len()];
+                seen.push((connection, path, field));
+                if !answered {
+                    break;
+                }
+                let body = serverinfo::tests::RUBYLIGHT;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n{keep_alive}\r\n{body}",
+                    body.len()
+                );
+                tls.write_all(reply.as_bytes()).unwrap();
+                tls.flush().unwrap();
+                if closes {
+                    break;
+                }
+            }
+        }
+        seen
+    });
+    let client = HostClient::new("127.0.0.1", 47989, identity)
+        .unwrap()
+        .with_https_port(port);
+    client.pin_server_certificate_der(Some(certificate));
+    (client, server)
+}
+
+fn classic(client: &HostClient, path: &str) -> Result<String, Error> {
+    let timeout = Duration::from_secs(5);
+    client.request_text(Scheme::Https, path, None, timeout, Some(timeout))
+}
+
+fn seen(connection: usize, path: &str, field: &str) -> Seen {
+    (connection, path.into(), field.into())
+}
+
+#[test]
+fn a_launchs_requests_share_a_connection_once_the_pc_says_it_keeps_them() {
+    let (client, server) = keeping_host("Keep-Alive: timeout=10\r\n", &[true; 5]);
+    for path in [
+        "serverinfo",
+        "serverinfo",
+        "applist",
+        "launch",
+        "serverinfo",
+    ] {
+        classic(&client, path).unwrap();
+    }
+    assert_eq!(
+        server.join().unwrap(),
+        [
+            // Not known yet, so this one asks for a close as ever.
+            seen(1, "serverinfo", "close"),
+            seen(2, "serverinfo", "keep-alive"),
+            seen(2, "applist", "keep-alive"),
+            // The launch is the connection's last request.
+            seen(2, "launch", "close"),
+            seen(3, "serverinfo", "keep-alive"),
+        ]
+    );
+}
+
+#[test]
+fn a_pc_that_says_nothing_about_connections_closes_each() {
+    let (client, server) = keeping_host("", &[true; 3]);
+    for path in ["serverinfo", "serverinfo", "launch"] {
+        classic(&client, path).unwrap();
+    }
+    assert_eq!(
+        server.join().unwrap(),
+        [
+            seen(1, "serverinfo", "close"),
+            seen(2, "serverinfo", "close"),
+            seen(3, "launch", "close"),
+        ]
+    );
+}
+
+#[test]
+fn a_dropped_kept_connection_repeats_a_read_but_never_a_launch() {
+    // The third request, a read, is dropped and goes again; the launch is dropped for good.
+    let (client, server) = keeping_host(
+        "Keep-Alive: timeout=10\r\n",
+        &[true, true, false, true, false],
+    );
+    for path in ["serverinfo", "serverinfo", "applist"] {
+        classic(&client, path).unwrap();
+    }
+    assert!(classic(&client, "launch").is_err());
+    assert_eq!(
+        server.join().unwrap(),
+        [
+            seen(1, "serverinfo", "close"),
+            seen(2, "serverinfo", "keep-alive"),
+            seen(2, "applist", "keep-alive"),
+            seen(3, "applist", "keep-alive"),
+            seen(3, "launch", "close"),
+        ]
+    );
+}
+
+#[test]
+fn a_cancelled_or_put_away_client_uses_no_kept_connection() {
+    let (client, server) = keeping_host("Keep-Alive: timeout=10\r\n", &[true; 3]);
+    classic(&client, "serverinfo").unwrap();
+    classic(&client, "serverinfo").unwrap();
+    client.close_kept();
+    classic(&client, "serverinfo").unwrap();
+    client.cancel_pending_requests();
+    assert!(matches!(
+        classic(&client, "serverinfo"),
+        Err(Error::Cancelled)
+    ));
+    let connections: Vec<_> = server.join().unwrap().iter().map(|s| s.0).collect();
+    assert_eq!(connections, [1, 2, 3]);
+}
+
 /// A PC with `identity`'s certificate that refuses to pair, saying `plain` over HTTP and `secure`
 /// over HTTPS; `pake` is the status of a refused PAKE start, if it offers PAKE. Returns its HTTP
 /// port. Its threads end with the test process.

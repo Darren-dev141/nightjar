@@ -443,7 +443,7 @@ fn quit_face(words: bool) -> Face<'static> {
 /// A cover a TV's head names: what stands under it on other screens.
 pub(in crate::ui) struct Named {
     pub name: String,
-    pub says: Option<&'static str>,
+    pub says: Option<std::borrow::Cow<'static, str>>,
 }
 
 /// How an app of a PC's list stands: the word under its cover, and what pressing it does. A control can ask

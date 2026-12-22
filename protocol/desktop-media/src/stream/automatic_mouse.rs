@@ -67,7 +67,7 @@ impl Streaming {
         let rect = self
             .mobile
             .last_video_rect
-            .map(|(rect, _)| rect)
+            .map(|seen| self.mobile.picture_on_surface(seen, area).0)
             .unwrap_or_else(|| {
                 // SAFETY: the live stream window, on the main thread.
                 let safe = unsafe { self.mobile.safe_insets_for(window) };
@@ -84,7 +84,7 @@ impl Streaming {
         PointerMap {
             rect: (rect.x, rect.y, rect.w, rect.h),
             #[cfg(any(target_os = "ios", test))]
-            flipped: cfg!(target_os = "ios") && self.settings.flip_screen,
+            flipped: cfg!(target_os = "ios") && self.flips_picture(),
             density: density.max(0.01),
             window: (size.0 as f32, size.1 as f32),
             picture: (

@@ -617,25 +617,71 @@ public class WorkSessionControllerTest {
                 .replace("\"displays\":2", "\"capabilities\":{\"security_key\":true,"
                         + "\"wheel_input\":true,\"pen_input\":true,\"clipboard_image\":true,"
                         + "\"files_download\":true,\"file_cancel\":true,\"multi_app\":true,\"microphone\":true,"
-                        + "\"desktop_presentation\":true},\"displays\":2");
+                        + "\"desktop_presentation\":true,\"window_end\":true},\"displays\":2");
         WorkSessionController controller = controller();
         transport.reply("pc", "workstation.status", NativeApiFixtures.ok(caps));
         controller.refresh(true);
         transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
         controller.start();
         assertFalse(bridge.capabilityCalls.isEmpty());
-        assertEquals("1,1,1,1,1,1,1,1,1,1",
+        assertEquals("1,1,1,1,1,1,1,1,1,1,1",
                 bridge.capabilityCalls.get(bridge.capabilityCalls.size() - 1));
 
-        // Losing the Tablet grant immediately revokes pen gating in the native session.
+        // Losing the Tablet grant immediately revokes pen gating in the native session. This host
+        // doesn't say when it stops a window, so it is never asked to.
         controller.applyStatusJson(Json.parseObject(STATUS_ACTIVE.replace(
                 "\"peripherals\":[\"playback\"]", "\"peripherals\":[\"playback\"]")
                 .replace("\"displays\":2", "\"capabilities\":{\"security_key\":true,"
                         + "\"wheel_input\":true,\"pen_input\":true,\"clipboard_image\":true,"
                         + "\"files_download\":true,\"multi_app\":true,\"microphone\":true,"
                         + "\"desktop_presentation\":true},\"displays\":2")));
-        assertEquals("1,1,1,1,1,0,1,1,1,0",
+        assertEquals("1,1,1,1,1,0,1,1,1,0,0",
                 bridge.capabilityCalls.get(bridge.capabilityCalls.size() - 1));
+    }
+
+    @Test
+    public void aWindowThatKeepsFailingIsExplainedOnce() {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        WorkSessionController controller = new WorkSessionController(
+                client(), bridge, certDer, host, Runnable::run, Runnable::run);
+        attachSession(controller);
+        controller.pollTickOffMainForTest();
+        assertEquals(0, org.robolectric.shadows.ShadowToast.shownToastCount());
+
+        bridge.windowFailing = true;
+        controller.pollTickOffMainForTest();
+        controller.pollTickOffMainForTest();
+        assertEquals(1, org.robolectric.shadows.ShadowToast.shownToastCount());
+        assertEquals(app.getString(com.limelight.R.string.ws_window_failing),
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+    }
+
+    @Test
+    public void workWithoutAWindowSaysSoAndStaysConnected() {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        host.primarySurfaceHost = new WorkSurfaceHost(app);
+        WorkSessionController controller = new WorkSessionController(
+                client(), bridge, certDer, host, Runnable::run, Runnable::run);
+        attachSession(controller);
+        controller.pollTickOffMainForTest();
+        android.widget.TextView message = host.primarySurfaceHost.blankMessage();
+        assertEquals(android.view.View.GONE, message.getVisibility());
+
+        bridge.noWindowOpen = true;
+        bridge.transportEvents.add(new String[]{"video_waiting", "video"});
+        controller.pollTickOffMainForTest();
+        assertEquals(app.getString(com.limelight.R.string.ws_no_window),
+                message.getText().toString());
+        assertEquals(android.view.View.VISIBLE, message.getVisibility());
+        assertTrue(controller.isConnected());
+        assertEquals(0, org.robolectric.shadows.ShadowToast.shownToastCount());
+
+        bridge.noWindowOpen = false;
+        bridge.transportEvents.add(new String[]{"video_bound", "video"});
+        controller.pollTickOffMainForTest();
+        assertEquals(android.view.View.GONE, message.getVisibility());
     }
 
     @Test

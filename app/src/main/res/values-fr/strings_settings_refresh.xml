@@ -14,4 +14,5 @@
     <string name="settings_profile_unsaved_context">Modifications non enregistrées pour ce PC</string>
     <string name="settings_profile_reset_message">Utiliser les valeurs par défaut de tous les PC. Enregistrez pour appliquer ce changement à ce PC.</string>
     <string name="settings_profile_display_immediate">Le mode d’affichage s’enregistre à part, dans sa boîte de dialogue.</string>
+    <string name="settings_search_also">Aussi : %1$s</string>
 </resources>

@@ -6,8 +6,15 @@
     <string name="pc_keyboard_layout_us">Inglês (EUA)</string>
     <string name="pc_keyboard_layout_de">Alemão (QWERTZ)</string>
     <string name="pc_keyboard_layout_title">Layout do teclado</string>
-    <string name="pc_keyboard_layout_summary">Rótulos das teclas do teclado PC na tela. Combine com o layout do Windows no PC para que os caracteres digitados batam.</string>
+    <string name="pc_keyboard_layout_summary">Rótulos das teclas do teclado de PC na tela. Escolha o mesmo layout do Windows no PC para que os caracteres digitados correspondam.</string>
     <string name="pc_keyboard_size_title">Tamanho do teclado</string>
     <string name="pc_keyboard_opacity_title">Opacidade do teclado</string>
     <string name="pc_keyboard_layout_fr">Francês (AZERTY)</string>
+    <string name="pc_keyboard_function_title">Mostrar teclas de função</string>
+    <string name="pc_keyboard_function_summary">Esc e F1–F12 no teclado de PC na tela. Ao desativar, as outras teclas ficam maiores e Esc passa para a fileira de números ou para o lado de Ctrl.</string>
+    <string name="pc_keyboard_numbers_title">Mostrar fileira de números</string>
+    <string name="pc_keyboard_numbers_summary">Números e símbolos acima das letras do teclado de PC na tela. Ao desativar, as outras teclas ficam maiores e Backspace passa para o fim da última fileira de letras.</string>
+    <string name="pc_keyboard_navigation_title">Mostrar teclas de navegação e setas</string>
+    <string name="pc_keyboard_navigation_summary">Setas, Home, End, Page Up, Page Down e Delete no teclado de PC na tela. Ao desativar, as outras teclas ficam maiores.</string>
+    <string name="pc_keyboard_keys">Teclas</string>
 </resources>

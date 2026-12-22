@@ -124,21 +124,16 @@ final class ControllerButtonRouter {
         int source = ControllerButtonMap.sourceForKey(event.getKeyCode(), event.getScanCode());
         int userTarget = context.buttonMap.map(source);
         int keyCode;
-        if (userTarget == ControllerButtonMap.DISABLED) {
-            context.quitButtons &= ~ControllerHandler.quitButton(event.getKeyCode());
-            releaseQuitCombo(context, context.quitButtons);
-            return true;
-        } else if (userTarget != ControllerButtonMap.UNMAPPED) {
-            context.quitButtons &= ~ControllerHandler.quitButton(event.getKeyCode());
-            releaseQuitCombo(context, context.quitButtons);
+        if (userTarget != ControllerButtonMap.UNMAPPED) {
+            if (physicalButtonUp(context, event, event.getKeyCode())) return true;
+            if (userTarget == ControllerButtonMap.DISABLED) return true;
             keyCode = userTarget;
         } else {
             keyCode = handleRemapping(context, event);
             if (keyCode < 0) {
                 return (keyCode == REMAP_CONSUME);
             }
-            context.quitButtons &= ~ControllerHandler.quitButton(keyCode);
-            releaseQuitCombo(context, context.quitButtons);
+            if (physicalButtonUp(context, event, keyCode)) return true;
             if (handler.prefConfig.flipFaceButtons) {
                 keyCode = ControllerHandler.flipFaceButtonKeyCode(keyCode);
             }
@@ -278,22 +273,17 @@ final class ControllerButtonRouter {
         int source = ControllerButtonMap.sourceForKey(event.getKeyCode(), event.getScanCode());
         int userTarget = context.buttonMap.map(source);
         int keyCode;
-        if (userTarget == ControllerButtonMap.DISABLED) {
+        if (userTarget != ControllerButtonMap.UNMAPPED) {
             // Like the desktop's, the quit combo is the physical buttons, even remapped or disabled.
-            context.quitButtons |= ControllerHandler.quitButton(event.getKeyCode());
-            holdQuitCombo(context, context.quitButtons);
-            return true;
-        } else if (userTarget != ControllerButtonMap.UNMAPPED) {
-            context.quitButtons |= ControllerHandler.quitButton(event.getKeyCode());
-            holdQuitCombo(context, context.quitButtons);
+            if (physicalButtonDown(context, event, event.getKeyCode())) return true;
+            if (userTarget == ControllerButtonMap.DISABLED) return true;
             keyCode = userTarget;
         } else {
             keyCode = handleRemapping(context, event);
             if (keyCode < 0) {
                 return (keyCode == REMAP_CONSUME);
             }
-            context.quitButtons |= ControllerHandler.quitButton(keyCode);
-            holdQuitCombo(context, context.quitButtons);
+            if (physicalButtonDown(context, event, keyCode)) return true;
             if (handler.prefConfig.flipFaceButtons) {
                 keyCode = ControllerHandler.flipFaceButtonKeyCode(keyCode);
             }
@@ -386,14 +376,16 @@ final class ControllerButtonRouter {
 
         // Wait for the menu combo to lift so it cannot activate a menu item. It goes by the
         // held buttons: a clickpad press before Start+RB took Select and LB out of inputMap.
-        boolean menuCombo = ControllerHandler.shouldArmMenuComboWith(ControllerHandler.heldButtons(context), handler.effectiveMenuComboMask());
+        // A Select that was let go and still shows on the PC completes none of the app's combos.
+        boolean tapping = !context.shortcutReplaying && handler.padShortcuts.tapping(context);
+        boolean menuCombo = !tapping && ControllerHandler.shouldArmMenuComboWith(ControllerHandler.heldButtons(context), handler.effectiveMenuComboMask());
         if (menuCombo) {
             context.pendingExit = true;
         }
 
         // A press that completes the menu combo is the menu's: Start+Select, the default, is not also
         // Guide for a controller without one (it keeps Start+RB).
-        if (!menuCombo) {
+        if (!menuCombo && !tapping) {
             NightjarInputJni.applyEmulatedCombosOnDown(
                     context.inputMap, context.emulatingButtonFlags,
                     context.hasSelect, context.hasMode, context.needsClickpadEmulation,
@@ -407,6 +399,32 @@ final class ControllerButtonRouter {
         // devices, so we just send them all and deal with some duplicates.
         handler.sendControllerInputPacket(context);
         return true;
+    }
+
+    /**
+     * A button by its place on the controller, before the player's mapping: the quit combo counts it, and a combo that
+     * sends a keyboard shortcut may keep it from the PC. True when it goes no further.
+     */
+    private boolean physicalButtonDown(ControllerHandler.InputDeviceContext context, KeyEvent event, int keyCode) {
+        // A replayed Select was counted when it came.
+        if (context.shortcutReplaying) return false;
+        int button = ControllerHandler.quitButton(keyCode);
+        context.quitButtons |= button;
+        holdQuitCombo(context, context.quitButtons);
+        return watchesPress(context) && handler.padShortcuts.keyDown(context, event, button);
+    }
+
+    private boolean physicalButtonUp(ControllerHandler.InputDeviceContext context, KeyEvent event, int keyCode) {
+        if (context.shortcutReplaying) return false;
+        int button = ControllerHandler.quitButton(keyCode);
+        context.quitButtons &= ~button;
+        releaseQuitCombo(context, context.quitButtons);
+        return watchesPress(context) && handler.padShortcuts.keyUp(context, event, button);
+    }
+
+    // A Guide or Start replayed after its own hold was the combos' already when it was pressed.
+    private boolean watchesPress(ControllerHandler.InputDeviceContext context) {
+        return handler.padShortcuts.watches(context) && !context.guideTapping && !context.startTapping;
     }
 
     private boolean holdGuide(ControllerHandler.GenericControllerContext context, boolean repeat) {

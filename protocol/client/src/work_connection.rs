@@ -968,6 +968,14 @@ impl Channels {
         Ok(())
     }
 
+    /// True while an earlier copy is still on its way, so a new one has to wait.
+    pub fn clipboard_copy_pending(&mut self, route: &Route) -> bool {
+        matches!(
+            self.socket.can_queue_clipboard(route),
+            Err(Error::Conflict)
+        )
+    }
+
     pub fn flush_clipboard(
         &mut self,
         windows: &mut WindowController,

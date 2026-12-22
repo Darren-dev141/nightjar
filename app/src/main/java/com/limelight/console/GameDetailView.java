@@ -9,6 +9,7 @@ import android.widget.TextView;
 
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
+import com.limelight.nativeapi.GameUpdate;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.preferences.HostStreamSettings;
 import com.limelight.preferences.StreamProfilePicker;
@@ -46,7 +47,7 @@ final class GameDetailView {
     private GameStage stage;
     private StagePicture picture;
     private TextView facts;
-    private MaterialButton play, check, favourite, options, end;
+    private MaterialButton play, check, update, favourite, options, end;
     private GameDetailRows rows;
     private GameAbout about;
     private HomeHints hints;
@@ -61,7 +62,7 @@ final class GameDetailView {
         this.activity = activity;
     }
 
-    void bind(Runnable onEnd, Runnable onFavourite) {
+    void bind(Runnable onEnd, Runnable onFavourite, Runnable onUpdate) {
         // The page heads itself with the game's title on the stage; the frame has the way back.
         if (activity.titleExtra != null) activity.setTitle(activity.titleExtra);
         metrics = PageMetrics.of(activity);
@@ -74,8 +75,8 @@ final class GameDetailView {
             DetailSwipeDismissHelper.attach(activity, scroll, activity.findViewById(R.id.detail_root));
         }
         activity.findViewById(R.id.detail_back).setOnClickListener(v -> activity.getOnBackPressedDispatcher().onBackPressed());
-        picture = new StagePicture(stage, () -> activity.covers, uuid -> shownComputer);
-        bindStage(onEnd, onFavourite);
+        picture = new StagePicture(stage, () -> activity.quiet() ? null : activity.covers, uuid -> shownComputer);
+        bindStage(onEnd, onFavourite, onUpdate);
         rows = new GameDetailRows(activity, activity.findViewById(R.id.detail_rows), () -> openStreamOptions(activity.model), this::chooseProfile);
         about = new GameAbout(activity.findViewById(R.id.detail_about));
         bindHints(activity.findViewById(R.id.detail_hints));
@@ -85,9 +86,11 @@ final class GameDetailView {
         clearGameActions();
     }
 
-    private void bindStage(Runnable onEnd, Runnable onFavourite) {
+    private void bindStage(Runnable onEnd, Runnable onFavourite, Runnable onUpdate) {
         play = stage.play();
         check = stage.addAction(R.id.detail_check, R.drawable.ic_refresh, text(R.string.files_refresh), text(R.string.files_refresh));
+        update = stage.addAction(R.id.detail_update, R.drawable.ic_download, text(R.string.game_update_now), text(R.string.game_update_now));
+        update.setOnClickListener(v -> onUpdate.run());
         favourite = stage.addAction(R.id.detail_favourite, R.drawable.ic_star, text(R.string.console_favourite_description), text(R.string.console_favourite_add));
         options = stage.addAction(R.id.detail_options, R.drawable.ic_tune, text(R.string.console_hint_options), text(R.string.console_hint_options));
         end = stage.addAction(R.id.detail_end, R.drawable.ic_glass_power, text(R.string.applist_menu_quit), text(R.string.applist_menu_quit));
@@ -102,7 +105,7 @@ final class GameDetailView {
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) openOptions();
             return true;
         };
-        for (View button : new View[] {play, check, favourite, options, end}) button.setOnKeyListener(more);
+        for (View button : new View[] {play, check, update, favourite, options, end}) button.setOnKeyListener(more);
         // What keeps a game from starting is said whole, however long its name or the PC's is.
         TextView status = stage.findViewById(R.id.stage_status);
         status.setMaxLines(2);
@@ -156,6 +159,7 @@ final class GameDetailView {
         CharSequence more = text(R.string.console_hint_options);
         if (focused == play || focused == check) hints.onFocus(((TextView) focused).length() > 0 ? ((TextView) focused).getText() : focused.getContentDescription(), more);
         else if (focused == favourite) hints.onFocus(text(R.string.console_favourite_description), more);
+        else if (focused == update) hints.onFocus(text(R.string.game_update_now), more);
         else if (focused == end) hints.onFocus(text(R.string.applist_menu_quit), more);
         else if (focused == options) hints.onFocus(more, null);
         else hints.onFocus(rows.opens(focused) ? text(R.string.console_hint_open) : null, null);
@@ -192,8 +196,9 @@ final class GameDetailView {
 
     /** While the PC and game are unresolved there is no settings target or game action. */
     private void clearGameActions() {
-        for (View button : new View[] {play, check, favourite, options, end}) button.setEnabled(false);
+        for (View button : new View[] {play, check, update, favourite, options, end}) button.setEnabled(false);
         check.setVisibility(View.GONE);
+        update.setVisibility(View.GONE);
         end.setVisibility(View.GONE);
         rows.clear();
     }
@@ -225,6 +230,7 @@ final class GameDetailView {
         lookUp(m);
         renderWords(m);
         renderPlay(m);
+        renderUpdate(m);
         end.setVisibility(offersEnd(m) ? View.VISIBLE : View.GONE);
         end.setEnabled(offersEnd(m));
         favourite.setEnabled(true);
@@ -268,8 +274,11 @@ final class GameDetailView {
         if (state != null) stage.setStatus(state, dot);
         // With several PCs the line also says which one this copy of the game is on.
         else stage.setStatus(HomeStage.join(store, activity.severalPcs() || store == null && played == null ? m.hostName : null, played), 0);
+        GameUpdate waiting = m.update();
+        String replaces = state == null && m.otherRunningTitle != null ? activity.getString(R.string.console_detail_replaces, m.otherRunningTitle) : null;
+        // Play still works with an update to come: the store updates the game first, and this says so before the press.
         String note = !m.hostOnline ? activity.isWakeWaiting() ? activity.wakeWaitText(m.hostName) : null
-                : state == null && m.otherRunningTitle != null ? activity.getString(R.string.console_detail_replaces, m.otherRunningTitle) : null;
+                : waiting == null ? replaces : replaces == null ? waiting.words(activity) : waiting.words(activity) + "\n" + replaces;
         facts.setAccessibilityLiveRegion(note == null ? View.ACCESSIBILITY_LIVE_REGION_NONE : View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if (note != null) stage.setFacts(note, R.attr.glassWarn);
         else stage.setFacts(state != null ? HomeStage.join(store, kinds, played, hdr) : HomeStage.join(kinds, year, hdr), 0);
@@ -277,6 +286,7 @@ final class GameDetailView {
 
     /** What IGDB knows of the game, from a record kept on disk or a lookup in the background. */
     private void lookUp(GameDetailModel m) {
+        if (activity.quiet()) return;
         GameInfo.Game game = new GameInfo.Game(m.title, m.source == null ? null : m.source.gameId,
                 m.source == null ? null : m.source.storeSource, m.source == null ? null : m.source.storeId);
         String id = game.name + "\n" + game.gameId + "\n" + game.storeSource + "\n" + game.storeId;
@@ -310,6 +320,14 @@ final class GameDetailView {
     private boolean offersEnd(GameDetailModel m) {
         return m.endAction != GameDetailModel.EndAction.NONE
                 && shownComputer != null && shownComputer.hasPermission(ComputerDetails.PERMISSION_LAUNCH);
+    }
+
+    /** Update now, for a device that may start games on the PC, as the PC checks too. */
+    private void renderUpdate(GameDetailModel m) {
+        boolean offered = m.offersUpdate() && shownComputer != null && shownComputer.hasPermission(ComputerDetails.PERMISSION_LAUNCH);
+        if (!offered && update.isFocused()) play.requestFocus();
+        update.setVisibility(offered ? View.VISIBLE : View.GONE);
+        update.setEnabled(offered);
     }
 
     /** The PC is away, can be woken from here and may then start the game: Play is Wake up the PC and play. */

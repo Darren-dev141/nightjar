@@ -27,9 +27,10 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../native-api/tests/fixtures");
-const NAMES: [&str; 39] = [
+const NAMES: [&str; 40] = [
     "capabilities",
     "library",
+    "library_update",
     "session",
     "session_launcher",
     "radeon",
@@ -93,6 +94,7 @@ fn the_hosts_fixtures_parse_and_write_back() {
     let library: Library = round_trip("library");
     assert_eq!(library.games.len(), 2);
     assert!(library.games[1].running && library.games[1].game_id.is_none());
+    let _: nightjar_core::http::native_api::library::UpdateReply = round_trip("library_update");
     let session: Session = round_trip("session");
     assert_eq!(
         (session.state, session.owner),
@@ -353,6 +355,28 @@ fn every_call_reaches_its_path_with_the_certificate_and_the_content_type() {
     );
     // The shared native-api request type accepts exactly what the client sent.
     assert!(serde_json::from_slice::<SettingsWrite>(&seen[7].body).is_ok());
+}
+
+#[test]
+fn update_now_posts_the_games_install_id() {
+    let host = serve(|method, path, body| match (method, path) {
+        ("POST", "/api/native/v1/library/update") => {
+            let request: nightjar_core::http::native_api::library::UpdateRequest =
+                serde_json::from_slice(body).unwrap();
+            if request.install_id == "a" {
+                (200, fixture("library_update"))
+            } else {
+                (409, error_body(ErrorCode::HostInUse, "Hades is running."))
+            }
+        }
+        other => (404, error_body(ErrorCode::NotFound, &format!("{other:?}"))),
+    });
+    let client = paired_client(&host);
+    assert!(client.update_game("a").unwrap().asked);
+    assert!(matches!(
+        client.update_game("b"),
+        Err(Error::Api { error, .. }) if error.code == ErrorCode::HostInUse
+    ));
 }
 
 #[test]

@@ -5,8 +5,7 @@
 //! at the same thread priority, so it adds no latency over SDL. What runs dry between packets is
 //! concealed from the playout, as SDL's request callback does.
 
-use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -37,7 +36,7 @@ use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::core::{GUID, Interface, PCWSTR, implement};
 
 use super::pipeline::lock;
-use super::playout::Playout;
+use super::pull_queue::{Queue, fill};
 
 /// 7.1.4's channels, in the stream's order FL FR FC LFE BL BR SL SR TFL TFR TBL TBR. Windows
 /// interleaves by mask bit, so `CHANNEL_MASK_714` puts them where they belong as they are.
@@ -53,7 +52,8 @@ fn low_period_enabled_from(value: Option<&str>) -> bool {
     value.is_none_or(|v| v.trim() != "0")
 }
 
-fn low_period_enabled() -> bool {
+/// `NIGHTJAR_WASAPI_LOW_PERIOD=0` keeps Windows' default period, for a driver that crackles.
+pub(super) fn low_period_enabled() -> bool {
     low_period_enabled_from(std::env::var(LOW_PERIOD_ENV).ok().as_deref())
 }
 
@@ -394,71 +394,6 @@ pub fn offered() -> bool {
     offer.plays
 }
 
-/// What the render thread plays, under the lock `play` holds while it feeds it.
-pub struct Queue {
-    /// Interleaved 12-channel samples waiting for the device.
-    pub pcm: VecDeque<f32>,
-    /// What runs dry is concealed from (`Playout::starve`); none before playback starts.
-    pub playout: Option<Arc<Mutex<Playout>>>,
-    /// Local stream playback gain as `f32::to_bits()` (`0.0..=1.0`, default `1.0`).
-    pub stream_gain: Arc<AtomicU32>,
-    /// Local stream quick-mute toggle.
-    pub stream_muted: Arc<AtomicBool>,
-}
-
-impl Default for Queue {
-    fn default() -> Self {
-        Self {
-            pcm: VecDeque::new(),
-            playout: None,
-            stream_gain: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
-            stream_muted: Arc::new(AtomicBool::new(false)),
-        }
-    }
-}
-
-/// Fills `out` (interleaved, `CHANNELS` per frame) from the queue, concealing what it lacks
-/// first, and silence after that. Applies local stream gain/mute with zero extra work when
-/// unmuted at unity (`1.0`).
-pub(super) fn fill(queue: &mut Queue, out: &mut [f32]) {
-    let needed = out.len() / CHANNELS;
-    let queued = queue.pcm.len() / CHANNELS;
-    if queued < needed
-        && let Some(playout) = queue.playout.clone()
-    {
-        queue.pcm.extend(lock(&playout).starve(needed - queued));
-    }
-    let gain = super::pipeline::effective_stream_gain(
-        queue.stream_gain.load(Ordering::Relaxed),
-        queue.stream_muted.load(Ordering::Relaxed),
-    );
-    let n = out.len().min(queue.pcm.len());
-    if gain <= 0.0 {
-        // Keep draining queued samples while muted so latency never accumulates.
-        if n > 0 {
-            queue.pcm.drain(..n);
-        }
-        out.fill(0.0);
-        return;
-    }
-    if n > 0 {
-        let (front, back) = queue.pcm.as_slices();
-        let first = n.min(front.len());
-        out[..first].copy_from_slice(&front[..first]);
-        let rest = n - first;
-        if rest > 0 {
-            out[first..n].copy_from_slice(&back[..rest]);
-        }
-        queue.pcm.drain(..n);
-        if (gain - 1.0).abs() > f32::EPSILON {
-            for sample in &mut out[..n] {
-                *sample *= gain;
-            }
-        }
-    }
-    out[n..].fill(0.0);
-}
-
 struct Event(HANDLE);
 
 // SAFETY: Win32 event handles created via `CreateEventW` are kernel objects valid across threads.
@@ -715,7 +650,7 @@ impl Output {
     /// Opens the output named `device` (the picker's name; empty is the default output) and
     /// starts playing silence until the queue has some.
     pub fn open_named(device: &str) -> Result<Self, String> {
-        let queue = Arc::new(Mutex::new(Queue::default()));
+        let queue = Arc::new(Mutex::new(Queue::new(CHANNELS)));
         let stop = Arc::new(AtomicBool::new(false));
         let stop_event = Arc::new(Event::new(true).map_err(|e| e.to_string())?);
         let period_frames = Arc::new(AtomicUsize::new(0));
@@ -900,97 +835,6 @@ mod tests {
             .filter(|bit| mask & bit != 0)
             .collect();
         assert_eq!(bits, order);
-    }
-
-    #[test]
-    fn fill_keeps_the_interleaving_and_pads_with_silence() {
-        let mut queue = Queue::default();
-        // Two frames, each channel numbered by its place.
-        queue
-            .pcm
-            .extend((0..2 * CHANNELS).map(|i| (i % CHANNELS) as f32 + 1.0));
-        let mut out = vec![-1.0; 3 * CHANNELS];
-        fill(&mut queue, &mut out);
-        for (i, sample) in out[..2 * CHANNELS].iter().enumerate() {
-            assert_eq!(*sample, (i % CHANNELS) as f32 + 1.0, "sample {i}");
-        }
-        assert!(
-            out[2 * CHANNELS..].iter().all(|s| *s == 0.0),
-            "nothing to conceal from: silence"
-        );
-        assert!(queue.pcm.is_empty());
-        // What the device does not take yet stays queued, in order.
-        queue.pcm.extend((0..3 * CHANNELS).map(|i| i as f32));
-        let mut one = vec![0.0; CHANNELS];
-        fill(&mut queue, &mut one);
-        assert_eq!(one, (0..CHANNELS).map(|i| i as f32).collect::<Vec<_>>());
-        assert_eq!(queue.pcm.front(), Some(&(CHANNELS as f32)));
-        // Wrapped VecDeque (both front and back slices non-empty) copies in exact order.
-        let mut wrapped = Queue {
-            pcm: VecDeque::with_capacity(4 * CHANNELS),
-            ..Queue::default()
-        };
-        wrapped.pcm.extend((0..3 * CHANNELS).map(|i| i as f32));
-        wrapped.pcm.drain(..2 * CHANNELS);
-        wrapped
-            .pcm
-            .extend((100..100 + 3 * CHANNELS).map(|i| i as f32));
-        let mut buf = vec![-1.0; 4 * CHANNELS];
-        fill(&mut wrapped, &mut buf);
-        let expected: Vec<f32> = (2 * CHANNELS..3 * CHANNELS)
-            .chain(100..100 + 3 * CHANNELS)
-            .map(|i| i as f32)
-            .collect();
-        assert_eq!(buf, expected);
-        assert!(wrapped.pcm.is_empty());
-
-        // Local stream volume scales samples in place and mute drains the queue into silence.
-        let mut scaled = Queue::default();
-        scaled
-            .stream_gain
-            .store(0.25_f32.to_bits(), Ordering::Relaxed);
-        scaled.pcm.extend((0..CHANNELS).map(|_| 0.8_f32));
-        let mut out_scaled = vec![-1.0; CHANNELS];
-        fill(&mut scaled, &mut out_scaled);
-        assert!(out_scaled.iter().all(|s| (*s - 0.2).abs() < 1e-6));
-        assert!(scaled.pcm.is_empty());
-
-        let mut muted = Queue::default();
-        muted.stream_muted.store(true, Ordering::Relaxed);
-        muted.pcm.extend((0..2 * CHANNELS).map(|_| 0.75_f32));
-        let mut out_muted = vec![1.0; CHANNELS];
-        fill(&mut muted, &mut out_muted);
-        assert!(out_muted.iter().all(|s| *s == 0.0));
-        assert_eq!(
-            muted.pcm.len(),
-            CHANNELS,
-            "muted fill drains played frames without accumulating lag"
-        );
-    }
-
-    #[test]
-    fn a_short_queue_is_concealed_from_the_playout_first() {
-        use super::super::pipeline::AudioDecoder;
-        let playout = Arc::new(Mutex::new(Playout::new(
-            AudioDecoder::Pcm { channels: CHANNELS },
-            5,
-            480,
-        )));
-        let packet = vec![0x40u8; 2 * CHANNELS * 240];
-        assert!(matches!(
-            lock(&playout).packet(Some(&packet), 0),
-            super::super::playout::Fed::Play { .. }
-        ));
-        let mut queue = Queue {
-            pcm: VecDeque::new(),
-            playout: Some(playout.clone()),
-            ..Queue::default()
-        };
-        let mut out = vec![1.0; 480 * CHANNELS];
-        fill(&mut queue, &mut out);
-        // PCM conceals with silence, but as whole packets the playout counts.
-        assert_eq!(lock(&playout).take_concealed(), 2);
-        assert!(out.iter().all(|s| *s == 0.0));
     }
 
     #[test]

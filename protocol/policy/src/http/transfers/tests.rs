@@ -335,6 +335,36 @@ fn long_names_keep_their_extension() {
 }
 
 #[test]
+fn a_downloads_name_fits_this_systems_folders() {
+    // 200 UTF-16 units, which the host takes and Windows can save.
+    let russian = format!("{}.mp4", "я".repeat(196));
+    let chinese = format!("{}.mp4", "电".repeat(196));
+    let emoji = format!("{}.mp4", "🎮".repeat(98));
+    for name in [&russian, &chinese, &emoji] {
+        assert_eq!(local_name_for(name, true, true), **name, "Windows keeps it");
+        for (numbered, room) in [(false, ".part"), (true, " (9999).part")] {
+            let local = local_name_for(name, numbered, false);
+            assert!(local.len() + room.len() <= 255, "{} bytes", local.len());
+            assert!(
+                local.len() + room.len() > 255 - 4,
+                "no more cut than needed"
+            );
+            assert!(local.ends_with(".mp4") && name.starts_with(local.trim_end_matches(".mp4")));
+        }
+    }
+    // What fits stays, to the last byte.
+    for name in ["a.txt", "Отпуск 2026.mp4", &"a".repeat(250)] {
+        assert_eq!(local_name_for(name, false, false), *name);
+    }
+    assert_eq!(local_name_for(&"a".repeat(251), false, false).len(), 250);
+    // A shared folder's name may have all 255 units, which leaves no room for `.part`.
+    assert_eq!(
+        local_name_for(&"я".repeat(255), false, true),
+        "я".repeat(250)
+    );
+}
+
+#[test]
 fn the_partial_file_sits_beside_the_destination() {
     assert_eq!(
         partial_path(Path::new("/home/u/Downloads/clip (1).mp4")),

@@ -49,6 +49,7 @@ import com.limelight.utils.AppStart;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
 import com.limelight.workstation.JniWorkSessionBridge;
+import com.limelight.workstation.WorkFileStore;
 import com.limelight.workstation.WorkSessionBridge;
 import com.limelight.workstation.WorkSessionController;
 
@@ -547,6 +548,10 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             for (View content : new View[] {recovery, list, findViewById(R.id.home_stage)}) {
                 if (ShellFocus.upToCurrentTab(this, event, content, top)) return true;
             }
+        }
+        // Down from the top row opens the page at its beginning. On a low phone Play can stand behind the tabs at the foot, and the
+        // focus search would take a tab.
+        if (chrome != null && top != null) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.hasNoModifiers()
                     && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && top.hasFocus()) {
                 if (search != null && search.isOpen()) return search.focusField();
@@ -573,16 +578,23 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         if (up && empty.hasFocus() && recovery.firstAction().isFocused() && !recovery.canScrollVertically(-1)) {
             return close.requestFocus();
         }
-        View stage = findViewById(R.id.home_stage);
         View focused = getWindow().getDecorView().findFocus();
-        boolean onStage = isIn(stage, focused);
-        if (!close.isFocusable() || !onStage && !isIn(list, focused)) return false;
+        boolean onStage = isIn(findViewById(R.id.home_stage), focused);
+        if (!onStage && !isIn(list, focused)) return false;
+        // Where the key would go without the card: its button may be the nearest itself.
+        boolean inReach = close.isFocusable();
+        close.setFocusable(false);
         View next = focused.focusSearch(up ? View.FOCUS_UP : View.FOCUS_DOWN);
-        boolean toStage = isIn(stage, next);
+        close.setFocusable(inReach);
+        // Asked after the search: that brings a stage in which had scrolled away.
+        boolean toStage = isIn(findViewById(R.id.home_stage), next);
         boolean passes;
         if (underStage) passes = up ? !onStage && toStage : onStage && !toStage && isIn(list, next);
         else passes = up && !toStage && !isIn(list, next);
-        if (!passes || !close.requestFocus()) return false;
+        if (!passes) return false;
+        // The first row may have scrolled the card under the bar: its button brings it back when it gets the focus.
+        close.setFocusable(true);
+        if (!close.requestFocus()) return false;
         setupCardCameFrom = new WeakReference<>(up ? focused : next);
         return true;
     }
@@ -1092,6 +1104,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         NativeApiClient client = new NativeApiClient(new JniNativeApiTransport(), endpoint);
         WorkSessionBridge sessionBridge = createWorkSessionBridge(pc, endpoint);
         followWorkspace(sessionBridge, pc.uuid);
+        android.content.Context app = activity.getApplicationContext();
+        WorkFileStore.ioExecutor().execute(() -> WorkFileStore.deleteLeftovers(app));
         return new WorkSessionController(client, sessionBridge, certDer, host);
     }
 

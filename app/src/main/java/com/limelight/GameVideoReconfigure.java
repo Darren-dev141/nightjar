@@ -139,6 +139,7 @@ final class GameVideoReconfigure {
         game.qualityMaxFrameRateMilliHz = fpsMillihz;
         // The surface was created before negotiation supplied the exact stream cadence.
         output.refresh.refreshSurfaceFrameRateVote();
+        output.screens.start();
         scheduleReconfigureCheck();
     }
 
@@ -155,6 +156,14 @@ final class GameVideoReconfigure {
         long now = SystemClock.uptimeMillis();
         if (!game.reconfigureRequester.settled(now)) {
             game.bitrateHandler.postDelayed(game.checkReconfigure, game.reconfigureRequester.remainingMs(now));
+            return;
+        }
+        // A stream whose PC follows the foldable's screen asks once the screen is certain, not for a
+        // size the display only passes through.
+        long held = output.screens.heldMs(now);
+        if (held > 0) {
+            game.bitrateHandler.removeCallbacks(game.checkReconfigure);
+            game.bitrateHandler.postDelayed(game.checkReconfigure, held);
             return;
         }
         if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && game.isInPictureInPictureMode()) ||
@@ -319,6 +328,7 @@ final class GameVideoReconfigure {
     // Display changes also fire for refresh rate switches; only a new panel or a new top refresh
     // rate matters here.
     void onDisplayModesChanged() {
+        output.screens.look();
         // ARR support can change with the active mode even when size and maximum Hz do not.
         // Observe it independently of the selected policy; changing votes here could oscillate modes.
         output.refresh.logDisplayRefreshPolicy(output.getVideoDisplay());

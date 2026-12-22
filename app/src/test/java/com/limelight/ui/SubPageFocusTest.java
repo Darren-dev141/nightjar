@@ -130,13 +130,23 @@ public class SubPageFocusTest {
                 Robolectric.buildActivity(KeyboardShortcutsActivity.class).setup().visible();
         try {
             MaterialButton button = new MaterialButton(controller.get(), null, R.attr.nightjarButtonTonalStyle);
-            assertTrue("the tonal style draws the ring itself", button.getStrokeWidth() > 0);
+            assertTrue("the tonal style draws the ring itself", drawsRingOnFocus(button));
             SubPageFocus.decorate(button);
             assertNull("no second ring on top", button.getTag(R.id.focus_ring));
             assertNull(button.getForeground());
         } finally {
             controller.pause().stop().destroy();
         }
+    }
+
+    /** Whether the button's own background shows the app's ring once the button has focus, and not before. */
+    private static boolean drawsRingOnFocus(MaterialButton button) {
+        android.graphics.drawable.LayerDrawable layers = (android.graphics.drawable.LayerDrawable) button.getBackground();
+        android.graphics.drawable.Drawable ring = layers.getDrawable(layers.getNumberOfLayers() - 1);
+        ring.setState(new int[] {android.R.attr.state_enabled});
+        boolean atRest = ring.getCurrent() instanceof android.graphics.drawable.ColorDrawable;
+        ring.setState(new int[] {android.R.attr.state_enabled, android.R.attr.state_focused});
+        return atRest && !(ring.getCurrent() instanceof android.graphics.drawable.ColorDrawable);
     }
 
     private static View focusOf(Activity screen) {

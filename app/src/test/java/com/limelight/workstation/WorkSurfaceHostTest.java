@@ -82,6 +82,23 @@ public class WorkSurfaceHostTest {
         }
     }
 
+    @Test
+    public void aMessageShowsOnlyWhileThereIsNoPicture() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            WorkSurfaceHost host = new WorkSurfaceHost(controller.get());
+            assertEquals(View.GONE, host.blankMessage().getVisibility());
+            host.setBlankMessage("No window");
+            assertEquals(View.VISIBLE, host.blankMessage().getVisibility());
+            host.setBlanked(false);
+            assertEquals(View.GONE, host.blankMessage().getVisibility());
+            host.setBlanked(true);
+            assertEquals(View.VISIBLE, host.blankMessage().getVisibility());
+            host.setBlankMessage(null);
+            assertEquals(View.GONE, host.blankMessage().getVisibility());
+        }
+    }
+
     /** Reading without touching the screen must not end in its timeout, which pauses the session. */
     @Test
     public void theScreenStaysOnOnlyWhileAPictureShows() {

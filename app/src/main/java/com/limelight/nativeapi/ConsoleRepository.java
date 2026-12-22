@@ -131,6 +131,13 @@ public final class ConsoleRepository {
                 new WakeTargets(app), cert, key, uniqueId, cert != null && key != null);
     }
 
+    /** The saved games of {@code computers}, for a reader that talks to no PC. */
+    public static ConsoleSnapshot saved(Context context, List<ComputerDetails> computers) {
+        Context app = context.getApplicationContext();
+        return new ConsoleRepository(openAndMigrate(app), null, null, new CachedAppListSource(app.getCacheDir()),
+                System::currentTimeMillis, null, null, null, "", false).cached(computers);
+    }
+
     private static byte[] derCert(com.limelight.nvstream.http.LimelightCryptoProvider crypto) {
         try {
             return crypto.getClientCertificate().getEncoded();
@@ -420,6 +427,15 @@ public final class ConsoleRepository {
             LimeLog.info("No capabilities from " + computer.name + ": " + e.getMessage());
             return null;
         }
+    }
+
+    /** Asks the game's store on the PC to update it ({@link NativeApiClient#updateGame}); blocks on the network. */
+    public boolean updateGame(ComputerDetails computer, String installId) throws NativeApiException {
+        HostEndpoint endpoint = endpoints.endpoint(computer);
+        if (endpoint == null) {
+            throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE, computer.name + " has no address");
+        }
+        return new NativeApiClient(transport, endpoint).updateGame(installId);
     }
 
     public ConsoleSnapshot.AddedGame addToLibrary(ComputerDetails computer, String gameId) throws NativeApiException {

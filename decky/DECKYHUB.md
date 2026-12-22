@@ -24,18 +24,18 @@ People can still install the plugin without the store, through DeckyHub or Decky
 | SHA-256 digest | [author guide](https://deckyhub.com/authors.html) | GitHub adds it; `SHA256SUMS-<version>.txt` has it too |
 | AI-written code | [README, "AI"](https://github.com/mazillka/deckyhub-registry#catalog-stats-and-badges) | Allowed. The listing gets an **AI** badge |
 | Licence | no rule found | GPL-3.0, included in the ZIP |
-| Root, network, binaries, self-update | [author guide](https://deckyhub.com/authors.html) and README | Allowed, shown as badges. The plugin has no root flag, no binaries and no updater for itself |
+| Root, network, binaries, self-update | [author guide](https://deckyhub.com/authors.html) and README | Allowed, shown as badges. The plugin has no root flag, no binaries and no updater for itself. It can install Nightjar: the Flatpak from its repository, or the AppImage with its SHA-256 checked |
 
-**Expect the warning "Skips HTTPS checks".** Their scan looks for `ssl.CERT_NONE`, which `host_probe.py` contains. The answer: PCs have self-signed certificates, so the plugin compares the certificate's SHA-256 with the one saved at pairing and refuses any other. The plugin's README says the same.
+The plugin neither talks to PCs nor reads the pairing key, so their scan should find no `ssl.CERT_NONE` and no secrets.
 
 DeckyHub also sends each ZIP to VirusTotal, and may send it to MetaDefender. Both keep the file, which is public anyway.
 
 ## Before you submit
 
 1. Publish a stable release that has `nightjar-decky.zip`. If the `decky` job failed, the release has a warning instead of the file.
-2. On a Steam Deck in Game Mode, install it from this address in Decky's settings (**General**, **Developer mode**; then **Developer**, **Install Plugin from URL**), and open a PC and resume a game from the panel:
+2. On a Steam Deck in Game Mode, install it from this address in Decky's settings (**General**, **Developer mode**; then **Developer**, **Install Plugin from URL**), and try the panel: start and resume a game, add one to the Steam library, disconnect, and change a setting:
    `https://github.com/RamazanKara/nightjar/releases/latest/download/nightjar-decky.zip`
-3. Optional: take a picture of the panel on the Deck (Steam + R1) without private PC names. DeckyHub shows the first four pictures of the repository's main README, which today are pictures of the app, not of the plugin. There is no picture of the plugin yet.
+3. Optional: take a picture of the panel on the Deck (Steam + R1) without private PC names. DeckyHub shows the first four pictures of the repository's main README, which today are pictures of the app, not of the plugin. There is no picture of the plugin on a Deck yet; `npm run preview` draws the panel in a browser with made-up PCs and games.
 4. Check the file the way DeckyHub does, in a checkout of their repository:
    `python3 scripts/check_release.py <downloaded nightjar-decky.zip> --tag v<version> --repo RamazanKara/nightjar`
    Without a file, `check_release.py RamazanKara/nightjar` reports several ZIPs. That is expected; the entry's filter solves it.
@@ -50,9 +50,9 @@ You need a GitHub account, nothing else.
 | --- | --- |
 | Title | Add Nightjar |
 | GitHub repository | `https://github.com/RamazanKara/nightjar` |
-| What does it do? | Shows your paired PCs in the Quick Access menu, wakes them, and starts or resumes game streams in Nightjar. Needs the Nightjar Flatpak. |
+| What does it do? | Shows your PCs and their games in the Quick Access menu, wakes PCs, starts game streams in Nightjar, and adds PC games to the Steam library. Installs Nightjar if it is missing. |
 | Category | Utilities |
-| Anything else? | I'm the author. The repository also publishes the Nightjar app, so please use the asset filter `nightjar-decky`: the plugin is `nightjar-decky.zip`. The source is in `decky/`. AI tools helped write it. `ssl.CERT_NONE` in `host_probe.py` is there because PCs have self-signed certificates; the plugin compares the certificate's SHA-256 with the one saved at pairing. |
+| Anything else? | I'm the author. The repository also publishes the Nightjar app, so please use the asset filter `nightjar-decky`: the plugin is `nightjar-decky.zip`. The source is in `decky/`. AI tools helped write it. |
 
 **Or a pull request** against their `develop` branch. Add this at the end of `apps` in `registry/apps.json`:
 
@@ -60,7 +60,7 @@ You need a GitHub account, nothing else.
 {
   "id": "nightjar",
   "name": "Nightjar",
-  "description": "Shows paired PCs, wakes them, and starts or resumes game streams in Nightjar.",
+  "description": "Shows your PCs and their games, wakes PCs, starts game streams in Nightjar, and adds PC games to the Steam library.",
   "repo": "RamazanKara/nightjar",
   "category": "Utilities",
   "detect": {

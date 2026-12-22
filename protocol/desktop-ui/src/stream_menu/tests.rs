@@ -104,6 +104,7 @@ fn everything() -> Available {
     Available {
         keyboard: false,
         pc_keyboard: true,
+        magnifier: Some(true),
         mouse: Some(true),
         overlay: true,
         shortcuts: true,

@@ -1,6 +1,10 @@
-/** Steam-managed shortcut launch helper for Decky in SteamOS Game Mode. */
+/**
+ * The Steam shortcuts of the plugin: the panel's own, which every start from the panel goes
+ * through, and one for each game put into the Steam library. Gamescope shows only what Steam
+ * started (nightjar#340).
+ */
 
-import type { SteamLaunchSpecResponse } from "./types";
+import type { ShortcutSpec } from "./types";
 
 const SHORTCUT_APP_TYPE = 1073741824;
 const SHORTCUT_WAIT_POLL_MS = 50;
@@ -8,8 +12,14 @@ const SHORTCUT_WAIT_TIMEOUT_MS = 5000;
 const MANAGED_SHORTCUT_LOOKUP_MS = 500;
 const LAUNCH_OPTIONS_SETTLE_MS = 150;
 
-let pendingCreatedAppId: number | null = null;
-let sessionSavedAppId: number | null = null;
+/** What is known of one shortcut between a creation Steam has not confirmed and its saved id. */
+interface Slot {
+  pending: number | null;
+  saved: number | null;
+}
+
+/** By the shortcut's key; the panel's own has none. */
+const slots = new Map<string | null, Slot>();
 let launchQueue: Promise<void> = Promise.resolve();
 
 interface SteamAppOverview {
@@ -38,6 +48,15 @@ interface SteamAppsApi {
     appId: number,
     options: string,
   ) => void | Promise<void>;
+  RemoveShortcut?: (appId: number) => void | Promise<void>;
+  /** `image` is base64 without a data URL's head. */
+  SetCustomArtworkForApp?: (
+    appId: number,
+    image: string,
+    extension: string,
+    kind: number,
+  ) => unknown;
+  TerminateApp?: (gameId: string, force: boolean) => void;
   RunGame?: (
     gameId: string,
     launchOption?: string,
@@ -58,6 +77,19 @@ export interface SteamLaunchResult {
   error: string | null;
 }
 
+interface PreparedShortcut {
+  appId: number;
+  gameId: string;
+  /** Why there is none; the ids then mean nothing. */
+  error: string | null;
+}
+
+const NOT_CONFIRMED = "Steam did not confirm the Nightjar shortcut.";
+
+function failed(error: string): PreparedShortcut {
+  return { appId: 0, gameId: "", error };
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -70,9 +102,17 @@ export function shortcutGameId(appId: number): string {
 
 /** Resets module-level shortcut state between tests. */
 export function resetSteamShortcutStateForTests(): void {
-  pendingCreatedAppId = null;
-  sessionSavedAppId = null;
+  slots.clear();
   launchQueue = Promise.resolve();
+}
+
+function slotOf(spec: ShortcutSpec): Slot {
+  let slot = slots.get(spec.key);
+  if (!slot) {
+    slot = { pending: null, saved: null };
+    slots.set(spec.key, slot);
+  }
+  return slot;
 }
 
 function steamGlobals(): SteamGlobals {
@@ -108,7 +148,7 @@ function executableBasename(exe: string): string {
 
 function isAcceptableShortcutName(
   overview: SteamAppOverview,
-  spec: SteamLaunchSpecResponse,
+  spec: ShortcutSpec,
 ): boolean {
   const displayName = overview.display_name ?? "";
   if (displayName.length === 0 || displayName === spec.shortcut_name) {
@@ -137,7 +177,7 @@ async function waitForShortcutOverview(appId: number): Promise<SteamAppOverview 
 
 async function findReusableManagedShortcut(
   appId: number,
-  spec: SteamLaunchSpecResponse,
+  spec: ShortcutSpec,
 ): Promise<SteamAppOverview | null> {
   const basename = executableBasename(spec.exe);
   const deadline = Date.now() + MANAGED_SHORTCUT_LOOKUP_MS;
@@ -167,76 +207,40 @@ async function findReusableManagedShortcut(
   }
 }
 
-async function resolvePendingShortcut(
-  spec: SteamLaunchSpecResponse,
+/** The shortcut kept in `slot`, once Steam shows it; one that is gone or not ours is forgotten. */
+async function resolveKept(
+  slot: Slot,
+  kept: keyof Slot,
+  spec: ShortcutSpec,
   rejectedIds: ReadonlySet<number>,
-): Promise<SteamAppOverview | null> {
-  if (pendingCreatedAppId === null) {
-    return null;
-  }
-  const pendingId = pendingCreatedAppId;
-  if (rejectedIds.has(pendingId)) {
-    pendingCreatedAppId = null;
+): Promise<number | null> {
+  const id = slot[kept];
+  if (id === null) {
     return null;
   }
   const deadline = Date.now() + MANAGED_SHORTCUT_LOOKUP_MS;
-  while (true) {
-    const overview = getShortcutOverview(pendingId);
+  while (!rejectedIds.has(id)) {
+    const overview = getShortcutOverview(id);
     if (overview) {
-      if (
-        !overviewMatchesAppId(overview, pendingId) ||
-        !isAcceptableShortcutName(overview, spec)
-      ) {
-        pendingCreatedAppId = null;
-        return null;
+      if (overviewMatchesAppId(overview, id) && isAcceptableShortcutName(overview, spec)) {
+        return id;
       }
-      return overview;
+      break;
     }
     if (Date.now() >= deadline) {
-      pendingCreatedAppId = null;
-      return null;
+      break;
     }
     await delay(SHORTCUT_WAIT_POLL_MS);
   }
+  slot[kept] = null;
+  return null;
 }
 
-async function resolveSessionSavedShortcut(
-  spec: SteamLaunchSpecResponse,
-  rejectedIds: ReadonlySet<number>,
-): Promise<SteamAppOverview | null> {
-  if (sessionSavedAppId === null) {
-    return null;
-  }
-  const savedId = sessionSavedAppId;
-  if (rejectedIds.has(savedId)) {
-    sessionSavedAppId = null;
-    return null;
-  }
-  const deadline = Date.now() + MANAGED_SHORTCUT_LOOKUP_MS;
-  while (true) {
-    const overview = getShortcutOverview(savedId);
-    if (overview) {
-      if (
-        !overviewMatchesAppId(overview, savedId) ||
-        !isAcceptableShortcutName(overview, spec)
-      ) {
-        sessionSavedAppId = null;
-        return null;
-      }
-      return overview;
-    }
-    if (Date.now() >= deadline) {
-      sessionSavedAppId = null;
-      return null;
-    }
-    await delay(SHORTCUT_WAIT_POLL_MS);
-  }
-}
-
-async function launchViaSteamShortcutSerialized(
-  spec: SteamLaunchSpecResponse,
+/** Creates or updates the shortcut `spec` describes. Runs one at a time. */
+async function prepareSerialized(
+  spec: ShortcutSpec,
   saveManagedId: (appId: number) => Promise<void>,
-): Promise<SteamLaunchResult> {
+): Promise<PreparedShortcut> {
   const apps = steamGlobals().SteamClient?.Apps;
   if (
     !apps ||
@@ -247,8 +251,9 @@ async function launchViaSteamShortcutSerialized(
     typeof apps.SetShortcutLaunchOptions !== "function" ||
     typeof apps.RunGame !== "function"
   ) {
-    return { launched: false, error: null };
+    return failed("Steam does not offer shortcuts to plugins here.");
   }
+  const slot = slotOf(spec);
 
   try {
     let appId: number | null = null;
@@ -266,31 +271,25 @@ async function launchViaSteamShortcutSerialized(
       const overview = await findReusableManagedShortcut(managedAppId, spec);
       if (overview) {
         appId = managedAppId;
-        needsSave = pendingCreatedAppId === managedAppId;
+        needsSave = slot.pending === managedAppId;
       } else {
         rejectedIds.add(managedAppId);
-        if (pendingCreatedAppId === managedAppId) {
-          pendingCreatedAppId = null;
+        if (slot.pending === managedAppId) {
+          slot.pending = null;
         }
-        if (sessionSavedAppId === managedAppId) {
-          sessionSavedAppId = null;
+        if (slot.saved === managedAppId) {
+          slot.saved = null;
         }
       }
     }
 
     if (appId === null) {
-      const pending = await resolvePendingShortcut(spec, rejectedIds);
-      if (pending && pendingCreatedAppId !== null) {
-        appId = pendingCreatedAppId;
-        needsSave = true;
-      }
+      appId = await resolveKept(slot, "pending", spec, rejectedIds);
+      needsSave = appId !== null;
     }
 
-    if (appId === null && sessionSavedAppId !== managedAppId) {
-      const saved = await resolveSessionSavedShortcut(spec, rejectedIds);
-      if (saved && sessionSavedAppId !== null) {
-        appId = sessionSavedAppId;
-      }
+    if (appId === null && slot.saved !== managedAppId) {
+      appId = await resolveKept(slot, "saved", spec, rejectedIds);
     }
 
     if (appId === null) {
@@ -304,35 +303,32 @@ async function launchViaSteamShortcutSerialized(
       );
       const numeric = Number(created);
       if (!Number.isInteger(numeric) || numeric <= 0 || numeric > 0xffffffff) {
-        return {
-          launched: false,
-          error: "Steam did not return a valid shortcut AppID for Nightjar.",
-        };
+        return failed("Steam did not return a valid shortcut AppID for Nightjar.");
       }
       appId = numeric >>> 0;
       if (rejectedIds.has(appId)) {
-        return { launched: false, error: "Steam did not confirm the Nightjar shortcut." };
+        return failed(NOT_CONFIRMED);
       }
-      pendingCreatedAppId = appId;
+      slot.pending = appId;
       const shortcut = await waitForShortcutOverview(appId);
       if (!shortcut) {
-        return { launched: false, error: "Steam did not confirm the Nightjar shortcut." };
+        return failed(NOT_CONFIRMED);
       }
       if (!isAcceptableShortcutName(shortcut, spec)) {
-        pendingCreatedAppId = null;
-        return { launched: false, error: "Steam did not confirm the Nightjar shortcut." };
+        slot.pending = null;
+        return failed(NOT_CONFIRMED);
       }
       needsSave = true;
     }
 
     // Update only the plugin-owned shortcut so any user-created Nightjar shortcuts stay intact.
     await Promise.resolve(apps.SetShortcutName(appId, spec.shortcut_name));
-    if (needsSave || pendingCreatedAppId === appId) {
+    if (needsSave || slot.pending === appId) {
       await saveManagedId(appId);
-      if (pendingCreatedAppId === appId) {
-        pendingCreatedAppId = null;
+      if (slot.pending === appId) {
+        slot.pending = null;
       }
-      sessionSavedAppId = appId;
+      slot.saved = appId;
     }
     await Promise.resolve(apps.SetShortcutExe(appId, spec.exe));
     if (typeof apps.SetShortcutStartDir === "function") {
@@ -348,44 +344,131 @@ async function launchViaSteamShortcutSerialized(
         !overviewMatchesAppId(rawOverview, appId) ||
         !isAcceptableShortcutName(rawOverview, spec))
     ) {
-      if (pendingCreatedAppId === appId) {
-        pendingCreatedAppId = null;
+      if (slot.pending === appId) {
+        slot.pending = null;
       }
-      if (sessionSavedAppId === appId) {
-        sessionSavedAppId = null;
+      if (slot.saved === appId) {
+        slot.saved = null;
       }
-      return { launched: false, error: "Steam did not confirm the Nightjar shortcut." };
+      return failed(NOT_CONFIRMED);
     }
-    const gameId =
-      rawOverview !== null &&
-      typeof rawOverview.gameid === "string" &&
-      rawOverview.gameid.length > 0
-        ? rawOverview.gameid
-        : shortcutGameId(appId);
-    await Promise.resolve(apps.RunGame(gameId, "", -1, 100));
-    return { launched: true, error: null };
+    return { appId, gameId: rawOverview?.gameid || shortcutGameId(appId), error: null };
   } catch (err) {
-    return {
-      launched: false,
-      error: err instanceof Error ? err.message : String(err),
-    };
+    return failed(err instanceof Error ? err.message : String(err));
   }
+}
+
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const done = launchQueue.then(work);
+  launchQueue = done.then(
+    () => undefined,
+    () => undefined,
+  );
+  return done;
 }
 
 /**
  * Launches Nightjar through Steam's own shortcut runner so gamescope tracks and focuses it in
- * Game Mode, using only Decky's dedicated `managed_app_id` without modifying user shortcuts.
+ * Game Mode, using only the plugin's own shortcut without modifying the player's.
  */
-export async function launchViaSteamShortcut(
-  spec: SteamLaunchSpecResponse,
+export function launchViaSteamShortcut(
+  spec: ShortcutSpec,
   saveManagedId: (appId: number) => Promise<void>,
 ): Promise<SteamLaunchResult> {
-  const run = launchQueue.then(() =>
-    launchViaSteamShortcutSerialized(spec, saveManagedId),
-  );
-  launchQueue = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run;
+  return oneAtATime(async () => {
+    const { gameId, error } = await prepareSerialized(spec, saveManagedId);
+    return error === null ? run(gameId) : { launched: false, error };
+  });
+}
+
+async function run(gameId: string): Promise<SteamLaunchResult> {
+  try {
+    await Promise.resolve(steamGlobals().SteamClient?.Apps?.RunGame?.(gameId, "", -1, 100));
+    return { launched: true, error: null };
+  } catch (err) {
+    return { launched: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+function gameIdOf(appId: number, overview: SteamAppOverview): string {
+  return overview.gameid || shortcutGameId(appId);
+}
+
+/** Starts a game's own library entry as the player left it, a new name included. Null: it is gone. */
+export async function launchLibraryEntry(appId: number): Promise<SteamLaunchResult | null> {
+  const overview = getShortcutOverview(appId);
+  return overview && run(gameIdOf(appId, overview));
+}
+
+/** Lets a game's own library entry start what `spec` says. The name the player gave it stays. */
+export function repointLibraryEntry(appId: number, spec: ShortcutSpec): Promise<void> {
+  return oneAtATime(async () => {
+    const apps = steamGlobals().SteamClient?.Apps;
+    if (!apps?.SetShortcutExe || !apps.SetShortcutLaunchOptions) {
+      throw new Error("Steam does not offer shortcuts to plugins here.");
+    }
+    await apps.SetShortcutExe(appId, spec.exe);
+    await apps.SetShortcutStartDir?.(appId, spec.start_dir);
+    await apps.SetShortcutLaunchOptions(appId, spec.launch_options);
+    await delay(LAUNCH_OPTIONS_SETTLE_MS);
+  });
+}
+
+/** Whether Steam still has the shortcut. */
+export function hasLibraryEntry(appId: number | null): appId is number {
+  return appId !== null && getShortcutOverview(appId) !== null;
+}
+
+/** Asks Steam to close what the shortcut runs. */
+export function closeLibraryEntry(appId: number): void {
+  const overview = getShortcutOverview(appId);
+  if (overview) {
+    steamGlobals().SteamClient?.Apps?.TerminateApp?.(gameIdOf(appId, overview), false);
+  }
+}
+
+/** Steam's places for a picture of a library entry. */
+export const ART = { portrait: 0, hero: 1, wide: 3 } as const;
+
+/** One picture as `data:image/png;base64,...`, by its place. */
+export type Artwork = Partial<Record<keyof typeof ART, string>>;
+
+/**
+ * Puts a game into the Steam library with its own artwork. The entry stays when only a picture
+ * fails: `missingArt` says so.
+ */
+export function addToLibrary(
+  spec: ShortcutSpec,
+  saveManagedId: (appId: number) => Promise<void>,
+  artwork: Artwork,
+): Promise<{ appId: number; error: string | null; missingArt: boolean }> {
+  return oneAtATime(async () => {
+    const { appId, error } = await prepareSerialized(spec, saveManagedId);
+    if (error !== null) {
+      return { appId, error, missingArt: false };
+    }
+    let missingArt = false;
+    const apps = steamGlobals().SteamClient?.Apps;
+    for (const [place, url] of Object.entries(artwork)) {
+      const image = url.slice(url.indexOf(",") + 1);
+      try {
+        if (!apps?.SetCustomArtworkForApp) {
+          throw new Error("no artwork call");
+        }
+        await apps.SetCustomArtworkForApp(appId, image, "png", ART[place as keyof typeof ART]);
+      } catch {
+        missingArt = true;
+      }
+    }
+    return { appId, error: null, missingArt };
+  });
+}
+
+/** Takes a game's entry out of the Steam library. Only ids the plugin saved come here. */
+export function removeFromLibrary(appId: number): Promise<void> {
+  return oneAtATime(async () => {
+    if (hasLibraryEntry(appId)) {
+      await steamGlobals().SteamClient?.Apps?.RemoveShortcut?.(appId);
+    }
+  });
 }

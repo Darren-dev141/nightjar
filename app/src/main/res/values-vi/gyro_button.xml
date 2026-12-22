@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_gyro_button">Nút con quay hồi chuyển</string>
+    <string name="summary_list_gyro_button">Chỉ ngắm bằng con quay hồi chuyển khi bạn giữ nút này, hoặc dùng nút để bật tắt nó. Nút vẫn hoạt động bình thường trong trò chơi. Nếu trò chơi không phản hồi con quay hồi chuyển, hãy bật Steam Input cho trò chơi đó trên PC.</string>
+    <string name="gyro_button_hold_l2">Giữ L2 (LT)</string>
+    <string name="gyro_button_hold_r2">Giữ R2 (RT)</string>
+    <string name="gyro_button_hold_l1">Giữ L1 (LB)</string>
+    <string name="gyro_button_hold_r1">Giữ R1 (RB)</string>
+    <string name="gyro_button_hold_l3">Giữ L3</string>
+    <string name="gyro_button_hold_r3">Giữ R3</string>
+    <string name="gyro_button_switch_l3">L3 bật và tắt</string>
+    <string name="gyro_button_switch_r3">R3 bật và tắt</string>
+</resources>

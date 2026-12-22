@@ -74,6 +74,13 @@ public interface NvConnectionListener {
     default void rateChange(RateChangeResult result) {}
 
     /**
+     * How a screen change (0x555E, MoonBridge.sendScreenChange) ended: its sequence, the wire's reason
+     * (0 applied) and the screen whose size the PC's display has now, MoonBridge.SCREEN_CHANGE_NO_PANEL
+     * when unknown. On the receive thread.
+     */
+    default void screenChange(int sequence, int reason, int panel) {}
+
+    /**
      * The host's Stream DVR state (0x554A), as an answer to MoonBridge.sendStreamDvr (same id)
      * or on its own (id 0): state 0 off, 1 armed, 2 recording, 3 saving, 4 unsupported, 5 error,
      * with the wire's reason. On the receive thread.

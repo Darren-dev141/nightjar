@@ -599,6 +599,38 @@ impl Frame {
 }
 
 impl Frame {
+    /// The frame's HDR10+ (SMPTE ST 2094-40) scene peak in nits: the largest MaxSCL of its first
+    /// processing window, as libplacebo maps it (`10000 * maxscl`). None without HDR10+ or when
+    /// the peak is 0.
+    pub fn hdr10_plus_peak(&self) -> Option<f32> {
+        #[cfg(windows)]
+        if let Some(meta) = &self.exported {
+            return meta.hdr10_plus;
+        }
+        let raw = self.raw?;
+        // SAFETY: Side data of the live AVFrame, sized as FFmpeg made it.
+        unsafe {
+            if raw.as_ref().nb_side_data == 0 {
+                return None;
+            }
+            let side = av_frame_get_side_data(raw.as_ptr(), AV_FRAME_DATA_DYNAMIC_HDR_PLUS);
+            if side.is_null() || (*side).size < std::mem::size_of::<AVDynamicHDRPlus>() {
+                return None;
+            }
+            let metadata = &*(*side).data.cast::<AVDynamicHDRPlus>();
+            if metadata.num_windows == 0 {
+                return None;
+            }
+            let peak = metadata.params[0]
+                .maxscl
+                .iter()
+                .filter(|r| r.den != 0)
+                .map(|r| 10000.0 * f64::from(r.num) / f64::from(r.den))
+                .fold(0.0, f64::max);
+            (peak > 0.0).then_some(peak as f32)
+        }
+    }
+
     /// Whether the picture's 4:2:0 chroma sits midway between its luma columns, as the stream
     /// says (`AVFrame::chroma_location`), rather than on the left one.
     pub fn centred_chroma(&self) -> bool {
@@ -672,38 +704,6 @@ impl Frame {
         // SAFETY: `self.raw`, when present, is a live `AVFrame`.
         unsafe {
             d3d11::with_shared_device_lock(self.raw.map(|r| r.as_ref()), self.shared.as_ref(), f)
-        }
-    }
-
-    /// The frame's HDR10+ (SMPTE ST 2094-40) scene peak in nits: the largest MaxSCL of its first
-    /// processing window, as libplacebo maps it (`10000 * maxscl`). None without HDR10+ or when
-    /// the peak is 0.
-    pub fn hdr10_plus_peak(&self) -> Option<f32> {
-        #[cfg(windows)]
-        if let Some(meta) = &self.exported {
-            return meta.hdr10_plus;
-        }
-        let raw = self.raw?;
-        // SAFETY: Side data of the live AVFrame, sized as FFmpeg made it.
-        unsafe {
-            if raw.as_ref().nb_side_data == 0 {
-                return None;
-            }
-            let side = av_frame_get_side_data(raw.as_ptr(), AV_FRAME_DATA_DYNAMIC_HDR_PLUS);
-            if side.is_null() || (*side).size < std::mem::size_of::<AVDynamicHDRPlus>() {
-                return None;
-            }
-            let metadata = &*(*side).data.cast::<AVDynamicHDRPlus>();
-            if metadata.num_windows == 0 {
-                return None;
-            }
-            let peak = metadata.params[0]
-                .maxscl
-                .iter()
-                .filter(|r| r.den != 0)
-                .map(|r| 10000.0 * f64::from(r.num) / f64::from(r.den))
-                .fold(0.0, f64::max);
-            (peak > 0.0).then_some(peak as f32)
         }
     }
 
@@ -998,9 +998,10 @@ impl Picture {
         }
     }
 
-    /// Coded picture dimensions for plain video surfaces (FFmpeg, direct VideoToolbox,
-    /// native Vulkan Video, or native D3D12VA).
-    pub fn coded_size(&self) -> Option<(i32, i32)> {
+    /// The size of a plain video picture (FFmpeg's, direct VideoToolbox's or a native decoder's) after
+    /// the bitstream's own cropping, as FFmpeg has it. The alignment padding an encoder does not
+    /// mark as such is still in it (`crop::visible_size`), the decoder's own is not.
+    pub fn size(&self) -> Option<(i32, i32)> {
         match self {
             Self::Frame(frame) => {
                 let info = frame.info();
@@ -1008,13 +1009,13 @@ impl Picture {
             }
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
             Self::VtPixelBuffer { meta, .. } => Some((meta.width, meta.height)),
-            Self::VkVideo { meta, .. } => Some((meta.coded_width, meta.coded_height)),
+            Self::VkVideo { meta, .. } => Some((meta.width, meta.height)),
             #[cfg(windows)]
-            Self::D3d12Video { meta, .. } => Some((meta.coded_width, meta.coded_height)),
+            Self::D3d12Video { meta, .. } => Some((meta.width, meta.height)),
             #[cfg(target_os = "linux")]
-            Self::V4l2Video { meta, .. } => Some((meta.coded_width, meta.coded_height)),
-            #[cfg(target_os = "linux")]
-            Self::VaapiVideo { meta, .. } => Some((meta.coded_width, meta.coded_height)),
+            Self::V4l2Video { meta, .. } | Self::VaapiVideo { meta, .. } => {
+                Some((meta.width, meta.height))
+            }
             _ => None,
         }
     }

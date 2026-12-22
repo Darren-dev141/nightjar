@@ -166,9 +166,19 @@ fn save_on_ios(name: Option<&str>) -> FileChoice {
 fn in_folder(folder: Option<PathBuf>, name: Option<&str>) -> Result<Option<PathBuf>, String> {
     let folder = folder.ok_or("This app has no folder to save files in.")?;
     Ok(Some(match name {
-        Some(name) => folder.join(name),
+        Some(name) => free_path(&folder, name),
         None => folder,
     }))
+}
+
+/// `name` in `folder`, numbered when a file there has it: no dialog asks before replacing one.
+fn free_path(folder: &Path, name: &str) -> PathBuf {
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let numbered = (2..).map(|n| folder.join(format!("{stem} ({n}).{extension}")));
+    std::iter::once(folder.join(name))
+        .chain(numbered)
+        .find(|path| !path.exists())
+        .expect("some number is free")
 }
 
 /// The name an export of the shortcuts is offered or saved under.
@@ -213,6 +223,55 @@ pub fn choose_json_file(window: *mut SDL_Window, save: bool) -> FileChoice {
                 &(*request).filter,
                 1,
                 SHORTCUTS_FILE.as_ptr(),
+            );
+        } else {
+            SDL_ShowOpenFileDialog(
+                Some(chosen),
+                request.cast(),
+                window,
+                &(*request).filter,
+                1,
+                std::ptr::null(),
+                false,
+            );
+        }
+    }
+    receiver
+}
+
+/// Where a backup goes (`save`), or which one to restore. Android names its file the same.
+pub fn choose_backup_file(window: *mut SDL_Window, save: bool) -> FileChoice {
+    struct Request {
+        sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
+        filter: SDL_DialogFileFilter,
+    }
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
+        // SDL calls once; the request keeps the filter alive until this callback.
+        let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
+        let _ = request.sender.send(unsafe { chosen_path(files) });
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let request = Box::into_raw(Box::new(Request {
+        sender,
+        filter: SDL_DialogFileFilter {
+            name: c"Nightjar backup".as_ptr(),
+            pattern: c"njbackup".as_ptr(),
+        },
+    }));
+    // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
+    unsafe {
+        if save {
+            SDL_ShowSaveFileDialog(
+                Some(chosen),
+                request.cast(),
+                window,
+                &(*request).filter,
+                1,
+                c"nightjar-backup.njbackup".as_ptr(),
             );
         } else {
             SDL_ShowOpenFileDialog(
@@ -306,6 +365,52 @@ pub fn choose_cube_file(window: *mut SDL_Window) -> FileChoice {
             &(*request).filter,
             1,
             std::ptr::null(),
+            false,
+        );
+    }
+    receiver
+}
+
+/// Moonlight's settings file, `Moonlight.conf` or a portable copy's `Moonlight.ini`. The dialog
+/// starts in `folder` where the system supports that, even one this process can't see.
+pub fn choose_moonlight_file(window: *mut SDL_Window, folder: Option<&str>) -> FileChoice {
+    struct Request {
+        sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
+        filter: SDL_DialogFileFilter,
+        _folder: Option<std::ffi::CString>,
+    }
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
+        // SDL calls once; the request keeps the filter and the folder alive until this callback.
+        let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
+        let _ = request.sender.send(unsafe { chosen_path(files) });
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let folder = folder.and_then(|folder| std::ffi::CString::new(folder).ok());
+    // Its text stays where it is when the request takes the string over.
+    let start = folder
+        .as_ref()
+        .map_or(std::ptr::null(), |folder| folder.as_ptr());
+    let request = Box::into_raw(Box::new(Request {
+        sender,
+        filter: SDL_DialogFileFilter {
+            name: c"Moonlight".as_ptr(),
+            pattern: c"conf;ini".as_ptr(),
+        },
+        _folder: folder,
+    }));
+    // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
+    unsafe {
+        SDL_ShowOpenFileDialog(
+            Some(chosen),
+            request.cast(),
+            window,
+            &(*request).filter,
+            1,
+            start,
             false,
         );
     }
@@ -408,6 +513,10 @@ pub fn choose_files(window: *mut SDL_Window, done: FilesChosen) {
         )
     };
 }
+
+/// How many samples per channel an audio device takes at once unless its open asks for less
+/// (`SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES`): 10 ms at 48 kHz.
+pub const AUDIO_FRAMES: &CStr = c"480";
 
 pub fn set_hint(name: *const c_char, value: &CStr) {
     // SAFETY: both are NUL-terminated strings.
@@ -905,7 +1014,7 @@ pub fn keep_screen_awake(streaming: bool) {
 pub const LAUNCHER_AWAKE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// The launcher's hold on the screen: awake for [`LAUNCHER_AWAKE`] after controller input or a
-/// stream, then free to sleep.
+/// stream and while something needs it, then free to sleep.
 #[derive(Default)]
 pub struct LauncherAwake {
     until: Option<std::time::Instant>,
@@ -922,10 +1031,10 @@ impl LauncherAwake {
         self.until.is_some_and(|until| now < until)
     }
 
-    /// Sets SDL's screen saver to [`Self::wants`], on each launcher frame (never during a stream,
-    /// which holds the screen itself).
-    pub fn apply(&self, now: std::time::Instant) {
-        let want = self.wants(now);
+    /// Sets SDL's screen saver to [`Self::wants`], or off while `needed`, on each launcher frame
+    /// (never during a stream, which holds the screen itself).
+    pub fn apply(&self, now: std::time::Instant, needed: bool) {
+        let want = needed || self.wants(now);
         // SAFETY: a plain SDL query.
         if want == unsafe { SDL_ScreenSaverEnabled() } {
             keep_screen_awake(want);
@@ -1163,7 +1272,8 @@ fn encode_screenshot(captured: CapturedScreenshot, path: &Path) -> Result<PathBu
     }
     image::save_buffer(path, &pixels, width, height, image::ColorType::Rgba8)
         .map_err(|e| e.to_string())?;
-    if managed_screenshot(path)
+    if !KEEPS_ALL_SCREENSHOTS
+        && managed_screenshot(path)
         && let Some(dir) = path.parent()
     {
         trim_screenshots(dir);
@@ -1237,7 +1347,11 @@ pub fn screenshot_async(renderer: *mut SDL_Renderer, path: PathBuf) -> Result<()
     screenshot_async_with_waker(renderer, path, || {})
 }
 
-/// Screenshots kept in the folder: the newest this many, within this total size.
+/// iPhone and iPad: the folder is the player's own, in the Files app, and a picture there goes only
+/// when they delete it.
+const KEEPS_ALL_SCREENSHOTS: bool = cfg!(target_os = "ios");
+
+/// Screenshots kept in the folder elsewhere: the newest this many, within this total size.
 const MAX_SCREENSHOTS: usize = 30;
 const MAX_SCREENSHOT_BYTES: u64 = 512 << 20;
 

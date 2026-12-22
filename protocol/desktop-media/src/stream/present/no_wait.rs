@@ -1,11 +1,12 @@
 //! Non-blocking V-Sync presents (`DXGI_PRESENT_DO_NOT_WAIT` on Windows, `EGL_CHROMIUM_sync_control`
-//! SBC tracking on Linux X11) with targeted VBlank sleeps.
+//! SBC tracking on Linux X11) with targeted VBlank sleeps. Apple's judges by the display link instead
+//! (`stream::macos_metal_present`).
 
+#[cfg(any(windows, target_os = "linux"))]
 use sdl3_sys::everything::*;
 
 /// What a present that never waits behind the last picture did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub enum NoWait {
     Shown,
     /// The last picture has not reached the display: this one was not presented, and the back
@@ -287,24 +288,12 @@ impl ReadingWait {
 ///
 /// # Safety
 /// `renderer` is a live renderer of this thread.
+#[cfg(any(windows, target_os = "linux"))]
 pub unsafe fn presents_at_vsync(renderer: *mut SDL_Renderer) -> bool {
     let mut interval = 0;
     // SAFETY: the caller's.
     let known = unsafe { SDL_GetRenderVSync(renderer, &mut interval) };
     known && interval == 1
-}
-
-/// Only Windows and Linux X11 EGL have this present: SDL's own takes over elsewhere.
-///
-/// # Safety
-/// Nothing to uphold here; the signature is the Windows one's.
-#[cfg(not(any(windows, target_os = "linux")))]
-pub unsafe fn present_without_waiting(
-    _renderer: *mut SDL_Renderer,
-    _hold: std::time::Duration,
-    _refresh_hz: f32,
-) -> NoWait {
-    NoWait::Failed
 }
 
 #[cfg(test)]

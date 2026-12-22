@@ -49,8 +49,8 @@
     <string name="pin_close_app">Nightjar\'ı kapat</string>
     <string name="pin_key_delete">Sil</string>
     <string name="pin_key_confirm">Onayla</string>
-    <string name="pin_dots_description">%2$d rakamdan %1$d tanesi girildi</string>
-    <string name="pin_pcs_none_off">Seçili PC yok; kilit kapatıldı.</string>
+    <string name="pin_dots_description">%2$d haneden %1$d tanesi girildi</string>
+    <string name="pin_pcs_none_off">Seçili bilgisayar yok; kilit kapatıldı.</string>
     <string name="pin_save_failed">PIN kaydedilemedi. Tekrar deneyin.</string>
     <string name="pin_hint">Yukarı ve Aşağı bir sıra seçer. Sol, Tamam ve Sağ o sıranın tuşlarına basar.</string>
     <string name="pin_row_1">1. sıra: 1, 2, 3</string>

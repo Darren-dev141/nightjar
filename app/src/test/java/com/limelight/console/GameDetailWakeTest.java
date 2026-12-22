@@ -163,6 +163,11 @@ public class GameDetailWakeTest {
 
         /** {@code pressedOnHome}: opened by Wake up on Home; {@code answers}: Tower came back by itself meanwhile. */
         Page(String mac, boolean pressedOnHome, boolean answers) throws Exception {
+            this(mac, pressedOnHome, answers, false);
+        }
+
+        /** {@code quiet}: a link opened it. */
+        Page(String mac, boolean pressedOnHome, boolean answers, boolean quiet) throws Exception {
             rig = new ConsoleRig(temporary.newFolder());
             // The PC listed its games once while it was awake; now only that is left of it.
             rig.transport.reply("tower", "library", ok(library("r", game("t-portal", 11, "Portal", "steam:400", false))));
@@ -175,6 +180,7 @@ public class GameDetailWakeTest {
                     .putExtra(GameDetailActivity.EXTRA_APP_ID, 11)
                     .putExtra(GameDetailActivity.EXTRA_TITLE, "Portal")
                     .putExtra(GameDetailActivity.EXTRA_HOST_NAME, "Tower")
+                    .putExtra(GameDetailActivity.EXTRA_QUIET, quiet)
                     .putExtra(GameDetailActivity.EXTRA_WAKE_PLAY, pressedOnHome);
             controller = Robolectric.buildActivity(Detail.class, intent).setup().visible();
             screen = controller.get();
@@ -258,6 +264,64 @@ public class GameDetailWakeTest {
             page.readsDone();
             page.pass(1_000);
             assertEquals("exactly one start", 1, Detail.played.size());
+        } finally {
+            page.close();
+        }
+    }
+
+    @Test
+    public void aPageThatALinkOpenedAsksThePcForNothingUntilItIsUsed() throws Exception {
+        for (boolean online : new boolean[] {true, false}) {
+            Page page = new Page("aa:bb:cc:dd:ee:ff", false, online, true);
+            try {
+                page.rig.transport.calls.clear();
+                await(() -> page.play.isEnabled());
+                for (int i = 0; i < 3; i++) {
+                    page.host(online, "aa:bb:cc:dd:ee:ff");
+                    page.pass(2_000);
+                    page.readsDone();
+                }
+                assertEquals("the saved library is shown", "Portal",
+                        page.screen.<TextView>findViewById(R.id.hero_title).getText().toString());
+                assertTrue("no request: " + page.rig.transport.calls, page.rig.transport.calls.isEmpty());
+                assertTrue("no wake", Detail.woken.isEmpty());
+                assertTrue("no start", Detail.played.isEmpty());
+
+                page.screen.onUserInteraction();
+                page.pass(300);
+                page.readsDone();
+                assertEquals("used, it reads the PC like any page", online, !page.rig.transport.calls.isEmpty());
+            } finally {
+                page.close();
+            }
+        }
+    }
+
+    @Test
+    public void aPressMeantForTheBrowserDoesNotReachALinksPage() throws Exception {
+        Page page = new Page("aa:bb:cc:dd:ee:ff", false, true, true);
+        try {
+            long shown = ReflectionHelpers.<Long>getField(page.screen, "shownAt");
+            for (long at : new long[] {shown - 5_000, shown, shown + GameDetailActivity.LINK_PRESS_GUARD_MS - 1}) {
+                page.screen.dispatchKeyEvent(new android.view.KeyEvent(at, at, android.view.KeyEvent.ACTION_DOWN,
+                        android.view.KeyEvent.KEYCODE_DPAD_CENTER, 0));
+                page.screen.dispatchTouchEvent(android.view.MotionEvent.obtain(at, at,
+                        android.view.MotionEvent.ACTION_DOWN, 1f, 1f, 0));
+                assertTrue("still untouched", page.screen.quiet());
+            }
+            // Held since before the page: it only repeats.
+            page.screen.dispatchKeyEvent(new android.view.KeyEvent(shown - 1, shown + 5_000,
+                    android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER, 40));
+            assertTrue(page.screen.quiet());
+            assertTrue("no start", Detail.played.isEmpty());
+
+            long later = shown + GameDetailActivity.LINK_PRESS_GUARD_MS;
+            page.screen.dispatchTouchEvent(android.view.MotionEvent.obtain(later, later,
+                    android.view.MotionEvent.ACTION_DOWN, 1f, 1f, 0));
+            assertTrue("a press the player means counts", !page.screen.quiet());
+            // A mouse that moved over the page has not ended the wait for the click.
+            assertTrue(page.screen.tooSoon(later - 1));
+            assertTrue(!page.screen.tooSoon(later));
         } finally {
             page.close();
         }

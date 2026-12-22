@@ -261,7 +261,7 @@ fn notes(work: &WorkHostState) -> Vec<Line> {
     let control = work.grants.can_control();
     if !control && !work.grants.can_watch() {
         add(
-            tr("This device does not hold a Work view grant on this PC."),
+            tr("This device may not view workstations on this PC."),
             quiet,
         );
     } else if !control && is_idle(work.phase) {

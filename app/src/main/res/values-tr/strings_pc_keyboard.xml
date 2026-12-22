@@ -1,13 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pc_keyboard_title">PC klavyesi</string>
+    <string name="pc_keyboard_title">Bilgisayar klavyesi</string>
     <string name="pc_keyboard_close">Klavyeyi kapat</string>
     <string name="pc_keyboard_layout_auto">Otomatik</string>
     <string name="pc_keyboard_layout_us">İngilizce (ABD)</string>
     <string name="pc_keyboard_layout_de">Almanca (QWERTZ)</string>
     <string name="pc_keyboard_layout_title">Klavye düzeni</string>
-    <string name="pc_keyboard_layout_summary">Ekran içi PC klavyesinde gösterilen tuş etiketleri. Yazılan karakterlerin uyuşması için bilgisayarınızdaki Windows klavye düzeniyle eşleştirin.</string>
+    <string name="pc_keyboard_layout_summary">Ekran içi bilgisayar klavyesinde gösterilen tuş etiketleri. Yazılan karakterlerin uyuşması için bilgisayarınızdaki Windows klavye düzeniyle eşleştirin.</string>
     <string name="pc_keyboard_size_title">Klavye boyutu</string>
     <string name="pc_keyboard_opacity_title">Klavye opaklığı</string>
     <string name="pc_keyboard_layout_fr">Fransızca (AZERTY)</string>
+    <string name="pc_keyboard_function_title">İşlev tuşlarını göster</string>
+    <string name="pc_keyboard_function_summary">Ekran içi PC klavyesindeki Esc ve F1–F12 tuşları. Kapatıldığında diğer tuşlar büyür ve Esc sayı satırına veya Ctrl’nin yanına geçer.</string>
+    <string name="pc_keyboard_numbers_title">Sayı satırını göster</string>
+    <string name="pc_keyboard_numbers_summary">Ekran içi PC klavyesinde harflerin üstündeki sayılar ve simgeler. Kapatıldığında diğer tuşlar büyür ve Backspace en alttaki harf satırının sonuna geçer.</string>
+    <string name="pc_keyboard_navigation_title">Gezinme ve ok tuşlarını göster</string>
+    <string name="pc_keyboard_navigation_summary">Ekran içi PC klavyesindeki oklar, Home, End, Page Up, Page Down ve Delete tuşları. Kapatıldığında diğer tuşlar büyür.</string>
+    <string name="pc_keyboard_keys">Tuşlar</string>
 </resources>

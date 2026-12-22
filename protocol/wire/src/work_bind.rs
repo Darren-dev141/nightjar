@@ -86,6 +86,9 @@ pub enum Request {
     Video {
         request: video::Request,
         workspace: bool,
+        /// Ask for [`video::end_of_track`] when a window ends. Only for a host that lists
+        /// `window_end`, because an older one refuses the unknown bit.
+        window_end: bool,
     },
     WebAuthn(webauthn::Request),
 }
@@ -149,12 +152,16 @@ impl Request {
                     r.challenge,
                 )
             }
-            Self::Video { request, workspace } => {
+            Self::Video {
+                request,
+                workspace,
+                window_end,
+            } => {
                 request.validate().map_err(|_| Error::Invalid)?;
                 if workspace && request.viewer {
                     return Err(Error::Denied);
                 }
-                bytes[6] = u8::from(request.viewer);
+                bytes[6] = u8::from(request.viewer) | u8::from(window_end) << 1;
                 bytes[40..48].copy_from_slice(&request.selection.to_le_bytes());
                 bytes[48..56].copy_from_slice(&request.presentation.to_le_bytes());
                 bytes[56..64].copy_from_slice(&request.revision.to_le_bytes());
@@ -212,12 +219,13 @@ impl Request {
             5 | 6 => Self::Video {
                 request: video::Request {
                     challenge,
-                    viewer: raw[6] == 1,
+                    viewer: raw[6] & 1 != 0,
                     selection: number(raw, 40),
                     presentation: number(raw, 48),
                     revision: number(raw, 56),
                 },
                 workspace: raw[5] == 6,
+                window_end: raw[6] & 2 != 0,
             },
             7 | 8 => Self::File(FileClaim::read(raw)?),
             WEBAUTHN_KIND => Self::WebAuthn(webauthn::Request { challenge }),
@@ -490,7 +498,9 @@ impl Client {
                     .map(|(_, i)| Invitation::File(i))
                     .map_err(|_| Error::Invalid)
             }
-            Request::Video { request, workspace } => {
+            Request::Video {
+                request, workspace, ..
+            } => {
                 let list = tracks::decode(&reply[ANSWER..], workspace)?;
                 let (_, invitation) = self.context.video(
                     &mut key,
@@ -623,7 +633,10 @@ impl Verified<'_> {
         apps: &[video::Application],
         topology: Option<&Topology>,
     ) -> Result<(Vec<video::Stream>, Vec<u8>)> {
-        let Request::Video { request, workspace } = self.kind else {
+        let Request::Video {
+            request, workspace, ..
+        } = self.kind
+        else {
             return Err(Error::Invalid);
         };
         if workspace != topology.is_some() || (!workspace && !apps.is_empty()) {
@@ -632,7 +645,7 @@ impl Verified<'_> {
         let list = tracks::encode(tracks, apps, topology)?;
         let mut reply = vec![0; RESPONSE_LEN + list.len()];
         reply[ANSWER..ANSWER + list.len()].copy_from_slice(&list);
-        let mut secret = self.authenticate(id, u8::from(request.viewer), &mut reply)?;
+        let mut secret = self.authenticate(id, self.raw[6], &mut reply)?;
         let (streams, _) = self
             .context
             .video(&mut secret, id, request, tracks, apps, topology)?;

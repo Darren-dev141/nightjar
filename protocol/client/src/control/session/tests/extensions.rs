@@ -316,6 +316,93 @@ fn rate_changes_are_asked_and_answered_only_where_announced() {
 }
 
 #[test]
+fn screen_changes_are_asked_and_answered_only_where_announced() {
+    use rubylight_protocol::screen_change::{Outcome, Panel, Reason, Request};
+    let mut s = ControlSession::new(
+        HostCapabilities {
+            control_messages: vec![0x5532, 0x555E],
+            ..rubylight()
+        },
+        &KEY,
+        SessionOptions::default(),
+    );
+    let t0 = Instant::now();
+    s.start(t0);
+    host_reads(&mut s);
+    let select = Request::Select {
+        sequence: 1,
+        panel: Panel::B,
+        width: 2448,
+        height: 1848,
+    };
+    let cancel = Request::Cancel { sequence: 2 };
+    for request in [select, cancel] {
+        s.send(ClientMessage::ScreenChange(request)).unwrap();
+    }
+    // Reliable, on one channel and in the order asked.
+    let sent = host_reads(&mut s);
+    assert_eq!(sent.len(), 2);
+    for (message, request) in sent.iter().zip([select, cancel]) {
+        assert_eq!(
+            (message.0, message.1, message.2),
+            (0, Delivery::Reliable, 0x555E)
+        );
+        assert_eq!(Request::decode(&message.3), Some(request));
+    }
+    // What the host would drop does not go out.
+    for bad in [
+        Request::Cancel { sequence: 0 },
+        Request::Select {
+            sequence: 3,
+            panel: Panel::A,
+            width: 0,
+            height: 1248,
+        },
+    ] {
+        assert_eq!(
+            s.send(ClientMessage::ScreenChange(bad)),
+            Err(SendError::Invalid)
+        );
+    }
+
+    let outcome = Outcome {
+        sequence: 1,
+        reason: Reason::Applied,
+        display: Some((Panel::B, 2448, 1848)),
+    };
+    let mut seq = 0;
+    let mut feed = |s: &mut ControlSession, payload: &[u8]| {
+        seq += 1;
+        s.handle_datagram(t0, &from_host(seq, 0x555E, payload))
+            .unwrap();
+    };
+    feed(&mut s, &outcome.encode());
+    // The client's own kind, a runt and a longer message are no results.
+    feed(&mut s, &select.encode());
+    feed(&mut s, &outcome.encode()[..11]);
+    let mut longer = outcome.encode().to_vec();
+    longer.push(0);
+    feed(&mut s, &longer);
+    assert_eq!(s.take_events(), [ControlEvent::ScreenChange(outcome)]);
+
+    // A host that did not announce it, as for a launch that did not ask, is neither asked nor
+    // heard, whatever else it takes.
+    let mut bare = session(SessionOptions::default());
+    bare.start(t0);
+    host_reads(&mut bare);
+    for request in [select, cancel] {
+        assert_eq!(
+            bare.send(ClientMessage::ScreenChange(request)),
+            Err(SendError::Unsupported)
+        );
+    }
+    assert!(host_reads(&mut bare).is_empty());
+    bare.handle_datagram(t0, &from_host(1, 0x555E, &outcome.encode()))
+        .unwrap();
+    assert!(bare.take_events().is_empty());
+}
+
+#[test]
 fn text_input_is_requested_and_heard_and_the_layout_reported() {
     use rubylight_protocol::keyboard_layout::{KeyboardLayout, LayoutSource};
     use rubylight_protocol::text_input::{

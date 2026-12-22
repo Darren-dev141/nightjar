@@ -254,9 +254,10 @@ public class HomeShellTest extends HomeShellCase {
             showHosts(home, NativeApiFixtures.nativeHost("tower", "Tower", true));
             ViewGroup root = home.findViewById(android.R.id.content);
             android.util.DisplayMetrics metrics = home.getResources().getDisplayMetrics();
+            // Three screens long: the stage takes most of the first.
             root.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, metrics.widthPixels, metrics.heightPixels);
+                    View.MeasureSpec.makeMeasureSpec(3 * metrics.heightPixels, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, metrics.widthPixels, 3 * metrics.heightPixels);
             int margin = com.limelight.ui.PageMetrics.of(home).marginPx();
             RecyclerView list = home.findViewById(R.id.console_list);
             int headings = 0;

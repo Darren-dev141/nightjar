@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
+import com.limelight.nativeapi.GameUpdate;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.ui.ArtFit;
 import com.limelight.ui.FastTravel;
@@ -273,12 +274,17 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
             return meta.append(whereOf(context, card)).toString();
         }
 
-        /** Not installed, Not added (the host adds it on request) or Add it on the PC; null for a game that can start. */
+        /**
+         * Not installed, Not added (the host adds it on request) or Add it on the PC, or the update a game's store
+         * still has to finish; null for a game that can start at once.
+         */
         static CharSequence availabilityOf(Context context, HomeModel.GameCard card) {
             if (card.notAdded()) {
                 return context.getString(card.addable ? R.string.console_chip_not_added : R.string.console_add_on_pc);
             }
-            return card.notInstalled() ? context.getString(R.string.console_chip_not_installed) : null;
+            if (card.notInstalled()) return context.getString(R.string.console_chip_not_installed);
+            GameUpdate update = card.update();
+            return update == null ? null : update.words(context);
         }
 
         private void setFrameHeight() {
@@ -310,8 +316,11 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
         void bindGame(String shelf, Item item, boolean keepLine) {
             HomeModel.GameCard card = item.game;
             Context context = env.context;
-            if (itemView instanceof com.limelight.ui.CoverCard) ((com.limelight.ui.CoverCard) itemView).reset();
-            setFrameHeight();
+            // A line of the List layout spans the page and keeps the small cover of its layout.
+            if (itemView instanceof com.limelight.ui.CoverCard) {
+                ((com.limelight.ui.CoverCard) itemView).reset();
+                setFrameHeight();
+            }
             image.setImageTintList(null);
             // Set once here, never animated: the art that loads later is drawn through it.
             image.setColorFilter(cover && card.notInstalled() ? NOT_INSTALLED : null);

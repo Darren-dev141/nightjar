@@ -646,6 +646,15 @@ public final class PyroWaveDecoderRenderer {
         }
     }
 
+    /** The magnifier to draw over each picture, {@link MagnifierLens#CLOSED} for none. */
+    void setLens(MagnifierLens lens) {
+        synchronized (nativeLock) {
+            if (handle != 0) {
+                nativeSetLens(handle, lens.x, lens.y, lens.width, lens.height, lens.spotX, lens.spotY, lens.zoom);
+            }
+        }
+    }
+
     static final int LUT_STATUS_NONE = 0;
     static final int LUT_STATUS_UPLOADED = 1;
     static final int LUT_STATUS_ACTIVE = 2;
@@ -792,6 +801,8 @@ public final class PyroWaveDecoderRenderer {
     private static native void nativeSetHdrMode(long handle, boolean enabled, byte[] metadata);
     private static native void nativeSetTransfer(long handle, boolean hlg);
     private static native boolean nativeSetFrameWarp(long handle, long api);
+    private static native void nativeSetLens(long handle, float x, float y, float width, float height,
+                                             float spotX, float spotY, float zoom);
     private static native void nativeSetColorLut(long handle, int size, float[] domainMin, float[] domainMax,
                                                  byte[] rgba16f, boolean forHdr, boolean enabled, long revision);
     private static native void nativeSetColorLutEnabled(long handle, boolean enabled);

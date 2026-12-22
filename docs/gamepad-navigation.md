@@ -2,14 +2,14 @@
 
 [Nightjar docs](index.md) › [Controllers](index.md#controllers) · [Controls](controls.md)
 
-Nightjar's menus and its on-screen PC keyboard work with a controller alone. This page covers USB and Bluetooth controllers on Android: the controls, and how Nightjar handles the different ways Android reports controller input. For in-game controls, see [controls](controls.md).
+Nightjar's menus and its on-screen PC keyboard work with a controller alone. This page covers USB and Bluetooth controllers on Android: the controls, and how Nightjar handles the different ways Android reports controller input. Nightjar for Windows, Linux and macOS has a PC keyboard too, with [its own buttons](controls.md#pc-keyboard-on-windows-linux-and-macos). For in-game controls, see [controls](controls.md).
 
 ## Controls
 
 | Input | In menus | In the PC keyboard |
 | --- | --- | --- |
-| D-pad, hat or left stick | Move the focus | Move between keys; holding repeats the move (after 350 ms, then every 100 ms) |
-| A | Activate | Press the focused key; holding repeats it |
+| D-pad, hat or left stick | Move the focus | Move between keys; holding repeats the move (after 350 ms, then every 100 ms). Up from the top row reaches the header: the close button, then to its left **Keys** and its switches for the [groups of keys](controls.md#pc-keyboard) |
+| A | Activate | Press the focused key; holding repeats it. In the header, press the selected button or switch |
 | B, or the controller's Back | Go back or cancel | Close the keyboard |
 | X | Options for the selected PC or game (Y does the same) | Backspace |
 | Y | | Space |

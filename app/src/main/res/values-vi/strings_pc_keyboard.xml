@@ -8,6 +8,13 @@
     <string name="pc_keyboard_layout_title">Bố cục bàn phím</string>
     <string name="pc_keyboard_layout_summary">Nhãn phím hiển thị trên bàn phím PC ảo. Hãy chọn khớp với bố cục bàn phím Windows trên PC để gõ đúng ký tự.</string>
     <string name="pc_keyboard_size_title">Kích thước bàn phím</string>
-    <string name="pc_keyboard_opacity_title">Độ mờ của bàn phím</string>
+    <string name="pc_keyboard_opacity_title">Độ mờ đục của bàn phím</string>
     <string name="pc_keyboard_layout_fr">Tiếng Pháp (AZERTY)</string>
+    <string name="pc_keyboard_function_title">Hiện phím chức năng</string>
+    <string name="pc_keyboard_function_summary">Esc và F1–F12 trên bàn phím PC ảo. Khi tắt, các phím khác lớn hơn và Esc chuyển sang hàng số hoặc cạnh Ctrl.</string>
+    <string name="pc_keyboard_numbers_title">Hiện hàng phím số</string>
+    <string name="pc_keyboard_numbers_summary">Số và ký hiệu phía trên các chữ cái của bàn phím PC ảo. Khi tắt, các phím khác lớn hơn và Backspace chuyển sang cuối hàng chữ dưới cùng.</string>
+    <string name="pc_keyboard_navigation_title">Hiện phím điều hướng và mũi tên</string>
+    <string name="pc_keyboard_navigation_summary">Mũi tên, Home, End, Page Up, Page Down và Delete trên bàn phím PC ảo. Khi tắt, các phím khác lớn hơn.</string>
+    <string name="pc_keyboard_keys">Phím</string>
 </resources>
