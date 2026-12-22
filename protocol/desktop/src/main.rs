@@ -164,8 +164,8 @@ struct App {
     hdr_wait: Option<Instant>,
     /// The start a failed start's card offers to make again (`Command::RetryLaunch`).
     failed_launch: Option<(u64, i32, bool, LaunchKind)>,
-    /// The stream `failed_launch` goes back to had its microphone muted, and stays so.
-    muted_again: bool,
+    /// What the player chose in the stream `failed_launch` goes back to.
+    kept: StreamKept,
     /// A pairing link from the system, until the launcher can ask about it.
     links: Arc<link_channel::Inbox>,
     #[cfg(feature = "demo-library")]
@@ -1171,7 +1171,7 @@ fn init_app_inner(
         network_launch: None,
         hdr_wait: None,
         failed_launch: None,
-        muted_again: false,
+        kept: Default::default(),
         links,
         #[cfg(feature = "demo-library")]
         demo: demo_driver::start(waker.clone()),
