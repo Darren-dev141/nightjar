@@ -168,16 +168,18 @@ impl Selection {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let aliases = std::cell::RefCell::new(Vec::new());
-        let (key, win) = Service::resolve(
+        let (key, mut win) = Service::resolve(
             &services,
             &discovery,
             self.link,
             &format!("{id}#{}", probe.port),
             |candidate, cert| {
                 let win = check(candidate, cert)?;
-                if candidate.port != probe.port && win.info.https_port == discovery.info.https_port
+                if candidate.port != probe.port
+                    && win.info.https_port == discovery.info.https_port
+                    && (cert.is_none() || win.path == InfoPath::Pinned)
                 {
-                    aliases.borrow_mut().push(candidate.port);
+                    aliases.borrow_mut().push(win.clone());
                 }
                 Ok(win)
             },
@@ -185,9 +187,17 @@ impl Selection {
         )?;
         if let Some(target) = group.iter().find(|p| p.entry.shared.unique_id == key) {
             let r = &target.entry.shared;
-            self.migrate = r.http_port != probe.port
+            // Return the entire live endpoint. Combining the alias's IPv6 address
+            // with the saved IPv4 HTTP port would invent an unverified route.
+            if let Some(primary) = aliases
+                .into_inner()
+                .into_iter()
+                .find(|p| target.owns(&p.candidate.address, p.candidate.port))
+            {
+                win = primary;
+            }
+            self.migrate = r.http_port != win.candidate.port
                 && r.pinned_address.is_none()
-                && !aliases.borrow().contains(&r.http_port)
                 && !nightjar_policy::hosts::is_wan_candidate(probe)
                 && !nightjar_policy::hosts::is_tunnel_address(&probe.address);
         }
