@@ -120,7 +120,7 @@ pub(super) fn draw_advanced_sections(
                 *WARN,
             );
         }
-        setting_row(
+        let drew_mcp_toggle = setting_row(
             ui,
             s,
             rows,
@@ -130,12 +130,9 @@ pub(super) fn draw_advanced_sections(
                 "Allow a local MCP client to capture stream frames and send input to this session. Off by default; turn on only while actively supervising an agent.",
             ),
             |ui, s| toggle(ui, &mut s.mcp_computer_use_enabled),
-        );
+        )
+        .is_some();
         let mcp_on = s.mcp_computer_use_enabled;
-        let drew_mcp_toggle = rows
-            .drawn
-            .iter()
-            .any(|(key, _)| *key == "mcp_computer_use_enabled");
         if mcp_on && drew_mcp_toggle {
             draw_mcp_setup_card(ui, ctx.mcp_bridge_status, &mut ctx.toast, commands);
         }

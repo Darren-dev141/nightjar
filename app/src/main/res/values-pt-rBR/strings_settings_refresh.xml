@@ -14,4 +14,5 @@
     <string name="settings_profile_unsaved_context">Alterações não salvas para este PC</string>
     <string name="settings_profile_reset_message">Usar os padrões de todos os PCs. Salve para aplicar esta alteração a este PC.</string>
     <string name="settings_profile_display_immediate">O modo de exibição é salvo separadamente na caixa de diálogo dele.</string>
+    <string name="settings_search_also">Também: %1$s</string>
 </resources>

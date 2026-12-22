@@ -598,6 +598,13 @@ pub(in crate::ui) fn main_row(id: &str) -> bool {
         })
 }
 
+/// How a row answers the search, and whether only its preview card's words do.
+#[derive(Clone, Copy)]
+pub(in crate::ui) struct Answer {
+    hit: settings_search::Hit<'static>,
+    preview: bool,
+}
+
 /// The settings page's rows as it draws them: the open section's while browsing, every row the
 /// search finds while searching, each section's and group's heading over its first row drawn.
 pub(in crate::ui) struct Rows<'a> {
@@ -610,8 +617,15 @@ pub(in crate::ui) struct Rows<'a> {
     pub(super) sources: &'a [(Overrides, String)],
     /// The scope of a local change: "For this PC", "For this game" or "In this profile".
     pub(super) own: &'static str,
-    /// The search's words; none while browsing.
-    pub(super) words: Vec<String>,
+    /// The search; empty while browsing.
+    pub(super) query: Query,
+    /// A search draws the rows once for each rank, best first: the rank drawn now, how each row
+    /// answered (asked in the first pass, in the order they come), and the row that comes next.
+    pub(super) pass: u8,
+    pub(super) hits: Vec<(&'static str, Option<Answer>)>,
+    pub(super) at: usize,
+    /// The words people use that found the next row, where its own texts lack them.
+    pub(super) also: Option<&'static str>,
     /// The section shown while browsing.
     pub(super) open: &'static str,
     pub(super) section: &'static str,
@@ -689,7 +703,7 @@ pub(super) struct FoldRow {
 
 impl Rows<'_> {
     pub(super) fn searching(&self) -> bool {
-        !self.words.is_empty()
+        !self.query.is_empty()
     }
 
     /// Starts `title`'s rows.
@@ -842,27 +856,12 @@ impl Rows<'_> {
         self.past_fold |= folded;
         self.preview_matched = false;
         let visible = if self.searching() {
-            let base = [
-                tr(label),
-                tr(description),
-                tr(self.section),
-                if self.group.is_empty() {
-                    ""
-                } else {
-                    tr(self.group)
-                },
-            ];
-            if found(&self.words, &base) {
-                true
-            } else if let Some(preview) = self.preview {
-                let mut texts = base.to_vec();
-                texts.extend(preview.search_words());
-                let matched = found(&self.words, &texts);
-                self.preview_matched = matched;
-                matched
-            } else {
-                false
-            }
+            let answer = self
+                .answer(id, label, description)
+                .filter(|answer| answer.hit.rank == self.pass);
+            self.preview_matched = answer.is_some_and(|answer| answer.preview);
+            self.also = answer.and_then(|answer| answer.hit.also);
+            answer.is_some()
         } else {
             browsing && !(behind && !self.more[at])
         };
@@ -885,6 +884,48 @@ impl Rows<'_> {
         self.found[at] += 1;
         self.drawn.push((id, folded));
         true
+    }
+
+    /// Starts drawing the rows of `rank`: false when the search found none.
+    pub(super) fn start_pass(&mut self, rank: u8) -> bool {
+        (self.pass, self.at) = (rank, 0);
+        rank == 0
+            || self
+                .hits
+                .iter()
+                .any(|(_, answer)| answer.is_some_and(|answer| answer.hit.rank == rank))
+    }
+
+    /// How the row `id` answers the search. Later passes ask for the same rows in the same order;
+    /// where a control changed what is listed in between, the row is looked at again.
+    fn answer(&mut self, id: &'static str, label: &str, description: &str) -> Option<Answer> {
+        let at = self.at;
+        self.at += 1;
+        if let Some((_, answer)) = self.hits.get(at).filter(|(seen, _)| *seen == id) {
+            return *answer;
+        }
+        let mut texts = vec![tr(description), tr(self.section)];
+        if !self.group.is_empty() {
+            texts.push(tr(self.group));
+        }
+        let android = ANDROID_KEYS.iter().find(|(desktop, _)| *desktop == id);
+        let words = settings_search::desktop_words(id, android.map(|(_, key)| *key));
+        let rank = |texts: &[&str]| settings_search::rank(&self.query, tr(label), texts, words);
+        let answer = match (rank(&texts), self.preview) {
+            (Some(hit), _) => Some(Answer {
+                hit,
+                preview: false,
+            }),
+            (None, Some(preview)) => {
+                texts.extend(preview.search_words());
+                rank(&texts).map(|hit| Answer { hit, preview: true })
+            }
+            (None, None) => None,
+        };
+        if self.pass == 0 {
+            self.hits.push((id, answer));
+        }
+        answer
     }
 
     /// The fold over the section's other rows, the last line of the section: "More … settings
@@ -1186,7 +1227,11 @@ mod tests {
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             let mut rows = Rows {
                 open: "Advanced",
-                words: Vec::new(),
+                query: Query::default(),
+                pass: 0,
+                hits: Vec::new(),
+                at: 0,
+                also: None,
                 found: [0; SECTION_COUNT],
                 layer: None,
                 layer_id: Id::unique("test"),

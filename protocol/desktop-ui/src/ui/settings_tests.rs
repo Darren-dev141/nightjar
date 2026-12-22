@@ -911,6 +911,94 @@ fn a_sections_fold_counts_its_rows_and_opens_and_closes() {
     );
 }
 
+/// `policy/search-questions.json`: what people type, which every app answers among its first three.
+#[test]
+fn the_shared_questions_are_answered_among_the_first_three() {
+    let questions: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../../policy/search-questions.json"))
+            .expect("the questions");
+    assert_eq!(questions.len(), 60);
+    let mut f = settings_with(Settings::default());
+    f.l.sign_in = Some(false);
+    f.l.tearing_supported = true;
+    let mut rows = |typed: &str| -> Vec<&'static str> {
+        f.l.settings_view.query = typed.into();
+        f.settle();
+        f.l.settings_view.drawn.iter().map(|(id, _)| *id).collect()
+    };
+    // Every row has an "e" somewhere: these are the ones this device offers.
+    let offered = rows("e");
+    let (mut asked, mut missed) = (0, Vec::new());
+    for question in &questions {
+        let ask = question["ask"].as_str().expect("a question");
+        let wanted: Vec<&str> = question["desktop"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|id| id.as_str())
+            .filter(|id| offered.contains(id))
+            .collect();
+        if wanted.is_empty() {
+            continue;
+        }
+        asked += 1;
+        let first: Vec<&str> = rows(ask).into_iter().take(3).collect();
+        if !first.iter().any(|id| wanted.contains(id)) {
+            missed.push(format!("{ask}: {first:?}, not {wanted:?}"));
+        }
+    }
+    assert!(missed.is_empty(), "{missed:#?}");
+    assert!(asked >= 40, "asked {asked}, offered {offered:?}");
+}
+
+/// The best answer is the first row, says by which of people's words it was found, and no row is
+/// drawn twice though a search draws them once for each rank.
+#[test]
+fn a_search_draws_each_row_once_best_first() {
+    let mut f = settings_with(Settings {
+        mcp_computer_use_enabled: true,
+        ..Settings::default()
+    });
+    f.l.settings_view.query = "judder".into();
+    f.settle();
+    assert!(shows(&f, "Also: judder"), "{:?}", f.drawn);
+    for query in ["e", "hdr", "frame rate", "enable mcp computer use"] {
+        f.l.settings_view.query = query.into();
+        f.settle();
+        let ids: Vec<&str> = f.l.settings_view.drawn.iter().map(|(id, _)| *id).collect();
+        let once: std::collections::BTreeSet<&str> = ids.iter().copied().collect();
+        // Custom resolution and Bitrate share their setting with the row above them.
+        let twice = ids.len() - once.len();
+        assert!(twice <= 2, "{query}: {ids:?}");
+        let cards = f.drawn.iter().filter(|t| *t == "Copy MCP config").count();
+        assert!(cards <= 1, "{query}: {cards} cards");
+        assert_eq!(
+            f.l.settings_view.found.iter().sum::<usize>(),
+            ids.len(),
+            "{query}"
+        );
+    }
+    f.l.settings_view.query = "frame rate".into();
+    f.settle();
+    assert_eq!(f.l.settings_view.drawn[0].0, "fps");
+}
+
+#[test]
+fn an_empty_search_offers_the_pages_that_answer_most_questions() {
+    let mut f = settings_with(Settings::default());
+    f.l.settings_view.query = "teleport".into();
+    f.settle();
+    click_text(&mut f, "Connection test");
+    f.settle();
+    assert!(f.l.settings_view.query.is_empty());
+    assert_eq!(f.l.settings_view.section, "Streaming");
+    f.l.settings_view.query = "teleport".into();
+    f.settle();
+    click_text(&mut f, "Help");
+    f.settle();
+    assert_eq!(f.l.screen, Screen::Help);
+}
+
 /// A row shows its label and value; its one-line hint comes while the pointer is over it or focus
 /// is in it, without moving the rows below.
 #[test]

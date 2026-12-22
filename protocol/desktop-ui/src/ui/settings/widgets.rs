@@ -538,6 +538,7 @@ pub(in crate::ui) fn setting_row(
     let preview = rows.preview.take();
     let preview_override = rows.preview_override.take();
     let preview_matched = std::mem::take(&mut rows.preview_matched);
+    let also = rows.also.take();
     if !shows {
         if in_use_id.is_some() {
             ui.ctx().data_mut(|d| d.remove::<egui::Id>(kept_id));
@@ -570,6 +571,9 @@ pub(in crate::ui) fn setting_row(
     };
     if let Some(reason) = reason.filter(|_| note.is_none()) {
         note = Some((reason, *ON_SURFACE_VARIANT));
+    }
+    if let Some(also) = also.filter(|_| note.is_none()) {
+        note = Some((trf("Also: {}", &[&also]), *ON_SURFACE_VARIANT));
     }
     let first = keys.first().copied();
     let second = first.is_some_and(|k| rows.reset_drawn.contains(&k));
@@ -705,7 +709,7 @@ pub(in crate::ui) fn setting_row(
                 },
             )
         }
-        (None, Some(_)) if rows.open == ESSENTIALS && rows.words.is_empty() => {
+        (None, Some(_)) if rows.open == ESSENTIALS && !rows.searching() => {
             essentials::row(ui, label, description, note, |ui| control(ui, settings))
         }
         (None, Some(key)) => {
