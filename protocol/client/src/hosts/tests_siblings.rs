@@ -997,3 +997,57 @@ fn discovery_keeps_an_online_pc_on_the_adapter_it_answers_on() {
     assert_eq!(found.active_endpoint, second.local_endpoint);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_finished_pin_exchange_survives_a_poll_that_changes_the_pcs_address() {
+    let dir = temp_dir("pairing-route");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, found) = service();
+    let port = found.shared.http_port;
+    // Added by name. The first poll afterwards prefers the address the PC reports.
+    let mut named = HostEntry {
+        manual_endpoint: EndpointSlot::new("localhost", port),
+        ..Default::default()
+    };
+    named.shared.manual = true;
+    named.sync_shared_from_slots();
+    let server = answer(&a, "pc", "PC");
+    let selected = mgr.add_computer_blocking(named).unwrap();
+    server.join().unwrap();
+    assert_eq!(selected.request_endpoint().address, "localhost");
+    let mut local = selected.entry.clone();
+    local.local_endpoint = found.local_endpoint.clone();
+    mgr.upsert_tuple(local);
+    let server = answer(&a, "pc", "PC");
+    // Both routes are probed, the preferred one wins.
+    let other = answer(&a, "pc", "PC");
+    mgr.poll_host("pc", true);
+    let current = mgr.get_snapshot("pc").unwrap();
+    assert_eq!(current.request_endpoint().address, "127.0.0.1");
+
+    let der = fixture_other().certificate_der().to_vec();
+    // An address that is not the PC's, or an exchange with another service, still fails.
+    let mut foreign = selected.clone();
+    foreign.active_endpoint = EndpointSlot::new("192.0.2.9", port);
+    assert!(mgr.save_pairing(&foreign, &der).is_err());
+    let mut other_id = selected.clone();
+    other_id.entry.set_host_key("pc".into(), "another");
+    assert!(mgr.save_pairing(&other_id, &der).is_err());
+    let mut other_port = selected.clone();
+    other_port.server_info.as_mut().unwrap().https_port ^= 1;
+    assert!(mgr.save_pairing(&other_port, &der).is_err());
+    assert!(!mgr.get_snapshot("pc").unwrap().paired);
+
+    mgr.save_pairing(&selected, &der).unwrap();
+    assert!(mgr.get_snapshot("pc").unwrap().paired);
+    // The selection had no pin. Neither a new pin nor a new fixed address may be overwritten.
+    assert!(mgr.save_pairing(&selected, &der).is_err());
+    let selected = mgr.get_snapshot("pc").unwrap();
+    assert!(
+        mgr.pin_address("pc", EndpointSlot::new("192.0.2.1", port))
+            .unwrap()
+    );
+    assert!(mgr.save_pairing(&selected, &der).is_err());
+    drop((server, other));
+    std::fs::remove_dir_all(dir).unwrap();
+}

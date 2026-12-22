@@ -32,6 +32,23 @@ impl HostEntry {
         nightjar_policy::hosts::set_host_key(&mut self.shared.unique_id, &mut self.extra, key, id);
     }
 
+    /// Whether `ep` is one of this PC's own addresses, in use or kept as an alternative.
+    pub(super) fn knows_route(&self, ep: &EndpointSlot) -> bool {
+        let shared = &self.shared;
+        [
+            &self.local_endpoint,
+            &self.manual_endpoint,
+            &self.ipv6_endpoint,
+            &self.remote_endpoint,
+            &self.pinned_endpoint,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|known| known == ep)
+            || (ep.port == shared.http_port
+                && (shared.address == ep.address || shared.other_addresses.contains(&ep.address)))
+    }
+
     fn primary(&self) -> Option<&EndpointSlot> {
         self.pinned_endpoint
             .as_ref()

@@ -20,6 +20,8 @@ use super::poll::{
 };
 use super::store::HostEntry;
 
+const PAIRING_TARGET_CHANGED: &str = "The selected PC changed during pairing. Try again.";
+
 /// Outcome of an ephemeral [`HostManager::poll_details`] check (Android `@VisibleForTesting pollComputer`).
 #[derive(Clone, Debug)]
 pub struct EphemeralPollOutcome {
@@ -549,6 +551,10 @@ impl HostManager {
     /// A PIN exchange can outlive a route, pin or registry change. Check the selection
     /// under the same tuple and removal locks that commit the certificate.
     pub fn save_pairing(&self, selected: &HostSnapshot, der: &[u8]) -> io::Result<()> {
+        let used = selected.request_endpoint();
+        if !self.owns_route(&selected.entry, &used.address, used.port) {
+            return Err(io::Error::other(PAIRING_TARGET_CHANGED));
+        }
         self.update_certificate(&selected.entry.shared.unique_id, Some(der), Some(selected))
     }
 
@@ -561,9 +567,7 @@ impl HostManager {
         let mut saved = false;
         self.mutate_live_tuple(uuid, |t| {
             if selected.is_some_and(|s| !s.same_pairing_target(&t.snapshot)) {
-                return Err(io::Error::other(
-                    "The selected PC changed during pairing. Try again.",
-                ));
+                return Err(io::Error::other(PAIRING_TARGET_CHANGED));
             }
             let mut entry = t.snapshot.entry.clone();
             entry.set_server_certificate_der(der);
