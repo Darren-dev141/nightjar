@@ -3049,3 +3049,8 @@
 ["Waiting for the network…", "Warte auf das Netzwerk…"]
 ["Smooth over lost frames", "Verlorene Bilder überbrücken"]
 ["When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.", "Gehen Bilder verloren, bewegt sich das letzte mit der Kamera weiter, statt einzufrieren. Figuren behalten ihre Haltung, und die Ränder können verschwimmen. Erfordert PC-Unterstützung."]
+["Smoother motion", "Flüssigere Bewegung"]
+["Balanced is now the default for frame pacing without Variable refresh rate. It adds about 2 ms.", "Ausgewogen ist jetzt der Standard beim Frame-Pacing ohne variable Bildwiederholrate. Das kostet etwa 2 ms."]
+["Use Balanced", "Ausgewogen verwenden"]
+["Keep Lowest latency", "Niedrigste Latenz behalten"]
+["Balanced, the default, gives each frame its own refresh for smoother motion and adds about 2 ms. Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Ausgewogen, der Standard, gibt jedem Bild einen eigenen Refresh für flüssigere Bewegung und kostet etwa 2 ms. Niedrigste Latenz zeigt Bilder bei deaktiviertem V-Sync sofort oder sonst beim nächsten Refresh. Am gleichmäßigsten reiht Bilder der Reihe nach für ruhigere Bewegung bei zusätzlicher Verzögerung ein."]

@@ -3049,3 +3049,8 @@
 ["Waiting for the network…", "Đang chờ mạng…"]
 ["Smooth over lost frames", "Bù khung hình bị mất"]
 ["When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.", "Khi mất khung hình, khung hình cuối vẫn chuyển động theo camera thay vì đứng yên. Nhân vật giữ nguyên tư thế và phần rìa có thể bị mờ. Cần PC hỗ trợ."]
+["Smoother motion", "Chuyển động mượt hơn"]
+["Balanced is now the default for frame pacing without Variable refresh rate. It adds about 2 ms.", "Cân bằng hiện là mặc định cho nhịp độ khung hình khi không dùng tần số quét thay đổi. Độ trễ tăng khoảng 2 ms."]
+["Use Balanced", "Dùng Cân bằng"]
+["Keep Lowest latency", "Giữ Độ trễ thấp nhất"]
+["Balanced, the default, gives each frame its own refresh for smoother motion and adds about 2 ms. Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Cân bằng, tùy chọn mặc định, cho mỗi khung hình một lần làm tươi riêng để chuyển động mượt hơn và tăng độ trễ khoảng 2 ms. Độ trễ thấp nhất hiển thị khung hình ngay lập tức khi tắt V-Sync, hoặc ở nhịp làm tươi kế tiếp khi bật V-Sync. Mượt nhất xếp hàng khung hình theo thứ tự để chuyển động đều hơn với độ trễ cao hơn."]

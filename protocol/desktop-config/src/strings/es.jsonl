@@ -3049,3 +3049,8 @@
 ["Waiting for the network…", "Esperando la red…"]
 ["Smooth over lost frames", "Suavizar fotogramas perdidos"]
 ["When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.", "Cuando se pierden fotogramas, el último sigue moviéndose con la cámara en lugar de congelarse. Los personajes mantienen su postura y los bordes pueden verse borrosos. Requiere soporte en el PC."]
+["Smoother motion", "Movimiento más fluido"]
+["Balanced is now the default for frame pacing without Variable refresh rate. It adds about 2 ms.", "Equilibrado es ahora la opción predeterminada del ritmo de fotogramas sin frecuencia de actualización variable. Añade unos 2 ms."]
+["Use Balanced", "Usar Equilibrado"]
+["Keep Lowest latency", "Mantener Mínima latencia"]
+["Balanced, the default, gives each frame its own refresh for smoother motion and adds about 2 ms. Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Equilibrado, la opción predeterminada, da a cada fotograma su propio refresco para un movimiento más fluido y añade unos 2 ms. Mínima latencia muestra los fotogramas al instante con V-Sync desactivado, o en el siguiente refresco si está activado. Lo más suave encola los fotogramas en orden para un movimiento más estable con mayor retraso."]

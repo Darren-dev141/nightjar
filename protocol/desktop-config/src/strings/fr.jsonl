@@ -3049,3 +3049,8 @@
 ["Waiting for the network…", "En attente du réseau…"]
 ["Smooth over lost frames", "Masquer les images perdues"]
 ["When frames are lost, the last one keeps moving with the camera instead of freezing. Characters hold their pose and the edges may blur. Requires PC support.", "Quand des images se perdent, la dernière continue de suivre la caméra au lieu de se figer. Les personnages gardent leur pose et les bords peuvent devenir flous. Nécessite la prise en charge du PC."]
+["Smoother motion", "Mouvement plus fluide"]
+["Balanced is now the default for frame pacing without Variable refresh rate. It adds about 2 ms.", "Équilibré est désormais le réglage par défaut du frame pacing sans fréquence de rafraîchissement variable. Il ajoute environ 2 ms."]
+["Use Balanced", "Utiliser Équilibré"]
+["Keep Lowest latency", "Conserver Latence minimale"]
+["Balanced, the default, gives each frame its own refresh for smoother motion and adds about 2 ms. Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Équilibré, le réglage par défaut, donne à chaque image son propre rafraîchissement pour un mouvement plus fluide et ajoute environ 2 ms. Latence minimale affiche les images immédiatement avec V-Sync désactivé, ou au rafraîchissement suivant avec V-Sync activé. Le plus fluide met les images en file dans l’ordre pour un mouvement plus régulier avec un délai supplémentaire."]
