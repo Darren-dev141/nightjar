@@ -490,6 +490,27 @@ public class WorkInputRouterTest {
     }
 
     @Test
+    public void aKeyHeldSinceTheLastWindowNeedsANewPress() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        KeyEvent press = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0);
+        KeyEvent repeat = new KeyEvent(100, 300, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_ENTER, 1, 0);
+        assertTrue(router.handleKeyEvent(press, true));
+        assertTrue(router.handleKeyEvent(repeat, true));
+        assertEquals(2, bridge.keys.size());
+
+        // The window closed with Enter still down, and the next one took input.
+        router.releaseHeldInput();
+        assertTrue(router.handleKeyEvent(repeat, true));
+        assertEquals(2, bridge.keys.size());
+        assertEquals(0, router.heldKeyCount());
+
+        assertTrue(router.handleKeyEvent(press, true));
+        assertTrue(router.handleKeyEvent(repeat, true));
+        assertEquals(4, bridge.keys.size());
+    }
+
+    @Test
     public void shortcutModesRouteSmartLocalAndRemoteChordsCleanly() {
         WorkInputRouter router = new WorkInputRouter(bridge, null);
         assertEquals(WorkInputRouter.ShortcutMode.SMART, router.shortcutMode());

@@ -587,6 +587,12 @@ public final class WorkInputRouter {
             }
         }
 
+        if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() > 0 && !heldRemote) {
+            // Auto-repeat of a key that was pressed before this window had input, such as the
+            // Enter that closed the last one. It must be pressed again to count here.
+            return true;
+        }
+
         if (action == KeyEvent.ACTION_DOWN && shortcutMode == ShortcutMode.SMART
                 && physicalSmartMetaKeyCode != 0 && !isBareMeta(keyCode)
                 && !heldKeys.contains(physicalSmartMetaKeyCode)) {

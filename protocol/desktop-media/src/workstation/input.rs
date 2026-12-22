@@ -533,6 +533,15 @@ impl WorkInputTranslator {
                     key: TranslatedKey::Ignored,
                 }
             }
+            // Auto-repeat of a key that was pressed before this window had input, such as the
+            // Enter that closed the last one. It must be pressed again to count here.
+            WorkShortcutDecision::ForwardToWorkstation if down && repeat && !held_remote => {
+                WorkKeyDispatch {
+                    modifier_releases: Vec::new(),
+                    modifier_presses: Vec::new(),
+                    key: TranslatedKey::Ignored,
+                }
+            }
             WorkShortcutDecision::ForwardToWorkstation => {
                 let mut modifier_presses = Vec::new();
                 let key = match code {
@@ -1551,6 +1560,31 @@ mod tests {
             policy.evaluate(SDL_SCANCODE_E, SDL_KMOD_LGUI, true, false, false),
             WorkShortcutDecision::LocalOnly
         );
+    }
+
+    #[test]
+    fn a_key_held_since_the_last_window_needs_a_new_press() {
+        let (mut controller, _key) = ready_controller();
+        let mut translator = WorkInputTranslator::new();
+        let enter = |translator: &mut WorkInputTranslator, down, repeat| {
+            translator
+                .translate_key_stateful(SDL_SCANCODE_RETURN, SDL_KMOD_NONE, down, repeat)
+                .key
+        };
+        let sent = |down| TranslatedKey::HidKey { code: 0x28, down };
+        assert_eq!(enter(&mut translator, true, false), sent(true));
+        assert_eq!(enter(&mut translator, true, true), sent(true));
+
+        // The window closed with Enter still down, and the next one took input.
+        let _ = translator.release_all_held(&mut controller);
+        translator.engage();
+        for _ in 0..2 {
+            assert_eq!(enter(&mut translator, true, true), TranslatedKey::Ignored);
+        }
+        assert!(translator.held_remote_keys().is_empty());
+        assert_eq!(enter(&mut translator, true, false), sent(true));
+        assert_eq!(enter(&mut translator, true, true), sent(true));
+        assert_eq!(enter(&mut translator, false, false), sent(false));
     }
 
     #[test]
