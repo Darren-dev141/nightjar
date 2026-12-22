@@ -33,7 +33,7 @@ final class HomeChrome {
     private static final int TV_TIP_DP = 380;
     /** A heading's words are gone once this much of their line is over a TV's list: no more than the air over their letters. */
     static final int HEADING_FADE_DP = 4;
-    static final float HEADING_GONE = .01f;
+    static final float HEADING_GONE = .001f;
 
     private final Activity activity;
     private final PageMetrics metrics;

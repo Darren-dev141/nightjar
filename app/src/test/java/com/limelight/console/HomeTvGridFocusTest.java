@@ -226,13 +226,19 @@ public class HomeTvGridFocusTest {
                 HomeShellTest.Home home = open(controller, model(rig, 0, true));
                 ConsoleHomeListAdapter adapter = ReflectionHelpers.getField(home, "adapter");
                 RecyclerView list = home.findViewById(R.id.console_list);
-                View plain = null;
-                for (int i = adapter.firstCard(); i + 1 < adapter.getItemCount() && plain == null; i++) {
+                int at = -1;
+                for (int i = adapter.firstCard(); i + 1 < adapter.getItemCount() && at < 0; i++) {
                     ShelfAdapter.Item here = adapter.itemAt(i), next = adapter.itemAt(i + 1);
-                    if (here != null && next != null && here.game.lastPlayed == null && next.game.lastPlayed != null
-                            && laidOut(list, i) != null && laidOut(list, i + 1) != null && laidOut(list, i).getTop() == laidOut(list, i + 1).getTop()) plain = laidOut(list, i);
+                    if (here != null && next != null && here.game.lastPlayed == null && next.game.lastPlayed != null) at = i;
                 }
-                assertNotNull("a game never played beside one that was", plain);
+                assertTrue("a game never played before one that was", at >= 0);
+                // The played ones stand in a part of their own first: the pair is under it, out of the list.
+                list.scrollToPosition(at);
+                rest(home);
+                View plain = laidOut(list, at);
+                assertNotNull("the game never played", plain);
+                assertNotNull("the one beside it", laidOut(list, at + 1));
+                assertEquals("in one row", plain.getTop(), laidOut(list, at + 1).getTop());
                 assertTrue(plain.requestFocus());
                 rest(home);
                 assertRingOverFoot(list, plain);
