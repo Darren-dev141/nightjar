@@ -3,3 +3,4 @@
 - LG TVs: a full TV storage no longer makes Nightjar start without its paired PCs.
 - LG TVs: when the TV's decoder stops during a stream, Nightjar says so and offers Reconnect instead of showing a frozen picture.
 - LG TVs: a controller used in another app no longer operates Nightjar in the background.
+- LG TVs: the button that closes the Control Center no longer reaches the game.

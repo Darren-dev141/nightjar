@@ -180,6 +180,7 @@ impl<'a> App<'a> {
 
     pub(super) fn close_menu(&mut self) {
         self.overlay.open = false;
+        self.pads.forget_buttons();
         self.overlay.center.closed();
         self.overlay.page = MenuPage::Grid;
         self.overlay.menu_focus = None;

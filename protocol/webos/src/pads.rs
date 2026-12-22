@@ -550,6 +550,16 @@ impl Pads {
         }
     }
 
+    /// Forgets the buttons held in the Control Center as it closes: the press that closed it, still
+    /// down when a stick moves next, is not one for the game.
+    pub fn forget_buttons(&mut self) {
+        for pad in self.pads.values_mut() {
+            pad.raw_buttons = 0;
+            pad.clickpad_swallowed = 0;
+            pad.update(self.settings);
+        }
+    }
+
     /// Stops rumble on every connected controller (when opening the Control Center or ending a
     /// stream).
     pub fn stop_rumble(&self, sdl: &Sdl) {
@@ -1047,6 +1057,30 @@ mod tests {
                 (number, mask, buttons)
             })
             .collect()
+    }
+
+    #[test]
+    fn the_button_that_closed_the_control_center_never_reaches_the_game() {
+        let mut pads = Pads::default();
+        pads.pads.insert(2, test_pad(2, 0, 0));
+        let mut queue = InputQueue::new(&HostCapabilities {
+            app_version: [7, 1, 431, -1],
+            feature_flags: 0x03,
+            ..Default::default()
+        });
+        // B closes the menu on its press; the stick moves before B comes up.
+        pads.observe_button(2, pad::B, true);
+        pads.forget_buttons();
+        pads.axis(&mut queue, 2, pad::AXIS_LEFTX, 20_000);
+        pads.button(&mut queue, 2, pad::B, false);
+        let reports = drain_controller_reports(&mut queue);
+        assert!(!reports.is_empty());
+        assert!(reports.iter().all(|&(_, _, buttons)| buttons == 0), "{reports:?}");
+
+        // The next press is the game's again.
+        pads.button(&mut queue, 2, pad::B, true);
+        let reports = drain_controller_reports(&mut queue);
+        assert_eq!(reports.last().map(|r| r.2), Some(button::B as u16));
     }
 
     #[test]
