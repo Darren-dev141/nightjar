@@ -68,7 +68,7 @@ protocol/build-webos.sh
 
 ## Troubleshooting
 
-Nightjar writes `nightjar.log` (and `nightjar.log.1` from the run before) to its data folder. It keeps its pairing data and settings there too. **Settings** shows the folder's path at the bottom of the screen.
+Nightjar writes `nightjar.log` (and `nightjar.log.prev` from the run before) to its data folder. It keeps its pairing data and settings there too. **Settings** shows the folder's path at the bottom of the screen.
 
 - **Usual location:** `/media/developer/temp/nightjar/`. Open it in Dev Manager's **Files**. This folder is kept across restarts and reinstalls.
 - **Fallback:** if the TV doesn't let the app write there, the log goes to the next writable folder. The log's first lines list the folders it couldn't use.
