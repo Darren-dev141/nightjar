@@ -3,7 +3,7 @@
 
 use super::design_tokens as t;
 use super::frame::{self, Form};
-use super::stage::{self, Picture, Sharp};
+use super::stage::{Picture, Sharp};
 use super::*;
 use egui::TextureHandle;
 
@@ -13,6 +13,7 @@ mod shelves;
 pub(super) use hero::placed;
 pub(super) use hero::{Follow, Known, MainAction, game_lines, live_running};
 use shelves::Heading;
+pub(super) use shelves::cover_width;
 
 /// How many games Recently played holds.
 const RECENTS: usize = 12;
@@ -398,15 +399,6 @@ impl Launcher {
         (shelves::cover_width(ctx) * self.settings.home_card_size.scale()).round()
     }
 
-    /// What stands under a shelf's covers: nothing on a TV, whose stage names the focused game.
-    fn shelf_caption(&self, badges: impl IntoIterator<Item = Badge>) -> Caption<'static> {
-        if self.tv {
-            Caption::default()
-        } else {
-            Caption::for_row(badges)
-        }
-    }
-
     /// Covers side by side under their heading.
     #[allow(clippy::too_many_arguments)]
     fn shelf(
@@ -423,9 +415,9 @@ impl Launcher {
         let id = Id::unique(("shelf", heading.key));
         self.shelf_heading(ui, heading, gap);
         let top = ui.cursor().top() - shelves::HEAD_H;
-        let caption = self.shelf_caption(items.iter().map(|item| item.badge));
+        let caption = Caption::for_row(self.tv, items.iter().map(|item| item.badge));
         let width = self.shelf_cover(ui.ctx());
-        let size = vec2(width, cover_height(width) + caption_height(caption.lines));
+        let size = vec2(width, cover_height(width) + caption.height());
         let wants_first = std::mem::take(first);
         let mut pinned = Vec::new();
         for key in [&self.restore_key, &self.focused_key].into_iter().flatten() {
@@ -487,7 +479,7 @@ impl Launcher {
             said,
             view: leads,
         };
-        let games = || row.game_indices.iter().map(|&idx| &entries[idx]);
+        let games = || row.game_indices.iter().map(move |&idx| &entries[idx]);
         if self.settings.home_layout == HomeLayout::Rows || self.tv {
             let items: Vec<CoverItem<'_>> = games()
                 .map(|entry| CoverItem::of(entry, format!("{}:game:{}", row.key, entry.key)))
@@ -497,16 +489,16 @@ impl Launcher {
         }
         self.shelf_heading(ui, heading, gap);
         let list = self.settings.home_layout == HomeLayout::List;
-        let caption = Caption::for_row(games().map(badge_of));
+        let caption = Caption::for_row(self.tv, games().map(badge_of));
         let (columns, width) = if list {
             (1, ui.available_width().min(LIST_MAX_W))
         } else {
-            grid_up_to(ui.available_width(), self.cover_widest())
+            grid_up_to(ui.available_width(), self.cover_widest(ui.ctx()))
         };
         let height = if list {
             LIST_ROW_H
         } else {
-            cover_height(width) + caption_height(caption.lines)
+            cover_height(width) + caption.height()
         };
         let lines = count.div_ceil(columns);
         let wants_first = std::mem::take(first);
@@ -529,28 +521,34 @@ impl Launcher {
                 ui.set_max_width(width);
             }
             ui.spacing_mut().item_spacing.y = if list { 0.0 } else { GRID_ROW_GAP };
-            draw_culled_rows(ui, lines, height, &pinned, |ui, line| {
-                let start = line * columns;
-                let shown = &row.game_indices[start..(start + columns).min(count)];
-                if list {
-                    let entry = &entries[shown[0]];
-                    let played = console::last_played(entry, sources, &self.recents);
-                    let words = console::list_line(entry, played, now);
-                    let takes = wants_first && line == 0;
-                    self.library_line(ui, view, &row.key, entry, &words, takes, commands);
-                    return;
-                }
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = POSTER_GAP;
-                    for (n, &idx) in shown.iter().enumerate() {
-                        let entry = &entries[idx];
-                        let key = format!("{}:game:{}", row.key, entry.key);
-                        let item = CoverItem::of(entry, key);
-                        let takes = wants_first && line == 0 && n == 0;
-                        self.game_cover(ui, view, &item, caption, width, takes, commands);
+            draw_culled_rows(
+                ui,
+                lines,
+                |_| height,
+                &pinned,
+                |ui, line| {
+                    let start = line * columns;
+                    let shown = &row.game_indices[start..(start + columns).min(count)];
+                    if list {
+                        let entry = &entries[shown[0]];
+                        let played = console::last_played(entry, sources, &self.recents);
+                        let words = console::list_line(entry, played, now);
+                        let takes = wants_first && line == 0;
+                        self.library_line(ui, view, &row.key, entry, &words, takes, commands);
+                        return;
                     }
-                });
-            });
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = POSTER_GAP;
+                        for (n, &idx) in shown.iter().enumerate() {
+                            let entry = &entries[idx];
+                            let key = format!("{}:game:{}", row.key, entry.key);
+                            let item = CoverItem::of(entry, key);
+                            let takes = wants_first && line == 0 && n == 0;
+                            self.game_cover(ui, view, &item, caption, width, takes, commands);
+                        }
+                    });
+                },
+            );
         });
     }
 
@@ -562,7 +560,7 @@ impl Launcher {
         ui: &mut Ui,
         view: &View<'_>,
         item: &CoverItem<'_>,
-        caption: Caption<'_>,
+        caption: Caption,
         width: f32,
         first: bool,
         commands: &mut Vec<Command>,

@@ -117,7 +117,7 @@ impl Launcher {
     pub(super) fn app_slots(&self, ui: &Ui, count: usize) -> AppSlots {
         let room = ui.available_width();
         if !(1..=6).contains(&count) {
-            let (columns, width) = grid_up_to(room, self.cover_widest());
+            let (columns, width) = grid_up_to(room, self.cover_widest(ui.ctx()));
             return AppSlots {
                 columns,
                 width,

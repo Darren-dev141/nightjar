@@ -2925,3 +2925,6 @@
 ["{}. Choose another Video codec. To keep PyroWave, set PyroWave decoder to CPU in Settings › Debug.", "{}。別の映像コーデックを選んでください。PyroWave を使い続けるには、[設定] › [デバッグ] で PyroWaveデコーダーを CPU にしてください。"]
 ["No PC answered at this address. Check it, and that the PC is on and its streaming app is running.", "このアドレスで応答した PC はありません。アドレスと、PC の電源が入っていてストリーミングアプリが起動していることを確認してください。"]
 ["The stream stopped when you left Nightjar. The game is still running on the PC.", "Nightjar を離れたため、ストリームが停止しました。ゲームは PC 上で実行され続けています。"]
+["Running on {}", "{} で実行中"]
+["{} played", "プレイ時間 {}"]
+["Favourite", "お気に入り"]

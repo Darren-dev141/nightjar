@@ -7,7 +7,7 @@ impl Launcher {
     /// that say where it leads, on a phone an icon in the page's top row, on iPhone Duo under its rail. A TV's
     /// remote has a key for it. `top` is where the window starts on the page. Says whether it takes a line under
     /// the bar.
-    pub(super) fn way_back(&mut self, ui: &mut Ui, view: &View<'_>, top: f32) -> bool {
+    pub(in crate::ui) fn way_back(&mut self, ui: &mut Ui, view: &View<'_>, top: f32) -> bool {
         const REACH: f32 = 14.0;
         const WIDEST: f32 = 320.0;
         if self.tv || !self.has_back() {
@@ -54,7 +54,7 @@ impl Launcher {
     }
 
     /// Whether this page has its way back on a line of its own under the bar.
-    pub(super) fn back_takes_a_line(&self, ctx: &egui::Context) -> bool {
+    pub(in crate::ui) fn back_takes_a_line(&self, ctx: &egui::Context) -> bool {
         !self.tv && self.has_back() && Form::of(ctx) != Form::Phone && safe_area::duo(ctx).is_none()
     }
 

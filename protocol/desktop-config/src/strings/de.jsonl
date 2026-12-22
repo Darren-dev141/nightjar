@@ -2925,3 +2925,6 @@
 ["{}. Choose another Video codec. To keep PyroWave, set PyroWave decoder to CPU in Settings › Debug.", "{}. Wähle einen anderen Videocodec. Um PyroWave zu behalten, stelle PyroWave-Decoder unter Einstellungen › Debug auf CPU."]
 ["No PC answered at this address. Check it, and that the PC is on and its streaming app is running.", "Unter dieser Adresse hat kein PC geantwortet. Prüfe sie und ob der PC eingeschaltet ist und seine Streaming-App läuft."]
 ["The stream stopped when you left Nightjar. The game is still running on the PC.", "Der Stream wurde beendet, als du Nightjar verlassen hast. Das Spiel läuft auf dem PC weiter."]
+["Running on {}", "Läuft auf {}"]
+["{} played", "{} gespielt"]
+["Favourite", "Favorit"]

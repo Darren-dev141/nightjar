@@ -26,7 +26,7 @@ pub(super) struct Heading<'a> {
 }
 
 /// How wide a cover on a shelf is, before the player's own size for covers.
-pub(super) fn cover_width(ctx: &egui::Context) -> f32 {
+pub(in crate::ui) fn cover_width(ctx: &egui::Context) -> f32 {
     let height = ctx.content_rect().height();
     match Form::of(ctx) {
         Form::Phone => 128.0,

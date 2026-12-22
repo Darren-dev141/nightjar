@@ -178,7 +178,12 @@ impl Launcher {
     }
 
     /// Every game of every PC under its filter chips: All, Installed, each store, Other apps.
-    pub(super) fn all_games(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
+    pub(in crate::ui) fn all_games(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        commands: &mut Vec<Command>,
+    ) {
         let sources: Vec<Source> = view.hosts.list.iter().map(Source::of).collect();
         let library = self.library.get(&sources, &self.hidden_games);
         let (entries, hidden) = (library.shown(), library.hidden());
@@ -204,7 +209,7 @@ impl Launcher {
                     tr("Loading the games…"),
                     LOADING_ROWS,
                     true,
-                    self.cover_widest(),
+                    self.cover_widest(ui.ctx()),
                 );
                 return;
             }
@@ -659,8 +664,8 @@ impl Launcher {
             });
             return;
         }
-        let (columns, width) = grid_up_to(ui.available_width(), self.cover_widest());
-        ui.spacing_mut().item_spacing.y = GRID_ROW_GAP;
+        let (columns, width) = grid_up_to(ui.available_width(), self.cover_widest(ui.ctx()));
+        ui.spacing_mut().item_spacing.y = if self.tv { POSTER_GAP } else { GRID_ROW_GAP };
         let total_rows = shown.len().div_ceil(columns);
         let mut pinned = Vec::with_capacity(3);
         if self.focus_screen && self.restore_key.is_none() {
@@ -673,27 +678,27 @@ impl Launcher {
                 push_pinned_row(&mut pinned, Some(pos / columns));
             }
         }
+        let line_of = |row: usize| &shown[row * columns..((row + 1) * columns).min(shown.len())];
+        // A TV says the focused game's name in the page's heading.
+        let tv = self.tv;
+        let caption = |row: usize| {
+            let badges = line_of(row).iter().map(|&idx| home::badge_of(&pool[idx]));
+            Caption::for_row(tv, badges)
+        };
         let mut first = true;
         draw_culled_rows(
             ui,
             total_rows,
-            cover_height(width) + caption_height(2),
+            |row| cover_height(width) + caption(row).height(),
             &pinned,
             |ui, row_idx| {
-                let start = row_idx * columns;
-                let line = &shown[start..(start + columns).min(shown.len())];
+                let line = line_of(row_idx);
+                let caption = caption(row_idx);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = POSTER_GAP;
                     for (col_idx, &entry_idx) in line.iter().enumerate() {
                         let is_first = row_idx == 0 && col_idx == 0 && std::mem::take(&mut first);
                         let entry = &pool[entry_idx];
-                        // Its launcher under its name: this grid holds the games of all of them.
-                        let store = entry.best().store.as_deref();
-                        let store = store.map(|key| console::store_name(key, ""));
-                        let caption = Caption {
-                            lines: 2,
-                            about: store.as_deref(),
-                        };
                         let item = home::CoverItem::of(entry, format!("game:{}", entry.key));
                         self.game_cover(ui, view, &item, caption, width, is_first, commands);
                     }

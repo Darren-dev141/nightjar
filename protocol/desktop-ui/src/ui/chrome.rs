@@ -8,6 +8,7 @@ use super::*;
 use egui::Shape;
 
 mod back;
+mod head;
 mod hints;
 mod tabs;
 mod tools;

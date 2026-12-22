@@ -315,6 +315,56 @@ impl<'a> App<'a> {
                     self.dirty = true;
                 }
             }
+            Event::WideArt {
+                uuid,
+                app_id,
+                version,
+                art,
+            } => {
+                let egui = self.egui.clone();
+                if let Some(id) = self.id_of(&uuid)
+                    && let Some(host) = self.model.get_mut(id)
+                    && host.hero_art_versions.get(&app_id) == Some(&version)
+                {
+                    let art = match art {
+                        Some((image, prepared)) => {
+                            let texture = egui.load_texture(
+                                format!("wide-{id}-{app_id}"),
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            );
+                            nightjar_desktop_ui::ambient::register_prepared(
+                                &egui,
+                                Some(texture.id()),
+                                None,
+                                prepared,
+                            );
+                            self.art_landed = true;
+                            Art::Ready(texture)
+                        }
+                        None => Art::Missing,
+                    };
+                    Arc::make_mut(&mut host.hero_art).insert(app_id, art);
+                    Arc::make_mut(&mut host.hero_art_retry).remove(&app_id);
+                    self.dirty = true;
+                }
+            }
+            Event::WideArtFailed {
+                uuid,
+                app_id,
+                version,
+            } => {
+                if let Some(id) = self.id_of(&uuid)
+                    && let Some(host) = self.model.get_mut(id)
+                    && host.hero_art_versions.get(&app_id) == Some(&version)
+                    && matches!(host.hero_art.get(&app_id), Some(Art::Loading))
+                {
+                    Arc::make_mut(&mut host.hero_art).insert(app_id, Art::Missing);
+                    Arc::make_mut(&mut host.hero_art_retry)
+                        .insert(app_id, Instant::now() + ART_RETRY_INTERVAL);
+                    self.dirty = true;
+                }
+            }
             Event::Quit { uuid, result } => {
                 if let Err(e) = result {
                     self.launcher.message("The game was not closed", e);

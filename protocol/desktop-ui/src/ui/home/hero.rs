@@ -354,7 +354,8 @@ impl Launcher {
         let main = self.main_action(host, game, state);
         let more = height + ACTION_GAP;
         let retry = tr("Try again");
-        let retry_face = Face::new(Some(Icon::Refresh), retry, Tone::Quiet, Size::STAGE).on_art();
+        let retry_face =
+            Face::new(Some(Icon::Refresh), retry, Tone::Quiet, Size::STAGE).on_art(placed.over_art);
         let retry_w = if problem {
             retry_face.width(ui) + ACTION_GAP
         } else {
@@ -368,7 +369,8 @@ impl Launcher {
         };
         let play_rect = Rect::from_min_size(room.min, vec2(width, height));
         let id = Id::unique("hero-play");
-        let play = button_in(ui, play_rect, id, main.face(), main.enabled);
+        let face = main.face().on_art(placed.over_art);
+        let play = button_in(ui, play_rect, id, face, main.enabled);
         let takes = *first && main.enabled;
         if takes {
             *first = false;
@@ -380,18 +382,17 @@ impl Launcher {
                 None => self.press_play(host, game, state, commands),
             }
         }
-        let menu = GameTarget::Library {
-            app: game.app_id,
-            favourite: false,
-        };
-        let menu = Dialog::GameMenu {
+        let menu = || Dialog::GameMenu {
             host: host.id,
-            game: menu,
+            game: GameTarget::Library {
+                app: game.app_id,
+                favourite: false,
+            },
         };
         if main.needs.is_none()
             && let Some(anchor) = menu_request_going(ui, &play, None, main.said)
         {
-            self.open_menu(menu.clone(), anchor, "hero-play".into());
+            self.open_menu(menu(), anchor, "hero-play".into());
         }
         let mut x = play_rect.right() + ACTION_GAP;
         if problem {
@@ -406,14 +407,14 @@ impl Launcher {
         let rect = Rect::from_min_size(pos2(x, room.top()), Vec2::splat(height));
         let face = Face::new(Some(Icon::Dots), "", Tone::Quiet, Size::STAGE)
             .said(tr("Options"))
-            .on_art();
+            .on_art(placed.over_art);
         let options = button_in(ui, rect, Id::unique("hero-options"), face, true)
             .on_hover_text(tr("Options"));
         self.focus_item(&options, "hero-options", std::mem::take(first));
         let asked = menu_request_going(ui, &options, None, en("Options"));
         let pressed = options.clicked().then_some(Anchor::Below(rect));
         if let Some(anchor) = asked.or(pressed) {
-            self.open_menu(menu, anchor, "hero-options".into());
+            self.open_menu(menu(), anchor, "hero-options".into());
         }
     }
 
