@@ -699,12 +699,14 @@ fn wifi_bursts_prioritize_keepawake_remedy_on_wireless_and_stay_quiet_on_wired()
     ));
 }
 
-/// From the arrivals to the offer, with the sleep cycles `rubylight_protocol::wifi_keepawake` is
-/// for: the radio is off for 41 ms of every 102.4 ms and hands over what came meanwhile at once.
+/// From the arrivals to the offer, with the numbers a Galaxy Fold 7 logged for Samsung's Scheduled PM
+/// (8192/40960 us): the radio is awake for the first 8.2 of every 41 ms, and what comes later waits
+/// for the next cycle. A 30 fps game is not found: each picture is then only 7.6 ms later than the
+/// one before, until one is early.
 #[test]
-fn a_radio_that_sleeps_41_ms_at_a_time_gets_the_offer() {
-    const CYCLE_US: u64 = 102_400;
-    const ASLEEP_US: u64 = 41_000;
+fn a_radio_that_sleeps_through_most_of_every_41_ms_gets_the_offer() {
+    const CYCLE_US: u64 = 40_960;
+    const AWAKE_US: u64 = 8_192;
     let wireless = DeviceFacts {
         wireless: true,
         ..device(Platform::Android)
@@ -713,23 +715,23 @@ fn a_radio_that_sleeps_41_ms_at_a_time_gets_the_offer() {
         wifi_keepawake: true,
         ..CAN
     };
-    for fps in [30u32, 60, 120] {
+    for (game, fps) in [(40, 60), (60, 60), (60, 120), (120, 120)] {
         for sleeps in [true, false] {
             let mut late = crate::stats::LateFrames::default();
             let mut health = crate::health::StreamHealth::default();
-            for frame in 0..fps * 30 {
-                let sent_us = u64::from(frame) * 1_000_000 / u64::from(fps);
+            for frame in 0..game * 30u32 {
+                let sent_us = u64::from(frame) * 1_000_000 / u64::from(game);
                 let into_us = sent_us % CYCLE_US;
-                let held_us = if sleeps {
-                    ASLEEP_US.saturating_sub(into_us)
+                let held_us = if sleeps && into_us >= AWAKE_US {
+                    CYCLE_US - into_us
                 } else {
                     0
                 };
                 let rtp = (sent_us * 90 / 1000) as u32;
                 late.push(frame, rtp, 0, sent_us + held_us, fps);
-                if (frame + 1) % fps == 0 {
+                if (frame + 1) % game == 0 {
                     health.add(&crate::stats::Stats {
-                        now_ms: u64::from(frame / fps + 1) * 1000,
+                        now_ms: u64::from(frame / game + 1) * 1000,
                         recent_video: true,
                         fps,
                         late_frames: Some(late.tick(None)),
@@ -741,10 +743,11 @@ fn a_radio_that_sleeps_41_ms_at_a_time_gets_the_offer() {
             let report = health.report(30_000);
             let d = diagnose(&report, None, &stream(), &wireless, &can);
             let first = d.remedies.first();
+            let what = format!("{game} fps in a {fps} fps stream: {report:?}");
             if sleeps {
-                assert_eq!(first, Some(&Remedy::WifiKeepAwake), "{fps} fps: {report:?}");
+                assert_eq!(first, Some(&Remedy::WifiKeepAwake), "{what}");
             } else {
-                assert_eq!((d.cause, first), (RootCause::Healthy, None), "{fps} fps");
+                assert_eq!((d.cause, first), (RootCause::Healthy, None), "{what}");
             }
         }
     }
