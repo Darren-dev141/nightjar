@@ -186,6 +186,15 @@ pub(super) fn app_grid(count: i32, running: i32) -> Frames {
     f
 }
 
+/// Where the control that has the focus stands.
+pub(super) fn focused_rect(f: &Frames) -> Rect {
+    f.ctx
+        .memory(|m| m.focused())
+        .and_then(|id| f.ctx.read_response(id))
+        .expect("something has the focus")
+        .rect
+}
+
 /// The top bar over Den's page, with Attic not paired and Cellar asleep. Ids in that order.
 pub(super) fn three_pcs() -> (Frames, [u64; 3]) {
     let mut attic = record("Attic", false, false);

@@ -177,6 +177,24 @@ impl Launcher {
         ui.add_space(space::L);
     }
 
+    /// What a TV's head says of all games: how many there are, and the one that has the focus with the word
+    /// that would stand under it.
+    pub(in crate::ui) fn all_games_named(&self, view: &View<'_>) -> (usize, Option<Named>) {
+        let sources: Vec<Source> = view.hosts.list.iter().map(Source::of).collect();
+        let library = self.library.get(&sources, &self.hidden_games);
+        let games = library.shown();
+        let focused = self
+            .focused_key
+            .as_deref()
+            .and_then(|key| key.strip_prefix("game:"))
+            .and_then(|key| games.iter().find(|game| game.key == key))
+            .map(|game| Named {
+                name: game.title.clone(),
+                says: home::badge_of(game).words(),
+            });
+        (games.len(), focused)
+    }
+
     /// Every game of every PC under its filter chips: All, Installed, each store, Other apps.
     pub(in crate::ui) fn all_games(
         &mut self,
@@ -664,9 +682,9 @@ impl Launcher {
             });
             return;
         }
-        let (columns, width) = grid_up_to(ui.available_width(), self.cover_widest(ui.ctx()));
-        ui.spacing_mut().item_spacing.y = if self.tv { POSTER_GAP } else { GRID_ROW_GAP };
-        let total_rows = shown.len().div_ceil(columns);
+        let grid = CoverGrid::on(ui, self.cover_widest(ui.ctx()));
+        let width = grid.width;
+        ui.spacing_mut().item_spacing.y = grid.row_gap;
         let mut pinned = Vec::with_capacity(3);
         if self.focus_screen && self.restore_key.is_none() {
             push_pinned_row(&mut pinned, Some(0));
@@ -675,10 +693,10 @@ impl Launcher {
             if let Some(game_key) = wanted.strip_prefix("game:")
                 && let Some(pos) = shown.iter().position(|&idx| pool[idx].key == game_key)
             {
-                push_pinned_row(&mut pinned, Some(pos / columns));
+                push_pinned_row(&mut pinned, Some(pos / grid.columns));
             }
         }
-        let line_of = |row: usize| &shown[row * columns..((row + 1) * columns).min(shown.len())];
+        let line_of = |row: usize| &shown[grid.row(row, shown.len())];
         // A TV says the focused game's name in the page's heading.
         let tv = self.tv;
         let caption = |row: usize| {
@@ -688,14 +706,14 @@ impl Launcher {
         let mut first = true;
         draw_culled_rows(
             ui,
-            total_rows,
+            grid.rows(shown.len()),
             |row| cover_height(width) + caption(row).height(),
             &pinned,
             |ui, row_idx| {
                 let line = line_of(row_idx);
                 let caption = caption(row_idx);
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = POSTER_GAP;
+                    ui.spacing_mut().item_spacing.x = grid.gap;
                     for (col_idx, &entry_idx) in line.iter().enumerate() {
                         let is_first = row_idx == 0 && col_idx == 0 && std::mem::take(&mut first);
                         let entry = &pool[entry_idx];

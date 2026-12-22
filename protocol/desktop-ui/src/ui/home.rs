@@ -488,17 +488,22 @@ impl Launcher {
         self.shelf_heading(ui, heading, gap);
         let list = self.settings.home_layout == HomeLayout::List;
         let caption = Caption::for_row(self.tv, games().map(badge_of));
-        let (columns, width) = if list {
-            (1, ui.available_width().min(LIST_MAX_W))
+        let grid = if list {
+            CoverGrid {
+                columns: 1,
+                width: ui.available_width().min(LIST_MAX_W),
+                gap: 0.0,
+                row_gap: 0.0,
+            }
         } else {
-            grid_up_to(ui.available_width(), self.cover_widest(ui.ctx()))
+            CoverGrid::on(ui, self.cover_widest(ui.ctx()))
         };
         let height = if list {
             LIST_ROW_H
         } else {
-            cover_height(width) + caption.height()
+            cover_height(grid.width) + caption.height()
         };
-        let lines = count.div_ceil(columns);
+        let lines = grid.rows(count);
         let wants_first = std::mem::take(first);
         let mut pinned = Vec::with_capacity(3);
         if wants_first && self.focus_screen && self.restore_key.is_none() && lines > 0 {
@@ -510,23 +515,22 @@ impl Launcher {
                 .and_then(|rest| rest.strip_prefix(":game:"))
             {
                 let at = games().position(|entry| entry.key == key);
-                push_pinned_row(&mut pinned, at.map(|at| at / columns));
+                push_pinned_row(&mut pinned, at.map(|at| at / grid.columns));
             }
         }
         let now = hero::unix_now();
         ui.push_id(&row.key, |ui| {
             if list {
-                ui.set_max_width(width);
+                ui.set_max_width(grid.width);
             }
-            ui.spacing_mut().item_spacing.y = if list { 0.0 } else { GRID_ROW_GAP };
+            ui.spacing_mut().item_spacing.y = grid.row_gap;
             draw_culled_rows(
                 ui,
                 lines,
                 |_| height,
                 &pinned,
                 |ui, line| {
-                    let start = line * columns;
-                    let shown = &row.game_indices[start..(start + columns).min(count)];
+                    let shown = &row.game_indices[grid.row(line, count)];
                     if list {
                         let entry = &entries[shown[0]];
                         let played = console::last_played(entry, sources, &self.recents);
@@ -536,12 +540,13 @@ impl Launcher {
                         return;
                     }
                     ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = POSTER_GAP;
+                        ui.spacing_mut().item_spacing.x = grid.gap;
                         for (n, &idx) in shown.iter().enumerate() {
                             let entry = &entries[idx];
                             let key = format!("{}:game:{}", row.key, entry.key);
                             let item = CoverItem::of(entry, key);
                             let takes = wants_first && line == 0 && n == 0;
+                            let width = grid.width;
                             self.game_cover(ui, view, &item, caption, width, takes, commands);
                         }
                     });

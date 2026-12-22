@@ -189,7 +189,8 @@ pub struct Launcher {
     length_filter: Option<nightjar_policy::game_info::library::Length>,
     /// Currently open inverted filter/sort popover on All games, if any.
     pub(crate) library_popover: Option<LibraryPopover>,
-    /// All games' drop-downs stand on a line of their own: its title leaves them no room beside it.
+    /// What a library page's head has beside its title stands on a line of its own: All games' drop-downs, a
+    /// PC's running game.
     tools_below: bool,
     /// The SteamGridDB and IGDB keys as Settings → Advanced edits them; taken in when a field is left.
     pub game_info_keys: nightjar_policy::game_info::job::Keys,
@@ -764,6 +765,13 @@ impl Launcher {
                         let area = page_area(self.screen);
                         self.page_scrolled = stage_scroll(ui, area, to_top, |ui| {
                             self.game(ui, &view, host, app, &mut commands);
+                        });
+                    }
+                    Screen::Apps(id) if self.library_staged(&view, id) => {
+                        let to_top = self.chrome_to_top();
+                        let area = page_area(self.screen);
+                        self.page_scrolled = stage_scroll(ui, area, to_top, |ui| {
+                            self.apps(ui, &view, id, &mut commands);
                         });
                     }
                     screen => {

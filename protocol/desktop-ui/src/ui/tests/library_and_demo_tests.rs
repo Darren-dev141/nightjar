@@ -886,17 +886,17 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
     let id = f.hosts.list[0].id;
     f.l.go(Screen::Apps(id));
     f.settle();
-    assert!(shows(&f, "View") && shows(&f, "Refresh"));
+    assert!(shows(&f, "Refresh"));
     let mut tabs = 0;
     while tool(&f).is_none() {
         f.press(Key::Tab);
         tabs += 1;
         assert!(tabs < 12, "Tab reaches it");
     }
-    // The list's View comes first, left of Refresh.
-    let sort = tool(&f).expect("View");
+    // Refresh comes first, View ends the row as on All games.
+    let at = tool(&f).expect("Refresh");
     f.press(Key::Tab);
-    let at = tool(&f).expect("it");
+    let sort = tool(&f).expect("View");
     assert_eq!(
         f.ctx
             .read_response(Id::unique(("apps-view", id)))
@@ -911,12 +911,15 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
             .rect,
         at
     );
-    assert!(sort.width() > sort.height() && at.width() > at.height());
-    assert!(sort.right() < at.left(), "{sort:?} {at:?}");
+    assert!(sort.width() == sort.height() && at.width() > at.height());
+    assert!(at.right() < sort.left(), "{sort:?} {at:?}");
     assert!(
-        at.right() > f.size.x - 120.0 && at.top() < 200.0,
-        "the head's right: {at:?}"
+        sort.right() > f.size.x - 60.0 && sort.top() < 200.0,
+        "the head's right: {sort:?}"
     );
+    f.ctx
+        .memory_mut(|m| m.request_focus(Id::unique(("apps-refresh", id))));
+    f.settle();
     assert!(
         f.press(Key::Enter)
             .iter()
@@ -946,7 +949,7 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
         .map(|p| p.1)
         .expect("Quit game");
     assert!(
-        quit.right() < sort.left() && sort.right() < at.left(),
+        quit.right() < at.left() && at.right() < sort.left(),
         "{quit:?} {sort:?} {at:?}"
     );
     // Resize without losing Refresh or the controls’ minimum touch targets.
@@ -960,8 +963,8 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
         .unwrap()
         .rect;
     assert_eq!(view.size(), Vec2::splat(48.0));
-    assert!(view.right() < narrow.left());
-    // No list, no second Refresh: the page's middle has it.
+    assert!(narrow.right() < view.left());
+    // No list, no second Refresh: the page's stage has it.
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(Vec::new()));
     assert_eq!(library::head_refresh(&f.hosts.list[0], None), None);
     f.hosts.list[0].apps = Apps::Failed("no".into());

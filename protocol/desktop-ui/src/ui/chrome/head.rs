@@ -6,39 +6,35 @@ impl Launcher {
     /// What names a page under the bar, None where a stage or the page itself does.
     fn page_name(&self, view: &View<'_>) -> Option<PageName> {
         let title = self.page_title(view)?;
-        if self.screen != Screen::AllGames {
-            return Some(PageName {
-                title,
-                ..Default::default()
-            });
-        }
-        let sources: Vec<Source> = view.hosts.list.iter().map(Source::of).collect();
-        let library = self.library.get(&sources, &self.hidden_games);
-        let games = library.shown();
-        let count = Some(games.len()).filter(|count| *count > 0);
+        let (count, focused) = match self.screen {
+            Screen::AllGames => self.all_games_named(view),
+            Screen::Apps(id) if self.work_host != Some(id) => self.apps_named(view, id),
+            _ => {
+                return Some(PageName {
+                    title,
+                    ..Default::default()
+                });
+            }
+        };
+        let count = (count > 0).then(|| count.to_string());
         if !self.tv {
             return Some(PageName {
                 title,
-                count,
+                aside: count,
                 ..Default::default()
             });
         }
-        // On a TV the game that has the focus is named here and not under its cover.
-        let focused = self
-            .focused_key
-            .as_deref()
-            .and_then(|key| key.strip_prefix("game:"))
-            .and_then(|key| games.iter().find(|game| game.key == key));
+        // On a TV the cover that has the focus is named here, with what other screens say under it.
         Some(match (focused, count) {
-            (Some(game), Some(count)) => PageName {
+            (Some(cover), Some(count)) => PageName {
                 over: Some(format!("{title} {count}")),
-                title: game.title.clone(),
-                count: None,
+                title: cover.name,
+                aside: cover.says.map(str::to_owned),
             },
-            _ => PageName {
+            (_, count) => PageName {
                 over: Some(String::new()),
                 title,
-                count,
+                aside: count,
             },
         })
     }
@@ -137,15 +133,15 @@ impl Launcher {
                 } else {
                     0.0
                 };
-                let count = name.count.map(|count| {
+                let aside = name.aside.map(|aside| {
                     let font = regular(text::LARGE_TITLE);
                     ui.painter()
-                        .layout_no_wrap(count.to_string(), font, *ON_SURFACE_VARIANT)
+                        .layout_no_wrap(aside, font, *ON_SURFACE_VARIANT)
                 });
-                let count_w = count.as_ref().map_or(0.0, |c| space::S + c.size().x);
-                let room = ui.available_width() - self.header_width - gap - count_w;
+                let aside_w = aside.as_ref().map_or(0.0, |a| space::S + a.size().x);
+                let room = ui.available_width() - self.header_width - gap - aside_w;
                 let title = title_galley(ui, &name.title, room.max(1.0));
-                let size = vec2(title.size().x + count_w, height);
+                let size = vec2(title.size().x + aside_w, height);
                 let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                 let heading = ui.interact(rect, Id::unique("page-title"), Sense::hover());
                 heading.widget_info(|| {
@@ -163,9 +159,9 @@ impl Launcher {
                 let at = pos2(rect.left(), middle - title.size().y / 2.0);
                 let end = at.x + title.size().x + space::S;
                 ui.painter().galley(at, title, *ON_SURFACE);
-                if let Some(count) = count {
-                    let at = pos2(end, middle - count.size().y / 2.0);
-                    ui.painter().galley(at, count, *ON_SURFACE_VARIANT);
+                if let Some(aside) = aside {
+                    let at = pos2(end, middle - aside.size().y / 2.0);
+                    ui.painter().galley(at, aside, *ON_SURFACE_VARIANT);
                 }
                 self.actions(ui, view, commands);
             });
@@ -180,8 +176,8 @@ struct PageName {
     /// A small line over the title; an empty one keeps its room.
     over: Option<String>,
     title: String,
-    /// How many of what the title names there are.
-    count: Option<usize>,
+    /// After the title in quieter ink: how many of what it names there are, or how the named one stands.
+    aside: Option<String>,
 }
 
 /// A page's title in one line, a little smaller where `room` is short of it.

@@ -1,12 +1,11 @@
-//! What cards and lines of games share: their painting, a PC's state, menus, and rows drawn only on screen.
+//! What cards and lines of games share: how a menu is asked for, a PC's state, rows drawn only on screen, and
+//! a game as a line of a list.
 
 use super::design_tokens as t;
 use super::*;
 
 /// The gap between cards.
 pub(super) const CARD_GAP: f32 = 16.0;
-/// The card's inner margin left and right of its status and detail lines.
-pub(super) const CARD_PAD: f32 = 20.0;
 
 /// WCAG relative luminance of an opaque colour.
 #[cfg(test)]
@@ -76,48 +75,6 @@ pub(super) fn hint_said(ctx: &egui::Context) -> Option<&'static str> {
     ctx.data(|d| d.get_temp::<(u64, &'static str)>(Id::unique("hint-focus")))
         .filter(|said| said.0 == pass)
         .map(|said| said.1)
-}
-
-/// A card's surface: one step lighter while pointed at or focused, two while pressed, the outline
-/// high contrast gives every control.
-pub(super) fn card_fill(painter: &egui::Painter, rect: Rect, response: &Response) {
-    let ctx = painter.ctx();
-    let r = f32::from(radius::PANEL);
-    let mut shapes = Vec::new();
-    glass::group(&mut shapes, ctx, rect, r, group_fill());
-    lift_shapes(
-        &mut shapes,
-        ctx,
-        rect,
-        r,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-    );
-    painter.extend(shapes);
-}
-
-/// One line of a card at `y` from its top, cut with "…" at the card's padding. True when it was cut.
-pub(super) fn card_line(
-    painter: &egui::Painter,
-    card: Rect,
-    y: f32,
-    text: &str,
-    font: egui::FontId,
-    color: Color32,
-) -> bool {
-    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(card.width() - 2.0 * CARD_PAD);
-    let galley = painter.layout_job(job);
-    let cut = galley.elided;
-    painter.galley(
-        Pos2::new(
-            card.left() + CARD_PAD,
-            card.top() + y - galley.size().y / 2.0,
-        ),
-        galley,
-        color,
-    );
-    cut
 }
 
 /// What a PC's card says of it: the words, their colour, and the colour of the dot's ring. The words

@@ -851,49 +851,52 @@ fn paired_apps() -> Frames {
 }
 
 #[test]
-fn compact_options_are_visible_at_rest_and_never_launch_the_app() {
+fn an_apps_options_open_from_its_cover_and_never_start_it() {
     let mut f = paired_apps();
-    let host = f.hosts.list[0].id;
-    let app = Id::unique(("cover-in", host, 2_i32)).with("app-card");
-    let menu = app.with("options");
-    let body = f.ctx.read_response(app).unwrap().rect;
-    let dots = f.ctx.read_response(menu).unwrap().rect;
-    assert!(body.right() <= dots.left() && dots.width() >= 48. && dots.height() >= 48.);
-    assert!(shows(&f, "Play") && shows(&f, "View only"));
+    assert!(
+        shows(&f, "View only"),
+        "what a control does stands under it: {:?}",
+        f.drawn
+    );
     let nodes = &f.access.as_ref().unwrap().nodes;
-    for (id, label) in [
-        (app, "Remote Monitor, View only"),
-        (menu, "Options, Remote Monitor"),
-    ] {
-        let (_, node) = nodes
-            .iter()
-            .find(|(key, _)| *key == id.accesskit_id())
-            .unwrap();
-        assert_eq!(node.label(), Some(label));
-        assert!(node.supports_action(egui::accesskit::Action::Click));
-    }
-    no_start(&f.click_at(dots.center(), egui::PointerButton::Primary));
-    assert!(matches!(
-        f.l.dialog,
-        Dialog::GameMenu {
-            game: GameTarget::Classic { app: 2 },
-            ..
-        }
-    ));
-    assert!(shows(&f, "Game settings"));
-    f.press(Key::Escape);
+    assert!(nodes.iter().any(|(_, node)| {
+        node.label() == Some("Remote Monitor, View only")
+            && node.supports_action(egui::accesskit::Action::Click)
+    }));
+    f.press(Key::ArrowRight);
     assert_eq!(f.l.focused_key.as_deref(), Some("app:2"));
+    let cover = f.ctx.memory(|m| m.focused()).unwrap();
+    let body = focused_rect(&f);
+    let opens = |f: &mut Frames, how: &str| {
+        assert!(
+            matches!(
+                f.l.dialog,
+                Dialog::GameMenu {
+                    game: GameTarget::Classic { app: 2 },
+                    ..
+                }
+            ),
+            "{how}"
+        );
+        assert!(shows(f, "Game settings"), "{how}: {:?}", f.drawn);
+        f.press(Key::Escape);
+        assert_eq!(f.l.focused_key.as_deref(), Some("app:2"), "{how}");
+    };
+    no_start(&f.press(Key::F2));
+    opens(&mut f, "the key");
     no_start(&f.click_at(body.center(), egui::PointerButton::Secondary));
-    assert!(matches!(
-        f.l.dialog,
-        Dialog::GameMenu {
-            game: GameTarget::Classic { app: 2 },
-            ..
-        }
-    ));
-    f.press(Key::Escape);
-    let cmds = f.click_at(body.center(), egui::PointerButton::Primary);
-    assert!(cmds.iter().any(|c| matches!(
+    opens(&mut f, "a right-click");
+    f.frame(vec![egui::Event::PointerMoved(body.center())]);
+    let dots = f
+        .ctx
+        .read_response(cover.with("options"))
+        .expect("the pointer brings up the dots")
+        .rect;
+    no_start(&f.click_at(dots.center(), egui::PointerButton::Primary));
+    opens(&mut f, "the dots");
+    let start = pos2(body.center().x, body.top() + 40.0);
+    let commands = f.click_at(start, egui::PointerButton::Primary);
+    assert!(commands.iter().any(|c| matches!(
         c,
         Command::Launch {
             app: 2,
@@ -904,23 +907,31 @@ fn compact_options_are_visible_at_rest_and_never_launch_the_app() {
 }
 
 #[test]
-fn compact_cards_keep_their_places_and_their_actions_follow_the_host() {
+fn covers_keep_their_places_and_their_words_follow_the_host() {
     let mut f = paired_apps();
+    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
+    no_start(&f.settle());
     let desktop = f.ctx.memory(|m| m.focused()).unwrap();
-    let place = f.ctx.read_response(desktop).unwrap().rect;
+    let place = focused_rect(&f);
+    assert!(shows(&f, "Play"), "what A does: {:?}", f.drawn);
     let texture = cover_texture(&f, "desktop");
     Arc::make_mut(&mut f.hosts.list[0].art).insert(1, Art::Ready(texture));
     no_start(&f.settle());
     assert_eq!(place, f.ctx.read_response(desktop).unwrap().rect);
     assert!(shows(&f, "Desktop") && shows(&f, "Play"));
 
-    // Permission to list alone does not advertise an immediate launch.
+    // Permission to list alone does not promise a start.
     f.hosts.list[0].info = Some(answer(true, 0));
     no_start(&f.settle());
     assert!(!shows(&f, "Play"));
     f.hosts.list[0].info = Some(answer(true, 1));
     no_start(&f.settle());
     assert!(shows(&f, "Running") && !shows(&f, "Play"));
+    assert_eq!(
+        place.min,
+        f.ctx.read_response(desktop).unwrap().rect.min,
+        "what runs does not move the covers"
+    );
     let cmds = f.click_at(place.center(), egui::PointerButton::Primary);
     assert!(cmds.iter().any(|c| matches!(
         c,
@@ -942,29 +953,25 @@ fn compact_cards_keep_their_places_and_their_actions_follow_the_host() {
 }
 
 #[test]
-fn a_short_library_keeps_one_dpad_stop_per_app_and_larger_libraries_keep_their_posters() {
-    for count in 1..=7 {
+fn a_short_library_has_the_covers_of_a_long_one_with_one_dpad_stop_each() {
+    let size = focused_rect(&app_grid(15, 0)).size();
+    for count in 1..=9 {
         let mut f = app_grid(count, 0);
-        let focused = f.ctx.memory(|m| m.focused()).unwrap();
-        let rect = f.ctx.read_response(focused).unwrap().rect;
-        if count == 7 {
-            assert_eq!(rect.height(), cover_height(rect.width()));
-            continue;
-        }
-        assert!(rect.width() > rect.height());
+        assert_eq!(focused_rect(&f).size(), size, "{count}");
         if count >= 2 {
             f.press(Key::ArrowRight);
             assert_eq!(f.l.focused_key.as_deref(), Some("app:2"));
+            f.press(Key::ArrowLeft);
         }
-        if count == 6 {
+        if count > 7 {
             f.press(Key::ArrowDown);
-            assert_eq!(f.l.focused_key.as_deref(), Some("app:5"));
+            assert_eq!(f.l.focused_key.as_deref(), Some("app:8"));
         }
     }
 }
 
 #[test]
-fn television_library_keeps_focused_actions_clear_of_the_remote_hints() {
+fn a_tv_names_the_focused_app_in_the_head_and_its_action_in_the_hints() {
     let mut f = paired_apps();
     f.l.tv = true;
     f.l.input_source = crate::input_source::InputSource::Remote;
@@ -972,32 +979,35 @@ fn television_library_keeps_focused_actions_clear_of_the_remote_hints() {
     for (width, height) in [(960., 540.), (1280., 720.), (1920., 1080.)] {
         f.size = vec2(width, height);
         no_start(&f.settle());
-        let placed = visible(&f);
-        let heading = placed.iter().find(|(t, _)| t == "Library").unwrap().1;
+        let cover = focused_rect(&f);
+        let head = |f: &Frames, words: &str| {
+            visible(f)
+                .into_iter()
+                .find(|(t, r)| t == words && r.bottom() < cover.top())
+                .unwrap_or_else(|| panic!("{words} in the head at {width}: {:?}", f.drawn))
+                .1
+        };
         let refresh = f
             .ctx
             .read_response(Id::unique(("apps-refresh", host)))
             .unwrap()
             .rect;
-        assert!(refresh.height() >= 72.);
+        assert!(refresh.height() >= 48.);
+        let title = head(&f, "Desktop");
+        assert!(title.right() < refresh.left() && head(&f, "Studio PC 2").bottom() <= title.top());
+        let hints = visible(&f);
+        let hint = hints.iter().find(|(t, _)| t == "Options").unwrap().1;
+        assert!(!cover.intersects(hint), "{width} {cover:?} {hint:?}");
         assert!(
-            (heading.center().y - refresh.center().y).abs() <= 2.,
-            "{heading:?} {refresh:?}"
-        );
-        let menu = Id::unique(("cover-in", host, 2_i32))
-            .with("app-card")
-            .with("options");
-        let options = f.ctx.read_response(menu).unwrap().rect;
-        assert!(options.width() >= 72. && options.height() >= 72.);
-        let hint = placed.iter().find(|(t, _)| t == "Options").unwrap().1;
-        assert!(!options.intersects(hint), "{width} {options:?} {hint:?}");
-        assert!(
-            placed
+            hints
                 .iter()
                 .any(|(t, r)| t == "Play" && r.top() >= hint.top() - 3.)
         );
         no_start(&f.press(Key::ArrowRight));
         assert_eq!(f.l.focused_key.as_deref(), Some("app:2"));
+        no_start(&f.settle());
+        head(&f, "Remote Monitor");
+        head(&f, "View only");
         assert!(shows(&f, "Open"));
         no_start(&f.press(Key::ArrowLeft));
     }
@@ -1011,52 +1021,55 @@ fn television_library_keeps_focused_actions_clear_of_the_remote_hints() {
 }
 
 #[test]
-fn narrow_pc_libraries_keep_the_title_and_running_controls_clear_of_each_other() {
+fn pc_libraries_keep_the_title_and_the_running_game_clear_of_each_other() {
     let mut f = paired_apps();
     let host = f.hosts.list[0].id;
     f.l.settings.language = Language::German;
-    for width in [320., 375., 480., 560., 720., 1280.] {
+    for width in [320., 375., 480., 560., 720., 960., 1280.] {
         f.size = vec2(width, 720.);
         f.hosts.list[0].info = Some(answer(true, 1));
         no_start(&f.settle());
-        let heading = if width >= 800. {
-            tr("Library")
-        } else {
-            "Studio PC"
-        };
         let title = visible(&f)
             .into_iter()
-            .find(|(t, r)| t == heading && r.top() >= frame::page_top(&f.ctx))
+            .find(|(t, r)| t == "Studio PC" && r.top() >= frame::page_top(&f.ctx))
             .unwrap()
             .1;
         let at = |key| f.ctx.read_response(Id::unique((key, host))).unwrap().rect;
-        let resume = at("apps-resume");
-        let quit = at("apps-quit");
-        let card = f
-            .ctx
-            .read_response(Id::unique(("cover-in", host, 1_i32)).with("app-card"))
-            .unwrap()
-            .rect;
+        let cover = focused_rect(&f);
+        assert_eq!(f.l.focused_key.as_deref(), Some("app:1"));
+        let head: Vec<_> = visible(&f)
+            .into_iter()
+            .filter(|(_, r)| r.bottom() < cover.top())
+            .collect();
         assert!(f.ctx.content_rect().contains_rect(title));
-        assert!(!resume.intersects(quit));
-        for action in [resume, quit] {
+        let controls = ["apps-resume", "apps-quit", "apps-refresh", "apps-view"].map(at);
+        for (n, control) in controls.iter().enumerate() {
             assert!(
-                !action.intersects(title) && action.bottom() < card.top(),
-                "{width}: {action:?} {title:?} {card:?}"
+                !control.intersects(title) && control.bottom() < cover.top(),
+                "{width}: {control:?} {title:?} {cover:?}"
             );
-            assert!(f.ctx.content_rect().contains_rect(action));
+            assert!(control.width() >= 48. && control.height() >= 48.);
+            assert!(f.ctx.content_rect().contains_rect(*control));
+            assert!(
+                controls[..n]
+                    .iter()
+                    .all(|other| !other.intersects(*control))
+            );
         }
         assert!(
-            !visible(&f).iter().any(|(t, _)| t.contains('…')),
-            "{width}: {:?}",
-            visible(&f)
+            head.iter().filter(|(t, _)| t == "Desktop").count() == 1,
+            "{width}: what runs is named once: {head:?}"
+        );
+        assert!(
+            !head.iter().any(|(t, _)| t.contains('…')),
+            "{width}: {head:?}"
         );
     }
 }
 
 #[test]
 #[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
-fn compact_pc_library_screenshots() {
+fn pc_library_screenshots() {
     use crate::config::Theme;
     let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
         return;
@@ -1152,9 +1165,7 @@ fn compact_pc_library_screenshots() {
                 }));
         }
         if name == "options" {
-            let card = f.ctx.memory(|m| m.focused()).unwrap();
-            let dots = f.ctx.read_response(card.with("options")).unwrap();
-            f.click_at(dots.rect.center(), egui::PointerButton::Primary);
+            f.press(Key::F2);
         }
         f.settle();
         f.shoot(&dir, &format!("library-{name}"));

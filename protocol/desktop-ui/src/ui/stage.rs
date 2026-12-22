@@ -315,6 +315,26 @@ pub(super) fn line_galley(ui: &Ui, line: &Line, width: f32) -> std::sync::Arc<eg
     ui.painter().layout_job(job)
 }
 
+/// How wide a line that [`line_galley`] set is with its dot.
+pub(super) fn line_width(line: &Line, galley: &egui::Galley) -> f32 {
+    let indent = line.dot.map_or(0.0, |_| DOT + DOT_GAP);
+    indent + galley.size().x
+}
+
+/// [`paint_line`] for words that nothing else on the page says: a screen reader finds them under `id`.
+pub(super) fn say_line(
+    ui: &Ui,
+    id: Id,
+    at: Pos2,
+    line: &Line,
+    galley: std::sync::Arc<egui::Galley>,
+) {
+    let size = vec2(line_width(line, &galley), galley.size().y);
+    ui.interact(Rect::from_min_size(at, size), id, Sense::hover())
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &line.words));
+    paint_line(ui, at, line, galley);
+}
+
 /// Paints what [`line_galley`] set, with its dot.
 pub(super) fn paint_line(ui: &Ui, at: Pos2, line: &Line, galley: std::sync::Arc<egui::Galley>) {
     let mut left = at.x;
@@ -481,16 +501,18 @@ impl Stage<'_> {
 
         if let (Some(line), Some(galley)) = (&self.status, status) {
             let h = galley.size().y;
-            paint_line(ui, pos2(page.left(), y), line, galley);
+            let id = self.id.with("status");
+            say_line(ui, id, pos2(page.left(), y), line, galley);
             y += h + over_title;
         }
         let title_rect = Rect::from_min_size(pos2(page.left(), y), title.size());
         ui.painter().galley(title_rect.min, title, *ON_SURFACE);
         y = title_rect.bottom();
-        for (line, galley) in self.lines.iter().zip(lines) {
+        for (n, (line, galley)) in self.lines.iter().zip(lines).enumerate() {
             y += over_facts;
             let h = galley.size().y;
-            paint_line(ui, pos2(page.left(), y), line, galley);
+            let id = self.id.with(("line", n));
+            say_line(ui, id, pos2(page.left(), y), line, galley);
             y += h;
         }
         let row = top + plan.actions - Size::STAGE.height;

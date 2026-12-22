@@ -257,8 +257,8 @@ impl Launcher {
         }
     }
 
-    /// What the way back takes of the stage under the bar.
-    fn over_stage(&self, ctx: &egui::Context) -> f32 {
+    /// What the way back takes of a stage under the bar.
+    pub(super) fn over_stage(&self, ctx: &egui::Context) -> f32 {
         if self.back_takes_a_line(ctx) {
             t::SIZE_TOUCH_MIN + space::XS
         } else {

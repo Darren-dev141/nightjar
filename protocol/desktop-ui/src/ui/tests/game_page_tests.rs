@@ -445,7 +445,7 @@ fn backs_shadow_and_halo_leave_its_square() {
 }
 
 #[test]
-fn an_app_grid_has_seven_fixed_columns_and_no_labels_on_art() {
+fn an_app_grid_fills_its_rows_and_names_its_covers() {
     let mut f = app_grid(15, 0);
     let id = f.hosts.list[0].id;
     for app in 2..=15 {
@@ -454,59 +454,48 @@ fn an_app_grid_has_seven_fixed_columns_and_no_labels_on_art() {
     }
     Arc::make_mut(&mut f.hosts.get_mut(id).unwrap().art).insert(1, Art::Missing);
     f.settle();
-    let (_, width) = crate::ui::covers::grid(1184.0);
-    assert_eq!(width, 155.0, "seven columns at the design's width");
-    // Art says its own title; no line is drawn under it, but a tile still holds the name.
-    assert!(!shows(&f, "App 2"), "{:?}", f.drawn);
-    assert!(
-        f.drawn.iter().any(|t| t.contains("App 1")),
-        "a tile holds it: {:?}",
-        f.drawn
+    let (margin, right) = frame::margins(&f.ctx);
+    let room = f.size.x - margin - right;
+    let widest = crate::ui::covers::POSTER_MAX_W;
+    let grid = crate::ui::covers::CoverGrid::of(frame::Form::Desktop, room, widest);
+    assert_eq!(grid.columns, 7);
+    // Every cover has its name under it, one with art as much as one without.
+    for name in ["App 1", "App 2"] {
+        assert!(shows(&f, name), "{name}: {:?}", f.drawn);
+    }
+    let first = focused_rect(&f);
+    let words = crate::ui::covers::Caption::NAME.height();
+    let height = cover_height(grid.width) + words;
+    assert_eq!(
+        first.size(),
+        vec2(grid.width, height),
+        "the art and its name"
     );
-    // A screen reader still hears them all: the slot is a labelled button.
-    let first = f
-        .ctx
-        .memory(|m| m.focused())
-        .and_then(|i| f.ctx.read_response(i))
-        .expect("the first cover has focus")
-        .rect;
-    assert_eq!(first.size(), vec2(155.0, 232.0), "the slot is the cover");
-    assert_eq!(first.left(), 48.0, "at the margin");
+    assert_eq!(first.left(), margin, "at the margin");
     f.press(Key::ArrowRight);
-    let second = f
-        .ctx
-        .memory(|m| m.focused())
-        .and_then(|i| f.ctx.read_response(i))
-        .unwrap()
-        .rect;
-    assert_eq!(second.left() - first.right(), 16.0, "the columns' gap");
+    let second = focused_rect(&f);
+    assert_eq!(second.left() - first.right(), grid.gap, "the columns' gap");
     assert_eq!(second.top(), first.top());
     for _ in 0..5 {
         f.press(Key::ArrowRight);
     }
-    let last = f
-        .ctx
-        .memory(|m| m.focused())
-        .and_then(|i| f.ctx.read_response(i))
-        .unwrap()
-        .rect;
+    let last = focused_rect(&f);
     assert_eq!(
         (last.top(), last.left()),
-        (first.top(), first.left() + 6.0 * (155.0 + 16.0)),
+        (first.top(), first.left() + 6.0 * (grid.width + grid.gap)),
         "seven to a row"
+    );
+    assert!(
+        f.size.x - right - last.right() < grid.columns as f32,
+        "the row runs from margin to margin: {last:?}"
     );
     f.press(Key::ArrowDown);
     for _ in 0..6 {
         f.press(Key::ArrowLeft);
     }
-    let below = f
-        .ctx
-        .memory(|m| m.focused())
-        .and_then(|i| f.ctx.read_response(i))
-        .unwrap()
-        .rect;
+    let below = focused_rect(&f);
     assert_eq!(below.left(), first.left(), "the next row starts under it");
-    assert_eq!(below.top() - first.bottom(), 18.0, "the rows' gap");
+    assert_eq!(below.top() - first.bottom(), grid.row_gap, "the rows' gap");
 }
 
 #[test]
@@ -527,7 +516,7 @@ fn a_running_app_offers_resume_and_quit_game_beside_its_name() {
     assert_eq!(
         f.drawn.iter().filter(|t| **t == name).count(),
         2,
-        "its chip and its cover: {:?}",
+        "beside the buttons and under its cover: {:?}",
         f.drawn
     );
     assert!(
@@ -549,9 +538,11 @@ fn a_running_app_offers_resume_and_quit_game_beside_its_name() {
     };
     let (resume, quit) = (at(&f, "Resume"), at(&f, "Quit game"));
     assert!(resume.right() < quit.left(), "{resume:?} {quit:?}");
-    let (view, refresh) = (at(&f, "View"), at(&f, "Refresh"));
-    assert!(quit.right() < view.left() && view.right() < refresh.left());
-    assert!((quit.center().y - refresh.center().y).abs() < 2.0 && 1280.0 - refresh.right() < 100.0);
+    let id = f.hosts.list[0].id;
+    let tool = |key| f.ctx.read_response(Id::unique((key, id))).unwrap().rect;
+    let (refresh, view) = (tool("apps-refresh"), tool("apps-view"));
+    assert!(quit.right() < refresh.left() && refresh.right() < view.left());
+    assert!((quit.center().y - refresh.center().y).abs() < 2.0 && 1280.0 - view.right() < 60.0);
     // The row does not grow for them: what runs does not move the grid.
     let top = f
         .ctx
@@ -588,23 +579,30 @@ fn a_running_app_offers_resume_and_quit_game_beside_its_name() {
 }
 
 #[test]
-fn a_narrow_window_lets_the_running_name_go_before_the_title() {
+fn a_narrow_window_puts_the_running_game_under_the_title() {
     let mut f = app_grid(5, 3);
-    f.size = vec2(560.0, 700.0);
-    f.settle();
-    f.settle();
-    let name = "App 3";
-    assert!(shows(&f, "Den"), "the title stays: {:?}", f.drawn);
-    assert!(
-        shows(&f, "Resume") && shows(&f, "Quit game"),
-        "{:?}",
-        f.drawn
-    );
-    let chips = visible(&f)
-        .iter()
-        .filter(|(t, r)| *t == name && r.top() < 150.0)
-        .count();
-    assert_eq!(chips, 0, "no chip in the row: {:?}", visible(&f));
+    for (width, beside) in [(1280.0, true), (560.0, false)] {
+        f.size = vec2(width, 700.0);
+        f.settle();
+        f.settle();
+        let cover = focused_rect(&f);
+        let head = |words: &str| {
+            visible(&f)
+                .into_iter()
+                .filter(|(_, r)| r.top() >= frame::page_top(&f.ctx) && r.bottom() < cover.top())
+                .find(|(t, _)| t == words)
+                .unwrap_or_else(|| panic!("{words} at {width}: {:?}", visible(&f)))
+                .1
+        };
+        let (title, name, resume) = (head("Den"), head("App 3"), head("Resume"));
+        head("Quit game");
+        assert_eq!(name.top() < title.bottom(), beside, "{name:?} {title:?}");
+        assert_eq!(
+            resume.top() < title.bottom(),
+            beside,
+            "{resume:?} {title:?}"
+        );
+    }
 }
 
 #[test]
