@@ -317,8 +317,28 @@ struct EventListener {
     session_id: u64,
     /// The PC's HTTP port, which its stream's ports are counted from.
     http_port: u16,
+    /// Asks the PC why it ended the stream.
+    client: HostClient,
     events: Sender<Event>,
     media: Arc<MediaShared>,
+}
+
+/// How long the end of a stream waits for the PC's own reason, as the desktop's `REASON_WAIT`.
+const REASON_WAIT: Duration = Duration::from_secs(5);
+
+/// Reads what `ask` answers within `wait`; it ends on its own when it takes longer.
+fn answer_within(
+    wait: Duration,
+    ask: impl FnOnce() -> Option<String> + Send + 'static,
+) -> Option<String> {
+    let (sender, answer) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("end-reason".into())
+        .spawn(move || {
+            let _ = sender.send(ask());
+        })
+        .ok()?;
+    answer.recv_timeout(wait).ok().flatten()
 }
 
 impl Listener for EventListener {
@@ -346,14 +366,39 @@ impl Listener for EventListener {
 
     fn connection_terminated(&self, error: i32) {
         logf!("the stream ended with code {error}");
-        send_event(
-            &self.events,
-            Event::StreamEnded {
-                session_id: self.session_id,
-                code: error,
-                reason: termination_text(error, self.http_port),
-            },
-        );
+        let (events, session_id) = (self.events.clone(), self.session_id);
+        let ended = move |reason| {
+            send_event(
+                &events,
+                Event::StreamEnded {
+                    session_id,
+                    code: error,
+                    reason,
+                },
+            );
+        };
+        let text = termination_text(error, self.http_port);
+        // A stream the PC failed: it may say why, or that it was a guest's and the player ended it.
+        if let Some(text) = &text
+            && nightjar_policy::launch::host_ended_stream(error)
+        {
+            let (text, client, ended) = (text.clone(), self.client.detached(), ended.clone());
+            let told = std::thread::Builder::new()
+                .name("stream-ended".into())
+                .spawn(move || {
+                    let said = answer_within(REASON_WAIT, move || {
+                        client.server_info_https().ok()?.last_failure
+                    });
+                    if let Some(said) = &said {
+                        logf!("the PC reported: {said}");
+                    }
+                    ended(Some(failure_text::with_host_reason(text, said.as_deref())));
+                });
+            if told.is_ok() {
+                return;
+            }
+        }
+        ended(text);
     }
 
     fn control_event(&self, event: ControlEvent) {
@@ -929,6 +974,7 @@ fn connect(
     let listener = Arc::new(EventListener {
         session_id,
         http_port: info.external_port,
+        client: client.detached(),
         events: events.clone(),
         media: shared.clone(),
     });
@@ -1101,6 +1147,19 @@ mod tests {
             VIDEO_FORMAT_H264 | VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10
         );
         assert_eq!(offered_formats(Codec::H264, true), VIDEO_FORMAT_H264);
+    }
+
+    #[test]
+    fn a_pc_that_does_not_say_why_holds_the_end_only_so_long() {
+        let said = answer_within(Duration::from_secs(60), || Some("why".into()));
+        assert_eq!(said.as_deref(), Some("why"));
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let silent = answer_within(Duration::from_millis(1), move || {
+            let _ = held.recv();
+            Some("too late".into())
+        });
+        assert_eq!(silent, None);
+        drop(release);
     }
 
     #[test]

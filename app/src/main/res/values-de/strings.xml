@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">Android ARR: auf dieser Android-Version oder diesem Display nicht verfügbar. Die höchste Bildwiederholrate wird angefordert; Bilder warten weiter auf die nächste Bildwiederholung.</string>
     <string name="stream_host_action_failed">PC-Aktion fehlgeschlagen: %1$s</string>
     <string name="stream_quit_on_leave_failed">%1$s konnte auf dem PC nicht beendet werden und läuft weiter. %2$s</string>
-    <string name="host_launch_permission_denied">Erlaube App-Starts für dieses Gerät in der Web-UI des PCs.</string>
+    <string name="host_launch_permission_denied">Dieses Gerät kann nur einem Spiel beitreten, das auf diesem PC schon läuft. Um Spiele von hier zu starten oder zu beenden, erlaube ihm App-Starts in der Web-UI des PCs.</string>
     <string name="videoformat_pyrowave">PyroWave (braucht Unterstützung durch den PC)</string>
     <string name="settings">Einstellungen</string>
     <string name="settings_navigate_up">Zurück</string>

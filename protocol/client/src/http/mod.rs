@@ -95,8 +95,9 @@ pub use probe::{
 pub use remote_check::{ConnectionTestStats, REMOTE_CHECK_PROBES, RemoteCheck, RemoteOutcome};
 pub use session_guests::{
     FEATURE_GUEST_INVITES, FEATURE_SESSION_GUESTS, GUEST_CONTROLLER, GUEST_KEYBOARD_MOUSE,
-    GUEST_PERMISSIONS, GUEST_VIEW, GUESTS_POLL_MS, GuestAction, GuestRequest, INVITED_JOINS_ONLY,
-    InviteCreate, InviteCreated, SessionGuest, SessionGuests, guest_ended, join_refused,
+    GUEST_PERMISSIONS, GUEST_VIEW, GUESTS_POLL_MS, GuestAction, GuestNotice, GuestRequest,
+    INVITED_JOINS_ONLY, InviteCreate, InviteCreated, SessionGuest, SessionGuests, guest_ended,
+    guest_notice,
 };
 pub use transport::{HostClientCanceller, set_app_version};
 pub use usb::{

@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">Android ARR：此 Android 版本或屏幕不可用。正在请求最高刷新率；帧仍要等待下一次刷新。</string>
     <string name="stream_host_action_failed">电脑操作失败：%1$s</string>
     <string name="stream_quit_on_leave_failed">无法在电脑上退出 %1$s，它仍在运行。%2$s</string>
-    <string name="host_launch_permission_denied">请在电脑的网页界面中允许此设备启动应用。</string>
+    <string name="host_launch_permission_denied">此设备只能加入这台电脑上已在运行的游戏。要从这里启动或退出游戏，请在电脑的网页界面中允许此设备启动应用。</string>
     <string name="videoformat_pyrowave">PyroWave（需要电脑支持）</string>
     <string name="settings">设置</string>
     <string name="settings_navigate_up">向上导航</string>

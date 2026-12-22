@@ -9,6 +9,7 @@ import android.content.Context;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.video.SharpColor;
+import com.limelight.nativeapi.NativeGuests;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.HostHttpResponseException;
@@ -201,6 +202,9 @@ final class NvConnectionLaunch {
             return new LaunchFailure(messageId, context.getString(messageId));
         }
         String reason = e.getErrorMessage() == null ? "" : e.getErrorMessage().trim();
+        // A guest's refusal is a person's answer: no error number, and no settings of a PC that may be a friend's.
+        int guestText = NativeGuests.noticeText(reason);
+        if (guestText != 0) return new LaunchFailure(guestText, context.getString(guestText));
         int kind = NightjarSessionJni.classifyLaunchFailure(false, e.getErrorCode(), reason);
         if (kind == 1 || kind == 2) {
             String text = context.getString(R.string.startup_permission_denied);

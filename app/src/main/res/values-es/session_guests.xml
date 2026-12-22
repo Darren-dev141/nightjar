@@ -16,4 +16,12 @@
     <string name="guests_kick">Expulsar</string>
     <string name="guests_block">Bloquear</string>
     <string name="guests_failed">No se pudieron cambiar los invitados</string>
+    <string name="guest_denied">La persona que está jugando no te ha dejado entrar. Pregúntale y vuelve a intentarlo.</string>
+    <string name="guest_unanswered">Nadie ha respondido a tu solicitud para unirte. Pide a la persona que está jugando que elija «Dejar entrar» en su dispositivo y vuelve a intentarlo.</string>
+    <string name="guest_full">En este juego no caben más invitados. Vuelve a intentarlo cuando alguien haya salido.</string>
+    <string name="guest_game_ended">El juego ha terminado. Podrás volver a unirte cuando alguien juegue en este PC.</string>
+    <string name="guest_blocked">La persona que está jugando ha bloqueado este dispositivo en este juego. Podrás volver a pedirlo cuando inicie otro.</string>
+    <string name="guest_removed">La persona que está jugando te ha sacado del juego. Pregúntale antes de volver a unirte.</string>
+    <string name="guest_time_ended">Tu tiempo como invitado ha terminado. Pide a la persona que está jugando que te deje entrar de nuevo.</string>
+    <string name="guest_nothing_to_join">Solo puedes unirte a un juego que alguien esté jugando en este PC. Pide que inicien uno y selecciónalo aquí.</string>
 </resources>

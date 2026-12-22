@@ -1,5 +1,8 @@
 package com.limelight.nativeapi;
 
+import androidx.annotation.StringRes;
+
+import com.limelight.R;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.nvstream.jni.NightjarConsoleJni;
 
@@ -106,6 +109,26 @@ public final class NativeGuests {
      */
     public static boolean ended(String reason) {
         return reason != null && NightjarConsoleJni.guestsEnded(reason);
+    }
+
+    /**
+     * What the PC told a guest, or a device that asked to join, as this app says it; 0 when {@code message} is
+     * anything else (desktop's {@code failure_text::guest_text}).
+     */
+    @StringRes
+    public static int noticeText(String message) {
+        if (message == null) return 0;
+        switch (NightjarConsoleJni.guestNotice(message)) {
+            case 0: return R.string.guest_denied;
+            case 1: return R.string.guest_unanswered;
+            case 2: return R.string.guest_full;
+            case 3: return R.string.guest_game_ended;
+            case 4: return R.string.guest_blocked;
+            case 5: return R.string.guest_removed;
+            case 6: return R.string.guest_time_ended;
+            case 7: return R.string.guest_nothing_to_join;
+            default: return 0;
+        }
     }
 
     /** An invite just made: the link to send (a secret) and when it ends, in Unix seconds. */

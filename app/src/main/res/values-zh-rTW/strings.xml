@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">Android ARR：此 Android 版本或螢幕無法使用。正在要求最高更新率；幀仍要等待下一次更新。</string>
     <string name="stream_host_action_failed">電腦動作失敗：%1$s</string>
     <string name="stream_quit_on_leave_failed">無法在電腦上結束 %1$s，因此它仍在執行。%2$s</string>
-    <string name="host_launch_permission_denied">請在電腦的網頁 UI 中允許這部裝置啟動應用程式。</string>
+    <string name="host_launch_permission_denied">這部裝置只能加入這部電腦上已在執行的遊戲。若要從這裡啟動或結束遊戲，請在電腦的網頁 UI 中允許這部裝置啟動應用程式。</string>
     <string name="videoformat_pyrowave">PyroWave (需要電腦支援)</string>
     <string name="settings">設定</string>
     <string name="settings_navigate_up">向上瀏覽</string>

@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">Android ARR: この Android バージョンまたは画面では使えません。最高リフレッシュレートを要求します。フレームは次のリフレッシュを待ちます。</string>
     <string name="stream_host_action_failed">PC の操作に失敗しました: %1$s</string>
     <string name="stream_quit_on_leave_failed">PC 上の %1$s を終了できなかったため、まだ実行中です。%2$s</string>
-    <string name="host_launch_permission_denied">PC のウェブ UI で、このデバイスにアプリの起動を許可してください。</string>
+    <string name="host_launch_permission_denied">このデバイスは、この PC ですでに実行中のゲームに参加することしかできません。ここからゲームを開始または終了するには、PC のウェブ UI でアプリの起動を許可してください。</string>
     <string name="videoformat_pyrowave">PyroWave（PC の対応が必要）</string>
     <string name="settings">設定</string>
     <string name="settings_navigate_up">上へ移動</string>

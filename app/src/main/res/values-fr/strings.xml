@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Android : indisponible sur cette version d’Android ou cet écran. Demande de la fréquence maximale ; les images attendent toujours le prochain rafraîchissement.</string>
     <string name="stream_host_action_failed">Échec de l’action sur le PC : %1$s</string>
     <string name="stream_quit_on_leave_failed">Impossible de quitter %1$s sur le PC, il tourne donc toujours. %2$s</string>
-    <string name="host_launch_permission_denied">Autorisez cet appareil à lancer des applications dans l’interface Web du PC.</string>
+    <string name="host_launch_permission_denied">Cet appareil peut seulement rejoindre un jeu déjà en cours sur ce PC. Pour lancer ou quitter des jeux d’ici, autorisez-le à lancer des applications dans l’interface Web du PC.</string>
     <string name="videoformat_pyrowave">PyroWave (prise en charge par le PC requise)</string>
     <string name="settings">Paramètres</string>
     <string name="settings_navigate_up">Revenir en arrière</string>

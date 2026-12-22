@@ -378,7 +378,8 @@ public class GameRecoveryTest {
         for (int reason : new int[]{R.string.startup_not_paired, R.string.pc_another_answers,
                 R.string.stream_recovery_session_changed, R.string.startup_app_missing,
                 R.string.startup_resume_missing, R.string.startup_device_resolution_unsupported,
-                R.string.startup_launch_cancelled, R.string.input_only_other_game, R.string.startup_permission_denied}) {
+                R.string.startup_launch_cancelled, R.string.input_only_other_game, R.string.startup_permission_denied,
+                R.string.guest_denied, R.string.guest_blocked}) {
             Game game = recoveryGame();
             game.conn = new MuteConnection() {
                 @Override public int getStartupFailureMessage() { return reason; }
@@ -399,7 +400,8 @@ public class GameRecoveryTest {
                 assertEquals(game.getString(reason),
                         dialog.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString());
                 assertEquals("Desk", dialog.<android.widget.TextView>findViewById(R.id.conn_error_what).getText().toString());
-                assertEquals(reason == R.string.startup_permission_denied ? android.view.View.VISIBLE : android.view.View.GONE,
+                assertEquals(reason == R.string.startup_permission_denied || reason == R.string.guest_denied
+                                ? android.view.View.VISIBLE : android.view.View.GONE,
                         dialog.findViewById(R.id.conn_retry).getVisibility());
                 assertEquals(android.view.View.GONE, dialog.findViewById(R.id.conn_test).getVisibility());
                 assertEquals(reason == R.string.startup_device_resolution_unsupported

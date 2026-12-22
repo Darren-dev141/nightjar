@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Android: недоступно в этой версии Android или на этом экране. Запрашивается максимальная частота; кадры по-прежнему ждут следующего обновления.</string>
     <string name="stream_host_action_failed">Ошибка действия на ПК: %1$s</string>
     <string name="stream_quit_on_leave_failed">Не удалось закрыть %1$s на ПК, игра продолжает работать. %2$s</string>
-    <string name="host_launch_permission_denied">Разрешите этому устройству запускать приложения в веб-интерфейсе ПК.</string>
+    <string name="host_launch_permission_denied">Это устройство может только присоединиться к игре, уже запущенной на этом ПК. Чтобы запускать или закрывать игры отсюда, разрешите ему запускать приложения в веб-интерфейсе ПК.</string>
     <string name="videoformat_pyrowave">PyroWave (нужна поддержка ПК)</string>
     <string name="settings">Настройки</string>
     <string name="settings_navigate_up">Перейти вверх</string>

@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Android: недоступно в цій версії Android або на цьому екрані. Запитується найвища частота; кадри й далі чекають наступного оновлення.</string>
     <string name="stream_host_action_failed">Помилка дії на ПК: %1$s</string>
     <string name="stream_quit_on_leave_failed">Не вдалося закрити %1$s на ПК, тому гра досі працює. %2$s</string>
-    <string name="host_launch_permission_denied">Дозвольте цьому пристрою запускати застосунки у вебінтерфейсі ПК.</string>
+    <string name="host_launch_permission_denied">Цей пристрій може лише приєднатися до гри, яка вже працює на цьому ПК. Щоб запускати або закривати ігри звідси, дозвольте йому запускати застосунки у вебінтерфейсі ПК.</string>
     <string name="videoformat_pyrowave">PyroWave (потрібна підтримка ПК)</string>
     <string name="settings">Налаштування</string>
     <string name="settings_navigate_up">Перейти вгору</string>

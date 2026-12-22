@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Androida: niedostępne w tej wersji Androida lub na tym ekranie. Żądana jest najwyższa częstotliwość; klatki nadal czekają na kolejne odświeżenie.</string>
     <string name="stream_host_action_failed">Działanie komputera nie powiodło się: %1$s</string>
     <string name="stream_quit_on_leave_failed">Nie udało się zamknąć %1$s na komputerze, więc nadal działa. %2$s</string>
-    <string name="host_launch_permission_denied">Zezwól temu urządzeniu na uruchamianie aplikacji w interfejsie WWW komputera.</string>
+    <string name="host_launch_permission_denied">To urządzenie może tylko dołączyć do gry już uruchomionej na tym komputerze. Aby stąd uruchamiać lub zamykać gry, zezwól mu na uruchamianie aplikacji w interfejsie WWW komputera.</string>
     <string name="videoformat_pyrowave">PyroWave (wymaga obsługi przez komputer)</string>
     <string name="settings">Ustawienia</string>
     <string name="settings_navigate_up">Przejdź wyżej</string>

@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Android: không khả dụng trên phiên bản Android hoặc màn hình này. Đang yêu cầu tần số quét cao nhất; khung hình vẫn chờ lần làm mới tiếp theo.</string>
     <string name="stream_host_action_failed">Thao tác trên PC thất bại: %1$s</string>
     <string name="stream_quit_on_leave_failed">Không thể thoát %1$s trên PC nên trò chơi vẫn đang chạy. %2$s</string>
-    <string name="host_launch_permission_denied">Hãy cho phép thiết bị này mở ứng dụng trong giao diện web của PC.</string>
+    <string name="host_launch_permission_denied">Thiết bị này chỉ có thể tham gia trò chơi đang chạy sẵn trên PC này. Để bắt đầu hoặc thoát trò chơi từ đây, hãy cho phép thiết bị mở ứng dụng trong giao diện web của PC.</string>
     <string name="videoformat_pyrowave">PyroWave (cần PC hỗ trợ)</string>
     <string name="settings">Cài đặt</string>
     <string name="settings_navigate_up">Di chuyển lên</string>

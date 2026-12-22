@@ -16,4 +16,12 @@
     <string name="guests_kick">Wyrzuć</string>
     <string name="guests_block">Zablokuj</string>
     <string name="guests_failed">Nie udało się zmienić gości</string>
+    <string name="guest_denied">Osoba, która gra, nie wpuściła cię. Zapytaj ją, a potem spróbuj ponownie.</string>
+    <string name="guest_unanswered">Nikt nie odpowiedział na twoją prośbę. Poproś osobę, która gra, żeby wybrała „Wpuść” na swoim urządzeniu, a potem spróbuj ponownie.</string>
+    <string name="guest_full">W tej grze nie ma miejsca dla kolejnego gościa. Spróbuj ponownie, gdy ktoś wyjdzie.</string>
+    <string name="guest_game_ended">Gra została zakończona. Możesz dołączyć ponownie, gdy ktoś będzie grać na tym komputerze.</string>
+    <string name="guest_blocked">Osoba, która gra, zablokowała to urządzenie w tej grze. Możesz zapytać ponownie, gdy uruchomi inną.</string>
+    <string name="guest_removed">Osoba, która gra, usunęła cię z gry. Zapytaj ją, zanim dołączysz ponownie.</string>
+    <string name="guest_time_ended">Twój czas jako gościa minął. Poproś osobę, która gra, żeby wpuściła cię ponownie.</string>
+    <string name="guest_nothing_to_join">Możesz dołączyć tylko do gry, w którą ktoś gra na tym komputerze. Poproś o uruchomienie gry, a potem wybierz ją tutaj.</string>
 </resources>

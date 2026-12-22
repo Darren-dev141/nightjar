@@ -16,4 +16,12 @@
     <string name="guests_kick">Entfernen</string>
     <string name="guests_block">Sperren</string>
     <string name="guests_failed">Gäste konnten nicht geändert werden</string>
+    <string name="guest_denied">Die Person, die spielt, hat dich nicht reingelassen. Frag sie und versuche es dann erneut.</string>
+    <string name="guest_unanswered">Niemand hat auf deine Anfrage geantwortet. Bitte die Person, die spielt, auf ihrem Gerät „Reinlassen“ zu wählen, und versuche es dann erneut.</string>
+    <string name="guest_full">In diesem Spiel ist kein Platz für einen weiteren Gast. Versuche es erneut, wenn jemand gegangen ist.</string>
+    <string name="guest_game_ended">Das Spiel wurde beendet. Du kannst wieder beitreten, wenn jemand auf diesem PC spielt.</string>
+    <string name="guest_blocked">Die Person, die spielt, hat dieses Gerät für dieses Spiel blockiert. Du kannst wieder fragen, wenn sie ein anderes startet.</string>
+    <string name="guest_removed">Die Person, die spielt, hat dich aus dem Spiel entfernt. Frag sie, bevor du wieder beitrittst.</string>
+    <string name="guest_time_ended">Deine Zeit als Gast ist abgelaufen. Bitte die Person, die spielt, dich wieder reinzulassen.</string>
+    <string name="guest_nothing_to_join">Du kannst nur einem Spiel beitreten, das jemand auf diesem PC spielt. Bitte darum, eins zu starten, und wähle es dann hier aus.</string>
 </resources>

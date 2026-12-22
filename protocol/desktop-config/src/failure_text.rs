@@ -8,6 +8,7 @@ use nightjar_policy::connect_text::{
     classify_startup_failure, classify_termination, format_error_code,
 };
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
+use nightjar_policy::http::{GuestNotice, guest_notice};
 use nightjar_policy::recovery::transport_termination;
 
 use crate::strings::{en, tr, trf};
@@ -105,9 +106,45 @@ pub fn declined_text() -> String {
     app_did_not_start_text().to_owned()
 }
 
+/// What the PC told a guest, or a device that asked to join, in the player's language; None when
+/// `message` is anything else.
+pub fn guest_text(message: &str) -> Option<&'static str> {
+    Some(match guest_notice(message)? {
+        GuestNotice::Denied => {
+            tr("The person playing did not let you in. Ask them, then try again.")
+        }
+        GuestNotice::Unanswered => tr(
+            "Nobody answered your request to join. Ask the person playing to choose Let in on their device, then try again.",
+        ),
+        GuestNotice::Full => {
+            tr("This game has no room for another guest. Try again when someone has left.")
+        }
+        GuestNotice::GameEnded => {
+            tr("The game has ended. You can join again when someone is playing on this PC.")
+        }
+        GuestNotice::Blocked => tr(
+            "The person playing blocked this device from this game. You can ask again when they start another one.",
+        ),
+        GuestNotice::Removed => {
+            tr("The person playing removed you from the game. Ask them before you join again.")
+        }
+        GuestNotice::TimeEnded => {
+            tr("Your time as a guest is over. Ask the person playing to let you in again.")
+        }
+        GuestNotice::NothingToJoin => tr(
+            "You can only join a game someone is playing on this PC. Ask them to start one, then select it here.",
+        ),
+    })
+}
+
 /// A launch or resume the PC refused with a status `code` and its own `message`.
 pub fn refused_text(code: i32, message: &str) -> String {
     let message = message.trim();
+    // A guest's refusal is a person's answer: no error number, and no settings of a PC that may
+    // be a friend's.
+    if let Some(text) = guest_text(message) {
+        return text.to_owned();
+    }
     match classify_launch_failure(false, code, message) {
         LaunchFailureKind::PermissionDenied { has_reason } => {
             let denied = tr(
@@ -226,10 +263,55 @@ pub fn termination_text(code: i32, http_port: u16) -> Option<String> {
     })
 }
 
-/// The end-of-stream text with the PC's own reason for the failure, when it gave one.
+/// The end-of-stream text with the PC's own reason for the failure, when it gave one. A guest
+/// whose place ended reads that alone: nothing failed.
 pub fn with_host_reason(body: String, reason: Option<&str>) -> String {
+    if let Some(text) = reason.and_then(guest_text) {
+        return text.to_owned();
+    }
     match reason {
         Some(reason) => format!("{body}\n\n{}", trf("The PC reported: {}", &[&reason])),
         None => body,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_guest_reads_what_a_person_decided_and_no_advice_about_the_pcs_settings() {
+        for (code, words, said) in [
+            (403, "The player did not let you join", "did not let you in"),
+            (408, "Nobody answered your request to join", "Let in"),
+            (409, "The game ended before you could join", "has ended"),
+            (
+                409,
+                "You can only join a game someone is playing on this PC",
+                "Ask them to start one",
+            ),
+        ] {
+            let text = refused_text(code, words);
+            assert!(text.contains(said), "{text}");
+            assert!(!text.contains("web UI"), "{text}");
+            assert!(!text.contains(&code.to_string()), "{text}");
+        }
+        let ended = with_host_reason(
+            "The PC ended the stream with an error (0x80004005).".into(),
+            Some("The player removed you from the game"),
+        );
+        assert!(
+            ended.starts_with("The person playing removed you"),
+            "{ended}"
+        );
+        assert!(!ended.contains("0x"), "{ended}");
+    }
+
+    #[test]
+    fn any_other_refusal_keeps_its_advice_and_the_pcs_words() {
+        let denied = refused_text(403, "Device disabled");
+        assert!(denied.contains("web UI") && denied.ends_with("Device disabled"));
+        let ended = with_host_reason("It ended.".into(), Some("Encoder failed"));
+        assert!(ended.starts_with("It ended.") && ended.contains("Encoder failed"));
     }
 }

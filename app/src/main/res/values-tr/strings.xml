@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">Android ARR: bu Android sürümünde veya ekranda kullanılamaz. En yüksek yenileme hızı isteniyor; kareler yine bir sonraki yenilemeyi bekler.</string>
     <string name="stream_host_action_failed">Bilgisayar işlemi başarısız oldu: %1$s</string>
     <string name="stream_quit_on_leave_failed">Bilgisayarda %1$s oyunundan çıkılamadı, bu yüzden hâlâ çalışıyor. %2$s</string>
-    <string name="host_launch_permission_denied">Bilgisayarın web arayüzünde bu cihazın uygulama başlatmasına izin verin.</string>
+    <string name="host_launch_permission_denied">Bu cihaz yalnızca bu bilgisayarda zaten çalışan bir oyuna katılabilir. Buradan oyun başlatmak veya oyundan çıkmak için bilgisayarın web arayüzünde uygulama başlatmasına izin verin.</string>
     <string name="videoformat_pyrowave">PyroWave (bilgisayar desteği gerekir)</string>
     <string name="settings">Ayarlar</string>
     <string name="settings_navigate_up">Yukarı git</string>

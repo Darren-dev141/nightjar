@@ -17,4 +17,12 @@
     <string name="guests_kick">Kick</string>
     <string name="guests_block">Block</string>
     <string name="guests_failed">Could not change the guests</string>
+    <string name="guest_denied">The person playing did not let you in. Ask them, then try again.</string>
+    <string name="guest_unanswered">Nobody answered your request to join. Ask the person playing to choose Let in on their device, then try again.</string>
+    <string name="guest_full">This game has no room for another guest. Try again when someone has left.</string>
+    <string name="guest_game_ended">The game has ended. You can join again when someone is playing on this PC.</string>
+    <string name="guest_blocked">The person playing blocked this device from this game. You can ask again when they start another one.</string>
+    <string name="guest_removed">The person playing removed you from the game. Ask them before you join again.</string>
+    <string name="guest_time_ended">Your time as a guest is over. Ask the person playing to let you in again.</string>
+    <string name="guest_nothing_to_join">You can only join a game someone is playing on this PC. Ask them to start one, then select it here.</string>
 </resources>

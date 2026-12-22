@@ -439,7 +439,7 @@
     <string name="stream_android_max_refresh">Android ARR: unavailable on this Android version or display. Requesting the highest refresh rate; frames still wait for the next refresh.</string>
     <string name="stream_host_action_failed">PC action failed: %1$s</string>
     <string name="stream_quit_on_leave_failed">Couldn’t quit %1$s on the PC, so it is still running. %2$s</string>
-    <string name="host_launch_permission_denied">Allow this device to launch apps in the PC’s web UI.</string>
+    <string name="host_launch_permission_denied">This device can only join a game that already runs on this PC. To start or quit games from here, allow it to launch apps in the PC’s web UI.</string>
     <string name="videoformat_pyrowave">PyroWave (needs PC support)</string>
     <string name="settings">Settings</string>
     <string name="settings_navigate_up">Navigate up</string>
