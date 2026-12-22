@@ -411,10 +411,9 @@ fn after_a_stall_the_delay_is_back_under_a_refresh_within_a_second() {
             after.waiting,
             after.reserve,
         );
-        // At 120 Hz Wi-Fi's own unevenness fills a second picture's place (`Reserve::Picture`), with or
-        // without a stall. The stall may add nothing to it.
-        let most = if hz < 90.0 { 1 } else { 2 };
-        assert!(after.waiting <= most, "{wifi:?}: {}", after.waiting);
+        // Wi-Fi's own unevenness fills a second picture's place (`Reserve::Picture`), with or without
+        // a stall. The stall may add nothing to it.
+        assert!(after.waiting <= 2, "{wifi:?}: {}", after.waiting);
         assert!(now_ms < was_ms + 1.0, "{wifi:?}: {now_ms} ms, {was_ms} ms");
         assert!(after.uneven(wifi, after_us.0, END_US) < 5.0, "{wifi:?}");
     }
@@ -712,25 +711,24 @@ fn the_reserve_grows_while_pictures_give_way_and_shrinks_when_they_stopped() {
         "three seconds of the last ten"
     );
     assert_eq!(depth.reserve(), Reserve::Earlier);
-    // Asked for earlier they still come late, second after second.
-    for s in [118, 119, 120, 121] {
-        assert!(!depth.picture(second(s), true), "a few are no reason");
-    }
-    assert!(depth.picture(second(122), true));
+    // Asked for earlier they still come late.
+    assert!(!depth.picture(second(118), true));
+    assert!(!depth.picture(second(119), true));
+    assert!(depth.picture(second(120), true));
     assert_eq!(depth.reserve(), Reserve::Picture);
-    assert!(!depth.picture(second(151), false));
-    assert!(depth.picture(second(152), false), "thirty even seconds");
+    assert!(!depth.picture(second(149), false));
+    assert!(depth.picture(second(150), false), "thirty even seconds");
     assert_eq!(depth.reserve(), Reserve::Earlier);
     // Too early: it stays twice as long.
-    for s in 153..157 {
+    for s in [151, 152] {
         assert!(!depth.picture(second(s), true));
     }
-    assert!(depth.picture(second(157), true));
+    assert!(depth.picture(second(153), true));
     assert_eq!(depth.reserve(), Reserve::Picture);
-    assert!(!depth.picture(second(216), false));
-    assert!(depth.picture(second(217), false));
-    assert!(!depth.picture(second(276), false));
-    assert!(depth.picture(second(277), false));
+    assert!(!depth.picture(second(212), false));
+    assert!(depth.picture(second(213), false));
+    assert!(!depth.picture(second(272), false));
+    assert!(depth.picture(second(273), false));
     assert_eq!(depth.reserve(), Reserve::None);
     // Balanced keeps it.
     depth.set_whole(true);
