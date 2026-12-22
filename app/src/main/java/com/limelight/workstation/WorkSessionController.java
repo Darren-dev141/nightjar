@@ -786,7 +786,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
     /**
      * The network is away, or the PC hasn't noticed the lost connection yet: ask, less and less
      * often, until its status says what became of Work. Each answer and each failure leads here
-     * again. A question before that would only make the answer on its way worthless.
+     * again. A question before that would only make the answer on its way worthless, so none is
+     * asked while another one is open, whoever asked it.
      */
     private void askAgainAfterLoss() {
         if (!state.isLossOpen()) {
@@ -799,15 +800,15 @@ public final class WorkSessionController implements WorkHostState.Listener {
         later.run(() -> {
             askingAgain = false;
             // In the background nothing is asked; coming back asks anyway.
-            if (released || paused || !state.isLossOpen()) return;
+            if (released || paused || !state.isLossOpen() || state.isStatusAsked()) return;
             askedAgain++;
             state.refreshStatus();
         }, delayMs);
     }
 
-    /** Whether Work is attached, or offers to resume after a lost connection. Nobody has left it then. */
+    /** Whether Work is attached or offers to resume. */
     public boolean isKept() {
-        return state.hasAttachment() || (clipboardKeptToResume && state.hasRetainedResumeState());
+        return state.hasAttachment() || state.hasRetainedResumeState();
     }
 
     /** Test seam to toggle post-transition authenticated status refreshes deterministically. */
@@ -4020,7 +4021,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
             return;
         }
         if (error.getKind() == NativeApiException.Kind.NETWORK && !bridge.isConnected()
-                && clipboardKeptToResume && state.hasRetainedResumeState()) {
+                && state.hasRetainedResumeState()) {
             // Still the same lost network. Work goes on at the PC, and the offer to resume stays.
             host.onWorkError(action, error);
             return;

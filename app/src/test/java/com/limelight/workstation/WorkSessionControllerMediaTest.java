@@ -1044,7 +1044,36 @@ public class WorkSessionControllerMediaTest {
         assertTrue(later.isEmpty());
         while (!answers.isEmpty()) answers.remove(0).run();
         assertEquals(1, later.size());
+
+        // Somebody else asked, such as the loss itself or a press on Refresh.
+        fixture.controller.state().refreshStatus();
+        assertEquals(1, answers.size());
+        later.remove(0).run();
+        assertEquals("no second question beside it", 1, answers.size());
+        assertTrue(later.isEmpty());
+        while (!answers.isEmpty()) answers.remove(0).run();
+        assertEquals("its answer leads to the next one", 1, later.size());
         fixture.controller.release();
+    }
+
+    @Test
+    public void onlyAMissingNetworkKeepsTheOfferToReconnect() {
+        for (String kind : new String[]{"network", "tls"}) {
+            bridge.reconnectSupported = true;
+            Fixture fixture = createController();
+            attach(fixture);
+            bridge.connected = false;
+            fixture.controller.pollLive();
+            transport.reply("pc", "workstation.status",
+                    "{\"error\":{\"kind\":\"" + kind + "\",\"message\":\"no answer\"}}");
+            fixture.controller.state().refreshStatus();
+            boolean kept = kind.equals("network");
+            assertEquals(kind, kept, fixture.controller.isKept());
+            assertEquals(kind, kept ? null : "no answer", fixture.controller.state().lastError());
+            assertEquals(kind, kept ? "Connection lost. Resume to reconnect." : null,
+                    fixture.controller.state().lastMessage());
+            fixture.controller.release();
+        }
     }
 
     @Test

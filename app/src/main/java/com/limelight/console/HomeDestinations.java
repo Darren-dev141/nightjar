@@ -36,8 +36,8 @@ import java.util.function.Supplier;
 public final class HomeDestinations {
     /** Real host-backed actions exposed inside the Work destination without inventing backend state. */
     public interface Actions {
-        /** A PC that doesn't answer now, unless another one was chosen since. */
-        default ComputerDetails awaitedHost(String uuid) { return null; }
+        /** This PC, also while it doesn't answer, unless another one was chosen. */
+        default ComputerDetails hostUnlessOtherChosen(String uuid) { return null; }
         default boolean canOpenDetails(ComputerDetails pc) { return false; }
         default void openDetails(ComputerDetails pc) { }
         default void recheck(ComputerDetails pc) { }
@@ -356,21 +356,28 @@ public final class HomeDestinations {
      * again since. That ends nothing: the session itself says when it is over.
      */
     private boolean awaited(ComputerDetails pc) {
-        return listening && showingWork && controller != null && pc != null
-                && Objects.equals(controllerUuid, pc.uuid) && controller.isKept()
+        return listening && workOpen() && pc != null && Objects.equals(controllerUuid, pc.uuid)
                 && pc.serverCert != null && pc.pairState != PairingManager.PairState.NOT_PAIRED
                 && KnownCapabilities.of(pc.uuid) != null
                 && (pc.state != ComputerDetails.State.ONLINE || KnownCapabilities.current(pc.uuid) == null);
     }
 
-    /** The PC in the selector. It names none that is offline, except the one whose Work is still open here. */
+    /** Work is in front, attached or offering to resume, and nobody asked for Games. */
+    private boolean workOpen() {
+        return showingWork && !preferGames && controller != null && controller.isKept();
+    }
+
+    /**
+     * The PC in the selector. That names another one by itself when a PC stops or starts answering;
+     * open Work stays with its own PC until somebody chooses another.
+     */
     private ComputerDetails shown() {
-        ComputerDetails pc = current.get();
-        return pc != null || controller == null ? pc : actions.awaitedHost(controllerUuid);
+        ComputerDetails own = workOpen() ? actions.hostUnlessOtherChosen(controllerUuid) : null;
+        return own != null ? own : current.get();
     }
 
     private ComputerDetails activeWorkPc() {
-        ComputerDetails pc = current.get();
+        ComputerDetails pc = shown();
         if (!listening || !available || !showingWork || !offered(pc) || !pc.uuid.equals(uuid)) {
             refresh();
             return null;
@@ -540,7 +547,7 @@ public final class HomeDestinations {
         if (!listening || !showingWork || !Objects.equals(uuid, hostUuid)) return;
         refresh();
         if (!showingWork || !Objects.equals(uuid, hostUuid)) return;
-        if (!workspacesOffered(current.get())) {
+        if (!workspacesOffered(shown())) {
             clearPanel();
             return;
         }
