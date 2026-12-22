@@ -275,7 +275,7 @@ fn telemetry_header(s: &Streaming, mode_line: &str) -> (String, Option<[u8; 3]>)
 }
 
 /// A page of the Control Center that no module draws (Session and graphics, Shortcuts & help):
-/// it stands in the dock's frame with the tab bar at rest, as a page a card opened does, and brings
+/// it stands in the dock's frame without the modules, as a page a card opened does, and brings
 /// its own ways back, so no footer is pinned under it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_page(

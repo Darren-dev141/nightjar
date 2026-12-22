@@ -107,6 +107,7 @@ impl Menu {
                         platform: nightjar_policy::http::HostPlatform::Windows,
                         shortcuts: &mut self.shortcuts,
                         commands: &self.commands,
+                        tiles: &[],
                         pending_command: &mut self.pending,
                         command_focus: &mut overlay.command_focus,
                     }
@@ -269,8 +270,8 @@ fn keyboard_pointer_and_accessibility_reach_both_clipboard_directions() {
     menu.key(Key::Tab, Modifiers::CTRL);
     assert_eq!(menu.overlay.menu.center.tab, DrawerTab::Audio);
     menu.focus("Microphone");
-    menu.click("Controls & PC");
-    assert_eq!(menu.overlay.menu.center.tab, DrawerTab::ControlsPc);
+    menu.click("PC");
+    assert_eq!(menu.overlay.menu.center.tab, DrawerTab::Pc);
     menu.click("Send clipboard");
     menu.access("Get clipboard", accesskit::Action::Focus);
     menu.focus("Get clipboard");
@@ -295,7 +296,7 @@ fn keyboard_pointer_and_accessibility_reach_both_clipboard_directions() {
 fn controller_commands_cancel_back_and_restore_the_chosen_row() {
     let mut menu = Menu::new(false);
     menu.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-    assert_eq!(menu.overlay.menu.center.tab, DrawerTab::ControlsPc);
+    assert_eq!(menu.overlay.menu.center.tab, DrawerTab::Pc);
     assert_eq!(menu.overlay.menu.page, Page::Commands);
     assert_eq!(menu.node("Back").1.label(), Some("Back, B"));
     menu.focus("Mute");
@@ -322,7 +323,7 @@ fn controller_commands_cancel_back_and_restore_the_chosen_row() {
 #[test]
 fn cancelling_a_nested_exit_keeps_the_command_question_and_its_original_index() {
     let mut menu = Menu::new(true);
-    menu.click("Controls & PC");
+    menu.click("PC");
     menu.click("PC commands");
     menu.click(LONG);
     menu.click("Leave and quit");
