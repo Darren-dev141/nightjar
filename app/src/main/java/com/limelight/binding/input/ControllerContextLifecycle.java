@@ -624,6 +624,7 @@ final class ControllerContextLifecycle {
         int oldQuitButtons = oldContext.quitButtons;
         boolean oldGuideTapPending = oldContext.guideTapEnd != null;
         oldContext.guideHeldDown = null;
+        handler.padShortcuts.move(oldContext, target);
 
         target.lowFreqMotor = oldContext.lowFreqMotor;
         target.highFreqMotor = oldContext.highFreqMotor;

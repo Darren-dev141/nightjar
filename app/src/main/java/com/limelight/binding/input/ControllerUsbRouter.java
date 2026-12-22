@@ -237,6 +237,47 @@ final class ControllerUsbRouter {
         if (context == null) {
             return;
         }
+        if (!handler.padShortcuts.watches(context)) {
+            sendControllerState(context, controllerId, buttonFlags, leftStickX, leftStickY, rightStickX, rightStickY,
+                    leftTrigger, rightTrigger);
+            return;
+        }
+        synchronized (context.usbSendLock) {
+            int buttons = chordButtonMask(context, buttonFlags);
+            int count = handler.padShortcuts.report(context, buttons, buttonFlags & ~buttons, context.shortcutReports);
+            for (int i = 0; i < count; i++) {
+                sendControllerState(context, controllerId, context.shortcutReports[i], leftStickX, leftStickY,
+                        rightStickX, rightStickY, leftTrigger, rightTrigger);
+            }
+        }
+    }
+
+    /** A Select a combo held back is due, or its tap ends: the last report again, with the buttons the PC may see now. */
+    void resendWithShortcuts(ControllerHandler.UsbDeviceContext context) {
+        int controllerId = context.device.getControllerId();
+        synchronized (context.usbSendLock) {
+            ControllerPadShortcuts.Gate gate = context.shortcutGate;
+            if (handler.stopped || gate == null
+                    || handler.usbDeviceContexts.getInt(controllerId) != context) {
+                return;
+            }
+            float lsX, lsY, rsX, rsY, lt, rt;
+            synchronized (context) {
+                lsX = context.lastRawLeftStickX;
+                lsY = context.lastRawLeftStickY;
+                rsX = context.lastRawRightStickX;
+                rsY = context.lastRawRightStickY;
+                lt = context.lastRawLeftTrigger;
+                rt = context.lastRawRightTrigger;
+            }
+            sendControllerState(context, controllerId, handler.padShortcuts.tickReport(context, gate), lsX, lsY, rsX, rsY, lt, rt);
+        }
+    }
+
+    private void sendControllerState(ControllerHandler.UsbDeviceContext context, int controllerId, int buttonFlags,
+                                     float leftStickX, float leftStickY,
+                                     float rightStickX, float rightStickY,
+                                     float leftTrigger, float rightTrigger) {
         synchronized (context.usbSendLock) {
             boolean sendCancelPreviousTap = false;
             boolean sendChordGuide = false;

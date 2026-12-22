@@ -127,6 +127,7 @@ final class ControllerGamepadRouter {
         }
         context.startTapping = false;
         context.startHeldDown = null;
+        handler.padShortcuts.release(context);
         if (context instanceof ControllerHandler.InputDeviceContext) {
             ControllerHandler.InputDeviceContext inputContext = (ControllerHandler.InputDeviceContext) context;
             inputContext.pressedButtons.clear();
@@ -677,6 +678,12 @@ final class ControllerGamepadRouter {
                 }
             }
             return true;
+        }
+
+        if (handler.padShortcuts.watches(context)) {
+            int hidden = handler.padShortcuts.hat(context, hatX, hatY);
+            if ((hidden & (ControllerPacket.LEFT_FLAG | ControllerPacket.RIGHT_FLAG)) != 0) hatX = 0;
+            if ((hidden & (ControllerPacket.UP_FLAG | ControllerPacket.DOWN_FLAG)) != 0) hatY = 0;
         }
 
         if (hatX != 0 || hatY != 0) {

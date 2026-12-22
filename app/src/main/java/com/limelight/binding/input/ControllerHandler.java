@@ -220,6 +220,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     final ControllerGamepadRouter gamepad = new ControllerGamepadRouter(this);
     final ControllerButtonRouter buttons = new ControllerButtonRouter(this);
     final ControllerUsbRouter usb = new ControllerUsbRouter(this);
+    final ControllerPadShortcuts padShortcuts = new ControllerPadShortcuts(this);
     final JoyConControllerSupport joyCon = new JoyConControllerSupport(inputDeviceContexts::getInt);
 
     public ControllerHandler(Activity activityContext, NvConnection conn, GameGestures gestures, PreferenceConfiguration prefConfig) {
@@ -315,6 +316,14 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         void dismiss(boolean keepSwallowingIfHeld);
     }
 
+    /** The stream's side of the controller combos that send a saved keyboard shortcut ({@link PadShortcuts}). */
+    public interface PadShortcutHost {
+        /** Whether nothing of the app's own is over the game: no curtain, on-screen keyboard or layout editor. */
+        boolean takesPadShortcuts();
+        /** Presses the keys on the PC. On the main thread. */
+        void sendPadShortcut(int[] keys);
+    }
+
     /** What a controller's battery reported, in BatteryState's terms. */
     static final class BatteryReading {
         final int status;
@@ -365,7 +374,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         radialWheelHost = host;
     }
 
+    public void setPadShortcutHost(PadShortcutHost host) {
+        padShortcuts.setHost(host);
+    }
+
     public void setInputEnabled(boolean enabled) {
+        if (enabled) padShortcuts.reload();
         inputEnabled = enabled;
         if (!enabled) {
             releaseInput();
@@ -963,6 +977,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         boolean startTapping;
         Runnable startTapEnd;
         KeyEvent startHeldDown;
+        /** Set once a combo is assigned and this controller is used; see {@link ControllerPadShortcuts}. */
+        volatile ControllerPadShortcuts.Gate shortcutGate;
+        /** A Select the gate held back is running through the button handling now. */
+        boolean shortcutReplaying;
         boolean usbStartDown;
         boolean usbStartTapping;
         boolean usbWheelSwallowB;
@@ -1014,6 +1032,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
             startTapping = false;
             startHeldDown = null;
+            padShortcuts.destroy(this);
             if (usbStartTapEnd != null) {
                 mainThreadHandler.removeCallbacks(usbStartTapEnd);
                 usbStartTapEnd = null;
@@ -1098,7 +1117,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         boolean arrivalPending, menuComboPending, guideDown;
         long arrivalRetryAt;
         int clickpadSwallowed, lastRawButtons;
-        final int[] usbAxesOut = new int[6], clickpadOut = new int[2], guideHoldOut = new int[5], captureOut = new int[4], steerKeysOut = new int[14];
+        final int[] usbAxesOut = new int[6], clickpadOut = new int[2], guideHoldOut = new int[5], captureOut = new int[4], steerKeysOut = new int[14], shortcutReports = new int[2];
         float lastRawLeftStickX, lastRawLeftStickY, lastRawRightStickX, lastRawRightStickY, lastRawLeftTrigger, lastRawRightTrigger;
         SensorManager deviceSensors;
         ControllerMotionBridge.MotionListener gyroListener, accelListener;

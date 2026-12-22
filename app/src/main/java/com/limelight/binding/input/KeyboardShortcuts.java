@@ -1,6 +1,7 @@
 package com.limelight.binding.input;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.preference.PreferenceManager;
 import android.view.KeyEvent;
 
@@ -85,7 +86,10 @@ public final class KeyboardShortcuts {
         if ((entries == null || entries.isEmpty()) && hasUnreadableStored(context)) {
             return;
         }
-        PreferenceManager.getDefaultSharedPreferences(context).edit().putString(PREF, encode(entries)).apply();
+        SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        SharedPreferences.Editor editor = preferences.edit().putString(PREF, encode(entries));
+        PadShortcuts.keepFitting(preferences, editor, entries);
+        editor.apply();
     }
 
     /**
