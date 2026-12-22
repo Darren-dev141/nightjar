@@ -749,6 +749,26 @@ public class GameLifecycleTest {
         }
     }
 
+    /** The PC muted a controller's microphone and the controller left: the end of a call must not open this device's. */
+    @Test
+    public void aCallsEndLeavesTheMuteOfAControllerThatLeft() {
+        for (boolean left : new boolean[] {false, true}) {
+            Game activity = Robolectric.buildActivity(Game.class).get();
+            GameRecoveryTestSupport.MuteConnection connection = new GameRecoveryTestSupport.MuteConnection();
+            ReflectionHelpers.setField(activity, "conn", connection);
+            ReflectionHelpers.callInstanceMethod(activity.lifecycle, "onCallMode",
+                    ReflectionHelpers.ClassParameter.from(int.class, AudioManager.MODE_IN_CALL));
+            Object pad = new Object();
+            connection.controllerMicrophoneState(pad, false, false, left);
+            connection.releaseControllerMicrophone(pad);
+            ReflectionHelpers.callInstanceMethod(activity.lifecycle, "onCallMode",
+                    ReflectionHelpers.ClassParameter.from(int.class, AudioManager.MODE_NORMAL));
+            assertEquals(left, connection.isMicrophoneMuted());
+            connection.setMicrophoneMuted(false);
+            assertFalse("someone unmuted", connection.isMicrophoneMutedByController());
+        }
+    }
+
     /** A reconnect during a call: the old screen is destroyed after the new one silenced the sound for the call. */
     @Test
     @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")

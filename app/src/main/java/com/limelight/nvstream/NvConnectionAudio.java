@@ -122,6 +122,10 @@ final class NvConnectionAudio {
     }
 
     static int snapshot(NvConnection conn) {
+        return snapshot(conn, conn.micMuted);
+    }
+
+    private static int snapshot(NvConnection conn, boolean micMuted) {
         Collection<NvConnection.ControllerMicrophoneState> vals = conn.controllerMicrophones.values();
         int n = vals.size();
         boolean[] allowed = new boolean[n];
@@ -134,7 +138,7 @@ final class NvConnectionAudio {
             hostMuted[i] = s.hostMuted;
             i++;
         }
-        return NightjarSessionJni.micRouteSnapshot(conn.micMuted, allowed, ready, hostMuted);
+        return NightjarSessionJni.micRouteSnapshot(micMuted, allowed, ready, hostMuted);
     }
 
     static boolean controllerMicrophoneOwnsRoute(NvConnection conn) {
@@ -143,6 +147,10 @@ final class NvConnectionAudio {
 
     static boolean isMicrophoneMutedForReconnect(NvConnection conn) {
         return (snapshot(conn) & 2) != 0;
+    }
+
+    static boolean isMicrophoneMutedByController(NvConnection conn) {
+        return conn.controllerLeftMuted || (snapshot(conn, false) & 2) != 0;
     }
 
     static MicrophoneStatus getMicrophoneStatus(NvConnection conn) {
@@ -189,6 +197,7 @@ final class NvConnectionAudio {
             if (state == null && previous != null && previous.hostMuted) {
                 hostMutedChanged = !conn.micMuted;
                 conn.micMuted = true;
+                conn.controllerLeftMuted = true;
             }
             if (state == null) conn.controllerMicrophones.remove(owner);
             else conn.controllerMicrophones.put(owner, state);
