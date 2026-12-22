@@ -25,10 +25,11 @@ import com.limelight.computers.HostCapabilityCache;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.PlaceholderArt;
 import com.limelight.nativeapi.ConsoleRepository;
+import com.limelight.nativeapi.HiddenStore;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
-import com.limelight.pin.PinGate;
+import com.limelight.outside.GamesOutside;
 
 import org.xmlpull.v1.XmlPullParserException;
 
@@ -36,7 +37,10 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.StringReader;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Creates and maintains Android TV home-screen preview channels, game programs, and resolved
@@ -326,8 +330,8 @@ public class TvChannelHelper {
 
     String addGameToChannel(ComputerDetails computer, NvApp app, String launchArtKey) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // Names of games stay inside the app while a PIN lock is on.
-            if (!isAndroidTV() || PinGate.lockOn(context)) {
+            // Names of games stay inside the app unless the player lets them out, those of hidden ones always.
+            if (!isAndroidTV() || !GamesOutside.allowed(context) || new Hidden(context, computer.uuid).has(app)) {
                 return null;
             }
 
@@ -415,6 +419,52 @@ public class TvChannelHelper {
                 context.getContentResolver().delete(TvContract.buildPreviewProgramUri(existing.id), null, null);
             } catch (RuntimeException e) {
                 LimeLog.warning("TV program delete failed: " + e.getMessage());
+            }
+        }
+    }
+
+    /** The games of one PC that are hidden on this device, by every id a program may go by. */
+    private static final class Hidden {
+        private final Set<String> ids = new HashSet<>();
+
+        Hidden(Context context, String uuid) {
+            HiddenStore store = new HiddenStore.Preferences(context);
+            for (int id : store.of(uuid)) ids.add(Integer.toString(id));
+            for (String id : store.ids(uuid).keySet()) ids.add(id.toLowerCase(Locale.ROOT));
+        }
+
+        boolean has(String programId) {
+            return programId != null && ids.contains(programId.toLowerCase(Locale.ROOT));
+        }
+
+        boolean has(NvApp app) {
+            return has(app.getAppUuid()) || has(Integer.toString(app.getAppId()));
+        }
+    }
+
+    /** Takes the games hidden since they were played off the channels of the PCs. */
+    public static void removeHiddenGames(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isTv(context)) return;
+        ContentResolver resolver = context.getContentResolver();
+        try (Cursor channels = resolver.query(TvContract.Channels.CONTENT_URI,
+                new String[] {TvContract.Channels._ID, TvContract.Channels.COLUMN_INTERNAL_PROVIDER_ID},
+                null, null, null)) {
+            while (channels != null && channels.moveToNext()) {
+                String uuid = channels.getString(INTERNAL_PROVIDER_ID_INDEX);
+                // Its games are chosen anew each time.
+                if (uuid == null || ContinueChannel.ID.equals(uuid)) continue;
+                Hidden hidden = new Hidden(context, uuid);
+                if (hidden.ids.isEmpty()) continue;
+                try (Cursor programs = resolver.query(
+                        TvContract.buildPreviewProgramsUriForChannel(channels.getLong(ID_INDEX)),
+                        new String[] {TvContract.PreviewPrograms._ID,
+                                TvContract.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID},
+                        null, null, null)) {
+                    while (programs != null && programs.moveToNext()) {
+                        if (!hidden.has(programs.getString(INTERNAL_PROVIDER_ID_INDEX))) continue;
+                        resolver.delete(TvContract.buildPreviewProgramUri(programs.getLong(ID_INDEX)), null, null);
+                    }
+                }
             }
         }
     }
