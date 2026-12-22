@@ -9,11 +9,7 @@ fn without_vrr_honors_explicit_vsync_override_across_frame_pacing_modes() {
         vsync: false,
         ..Default::default()
     };
-    assert_eq!(
-        settings.frame_pacing,
-        FramePacing::Latency,
-        "the default keeps today's pacing"
-    );
+    assert_eq!(settings.frame_pacing, FramePacing::STANDARD);
     // Turning V-Sync off explicitly overrides to Immediate even if a pacing mode is selected.
     for mode in [
         FramePacing::Latency,

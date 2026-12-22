@@ -147,6 +147,7 @@ pub const DESKTOP_SETTING_KEYS: &[&str] = &[
     "setup_card_host",
     "setup_card_seen",
     "control_center_opened",
+    "balanced_pacing_notice",
     "ui_zoom",
     "control_center_scale",
     "high_contrast",
@@ -331,7 +332,7 @@ pub const DESKTOP_OVERRIDE_KEYS: &[&str] = &[
 /// Generated default values for [`Settings`].
 pub(super) fn default_settings() -> Settings {
     Settings {
-        settings_version: 3,
+        settings_version: 4,
         width: 0,
         height: 0,
         native_scale: 100,
@@ -360,7 +361,7 @@ pub(super) fn default_settings() -> Settings {
         vrr: true,
         vrr_tear_free: true,
         vsync: true,
-        frame_pacing: FramePacing::Latency,
+        frame_pacing: FramePacing::STANDARD,
         fractional_vsync: true,
         phase_lock: true,
         overlay: false,
@@ -462,6 +463,7 @@ pub(super) fn default_settings() -> Settings {
         setup_card_host: None,
         setup_card_seen: false,
         control_center_opened: false,
+        balanced_pacing_notice: false,
         ui_zoom: 0,
         control_center_scale: 0,
         high_contrast: false,

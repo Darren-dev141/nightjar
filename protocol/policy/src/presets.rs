@@ -28,7 +28,7 @@ pub enum Preset {
 /// Frame pacing as a preset sets it (Android's `frame_pacing` values).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pacing {
-    /// The newest picture at each refresh: the lowest latency, and the default.
+    /// The newest picture at each refresh: the lowest latency.
     Latency,
     /// No more pictures a second than the stream's frame rate.
     CapFps,

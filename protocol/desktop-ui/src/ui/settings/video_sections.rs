@@ -1130,7 +1130,15 @@ pub(super) fn draw_video_sections(
         rows,
         &["frame_pacing"],
         "Frame pacing",
-        "Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Balanced paces to the stream’s frame rate using the newest frame. Smoothest queues frames in order for steadier motion with extra delay.",
+        if cfg!(windows) {
+            en(
+                "Balanced, the default, gives each frame its own refresh for smoother motion and adds about 2 ms. Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.",
+            )
+        } else {
+            en(
+                "Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Balanced paces to the stream’s frame rate using the newest frame. Smoothest queues frames in order for steadier motion with extra delay.",
+            )
+        },
         |ui, s| {
             let before = s.frame_pacing;
             let response = Combo::from_id_salt("frame-pacing")

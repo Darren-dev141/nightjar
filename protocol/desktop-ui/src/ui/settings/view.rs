@@ -194,6 +194,10 @@ pub(crate) fn simple_caps(display: &Display, hdr_display: bool, vrr: bool) -> si
             hdr: true,
         },
         host: simple::Host::default(),
+        standard_pacing: match FramePacing::STANDARD {
+            FramePacing::Balanced => simple::Pacing::Balanced,
+            _ => simple::Pacing::Latency,
+        },
     }
 }
 

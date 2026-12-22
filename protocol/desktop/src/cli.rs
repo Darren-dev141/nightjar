@@ -228,9 +228,13 @@ impl StreamOptions {
         set(self.hdr, &mut settings.hdr);
         set(self.vsync, &mut settings.vsync);
         // moonlight-qt's frame pacing shows every frame in turn, one a refresh: Smoothest video.
-        // A pacing already chosen that waits for the refresh is kept.
+        // A pacing already chosen that waits for the refresh is kept; the default (Balanced on
+        // Windows) is no choice.
         match self.frame_pacing {
-            Some(true) if settings.frame_pacing == FramePacing::Latency => {
+            Some(true)
+                if [FramePacing::Latency, FramePacing::STANDARD]
+                    .contains(&settings.frame_pacing) =>
+            {
                 settings.frame_pacing = FramePacing::Smoothness
             }
             Some(false) => settings.frame_pacing = FramePacing::Latency,

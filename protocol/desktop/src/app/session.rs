@@ -670,6 +670,7 @@ impl App {
         // The lock watch belongs to the stream: stop it with the stream, so no
         // observer or poller outlives the stream it was started for.
         drop(self.session_lock.take());
+        self.launcher.lowest_latency_paced |= streaming.paced_by_lowest_latency();
         // Left for the controller editor: Settings opens at its section, and the game keeps running.
         let settings_after = streaming.settings_after.take();
         let install_host_update = std::mem::take(&mut self.overlay.install_host_update);

@@ -749,6 +749,30 @@ impl Launcher {
                     });
                 });
             }
+            Dialog::BalancedPacing => {
+                modal(ctx, "balanced-pacing", |ui| {
+                    dialog_width(ui, 440.0);
+                    dialog_title(ui, tr("Smoother motion"));
+                    ui.label(
+                        RichText::new(tr(
+                            "Balanced is now the default for frame pacing without Variable refresh rate. It adds about 2 ms.",
+                        ))
+                        .color(ON_SURFACE_VARIANT),
+                    );
+                    dialog_buttons(ui, |ui| {
+                        let balanced = primary_button(ui, "Use Balanced");
+                        if focus_first {
+                            balanced.request_focus();
+                            focused = true;
+                        }
+                        let keep = quiet_button(ui, "Keep Lowest latency");
+                        if balanced.clicked() || keep.clicked() {
+                            self.answer_balanced_pacing(balanced.clicked(), commands);
+                            close = true;
+                        }
+                    });
+                });
+            }
             _ => return false,
         }
         flow.close |= close;

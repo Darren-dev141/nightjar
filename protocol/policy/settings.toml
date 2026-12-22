@@ -4240,7 +4240,7 @@ advice = "Open to create, rename, duplicate or delete named profiles (sets of st
 [[desktop_setting]]
 key = "settings_version"
 rust_type = "u32"
-default_expr = "3"
+default_expr = "4"
 scope = "migration"
 override_allowed = false
 
@@ -4464,7 +4464,7 @@ override_allowed = true
 [[desktop_setting]]
 key = "frame_pacing"
 rust_type = "FramePacing"
-default_expr = "FramePacing::Latency"
+default_expr = "FramePacing::STANDARD"
 scope = "layer"
 override_allowed = true
 android_key = "frame_pacing"
@@ -5239,6 +5239,13 @@ override_allowed = false
 
 [[desktop_setting]]
 key = "control_center_opened"
+rust_type = "bool"
+default_expr = "false"
+scope = "ui_state"
+override_allowed = false
+
+[[desktop_setting]]
+key = "balanced_pacing_notice"
 rust_type = "bool"
 default_expr = "false"
 scope = "ui_state"

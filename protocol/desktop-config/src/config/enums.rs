@@ -297,11 +297,10 @@ pub fn rumble_feel_label(feel: nightjar_policy::rumble::RumbleFeel) -> &'static 
 
 /// Frame pacing without VRR, Android's `frame_pacing` (`FramePacingPolicy`): how decoded pictures
 /// wait for the display. `stream::present` applies it; with VRR it does not apply, as on Android.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FramePacing {
     /// The pacing before this setting: the newest picture at each refresh, or each picture at once
     /// with V-Sync off. Adds no delay.
-    #[default]
     Latency,
     /// V-Sync whatever the V-Sync setting says: the newest picture at each refresh, no tearing.
     Balanced,
@@ -313,7 +312,21 @@ pub enum FramePacing {
     Smoothness,
 }
 
+impl Default for FramePacing {
+    fn default() -> Self {
+        Self::STANDARD
+    }
+}
+
 impl FramePacing {
+    /// What a new install starts with: Balanced on Windows, where it is more even for about 2 ms.
+    /// Lowest latency elsewhere: on Wayland and with Vulkan its queue is the more even of the two.
+    pub const STANDARD: Self = if cfg!(windows) {
+        Self::Balanced
+    } else {
+        Self::Latency
+    };
+
     pub const ALL: [Self; 4] = [
         Self::Latency,
         Self::Balanced,

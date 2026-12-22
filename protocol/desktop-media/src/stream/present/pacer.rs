@@ -742,7 +742,7 @@ impl Pacer {
     }
 
     /// Whether the frame pacing setting shapes this stream's presents now.
-    pub(super) fn paced(&self, pacing: FramePacing) -> bool {
+    pub fn paced(&self, pacing: FramePacing) -> bool {
         self.mode == PacingMode::Vsync && self.frame_pacing == pacing
     }
 

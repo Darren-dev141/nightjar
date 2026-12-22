@@ -1247,6 +1247,117 @@ fn the_usbipd_notice_gives_devices_back_only_when_asked() {
     );
 }
 
+/// A Home whose saved Lowest latency may only be the old default, with the question open.
+fn asked_about_balanced() -> Frames {
+    let mut f = Frames::new(record("Desk", true, false), Reach::Online);
+    f.l.go(Screen::Home);
+    f.settle();
+    assert!(!f.l.ask_balanced_pacing(), "a new install is never asked");
+    f.l.settings.frame_pacing = crate::config::FramePacing::Latency;
+    assert!(!f.l.ask_balanced_pacing(), "nor is a kept choice");
+    f.l.settings.balanced_pacing_notice = true;
+    assert!(f.l.ask_balanced_pacing());
+    f.settle();
+    f
+}
+
+#[test]
+fn the_question_about_balanced_has_two_answers_and_never_returns() {
+    use crate::config::FramePacing;
+    for (button, pacing) in [
+        ("Use Balanced", FramePacing::Balanced),
+        ("Keep Lowest latency", FramePacing::Latency),
+    ] {
+        let mut f = asked_about_balanced();
+        let place = f
+            .placed
+            .iter()
+            .find(|(t, ..)| t == button)
+            .map(|p| p.1)
+            .expect(button);
+        let commands = f.click_at(place.center(), egui::PointerButton::Primary);
+        assert!(
+            commands.iter().any(|c| matches!(c, Command::SaveSettings)),
+            "{button} is saved"
+        );
+        assert_eq!(f.l.settings.frame_pacing, pacing, "{button}");
+        assert!(f.no_dialog() && !f.l.settings.balanced_pacing_notice);
+        assert!(!f.l.ask_balanced_pacing(), "{button}: never again");
+    }
+}
+
+/// VRR and V-Sync off win over the pacing, so nobody is asked while one of them decides; a stream
+/// that Lowest latency paced shows that VRR does not.
+#[test]
+fn the_question_about_balanced_waits_until_the_answer_changes_something() {
+    let mut f = asked_about_balanced();
+    f.l.ask(Dialog::PairingHelp);
+    let _ = f.press(Key::Escape);
+    f.settle();
+    f.l.tearing_supported = true;
+    for (vrr, vsync, paced, asks) in [
+        (true, true, false, false),
+        (true, false, true, false),
+        (false, false, false, false),
+        (false, true, false, true),
+        (true, true, true, true),
+    ] {
+        (f.l.settings.vrr, f.l.settings.vsync) = (vrr, vsync);
+        f.l.lowest_latency_paced = paced;
+        assert_eq!(
+            f.l.ask_balanced_pacing(),
+            asks,
+            "VRR {vrr}, V-Sync {vsync}, paced {paced}"
+        );
+        if asks {
+            f.l.ask(Dialog::PairingHelp);
+            let _ = f.press(Key::Escape);
+            f.settle();
+        }
+        assert!(f.l.settings.balanced_pacing_notice, "unanswered");
+    }
+}
+
+/// Enter (a controller's A) takes the focused Use Balanced; Escape (B) keeps Lowest latency.
+#[test]
+fn the_question_about_balanced_is_answered_without_a_pointer() {
+    use crate::config::FramePacing;
+    for (key, pacing) in [
+        (Key::Enter, FramePacing::Balanced),
+        (Key::Escape, FramePacing::Latency),
+    ] {
+        let mut f = asked_about_balanced();
+        let commands = f.press(key);
+        f.settle();
+        assert!(
+            commands.iter().any(|c| matches!(c, Command::SaveSettings)),
+            "{key:?} is saved"
+        );
+        assert_eq!(f.l.settings.frame_pacing, pacing, "{key:?}");
+        assert!(!f.l.settings.balanced_pacing_notice && !f.l.ask_balanced_pacing());
+    }
+}
+
+/// It waits for the launcher's own pages and for other dialogs, and a dialog that replaced it
+/// unanswered does not count as an answer.
+#[test]
+fn the_question_about_balanced_never_covers_another_and_comes_back_unanswered() {
+    let mut f = asked_about_balanced();
+    f.l.ask(Dialog::PairingHelp);
+    assert!(!f.l.ask_balanced_pacing(), "another dialog is open");
+    let _ = f.press(Key::Escape);
+    f.settle();
+    f.l.go(Screen::Settings);
+    f.settle();
+    assert!(!f.l.ask_balanced_pacing(), "not over the settings");
+    f.l.go(Screen::Home);
+    f.settle();
+    f.l.tv = true;
+    assert!(!f.l.ask_balanced_pacing(), "a TV has no such setting");
+    f.l.tv = false;
+    assert!(f.l.ask_balanced_pacing(), "still unanswered");
+}
+
 #[test]
 fn triggers_do_not_switch_main_menu_tabs_while_shoulders_do() {
     use crate::ui::numpad::{KEY_TRIGGER_LEFT, KEY_TRIGGER_RIGHT};

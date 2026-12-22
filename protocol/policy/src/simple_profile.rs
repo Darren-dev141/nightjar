@@ -19,8 +19,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Smoothness {
-    /// The recommended pace: the newest picture at each refresh, with variable refresh rate where
-    /// the screen offers it. It is what a fresh install and Back to recommended use.
+    /// The recommended pace: the client's default pacing ([`Capabilities::standard_pacing`]), with
+    /// variable refresh rate where the screen offers it. It is what a fresh install and Back to
+    /// recommended use.
     Auto,
     /// Every picture in turn, held for up to four refreshes: the steadiest cadence, a little more
     /// delay. Variable refresh rate is off, since it replaces the pacing.
@@ -241,18 +242,21 @@ pub struct Host {
     pub av1: Option<bool>,
 }
 
-/// What this device and PC measured: the mapping's whole input.
+/// What this device and PC measured, and the client's default pacing: the mapping's whole input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capabilities {
     pub display: Display,
     pub decoder: Decoder,
     pub host: Host,
+    /// The client's own default for frame pacing, which Auto uses.
+    pub standard_pacing: Pacing,
 }
 
 /// The pacing the simple layer asks for (Android's `frame_pacing` and desktop's `FramePacing`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Pacing {
+    #[default]
     Latency,
     Balanced,
     Smoothest,
@@ -402,7 +406,8 @@ pub fn values(choices: Choices, capabilities: &Capabilities) -> Values {
         native_resolution: true,
         fps,
         pacing: match choices.smoothness {
-            Smoothness::Auto | Smoothness::LowestDelay => Pacing::Latency,
+            Smoothness::Auto => capabilities.standard_pacing,
+            Smoothness::LowestDelay => Pacing::Latency,
             Smoothness::Balanced => Pacing::Balanced,
             Smoothness::Smoothest => Pacing::Smoothest,
         },
@@ -550,6 +555,7 @@ pub mod json {
             display: request.display.unwrap_or_default(),
             decoder: request.decoder.unwrap_or_default(),
             host: request.host.unwrap_or_default(),
+            standard_pacing: Pacing::default(),
         }
     }
 

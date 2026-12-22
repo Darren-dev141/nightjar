@@ -393,6 +393,14 @@ fn moonlight_qt_options_change_one_streams_settings_as_moonlight_qt_does() {
     assert!(settings.prefer_yuv444);
     assert_eq!(settings.mouse_mode, MouseMode::Absolute);
     assert!(settings.capture_system_keys && !settings.system_keys_fullscreen_only);
+    // It asks for Smoothest video from the default too.
+    let mut settings = Settings::default();
+    StreamOptions {
+        frame_pacing: Some(true),
+        ..Default::default()
+    }
+    .apply(&mut settings);
+    assert_eq!(settings.frame_pacing, FramePacing::Smoothness);
     // A pacing already chosen that waits for the refresh stays; off is the lowest latency.
     let mut settings = Settings {
         frame_pacing: FramePacing::CapFps,
