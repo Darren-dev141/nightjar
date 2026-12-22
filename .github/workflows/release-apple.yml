@@ -1,0 +1,398 @@
+name: Release Apple
+
+# Adds the Mac, iPhone, iPad and Apple TV packages to a release that is already out, so that nobody
+# waits for a Mac runner. release.yml starts this for a stable tag. It builds only what the release still
+# lacks, and only once the Mac tests of the same code passed in RamazanKara/Rubylight; if they are still
+# running, Rubylight's nightjar-apple.yml starts it again when they end. A failed Mac test stops these packages only.
+# scripts/apple_release.py decides and publishes; the workflow and its scripts come from main, the
+# app from the tag. Nightjar for Mac offers an update, and Homebrew gets it, once its disk image is there.
+#
+# By hand: with a tag it builds what that release lacks, also a release candidate's packages, which nothing
+# builds by itself. When nothing is missing it only brings the Homebrew tap up to date. With build_only
+# it builds main and publishes nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag such as v8.0.3 or v8.0.3-rc.12 (empty takes the latest release)
+        type: string
+        default: ''
+      wait_for_tests:
+        description: End quietly while the Mac tests still run; they start this workflow again
+        type: boolean
+        default: false
+      build_only:
+        description: Build and verify main's packages; publish nothing
+        type: boolean
+        default: false
+  repository_dispatch:
+    types: [apple]
+
+permissions:
+  contents: read
+
+# One group for each release or tested commit: GitHub keeps a single waiting run in a group, and a Mac run of
+# other code must not push out the one a release waits for. Publishing has a group of its own below.
+concurrency:
+  group: release-apple-${{ inputs.tag || github.event.client_payload.sha || 'latest' }}${{ inputs.build_only && '-build' || '' }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # -e -o pipefail
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # `gh release view` of a draft
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      ref: ${{ steps.plan.outputs.tag || github.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      mac: ${{ steps.plan.outputs.mac }}
+      ios: ${{ steps.plan.outputs.ios }}
+      tvos: ${{ steps.plan.outputs.tvos }}
+      repair: ${{ steps.plan.outputs.repair }}
+      cask: ${{ steps.plan.outputs.cask }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          BUILD_ONLY: ${{ inputs.build_only }}
+          # The commit whose Mac run ended, from Rubylight's nightjar-apple.yml.
+          TESTED: ${{ github.event.client_payload.sha }}
+          WAIT: ${{ github.event_name == 'repository_dispatch' || inputs.wait_for_tests }}
+        run: |
+          if [ "$BUILD_ONLY" = true ]; then
+            version=$(sed -n 's/^ *versionName "\(.*\)"$/\1/p' app/build.gradle | head -n 1)
+            printf '%s\n' "version=$version" mac=true ios=true tvos=true repair=false cask=false >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          flags=()
+          if [ "$WAIT" = true ]; then flags+=(--wait-for-tests); fi
+          python3 scripts/apple_release.py plan --tag "$TAG" --tested "$TESTED" "${flags[@]}"
+
+  mac:
+    # The Mac desktop client: protocol/desktop/package-macos.py builds the release Nightjar.app
+    # with its own SDL, Opus, dav1d and decode-only FFmpeg (macos-deps.sh). One Apple Silicon Mac
+    # builds both slices one after the other, because Macs are scarce and nobody waits for this:
+    # arm64 is launched and verified, x86_64 is cross-compiled and verified with --inspect-only.
+    # The app carries an ad-hoc signature only (no Developer ID, not notarized): Gatekeeper asks
+    # once on first start, as protocol/desktop/README.md#macos describes.
+    # PyroWave defaults to CPU on both. Choosing GPU on Apple silicon uses native Metal.
+    needs: plan
+    if: needs.plan.outputs.mac == 'true'
+    runs-on: macos-26
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      # Pinned to the host's compiler (rust-toolchain.toml in the Rubylight repo), as ios.yml.
+      RUSTUP_TOOLCHAIN: '1.98.1'
+    defaults:
+      run:
+        working-directory: protocol
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.ref }}
+      - name: Install build tools
+        run: |
+          bash ../scripts/install-apple-build-tools.sh nasm
+          rustup toolchain install 1.98.1 --profile minimal --no-self-update
+          rustup target add x86_64-apple-darwin
+      # The media libraries macos.yml caches; restored only.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: protocol/target/macos-native/arm64-*/prefix
+          key: macos-media-arm64-metal-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch', 'protocol/vendor/sdl3-src/patches/metal-gpu-textures.patch', 'protocol/desktop-media/pyrowave-sdk.pin') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: protocol/target/macos-native/x86_64-*/prefix
+          key: macos-media-x86_64-regular-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch') }}
+      - name: Cargo registry cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-macos-${{ hashFiles('protocol/Cargo.lock') }}
+          restore-keys: cargo-registry-macos-
+      - name: Build and verify the Apple Silicon slice
+        run: |
+          python3 desktop/package-macos.py --arch arm64 --zip --pyrowave-metal
+          ditto -x -k "target/aarch64-apple-darwin/release/Nightjar-$VERSION-macos-arm64.zip" "$RUNNER_TEMP/arm64"
+          python3 desktop/tests/verify_macos_bundle.py --arch arm64 --pyrowave-metal "$RUNNER_TEMP/arm64/Nightjar.app"
+      - name: Build and inspect the Intel slice
+        run: |
+          python3 desktop/package-macos.py --arch x86_64 --zip
+          ditto -x -k "target/x86_64-apple-darwin/release/Nightjar-$VERSION-macos-x86_64.zip" "$RUNNER_TEMP/x86_64"
+          python3 desktop/tests/verify_macos_bundle.py --arch x86_64 --inspect-only "$RUNNER_TEMP/x86_64/Nightjar.app"
+      # Checks the native Metal decoder again in the merged app from the disk image.
+      - name: Merge the Universal Nightjar.app and build the .dmg
+        run: |
+          mkdir -p ../dist "$RUNNER_TEMP/universal"
+          python3 desktop/package-macos-universal.py \
+            --arm64 "$RUNNER_TEMP/arm64/Nightjar.app" \
+            --x86_64 "$RUNNER_TEMP/x86_64/Nightjar.app" \
+            --out-dir "$RUNNER_TEMP/universal"
+          dmg="$RUNNER_TEMP/universal/Nightjar-$VERSION-macos-universal.dmg"
+          python3 desktop/tests/verify_macos_bundle.py --arch universal --pyrowave-metal "$dmg"
+          cp "$dmg" "../dist/nightjar-desktop-$VERSION-macos-universal.dmg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mac-release
+          path: dist/nightjar-desktop-*-macos-universal.dmg
+          if-no-files-found: error
+
+  ios:
+    # The universal iOS & iPadOS 16+ client (arm64): protocol/desktop/package-ios.py --ipa builds
+    # static SDL3, Opus, dav1d and decode-only FFmpeg (ios-deps.sh), compiles the Rust client with
+    # Apple VideoToolbox/Metal/MetalFX/CoreHaptics bridges, packages an ad-hoc-signed sideloadable
+    # .ipa (Payload/Nightjar.app), and verifies it with verify_ios_bundle.py. Builds with the
+    # iOS 27.1 SDK (xcode-27) so iPhone Duo fills its inner screen; deployment target stays 16.0.
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+      # Pinned to the host's compiler (rust-toolchain.toml in the Rubylight repo), as ios.yml.
+      RUSTUP_TOOLCHAIN: '1.98.1'
+      CARGO_INCREMENTAL: '0'
+    defaults:
+      run:
+        working-directory: protocol
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.ref }}
+      - name: Install build tools
+        run: |
+          bash ../scripts/install-apple-build-tools.sh nasm
+          rustup toolchain install 1.98.1 --profile minimal --no-self-update
+          rustup target add aarch64-apple-ios
+          xcodebuild -version
+      # The static iOS device media libraries, shared with ios.yml's ios-device job.
+      - name: Restore static iOS device media cache
+        id: ios-media-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: protocol/target/ios-native/iphoneos-*/prefix
+          key: ios-media-device-${{ runner.arch }}-${{ hashFiles('protocol/desktop-media/ios-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/metal-highlight-shoulder.patch', 'protocol/vendor/sdl3-src/patches/metal-sharp-downscale.patch', 'protocol/vendor/sdl3-src/patches/ios-display-rest.patch') }}
+      - name: Cargo registry cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-ios-${{ runner.arch }}-${{ hashFiles('protocol/Cargo.lock') }}
+          restore-keys: cargo-registry-ios-${{ runner.arch }}-
+      - name: Build and verify the iOS/iPadOS .ipa
+        run: |
+          python3 desktop/package-ios.py --ipa
+          ipa="target/aarch64-apple-ios/release/Nightjar-${VERSION}-ios-arm64.ipa"
+          test -s "$ipa" || { echo "::error::$ipa was not built (the app version must match $VERSION)"; exit 1; }
+          python3 desktop/tests/verify_ios_bundle.py --platform device --arch arm64 "$ipa"
+          ls -lh "$ipa"
+          mkdir -p ../dist
+          cp "$ipa" "../dist/nightjar-ios-${VERSION}-arm64.ipa"
+      - name: Save static iOS device media cache
+        if: steps.ios-media-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: protocol/target/ios-native/iphoneos-*/prefix
+          key: ${{ steps.ios-media-cache.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ios-release
+          path: dist/nightjar-ios-*-arm64.ipa
+          if-no-files-found: error
+
+  tvos:
+    # The Apple TV 4K client (tvOS 17+, arm64), ad-hoc signed for sideloading like the iOS package.
+    # It starts after ios, because GitHub cancels a job that gets no xcode-27 runner in time and ios
+    # must not lose one to it.
+    needs: [plan, ios]
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.tvos == 'true' &&
+      (needs.ios.result == 'success' || needs.ios.result == 'skipped') }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TVOS_DEPLOYMENT_TARGET: '17.0'
+      # Tier 3 Rust target: package-ios.py builds the standard library with this nightly, as ios.yml.
+      NIGHTJAR_TVOS_TOOLCHAIN: 'nightly-2026-12-12'
+      CARGO_INCREMENTAL: '0'
+    defaults:
+      run:
+        working-directory: protocol
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.ref }}
+      - name: Install build tools, the tvOS SDK and nightly Rust
+        run: |
+          bash ../scripts/install-apple-build-tools.sh
+          xcodebuild -downloadPlatform tvOS
+          xcrun --sdk appletvos --show-sdk-path
+          rustup toolchain install "$NIGHTJAR_TVOS_TOOLCHAIN" --profile minimal --component rust-src --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$NIGHTJAR_TVOS_TOOLCHAIN" >> "$GITHUB_ENV"
+      - name: Restore static tvOS media cache
+        id: tvos-media-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: protocol/target/ios-native/appletvos-*/prefix
+          key: tvos-media-${{ runner.arch }}-${{ hashFiles('protocol/desktop-media/ios-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch') }}
+      - name: Build and verify the Apple TV .ipa
+        run: |
+          python3 desktop/package-ios.py --tvos --ipa
+          ipa="target/aarch64-apple-tvos/release/Nightjar-${VERSION}-tvos-arm64.ipa"
+          test -s "$ipa" || { echo "::error::$ipa was not built (the app version must match $VERSION)"; exit 1; }
+          python3 desktop/tests/verify_ios_bundle.py --platform tvos --arch arm64 --max-minos "$TVOS_DEPLOYMENT_TARGET" "$ipa"
+          mkdir -p ../dist
+          cp "$ipa" "../dist/nightjar-tvos-${VERSION}-arm64.ipa"
+      - name: Save static tvOS media cache
+        if: steps.tvos-media-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: protocol/target/ios-native/appletvos-*/prefix
+          key: ${{ steps.tvos-media-cache.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tvos-release
+          path: dist/nightjar-tvos-*-arm64.ipa
+          if-no-files-found: error
+
+  publish:
+    # Publishes what was built, also when another package failed: a rerun of the failed job adds that one.
+    # `repair`: an earlier run published packages, but not everything that goes with them.
+    needs: [plan, mac, ios, tvos]
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.tag != '' &&
+        (needs.plan.outputs.repair == 'true' || needs.mac.result == 'success' || needs.ios.result == 'success' || needs.tvos.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Two runs can build for one release: the first one's packages stay (apple_release.py).
+    concurrency:
+      group: release-apple-publish-${{ needs.plan.outputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write # uploads to the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*-release'
+          path: dist
+          merge-multiple: true
+      - name: Generate the stable iOS update source
+        if: ${{ !contains(env.VERSION, '-') }}
+        run: |
+          ipa="dist/nightjar-ios-$VERSION-arm64.ipa"
+          mkdir -p dist
+          # A package that is already published stays, so the source describes that one and not this run's.
+          has=$(gh release view "$TAG" --json assets --jq "[.assets[] | select(.name == \"${ipa#dist/}\" and .state == \"uploaded\")] | length")
+          if [ "$has" != 0 ]; then gh release download "$TAG" -p "${ipa#dist/}" -D dist --clobber; fi
+          if [ -s "$ipa" ]; then
+            python3 scripts/gen_ios_source.py --ipa "$ipa" --version "$VERSION" \
+              --repository "$GITHUB_REPOSITORY" --out dist/nightjar-source.json
+          fi
+      - run: python3 scripts/apple_release.py publish --tag "$TAG" --dir dist
+
+  homebrew:
+    # Also when nothing was missing: that is how a tap that stayed behind catches up.
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.plan.outputs.cask == 'true' && needs.publish.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Generate the Homebrew Cask from the published disk image
+        id: cask
+        run: |
+          dmg="nightjar-desktop-$VERSION-macos-universal.dmg"
+          expected=$(gh release view "$TAG" --json assets --jq ".assets[] | select(.name == \"$dmg\") | .digest")
+          if [ -z "$expected" ] || [ "$(gh release view --json tagName --jq .tagName)" != "$TAG" ]; then
+            echo "::notice::$TAG has no disk image or is not the latest release: Homebrew keeps the version it has"
+            exit 0
+          fi
+          gh release download "$TAG" -p "$dmg"
+          test "$expected" = "sha256:$(sha256sum "$dmg" | cut -d' ' -f1)"
+          python3 scripts/gen_homebrew_cask.py --version "$VERSION" --universal-dmg "$dmg" --out homebrew/Casks/nightjar.rb
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Publish Homebrew Cask to RamazanKara/homebrew-tap
+        if: steps.cask.outputs.ready == 'true'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set; RamazanKara/homebrew-tap was NOT updated for v${VERSION}"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf '### Warning: Homebrew tap not updated\n\n`HOMEBREW_TAP_TOKEN` is not configured, so `RamazanKara/homebrew-tap` was not updated to `v%s`. Configure it and run this workflow again.\n' "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+          auth=$(printf 'x-access-token:%s' "$HOMEBREW_TAP_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          tap_remote="https://github.com/RamazanKara/homebrew-tap.git"
+          export GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.${tap_remote}.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          tap="$RUNNER_TEMP/homebrew-tap"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            rm -rf "$tap"
+            git clone --depth=1 "$tap_remote" "$tap"
+            mkdir -p "$tap/Casks"
+            cp homebrew/Casks/nightjar.rb "$tap/Casks/nightjar.rb"
+            if [ -n "$(git -C "$tap" status --porcelain -- Casks/nightjar.rb)" ]; then
+              git -C "$tap" add Casks/nightjar.rb
+              git -C "$tap" commit -m "chore(nightjar): update Cask to v${VERSION}" \
+                -m "Signed-off-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+              if git -C "$tap" push origin HEAD; then
+                exit 0
+              fi
+              if [ "$attempt" = 3 ]; then
+                echo "::error::failed to push Casks/nightjar.rb to RamazanKara/homebrew-tap after 3 attempts"
+                exit 1
+              fi
+            else
+              echo "RamazanKara/homebrew-tap Casks/nightjar.rb is already up to date"
+              exit 0
+            fi
+          done

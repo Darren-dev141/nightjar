@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">ジャンボフレーム (9000バイト)</string>
     <string name="summary_jumbo_frames">ジャンボフレーム設定済みの有線 LAN で 9000バイトの大型パケットを使用します。開始時に短い確認を行い、非対応なら自動で戻します。</string>
     <string name="jumbo_frames_fallback">ジャンボフレームはネットワーク確認に失敗したため、標準パケットを使用します。</string>
+    <string name="jumbo_untested_no_video">ジャンボフレームは以前ここでネットワーク確認に合格したため、今回の開始では確認を省略しました。もう一度ストリームを開始すると、Nightjar が先にネットワークを確認します。</string>
     <string name="game_info_category">カバー画像とゲーム情報</string>
     <string name="game_info_sgdb_title">SteamGridDB APIキー</string>
     <string name="game_info_sgdb_summary">不足しているカバーアートを SteamGridDB から取得します（ゲーム名を送信）。PC からのカバーのみ使う場合は空欄にしてください。</string>
@@ -1135,4 +1136,8 @@
     <string name="widget_wake_no_mac">PC の電源を入れて Nightjar を一度開くと、このボタンでウェイクできるようになります。</string>
     <string name="widget_wake_failed">ウェイク信号を送信できませんでした。ホームネットワークへの接続を確認してください。</string>
     <string name="pc_problem_app_sound_missing">PCは1つのアプリの音声だけを送る設定になっていますが、現在その音声を取り込めないため、ストリームは無音です。PCは再試行を続けています。音が戻らない場合は、PCでストリーミングアプリのコンソールを開き、「Audio source」を「System audio」に設定して再接続してください。</string>
+    <string name="keyboard_shortcuts_combo">コントローラーの組み合わせ</string>
+    <string name="keyboard_shortcuts_combo_none">オフ</string>
+    <string name="keyboard_shortcuts_combo_help">1つ目のボタンを押したまま、2つ目を押します。組み合わせを設定したショートカットがある間、1つ目のボタンの短押しは離したときに、長押しは0.25秒遅れてPCに届きます。</string>
+    <string name="keyboard_shortcuts_combo_taken">%1$sで使用中</string>
 </resources>

@@ -12,6 +12,7 @@
     <string name="pc_problem_games_on_monitor">Trò chơi mở trên màn hình của PC thay vì trong luồng này. Trên PC, mở bảng điều khiển của ứng dụng stream, chọn thiết bị này trong “Devices” rồi đặt “Monitor layout while streaming” thành “Exclusive”. Sau đó kết nối lại.</string>
     <string name="stream_problem_sound_off">Âm thanh của luồng đang tắt trên thiết bị này. Hãy bật lại trong “Âm thanh”.</string>
     <string name="stream_problem_device_volume">Âm lượng của thiết bị này đang ở mức 0. Hãy tăng lên để nghe luồng.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows chỉ cho trò chơi thấy tối đa bốn tay cầm Xbox, và bốn tay cầm đã được dùng. Vì vậy, một tay cầm của bạn hoạt động như DualShock 4. Nhiều trò chơi cũng nhận ra loại này, nhưng không phải tất cả.</string>
     <string name="pc_problem_hdr_picture_unlabelled">Hình ảnh của trò chơi này trông giống HDR10, nhưng Windows không báo như vậy. Nếu màu bị nhạt, hãy tắt HDR trong trò chơi.</string>
     <string name="pc_problem_hdr_needs_real_display">Trò chơi này chỉ hỗ trợ HDR trên màn hình HDR thật. Hãy kết nối màn hình hoặc TV HDR, hoặc đầu cắm giả lập báo có HDR, với card đồ họa của PC.</string>
     <string name="pc_colour_looks_like_hdr10">Hình ảnh của trò chơi này trông giống HDR10, nhưng Windows không báo như vậy. Nếu màu bị nhạt, hãy đọc hình ảnh dưới dạng HDR10. Nếu sau đó màu bị sai, hãy hoàn tác.</string>

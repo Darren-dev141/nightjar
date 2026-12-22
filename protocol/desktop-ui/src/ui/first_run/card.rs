@@ -127,6 +127,7 @@ pub(super) fn paint(
         room,
         line,
         if split { line.words() } else { &words },
+        1,
     );
     if split {
         let mut job = egui::text::LayoutJob::simple_singleline(

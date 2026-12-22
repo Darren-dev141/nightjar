@@ -310,15 +310,19 @@ final class StreamMenuCatalog {
         return new Entry(section, item, label, icon, null, false);
     }
 
+    /** What only a touch screen can use: a television's Control Center leaves it out. */
+    static final java.util.Set<Item> TOUCH_ONLY = Collections.unmodifiableSet(java.util.EnumSet.of(Item.TOUCH_MODE,
+            Item.ONSCREEN_CONTROLS, Item.CONTROLS_LAYOUT, Item.MIC_BUTTON, Item.MENU_BUTTON, Item.GAME_CONTROLS,
+            Item.ZOOM, Item.ZOOM_RESET));
+
+    static boolean television(Context context) {
+        return (context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
+                == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
     static List<Entry> pageEntries(Activity activity, Page target, Options o) {
         List<Entry> list = target == Page.MAIN ? mainPage(o) : target == Page.NATIVE ? nativePage(o) : overlayPage(o);
-        if ((activity.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
-                == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
-            list.removeIf(entry -> entry.item == Item.TOUCH_MODE || entry.item == Item.ONSCREEN_CONTROLS ||
-                    entry.item == Item.CONTROLS_LAYOUT || entry.item == Item.MIC_BUTTON || entry.item == Item.MENU_BUTTON ||
-                    entry.item == Item.GAME_CONTROLS ||
-                    entry.item == Item.ZOOM || entry.item == Item.ZOOM_RESET);
-        }
+        if (television(activity)) list.removeIf(entry -> TOUCH_ONLY.contains(entry.item));
         return list;
     }
 

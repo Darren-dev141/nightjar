@@ -1360,6 +1360,9 @@ impl App {
                 }
                 HostEvent::Paired { id, result, .. } => {
                     let id = self.hosts.canonical_id(id);
+                    if result.is_ok() {
+                        self.paired_again(id);
+                    }
                     if let Dialog::Pairing { host, .. } = &mut self.launcher.dialog
                         && self.hosts.canonical_id(*host) == id
                     {
@@ -1643,6 +1646,7 @@ impl App {
             state_changed = true;
         }
         state_changed |= self.pair_added_step();
+        state_changed |= self.take_over_step();
         self.autostream_step();
         self.cli_step();
         let had_second_screen = self.second_screen.is_some();

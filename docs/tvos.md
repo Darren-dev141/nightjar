@@ -2,7 +2,7 @@
 
 [Nightjar docs](index.md) › [Get started](index.md#get-started) · [Building](building.md) · [Code map](code-map.md) · [iOS and iPadOS](ios.md)
 
-Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s VideoToolbox decoder, Metal renderer and audio session, with the TV layout shared with webOS. To install it, download `nightjar-tvos-<version>-arm64.ipa` from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) and re-sign it with an Apple TV provisioning profile using Sideloadly or another compatible tool. Pair the Apple TV with the computer over your network first. With a free Apple ID the signature lasts 7 days, then you have to sign the app again. Releases up to 8.0.1 have no Apple TV package.
+Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s VideoToolbox decoder, Metal renderer and audio session, with the TV layout shared with webOS. To install it, download `nightjar-tvos-<version>-arm64.ipa` from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) and re-sign it with an Apple TV provisioning profile using Sideloadly or another compatible tool. Pair the Apple TV with the computer over your network first. With a free Apple ID the signature lasts 7 days, then you have to sign the app again. Releases up to 8.0.1 have no Apple TV package. It follows a new release by some hours.
 
 ## Controls
 

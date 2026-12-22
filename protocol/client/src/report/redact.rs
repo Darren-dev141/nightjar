@@ -73,8 +73,9 @@ static SENSITIVE: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     .collect()
 });
 
-/// A folder or file name in a path: no separator, space or character Windows forbids in names.
-const PATH_NAME: &str = r#"[^\\/ \t\n\x0B\x0C\r"'<>|:*?]+"#;
+/// A folder or file name in a path: no separator, space or character Windows forbids in names. An
+/// apostrophe belongs to it before a letter (`O'Brien`), else it ends a quoted path.
+const PATH_NAME: &str = r#"[^\\/ \t\n\x0B\x0C\r"'<>|:*?]+(?:'[A-Za-z\x{80}-\x{10FFFF}][^\\/ \t\n\x0B\x0C\r"'<>|:*?]*)*"#;
 
 /// A user's home folder in a path, up to the user's name, which becomes `[user]`: `C:\Users\`
 /// (any case, either separator, doubled in escaped text) and `Documents and Settings` on

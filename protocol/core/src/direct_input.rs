@@ -1,6 +1,9 @@
 //! Direct-UDP input fast path, wire format v1: continuous low-latency input on the host's
 //! control UDP port, outside ENet.
 //!
+//! With [`FLAG_REPEAT`] a datagram's plaintext is not one packet but a [`crate::input_repeat`]
+//! body, which carries discrete transitions too. What follows is the format without it.
+//!
 //! Continuous inputs (relative/absolute mouse, analog-only controller updates, non-zero
 //! gyro/accel, and touchpad moves) are sealed with AES-128-GCM and multiplexed onto the
 //! existing control UDP socket using [`MAGIC`]. Read as an ENet header, `0F FE` is peer id
@@ -15,12 +18,12 @@
 //! |---|---|---|
 //! | 0 | 4 | magic `0F FE 49 4E` |
 //! | 4 | 1 | version `1` |
-//! | 5 | 1 | flags: bit 0 ([`FLAG_ADDITIVE`]) for additive deltas (relative mouse) |
+//! | 5 | 1 | flags: bit 0 ([`FLAG_ADDITIVE`]) for additive deltas (relative mouse), bit 1 ([`FLAG_REPEAT`]) |
 //! | 6 | 2 | reserved, 0 |
 //! | 8 | 8 | session tag |
 //! | 16 | 4 | seq, per session, starts at 1 and strictly increases |
 //! | 20 | 16 | GCM tag; the AAD is bytes 0..20 |
-//! | 36 | N | ciphertext of the `NV_INPUT_*` payload (`1..=MAX_PAYLOAD_BYTES`) |
+//! | 36 | N | ciphertext of the `NV_INPUT_*` payload or the body (`1..=MAX_PAYLOAD_BYTES`) |
 //!
 //! The GCM nonce is `0x49, 0x4E, version, flags, seq_le(4), 0, 0, 0, 0` ([`Header::nonce`]),
 //! so it never repeats under one key while `seq` increases.
@@ -47,8 +50,9 @@ pub const HEADER_BYTES: usize = AAD_BYTES + GCM_TAG_BYTES;
 pub const NONCE_BYTES: usize = 12;
 /// Size of the session tag.
 pub const SESSION_TAG_BYTES: usize = 8;
-/// Largest input payload carried in a direct-UDP datagram.
-pub const MAX_PAYLOAD_BYTES: usize = 256;
+/// Largest input payload carried in a direct-UDP datagram: with the headers around it still
+/// under the 1280 bytes every IPv6 path and VPN carries whole.
+pub const MAX_PAYLOAD_BYTES: usize = 1024;
 /// Largest direct-UDP datagram on the wire.
 pub const MAX_DATAGRAM_BYTES: usize = HEADER_BYTES + MAX_PAYLOAD_BYTES;
 /// AES-128-ECB input that derives the direct-input key from the rikey.
@@ -58,8 +62,11 @@ pub const TAG_BLOCK: [u8; 16] = *b"RLDINPUT-TAG-v1\0";
 /// Flag bit 0: payload is an additive delta (e.g. relative mouse motion) and accepts slight
 /// UDP reordering within the 64-packet replay window instead of requiring strict monotonicity.
 pub const FLAG_ADDITIVE: u8 = 1 << 0;
+/// Flag bit 1: the payload is a [`crate::input_repeat`] body. A host that does not list that
+/// message refuses the flag as unknown.
+pub const FLAG_REPEAT: u8 = 1 << 1;
 /// Known flag bits accepted by version 1.
-const KNOWN_FLAGS: u8 = FLAG_ADDITIVE;
+const KNOWN_FLAGS: u8 = FLAG_ADDITIVE | FLAG_REPEAT;
 
 /// Why a datagram starting with [`MAGIC`] was refused before decryption.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +126,12 @@ impl Header {
     #[inline]
     pub fn is_additive(&self) -> bool {
         self.flags & FLAG_ADDITIVE != 0
+    }
+
+    /// Whether the payload is a [`crate::input_repeat`] body.
+    #[inline]
+    pub fn is_repeat(&self) -> bool {
+        self.flags & FLAG_REPEAT != 0
     }
 }
 
@@ -458,7 +471,7 @@ mod tests {
         assert_eq!(DatagramRef::parse(&bad), Err(DecodeError::Version));
 
         let mut bad = wire[..len].to_vec();
-        bad[5] = 0x02;
+        bad[5] = 0x04;
         assert_eq!(DatagramRef::parse(&bad), Err(DecodeError::Flags));
 
         let mut bad = wire[..len].to_vec();

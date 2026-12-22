@@ -12,6 +12,7 @@
     <string name="pc_problem_games_on_monitor">I giochi si aprono sul monitor del PC invece che in questo stream. Sul PC, apri la console dell’app di streaming, seleziona questo dispositivo in «Devices» e imposta «Monitor layout while streaming» su «Exclusive». Poi riconnetti.</string>
     <string name="stream_problem_sound_off">L’audio dello stream è disattivato su questo dispositivo. Riattivalo in «Audio».</string>
     <string name="stream_problem_device_volume">Il volume di questo dispositivo è a zero. Alzalo per sentire lo stream.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows mostra ai giochi al massimo quattro controller Xbox e quattro sono già in uso. Perciò uno dei tuoi gioca come DualShock 4. Molti giochi riconoscono anche questo, ma non tutti.</string>
     <string name="pc_problem_hdr_picture_unlabelled">L’immagine di questo gioco sembra HDR10, ma Windows non lo segnala. Se i colori sembrano sbiaditi, disattiva l’HDR nel gioco.</string>
     <string name="pc_problem_hdr_needs_real_display">Questo gioco offre l’HDR solo su un vero schermo HDR. Collega un monitor o un televisore HDR, o un adattatore che simula uno schermo HDR, alla scheda grafica del PC.</string>
     <string name="pc_colour_looks_like_hdr10">L’immagine di questo gioco sembra HDR10, ma Windows non lo segnala. Se i colori sembrano sbiaditi, leggila come HDR10. Se poi sono sbagliati, annulla.</string>

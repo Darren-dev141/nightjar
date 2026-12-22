@@ -6,6 +6,7 @@
 //! equal to it through the shared traces in `tests/traces` (see [`trace`]).
 
 pub mod audio_haptics;
+pub mod audio_reserve;
 pub mod away;
 pub mod bitrate;
 pub mod choices;
@@ -75,5 +76,6 @@ pub mod video_pacing;
 pub mod video_queue;
 pub mod viewport_scale;
 pub mod vsync;
+pub mod wheel_slots;
 pub mod wol;
 pub mod workstation;

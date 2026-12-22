@@ -229,6 +229,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
         cursor_shape_large: extras::cursor_shape_large(host_features),
         // HostCapabilities.NATIVE_CURSOR_STATE: CursorShapeVersion 3.
         cursor_state: extras::cursor_state(host_features),
+        jumbo_path: engine::take_jumbo_path(),
+        timeline: engine::launch(),
     };
     engine::start(
         bridge,
@@ -243,6 +245,16 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
             pen_barrel_roll: host_features & 16 != 0,
         },
     )
+}
+
+/// "Gyro button" for the streams started from now on; an unknown value is Always.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_setGyroButton(
+    mut env: JNIEnv,
+    _: JClass,
+    button: JString,
+) {
+    engine::set_gyro_button(&string(&mut env, &button).unwrap_or_default());
 }
 
 #[unsafe(no_mangle)]

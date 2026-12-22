@@ -398,7 +398,9 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_launch
     let opts = parse_opts(&jstr(&mut env, &opts_json).unwrap_or_default());
     let verb_str = jstr(&mut env, &verb).unwrap_or_else(|| "launch".to_owned());
     let bridge = AndroidLaunchBridge::new(env, &host_callback);
-    let res = launch_confirming(&bridge, &target, opts, &verb_str, &bridge);
+    let res = crate::engine::launch().step("launch request", || {
+        launch_confirming(&bridge, &target, opts, &verb_str, &bridge)
+    });
     let reply = outcome_to_json(res, bridge.confirm_replace_used.get());
     let env = bridge.env.into_inner();
     new_jstring(&env, &reply)
@@ -415,7 +417,9 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_quitAn
     let target = parse_target(&jstr(&mut env, &target_json).unwrap_or_default());
     let opts = parse_opts(&jstr(&mut env, &opts_json).unwrap_or_default());
     let bridge = AndroidLaunchBridge::new(env, &host_callback);
-    let res = quit_and_launch(&bridge, &target, opts, &bridge);
+    let res = crate::engine::launch().step("launch request", || {
+        quit_and_launch(&bridge, &target, opts, &bridge)
+    });
     let reply = outcome_to_json(res, bridge.confirm_replace_used.get());
     let env = bridge.env.into_inner();
     new_jstring(&env, &reply)
@@ -434,7 +438,9 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_launch
     let target = parse_target(&jstr(&mut env, &target_json).unwrap_or_default());
     let opts = parse_opts(&jstr(&mut env, &opts_json).unwrap_or_default());
     let bridge = AndroidLaunchBridge::new(env, &host_callback);
-    let res = execute_launch_or_resume(&bridge, &info, &target, opts, &bridge);
+    let res = crate::engine::launch().step("launch request", || {
+        execute_launch_or_resume(&bridge, &info, &target, opts, &bridge)
+    });
     let reply = outcome_to_json(res, bridge.confirm_replace_used.get());
     let env = bridge.env.into_inner();
     new_jstring(&env, &reply)

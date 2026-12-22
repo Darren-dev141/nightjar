@@ -62,6 +62,12 @@ Open **Sticks, triggers and D-pad** after selecting a controller. Each output st
 
 Does your controller have no motion sensors? Turn on **Settings → Controller → More settings → Use device motion sensors** (off by default; **Use device motion sensor** on iPhone and iPad). Nightjar then sends the phone's or tablet's own gyroscope and accelerometer for Player 1, so clip the device to the controller and aim by moving both. **Motion controls** must be on as well; fresh installations on Android 12 start with it off. The PC may treat the controller as a PlayStation controller, and the game has to read motion, directly or through Steam Input.
 
+### Aim with the gyro while you hold a button
+
+**Settings → Controller → Gyro button** lets the gyro through only while you hold a button, such as **Hold L2 (LT)**, the one many games aim with. **L3 turns it on and off** and the same for R3 switch it with a click; it starts off in every stream. **Always**, the default, sends the gyro whenever the game asks for it.
+
+It works for a phone with a clip-on controller (turn on **Use device motion sensors**), for an iPhone or iPad, for a Steam Deck and for a controller with a gyro of its own. Each controller follows its own button, and the button still does its job in the game. The game has to read a controller's gyro, or Steam Input on the PC has to turn it into aiming. A touch zone's own gyro aiming keeps its own buttons.
+
 ### Gyroscope mapping
 
 **Settings → Controller → Gyroscope mapping** lists the connected controllers with the mapping each uses. **Standard**, the default, sends the gyroscope as Android reports it. **Flydigi Apex 4 and Vader 4 Pro (Switch mode)** remaps those pads' axes, from measurements on them, for when their motion aiming turns on the wrong axes. A **custom profile** chooses which controller axis drives up and down (X), left and right (Y) and tilt (Z), inverts any of them, and scales left and right and up and down from 0.10× to 3.00×; tilt is never scaled and the accelerometer is sent as it is. Profiles have names and can be edited, duplicated or deleted under **Custom profiles**; a controller whose profile is deleted goes back to Standard. The choice is stored per controller, so two pads of one model (Flydigi pads in Switch mode both report as Pro Controller) can differ; a pad that Nightjar's USB driver owns uses the choice last made for its model. It applies from the next stream. The device's own motion sensors, used as a fallback, are never remapped.
@@ -141,7 +147,17 @@ Unplugging the controller releases every button and stops motion on the host; en
 
 Enable **Hold Start radial wheel** in Controller settings (off by default), then hold **Start** for about 0.4 seconds during a stream. Select an action and release **Start** to run it. A short press still goes to the game.
 
-The wheel has eight fixed actions. You can open Control Center, switch mouse mode, open the PC keyboard, change the performance overlay, take a screenshot, save a clip, mute or unmute the mic, or disconnect. To send a [saved keyboard shortcut](#custom-keyboard-shortcuts), choose **Control Center** on the wheel, then select the shortcut on **Quick** or open **Shortcuts** (LB by default).
+The wheel has eight places. Until you change them, you can open Control Center, switch mouse mode, open the PC keyboard, change the performance overlay, take a screenshot, save a clip, mute or unmute the mic, or disconnect.
+
+To choose your own, open **Settings → Controller → Places on the wheel**. Select a place, on the wheel or in the list, and choose what it runs:
+
+- one of the wheel's own actions
+- a built-in shortcut such as Alt+Tab, the Windows key or Task Manager
+- a Control Center tile such as **Quality** or **Quit game**
+- a [saved keyboard shortcut](#custom-keyboard-shortcuts); if you delete the shortcut, its place stays empty
+- nothing
+
+**Suggested for Windows** fills in the keys a Windows PC needs most, and **Reset** brings the usual eight back. What the current stream doesn't offer is dimmed on the wheel. **Disconnect** and **Quit game** count down for two seconds wherever they are, and **B** cancels. One place always leads to Control Center or Disconnect.
 
 ### Controller mouse mode
 
@@ -232,7 +248,7 @@ In Automatic, **Ctrl+Alt+Shift+M** switches to the other mode and locks it there
 
 ### Keyboard follows text fields
 
-On a Rubylight PC, the on-screen keyboard opens when you tap, click or type into a text field in the stream, and closes when the field loses focus. It fits the field: digits for a number field, no suggestions for a password. A field a game focuses by itself leaves the keyboard closed, and once you close it, it stays closed for that field, also when you come back to it, while any other field opens it again. The stream moves up so the field stays above the keyboard. An attached hardware keyboard keeps typing instead. **Settings → Touch & keyboard → Keyboard follows text fields** (**Mouse & keyboard** on Windows, Linux and macOS) is on by default. Nightjar for Windows and Linux does the same where the system has an on-screen keyboard.
+On a Rubylight PC, the on-screen keyboard opens when you tap, click or type into a text field in the stream, and closes when the field loses focus. It fits the field: digits for a number field, no suggestions for a password. A field a game focuses by itself leaves the keyboard closed, and once you close it, it stays closed for that field, also when you come back to it, while any other field opens it again. The stream moves up so the field stays above the keyboard. An attached hardware keyboard keeps typing instead. **Settings → Touch & keyboard → Keyboard follows text fields** (**Mouse & keyboard** on Windows, Linux and macOS) is on by default. Nightjar for Windows, Linux and macOS opens its own PC keyboard, or the system's where there is one, as soon as a field has the focus. It never opens by itself while you play with a controller: not while a button, trigger or stick is held, nor in the five seconds after, nor later for that same field. With the controller in mouse mode, a click into a field opens it as usual.
 
 Nightjar also tells a Rubylight PC this device's keyboard layout, so games that read raw keys get the keys printed on your keyboard, German included.
 
@@ -247,6 +263,10 @@ A stylus sends its pressure and tilt to hosts that take native pen input. Nightj
 - **Modifiers are sticky.** Tap Ctrl, Alt, Shift or Win once to apply it to the next key (blue). Tap Ctrl, Alt or Shift a second time to lock it (amber) and a third time to release it; locked modifiers stay held on the PC until released. Tap Win a second time while armed to press and release the Windows key by itself (for example, to open the Start menu). An Alt that was locked and never combined with a key sends a neutral key first when released, so it does not steal focus to a menu bar.
 - **Keys repeat** while held, like a PC keyboard, and several fingers can press at once.
 - **Layout.** English (US), German (QWERTZ) or French (AZERTY), chosen from the system language (German legends only for German, Austrian, Luxembourg and Liechtenstein locales, so Swiss German gets US; French AZERTY for France and Monaco, so Belgian, Canadian and Swiss French get US). Change it for this stream with the layout label in the keyboard's header, or permanently in **Settings → Touch & keyboard → Keyboard → Keyboard layout**. The keys send key positions, not characters, so the Windows layout on the PC decides which character appears. Set both to the same layout.
+- **Choose the keys.** The **Keys** button in the keyboard's header opens three switches: **F1–F12**, **123** (the number row) and **←↑↓→** (arrows and navigation keys). A hidden group gives its room to the keys that stay, and your choice is kept for the next stream. The same switches are in **Settings → Touch & keyboard → Keyboard** (**Mouse & keyboard** on iPhone, iPad and desktop): **Show function keys**, **Show number row** and **Show navigation keys and arrows**. Letters, modifiers, Tab, Caps, Enter, Backspace, Space and Esc always stay.
+  - Without the function keys, Esc sits left of the number row, as on a compact keyboard. Without the number row too, it sits at the left end of the Space row, so the letters keep their size. PrtSc, ScrLk and Pause need both the function keys and the navigation keys.
+  - Without the number row, Backspace sits right of the right Shift key, as on a phone keyboard. On AZERTY the number row also holds é, è, ç and à, on QWERTZ ß.
+  - Showing or hiding keys releases everything the keyboard holds, including locked modifiers.
 - **Size and opacity** are in the same settings: the keyboard takes 30-70% of the screen height (default 50%) and 30-100% opacity (default 90%). It only covers the bottom of the stream and respects display cutouts and system bars. It fits landscape phones, handhelds and TVs.
 - **Closing releases everything.** Closing the keyboard, leaving the stream or losing input releases every key and modifier it pressed, so none stays stuck on the PC.
 
@@ -254,8 +274,8 @@ While the keyboard is open, controllers and TV remotes steer it and the game get
 
 | Control | Action |
 | --- | --- |
-| D-pad or left stick | Move focus between keys (the focused key has a white outline). Holding repeats the move. Up from the top row moves focus to the close button in the header; Down returns to the keys. |
-| A (OK on a TV remote, Select) | Press the focused key. Hold to repeat. Modifier keys arm, lock and release. On the close button, close the keyboard. |
+| D-pad or left stick | Move focus between keys (the focused key has a white outline). Holding repeats the move. Up from the top row moves focus to the close button in the header, Left from there to **Keys** and its switches; Down returns to the keys. |
+| A (OK on a TV remote, Select) | Press the focused key. Hold to repeat. Modifier keys arm, lock and release. In the header, press the selected button or switch. |
 | B (or the controller's own Back, or Back on a TV remote) | Close the keyboard. |
 | X | Backspace |
 | Y | Space |
@@ -263,6 +283,8 @@ While the keyboard is open, controllers and TV remotes steer it and the game get
 | Start | Enter |
 
 With **Nintendo button layout** on, A/B and X/Y swap here as they do in games, and a button you remapped for that controller in the button map does what its target does here (a disabled button does nothing). A TV remote uses the D-pad and OK. A controller that reports its D-pad both as keys and as a hat moves the selection once. This works for Android-mapped and USB-driver controllers alike; [gamepad navigation](gamepad-navigation.md) describes how each type of controller is handled.
+
+On iPhone, iPad and desktop, **View** (**Share** on PlayStation, **−** on Nintendo) opens the switches for the keys. Left and Right choose one, the confirm button changes it, and the back button or Down returns to the keys.
 
 ### Keyboard options
 
@@ -280,6 +302,14 @@ In a stream, open **Shortcuts** (LB) on the Control Center's Quick page and choo
 **Settings → Touch & keyboard → Keyboard → Keyboard shortcuts** lists the same buttons outside a stream. There, **Add shortcut** takes a name and the keys typed as a chord, such as `CTRL + SHIFT + ESC`, `WIN + D` or `ALT + F4`. Unsaved editor text survives screen rotation.
 
 Your buttons are cards at the end of the Control Center's Quick page and on its **Shortcuts** page. **Keyboard & mouse → Shortcuts** on the Quick page has them too. Tapping one closes the Control Center, presses its modifiers and then its other keys, and releases them in reverse order. If input was released before the Control Center opened, the stream captures it again for the shortcut; without the host's keyboard permission a short message says the shortcut was not sent. Panel modifier selections reset when a shortcut is sent unless you enabled the keep-selected option. Shortcuts use the same input path as the built-in panel keys.
+
+**Controller combo** in that editor gives a shortcut a combo: hold Select (Share, −), then press X, B, A or a D-pad direction, and the PC gets the shortcut without the Control Center opening. It is off until you choose one, and each combo belongs to one shortcut. The buttons count by their place on the controller, even when you remapped them.
+
+- While any shortcut has a combo, the PC gets a short press of Select when you let go, and a long one a quarter of a second late. Any other button or a pulled trigger sends Select at once, before itself. Without a combo nothing about Select changes.
+- After a combo, neither button reaches the PC until both are up. The other button first and then Select is no combo.
+- Joy-Cons count one by one on Android, also when they are combined: with Select (−) on the left one, only the D-pad combos work there. On desktop, a pair that shows up as one controller has all of them.
+- Combos rest while the controller is the mouse and while the Control Center, the Hold Start wheel, an on-screen keyboard or the touch layout editor is open. If Back is Guide, or opens the Control Center on desktop, it is no Select, and no combo runs.
+- A combo stays on this device: it is not in an exported shortcut file, and importing one removes the combos here. Changing a shortcut's keys or deleting it removes its combo; renaming and moving keep it.
 
 Key names are case-insensitive. Use letters `A`–`Z`, digits `0`–`9`, `F1`–`F24`, modifiers `CTRL`, `SHIFT`, `ALT`, `WIN`, and names such as `ESC`, `TAB`, `ENTER`, `BACKSPACE`, `DELETE`, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`, `LEFT`, `RIGHT`, `UP`, `DOWN` and `SPACE`. `CTRL_RIGHT`, `SHIFT_RIGHT`, `ALT_RIGHT` and `META_RIGHT` select right-hand modifiers; `NUMPAD_0`–`NUMPAD_9` select number-pad keys. Other Android key names are accepted only when Nightjar can forward them to the host.
 

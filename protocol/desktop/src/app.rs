@@ -532,6 +532,68 @@ impl App {
         self.added = Some((id, self.launcher.screen, Instant::now() + ADDED_WAIT));
     }
 
+    /// PC `id` has paired. If that began with "Pair again" on another card, it takes its place, once
+    /// it is known to be that PC.
+    pub(crate) fn paired_again(&mut self, id: u64) {
+        let asked = self.pair_again;
+        let Some((old, _)) = asked.filter(|(_, new)| self.hosts.canonical_id(*new) == id) else {
+            return;
+        };
+        self.pair_again = None;
+        if self.hosts.answers_at_address_of(id, old) {
+            self.take_over_soon(old, id);
+        }
+    }
+
+    /// PC `id` takes the place of the card `old` once [`Self::take_over_step`] knows it is that PC.
+    pub(crate) fn take_over_soon(&mut self, old: u64, id: u64) {
+        self.taking_over = Some((old, id, Instant::now() + ADAPTERS_WAIT));
+    }
+
+    /// Puts a PC that was paired again in the place of its old card. It waits for the PC's network
+    /// adapters, because another PC can have the same name; one without the native API, which has no
+    /// list of them, is taken by its name. Whether anything changed on screen.
+    pub(crate) fn take_over_step(&mut self) -> bool {
+        let Some((old, id, until)) = self.taking_over else {
+            return false;
+        };
+        let id = self.hosts.canonical_id(id);
+        // A settings page holds a copy that is saved when it closes, over what moves here.
+        if let Screen::HostSettings(open) | Screen::AppSettings(open) = self.launcher.screen
+            && [old, id].contains(&self.hosts.canonical_id(open))
+        {
+            return false;
+        }
+        if self.hosts.adapters_unread(old, id) {
+            if Instant::now() < until {
+                return false;
+            }
+            if self
+                .hosts
+                .get(id)
+                .is_none_or(hosts::Host::may_list_adapters)
+            {
+                // The read failed or never came, so this can be another PC: both cards stay, and
+                // "Pair again" compares them once more.
+                self.taking_over = None;
+                return false;
+            }
+        }
+        self.taking_over = None;
+        let replaced = replace_host(
+            &mut self.hosts,
+            &self.store,
+            &mut self.launcher.recents,
+            &mut self.launcher.favourites,
+            &mut self.launcher.open_game,
+            (old, id),
+        );
+        if replaced.is_err() {
+            self.save_failed();
+        }
+        true
+    }
+
     /// Starts pairing with a PC added by its address once it answers, as Android and webOS do, or
     /// says that nothing answered. Whether anything changed on screen.
     pub(crate) fn pair_added_step(&mut self) -> bool {
@@ -552,6 +614,9 @@ impl App {
             AddedStep::Wait => return false,
             AddedStep::Pair => self.command(Command::Pair(id)),
             AddedStep::NoAnswer => {
+                // Another listed PC can stand for the new card by now.
+                self.pair_again
+                    .take_if(|(_, new)| self.hosts.canonical_id(*new) == id);
                 let answered = self
                     .hosts
                     .list
@@ -561,7 +626,13 @@ impl App {
                 self.launcher
                     .toast(no_answer_text(error, cfg!(target_os = "ios"), answered));
             }
-            AddedStep::Done => {}
+            // It may be a PC that was paired all along and only now found at this address.
+            AddedStep::Done => {
+                if self.hosts.get(id).is_some_and(hosts::Host::paired) {
+                    self.hosts.refresh_native(id, true);
+                    self.paired_again(id);
+                }
+            }
         }
         self.added = None;
         step != AddedStep::Done
@@ -596,6 +667,8 @@ impl App {
 
 /// How long a PC added by its address may take to answer and still be paired on its own.
 const ADDED_WAIT: Duration = Duration::from_secs(15);
+/// How long a PC that was paired again may take to list its network adapters.
+const ADAPTERS_WAIT: Duration = Duration::from_secs(10);
 
 /// What a PC just added by its address needs next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -699,6 +772,24 @@ pub(crate) fn remove_host(
     }
     hosts.remove(id);
     save_hosts(store, hosts)
+}
+
+/// Puts PC `new` in the place of `old`, which was set up again: the name given here, the settings,
+/// the recent games and the favourites go on there, and the old card goes. With another name of
+/// its own, `new` may be another PC, and both stay.
+pub(crate) fn replace_host(
+    hosts: &mut Hosts,
+    store: &config::Store,
+    recents: &mut Vec<config::Recent>,
+    favourites: &mut Vec<config::Favourite>,
+    open_game: &mut Option<config::OpenGame>,
+    (old, new): (u64, u64),
+) -> std::io::Result<()> {
+    let Some((from, to)) = hosts.take_over(old, new) else {
+        return Ok(());
+    };
+    let moved = store.move_games(&from, &to, recents, favourites);
+    remove_host(hosts, store, recents, favourites, open_game, old).and(moved)
 }
 
 /// Minimum analog stick magnitude on `LEFTX`/`LEFTY` that breaks an idle launcher out of

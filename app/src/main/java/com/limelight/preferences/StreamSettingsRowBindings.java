@@ -751,6 +751,10 @@ final class StreamSettingsRowBindings {
             fragment.startActivity(new Intent(fragment.getActivity(), KeyboardShortcutsActivity.class));
             return true;
         });
+        fragment.findPreference("radial_wheel_places").setOnPreferenceClickListener(preference -> {
+            fragment.startActivity(new Intent(fragment.getActivity(), RadialWheelActivity.class));
+            return true;
+        });
         fragment.findPreference("stream_hotkeys").setOnPreferenceClickListener(preference -> {
             fragment.startActivity(new Intent(fragment.getActivity(), StreamHotkeysActivity.class));
             return true;
@@ -810,6 +814,8 @@ final class StreamSettingsRowBindings {
         if (!activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER) &&
                 !activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_SENSOR_GYROSCOPE)) {
             fragment.removeSetting("checkbox_gamepad_motion_fallback");
+            // Nor does a controller's own gyro arrive before Android 12.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) fragment.removeSetting("list_gyro_button");
         }
 
         // The microphone switch turns on only once microphone access is allowed.

@@ -492,13 +492,16 @@ class WorkflowPhase2Tests(unittest.TestCase):
             self.skipTest("Rubylight root workflow absent in standalone mirror checkout")
         data = yaml.safe_load(ROOT_WORKFLOW.read_text(encoding="utf-8"))
         concurrency = data["concurrency"]
-        self.assertEqual(concurrency["group"], "nightjar-android-${{ github.ref }}")
+        self.assertEqual(
+            concurrency["group"],
+            "nightjar-android-${{ github.ref }}${{ github.event_name == 'schedule' && '-weekly' || '' }}",
+        )
         self.assertTrue(concurrency["cancel-in-progress"])
         self._assert_split_gradle_caches(data, ".github/workflows/nightjar-android.yml")
         self._assert_four_shards_and_pr_scoping(
             data,
             ".github/workflows/nightjar-android.yml",
-            full_expr="${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}",
+            full_expr="${{ github.event_name != 'pull_request' }}",
         )
 
 

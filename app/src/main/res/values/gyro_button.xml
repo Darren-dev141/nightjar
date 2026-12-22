@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_gyro_button">Gyro button</string>
+    <string name="summary_list_gyro_button">Aim with the gyro only while you hold this button, or switch the gyro with it. The button still does its job in the game. If a game ignores the gyro, turn on Steam Input for it on the PC.</string>
+    <string name="gyro_button_hold_l2">Hold L2 (LT)</string>
+    <string name="gyro_button_hold_r2">Hold R2 (RT)</string>
+    <string name="gyro_button_hold_l1">Hold L1 (LB)</string>
+    <string name="gyro_button_hold_r1">Hold R1 (RB)</string>
+    <string name="gyro_button_hold_l3">Hold L3</string>
+    <string name="gyro_button_hold_r3">Hold R3</string>
+    <string name="gyro_button_switch_l3">L3 turns it on and off</string>
+    <string name="gyro_button_switch_r3">R3 turns it on and off</string>
+    <string-array name="gyro_button_names" translatable="false">
+        <item>@string/system_keys_always</item>
+        <item>@string/gyro_button_hold_l2</item>
+        <item>@string/gyro_button_hold_r2</item>
+        <item>@string/gyro_button_hold_l1</item>
+        <item>@string/gyro_button_hold_r1</item>
+        <item>@string/gyro_button_hold_l3</item>
+        <item>@string/gyro_button_hold_r3</item>
+        <item>@string/gyro_button_switch_l3</item>
+        <item>@string/gyro_button_switch_r3</item>
+    </string-array>
+    <string-array name="gyro_button_values" translatable="false">
+        <item>always</item>
+        <item>hold_l2</item>
+        <item>hold_r2</item>
+        <item>hold_l1</item>
+        <item>hold_r1</item>
+        <item>hold_l3</item>
+        <item>hold_r3</item>
+        <item>switch_l3</item>
+        <item>switch_r3</item>
+    </string-array>
+</resources>

@@ -88,6 +88,8 @@ pub enum HostProblem {
     InputNotAllowed,
     /// Windows keeps another display as the main one, so games open there.
     GamesOnMonitor,
+    /// Windows' four Xbox controllers are taken, so one of this device's plays as a DualShock 4.
+    XboxControllersFull,
     /// The game's picture looks like HDR10, but Windows reports an ordinary one, so its colours
     /// are washed out. A guess from the picture: [`RemedyId::Hdr10Picture`] is the player's call.
     HdrPictureUnlabelled,
@@ -279,11 +281,17 @@ mod tests {
         .unwrap();
         assert_eq!(
             snapshot.problems,
-            [HostProblem::HdrPictureUnlabelled, HostProblem::HdrNeedsRealDisplay]
+            [
+                HostProblem::HdrPictureUnlabelled,
+                HostProblem::HdrNeedsRealDisplay
+            ]
         );
         assert_eq!(snapshot.eligible_remedies[0].id, RemedyId::Hdr10Picture);
         assert_eq!(snapshot.eligible_remedies[1].id, RemedyId::HdrDisplay);
-        assert_eq!(snapshot.eligible_remedies[1].display.as_deref(), Some("Living room TV"));
+        assert_eq!(
+            snapshot.eligible_remedies[1].display.as_deref(),
+            Some("Living room TV")
+        );
         // Without a display the field stays off the wire, as older hosts send it.
         let plain = serde_json::to_string(&snapshot.eligible_remedies[0]).unwrap();
         assert!(!plain.contains("display"), "{plain}");

@@ -530,16 +530,43 @@ pub fn upload_name(local: &str) -> String {
 
 /// `name` cut to `max_units` UTF-16 code units, keeping a short extension.
 fn shorten(name: &str, max_units: usize) -> String {
+    shorten_by(name, max_units, char::len_utf16)
+}
+
+/// `name` as this system's file systems can hold it beside its `.part` file, and with
+/// `numbered` a copy's ` (n)` too. Windows counts 255 UTF-16 units, every other system 255
+/// bytes: 130 Cyrillic letters or 85 Chinese characters are a name there and not here. A
+/// longer name loses the end of its stem; one that fits stays as it is.
+pub fn local_name(name: &str, numbered: bool) -> String {
+    local_name_for(name, numbered, cfg!(windows))
+}
+
+fn local_name_for(name: &str, numbered: bool, windows: bool) -> String {
+    const MAX_NAME: usize = 255;
+    let extra = ".part".len() + if numbered { " (9999)".len() } else { 0 };
+    let size = if windows {
+        char::len_utf16
+    } else {
+        char::len_utf8
+    };
+    if name.chars().map(size).sum::<usize>() <= MAX_NAME - extra {
+        return name.to_owned();
+    }
+    shorten_by(name, MAX_NAME - extra, size)
+}
+
+/// `name` cut to `max` of what `size` counts, keeping a short extension.
+fn shorten_by(name: &str, max: usize, size: fn(char) -> usize) -> String {
     let (stem, extension) = match name.rfind('.') {
         Some(dot) if dot > 0 && name[dot..].encode_utf16().count() <= 16 => name.split_at(dot),
         _ => (name, ""),
     };
-    let room = max_units.saturating_sub(extension.encode_utf16().count());
+    let room = max.saturating_sub(extension.chars().map(size).sum());
     let mut kept = String::new();
-    let mut units = 0;
+    let mut used = 0;
     for c in stem.chars() {
-        units += c.len_utf16();
-        if units > room {
+        used += size(c);
+        if used > room {
             break;
         }
         kept.push(c);

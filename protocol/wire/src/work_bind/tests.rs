@@ -269,7 +269,13 @@ fn paired_video_fixed_vectors_cover_the_reply_and_the_final_per_window_key() {
     ] {
         let (mut client, mut server) = pair();
         let request = window(!workspace);
-        let (pending, req) = client.begin(Request::Video { request, workspace }).unwrap();
+        let (pending, req) = client
+            .begin(Request::Video {
+                request,
+                workspace,
+                window_end: false,
+            })
+            .unwrap();
         let verified = server.receive(TOKEN, GENERATION, &req).unwrap();
         let topology = workspace.then(display);
         let (sender, reply) = verified
@@ -308,17 +314,48 @@ fn paired_video_fixed_vectors_cover_the_reply_and_the_final_per_window_key() {
 }
 
 #[test]
+fn a_video_request_can_ask_for_the_end_of_a_window() {
+    for window_end in [false, true] {
+        let (mut client, mut server) = pair();
+        let request = window(true);
+        let (pending, req) = client
+            .begin(Request::Video {
+                request,
+                workspace: false,
+                window_end,
+            })
+            .unwrap();
+        // Without the wish these are the bytes that every host knows.
+        assert_eq!(req[6], if window_end { 3 } else { 1 });
+        let verified = server.receive(TOKEN, GENERATION, &req).unwrap();
+        let Request::Video {
+            request: received,
+            window_end: wished,
+            ..
+        } = verified.request()
+        else {
+            panic!("unexpected type")
+        };
+        assert!(received == request && wished == window_end);
+        let (_, reply) = verified.video([0xa5; 16], &[TRACK], &[], None).unwrap();
+        assert!(client.finish(pending, &reply).is_ok());
+    }
+}
+
+#[test]
 fn paired_video_rejects_mismatched_metadata_truncation_and_modified_tags() {
     assert_eq!(MAX_RESPONSE_LEN, 2866);
     let kind = Request::Video {
         request: window(false),
         workspace: true,
+        window_end: false,
     };
     let (mut client, mut server) = pair();
     assert!(matches!(
         client.begin(Request::Video {
             request: window(true),
-            workspace: true
+            workspace: true,
+            window_end: false,
         }),
         Err(Error::Denied)
     ));
@@ -334,6 +371,7 @@ fn paired_video_rejects_mismatched_metadata_truncation_and_modified_tags() {
         .begin(Request::Video {
             request: window(true),
             workspace: false,
+            window_end: false,
         })
         .unwrap();
     assert!(matches!(
@@ -557,6 +595,7 @@ fn refusal_is_canonical_authenticated_and_bound_to_the_exact_pending_request() {
         Request::Video {
             request: window(false),
             workspace: true,
+            window_end: false,
         },
     ] {
         let (mut client, mut server) = pair();

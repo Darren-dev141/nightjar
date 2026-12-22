@@ -162,3 +162,21 @@ fn the_engine_sends_quick_suspend_under_its_registered_id() {
     assert_eq!(message.announcement(), Some(QUICK_SUSPEND_MESSAGE_TYPE));
     assert!(!named().values().any(|id| *id == QUICK_SUSPEND_MESSAGE_TYPE));
 }
+
+/// Numbered input (0x5554) is the Rust engine's own, both ways; MoonBridge does not name it.
+#[test]
+fn the_engine_numbers_input_under_its_registered_id() {
+    use rubylight_protocol::ids::RUBYLIGHT_71_CONTROL_IDS;
+    use rubylight_protocol::input_repeat::INPUT_REPEAT_MESSAGE_TYPE;
+    assert!(RUBYLIGHT_71_CONTROL_IDS.contains(&INPUT_REPEAT_MESSAGE_TYPE));
+    assert!(
+        CONTROL_IDS
+            .iter()
+            .any(|(id, _)| *id == INPUT_REPEAT_MESSAGE_TYPE)
+    );
+    assert_eq!(
+        nightjar_core::control::wire::ptype::INPUT_REPEAT,
+        INPUT_REPEAT_MESSAGE_TYPE
+    );
+    assert!(!named().values().any(|id| *id == INPUT_REPEAT_MESSAGE_TYPE));
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_gyro_button">陀螺儀按鍵</string>
+    <string name="summary_list_gyro_button">僅在按住此鍵時用陀螺儀瞄準，或用它開關陀螺儀。該鍵在遊戲中的作用不變。如果遊戲對陀螺儀沒有反應，請在電腦上為該遊戲開啟 Steam Input。</string>
+    <string name="gyro_button_hold_l2">按住 L2 (LT)</string>
+    <string name="gyro_button_hold_r2">按住 R2 (RT)</string>
+    <string name="gyro_button_hold_l1">按住 L1 (LB)</string>
+    <string name="gyro_button_hold_r1">按住 R1 (RB)</string>
+    <string name="gyro_button_hold_l3">按住 L3</string>
+    <string name="gyro_button_hold_r3">按住 R3</string>
+    <string name="gyro_button_switch_l3">按 L3 開關陀螺儀</string>
+    <string name="gyro_button_switch_r3">按 R3 開關陀螺儀</string>
+</resources>

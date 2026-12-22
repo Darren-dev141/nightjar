@@ -485,6 +485,7 @@ final class GameStreamUiSetup {
                 game.getApplicationContext().createConfigurationContext(game.getResources().getConfiguration()),
                 new ComputerDetails.AddressTuple(host, port), httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(game), serverCert);
+        game.conn.prefetch();
         // From here the stream (connecting) counts as active for the decoder benchmark's
         // deferral, and a call on this device gets the lifecycle's audio/mic watch.
         if (mediaStream) DecoderBenchmark.setStreamActive(game, true);
@@ -499,6 +500,10 @@ final class GameStreamUiSetup {
         game.physicalControllerConnected = game.controllerHandler.hasExternalControllers();
         if (DualScreen.isSecond(game.getIntent())) game.controllerHandler.stop();
         game.controllerHandler.setRadialWheelHost(game.radialWheel);
+        game.controllerHandler.setPadShortcutHost(new ControllerHandler.PadShortcutHost() {
+            @Override public boolean takesPadShortcuts() { return game.keyboardInput.takesPadShortcuts(); }
+            @Override public void sendPadShortcut(int[] keys) { game.keyboardInput.sendPadShortcut(keys); }
+        });
         game.conn.setControllerPreparation(game.controllerHandler::prepareControllersForLaunch);
         game.videoOutput.updateInputPollingRate();
         ((android.hardware.display.DisplayManager) game.getSystemService(Context.DISPLAY_SERVICE))

@@ -5,6 +5,7 @@ use crate::gamepad_types::{
 };
 use crate::pads_view::PadBrand;
 use nightjar_core::input::packets::button;
+use nightjar_policy::controller::pad_shortcut::{Combo, Gate, SDL, trigger_pulled};
 use sdl3_sys::everything::*;
 
 pub struct Pad {
@@ -59,6 +60,9 @@ pub struct Pad {
     /// The physical button (as `1 << SDL_GamepadButton`) `guide` follows: Guide, or Back with
     /// "Back button as Guide".
     pub(super) guide_bit: u32,
+    /// The combos that send a keyboard shortcut follow Select here, from this controller's first
+    /// button with one assigned. `raw_buttons` stays what is held; the PC sees the gate's share.
+    pub(super) shortcut_gate: Option<Gate>,
     /// Active physical controller touchpad contacts `(touchpad, finger)` sent to the host,
     /// cancelled on menu open, release or controller disconnect.
     pub(super) touchpad_contacts: Vec<(u8, u32)>,
@@ -83,6 +87,28 @@ pub(crate) enum Guide {
     Passed,
     /// Held long enough: it opened the menu, and its release is the menu's too.
     Opened,
+}
+
+/// `at` as the gate's clock: milliseconds since this first ran.
+pub(super) fn gate_ms(at: std::time::Instant) -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let start = *START.get_or_init(std::time::Instant::now);
+    at.saturating_duration_since(start).as_millis() as u64
+}
+
+/// The combos a stream listens for, and whether a controller's buttons are the game's now.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ShortcutRules {
+    /// [`Combo::bit`]s.
+    pub assigned: u8,
+    pub here: bool,
+}
+
+/// Makes the gate when a combo is in use and there is none yet: `held` is what the PC has.
+pub(super) fn watch(gate: &mut Option<Gate>, rules: ShortcutRules, held: u32) {
+    if rules.assigned != 0 && gate.is_none() {
+        *gate = Some(Gate::holding(&SDL, held));
+    }
 }
 
 /// How long the PC sees a short Guide press held: long enough for games and the system to notice it
@@ -119,6 +145,18 @@ impl super::Gamepads {
             }
         })
     }
+}
+
+/// Whether `axis` is a trigger and was pulled between two of its values, for a waiting Select.
+pub(super) fn pulls_trigger(axis: u8, before: i16, now: i16) -> bool {
+    let pull = |value: i16| (value.max(0) >> 7) as u8;
+    [
+        SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
+        SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
+    ]
+    .iter()
+    .any(|trigger| trigger.0 == i32::from(axis))
+        && trigger_pulled(pull(before), pull(now))
 }
 
 impl Pad {
@@ -176,9 +214,55 @@ impl Pad {
     }
 
     pub(super) fn update_with(&mut self, settings: PadSettings, forced_ctype: u8) {
-        let state = self
-            .mapping
-            .apply(self.raw_buttons, self.raw_axes, settings);
+        let visible = match &self.shortcut_gate {
+            Some(gate) => gate.visible(self.raw_buttons),
+            None => self.raw_buttons,
+        };
+        self.update_from(visible, settings, forced_ctype);
+    }
+
+    /// Tells the gate which buttons are held now. The combo that fired, and the buttons to send
+    /// before the current ones ([`Self::update_from`]).
+    pub(super) fn step_shortcuts(
+        &mut self,
+        held: u32,
+        rules: ShortcutRules,
+        now: std::time::Instant,
+    ) -> (Option<Combo>, Option<u32>) {
+        let here = rules.here && !self.mouse.active;
+        let Some(gate) = &mut self.shortcut_gate else {
+            return (None, None);
+        };
+        if !here {
+            gate.off(held);
+            return (None, None);
+        }
+        let step = gate.step(held, rules.assigned, gate_ms(now));
+        (step.fired, step.before)
+    }
+
+    /// Something the gate has no button for is pressed: true when a waiting Select has to be sent
+    /// before it.
+    pub(super) fn pass_select_on(&mut self, rules: ShortcutRules, now: std::time::Instant) -> bool {
+        let here = rules.here && !self.mouse.active;
+        match &mut self.shortcut_gate {
+            Some(gate) if here => gate.pass_on(gate_ms(now)),
+            Some(gate) => {
+                gate.off(self.raw_buttons);
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// The controller's state for the PC with `raw_buttons` held.
+    pub(super) fn update_from(
+        &mut self,
+        raw_buttons: u32,
+        settings: PadSettings,
+        forced_ctype: u8,
+    ) {
+        let state = self.mapping.apply(raw_buttons, self.raw_axes, settings);
         let effective = self.mapping.effective_connect_as(forced_ctype);
         self.buttons = if self
             .mapping

@@ -362,18 +362,28 @@ final class NvConnectionPreflight {
         }
     }
 
-    static boolean startApp(NvConnection conn, VideoDecoderRenderer renderer)
-            throws XmlPullParserException, IOException {
-        Context appContext = conn.appContext;
+    /** The stream's own client for its PC, which {@link NvConnection#stop} cancels. `ahead`: before the start. */
+    static NvHTTP openHost(NvConnection conn, boolean ahead) throws IOException {
         ConnectionContext context = conn.context;
         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, conn.uniqueId,
                 context.serverCert, conn.cryptoProvider);
         h.expectPairedHost(context.streamConfig.hostKey, context.streamConfig.serverId);
         synchronized (conn) {
-            conn.http = h;
+            // One asked for ahead that comes late never replaces the start's own.
+            if (!ahead || conn.http == null) conn.http = h;
             if (conn.stopRequested) h.cancelPendingRequests();
         }
-        String serverInfo = h.getServerInfo(true);
+        return h;
+    }
+
+    static boolean startApp(NvConnection conn, VideoDecoderRenderer renderer)
+            throws XmlPullParserException, IOException, InterruptedException {
+        Context appContext = conn.appContext;
+        ConnectionContext context = conn.context;
+        NightjarSessionJni.beginLaunchTiming();
+        NvConnectionPrefetch.Answer asked = conn.takePrefetched();
+        NvHTTP h = asked != null ? asked.http : openHost(conn, false);
+        String serverInfo = asked != null ? asked.serverInfo : h.getServerInfo(true);
         context.serverAppVersion = h.getServerVersion(serverInfo);
         if (context.serverAppVersion == null) {
             conn.reportStartupFailure(R.string.startup_invalid_host);
@@ -566,10 +576,14 @@ final class NvConnectionPreflight {
                 vpnOrTunnel,
                 context.hostCaps.maxVideoPacket(), details.supportsPyroWavePaceCalibration(),
                 context.streamConfig.getMaxPacketSize(), jumboFrames, keepsPacketSize,
-                context.streamConfig.getResumePacketSize(), paceProbe);
+                context.streamConfig.getResumePacketSize(),
+                // Where a jumbo test this wired path passed is remembered.
+                appContext.getNoBackupFilesDir().getPath(), details.uuid, context.serverAddress.address,
+                context.linkHints.wireless ? 0 : context.linkHints.mbps, paceProbe);
         context.negotiatedPacketSize = pktRes != null && pktRes.length >= 1
                 ? pktRes[0] : context.streamConfig.getMaxPacketSize();
         context.jumboFallback = pktRes != null && pktRes.length >= 2 && pktRes[1] != 0;
+        context.jumboUntested = pktRes != null && pktRes.length >= 3 && pktRes[2] != 0;
 
         if (!details.hasPermission(ComputerDetails.PERMISSION_VIEW | ComputerDetails.PERMISSION_LAUNCH)) {
             conn.reportStartupFailure(R.string.startup_permission_denied);
@@ -590,6 +604,7 @@ final class NvConnectionPreflight {
             if (conn.stopRequested) return;
             context.videoCapabilities = videoDecoderRenderer.getCapabilities();
             context.connListener.stageStarting(appName);
+            boolean waits = NvConnection.anotherConnects();
             if (!NvConnection.acquireConnection()) {
                 if (!conn.stopRequested) {
                     conn.reportStartupFailure(R.string.stream_stop_timeout);
@@ -598,6 +613,8 @@ final class NvConnectionPreflight {
                 return;
             }
             acquired = true;
+            // Asked for before the last stream ended, the PC's state may still name its game.
+            if (waits) conn.dropPrefetched();
             if (!startApp(conn, videoDecoderRenderer)) {
                 if (!conn.stopRequested && !context.launchActionCompleted) {
                     context.connListener.stageFailed(appName, 0, 0);
@@ -657,6 +674,7 @@ final class NvConnectionPreflight {
                     MoonBridge.requestMotionCover(context.streamConfig.getMotionCover() &&
                             conn.hostDetails.caps.has(HostCapabilities.Feature.MOTION_COVER));
                     boolean wifiRoute = linkHints != null && linkHints.wifi;
+                    MoonBridge.requestGyroButton(hintPrefs.gyroButton);
                     MoonBridge.requestWifiKeepAwake(hintPrefs.wifiKeepAwake && wifiRoute
                             && context.streamConfig.getApp().getRole() != NvApp.Role.INPUT_ONLY);
                     // Before the handshake, whose DESCRIBE says whether the host keeps the curtain.

@@ -1325,6 +1325,24 @@ type = "String"
 value = "seekbar_pc_keyboard_opacity"
 
 [[android_const]]
+name = "PC_KEYBOARD_FUNCTION_PREF_STRING"
+vis = "package"
+type = "String"
+value = "checkbox_pc_keyboard_function_keys"
+
+[[android_const]]
+name = "PC_KEYBOARD_NUMBERS_PREF_STRING"
+vis = "package"
+type = "String"
+value = "checkbox_pc_keyboard_number_row"
+
+[[android_const]]
+name = "PC_KEYBOARD_NAVIGATION_PREF_STRING"
+vis = "package"
+type = "String"
+value = "checkbox_pc_keyboard_navigation_keys"
+
+[[android_const]]
 name = "MOUSE_SPEED_PREF_STRING"
 vis = "package"
 type = "String"
@@ -1503,6 +1521,12 @@ name = "GAMEPAD_MOTION_FALLBACK_PREF_STRING"
 vis = "package"
 type = "String"
 value = "checkbox_gamepad_motion_fallback"
+
+[[android_const]]
+name = "GYRO_BUTTON_PREF_STRING"
+vis = "package"
+type = "String"
+value = "list_gyro_button"
 
 [[android_const]]
 name = "REPORT_DEVICE_BATTERY_PREF_STRING"
@@ -2001,6 +2025,12 @@ name = "DEFAULT_GAMEPAD_MOTION_FALLBACK"
 vis = "package"
 type = "boolean"
 value = false
+
+[[android_const]]
+name = "DEFAULT_GYRO_BUTTON"
+vis = "public"
+type = "String"
+value = "always"
 
 [[android_const]]
 name = "DEFAULT_REPORT_DEVICE_BATTERY"
@@ -2725,6 +2755,16 @@ scope = "global"
 advice = "Enable to use this device's motion sensors when a controller lacks them. Player 1 also switches to them when the controller's gyroscope reports only zeros for a second. Hidden if the device has neither gyro nor accelerometer."
 
 [[android_setting]]
+key = "list_gyro_button"
+desktop_key = "gyro_button"
+category = "category_gamepad_settings"
+tier = "more"
+kind = "list"
+xml_default = "always"
+scope = "global"
+advice = "Always sends the gyro whenever the game asks for it. Hold a button to aim with it only while you hold, or choose a stick click that turns it on and off; it starts off. The button still does its job in the game, so L2 suits games where it aims. Works for this device's own motion sensors and for a controller's gyro, and needs a game that reads the gyro, or Steam Input on the PC. The accelerometer keeps going. On-screen Look zones have their own setting. Hidden where nothing here has a gyro to send. Applies from the next stream."
+
+[[android_setting]]
 key = "gyro_mapping_profiles"
 category = "category_gamepad_settings"
 tier = "more"
@@ -2782,6 +2822,16 @@ xml_default = "false"
 scope = "global"
 desktop_key = "gamepad_radial_wheel"
 advice = "Hold Start for about 0.4 seconds to open the wheel. You can open Control Center, switch mouse mode, open the PC keyboard, change the performance overlay, take a screenshot, save a clip, mute the mic, or disconnect with a chance to cancel. A short press still goes to the game, with no added delay when the wheel is off."
+
+[[android_setting]]
+key = "radial_wheel_places"
+category = "category_gamepad_settings"
+tier = "more"
+kind = "action"
+scope = "global"
+desktop_key = "radial_wheel_slots"
+shown_while = { parent = "gamepad_radial_wheel", on = true }
+advice = "Open to choose what sits in each of the wheel's eight places: one of its own actions, a built-in shortcut such as Alt+Tab or the Windows key, a Control Center tile, a saved keyboard shortcut, or nothing. **Suggested for Windows** fills in the keys a Windows PC needs most, and **Reset** brings the usual eight back. Disconnect and Quit game always count down for two seconds first. See [the wheel](controls.md#hold-start-radial-wheel)."
 
 [[android_setting]]
 key = "analog_scrolling"
@@ -3244,6 +3294,36 @@ kind = "int"
 xml_default = "90"
 scope = "global"
 advice = "How opaque the PC keyboard is, 30-100%. Lower shows more of the stream behind it."
+
+[[android_setting]]
+key = "checkbox_pc_keyboard_function_keys"
+category = "category_keyboard_shortcuts"
+tier = "more"
+kind = "bool"
+xml_default = "true"
+scope = "global"
+desktop_key = "pc_keyboard_function_keys"
+advice = "Turn off to give the other keys of the PC keyboard more room. Esc stays: it moves to the left of the number row, or of the Space row when the number row is hidden too. PrtSc, ScrLk and Pause go with the function keys."
+
+[[android_setting]]
+key = "checkbox_pc_keyboard_number_row"
+category = "category_keyboard_shortcuts"
+tier = "more"
+kind = "bool"
+xml_default = "true"
+scope = "global"
+desktop_key = "pc_keyboard_number_row"
+advice = "Turn off to give the other keys of the PC keyboard more room. Backspace moves beside the right Shift. The row also has the symbols beside the digits, and on AZERTY é, è, ç and à."
+
+[[android_setting]]
+key = "checkbox_pc_keyboard_navigation_keys"
+category = "category_keyboard_shortcuts"
+tier = "more"
+kind = "bool"
+xml_default = "true"
+scope = "global"
+desktop_key = "pc_keyboard_navigation_keys"
+advice = "Turn off to give the other keys of the PC keyboard more room if you do not need arrows, Home, End, PgUp, PgDn, Ins, Del, PrtSc, ScrLk and Pause."
 
 [[android_setting]]
 key = "list_osc_stick_mode"
@@ -3754,7 +3834,7 @@ kind = "bool"
 xml_default = "false"
 scope = "global"
 desktop_key = "jumbo_frames"
-advice = "Off by default, and shown only when a saved PC offers more than stock 1400-byte video packets. Sends video in fewer, larger packets when the PC and every link carry 9000-byte jumbo frames. Each stream starts a few seconds later while Nightjar tests the network, and uses normal packets if the test fails. Leave it off unless your wired network is set up for jumbo frames."
+advice = "Off by default, and shown only when a saved PC offers more than stock 1400-byte video packets. Sends video in fewer, larger packets when the PC and every link carry 9000-byte jumbo frames. The first stream to a PC over a wired network starts a few seconds later while Nightjar tests the network, and uses normal packets if the test fails. A passed test counts for a week, unless the network changes or a stream loses video. Leave it off unless your wired network is set up for jumbo frames."
 
 [[android_setting]]
 key = "checkbox_wifi_keepawake"
@@ -4626,6 +4706,14 @@ override_allowed = true
 android_key = "checkbox_gamepad_motion_sensors"
 
 [[desktop_setting]]
+key = "gyro_button"
+rust_type = "nightjar_policy::controller::gyro_button::GyroButton"
+default_expr = "nightjar_policy::controller::gyro_button::GyroButton::Always"
+scope = "layer"
+override_allowed = true
+android_key = "list_gyro_button"
+
+[[desktop_setting]]
 key = "controller_audio"
 rust_type = "bool"
 default_expr = "false"
@@ -4694,6 +4782,14 @@ default_expr = "false"
 scope = "layer"
 override_allowed = true
 android_key = "gamepad_radial_wheel"
+
+[[desktop_setting]]
+key = "radial_wheel_slots"
+rust_type = "String"
+default_expr = "String::new()"
+scope = "global"
+override_allowed = false
+android_key = "radial_wheel_places"
 
 [[desktop_setting]]
 key = "analog_scrolling"
@@ -4983,6 +5079,30 @@ default_expr = "true"
 scope = "layer"
 override_allowed = true
 android_key = "checkbox_keyboard_follows_text_fields"
+
+[[desktop_setting]]
+key = "pc_keyboard_function_keys"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+android_key = "checkbox_pc_keyboard_function_keys"
+
+[[desktop_setting]]
+key = "pc_keyboard_number_row"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+android_key = "checkbox_pc_keyboard_number_row"
+
+[[desktop_setting]]
+key = "pc_keyboard_navigation_keys"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+android_key = "checkbox_pc_keyboard_navigation_keys"
 
 [[desktop_setting]]
 key = "dual_screen"

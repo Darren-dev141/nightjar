@@ -29,10 +29,36 @@ const SWITCH_GRACE: Duration = Duration::from_secs(1);
 pub(in crate::stream) struct StreamSizes {
     /// The size last sent to the PC; the stream menu's unapplied edits are not.
     asked: (i32, i32),
-    /// The negotiated size, then each size the PC confirmed.
+    /// The negotiated size, then each size asked for that the PC confirmed.
     current: (i32, i32),
     /// The size before `current`, and when `current` was confirmed.
     previous: Option<((i32, i32), Instant)>,
+    /// The size of the last picture: smaller than `current` where the PC limits the size it
+    /// encodes ([`scaled_down`]).
+    shown: (i32, i32),
+    /// `shown` when `asked` was sent.
+    before: (i32, i32),
+}
+
+/// Whether `shown` can be what a PC that limits the size it encodes (`max_stream_resolution`)
+/// makes of a stream of `size`: smaller, and of the same shape but for the rounding to even
+/// numbers and an encoder's alignment padding.
+fn scaled_down(size: (i32, i32), shown: (i32, i32)) -> bool {
+    use nightjar_core::video::crop::{PADDING_COLUMNS, PADDING_ROWS};
+    if shown.0 <= 0 || shown.1 <= 0 || shown.0 >= size.0 || shown.1 >= size.1 {
+        return false;
+    }
+    // The scales each side allows; the PC uses one for both.
+    let scales = |shown: i32, asked: i32, padding: i32| {
+        let asked = f64::from(asked);
+        (
+            f64::from(shown - padding) / asked,
+            f64::from(shown + 2) / asked,
+        )
+    };
+    let columns = scales(shown.0, size.0, PADDING_COLUMNS);
+    let rows = scales(shown.1, size.1, PADDING_ROWS);
+    columns.0 < rows.1 && rows.0 < columns.1
 }
 
 impl StreamSizes {
@@ -41,12 +67,33 @@ impl StreamSizes {
             asked: size,
             current: size,
             previous: None,
+            shown: size,
+            before: size,
         }
     }
 
     /// A size sent to the PC.
     pub(in crate::stream) fn ask(&mut self, size: (i32, i32)) {
         self.asked = size;
+        self.before = self.shown;
+    }
+
+    /// The PC applied the size asked for, though its pictures could not show it ([`shows`](Self::shows)).
+    pub(in crate::stream) fn applied(&mut self) {
+        self.current = self.asked;
+    }
+
+    /// The size the stream runs at as it was asked for, whatever size the PC encodes it at.
+    pub(in crate::stream) fn size(&self) -> (i32, i32) {
+        self.current
+    }
+
+    /// Whether the stream's pictures already have the size they would have at `size`, so theirs
+    /// cannot tell that the PC applied it: they are of that size, or the PC scales `size` and the
+    /// one the stream runs at down to the same.
+    pub(in crate::stream) fn shows(&self, size: (i32, i32)) -> bool {
+        size == self.shown
+            || (scaled_down(self.current, self.shown) && scaled_down(size, self.shown))
     }
 
     /// The stream's part of a picture of `coded` size arriving at `now`, and whether it confirms
@@ -93,13 +140,19 @@ impl StreamSizes {
                 _ => visible,
             }
         });
-        let confirmed = pending.is_some_and(|(size, _)| size == visible);
+        // Pictures of the size asked for show that the PC applied it, and so do new, smaller ones
+        // of its shape from a PC that limits the size it encodes.
+        let applied = |size: (i32, i32)| {
+            size == visible || (visible != self.before && scaled_down(size, visible))
+        };
+        let confirmed = pending.is_some_and(|(size, _)| applied(size));
         // A size the PC applied after the timeout dropped it from pending is the stream's too.
-        let late = pending.is_none() && visible == self.asked && visible != self.current;
+        let late = pending.is_none() && self.asked != self.current && applied(self.asked);
         if confirmed || late {
             self.previous = Some((self.current, now));
-            self.current = visible;
+            self.current = self.asked;
         }
+        self.shown = visible;
         (visible, confirmed, late)
     }
 }

@@ -177,7 +177,16 @@ public interface WorkSessionBridge {
     default void setCapabilities(boolean securityKey, boolean wheelInput, boolean penInput,
                                  boolean clipboardImage, boolean filesDownload, boolean fileCancel,
                                  boolean multiApp, boolean microphone,
-                                 boolean desktopPresentation, boolean tabletGranted) {
+                                 boolean desktopPresentation, boolean windowEnd,
+                                 boolean tabletGranted) {
+    }
+
+    /**
+     * True once when the host stopped a window again right after it came back. The native session
+     * keeps asking for it on its own.
+     */
+    default boolean takeWindowFailing() {
+        return false;
     }
 
     /** True when the native handle survives a transient disconnect for reconnect + file resume. */

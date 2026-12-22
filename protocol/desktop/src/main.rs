@@ -137,6 +137,11 @@ struct App {
     /// A PC just added by its address, the page it was added on, and until when its first answer
     /// starts the pairing (`pair_added_step`).
     added: Option<(u64, Screen, Instant)>,
+    /// The card that asked for "Pair again" last, and the one its PC was met on (`paired_again`).
+    pair_again: Option<(u64, u64)>,
+    /// That card and the PC that has paired since, and until when it may say which network adapters
+    /// it has (`take_over_step`).
+    taking_over: Option<(u64, u64, Instant)>,
     identity: Option<Receiver<Result<ClientIdentity, String>>>,
     shortcut_file: Option<(bool, sdl::FileChoice)>,
     /// Where Export latency CSV saves the last stream's measurements, being chosen.
@@ -904,6 +909,7 @@ fn init_app_inner(
     gui.set_refresh(display.refresh_hz);
     shortcuts::set_hotkeys(store.hotkeys());
     let mut launcher = Launcher::new(settings.clone(), profiles, store.shortcuts(), display);
+    launcher.pad_shortcuts = Some(store.pad_shortcuts());
     launcher.ios = cfg!(target_os = "ios");
     // The Apple TV app draws the webOS app's TV interface: a remote or a controller, no touch.
     launcher.tv = cfg!(target_os = "tvos");
@@ -1200,6 +1206,8 @@ fn init_app_inner(
         quitting_on_leave: None,
         pending_end: None,
         added: None,
+        pair_again: None,
+        taking_over: None,
         identity: None,
         shortcut_file: None,
         latency_csv_file: None,

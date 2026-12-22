@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Jumbo-кадры (9000 байт)</string>
     <string name="summary_jumbo_frames">Использует увеличенные пакеты 9000 байт в проводных сетях с поддержкой jumbo-кадров. Добавляет краткую проверку при запуске и сам откатывается при отсутствии поддержки.</string>
     <string name="jumbo_frames_fallback">Jumbo-кадры не прошли проверку сети; используются стандартные пакеты.</string>
+    <string name="jumbo_untested_no_video">Jumbo-кадры уже проходили здесь проверку сети, поэтому при этом запуске она была пропущена. Запустите трансляцию снова, и Nightjar сначала проверит сеть.</string>
     <string name="game_info_category">Обложки и сведения об играх</string>
     <string name="game_info_sgdb_title">Ключ API SteamGridDB</string>
     <string name="game_info_sgdb_summary">Загружать недостающие обложки со SteamGridDB (отправляет названия игр). Оставьте пустым, чтобы использовать только обложки с ПК.</string>
@@ -1141,4 +1142,8 @@
     <string name="widget_wake_no_mac">Включите ПК и один раз откройте Nightjar. После этого кнопка сможет его разбудить.</string>
     <string name="widget_wake_failed">Сигнал не отправлен. Проверьте, что это устройство в домашней сети.</string>
     <string name="pc_problem_app_sound_missing">ПК настроен передавать звук только одного приложения и сейчас не может его захватить, поэтому трансляция идёт без звука. Он продолжает попытки. Если звук не появится, откройте на ПК консоль приложения для трансляции, установите для «Audio source» значение «System audio» и переподключитесь.</string>
+    <string name="keyboard_shortcuts_combo">Комбинация на контроллере</string>
+    <string name="keyboard_shortcuts_combo_none">Выкл.</string>
+    <string name="keyboard_shortcuts_combo_help">Удерживайте первую кнопку и нажмите вторую. Пока хотя бы у одного сочетания клавиш есть комбинация, ПК получает короткое нажатие первой кнопки только при отпускании, а долгое — с задержкой в четверть секунды.</string>
+    <string name="keyboard_shortcuts_combo_taken">Уже занято: %1$s</string>
 </resources>

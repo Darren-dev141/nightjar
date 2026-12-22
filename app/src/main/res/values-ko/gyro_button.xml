@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_gyro_button">자이로 버튼</string>
+    <string name="summary_list_gyro_button">이 버튼을 누르고 있는 동안에만 자이로로 조준하거나, 버튼으로 자이로를 켜고 끕니다. 게임에서 버튼은 그대로 작동합니다. 게임이 자이로에 반응하지 않으면 PC에서 그 게임의 Steam Input을 켜세요.</string>
+    <string name="gyro_button_hold_l2">L2 (LT) 누르는 동안</string>
+    <string name="gyro_button_hold_r2">R2 (RT) 누르는 동안</string>
+    <string name="gyro_button_hold_l1">L1 (LB) 누르는 동안</string>
+    <string name="gyro_button_hold_r1">R1 (RB) 누르는 동안</string>
+    <string name="gyro_button_hold_l3">L3 누르는 동안</string>
+    <string name="gyro_button_hold_r3">R3 누르는 동안</string>
+    <string name="gyro_button_switch_l3">L3(으)로 켜고 끄기</string>
+    <string name="gyro_button_switch_r3">R3(으)로 켜고 끄기</string>
+</resources>

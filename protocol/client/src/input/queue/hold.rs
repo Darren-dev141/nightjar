@@ -3,7 +3,6 @@
 
 use std::time::Instant;
 
-use super::poll::note_sent;
 use super::{InputKind, InputQueue, InputSink, MAX_MOTION_TYPES, Miss, Pending};
 use crate::control::negotiation::feature;
 use crate::control::wire::Delivery;
@@ -250,12 +249,9 @@ impl InputQueue {
     pub(super) fn release_held<S: InputSink>(&mut self, out: &mut S) {
         let held = std::mem::take(&mut self.held);
         self.holding = false;
-        let frame_warp = self.frame_warp.clone();
-        let sunshine = self.sunshine;
-        let send = |pending: &Option<Pending>, out: &mut S| {
+        let mut send = |pending: &Option<Pending>, out: &mut S| {
             if let Some(p) = pending {
-                note_sent(frame_warp.as_deref(), &p.event);
-                out.push_event(&p.event, sunshine, p.channel, p.delivery);
+                self.put(&p.event, p.channel, p.delivery, out);
             }
         };
         let is_down = |p: &Option<Pending>| {
@@ -303,10 +299,10 @@ impl InputQueue {
         }
         send(&held.touch, out);
         send(&held.pen, out);
+        send(&held.touchpad, out);
         if held.touchpad.is_some() {
             self.touchpad_buttons = 0;
         }
-        send(&held.touchpad, out);
     }
 }
 

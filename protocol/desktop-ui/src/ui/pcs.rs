@@ -117,11 +117,13 @@ pub(super) enum PcAction {
     Wake,
     TryAgain,
     Pair,
+    PairAgain,
 }
 
 impl Launcher {
     pub(super) fn pc_action(&self, host: &Host) -> PcAction {
         match (host.reach, host.paired()) {
+            (Reach::Offline, _) if replaced(host) => PcAction::PairAgain,
             (Reach::Offline, _) if self.can_wake(host) => PcAction::Wake,
             (Reach::Offline, _) => PcAction::TryAgain,
             (Reach::Unknown, false) => PcAction::TryAgain,
@@ -143,6 +145,7 @@ impl PcAction {
             Self::Wake => tr("Wake up"),
             Self::TryAgain => tr("Try again"),
             Self::Pair => tr("Pair"),
+            Self::PairAgain => tr("Pair again"),
         }
     }
 
@@ -152,7 +155,7 @@ impl PcAction {
             Self::Open => Some(Icon::Grid),
             Self::Wake => Some(Icon::Power),
             Self::TryAgain => Some(Icon::Refresh),
-            Self::Pair => None,
+            Self::Pair | Self::PairAgain => None,
         }
     }
 
@@ -167,6 +170,7 @@ impl PcAction {
             Self::Wake => Command::Wake(id),
             Self::TryAgain => Command::Refresh(id),
             Self::Pair => Command::Pair(id),
+            Self::PairAgain => Command::PairAgain(id),
         }
     }
 }
@@ -199,6 +203,15 @@ pub(super) fn pc_line_of(host: &Host) -> PcLine {
             },
         },
     }
+}
+
+/// Whether something else answers where a known PC was: that PC with a new installation, or another
+/// one, here or on a network that uses the same addresses.
+fn replaced(host: &Host) -> bool {
+    host.reach == Reach::Offline
+        && !host.checking
+        && (host.paired() || !host.record.unique_id.is_empty())
+        && host.error.as_deref() == Some(crate::hosts::ANOTHER_PC_ANSWERS)
 }
 
 /// What to do about a PC that cannot be reached from the network this device is on.
@@ -249,7 +262,9 @@ pub(super) fn away_readiness_words(readiness: Readiness) -> &'static str {
 /// PC cards and menus give a next step. The worker's exact error belongs in View details.
 pub(super) fn offline_guidance(host: &Host) -> Option<&'static str> {
     (host.reach == Reach::Offline && !host.checking).then(|| {
-        if host.paired() {
+        if replaced(host) {
+            tr("This PC was set up again, or another PC has its address.")
+        } else if host.paired() {
             host.away_advice.map_or(
                 tr("Check that the PC is awake, connected and running its streaming app."),
                 away_advice_words,
@@ -560,7 +575,7 @@ pub(super) fn action_width(ui: &Ui, action: PcAction, most: f32) -> f32 {
         .x;
     let wanted = match action {
         PcAction::Resume(_) => 24.0 + 18.0 + 8.0 + words + 24.0,
-        PcAction::Pair => 20.0 + words + 20.0,
+        PcAction::Pair | PcAction::PairAgain => 20.0 + words + 20.0,
         _ => 20.0 + 18.0 + 8.0 + words + 20.0,
     };
     wanted.min(most)
@@ -601,7 +616,7 @@ pub(super) fn action_button(
     let ink = match action {
         PcAction::Resume(_) => glass::on_play(),
         // The one PC action in ruby text accent, on a smoked surface: never a second filled Play CTA.
-        PcAction::Pair => *ACCENT_TEXT,
+        PcAction::Pair | PcAction::PairAgain => *ACCENT_TEXT,
         _ if checking => *ON_SURFACE_VARIANT,
         _ => *ON_SURFACE,
     };
@@ -691,7 +706,8 @@ fn more_button(ui: &mut Ui, rect: Rect, id: Id, said: &str) -> Response {
     response
 }
 
-/// The dot or lock and its status, sometimes with the PC's address. True when the line was cut.
+/// The dot or lock and its status, sometimes with the PC's address, in up to `rows` rows of which
+/// the first is at `at`. True when it was cut.
 pub(super) fn status_words(
     ui: &Ui,
     out: &mut Vec<Shape>,
@@ -699,8 +715,9 @@ pub(super) fn status_words(
     room: f32,
     line: &PcLine,
     words: &str,
+    rows: usize,
 ) -> bool {
-    const FONT: f32 = 15.0;
+    let font = if rows > 1 { t::TYPE_SUB_SIZE } else { 15.0 };
     let ink: Color32 = match line {
         PcLine::Running(_) | PcLine::Online | PcLine::Away(_) => *ON_SURFACE,
         PcLine::Offline | PcLine::NotPaired | PcLine::Checking => *ON_SURFACE_VARIANT,
@@ -729,12 +746,15 @@ pub(super) fn status_words(
             9.0
         }
     };
-    let mut job = egui::text::LayoutJob::simple_singleline(words.to_owned(), regular(FONT), ink);
+    let mut job = egui::text::LayoutJob::simple_singleline(words.to_owned(), regular(font), ink);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room - lead - 8.0);
+    job.wrap.max_rows = rows;
+    job.wrap.break_anywhere = rows == 1;
     let galley = ui.painter().layout_job(job);
     let cut = galley.elided;
+    let row = galley.size().y / galley.rows.len().max(1) as f32;
     out.push(Shape::galley(
-        pos2(at.x + lead + 8.0, at.y - galley.size().y / 2.0),
+        pos2(at.x + lead + 8.0, at.y - row / 2.0),
         galley,
         ink,
     ));
@@ -791,6 +811,7 @@ impl Launcher {
         if let [host] = view.hosts.list.as_slice()
             && host.reach == Reach::Offline
             && !host.paired()
+            && !replaced(host)
         {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = space::S;
@@ -842,7 +863,12 @@ impl Launcher {
     ) {
         let id = Id::unique(("pc-card", host.id));
         let line = pc_line_of(host);
-        let status = self.pc_status(host.id, &line);
+        let replaced = replaced(host);
+        let why = offline_guidance(host);
+        let status = match why {
+            Some(why) if replaced => why,
+            _ => self.pc_status(host.id, &line),
+        };
         let action = self.pc_action(host);
         let checking = action.checking(host);
         let name = host.display_name();
@@ -948,11 +974,16 @@ impl Launcher {
                 words_room,
                 &line,
                 status,
+                match (replaced, extra > 0.0) {
+                    (true, false) => 3,
+                    (true, true) => 2,
+                    _ => 1,
+                },
             );
             ui.painter().extend(out);
         }
         // Why an offline PC did not answer, with its next step, where the card has no room for it.
-        let why = offline_guidance(host);
+        let why = why.filter(|_| !replaced);
         if name_cut || line_cut || why.is_some() {
             let _ = card.clone().on_hover_text(match why {
                 Some(why) => format!("{said}\n{why}"),
@@ -975,7 +1006,9 @@ impl Launcher {
             Vec2::splat(ACTION_H),
         );
         let update_offer = host.update_offer().map(str::to_owned);
-        let avail_buttons = (more_rect.left() - 10.0 - foot.x).max(ACTION_H);
+        // Remove always has its place beside Pair again.
+        let remove_w = if replaced { ACTION_H + space::S } else { 0.0 };
+        let avail_buttons = (more_rect.left() - 10.0 - foot.x - remove_w).max(ACTION_H);
         let update_label = update_offer
             .as_deref()
             .map(|ver| trf("Update to {}", &[&ver]));
@@ -1028,10 +1061,16 @@ impl Launcher {
         // A host update keeps priority in a narrow footer. The menu always has
         // the same scoped route for cards without room for a dedicated shortcut.
         let gear = more_rect.translate(vec2(-ACTION_H - space::S, 0.0));
-        if host.paired() && update_rect.unwrap_or(action_rect).right() + space::S <= gear.left() {
-            let label = tr("Customize for this PC");
+        if (host.paired() || replaced)
+            && update_rect.unwrap_or(action_rect).right() + space::S <= gear.left()
+        {
+            let (key, icon, label) = if replaced {
+                ("remove", Icon::Trash, tr("Remove PC"))
+            } else {
+                ("settings", Icon::Gear, tr("Customize for this PC"))
+            };
             let settings = ui
-                .interact(gear, action_id.with("settings"), Sense::click())
+                .interact(gear, action_id.with(key), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(label);
             settings.widget_info(|| {
@@ -1039,19 +1078,24 @@ impl Launcher {
             });
             let feel = glass::feel(ui.ctx(), &settings, 1.0, 1.0);
             chrome::hover_lift(ui, gear, design_tokens::RADIUS_CONTROL, feel);
-            icons::paint(
-                ui.painter(),
-                Icon::Gear,
-                gear.shrink(14.0),
-                *ON_SURFACE_VARIANT,
-            );
+            icons::paint(ui.painter(), icon, gear.shrink(14.0), *ON_SURFACE_VARIANT);
             focus_ring(ui, gear, &settings, radius::CONTROL);
             let mut whole_settings = settings.clone();
             whole_settings.rect = slot;
-            self.focus_item(&whole_settings, &format!("pc-settings:{}", host.id), false);
+            let key = format!("pc-{key}:{}", host.id);
+            self.focus_item(&whole_settings, &key, false);
             asked = menu_request_going(ui, &settings, None, label);
-            if clicked_for(&settings, (host.id, &host.record.unique_id)) {
-                commands.push(Command::HostSettings(host.id));
+            if clicked_for(&settings, (host.id, &host.record.unique_id, replaced)) {
+                if replaced {
+                    self.focused_key = Some(key);
+                    self.dialog = Dialog::ConfirmRemove {
+                        host: host.id,
+                        name: name.to_owned(),
+                    };
+                    self.focus_dialog = true;
+                } else {
+                    commands.push(Command::HostSettings(host.id));
+                }
             }
         }
         let more = more_button(

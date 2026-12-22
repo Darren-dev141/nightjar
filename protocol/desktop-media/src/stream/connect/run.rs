@@ -15,13 +15,18 @@ use super::{
     route_line, session_config, start_cause, tells_host_wireless,
 };
 use super::{EARLY_NO_RECORDS, EarlyState, early_decode, early_state, video_capabilities};
-use nightjar_core::connect::{launch as core_launch, preflight as core_preflight};
+use nightjar_core::connect::{
+    jumbo_memory::JumboPath, launch as core_launch, preflight as core_preflight,
+};
 
 pub(crate) fn connect(
     plan: &mut LaunchPlan,
     shared: Arc<Shared>,
     interrupt: &Interrupt,
 ) -> Result<(Session, Facts), ConnectError> {
+    let timeline = Arc::new(nightjar_core::session::Timeline::default());
+    #[cfg(windows)]
+    crate::stream::direct::compile_ahead();
     plan.record.check_server_id(&plan.info.unique_id)?;
     if let Some(native) = &plan.native {
         plan.record
@@ -113,17 +118,19 @@ pub(crate) fn connect(
     }
     // Input-only and monitor recovery can reconnect without resuming an app.
     if plan.resume || plan.reconnecting {
-        let info = client.server_info_https().map_err(|e| ConnectError {
-            retryable: recovery::transient_http(&e),
-            cause: http_cause(&e),
-            message: {
-                eprintln!("nightjar: the request to the PC failed: {e}");
-                failure_text::request_text(&e)
-            },
-            asks_replace: false,
-            moved_to: None,
-            packed_refused: false,
-        })?;
+        let info = timeline
+            .step("serverinfo", || client.server_info_https())
+            .map_err(|e| ConnectError {
+                retryable: recovery::transient_http(&e),
+                cause: http_cause(&e),
+                message: {
+                    eprintln!("nightjar: the request to the PC failed: {e}");
+                    failure_text::request_text(&e)
+                },
+                asks_replace: false,
+                moved_to: None,
+                packed_refused: false,
+            })?;
         plan.record.check_server_id(&info.unique_id)?;
         plan.info = info;
         crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
@@ -245,16 +252,32 @@ pub(crate) fn connect(
         settings.jumbo_frames,
         auto_reconnect,
     );
+    let mut jumbo_path = crate::config::config_dir().ok().and_then(|dir| {
+        let wired_mbps = if network.wireless() {
+            0
+        } else {
+            network.link_mbps
+        };
+        JumboPath::new(
+            &dir,
+            plan.record.server_id(),
+            &plan.record.address,
+            wired_mbps,
+        )
+    });
     let launched = preflight_then_launch(
         || match preflight {
             JumboPreflight::Probe { candidate } => {
-                let outcome = core_preflight::run_jumbo_probe_with_client(
-                    &client,
-                    candidate,
-                    route_packet_size,
-                    settings.packet_size,
-                    settings.jumbo_frames,
-                );
+                let outcome = timeline.step("jumbo test", || {
+                    core_preflight::run_jumbo_probe_with_client(
+                        &client,
+                        jumbo_path.as_mut(),
+                        candidate,
+                        route_packet_size,
+                        settings.packet_size,
+                        settings.jumbo_frames,
+                    )
+                });
                 packet_size = outcome.packet_size;
                 jumbo_passed = outcome.passed;
                 if outcome.fallback_notice {
@@ -283,18 +306,20 @@ pub(crate) fn connect(
                 return Err(HttpError::Cancelled);
             }
             let told = shared.clone();
-            nightjar_core::connect::join_wait::saying_a_join_wait(
-                &client,
-                &plan.info.capabilities,
-                move || told.notify(Notice::JoinWaits),
-                || {
-                    if plan.resume {
-                        client.resume(&request, &plan.info)
-                    } else {
-                        client.launch(&request, &plan.info)
-                    }
-                },
-            )
+            timeline.step("launch request", || {
+                nightjar_core::connect::join_wait::saying_a_join_wait(
+                    &client,
+                    &plan.info.capabilities,
+                    move || told.notify(Notice::JoinWaits),
+                    || {
+                        if plan.resume {
+                            client.resume(&request, &plan.info)
+                        } else {
+                            client.launch(&request, &plan.info)
+                        }
+                    },
+                )
+            })
         },
     );
     if interrupt.is_interrupted() {
@@ -492,6 +517,9 @@ pub(crate) fn connect(
     config.frame_warp = frame_warp.clone();
     config.cursor_shape_large = plan.info.capabilities.cursor_shape_large();
     config.cursor_state = plan.info.capabilities.cursor_state();
+    let jumbo_untested = jumbo_path.as_ref().is_some_and(JumboPath::untested);
+    config.jumbo_path = jumbo_path;
+    config.timeline = timeline;
     let session = Session::start(
         &host,
         config,
@@ -705,6 +733,7 @@ pub(crate) fn connect(
             outcome.negotiated_video_format & VIDEO_FORMAT_MASK_PYROWAVE != 0,
             outcome.pyrowave_records_enabled,
         ) == EarlyState::NoRecords,
+        hdr_lost: hdr_notice(settings, outcome.negotiated_video_format),
         packed_hdr10_plus: super::super::packed444::tone::Hdr10Plus::of(
             settings.hdr
                 && outcome.config.experimental_packed_444
@@ -717,6 +746,7 @@ pub(crate) fn connect(
         pyrowave_link,
         pyrowave_minimum,
         jumbo_fallback,
+        jumbo_untested,
         codec_fallback: None,
         app_name: plan.app.name.clone(),
         host_name: plan.host_name.clone(),
@@ -774,7 +804,10 @@ pub(crate) fn connect(
         && session.outcome().host_pen_barrel_roll;
     session.input(|q| q.set_pen_barrel_roll(pen_barrel_roll));
     let controller_identity = plan.info.capabilities.has(Feature::ControllerIdentity);
-    session.input(|q| q.set_controller_identity(controller_identity));
+    session.input(|q| {
+        q.set_controller_identity(controller_identity);
+        q.set_gyro_button(settings.gyro_button);
+    });
     Ok((session, facts))
 }
 

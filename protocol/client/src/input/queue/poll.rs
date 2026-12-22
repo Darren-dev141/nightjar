@@ -58,7 +58,8 @@ impl InputQueue {
         out: &mut S,
     ) -> (Option<Instant>, bool) {
         self.mouse_timer_armed = false;
-        let hold_reliable = hold_reliable && !force && !contact_lost;
+        let hold_reliable =
+            hold_reliable && !force && !contact_lost && !self.repeat_carries_events();
         let mut waited_for_window = false;
         if self.holding && !contact_lost {
             if hold_reliable {
@@ -318,7 +319,8 @@ impl InputQueue {
                         // Ordered before another queued mouse event (e.g. a click): send reliably
                         // on ENet and also advance the Direct-UDP MousePos watermark so any delayed
                         // earlier direct move cannot snap the cursor back.
-                        if use_direct {
+                        // A numbered position needs no such mark.
+                        if use_direct && self.repeat.is_none() {
                             let _ = self.try_send_direct(&event, 0);
                         }
                         self.last_mouse = Some(now);
@@ -442,8 +444,7 @@ impl InputQueue {
             self.hold(pending, kind);
             return;
         }
-        note_sent(self.frame_warp.as_deref(), &pending.event);
-        out.push_event(&pending.event, self.sunshine, pending.channel, pending.delivery);
+        self.put(&pending.event, pending.channel, pending.delivery, out);
     }
 }
 

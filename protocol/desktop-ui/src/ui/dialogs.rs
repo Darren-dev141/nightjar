@@ -1044,6 +1044,7 @@ mod menus;
 mod pair_dialogs;
 mod pairing_panel;
 mod session_dialogs;
+mod shortcut_combo;
 
 #[cfg(test)]
 pub(super) use menus::MENU_FADE;

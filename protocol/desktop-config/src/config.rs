@@ -156,6 +156,8 @@ pub struct Settings {
     /// Nintendo layout: swap A/B and X/Y.
     pub swap_face_buttons: bool,
     pub controller_motion: bool,
+    /// "Gyro button": the button that lets a gyro through (Android's `list_gyro_button`).
+    pub gyro_button: nightjar_policy::controller::gyro_button::GyroButton,
     pub controller_audio: bool,
     pub back_opens_menu: bool,
     /// "Back button as Guide": the controller's Back (Select, View) sends Guide to the PC (Android's
@@ -174,6 +176,9 @@ pub struct Settings {
     /// Hold Start (400 ms) 8-sector radial quick wheel. Off by default so Hold-Start controller
     /// mouse mode (750 ms) is preserved unless opted in.
     pub gamepad_radial_wheel: bool,
+    /// What sits in the wheel's 8 places (`nightjar_policy::wheel_slots::Wheel`), for every PC and
+    /// game alike. Empty is the usual wheel.
+    pub radial_wheel_slots: String,
     pub analog_scrolling: AnalogScrolling,
     pub mouse_fixed_step: bool,
     /// Controller mouse sensitivity in percent (25 to 200; 100 is default).
@@ -270,6 +275,11 @@ pub struct Settings {
     /// reports its text fields (0x553B) is asked to, so the on-screen keyboard opens and closes
     /// with them where SDL has one (stream/text_field.rs). On by default.
     pub keyboard_follows_text_fields: bool,
+    /// The groups of keys the on-screen PC keyboard shows (Android's `checkbox_pc_keyboard_*`); its
+    /// header changes them during a stream too.
+    pub pc_keyboard_function_keys: bool,
+    pub pc_keyboard_number_row: bool,
+    pub pc_keyboard_navigation_keys: bool,
     /// Dual screen mode (Android's `checkbox_dual_screen`): with a second monitor and a PC that keeps
     /// a device's second stream beside its first, a stream starts a second one of the same game,
     /// full screen on the other monitor (`second_screen.rs`). Off by default.

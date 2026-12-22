@@ -15,7 +15,8 @@ mapped-plane fallback. The client probes HEVC and AV1 with fixtures before offer
 
 ### Install
 
-Each release ships a single universal disk image, `nightjar-desktop-<version>-macos-universal.dmg`,
+Each release gets a single universal disk image, `nightjar-desktop-<version>-macos-universal.dmg`,
+some hours after its other packages,
 for both Apple Silicon and Intel Macs running macOS 13 or later. Open the `.dmg` and drag
 `Nightjar.app` into the `Applications` folder shortcut inside the disk image.
 

@@ -87,6 +87,9 @@ pub enum Command {
         app: i32,
     },
     Pair(u64),
+    /// Pair with the PC that answers in this one's place now, and put it there if it is the same
+    /// PC, set up again.
+    PairAgain(u64),
     PairOtp {
         host: u64,
         pin: String,
@@ -356,6 +359,8 @@ pub enum Screen {
     Controllers,
     Shortcuts,
     StreamHotkeys,
+    /// What sits in each place of the Hold Start wheel.
+    WheelPlaces,
     /// Getting started, the keyboard and controller shortcuts, sharing and common problems.
     Help,
     /// Settings → App → About: the version, the licence and the credits (`about`).
@@ -384,6 +389,7 @@ impl Screen {
             | Self::Controllers
             | Self::Shortcuts
             | Self::StreamHotkeys
+            | Self::WheelPlaces
             | Self::About
             | Self::LatencyBenchmark
             | Self::HdrCalibration => Self::Settings,
@@ -410,6 +416,7 @@ impl Screen {
             | Self::Controllers
             | Self::Shortcuts
             | Self::StreamHotkeys
+            | Self::WheelPlaces
             | Self::Help
             | Self::About
             | Self::LatencyBenchmark
@@ -560,6 +567,7 @@ pub enum Dialog {
         id: Option<String>,
         name: String,
         chord: String,
+        combo: Option<nightjar_policy::controller::pad_shortcut::Combo>,
         error: Option<String>,
     },
     DeleteShortcut {

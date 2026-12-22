@@ -34,6 +34,23 @@ pub(super) fn library_running_for_quit(pc: Option<&hosts::Host>) -> bool {
 }
 
 impl App {
+    /// Saves the keyboard shortcuts with the controller combos that still fit them, and tells the
+    /// controllers, which a running stream listens to.
+    pub(super) fn save_shortcuts(&mut self) -> std::io::Result<()> {
+        // The file still has the list from before this change.
+        let before = self.store.shortcuts();
+        if self.launcher.follow_wheel_shortcuts(&before.data) {
+            self.command(Command::SaveSettings);
+        }
+        self.launcher.keep_fitting_combos();
+        self.pads.set_shortcuts(self.launcher.combo_shortcuts());
+        self.store.save_shortcuts(&self.launcher.shortcuts)?;
+        match &self.launcher.pad_shortcuts {
+            Some(combos) => self.store.save_pad_shortcuts(combos),
+            None => Ok(()),
+        }
+    }
+
     pub(crate) fn command(&mut self, command: Command) {
         match command {
             Command::PinPassed => match self.pin_pending.take() {
@@ -233,6 +250,30 @@ impl App {
                     pin: pin.clone(),
                 });
                 self.hosts.pair(host, pin, None);
+            }
+            Command::PairAgain(host) => {
+                let Some(pc) = self.hosts.get(host) else {
+                    return;
+                };
+                // A card of its own, so the pairing with the old PC stays until the new one is
+                // made: this can be another PC after all.
+                let (address, port) = (pc.record.address.clone(), pc.record.http_port);
+                let new = self.hosts.add_typed(&address, Some(port));
+                let known = self
+                    .hosts
+                    .get(new)
+                    .filter(|pc| pc.paired() && pc.reach == hosts::Reach::Online);
+                if let Some(known) = known {
+                    let words = trf("{} is online.", &[&known.display_name()]);
+                    self.launcher.toast(words);
+                    // It may have paired before without taking this card's place.
+                    self.hosts.refresh_native(new, true);
+                    self.take_over_soon(host, new);
+                    return;
+                }
+                self.pair_again = Some((host, new));
+                self.pair_when_answered(new);
+                self.save_hosts();
             }
             Command::PairOtp {
                 host,
@@ -544,7 +585,7 @@ impl App {
                 self.launcher.open(Screen::Shortcuts);
             }
             Command::SaveShortcuts => {
-                if let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
+                if let Err(e) = self.save_shortcuts() {
                     self.launcher
                         .message(tr("Could not save shortcuts"), e.to_string());
                 }

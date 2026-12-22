@@ -2,17 +2,23 @@
 //! stick/trigger deadzone and normalization (`deadzone`), key/button remapping
 //! and emulated combos (`mapping`), arrival/capability/Steam-Controls rules
 //! (`arrival`), controller slot reservation & multi-context input fusion
-//! (`slots`), combos/GuideHold/mouse/menu-capture state machines (`state_machine`),
+//! (`slots`), the button that lets the gyro through (`gyro_button`),
+//! whether somebody is playing with one (`play`),
+//! combos/GuideHold/mouse/menu-capture state machines (`state_machine`),
+//! controller combos that send a keyboard shortcut (`pad_shortcut`),
 //! and rumble/sensor/gyro/battery/Steam-haptics policies (`haptics_sensor`,
 //! `steam_haptics`).
 
 pub mod arrival;
 pub mod combos;
 pub mod deadzone;
+pub mod gyro_button;
 pub mod haptics_sensor;
 pub mod mapping;
 pub mod maps;
 pub mod menu_combo;
+pub mod pad_shortcut;
+pub mod play;
 pub mod slots;
 pub mod state_machine;
 pub mod steam_haptics;

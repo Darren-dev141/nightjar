@@ -1123,11 +1123,25 @@ impl WorkClipboardAdapter {
         self.pending_os_publish
     }
 
+    /// Publishes any newly arrived remote UTF-8 text or RGBA8 image payload like
+    /// [`Self::try_publish_inbound_to_os`], but clears the staged content on a publication
+    /// error too, so failed payloads never linger. This is the last try.
+    pub fn publish_inbound_to_os<B: WorkClipboardBackend + ?Sized>(
+        &mut self,
+        backend: &mut B,
+    ) -> Result<bool, String> {
+        let published = self.try_publish_inbound_to_os(backend);
+        if published.is_err() {
+            self.discard_pending_inbound();
+        }
+        published
+    }
+
     /// Publishes any newly arrived remote UTF-8 text or RGBA8 image payload into the local
     /// OS clipboard (`backend`), strictly gated by live read grants and `clipboard_image`
-    /// capability and recording echo-suppression state. Clears staged content immediately on
-    /// publication error so failed payloads never linger or retry in a loop.
-    pub fn publish_inbound_to_os<B: WorkClipboardBackend + ?Sized>(
+    /// capability and recording echo-suppression state. The content stays staged on a publication
+    /// error, as happens while another program has the clipboard open. The caller limits the tries.
+    pub fn try_publish_inbound_to_os<B: WorkClipboardBackend + ?Sized>(
         &mut self,
         backend: &mut B,
     ) -> Result<bool, String> {
@@ -1152,10 +1166,7 @@ impl WorkClipboardAdapter {
         };
         match &payload {
             DesktopClipboardPayload::Text(text) => {
-                if let Err(err) = backend.set_text(text) {
-                    self.discard_pending_inbound();
-                    return Err(err);
-                }
+                backend.set_text(text)?;
                 self.replace_last_synced(Some(LastSyncedSelection::Text(text.clone())));
                 self.last_synced_revision = Some(self.current_revision());
                 self.pending_os_publish = false;
@@ -1171,10 +1182,7 @@ impl WorkClipboardAdapter {
                     self.discard_pending_inbound();
                     return Ok(false);
                 }
-                if let Err(err) = backend.set_image_rgba(*width, *height, rgba) {
-                    self.discard_pending_inbound();
-                    return Err(err);
-                }
+                backend.set_image_rgba(*width, *height, rgba)?;
                 self.replace_last_synced(Some(LastSyncedSelection::Image {
                     hash: content_hash_rgba(*width, *height, rgba),
                     width: *width,

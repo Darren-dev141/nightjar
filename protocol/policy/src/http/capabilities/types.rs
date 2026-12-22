@@ -162,6 +162,9 @@ pub enum Feature {
     AeadAudio,
     /// Client-acknowledged long-term reference frames (`LtrAckVersion >= 1`, `rlLtrAck=1`).
     AckedLtr,
+    /// Numbered input repeated in every direct datagram (`InputRepeatVersion >= 1`,
+    /// `rlInputRepeat=1`).
+    InputRepeat,
     /// Client-calibrated HDR display luminance volume (`HdrCalibrationVersion >= 1`,
     /// `rlHdrMinMillinits`, `rlHdrPeakNits`, `rlHdrMaxFallNits`).
     HdrCalibration,
@@ -203,7 +206,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 80] = [
+    pub const ALL: [Feature; 81] = [
         Feature::Permissions,
         Feature::OtpPairing,
         Feature::Clipboard,
@@ -274,6 +277,7 @@ impl Feature {
         Feature::ChaChaCipher,
         Feature::AeadAudio,
         Feature::AckedLtr,
+        Feature::InputRepeat,
         Feature::HdrCalibration,
         Feature::GamepadOverride,
         Feature::WorkstationWorkspaces,
@@ -487,6 +491,8 @@ pub struct Evidence {
     pub session_ciphers: i32,
     /// -1 without `LtrAckVersion`: the host does not mark LTR frames for `0x0350` acks.
     pub ltr_ack_version: i32,
+    /// -1 without `InputRepeatVersion`: the host does not take numbered input (`0x5554`).
+    pub input_repeat_version: i32,
     /// -1 without `HdrCalibrationVersion`: the host does not accept `rlHdr*` calibration volume launch params.
     pub hdr_calibration_version: i32,
     /// -1 without `GamepadOverrideVersion`: the host does not accept the `rlGamepad` launch param.

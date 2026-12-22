@@ -184,7 +184,7 @@ Adjust audio, switch PC monitors, blank the PC screen for privacy, grab a screen
   </picture>
 </p>
 
-- **Unified 8-Sector Radial Quick Wheel:** Turn on **Hold Start radial wheel** in Controller settings (off by default). Then hold **Start** on Android or Desktop to flick straight to **Control Center**, **Mouse**, **Keyboard**, **Stats**, **Screenshot**, **Save clip**, **Mute mic** or a safe 2-second cancelable **Disconnect** — zero blur, full High-Contrast AAA legibility.
+- **Unified 8-Sector Radial Quick Wheel:** Turn on **Hold Start radial wheel** in Controller settings (off by default). Then hold **Start** on Android or Desktop to flick straight to **Control Center**, **Mouse**, **Keyboard**, **Stats**, **Screenshot**, **Save clip**, **Mute mic** or a safe 2-second cancelable **Disconnect**, or put your own in any place: Alt+Tab, a saved shortcut, a Control Center tile — zero blur, full High-Contrast AAA legibility.
 - **Tactile PC Virtual Keyboard:** Full 6-row (`Esc`, `F1`–`F12`, arrows, `Del`/`Home`/`End`/`PgUp`/`PgDn`) and large-key **Compact** layouts with sticky &amp; double-tap-locked `Shift`/`Ctrl`/`Alt`/`Win` modifiers, driven smoothly by controller, TV remote, mouse or touch.
 
 ### Zero-blur Console Control Center 8.0 &amp; built-in DVR Clips
@@ -347,7 +347,7 @@ Paths are for Android. On Windows, Linux and macOS, **Touch &amp; keyboard** is 
 
 ## Install
 
-Grab the package for your screen from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) (checksums in `SHA256SUMS-<version>.txt`). Check [system requirements](#requirements) before installing.
+Grab the package for your screen from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) (checksums in `SHA256SUMS-<version>.txt`, for Apple devices in `SHA256SUMS-<version>-apple.txt`). Check [system requirements](#requirements) before installing.
 
 | Device | Installation |
 | --- | --- |

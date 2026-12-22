@@ -12,6 +12,7 @@
     <string name="pc_problem_games_on_monitor">ゲームがこのストリームではなくPC本体のモニターで開いています。PCでストリーミングアプリのコンソールを開き、「Devices」でこのデバイスを選択して、「Monitor layout while streaming」を「Exclusive」に設定してください。その後、再接続してください。</string>
     <string name="stream_problem_sound_off">このデバイスではストリームの音声がオフになっています。「音声」でオンに戻してください。</string>
     <string name="stream_problem_device_volume">このデバイスの音量が0になっています。音量を上げるとストリームの音が聞こえます。</string>
+    <string name="pc_problem_xbox_controllers_full">Windowsがゲームに見せるXboxコントローラーは最大4台で、すでに4台が使われています。そのため、あなたのコントローラーのうち1台はDualShock 4として動作します。多くのゲームが対応していますが、すべてではありません。</string>
     <string name="pc_problem_hdr_picture_unlabelled">このゲームの映像は HDR10 のようですが、Windows はそう認識していません。色が白っぽく見える場合は、ゲームの HDR をオフにしてください。</string>
     <string name="pc_problem_hdr_needs_real_display">このゲームは実際の HDR ディスプレイでのみ HDR を使えます。HDR 対応のモニターやテレビ、または HDR 対応と認識されるダミープラグを PC のグラフィックカードに接続してください。</string>
     <string name="pc_colour_looks_like_hdr10">このゲームの映像は HDR10 のようですが、Windows はそう認識していません。色が白っぽく見える場合は、HDR10 として読み取ってください。その後で色がおかしく見える場合は、元に戻してください。</string>

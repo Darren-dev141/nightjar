@@ -1058,6 +1058,7 @@ impl Streaming {
                         Some(Action::Mouse(active)) => {
                             self.show_toast(menu_extras::mouse_toast(pads, active, true))
                         }
+                        Some(Action::Shortcut(combo)) => self.send_pad_shortcut(pads, combo),
                         None => {}
                     }
                 }

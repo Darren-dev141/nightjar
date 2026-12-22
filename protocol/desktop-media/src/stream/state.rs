@@ -60,6 +60,12 @@ impl ModeBefore {
         }
     }
 
+    /// Whether pictures at the rate before the request count as `fps_millihz` too
+    /// ([`shows_rate`]): theirs cannot tell whether the PC applied it.
+    pub(super) fn runs_at(&self, fps_millihz: u32) -> bool {
+        self.fps_millihz > 0 && shows_rate(90_000_000 / self.fps_millihz, fps_millihz)
+    }
+
     /// Puts the previous rate and size back into the facts, the shared rate, the settings and
     /// the mode the menu and the launch plan read.
     pub(super) fn restore(

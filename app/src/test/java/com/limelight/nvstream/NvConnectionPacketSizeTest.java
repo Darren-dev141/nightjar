@@ -339,30 +339,30 @@ public class NvConnectionPacketSizeTest {
         };
 
         int[] autoVpn = NightjarSessionJni.resolvePacketSizePreflight(
-                0, false, true, 8192, true, 1392, true, false, 0, passingProbe);
-        assertArrayEquals(new int[] {1024, 0}, autoVpn);
+                0, false, true, 8192, true, 1392, true, false, 0, null, null, null, 0, passingProbe);
+        assertArrayEquals(new int[] {1024, 0, 0}, autoVpn);
         assertTrue(probedSizes.isEmpty());
 
         int[] explicitRemote = NightjarSessionJni.resolvePacketSizePreflight(
-                2, false, true, 8192, true, 1392, true, false, 0, passingProbe);
-        assertArrayEquals(new int[] {1392, 0}, explicitRemote);
+                2, false, true, 8192, true, 1392, true, false, 0, null, null, null, 0, passingProbe);
+        assertArrayEquals(new int[] {1392, 0, 0}, explicitRemote);
         assertTrue(probedSizes.isEmpty());
 
         int[] autoLanPass = NightjarSessionJni.resolvePacketSizePreflight(
-                0, true, false, 8192, true, 1392, true, false, 0, passingProbe);
-        assertArrayEquals(new int[] {8192, 0}, autoLanPass);
+                0, true, false, 8192, true, 1392, true, false, 0, null, null, null, 0, passingProbe);
+        assertArrayEquals(new int[] {8192, 0, 0}, autoLanPass);
         assertEquals(List.of(8160), probedSizes);
 
         probedSizes.clear();
         int[] localLanPass = NightjarSessionJni.resolvePacketSizePreflight(
-                1, true, false, 8192, true, 1392, true, false, 0, passingProbe);
-        assertArrayEquals(new int[] {8192, 0}, localLanPass);
+                1, true, false, 8192, true, 1392, true, false, 0, null, null, null, 0, passingProbe);
+        assertArrayEquals(new int[] {8192, 0, 0}, localLanPass);
         assertEquals(List.of(8160), probedSizes);
 
         probedSizes.clear();
         int[] autoLanFail = NightjarSessionJni.resolvePacketSizePreflight(
-                0, true, false, 8192, true, 1392, true, false, 0, failingProbe);
-        assertArrayEquals(new int[] {1392, 1}, autoLanFail);
+                0, true, false, 8192, true, 1392, true, false, 0, null, null, null, 0, failingProbe);
+        assertArrayEquals(new int[] {1392, 1, 0}, autoLanFail);
         assertEquals(List.of(8160), probedSizes);
     }
 

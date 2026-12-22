@@ -549,6 +549,8 @@ impl Sc26Manager {
             c.chord.raw_buttons = 0;
             c.chord.back_waiting = false;
             c.chord.guide = Guide::Up;
+            // From the buttons really held: a fired combo's stay hidden after the menu too.
+            c.chord.pause_shortcuts();
             c.chord.prev_live_buttons = c.prev_local_buttons;
             if c.linked && !c.refused && c.announced {
                 c.cancel_contacts(queue);

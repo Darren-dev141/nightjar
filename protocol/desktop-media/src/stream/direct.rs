@@ -25,7 +25,7 @@ use windows::Win32::Graphics::Direct3D::{
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::{DXGI_ERROR_WAS_STILL_DRAWING, IDXGIDevice};
-use windows::core::{Interface, s};
+use windows::core::{Interface, PCSTR, s};
 
 use super::d3d11::compile;
 
@@ -383,6 +383,33 @@ fn note_histogram_failure(failures: &mut u32, disabled: &mut bool) -> bool {
     false
 }
 
+const SOURCE: &[u8] = include_bytes!("../direct.hlsl");
+/// The entry points of [`SOURCE`] with their profiles.
+const VERTEX: (PCSTR, PCSTR) = (s!("vertex"), s!("vs_5_0"));
+const DRAW: (PCSTR, PCSTR) = (s!("draw"), s!("ps_5_0"));
+const PEAK: (PCSTR, PCSTR) = (s!("peak"), s!("cs_5_0"));
+
+/// Compiles what [`Direct::new`] needs on a thread of its own, once per process. Call it as a
+/// client starts to connect: the first picture then finds the shaders ready instead of waiting
+/// for the compiler, which held it for more than 100 ms while the next ones were thrown away.
+pub fn compile_ahead() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let spawned = std::thread::Builder::new()
+            .name("ShaderCompile".into())
+            .spawn(|| {
+                // The largest one first. An error is `Direct::new`'s to report.
+                for (entry, profile) in [DRAW, PEAK, VERTEX] {
+                    // SAFETY: NUL-terminated literals.
+                    let _ = unsafe { compile(SOURCE, entry, profile) };
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("nightjar: the presenter's shaders are not compiled ahead: {error}");
+        }
+    });
+}
+
 impl Direct {
     /// # Safety
     /// `device` must be the renderer's live device, used on this thread.
@@ -390,7 +417,6 @@ impl Direct {
         fn fail(what: &'static str) -> impl Fn(windows::core::Error) -> String {
             move |e| format!("{what}: {e}")
         }
-        let source = include_bytes!("../direct.hlsl");
         // SAFETY: caller guarantees `device` is the renderer's live device on this thread.
         unsafe {
             let blob = |code: &windows::Win32::Graphics::Direct3D::ID3DBlob| {
@@ -401,15 +427,15 @@ impl Direct {
                 .to_vec()
             };
             let vertex_code = blob(
-                &compile(source, s!("vertex"), s!("vs_5_0"))
+                &compile(SOURCE, VERTEX.0, VERTEX.1)
                     .map_err(fail("the vertex shader does not compile"))?,
             );
             let pixel_code = blob(
-                &compile(source, s!("draw"), s!("ps_5_0"))
+                &compile(SOURCE, DRAW.0, DRAW.1)
                     .map_err(fail("the pixel shader does not compile"))?,
             );
             let compute_code = blob(
-                &compile(source, s!("peak"), s!("cs_5_0"))
+                &compile(SOURCE, PEAK.0, PEAK.1)
                     .map_err(fail("the peak shader does not compile"))?,
             );
             let (mut vertex, mut pixel, mut compute) = (None, None, None);

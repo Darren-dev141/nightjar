@@ -38,6 +38,7 @@ pub(super) fn draw_controls_sections(
         style,
         commands,
         &mut open_controllers,
+        &mut open_page,
     );
     rows.section(ui, en("Mouse & keyboard"));
     if rows.ios {
@@ -407,6 +408,42 @@ pub(super) fn draw_controls_sections(
                 .response
         },
     );
+    // The PC keyboard is the same for every PC and game, so a layer has no rows for it.
+    if !layered {
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["pc_keyboard_function_keys"],
+            en("Show function keys"),
+            en(
+                "Esc and F1–F12 on the on-screen PC keyboard. When off, the other keys are larger and Esc moves to the number row or beside Ctrl.",
+            ),
+            |ui, s| toggle(ui, &mut s.pc_keyboard_function_keys),
+        );
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["pc_keyboard_number_row"],
+            en("Show number row"),
+            en(
+                "Numbers and symbols above the letters of the on-screen PC keyboard. When off, the other keys are larger and Backspace moves to the end of the bottom letter row.",
+            ),
+            |ui, s| toggle(ui, &mut s.pc_keyboard_number_row),
+        );
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["pc_keyboard_navigation_keys"],
+            en("Show navigation keys and arrows"),
+            en(
+                "Arrows, Home, End, Page Up, Page Down and Delete on the on-screen PC keyboard. When off, the other keys are larger.",
+            ),
+            |ui, s| toggle(ui, &mut s.pc_keyboard_navigation_keys),
+        );
+    }
     if cfg!(any(
         target_os = "macos",
         target_os = "ios",

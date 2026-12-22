@@ -139,7 +139,17 @@ impl VideoDecoder {
         }
         self.name = refused_name(&self.name, self.hardware);
         eprintln!("nightjar: FFmpeg cannot decode this stream with {} after all: {}", self.hardware.label(), self.name);
+        self.log_why();
         Some(&self.name)
+    }
+
+    /// Logs what stopped a D3D11VA decoder, down to the Direct3D call and its error code, before
+    /// it is closed or opened again. Nothing for another backend's.
+    pub fn log_why(&self) {
+        #[cfg(windows)]
+        if matches!(self.hardware, Hardware::D3d11(_)) {
+            super::d3d11::why::log(self);
+        }
     }
 
     /// Has the decoder act as one FFmpeg took to software, for the tests of what follows.

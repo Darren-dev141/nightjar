@@ -31,6 +31,7 @@ use super::{D3d11Removal, D3d11Surface, Pictures};
 
 mod resources;
 mod sync;
+pub(super) mod why;
 use resources::{
     create_shared_fence_pair, create_shared_texture_pair, preflight_format_and_srv,
     preflight_formats,
@@ -164,6 +165,7 @@ pub(super) unsafe fn open_device_context(
 ) -> Result<(Option<Arc<DecodeBridge>>, bool), String> {
     // SAFETY: `device` is null or a live renderer/probe `ID3D11Device`; `context` is freshly allocated.
     unsafe {
+        why::listen();
         let renderer_device =
             ID3D11Device::from_raw_borrowed(&device).ok_or("No D3D11 device.")?;
         if let Some(reason) = device_removed_reason(renderer_device) {

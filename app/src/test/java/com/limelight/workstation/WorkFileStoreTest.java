@@ -1,10 +1,11 @@
-/** Offline tests for WorkFileStore filename rules, SAF URI gating, staging cleanup and clipboard isolation. */
+/** Offline tests for WorkFileStore filename rules, SAF URI gating, leftover staging files and clipboard isolation. */
 package com.limelight.workstation;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
 import android.content.ClipData;
@@ -64,7 +65,7 @@ public class WorkFileStoreTest {
     }
 
     @Test
-    public void safUriValidationAndStagingCleanupAreStrict() throws Exception {
+    public void safUriValidationIsStrict() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         assertTrue(WorkFileStore.isAuthorizedSafUri(Uri.parse(
                 "content://com.android.externalstorage.documents/document/primary:test.txt")));
@@ -81,9 +82,71 @@ public class WorkFileStoreTest {
         // Unauthorized file:// destination is refused without publishing.
         assertFalse(WorkFileStore.publishDownload(app, staged, Uri.parse("file:///tmp/out.txt"), 5));
 
-        WorkFileStore.cleanupAllStaging(app);
-        assertFalse("cleanupAllStaging must remove every leftover .part staging file",
-                staged.exists());
+        WorkFileStore.deleteQuietly(staged);
+        assertFalse(staged.exists());
+    }
+
+    private static File write(File file) throws Exception {
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write("data".getBytes(StandardCharsets.UTF_8));
+        }
+        return file;
+    }
+
+    @Test
+    public void onlyStagingFilesOfAnEarlierProcessAreLeftovers() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        File active = write(WorkFileStore.newDownloadStaging(app));
+        File directory = active.getParentFile();
+        // What an app process that was killed leaves: nothing in this process knows these.
+        File oldDownload = write(new File(directory, "download-1234.part"));
+        File oldUpload = write(new File(directory, "upload-5678.part"));
+        // Not staging files: a finished file, a folder, and a half file of another part of the app.
+        File finished = write(new File(directory, "report.pdf"));
+        File folder = new File(directory, "folder.part");
+        assertTrue(folder.mkdir());
+        File clips = new File(app.getCacheDir(), "clips");
+        assertTrue(clips.isDirectory() || clips.mkdirs());
+        File otherHalf = write(new File(clips, "clip-1.mp4.part"));
+
+        WorkFileStore.deleteLeftovers(app);
+
+        assertFalse(oldDownload.exists());
+        assertFalse(oldUpload.exists());
+        assertTrue("a running, paused or publishing transfer keeps its file", active.isFile());
+        assertTrue(finished.isFile());
+        assertTrue(folder.isDirectory());
+        assertTrue(otherHalf.isFile());
+
+        // Its owner still deletes it when the transfer is over.
+        WorkFileStore.deleteQuietly(active);
+        assertFalse(active.exists());
+    }
+
+    @Test
+    public void aStagedUploadIsNoLeftoverUntilItsOwnerDeletesIt() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        Uri source = Uri.parse("content://com.example.documents/upload.txt");
+        shadowOf(app.getContentResolver()).registerInputStream(source,
+                new java.io.ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)));
+        WorkFileStore.StagedUpload[] staged = new WorkFileStore.StagedUpload[1];
+        WorkFileStore.stageUpload(app, source, Runnable::run, Runnable::run, new WorkFileStore.UploadCallback() {
+            @Override public void onStaged(WorkFileStore.StagedUpload upload) { staged[0] = upload; }
+            @Override public void onFailed(String message) { throw new AssertionError(message); }
+        });
+        File file = new File(staged[0].path);
+        assertEquals(5, staged[0].size);
+
+        WorkFileStore.deleteLeftovers(app);
+        assertTrue(file.isFile());
+
+        WorkFileStore.deleteQuietly(file);
+        assertFalse(file.exists());
+    }
+
+    @Test
+    public void noStagingFolderMeansNothingToDelete() {
+        WorkFileStore.deleteLeftovers(RuntimeEnvironment.getApplication());
     }
 
     @Test

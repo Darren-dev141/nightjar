@@ -154,6 +154,7 @@ public final class StreamProblems {
             case "input_blocked": return R.string.pc_problem_input_blocked;
             case "input_not_allowed": return R.string.pc_problem_input_not_allowed;
             case "games_on_monitor": return R.string.pc_problem_games_on_monitor;
+            case "xbox_controllers_full": return R.string.pc_problem_xbox_controllers_full;
             default: return 0;
         }
     }

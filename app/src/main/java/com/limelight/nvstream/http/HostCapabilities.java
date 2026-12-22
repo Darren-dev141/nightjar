@@ -107,6 +107,7 @@ public final class HostCapabilities {
         CHACHA_CIPHER(0),
         AEAD_AUDIO(0),
         ACKED_LTR(0),
+        INPUT_REPEAT(0),
         HDR_CALIBRATION(0),
         GAMEPAD_OVERRIDE(0),
         WORKSTATION_WORKSPACES(0),

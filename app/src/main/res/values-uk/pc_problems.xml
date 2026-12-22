@@ -12,6 +12,7 @@
     <string name="pc_problem_games_on_monitor">Ігри відкриваються на моніторі ПК, а не в цій трансляції. На ПК відкрийте консоль застосунку для трансляції, виберіть цей пристрій у розділі «Devices» і встановіть для «Monitor layout while streaming» значення «Exclusive». Потім перепід’єднайтеся.</string>
     <string name="stream_problem_sound_off">Звук трансляції на цьому пристрої вимкнено. Увімкніть його знову в розділі «Звук».</string>
     <string name="stream_problem_device_volume">Гучність цього пристрою на нулі. Збільште її, щоб чути трансляцію.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows показує іграм щонайбільше чотири контролери Xbox, і чотири вже зайняті. Тому один із ваших працює як DualShock 4. Багато ігор знають і його, але не всі.</string>
     <string name="pc_problem_hdr_picture_unlabelled">Зображення цієї гри схоже на HDR10, але Windows про це не повідомляє. Якщо кольори бляклі, вимкніть HDR у грі.</string>
     <string name="pc_problem_hdr_needs_real_display">Ця гра пропонує HDR лише на справжньому HDR-дисплеї. Під’єднайте до відеокарти ПК монітор або телевізор із HDR чи заглушку, яка повідомляє про підтримку HDR.</string>
     <string name="pc_colour_looks_like_hdr10">Зображення цієї гри схоже на HDR10, але Windows про це не повідомляє. Якщо кольори бляклі, увімкніть читання як HDR10. Якщо після цього вони неправильні, скасуйте це.</string>

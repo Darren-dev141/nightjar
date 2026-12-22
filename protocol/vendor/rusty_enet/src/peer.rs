@@ -4,7 +4,7 @@ use crate::{
     consts::{PROTOCOL_MAXIMUM_MTU, PROTOCOL_MAXIMUM_PEER_ID, PROTOCOL_MINIMUM_MTU},
     enet_peer_disconnect, enet_peer_disconnect_later, enet_peer_disconnect_now, enet_peer_ping,
     enet_peer_ping_interval, enet_peer_reset, enet_peer_send, enet_peer_throttle_configure,
-    enet_peer_timeout,
+    enet_peer_timeout, enet_protocol_next_early_resend, enet_protocol_resend_due, enet_time_less,
     error::{BadParameter, PeerSendError},
     ENetOutgoingCommand, ENetPeer, Packet, Socket, ENET_PEER_STATE_ACKNOWLEDGING_CONNECT,
     ENET_PEER_STATE_ACKNOWLEDGING_DISCONNECT, ENET_PEER_STATE_CONNECTED,
@@ -145,8 +145,21 @@ impl<S: Socket> Peer<S> {
     /// Rubylight: when the peer is heard from again after a silence of two ping intervals or
     /// more, resend its outstanding reliable commands now instead of after the timeouts that
     /// doubled while it was silent. Off by default, which is stock ENet; a reset turns it off.
+    /// With [`Peer::set_resend_cap`] these are early resends too and leave the timeouts alone.
     pub fn set_resend_after_silence(&mut self, enabled: bool) {
         unsafe { (*self.0).resend_after_silence = enabled }
+    }
+
+    /// Rubylight: resend an unacknowledged reliable message at least every `multiple` times the
+    /// round trip time plus four variances, or every `minimum_ms` where that is longer, instead
+    /// of after waits that double up to two seconds. ENet's own resends and its test for giving
+    /// up on the peer keep their timing; the resends in between are extra. Messages split into
+    /// fragments don't get them. Off by default (0), which is stock ENet; a reset turns it off.
+    pub fn set_resend_cap(&mut self, multiple: u32, minimum_ms: u32) {
+        unsafe {
+            (*self.0).resend_cap_multiple = multiple;
+            (*self.0).resend_cap_minimum = minimum_ms;
+        }
     }
 
     /// Configure the peer's throttle parameters.
@@ -251,11 +264,12 @@ impl<S: Socket> Peer<S> {
             if oldest != sentinel {
                 // The list is in send order, so its first command is the first to time out.
                 let command = oldest.cast::<ENetOutgoingCommand>();
-                return Some(
-                    (*command)
-                        .sent_time
-                        .wrapping_add((*command).round_trip_timeout),
-                );
+                let due = enet_protocol_resend_due(peer, command);
+                // Rubylight: or an early resend, of any of them.
+                return Some(match enet_protocol_next_early_resend(peer) {
+                    Some(early) if enet_time_less(early, due) => early,
+                    _ => due,
+                });
             }
             if (*peer).state == ENET_PEER_STATE_CONNECTED {
                 return Some((*peer).last_receive_time.wrapping_add((*peer).ping_interval));

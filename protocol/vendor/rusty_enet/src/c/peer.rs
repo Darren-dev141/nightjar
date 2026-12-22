@@ -102,6 +102,11 @@ pub(crate) struct ENetPeer<S: Socket> {
     pub(crate) last_datagram_time: u32,
     pub(crate) resend_after_silence: bool,
     pub(crate) resent_since_acknowledge: bool,
+    // Rubylight: see enet_protocol_early_resend_due.
+    pub(crate) resend_cap_multiple: u32,
+    pub(crate) resend_cap_minimum: u32,
+    pub(crate) early_resend_epoch: u32,
+    pub(crate) early_resend_datagrams: u32,
 }
 pub(crate) unsafe fn enet_peer_throttle_configure<S: Socket>(
     peer: *mut ENetPeer<S>,
@@ -486,6 +491,10 @@ pub(crate) unsafe fn enet_peer_reset<S: Socket>(peer: *mut ENetPeer<S>) {
     (*peer).last_datagram_time = 0;
     (*peer).resend_after_silence = false;
     (*peer).resent_since_acknowledge = false;
+    (*peer).resend_cap_multiple = 0;
+    (*peer).resend_cap_minimum = 0;
+    (*peer).early_resend_epoch = 0;
+    (*peer).early_resend_datagrams = 0;
     (*peer).flags = 0_i32 as u16;
     write_bytes(((*peer).unsequenced_window).as_mut_ptr(), 0, 32);
     enet_peer_reset_queues(peer);
@@ -727,6 +736,9 @@ pub(crate) unsafe fn enet_peer_setup_outgoing_command<S: Socket>(
     (*outgoing_command).send_attempts = 0_i32 as u16;
     (*outgoing_command).sent_time = 0_i32 as u32;
     (*outgoing_command).round_trip_timeout = 0_i32 as u32;
+    (*outgoing_command).last_sent = 0;
+    (*outgoing_command).resent_early = false;
+    (*outgoing_command).resend_soon = false;
     (*outgoing_command).command.header.reliable_sequence_number =
         (*outgoing_command).reliable_sequence_number.to_be();
     (*(*peer).host).total_queued = ((*(*peer).host).total_queued).wrapping_add(1);

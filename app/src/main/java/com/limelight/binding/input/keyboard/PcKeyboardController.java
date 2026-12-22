@@ -8,14 +8,29 @@ package com.limelight.binding.input.keyboard;
  * (hold to repeat), B closes the keyboard, X is Backspace, Y is Space, Start is Enter, and LB and RB
  * arm, lock and release Shift and Ctrl like tapping those keys. A remote uses the D-pad and OK. Up from
  * the top row selects the header's close button, where A or OK closes the keyboard and Down goes back.
+ * Left of it is the Keys button, which opens the switches for the {@link PcKeyGroups} left of that.
  */
 public final class PcKeyboardController {
     public enum Pad { UP, DOWN, LEFT, RIGHT, A, B, X, Y, LB, RB, START }
+
+    /** What the header offers a controller or remote, from left to right. The switches are there while they are open. */
+    public enum HeaderItem {
+        FUNCTION(PcKeyGroups.Group.FUNCTION), NUMBERS(PcKeyGroups.Group.NUMBERS), NAVIGATION(PcKeyGroups.Group.NAVIGATION),
+        KEYS(null), CLOSE(null);
+
+        public final PcKeyGroups.Group group;
+
+        HeaderItem(PcKeyGroups.Group group) {
+            this.group = group;
+        }
+    }
 
     public interface Host {
         void close();
         /** What is drawn changed: a selection, a modifier or a pressed key. */
         void changed();
+        /** The player chose other groups of keys; the layout already shows them. */
+        default void groupsChosen(PcKeyGroups groups) { }
     }
 
     /** First move after a D-pad direction or stick push, then the pace while it is held. */
@@ -29,8 +44,10 @@ public final class PcKeyboardController {
     private Runnable onReleased;
     private KeyboardFocus focus;
     private boolean focusVisible = true;
-    // The header's close button holds the selection instead of a key.
-    private boolean closeSelected;
+    // The header's item that holds the selection instead of a key, or null.
+    private HeaderItem header;
+    // The header shows the switches for the groups of keys.
+    private boolean choosing;
     private final boolean[] padDown = new boolean[Pad.values().length];
     private KeyboardFocus.Direction padDirection, stickDirection, activeDirection;
     private long nextNavigate;
@@ -60,15 +77,42 @@ public final class PcKeyboardController {
 
     /** Whether a controller or remote selected the close button above the keys. */
     public boolean isCloseSelected() {
-        return closeSelected;
+        return header == HeaderItem.CLOSE;
     }
 
-    /** Switch layouts; whatever was held is released first because its key no longer exists. */
+    /** The header's item a controller or remote selected, or null while a key is selected. */
+    public HeaderItem headerSelection() {
+        return header;
+    }
+
+    /** Whether the header shows the switches for the groups of keys. */
+    public boolean isChoosing() {
+        return choosing;
+    }
+
+    /** Open or close the switches for the groups of keys. */
+    public void toggleChoosing() {
+        choosing = !choosing;
+        if (header != null && header.group != null) header = HeaderItem.KEYS;
+        host.changed();
+    }
+
+    /** Show or hide a group of keys; the switches stay open and selected for the next one. */
+    public void toggleGroup(PcKeyGroups.Group group) {
+        HeaderItem selected = header;
+        setLayout(layout.with(layout.groups.toggled(group)));
+        header = selected;
+        choosing = true;
+        host.groupsChosen(layout.groups);
+        host.changed();
+    }
+
+    /** Switch layouts; whatever was held is released first because its key may no longer exist. */
     public void setLayout(PcKeyboardLayout newLayout) {
         if (newLayout == layout) return;
         release();
+        focus = newLayout.id.equals(layout.id) ? new KeyboardFocus(newLayout, focus) : new KeyboardFocus(newLayout);
         layout = newLayout;
-        focus = new KeyboardFocus(newLayout);
         host.changed();
     }
 
@@ -90,7 +134,7 @@ public final class PcKeyboardController {
 
     public void touchDown(PcKey key, int pointerId, long now) {
         focusVisible = false;
-        closeSelected = false;
+        header = null;
         // The selection follows the finger, so a pad press right after touch acts from that key.
         focus.focus(key.id);
         engine.press(key, pointerId, now);
@@ -119,8 +163,8 @@ public final class PcKeyboardController {
             case LEFT: padDirection(KeyboardFocus.Direction.LEFT, down, now); break;
             case RIGHT: padDirection(KeyboardFocus.Direction.RIGHT, down, now); break;
             case A:
-                if (down && closeSelected) {
-                    host.close();
+                if (down && header != null) {
+                    pressHeader();
                     return;
                 }
                 if (down) {
@@ -195,7 +239,8 @@ public final class PcKeyboardController {
         padDirection = null;
         stickDirection = null;
         activeDirection = null;
-        closeSelected = false;
+        header = null;
+        choosing = false;
         host.changed();
         if (onReleased != null) onReleased.run();
     }
@@ -227,12 +272,22 @@ public final class PcKeyboardController {
         host.changed();
     }
 
-    // Up from the top row reaches the close button, Down from it the key it came from; left and right stay on it.
+    private void pressHeader() {
+        if (header == HeaderItem.CLOSE) host.close();
+        else if (header == HeaderItem.KEYS) toggleChoosing();
+        else toggleGroup(header.group);
+    }
+
+    // Up from the top row reaches the close button, Down from the header the key it came from. Left and right move
+    // within the header and stop at its ends.
     private void navigate(KeyboardFocus.Direction direction) {
-        if (closeSelected) {
-            if (direction == KeyboardFocus.Direction.DOWN) closeSelected = false;
+        if (header != null) {
+            HeaderItem first = choosing ? HeaderItem.FUNCTION : HeaderItem.KEYS;
+            if (direction == KeyboardFocus.Direction.DOWN) header = null;
+            else if (direction == KeyboardFocus.Direction.LEFT && header != first) header = HeaderItem.values()[header.ordinal() - 1];
+            else if (direction == KeyboardFocus.Direction.RIGHT && header != HeaderItem.CLOSE) header = HeaderItem.values()[header.ordinal() + 1];
         } else if (direction == KeyboardFocus.Direction.UP && focus.row() == 0) {
-            closeSelected = true;
+            header = HeaderItem.CLOSE;
         } else {
             focus.move(direction);
         }

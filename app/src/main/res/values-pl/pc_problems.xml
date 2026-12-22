@@ -12,6 +12,7 @@
     <string name="pc_problem_games_on_monitor">Gry otwierają się na monitorze komputera zamiast w tej transmisji. Na komputerze otwórz konsolę aplikacji do strumieniowania, wybierz to urządzenie w „Devices” i ustaw „Monitor layout while streaming” na „Exclusive”. Potem połącz ponownie.</string>
     <string name="stream_problem_sound_off">Dźwięk transmisji jest wyłączony na tym urządzeniu. Włącz go ponownie w „Dźwięk”.</string>
     <string name="stream_problem_device_volume">Głośność tego urządzenia jest ustawiona na zero. Zwiększ ją, aby słyszeć transmisję.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows pokazuje grom najwyżej cztery kontrolery Xbox, a cztery są już używane. Dlatego jeden z twoich działa jako DualShock 4. Wiele gier też go rozpoznaje, ale nie wszystkie.</string>
     <string name="pc_problem_hdr_picture_unlabelled">Obraz tej gry wygląda na HDR10, ale Windows tego nie zgłasza. Jeśli kolory są wyblakłe, wyłącz HDR w grze.</string>
     <string name="pc_problem_hdr_needs_real_display">Ta gra oferuje HDR tylko na prawdziwym ekranie HDR. Podłącz do karty graficznej komputera monitor lub telewizor HDR albo zaślepkę, która zgłasza HDR.</string>
     <string name="pc_colour_looks_like_hdr10">Obraz tej gry wygląda na HDR10, ale Windows tego nie zgłasza. Jeśli kolory są wyblakłe, odczytaj go jako HDR10. Jeśli potem będą złe, cofnij to.</string>

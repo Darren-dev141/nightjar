@@ -549,6 +549,7 @@
     <string name="title_jumbo_frames">Jumbo frames (9000-byte)</string>
     <string name="summary_jumbo_frames">Uses larger 9000-byte packets on wired networks configured for jumbo frames. Adds a brief startup check; falls back automatically if unsupported.</string>
     <string name="jumbo_frames_fallback">Jumbo frames failed the network check; using standard packets instead.</string>
+    <string name="jumbo_untested_no_video">Jumbo frames passed a network test here before, so this start skipped it. Start the stream again and Nightjar tests the network first.</string>
     <string name="game_info_category">Artwork and game info</string>
     <string name="game_info_sgdb_title">SteamGridDB API key</string>
     <string name="game_info_sgdb_summary">Fetch missing cover art from SteamGridDB (sends game names). Leave empty to use only covers from your PC.</string>
@@ -1192,4 +1193,8 @@
     <string name="widget_wake_no_mac">Turn the PC on and open Nightjar once. After that, this button can wake it.</string>
     <string name="widget_wake_failed">No wake signal was sent. Check that this device is on your home network.</string>
     <string name="pc_problem_app_sound_missing">The PC is set to send only one app’s sound and can’t pick it up right now, so the stream is silent. It keeps trying. If the sound stays away, open the streaming app’s console on the PC, set “Audio source” to “System audio” and reconnect.</string>
+    <string name="keyboard_shortcuts_combo">Controller combo</string>
+    <string name="keyboard_shortcuts_combo_none">Off</string>
+    <string name="keyboard_shortcuts_combo_help">Hold the first button, then press the second. While a shortcut has a combo, the PC gets a short press of the first button only when you let go, and a long one a quarter of a second late.</string>
+    <string name="keyboard_shortcuts_combo_taken">Already used by %1$s</string>
 </resources>

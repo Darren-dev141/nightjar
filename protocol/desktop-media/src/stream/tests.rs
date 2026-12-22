@@ -73,7 +73,7 @@ fn a_stream_menu_change_is_kept_without_the_games_own_values() {
     assert_eq!(stored.audio_haptics, game.audio_haptics);
     assert_eq!(stored.show_onscreen_controls, main.show_onscreen_controls);
     assert_eq!(stored.video_scaling, main.video_scaling);
-    // A reconnect starts from the launch's settings and takes over all four.
+    // A reconnect starts from the launch's settings and takes over all of them.
     let mut plan = main.clone();
     MenuSettings::of(&game).apply(&mut plan);
     assert_eq!(MenuSettings::of(&plan), MenuSettings::of(&game));

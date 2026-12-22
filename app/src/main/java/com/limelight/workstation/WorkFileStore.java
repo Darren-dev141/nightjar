@@ -20,8 +20,12 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
@@ -34,6 +38,8 @@ import java.util.concurrent.Executors;
 public final class WorkFileStore {
     public static final long MAX_FILE_BYTES = 16L * 1024L * 1024L * 1024L;
     private static final String DIRECTORY = "work-files";
+    /** Staging files this process created and has not deleted yet; also the lock for creating them. */
+    private static final Set<String> IN_USE = new HashSet<>();
     private static final Executor IO = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "nightjar-work-files");
         thread.setDaemon(true);
@@ -81,7 +87,7 @@ public final class WorkFileStore {
         try {
             File directory = new File(context.getCacheDir(), DIRECTORY);
             if (!directory.isDirectory() && !directory.mkdirs()) return null;
-            File file = File.createTempFile("download-", ".part", directory);
+            File file = createStaging(directory, "download-");
             if (file.length() != 0) {
                 deleteQuietly(file);
                 return null;
@@ -92,23 +98,31 @@ public final class WorkFileStore {
         }
     }
 
-    /** Removes every temporary staging file left under the private {@code work-files} directory. */
-    public static void cleanupAllStaging(@Nullable Context context) {
-        if (context == null) return;
-        try {
-            Context app = context.getApplicationContext() == null
-                    ? context : context.getApplicationContext();
-            File directory = new File(app.getCacheDir(), DIRECTORY);
-            File[] files = directory.listFiles();
-            if (files == null) return;
-            for (File file : files) {
-                if (file != null && file.isFile() && file.getName().endsWith(".part")) {
-                    //noinspection ResultOfMethodCallIgnored
-                    file.delete();
-                }
-            }
-        } catch (RuntimeException ignored) {
+    private static File createStaging(File directory, String prefix) throws IOException {
+        synchronized (IN_USE) {
+            File file = File.createTempFile(prefix, ".part", directory);
+            IN_USE.add(file.getAbsolutePath());
+            return file;
         }
+    }
+
+    /**
+     * Deletes the staging files of transfers that ended together with an earlier app process: each can be as large
+     * as the file it was for, and nothing else removes it. Files of this process's transfers stay, also while one is
+     * paused or being published. Only the app's main process stages files. Reads the disk, so off the main thread.
+     */
+    public static void deleteLeftovers(@NonNull Context context) {
+        File[] files = new File(context.getCacheDir(), DIRECTORY).listFiles();
+        if (files == null) return;
+        List<File> leftovers = new ArrayList<>();
+        for (File file : files) {
+            if (file.isFile() && file.getName().endsWith(".part")) leftovers.add(file);
+        }
+        // Filtered after listing: a file that was listed while being created is registered once the lock is free.
+        synchronized (IN_USE) {
+            leftovers.removeIf(file -> IN_USE.contains(file.getAbsolutePath()));
+        }
+        for (File file : leftovers) deleteQuietly(file);
     }
 
     /** Copies a document-picker URI into a private staging file and computes its SHA-256. */
@@ -162,7 +176,7 @@ public final class WorkFileStore {
                             "Local staging storage is unavailable."));
                     return;
                 }
-                staging = File.createTempFile("upload-", ".part", directory);
+                staging = createStaging(directory, "upload-");
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
                 long total = 0;
                 try (InputStream in = resolver.openInputStream(uri)) {
@@ -314,6 +328,9 @@ public final class WorkFileStore {
         try {
             if (file.exists()) file.delete();
         } catch (RuntimeException ignored) {
+        }
+        synchronized (IN_USE) {
+            IN_USE.remove(file.getAbsolutePath());
         }
     }
 

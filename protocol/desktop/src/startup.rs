@@ -961,7 +961,7 @@ pub(crate) fn init_sdl() -> Result<(), String> {
     // Keep Alt+Tab and the Windows key for the host while the keyboard is grabbed.
     sdl::set_hint(SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED, c"0");
     sdl::set_hint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, c"0");
-    sdl::set_hint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, c"480");
+    sdl::set_hint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, sdl::AUDIO_FRAMES);
     sdl::set_hint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, c"1");
     // Advertise controller sensor/rumble capabilities without switching Bluetooth pads into
     // high-rate enhanced HID reports until motion or effects actually need them (Nightjar #179).

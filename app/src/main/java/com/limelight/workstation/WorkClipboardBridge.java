@@ -114,6 +114,11 @@ public final class WorkClipboardBridge {
 
         void clearListener();
 
+        /** A value that changes with every copy. Zero while there is none or Android doesn't tell. */
+        default long changeStamp() {
+            return 0L;
+        }
+
         @Nullable default Image readImage() {
             return null;
         }
@@ -146,6 +151,20 @@ public final class WorkClipboardBridge {
     private long localClipboardFenceRevision;
     @Nullable private LastSyncedSelection lastSyncedSelection;
     private boolean applyingRemote;
+
+    /** Before the first look at the local clipboard. */
+    private static final long STAMP_UNKNOWN = -1L;
+    static final long CATCH_UP_INTERVAL_MS = 250L;
+    /** Looks for a copy made in the background, and new tries to send one: about ten seconds each. */
+    private static final int CATCH_UP_LOOKS = 40;
+    /** The local copy that was there before the session, went to the host or came from it. */
+    private long seenStamp = STAMP_UNKNOWN;
+    /** Nothing copied up to this time is new, when Android didn't tell what was there. */
+    private long ignoredUntilMs;
+    private int looksLeft;
+    private int resendsLeft;
+    private boolean localCopyWaiting;
+    private long nextCatchUpMs;
 
     /** Single active synchronized selection across text/image and both directions so A -> B -> A is never suppressed. */
     private static final class LastSyncedSelection {
@@ -246,6 +265,8 @@ public final class WorkClipboardBridge {
 
     /** Enables or disables the two clipboard directions; disables detach the platform listener. */
     public synchronized void updateGrants(boolean read, boolean write) {
+        // What is copied without permission to send it never goes out later.
+        if (!write) forgetLocalCopies();
         if (readGranted == read && writeGranted == write) return;
         boolean wasRead = readGranted;
         readGranted = read;
@@ -259,6 +280,10 @@ public final class WorkClipboardBridge {
                 final long registeredGen = listenerGeneration.incrementAndGet();
                 clipboard.setListener(() -> onPlatformClipboardChanged(registeredGen));
                 listening = true;
+                if (seenStamp == STAMP_UNKNOWN) noteEarlierCopy();
+                else looksLeft = CATCH_UP_LOOKS;
+                resendsLeft = CATCH_UP_LOOKS;
+                nextCatchUpMs = 0L;
             }
         } else if (listening) {
             listenerGeneration.incrementAndGet();
@@ -307,8 +332,17 @@ public final class WorkClipboardBridge {
         } finally {
             applyingRemote = false;
         }
+        if (written) remoteCopyWritten();
         if (!written) lastSyncedSelection = previous;
         return written;
+    }
+
+    /** The host's copy replaced whatever local copy was still waiting. */
+    private void remoteCopyWritten() {
+        long stamp = changeStamp();
+        if (stamp != 0L) seenStamp = stamp;
+        localCopyWaiting = false;
+        looksLeft = 0;
     }
 
     /** Applies one granted host RGBA clipboard image. Returns true only when written locally. */
@@ -334,6 +368,7 @@ public final class WorkClipboardBridge {
         } finally {
             applyingRemote = false;
         }
+        if (written) remoteCopyWritten();
         if (!written) lastSyncedSelection = previous;
         return written;
     }
@@ -362,6 +397,63 @@ public final class WorkClipboardBridge {
                 && Long.compareUnsigned(revision, localClipboardFenceRevision) <= 0;
     }
 
+    /** What is on the clipboard now was there before the session and never goes to the host. */
+    public synchronized void startSession() {
+        forgetLocalCopies();
+        if (writeGranted) noteEarlierCopy();
+    }
+
+    private void forgetLocalCopies() {
+        seenStamp = STAMP_UNKNOWN;
+        ignoredUntilMs = 0L;
+        looksLeft = 0;
+        localCopyWaiting = false;
+    }
+
+    private void noteEarlierCopy() {
+        seenStamp = changeStamp();
+        ignoredUntilMs = seenStamp == 0L ? System.currentTimeMillis() : 0L;
+    }
+
+    /** The host couldn't take the last local copy yet. {@link #catchUp} sends it again. */
+    public synchronized void localCopyNotSent() {
+        if (!writeGranted || resendsLeft == 0) return;
+        resendsLeft--;
+        if (lastSyncedSelection != null && !lastSyncedSelection.fromRemote) lastSyncedSelection = null;
+        localCopyWaiting = true;
+    }
+
+    /**
+     * Sends a copy made in another app while Work was in the background, when Android reports
+     * no changes, or one the host couldn't take at first. Call it on every poll.
+     */
+    public synchronized void catchUp(long nowMs) {
+        if (!writeGranted || (looksLeft == 0 && !localCopyWaiting) || nowMs < nextCatchUpMs) return;
+        nextCatchUpMs = nowMs + CATCH_UP_INTERVAL_MS;
+        if (!localCopyWaiting) {
+            looksLeft--;
+            long stamp = changeStamp();
+            // Android tells nothing before the window has the focus.
+            if (stamp == 0L) return;
+            looksLeft = 0;
+            if (stamp == seenStamp) return;
+            if (stamp <= ignoredUntilMs) {
+                seenStamp = stamp;
+                return;
+            }
+        }
+        localCopyWaiting = false;
+        onPlatformClipboardChanged(listenerGeneration.get());
+    }
+
+    private long changeStamp() {
+        try {
+            return clipboard.changeStamp();
+        } catch (RuntimeException failure) {
+            return 0L;
+        }
+    }
+
     /** Called by the platform clipboard listener when local clipboard content changes. */
     public synchronized void onLocalClipboardChanged() {
         onPlatformClipboardChanged(listenerGeneration.get());
@@ -369,6 +461,11 @@ public final class WorkClipboardBridge {
 
     private synchronized void onPlatformClipboardChanged(long expectedGen) {
         if (!writeGranted || applyingRemote || listenerGeneration.get() != expectedGen) return;
+        long stamp = changeStamp();
+        if (stamp != 0L && stamp != seenStamp) {
+            seenStamp = stamp;
+            resendsLeft = CATCH_UP_LOOKS;
+        }
         String text;
         try {
             text = clipboard.readText();
@@ -502,6 +599,17 @@ public final class WorkClipboardBridge {
             } catch (RuntimeException ignored) {
             }
             this.manager = service;
+        }
+
+        @Override
+        public long changeStamp() {
+            if (manager == null) return 0L;
+            if (Build.VERSION.SDK_INT >= 26) {
+                ClipDescription description = manager.getPrimaryClipDescription();
+                return description == null ? 0L : description.getTimestamp();
+            }
+            String text = readText();
+            return text == null || text.isEmpty() ? 0L : text.hashCode() & 0xFFFFFFFFL;
         }
 
         private File workClipboardDir() {
