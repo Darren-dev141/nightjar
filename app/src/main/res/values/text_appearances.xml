@@ -64,6 +64,13 @@
         <item name="android:letterSpacing">0</item>
     </style>
 
+    <!-- The number beside a heading. -->
+    <style name="TextAppearance.Nightjar.Count" parent="TextAppearance.Nightjar.Title">
+        <item name="android:fontFamily">?attr/nightjarFace</item>
+        <item name="fontFamily">?attr/nightjarFace</item>
+        <item name="android:fontWeight" tools:targetApi="p">400</item>
+    </style>
+
     <style name="TextAppearance.Nightjar.Body" parent="TextAppearance.Material3.BodyLarge">
         <item name="android:textSize">@dimen/nj_type_body_size</item>
         <item name="android:lineHeight" tools:targetApi="p">@dimen/nj_type_body_line</item>
