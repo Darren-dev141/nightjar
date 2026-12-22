@@ -586,7 +586,14 @@ impl Hosts {
                 if !redeemed.address.ip().is_loopback() || host.record.address.is_empty() {
                     host.record.address = redeemed.address.ip().to_string();
                     host.record.http_port = redeemed.address.port();
+                } else if host.record.pinned_address.is_none() {
+                    // The poll uses this port even for the tunnel, while
+                    // the saved LAN address remains the first candidate.
+                    host.record.http_port = redeemed.address.port();
                 }
+                // An internet-play read started before pairing must not put
+                // the previous device reply back after this one.
+                host.native_epoch += 1;
                 host.record.server_certificate = Some(redeemed.server_certificate_pem.clone());
                 host.record.internet_play = Some(redeemed.reply.clone());
                 host.record.https_port = redeemed.https_port;
@@ -612,6 +619,12 @@ impl Hosts {
             && let Some(host) = self.get_mut(id)
         {
             host.reach = Reach::Offline;
+            if host.record.pinned_address.is_none()
+                && poll::internet_enabled_for(&host.record)
+                && let Some(reply) = internet_reply(&host.record)
+            {
+                nightjar_core::internet::activate_invite(&host.record.unique_id, &reply);
+            }
         }
         self.poll_one(id);
         Ok(id)

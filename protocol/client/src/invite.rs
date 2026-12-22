@@ -320,7 +320,10 @@ fn redeem_over(
             // The desktop starts its own path after accepting the result.
             // Never save the temporary invite listener as the PC's address.
             let local = rubylight_traverse::client::ClientConfig::loopback_for(&link.unique_id);
-            address.set_ip(rubylight_traverse::tunnel::bindable_loopback(local));
+            address = SocketAddr::new(
+                rubylight_traverse::tunnel::bindable_loopback(local),
+                own.ports.http,
+            );
         }
     }
     Ok(Redeemed {
