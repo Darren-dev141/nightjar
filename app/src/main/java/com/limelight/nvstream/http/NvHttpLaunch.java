@@ -116,6 +116,8 @@ final class NvHttpLaunch {
                 // Opt in to 0x554C for any real stream launch/resume; nightjar-core still gates on PartyAudioVersion >= 1.
                 .put("party_audio", app != null && role == NvApp.Role.STREAM && app.getControl() != NvApp.Control.TERMINATE);
         j.put("hdr_static_only", sc.getHdrStaticOnly());
+        // nightjar-core asks only a PC that offers it.
+        j.put("motion_cover", role == NvApp.Role.STREAM && sc.getMotionCover());
         if (ctx.fecChoice != null) j.put("fec", ctx.fecChoice.wireValue);
         if (sc.getDisplayLuminance() != null) {
             j.put("display_luminance", Json.obj()

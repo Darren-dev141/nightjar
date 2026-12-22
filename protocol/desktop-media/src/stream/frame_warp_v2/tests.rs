@@ -348,3 +348,38 @@ fn a_pc_with_an_older_frame_warp_gets_none_and_the_player_is_told_to_update() {
         );
     }
 }
+
+/// Motion cover asks for itself: with Frame Warp or alone, and only of a PC that offers it.
+#[test]
+fn motion_cover_runs_with_frame_warp_or_without_it() {
+    let pc = |fields: &str| {
+        nightjar_core::http::ServerInfo::parse(
+            &format!(
+                "<root status_code=\"200\"><appversion>7.1.431.-1</appversion>\
+                 <uniqueid>u</uniqueid><state>SUNSHINE_SERVER_FREE</state>\
+                 <currentgame>0</currentgame><PairStatus>1</PairStatus>\
+                 <RustHostVersion>8.0.2</RustHostVersion>{fields}</root>"
+            ),
+            47989,
+        )
+        .unwrap()
+        .capabilities
+    };
+    let both =
+        pc("<FrameWarpProtocol>2</FrameWarpProtocol><MotionCoverVersion>1</MotionCoverVersion>");
+    for (frame_warp, motion_cover) in [(true, true), (true, false), (false, true)] {
+        let settings = Settings {
+            frame_warp,
+            motion_cover,
+            ..Settings::default()
+        };
+        let runs = frame_warp_for(&settings, AppRole::Stream, &both).unwrap();
+        assert_eq!((runs.warps(), runs.covers()), (frame_warp, motion_cover));
+        assert!(frame_warp_for(&settings, AppRole::InputOnly, &both).is_none());
+        let older = pc("<FrameWarpProtocol>2</FrameWarpProtocol>");
+        let runs = frame_warp_for(&settings, AppRole::Stream, &older);
+        assert_eq!(runs.is_some(), frame_warp);
+        assert!(runs.is_none_or(|runs| !runs.covers()));
+    }
+    assert!(frame_warp_for(&Settings::default(), AppRole::Stream, &both).is_none());
+}

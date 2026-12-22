@@ -151,6 +151,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public boolean packed444;
     /** Shifts each picture by the camera turn the host has not drawn yet (docs/frame-warp.md). */
     public boolean frameWarp;
+    /** Moves the last whole picture on with the game's camera while the next ones are missing (docs/frame-warp.md). */
+    public boolean motionCover;
     public boolean bindAllUsb;
     public boolean mouseEmulation;
     public boolean gamepadRadialWheel;

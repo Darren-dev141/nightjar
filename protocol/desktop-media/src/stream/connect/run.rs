@@ -96,6 +96,7 @@ pub(crate) fn connect(
         // screen shows the same start without one: the curtain is the main screen's.
         launch_curtain: !crate::second_screen::this_process(),
         party_audio: role == AppRole::Stream && plan.info.capabilities.party_audio_control(),
+        motion_cover: settings.motion_cover,
         ..Default::default()
     };
     let http_port = plan.http_port();
@@ -572,19 +573,15 @@ pub(crate) fn connect(
     }
     keep_roam_watch(&roam_shared, watch);
     session.watch_host(plan.info.https_port, gateway::toward);
-    let frame_warp = frame_warp.filter(|_| {
-        outcome
-            .host_control_messages
-            .contains(&nightjar_core::frame_warp::FRAME_WARP_REQUEST_MESSAGE_TYPE)
-    });
-    let frame_warp_refused =
-        if settings.frame_warp && role == AppRole::Stream && frame_warp.is_none() {
-            super::super::frame_warp_v2::Refusal::of(
-                plan.info.capabilities.availability(Feature::FrameWarp),
-            )
-        } else {
-            super::super::frame_warp_v2::Refusal::None
-        };
+    let frame_warp = frame_warp.filter(|warp| warp.keep_offered(&outcome.host_control_messages));
+    let warps = frame_warp.as_ref().is_some_and(|warp| warp.warps());
+    let frame_warp_refused = if settings.frame_warp && role == AppRole::Stream && !warps {
+        super::super::frame_warp_v2::Refusal::of(
+            plan.info.capabilities.availability(Feature::FrameWarp),
+        )
+    } else {
+        super::super::frame_warp_v2::Refusal::None
+    };
     let mut facts = Facts {
         frame_warp,
         frame_warp_refused,

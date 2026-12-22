@@ -49,6 +49,9 @@ pub enum Feature {
     /// flight. A host that lists only the older `FrameWarpVersion` runs a Frame Warp this client no
     /// longer speaks: [`Reason::UpdateHost`].
     FrameWarp,
+    /// Motion cover (0x5559, `MotionCoverVersion`): the host sends how the camera moved from each
+    /// picture to the next, so the last whole one can keep moving while pictures are missing.
+    MotionCover,
     /// The Rubylight native API (`/api/native/v1`): library, session actions, Radeon state.
     NativeApi,
     /// Sleep PC (`/power-actions/v1`, Vibepollo's wire format): suspend an idle host.
@@ -200,7 +203,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 79] = [
+    pub const ALL: [Feature; 80] = [
         Feature::Permissions,
         Feature::OtpPairing,
         Feature::Clipboard,
@@ -228,6 +231,7 @@ impl Feature {
         Feature::CursorShape,
         Feature::AutomaticMouse,
         Feature::FrameWarp,
+        Feature::MotionCover,
         Feature::NativeApi,
         Feature::Sleep,
         Feature::FileUpload,
@@ -375,6 +379,8 @@ pub struct Evidence {
     pub frame_warp_version: i32,
     /// `FrameWarpProtocol`: 2 for a host that runs Frame Warp 2.
     pub frame_warp_protocol: i32,
+    /// `MotionCoverVersion`: 1 for a host that sends the picture's moves.
+    pub motion_cover_version: i32,
     /// -1 when the host has no native API, 0 when it has one but not for this request (plain
     /// HTTP or an unpaired certificate), 1 or more for the highest version it serves.
     pub native_api_version: i32,

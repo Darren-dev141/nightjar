@@ -276,6 +276,7 @@ impl Evidence {
                     self.absent(false)
                 }
             }
+            Feature::MotionCover => self.serverinfo_version(self.motion_cover_version),
             // The host reports 0 over plain HTTP and to an unpaired certificate.
             Feature::NativeApi => {
                 if self.native_api_version == -1 {

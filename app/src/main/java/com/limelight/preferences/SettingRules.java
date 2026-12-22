@@ -43,14 +43,17 @@ final class SettingRules {
     }
 
     /**
-     * Render through Vulkan or Frame Warp, whichever puts frames through the Vulkan renderer (VideoRendererChoice),
-     * as the title of its setting; 0 when neither does. Before Android 10 neither runs.
+     * Render through Vulkan, Frame Warp or Smooth over lost frames, whichever puts frames through the Vulkan renderer (VideoRendererChoice),
+     * as the title of its setting; 0 when none does. Before Android 10 none runs.
      */
     static int vulkanPathTitle(SharedPreferences prefs) {
         if (android.os.Build.VERSION.SDK_INT < VideoRendererChoice.MIN_SDK) return 0;
         if (prefs.getBoolean(PreferenceConfiguration.VULKAN_RENDER_PREF_STRING, false)) return R.string.title_vulkan_render;
         if (prefs.getBoolean(PreferenceConfiguration.FRAME_WARP_PREF_STRING, false)) {
             return R.string.title_frame_warp;
+        }
+        if (prefs.getBoolean(PreferenceConfiguration.MOTION_COVER_PREF_STRING, false)) {
+            return R.string.title_motion_cover;
         }
         return 0;
     }

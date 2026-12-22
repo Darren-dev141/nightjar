@@ -102,6 +102,23 @@ fn moonbridge_names_the_3_0_control_messages_as_rubylight_protocol_defines_them(
     assert_eq!(listed, defined);
 }
 
+/// Motion cover (0x5559) is a message the Rust engine sends and reads itself; MoonBridge does not
+/// name it.
+#[test]
+fn the_engine_handles_motion_cover_under_its_registered_id() {
+    use rubylight_protocol::motion_cover::MOTION_COVER_MESSAGE_TYPE;
+    assert!(
+        CONTROL_IDS
+            .iter()
+            .any(|(id, name)| *id == MOTION_COVER_MESSAGE_TYPE && *name == "motion cover")
+    );
+    assert_eq!(
+        nightjar_core::control::wire::ptype::MOTION_COVER,
+        MOTION_COVER_MESSAGE_TYPE
+    );
+    assert!(!named().values().any(|id| *id == MOTION_COVER_MESSAGE_TYPE));
+}
+
 /// The launch curtain (0x5548) is a 7.0 message the Rust engine reads itself; MoonBridge does
 /// not name it. Its id is the one the host announces, and only a launch that asked hears it.
 #[test]

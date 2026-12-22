@@ -615,6 +615,9 @@ fn d3d11va_decodes_hevc_4_4_4_where_the_gpu_lists_it() {
         eprintln!("no hardware Direct3D 11 device here");
         return;
     };
+    if crate::gpu_adapters::skips_without_a_gpu(&device) {
+        return;
+    }
     let hardware = media::Hardware::D3d11(device.as_raw());
     let base = probe_base(
         hardware,

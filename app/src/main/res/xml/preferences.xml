@@ -155,6 +155,11 @@
             android:title="@string/title_frame_warp"
             android:dialogMessage="@string/summary_frame_warp"
             android:defaultValue="false" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_motion_cover"
+            android:title="@string/title_motion_cover"
+            android:dialogMessage="@string/summary_motion_cover"
+            android:defaultValue="false" />
         <com.limelight.preferences.MaterialListPreference
             android:key="list_rtx_hdr"
             android:title="@string/title_rtx_hdr"

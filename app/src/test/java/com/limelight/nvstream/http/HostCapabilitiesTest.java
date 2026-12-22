@@ -187,13 +187,13 @@ public class HostCapabilitiesTest {
         assertEquals("2.2.21", caps.hostVersion());
         // Everything up to file transfer; the 3.0 extensions came later.
         Set<Feature> expected = EnumSet.range(PERMISSIONS, FILE_DOWNLOAD);
-        expected.removeAll(EnumSet.of(DISPLAY_SCALE, CURSOR_SHAPE, AUTOMATIC_MOUSE, FRAME_WARP, NATIVE_API, SLEEP,
-                FILE_UPLOAD, FILE_DOWNLOAD));
+        expected.removeAll(EnumSet.of(DISPLAY_SCALE, CURSOR_SHAPE, AUTOMATIC_MOUSE, FRAME_WARP, MOTION_COVER, NATIVE_API,
+                SLEEP, FILE_UPLOAD, FILE_DOWNLOAD));
         assertEquals(expected, caps.supported());
         assertReason(caps, DISPLAY_SCALE, Reason.UPDATE_HOST);
         assertNever(caps, DOLBY_VISION, HLG, CLIENT_FEC, BANDWIDTH_PROBE, AUDIO_PASSTHROUGH, SURROUND_714, TEXT_INPUT,
                 CLIENT_KEYBOARD_LAYOUT, PEN_BARREL_ROLL, PIPELINE_RATES);
-        assertNever(caps, CURSOR_SHAPE, AUTOMATIC_MOUSE, FRAME_WARP);
+        assertNever(caps, CURSOR_SHAPE, AUTOMATIC_MOUSE, FRAME_WARP, MOTION_COVER);
         assertReason(caps, NATIVE_API, Reason.UPDATE_HOST);
         assertReason(caps, SLEEP, Reason.UPDATE_HOST);
         // File transfer rides on the native API, which this version lacks.

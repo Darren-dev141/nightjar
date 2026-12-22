@@ -8,6 +8,7 @@ use rubylight_protocol::pen;
 
 use super::{
     Entry, GFE_CONTROLLERS, InputError, InputQueue, MAX_MOTION_TYPES, Pending, WHEEL_DELTA,
+    is_mouse_entry,
 };
 use crate::control::negotiation::feature;
 use crate::control::wire::Delivery;
@@ -113,28 +114,27 @@ impl InputQueue {
                 height: height.wrapping_sub(1),
             };
             if due && self.try_send_direct(&event, 0) {
-                if self.absolute_dirty {
-                    if let Some(pos) = self
-                        .entries
-                        .iter()
-                        .position(|e| matches!(e, Entry::AbsoluteMouse))
-                    {
-                        self.entries.remove(pos);
-                    }
-                    self.absolute_dirty = false;
+                if let Some(pos) = self
+                    .entries
+                    .iter()
+                    .position(|e| matches!(e, Entry::AbsoluteMouse(_)))
+                {
+                    self.entries.remove(pos);
                     self.mouse_timer_armed = false;
                 }
                 self.last_mouse = Some(now);
                 return Ok(());
             }
         }
-        self.absolute = (x, y, width, height);
-        if self.absolute_dirty {
-            Ok(())
-        } else {
-            self.offer(Entry::AbsoluteMouse)
-                .inspect(|_| self.absolute_dirty = true)
+        // Only a position nothing from the mouse follows takes the newer one: a click behind it
+        // belongs where the pointer was.
+        let position = (x, y, width, height);
+        let last = self.entries.iter().rposition(is_mouse_entry);
+        if let Some(Entry::AbsoluteMouse(waiting)) = last.and_then(|at| self.entries.get_mut(at)) {
+            *waiting = position;
+            return Ok(());
         }
+        self.offer(Entry::AbsoluteMouse(position))
     }
 
     /// Relative motion sent as an absolute position, from the last position sent.

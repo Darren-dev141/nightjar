@@ -56,6 +56,63 @@ fn monotonic_ns_validates_drm_vblank_timestamps() {
     );
 }
 
+/// One failed call, as while the display's mode changes, turned the clock off for good.
+#[test]
+fn a_display_clock_that_failed_is_opened_again_after_two_seconds() {
+    let mut clock = Reopened::<u32, &str>::NONE;
+    assert_eq!(clock.get(1, 0, || Some("first")), Some(&"first"));
+    clock.answered();
+    assert_eq!(clock.get(1, 9_000_000, || unreachable!()), Some(&"first"));
+    clock.failed(9_000_000);
+    assert_eq!(clock.get(1, 10_999_999, || unreachable!()), None);
+    assert_eq!(clock.get(1, 11_000_000, || Some("next")), Some(&"next"));
+    assert_eq!(clock.get(1, 60_000_000, || unreachable!()), Some(&"next"));
+}
+
+/// Opening the clock reads every graphics card, so a screen that sleeps is asked less and less often.
+#[test]
+fn a_display_clock_that_stays_away_is_opened_less_and_less_often() {
+    let mut clock = Reopened::<u32, &str>::NONE;
+    clock.get(1, 0, || Some("first"));
+    clock.answered();
+    clock.failed(0);
+    let mut tries = Vec::new();
+    for second in 0..600 {
+        // Every other time it opens and still does not answer.
+        let opens = tries.len() % 2 == 0;
+        let now_us = second * 1_000_000;
+        let mut tried = false;
+        clock.get(1, now_us, || {
+            tried = true;
+            opens.then_some("silent")
+        });
+        if tried {
+            tries.push(second);
+            if opens {
+                clock.failed(now_us);
+            }
+        }
+    }
+    assert_eq!(
+        tries,
+        [2, 6, 14, 30, 62, 126, 190, 254, 318, 382, 446, 510, 574]
+    );
+    assert_eq!(clock.get(1, 638_000_000, || Some("back")), Some(&"back"));
+    clock.answered();
+    clock.failed(700_000_000);
+    assert_eq!(clock.get(1, 702_000_000, || Some("soon")), Some(&"soon"));
+}
+
+#[test]
+fn a_display_clock_that_never_answered_is_opened_once() {
+    let mut clock = Reopened::<u32, &str>::NONE;
+    assert_eq!(clock.get(1, 0, || None), None, "it does not open");
+    assert_eq!(clock.get(1, 90_000_000, || unreachable!()), None);
+    assert_eq!(clock.get(2, 90_000_000, || Some("silent")), Some(&"silent"));
+    clock.failed(90_000_000);
+    assert_eq!(clock.get(2, 200_000_000, || unreachable!()), None);
+}
+
 #[test]
 fn period_selection_keeps_matching_measured_rate_and_rejects_mismatched_60hz_fallback() {
     // Steam Deck OLED 89.89 Hz: exact kernel/EGL period is kept.

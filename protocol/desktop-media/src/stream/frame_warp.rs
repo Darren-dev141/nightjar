@@ -19,6 +19,10 @@
 //! fill's strength and the probe's reach, `frame_warp_v2`); the SDL renderer path draws the same
 //! mapping as triangles (`Mesh`, `render_texture`), without the probe. An identity shift takes
 //! each path's draw as it was.
+//!
+//! Motion cover (`nightjar_core::motion_cover`) goes the same way: while pictures are missing the
+//! predictor's shift moves the held one on to where they would be, and the presenter looks at it
+//! every refresh from when the next one is late.
 
 #[cfg(any(windows, test))]
 use std::borrow::Cow;
@@ -506,6 +510,8 @@ pub struct Presenter {
     /// Previous unchanged sub-step peek `(pixels, cross, input_seq)` so a stationary sub-step
     /// shift settles and disarms while an in-flight fade continues advancing.
     last_unchanged_peek: Option<([f32; 2], [f32; 2], u32)>,
+    /// The held picture has stood in for later ones as long as it may: no more looks for them.
+    cover_over: bool,
 }
 
 /// A shift and the input count (`FrameWarp::input_seq`) read before it was computed.
@@ -530,6 +536,7 @@ impl Presenter {
             scanout_lead: Duration::ZERO,
             stationary: None,
             last_unchanged_peek: None,
+            cover_over: false,
         }
     }
 
@@ -570,6 +577,7 @@ impl Presenter {
         self.pending = None;
         self.stationary = None;
         self.last_unchanged_peek = None;
+        self.cover_over = false;
     }
 
     /// Takes a new HUD mask, if one came.
@@ -624,8 +632,26 @@ impl Presenter {
     /// When the held picture may go out again, for the loop's wait: None while nothing is held,
     /// once a repeat check has proved the held frame stationary (until new input, stick
     /// deflection, lock change, or a new picture arrives), or when the last present was identity
-    /// with no new input since (`FrameWarp::input_seq`) and no deflected stick.
+    /// with no new input since (`FrameWarp::input_seq`) and no deflected stick. With motion cover,
+    /// also from when the next picture is late.
     pub fn repeat_due_us(&self, refresh_us: u64) -> Option<u64> {
+        match (self.input_due_us(refresh_us), self.cover_due_us(refresh_us)) {
+            (Some(input), Some(cover)) => Some(input.min(cover)),
+            (input, cover) => input.or(cover),
+        }
+    }
+
+    /// [`Self::repeat_due_us`] for motion cover.
+    fn cover_due_us(&self, refresh_us: u64) -> Option<u64> {
+        let held = self
+            .held
+            .filter(|_| !self.cover_over && self.warp.covers())?;
+        let late_us = held.ready_us.saturating_add(self.warp.period_us());
+        self.repeat.due_us(refresh_us).map(|due| due.max(late_us))
+    }
+
+    /// [`Self::repeat_due_us`] for the input.
+    fn input_due_us(&self, refresh_us: u64) -> Option<u64> {
         self.held.as_ref()?;
         let locked_now = self.locked || self.warp.gyro_locked();
         if let Some((seq, locked_then)) = self.stationary
@@ -660,6 +686,7 @@ impl Presenter {
         {
             return false;
         }
+        self.cover_over = now_us > held.ready_us.saturating_add(self.warp.longest_cover_us());
         let expected = held.ready_us.saturating_add(frame_us);
         let next_picture_us = Some(
             timing
@@ -751,6 +778,15 @@ fn locked_text(model: &Model) -> String {
         parts.push(format!("{degrees:.0} degree lens"));
     }
     parts.join(", ")
+}
+
+/// The statistics overlay's line about motion cover, for a stream with the setting on: `None` for
+/// `status` when the PC does not offer it.
+pub fn cover_line(status: Option<nightjar_core::motion_cover::Status>) -> String {
+    match status {
+        None => "not offered by the PC".to_owned(),
+        Some(status) => format!("{} covered in {} gaps", status.pictures, status.gaps),
+    }
 }
 
 /// The statistics overlay's Frame Warp line: what the host's model locked (with the gyro and how

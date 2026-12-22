@@ -749,36 +749,32 @@ pub enum HeldTimes {
     Untold,
 }
 
-/// How long a stream's first feedback request may wait for a timed answer before the display
-/// counts as giving none (`glass_times`), µs.
+/// How long a feedback request may wait for a timed answer before the display counts as giving
+/// none (`glass_times`), µs.
 pub const FEEDBACK_DUE_US: u64 = 1_000_000;
 
 /// `HeldTimes` of Wayland's presentation feedback: `offered` None before the first request,
-/// Some(false) where it is not offered or carries no times, else timed answers since
-/// `last_timed_us`, the first request at `first_request_us`. Times on the session clock, µs.
+/// Some(false) where it is not offered or carries no times, `answered` once a timed answer came, and
+/// `unanswered_us` the first request since the last one. A pause of the stream asks for nothing, so
+/// nothing is overdue after it. Times on the session clock, µs.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // Only Linux has the feedback.
 pub fn glass_times(
     offered: Option<bool>,
-    first_request_us: Option<u64>,
-    last_timed_us: Option<u64>,
+    answered: bool,
+    unanswered_us: Option<u64>,
     now_us: u64,
 ) -> HeldTimes {
     match offered {
         None => HeldTimes::Unknown,
         Some(false) => HeldTimes::Untold,
-        Some(true)
-            if last_timed_us.is_some_and(|at| now_us.saturating_sub(at) < FEEDBACK_DUE_US) =>
-        {
-            HeldTimes::Told
-        }
         // Answers that stopped are as overdue as a first one that never came.
         Some(true)
-            if now_us.saturating_sub(last_timed_us.or(first_request_us).unwrap_or(now_us))
-                < FEEDBACK_DUE_US =>
+            if unanswered_us.is_some_and(|at| now_us.saturating_sub(at) >= FEEDBACK_DUE_US) =>
         {
-            HeldTimes::Unknown
+            HeldTimes::Untold
         }
-        Some(true) => HeldTimes::Untold,
+        Some(true) if answered => HeldTimes::Told,
+        Some(true) => HeldTimes::Unknown,
     }
 }
 

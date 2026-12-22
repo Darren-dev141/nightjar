@@ -3,6 +3,10 @@
     <string name="title_packed_444">全色度</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">使用滑鼠或右搖桿轉動視角時即時位移最新影格，提供即時的視覺反應。需要電腦支援（Dolby Vision 螢幕使用 HDR10）。</string>
+    <string name="title_motion_cover">平滑銜接遺失的影格</string>
+    <string name="summary_motion_cover">遺失影格時，最後一個影格會繼續隨視角移動，而不會停住。人物維持原本的姿勢，畫面邊緣可能變模糊。需要電腦支援。</string>
+    <string name="motion_cover_unavailable">此串流已關閉「平滑銜接遺失的影格」：%1$s</string>
+    <string name="motion_cover_replaces_upscaling">「平滑銜接遺失的影格」繪製畫面時不進行放大。</string>
     <string name="frame_warp_overlay_mouse">Frame Warp：已鎖定 %1$s px/計數，延遲 %2$s ms，平移 %3$s px（峰值 %4$s）</string>
     <string name="frame_warp_overlay_stick">Frame Warp：已鎖定 %1$s px/秒，延遲 %2$s ms，平移 %3$s px（峰值 %4$s）</string>
     <string name="frame_warp_overlay_learning">Frame Warp：學習中</string>

@@ -242,11 +242,20 @@ impl Streaming {
                 right_alt_as_meta: self.settings.right_alt_as_meta,
                 swap_macos_modifiers: self.swap_macos_modifiers(),
             }),
-            clicks: (ours && !self.absolute && !self.agent_banner_pointer_active).then_some(
-                direct_motion::ClickRules {
+            clicks: if !ours || self.agent_banner_pointer_active {
+                None
+            } else if self.absolute {
+                self.direct_pointer(window)
+                    .map(|map| direct_motion::ClickRules {
+                        nav_buttons: self.settings.mouse_nav_buttons,
+                        pointer: Some(map),
+                    })
+            } else {
+                Some(direct_motion::ClickRules {
                     nav_buttons: self.settings.mouse_nav_buttons,
-                },
-            ),
+                    pointer: None,
+                })
+            },
             // The launch curtain's A and B are the main loop's (`curtain_press`).
             pads: !self.menu_visible
                 && !self.curtain_down()
@@ -256,6 +265,31 @@ impl Streaming {
                 && (pads_focused || self.settings.background_controllers),
             pads_local_actions: local_controller_action_allowed(pads_focused),
         }
+    }
+
+    /// Desktop pointer mode: the map the input filter sends the pointer's positions with during a
+    /// present, for a captured, focused stream. None while the main loop would do more with a move
+    /// or a click than send it: something of ours can be under the pointer, a warp's own motion is
+    /// still to come, or the next motion switches automatic mouse mode to relative input.
+    fn direct_pointer(&self, window: *mut SDL_Window) -> Option<mouse_mode::PointerMap> {
+        let ours_under_it = self.curtain_down()
+            || self.interactive_hud_visible()
+            || self.radial_wheel_visible
+            || self.floating_button_enabled();
+        let auto_acts = self.mouse_auto.as_ref().is_some_and(|auto| {
+            auto.warp_echo.is_some() || auto.policy.awaiting_relative(recovery::now_ms())
+        });
+        // iOS reads clicks for its text fields as well.
+        if cfg!(target_os = "ios")
+            || ours_under_it
+            || auto_acts
+            || !self.direct_motion.sc26_pending_warps().is_empty()
+        {
+            return None;
+        }
+        // SAFETY: a live window.
+        let renderer = unsafe { SDL_GetRenderer(window) };
+        (!renderer.is_null()).then(|| self.pointer_map(window, renderer))
     }
 
     /// Syncs direct Steam Deck HID emission with stream input rules and Quick Suspend state,
@@ -440,7 +474,9 @@ impl Streaming {
                     if !self.captured && !crate::handheld::gamescope() && !SDL_CursorVisible() {
                         SDL_ShowCursor();
                     }
-                    if !pointer_goes_out(self.captured, self.focused) {
+                    // The filter sent a marked one (`direct_motion`): its position is out already.
+                    if !pointer_goes_out(self.captured, self.focused) || direct_motion::sent(event)
+                    {
                         return;
                     }
                     if self.absolute {
@@ -1093,6 +1129,7 @@ impl Streaming {
     }
 
     fn send_absolute_position(&mut self, sent: (i16, i16, i16, i16)) {
+        self.note_filter_positions();
         let (rx, ry, sw, sh) = sent;
         let queued = self
             .session

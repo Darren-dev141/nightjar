@@ -126,6 +126,8 @@ pub struct ControlSession {
     /// Frame Warp's shared state, fed the host's model, tags and mask while requested.
     frame_warp: Option<std::sync::Arc<crate::frame_warp::FrameWarp>>,
     frame_warp_on: bool,
+    /// Motion cover was asked for: its moves go to the same state.
+    motion_cover_on: bool,
     /// Speaker PCM (0x5602) for the controllers the input queue bound, when the ANNOUNCE asked.
     ps_speaker: Option<super::ps_speaker::Receiver>,
 }
@@ -173,6 +175,7 @@ impl ControlSession {
             clock_sync_sequence: 0,
             frame_warp: None,
             frame_warp_on: false,
+            motion_cover_on: false,
             ps_speaker: None,
         }
     }
@@ -282,6 +285,9 @@ impl ControlSession {
             // As for cursor shapes: accepted from just before an enable goes out.
             self.frame_warp_on = request.base.enabled;
         }
+        if let ClientMessage::MotionCoverRequest(request) = message {
+            self.motion_cover_on = request.enabled;
+        }
         if !self.queue(&message) {
             if matches!(message, ClientMessage::CursorShapeRequest { .. }) {
                 self.cursor_shapes = false;
@@ -290,6 +296,9 @@ impl ControlSession {
             }
             if matches!(message, ClientMessage::FrameWarpRequest(_)) {
                 self.frame_warp_on = false;
+            }
+            if matches!(message, ClientMessage::MotionCoverRequest(_)) {
+                self.motion_cover_on = false;
             }
             return Err(SendError::Invalid);
         }
@@ -606,6 +615,13 @@ impl ControlSession {
                 if extensions && self.frame_warp_on =>
             {
                 self.frame_warp_message(message_type, p)
+            }
+            ptype::MOTION_COVER if extensions && self.motion_cover_on => {
+                let moves = rubylight_protocol::motion_cover::Moves::decode(p);
+                if let (Some(moves), Some(warp)) = (moves, &self.frame_warp) {
+                    warp.on_moves(&moves);
+                }
+                None
             }
             ptype::USB if extensions && self.caps.supports_control_message(ptype::USB) => {
                 events::usb(p)

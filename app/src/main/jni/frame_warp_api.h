@@ -55,7 +55,8 @@ typedef struct FrameWarpApi {
     // The count of mouse and controller inputs noted (wrapping), 0 without a stream. Read before a
     // draw's warp(): a redraw between pictures knows without a peek() that no input was sent since.
     uint32_t (*input_seq)(void);
-    // 1 while the tracked right stick is deflected (its turn grows without new input), else 0.
+    // 1 while the shift may change without new input: the tracked right stick is deflected (its turn
+    // grows), or the picture on screen may have to stand in for a missing one (motion cover). Else 0.
     int32_t (*stick_deflected)(void);
 } FrameWarpApi;
 

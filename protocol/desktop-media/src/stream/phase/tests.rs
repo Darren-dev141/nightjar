@@ -1061,32 +1061,38 @@ fn delayed_wayland_feedback_keeps_the_hold_on_the_display_clock() {
 
 #[test]
 fn the_feedback_is_unknown_until_an_answer_was_due() {
+    let asked = Some(1_000_000);
     assert_eq!(
-        glass_times(None, None, None, 5_000_000),
+        glass_times(None, false, None, 5_000_000),
         HeldTimes::Unknown,
         "no picture yet"
     );
     assert_eq!(
-        glass_times(Some(true), Some(1_000_000), None, 1_500_000),
+        glass_times(Some(true), false, asked, 1_999_999),
         HeldTimes::Unknown,
         "the first answer not due yet"
     );
     assert_eq!(
-        glass_times(Some(true), Some(1_000_000), None, 2_000_000),
+        glass_times(Some(true), false, asked, 2_000_000),
         HeldTimes::Untold,
         "due and absent"
     );
     assert_eq!(
-        glass_times(Some(true), Some(1_000_000), Some(1_020_000), 1_500_000),
+        glass_times(Some(true), true, asked, 1_999_999),
         HeldTimes::Told
     );
     assert_eq!(
-        glass_times(Some(true), Some(1_000_000), Some(1_020_000), 2_100_000),
+        glass_times(Some(true), true, asked, 2_000_000),
         HeldTimes::Untold,
         "answers stopped"
     );
     assert_eq!(
-        glass_times(Some(false), Some(1_000_000), None, 1_000_000),
+        glass_times(Some(true), true, None, 60_000_000),
+        HeldTimes::Told,
+        "no picture for a minute"
+    );
+    assert_eq!(
+        glass_times(Some(false), false, asked, 1_000_000),
         HeldTimes::Untold,
         "not offered, or untimed"
     );
@@ -1180,23 +1186,27 @@ fn function<'a>(source: &'a str, from: &str) -> &'a str {
 }
 
 #[test]
-fn the_answers_are_polled_before_the_hold_and_the_present() {
+fn the_answers_are_read_before_the_pacing_the_hold_and_the_present() {
     let present = function(include_str!("../render.rs"), "pub fn present(");
-    let poll = present
-        .find("self.glass.poll(")
-        .expect("present polls the answers");
+    let reads: Vec<usize> = present
+        .match_indices("self.take_glass_answers(")
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(reads.len(), 2);
+    let before = |call| present.find(call).unwrap();
     assert!(
-        poll < present.find("self.hold_for_turn_lending(").unwrap(),
+        reads[0] < before("self.sync_vrr("),
+        "a pause leaves the last picture's answer unread, and it asks whether answers still come"
+    );
+    assert!(
+        reads[1] < before("self.hold_for_turn_lending("),
         "before the hold with Frame Warp"
     );
     assert!(
-        poll < present.find("self.kms_flip(").unwrap(),
+        reads[1] < before("self.kms_flip("),
         "before the present and its hold"
     );
-    assert!(
-        present.find("self.held_clock.presented(").unwrap()
-            > present.find("self.kms_flip(").unwrap()
-    );
+    assert!(before("self.held_clock.presented(") > before("self.kms_flip("));
 }
 
 fn compact_ws(source: &str) -> String {

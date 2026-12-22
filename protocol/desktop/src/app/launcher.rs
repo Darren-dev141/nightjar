@@ -900,6 +900,31 @@ impl App {
         }
     }
 
+    /// Whether the player is just in the launcher: nothing streams, starts, ends or waits, nothing
+    /// was opened from outside for one stream, and an answer can be saved.
+    fn may_ask_about_pacing(&mut self) -> bool {
+        self.launcher.settings.balanced_pacing_notice
+            && self.streaming.is_none()
+            && !self.start_waits()
+            && self.pending_replace.is_none()
+            && self.pending_end.is_none()
+            && !self.attempts.is_busy()
+            && !self.teardowns_busy()
+            && self.waking.host().is_none()
+            && !self.work.has_active_session()
+            && self.open_play.run.is_none()
+            && !self
+                .launcher
+                .pin
+                .as_ref()
+                .is_some_and(pin_ui::PinLock::app_locked)
+            && self.autostream.is_none()
+            && self.cli.is_none()
+            && self.second_screen.is_none()
+            && !crate::second_screen::this_process()
+            && !self.store.is_read_only()
+    }
+
     pub(crate) fn launcher_frame(&mut self) {
         // The last UI pass can queue a Work action after this loop's event wait.
         let mut state_changed = !self.launcher.work_intents().is_empty();
@@ -1620,6 +1645,9 @@ impl App {
         self.second_screen_step();
         if had_second_screen != self.second_screen.is_some() {
             state_changed = true;
+        }
+        if self.may_ask_about_pacing() {
+            state_changed |= self.launcher.ask_balanced_pacing();
         }
         // A cancelled start's worker may still be inside a call that cannot be stopped; it ends on
         // its own, and a stream it makes late is stopped there.

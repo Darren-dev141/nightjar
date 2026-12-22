@@ -456,6 +456,7 @@ final class PreferenceReader {
         config.enableYuv444 = PreferenceConfiguration.sharpColor(prefs);
         config.packed444 = config.enableYuv444;
         config.frameWarp = prefs.getBoolean(FRAME_WARP_PREF_STRING, false);
+        config.motionCover = prefs.getBoolean(MOTION_COVER_PREF_STRING, false);
         config.mouseMode = MouseModeChoice.resolve(context, prefs.getString(MouseModeChoice.PREF, null),
                 prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE));
         config.absoluteMouseMode = config.mouseMode == MouseModeChoice.DESKTOP;

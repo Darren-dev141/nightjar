@@ -3,6 +3,7 @@
 use super::*;
 
 mod pacer;
+mod recorded;
 mod skipped;
 mod texture;
 mod vrr;

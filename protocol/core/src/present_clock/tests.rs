@@ -1,5 +1,6 @@
 use super::*;
 use crate::control::ClockSyncReply;
+use alloc::vec;
 use alloc::vec::Vec;
 
 /// Deterministic noise in `0..range`.
@@ -421,6 +422,91 @@ fn client_clock_drift_is_followed() {
             "hold did not run away"
         );
     }
+}
+
+/// Runs 20 s at 60 fps, `still_s` seconds of a still picture sent twice a second and ready
+/// `slower_us` later than a moving one, then 3 s at 60 fps, on a client clock `drift_ppm` fast.
+/// Returns how long the still pictures were held, and the moving ones after them.
+fn around_a_still_picture(
+    clock: &mut PresentClock,
+    still_s: usize,
+    slower_us: i64,
+    drift_ppm: i64,
+) -> (Vec<i64>, Vec<i64>) {
+    let mut noise = Lcg(23);
+    let mut host = 0;
+    let mut show = |step: i64, late: i64| {
+        host += step;
+        let ready = 1_000_000 + host + host * drift_ppm / 1_000_000 + late + noise.next(500);
+        let shown = clock.schedule(rtp(host), ready as u64);
+        assert!(late == 0 || !shown.late, "a still picture is never late");
+        shown.hold_us
+    };
+    for _ in 0..1_200 {
+        show(16_667, 0);
+    }
+    let still = (0..still_s * 2).map(|_| show(500_000, slower_us)).collect();
+    show(250_000, 0);
+    (still, (0..180).map(|_| show(16_667, 0)).collect())
+}
+
+// A window full of repeats that were ready 3 and 8 ms later than moving pictures held the next
+// moving ones 3.4 and 8.4 ms for two seconds.
+#[test]
+fn a_still_picture_is_shown_when_ready_and_does_not_hold_the_next_moving_ones() {
+    for clock in [
+        PresentClock::default(),
+        adaptive(),
+        adaptive().with_link_profile(LinkProfile::Lan),
+        adaptive().with_link_profile(LinkProfile::WanWifi),
+    ] {
+        for (still_s, slower_us) in [(3, 8_000), (60, 3_000), (60, 8_000)] {
+            let (still, moving) = around_a_still_picture(&mut clock.clone(), still_s, slower_us, 0);
+            assert_eq!(still, vec![0; still_s * 2]);
+            let held = moving.iter().max().unwrap();
+            assert!(
+                *held < 1_000,
+                "{:?}: held {held} us after {still_s} s of repeats {slower_us} us slower",
+                clock.link_profile()
+            );
+        }
+    }
+}
+
+// The PC's clock and this one drift apart while nothing is learnt: at 20 ppm 12 ms in ten minutes.
+#[test]
+fn a_long_still_picture_does_not_hold_the_next_moving_ones_for_the_clocks_drift() {
+    for (still_s, drift_ppm) in [(600, -20), (3_600, -20), (60, -100), (600, 20)] {
+        let (_, moving) = around_a_still_picture(&mut adaptive(), still_s, 0, drift_ppm);
+        let held = moving.iter().max().unwrap();
+        assert!(
+            *held < 1_000,
+            "held {held} us after {still_s} s at {drift_ppm} ppm"
+        );
+    }
+}
+
+#[test]
+fn a_pause_keeps_the_window_and_lets_a_raised_delay_fall() {
+    let mut clock = adaptive();
+    let mut host = 0;
+    let mut show = |clock: &mut PresentClock, step: i64, late: i64| {
+        host += step;
+        clock.schedule(rtp(host), (host + 1_000_000 + late) as u64)
+    };
+    for _ in 0..300 {
+        show(&mut clock, 10_000, 0);
+    }
+    let settled = clock.delay_us();
+    for _ in 0..3 {
+        show(&mut clock, 10_000, 5_000);
+    }
+    assert!(clock.delay_us() > settled.map(|delay| delay + 4_000));
+    let learnt = (clock.window, clock.len, clock.next);
+    assert_eq!(show(&mut clock, 500_000, 8_000).hold_us, 0);
+    assert_eq!((clock.window, clock.len, clock.next), learnt);
+    assert_eq!(clock.delay_us(), settled);
+    assert_eq!(show(&mut clock, 10_000, 0).hold_us, 250, "the margin");
 }
 
 #[test]

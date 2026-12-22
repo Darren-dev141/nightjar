@@ -3,6 +3,10 @@
     <string name="title_packed_444">Pełna chrominancja</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">Przesuwa najnowszą klatkę podczas obracania kamery myszą lub prawym drążkiem dla natychmiastowej reakcji obrazu. Wymaga wsparcia komputera (używa HDR10 na ekranach Dolby Vision).</string>
+    <string name="title_motion_cover">Wygładzaj utracone klatki</string>
+    <string name="summary_motion_cover">Gdy klatki giną, ostatnia nadal porusza się z kamerą, zamiast zastygać. Postacie zachowują pozę, a krawędzie mogą się rozmyć. Wymaga wsparcia komputera.</string>
+    <string name="motion_cover_unavailable">Opcja „Wygładzaj utracone klatki” jest wyłączona w tym strumieniu: %1$s</string>
+    <string name="motion_cover_replaces_upscaling">Opcja „Wygładzaj utracone klatki” rysuje obraz bez skalowania w górę.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: dopasowany %1$s px/jednostkę, opóźnienie %2$s ms, przesunięcie %3$s px (szczyt %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: dopasowany %1$s px/s, opóźnienie %2$s ms, przesunięcie %3$s px (szczyt %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: uczy się</string>

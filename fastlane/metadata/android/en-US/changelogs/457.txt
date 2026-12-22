@@ -1,0 +1,9 @@
+• Aim by turning your phone in Look touch zones
+• The big button on Home wakes your PC and starts the game
+• Gets you back into a dropped stream sooner
+• Send touch presets to your Rubylight PC or save them to a file
+• Says why a stream failed and what to do next
+• Choose AC3 or E-AC3 audio passthrough
+• Tells you when a call paused the game's sound
+• Everyday video settings on the first Settings page
+• Many fixes for Android TV, controllers and Workstation

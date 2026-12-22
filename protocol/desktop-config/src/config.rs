@@ -43,7 +43,8 @@ pub struct Settings {
     /// Schema migration marker for `settings.json` (1 = one-time `auto_reconnect` and `ui_zoom`
     /// default migrations applied; 2 = one-time `mouse_mode` Capture -> Automatic default
     /// migration applied; 3 = one-time `hide_connection_warnings` false -> true default
-    /// migration applied).
+    /// migration applied; 4 = on Windows, a Lowest latency saved while it was the default is asked
+    /// about once, `balanced_pacing_notice`).
     pub settings_version: u32,
     /// 0x0 is the display's native resolution.
     pub width: u32,
@@ -306,6 +307,10 @@ pub struct Settings {
     /// the picture by the mouse and right-stick input the PC had not seen when it rendered it,
     /// keeping the HUD in place (`stream::frame_warp`). Off by default.
     pub frame_warp: bool,
+    /// Motion cover (Android's `checkbox_motion_cover`): with a PC that offers it, the last whole
+    /// picture keeps moving with the game's camera while the next ones are missing
+    /// (`nightjar_core::motion_cover`). Off by default.
+    pub motion_cover: bool,
     /// What a cold start opens (Android's `list_open_on_start`). Not a per-PC or per-game override.
     pub open_on_start: OpenOnStart,
     /// Open on Home (Continue playing, the library across PCs) when a paired PC has the
@@ -350,6 +355,9 @@ pub struct Settings {
     pub setup_card_seen: bool,
     /// The Control Center was opened once on this device: the connecting screen stops saying how.
     pub control_center_opened: bool,
+    /// Frame pacing was Lowest latency when Balanced became the default (Windows), and nothing says
+    /// whether that was a choice: the launcher asks once, and either answer clears this for good.
+    pub balanced_pacing_notice: bool,
     /// The launcher's size in percent: one of [`UI_ZOOM_STEPS`], or 0 for Auto, which follows the
     /// screen's height (`nightjar-desktop-ui`'s `ui::viewport_scale`). Not a per-PC or per-game override.
     pub ui_zoom: u32,

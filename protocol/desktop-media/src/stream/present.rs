@@ -5,8 +5,9 @@
 //!   ([`PresentClock`]), so the display refreshes at the game's cadence instead of the
 //!   network's. Presents are immediate (tearing allowed) at the scheduled time.
 //! - immediate: shown as soon as decoded (lowest latency; tears without VRR).
-//! - vsync: the newest picture at each refresh, or with the FPS limit and smoothest frame pacings
-//!   (`config::FramePacing`) each picture in turn.
+//! - vsync: the newest picture at each refresh. At the display's own rate the Balanced frame pacing
+//!   (`config::FramePacing`) gives each picture a refresh by the PC's frame time instead, and the FPS
+//!   limit and smoothest ones show each picture in turn.
 //! - beam race: immediate, and a picture still being received is shown slice by slice just ahead
 //!   of the display's beam (`stream::race`); chosen once the display is known to allow it.
 //!

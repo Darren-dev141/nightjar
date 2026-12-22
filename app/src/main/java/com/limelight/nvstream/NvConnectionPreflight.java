@@ -321,9 +321,11 @@ final class NvConnectionPreflight {
             }
         };
 
+        boolean movesPicture = context.streamConfig.movesPicture(
+                details.caps.has(HostCapabilities.Feature.FRAME_WARP), details.caps.has(HostCapabilities.Feature.MOTION_COVER));
         String reply = NightjarSessionJni.negotiateTwoStep(
                 context.streamConfig.getSupportedVideoFormats(), context.serverCodecModeSupport,
-                details.caps.hdrFormats(), details.caps.has(HostCapabilities.Feature.FRAME_WARP),
+                details.caps.hdrFormats(), movesPicture,
                 sharpColor, sdr10, context.streamConfig.isPyroWaveChosen(), packedEngine,
                 hostPacked, refusedBefore, cb);
         try {
@@ -652,6 +654,8 @@ final class NvConnectionPreflight {
                             context.streamConfig.getAudioConfiguration().channelCount, AudioPassthrough::playableCodecs);
                     MoonBridge.requestAudioPassthrough(passthrough.codecs());
                     MoonBridge.requestFrameWarp(hintPrefs.frameWarp, frameWarp.isSupported(), frameWarpHostTooOld);
+                    MoonBridge.requestMotionCover(context.streamConfig.getMotionCover() &&
+                            conn.hostDetails.caps.has(HostCapabilities.Feature.MOTION_COVER));
                     boolean wifiRoute = linkHints != null && linkHints.wifi;
                     MoonBridge.requestWifiKeepAwake(hintPrefs.wifiKeepAwake && wifiRoute
                             && context.streamConfig.getApp().getRole() != NvApp.Role.INPUT_ONLY);

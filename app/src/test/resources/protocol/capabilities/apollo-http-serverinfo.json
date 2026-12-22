@@ -30,6 +30,7 @@
     "cursor_shape": "unsupported",
     "automatic_mouse": "unsupported",
     "frame_warp": "unsupported",
+    "motion_cover": "unsupported",
     "native_api": "unsupported",
     "sleep": "unknown",
     "file_upload": "unsupported",

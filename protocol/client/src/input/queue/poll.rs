@@ -153,7 +153,7 @@ impl InputQueue {
                                 continue;
                             }
                         }
-                        Entry::AbsoluteMouse => {
+                        Entry::AbsoluteMouse(_) => {
                             let use_direct = !self.holding && self.direct_input.is_some();
                             let blocked_before =
                                 self.entries.iter().take(index).any(is_mouse_entry);
@@ -201,7 +201,7 @@ impl InputQueue {
                     {
                         self.last_mouse.map(|t| t + relative_interval)
                     }
-                    Entry::AbsoluteMouse
+                    Entry::AbsoluteMouse(_)
                         if !self.entries.iter().skip(index + 1).any(is_mouse_entry) =>
                     {
                         self.last_mouse.map(|t| t + motion_interval)
@@ -219,7 +219,7 @@ impl InputQueue {
                 if let Some(at) = wait_until
                     && now < at
                 {
-                    if matches!(entry, Entry::RelativeMouse | Entry::AbsoluteMouse) {
+                    if matches!(entry, Entry::RelativeMouse | Entry::AbsoluteMouse(_)) {
                         self.mouse_timer_armed = true;
                     }
                     wake = Some(wake.map_or(at, |w| w.min(at)));
@@ -290,8 +290,7 @@ impl InputQueue {
                         self.last_mouse = Some(now);
                     }
                 }
-                Entry::AbsoluteMouse => {
-                    let (x, y, width, height) = self.absolute;
+                Entry::AbsoluteMouse((x, y, width, height)) => {
                     // GFE's scaling cannot reach the far edge without the reference size less one.
                     let event = InputEvent::MousePosition {
                         x,
@@ -305,15 +304,13 @@ impl InputQueue {
                         // Keep continuous coalesced absolute motion on Direct UDP so it stays on
                         // one ordered channel instead of interleaving ENet and Direct UDP.
                         if self.try_send_direct(&event, 0) {
-                            self.absolute_dirty = false;
                             self.last_mouse = Some(now);
                         } else if hold_reliable {
-                            self.entries.insert(index, Entry::AbsoluteMouse, since);
+                            self.entries.insert(index, entry, since);
                             waited_for_window = true;
                             index += 1;
                             continue;
                         } else {
-                            self.absolute_dirty = false;
                             self.last_mouse = Some(now);
                             self.emit(Pending::new(event), made, contact_lost, out);
                         }
@@ -324,7 +321,6 @@ impl InputQueue {
                         if use_direct {
                             let _ = self.try_send_direct(&event, 0);
                         }
-                        self.absolute_dirty = false;
                         self.last_mouse = Some(now);
                         self.emit(Pending::new(event), made, contact_lost, out);
                     }

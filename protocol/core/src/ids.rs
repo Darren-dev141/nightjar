@@ -9,9 +9,9 @@
 
 use crate::{
     capture_latency, clipboard_sync, control, controller_identity, cursor_shape, fec_report,
-    frame_warp, keyboard_layout, launch_curtain, party_audio, pen, phase_lock, pipeline_rates,
-    ps_speaker_pcm, quick_suspend, rate_change, steam_controller, stream_dvr, text_input,
-    transport_feedback, usb,
+    frame_warp, keyboard_layout, launch_curtain, motion_cover, party_audio, pen, phase_lock,
+    pipeline_rates, ps_speaker_pcm, quick_suspend, rate_change, steam_controller, stream_dvr,
+    text_input, transport_feedback, usb,
 };
 use core::ops::RangeInclusive;
 
@@ -120,6 +120,7 @@ pub const CONTROL_IDS: &[(u16, &str)] = &[
         party_audio::PARTY_AUDIO_CONTROL_MESSAGE_TYPE,
         "couch party audio",
     ),
+    (motion_cover::MOTION_COVER_MESSAGE_TYPE, "motion cover"),
     (0x5601, "DualSense haptics"),
     (
         ps_speaker_pcm::PS_SPEAKER_PCM_MESSAGE_TYPE,
@@ -147,6 +148,9 @@ pub const RUBYLIGHT_3_CONTROL_IDS: RangeInclusive<u16> = 0x5539..=0x5546;
 
 /// The first and last control message types Rubylight 7.0 defines (the last held back).
 pub const RUBYLIGHT_7_CONTROL_IDS: RangeInclusive<u16> = 0x5548..=0x554F;
+
+/// The first and last control message types defined after that.
+pub const RUBYLIGHT_71_CONTROL_IDS: RangeInclusive<u16> = 0x5550..=0x555F;
 
 /// Input packet magics in use, with what they carry.
 pub const INPUT_MAGICS: &[(u32, &str)] = &[
@@ -243,6 +247,7 @@ mod tests {
             assert!(
                 RUBYLIGHT_3_CONTROL_IDS.contains(reserved)
                     || RUBYLIGHT_7_CONTROL_IDS.contains(reserved)
+                    || RUBYLIGHT_71_CONTROL_IDS.contains(reserved)
             );
             assert!(
                 CONTROL_IDS.iter().all(|(id, _)| id != reserved),
@@ -268,6 +273,20 @@ mod tests {
                 0x5544, 0x5545, 0x5546
             ]
         );
+    }
+
+    #[test]
+    fn rubylight_71_ids_stay_in_their_range() {
+        let mut new: Vec<u16> = CONTROL_IDS
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| RUBYLIGHT_71_CONTROL_IDS.contains(id))
+            .collect();
+        new.sort_unstable();
+        let expected: &[u16] = &[
+            0x5559, // motion cover
+        ];
+        assert_eq!(new, expected);
     }
 
     #[test]

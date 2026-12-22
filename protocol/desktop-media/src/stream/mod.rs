@@ -375,9 +375,8 @@ pub struct Streaming {
     /// False under `NIGHTJAR_PRESENT_SKIP=0`: every present waits behind the last, the A side of an
     /// A/B run (`present::skips_instead_of_waiting`).
     skip_over_waiting: bool,
-    /// `NIGHTJAR_PRESENT_DEADLINE_US` for measurement runs, in place of
-    /// `present::deadline_before_refresh` (a held stream is aimed at its hold's lead instead,
-    /// `Streaming::present`).
+    /// `NIGHTJAR_PRESENT_DEADLINE_US` for measurement runs, in place of the path's own
+    /// (`Streaming::deadline_us`).
     present_deadline_us: Option<i64>,
     /// `NIGHTJAR_HELD_MARGIN_US` for measurement runs: the desktop's deadline a held picture's turn
     /// must make, which says which turn a late picture takes (`Streaming::held_margin_us`); the phase
@@ -410,6 +409,8 @@ pub struct Streaming {
     /// Whether the last present that tried it could go without waiting: not on Linux, nor on a
     /// renderer without a DXGI swap chain.
     no_wait_present: bool,
+    /// Presents that wait here, reading this thread's input (`present::ReadingWait`).
+    reading_wait: present::ReadingWait,
     /// The picture skipped last, drawn after all if no newer one comes, and how long a refused
     /// present tries again (from `NIGHTJAR_PRESENT_HOLD_US` for measurement runs).
     skipped: present::SkippedPicture,
@@ -422,6 +423,9 @@ pub struct Streaming {
     /// Finds gamescope's FIFO queue holding a V-Sync stream's pictures back (Nightjar #181).
     #[cfg(target_os = "linux")]
     gamescope_fifo: present::FifoWatch,
+    /// Whether the renderer has the sync interval of Balanced's grid (`linux_interval`).
+    #[cfg(target_os = "linux")]
+    grid_presents: bool,
     /// How long a stream that skips keeps a new place from the host (`phase::SteadyReports`), from
     /// `NIGHTJAR_PHASE_STEADY_WINDOWS` for measurement runs, 0 to send every report as it is.
     phase_steady_windows: u32,
@@ -673,6 +677,9 @@ pub struct Streaming {
     /// What reached the glass: wp_presentation feedback of each picture (Wayland).
     #[cfg(target_os = "linux")]
     glass: wl_presentation::Glass,
+    /// The last picture that did, for the timing CSV's next row.
+    #[cfg(target_os = "linux")]
+    glass_row: crate::timing_csv::Glass,
     /// The stream's presents, and how many the GPU renderer drew straight into the swapchain.
     #[cfg(target_os = "linux")]
     window_target: WindowTargetCount,
