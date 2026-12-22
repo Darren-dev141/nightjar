@@ -68,12 +68,14 @@ public final class MicrophoneHandBack {
 
     /**
      * A screen of the app is in front. When forwarding was turned on before Android had taken the permission, nobody
-     * refused the microphone: ask for it again, once. Workstation and Microphone only ask by themselves.
+     * refused the microphone: ask for it again, once. Workstation and Microphone only ask by themselves. Once the
+     * permission is gone the press is forgotten, so one withdrawn in Android's settings later is not asked for.
      */
     public static void resumed(Activity activity) {
         asking = false;
-        if (!forwarding(activity) || granted(activity) || !prefs(activity).getBoolean(PRESSED, false)) return;
+        if (granted(activity) || !prefs(activity).getBoolean(PRESSED, false)) return;
         prefs(activity).edit().remove(PRESSED).apply();
+        if (!forwarding(activity)) return;
         asking = true;
         activity.requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST);
     }
