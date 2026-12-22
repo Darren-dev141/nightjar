@@ -2306,7 +2306,7 @@
 ["Full Desktop", "전체 데스크톱"]
 ["GPU cap (%)", "GPU 상한 (%)"]
 ["GPU cap is unavailable because this provider cannot enforce per-session GPU quotas.", "이 공급자는 세션별 GPU 할당량을 적용할 수 없으므로 GPU 상한을 사용할 수 없습니다."]
-["Grant required", "권한 필요"]
+["Permission needed", "권한 필요"]
 ["Healthy", "정상"]
 ["Height", "높이"]
 ["Host quality profile switching is not yet supported by this host.", "호스트 화질 프로필 전환은 이 호스트에서 아직 지원되지 않습니다."]

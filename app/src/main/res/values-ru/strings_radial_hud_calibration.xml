@@ -6,8 +6,6 @@
     <string name="radial_wheel_mouse">Мышь</string>
     <string name="radial_wheel_keyboard">Клавиатура</string>
     <string name="radial_wheel_hud">HUD</string>
-    <string name="radial_wheel_win_key">Win</string>
-    <string name="radial_wheel_game_bar">Game Bar</string>
     <string name="radial_wheel_mic_mute">Выкл. микр.</string>
     <string name="radial_wheel_mic_unmute">Вкл.\nмикр.</string>
     <string name="radial_wheel_save_clip">Сохранить клип</string>

@@ -6,7 +6,7 @@
     <string name="game_info_released">Год выхода</string>
     <string name="game_info_publisher">Издатель</string>
     <string name="game_info_ratings_count">%1$s оценок</string>
-    <string name="detail_stream_controls">Стрим и управление</string>
+    <string name="detail_stream_controls">Трансляция и управление</string>
     <string name="detail_quit_on_leave">Закрывать игру при выходе</string>
     <string name="detail_every_game">Действует для всех игр</string>
     <string name="detail_active_profile">Активный профиль</string>

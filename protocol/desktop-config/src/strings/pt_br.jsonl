@@ -2306,7 +2306,7 @@
 ["Full Desktop", "Área de trabalho completa"]
 ["GPU cap (%)", "Limite de GPU (%)"]
 ["GPU cap is unavailable because this provider cannot enforce per-session GPU quotas.", "O limite de GPU está indisponível porque este provedor não aplica cotas de GPU por sessão."]
-["Grant required", "Permissão necessária"]
+["Permission needed", "Permissão necessária"]
 ["Healthy", "Saudável"]
 ["Height", "Altura"]
 ["Host quality profile switching is not yet supported by this host.", "A troca de perfil de qualidade ainda não é suportada por este host."]

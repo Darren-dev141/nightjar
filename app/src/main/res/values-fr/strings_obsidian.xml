@@ -6,7 +6,7 @@
     <string name="game_info_released">Sortie</string>
     <string name="game_info_publisher">Éditeur</string>
     <string name="game_info_ratings_count">%1$s notes</string>
-    <string name="detail_stream_controls">Flux et commandes</string>
+    <string name="detail_stream_controls">Stream et commandes</string>
     <string name="detail_quit_on_leave">Quitter le jeu en partant</string>
     <string name="detail_every_game">S’applique à tous les jeux</string>
     <string name="detail_active_profile">Profil actif</string>

@@ -282,7 +282,7 @@ fn show_terminal(ui: &mut Ui, work: &WorkHostState, intents: &mut Vec<WorkIntent
         let reason = tr(
             "Integrated Terminal is hidden until the PC owner turns on “Integrated terminal” for this device.",
         );
-        rows::row(ui, tr("Grant required"), &[Line::facts(reason)], &[]);
+        rows::row(ui, tr("Permission needed"), &[Line::facts(reason)], &[]);
         return;
     }
     let mut lines = Vec::new();
