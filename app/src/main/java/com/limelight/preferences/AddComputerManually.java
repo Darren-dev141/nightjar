@@ -732,8 +732,20 @@ public class AddComputerManually extends NightjarActivity {
         boolean open = requested != null && (submitting || addedInBackground != null || hostActions.hasPairingPanel());
         state.putString("accepted", kept.accepted);
         state.putBoolean("adding", open && address && requested.equals(entered.trim()));
+        // Only that there was a link: its PIN or secret stays out of the saved state.
+        state.putBoolean("link", open && parseHostInput(requested) == null);
         // A link's PIN is used up by the time its pairing begins, so the link goes on only while its PC is looked for.
         kept.text = submitting && parseHostInput(requested) == null ? requested : null;
+    }
+
+    /** The link did not come along, or its pairing had begun: an empty form alone would not say so. */
+    @Override
+    protected void onPostCreate(Bundle state) {
+        super.onPostCreate(state);
+        // Not in onCreate: the field restores its own error after that.
+        if (state != null && state.getBoolean("link") && !submitting && kept.accepted == null) {
+            hostInput.setError(getString(R.string.addpc_link_ended));
+        }
     }
 
     /** Recreated, as when the dark theme comes on, or back after Android closed the app: what was running starts again. */

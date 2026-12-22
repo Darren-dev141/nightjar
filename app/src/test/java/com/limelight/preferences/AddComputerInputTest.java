@@ -161,6 +161,31 @@ public class AddComputerInputTest {
             assertNotSame(first, controller.get());
             assertEquals(LINK, queue(controller.get()).peek());
             assertEquals(1, queue(controller.get()).size());
+            assertNull(((TextInputLayout) controller.get().findViewById(R.id.host_input)).getError());
+        }
+        LinkGate.reset();
+    }
+
+    /** Android closed the app meanwhile: the PIN is gone with it, and the form says how to go on. */
+    @Test public void aLinkLostWithTheAppIsAskedForAgain() {
+        for (String link : new String[] {LINK, com.limelight.nvstream.http.InviteLink.PREFIX + "one-time-code"}) {
+            LinkGate.reset();
+            android.os.Bundle state = new android.os.Bundle();
+            try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+                ReflectionHelpers.setField(controller.get(), "requested", link);
+                ReflectionHelpers.callInstanceMethod(controller.get(), "setSubmitting",
+                        ReflectionHelpers.ClassParameter.from(boolean.class, true));
+                controller.saveInstanceState(state);
+            }
+            assertFalse(state.toString().contains("hunter2"));
+            assertFalse(state.toString().contains("one-time-code"));
+            try (var restored = Robolectric.buildActivity(Screen.class).setup(state)) {
+                Screen activity = restored.get();
+                assertTrue(queue(activity).isEmpty());
+                TextInputLayout input = activity.findViewById(R.id.host_input);
+                assertEquals(activity.getString(R.string.addpc_link_ended), input.getError());
+                assertTrue(activity.findViewById(R.id.addPcButton).isEnabled());
+            }
         }
         LinkGate.reset();
     }
@@ -177,6 +202,8 @@ public class AddComputerInputTest {
                     ReflectionHelpers.ClassParameter.from(boolean.class, false));
             controller.recreate();
             assertTrue(queue(controller.get()).isEmpty());
+            assertEquals(activity.getString(R.string.addpc_link_ended),
+                    ((TextInputLayout) controller.get().findViewById(R.id.host_input)).getError());
         }
         LinkGate.reset();
     }
