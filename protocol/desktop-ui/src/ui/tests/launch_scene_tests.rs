@@ -148,6 +148,13 @@ fn reconnect_failure_does_not_offer_to_start_another_game_or_quit() {
         f.ctx.memory(|m| m.focused()),
         Some(Id::unique("launch-retry"))
     );
+    let access = f.access.as_ref().unwrap();
+    let focused = access.nodes.iter().find(|(id, _)| *id == access.focus);
+    assert_eq!(
+        focused.unwrap().1.description(),
+        Some("Connection interrupted. The PC could not be reached."),
+        "a screen reader hears why on the focused button"
+    );
     assert!(matches!(
         f.frame(tap_key(Key::Enter).to_vec()).as_slice(),
         [Command::RetryLaunch]

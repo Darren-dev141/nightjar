@@ -761,6 +761,11 @@ impl FailureCard<'_> {
         if first || orphaned || self.primary == Remedy::Back {
             main.request_focus();
         }
+        // The card comes without a press, with the focus on its button: a screen reader hears
+        // there what happened and why.
+        ui.ctx().accesskit_node_builder(main.id, |node| {
+            node.set_description(format!("{}. {}", failure_title(self.failure), self.body));
+        });
         let mut pressed = main.clicked().then_some(self.primary);
         if self.primary == Remedy::Back {
             return pressed;
