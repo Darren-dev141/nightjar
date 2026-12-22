@@ -380,9 +380,10 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
                 frameWarp ? "warp.frag" :
                 packing != null ? "packed444.frag" :
                 mode == UpscalingPolicy.Mode.SGSR1 ? "sgsr.frag" : "bilinear.frag";
-        upscaleProgram = program(vertex, fragmentSource(context, frameWarp ? "warp.frag" :
+        String firstAsset = frameWarp ? "warp.frag" :
                 packing != null ? "packed444.frag" : mode == UpscalingPolicy.Mode.FSR1 ? "easu.frag" :
-                        mode == UpscalingPolicy.Mode.SGSR1 ? "sgsr.frag" : "bilinear.frag"));
+                        mode == UpscalingPolicy.Mode.SGSR1 ? "sgsr.frag" : "bilinear.frag";
+        upscaleProgram = program(vertex, fragmentSource(shaderSource(context, firstAsset), firstAsset, packing, false));
         GLES30.glUseProgram(upscaleProgram);
         GLES30.glUniform1i(GLES30.glGetUniformLocation(upscaleProgram, "source"), 0);
         transformUniform = GLES30.glGetUniformLocation(upscaleProgram, "textureTransform");
@@ -463,17 +464,19 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
 
     // The packing layout stays fixed for the renderer's lifetime. Compile just
     // that layout for both programs, keeping HDR and native-size changes dynamic.
-    private String fragmentSource(Context context, String asset) throws IOException {
-        String source = shaderSource(context, asset);
-        return packing != null && packing.version == 2 && asset.equals("packed444.frag")
-                ? withShaderDefine(source, "PACKED_V2") : source;
+    static String fragmentSource(String source, String asset, Packed444 packing, boolean lut) {
+        if (packing != null && packing.version == 2 && asset.equals("packed444.frag")) {
+            source = withShaderDefine(source, "PACKED_V2");
+        }
+        return lut ? withShaderDefine(source, "LUT3D") : source;
     }
 
     /** Lazily compiles the `#define LUT3D 1` variant of the final pass on the first LUT upload. */
     private boolean ensureLutFinalProgram() throws IOException {
         if (lutFinalProgram != 0) return true;
         if (vertexShaderSource == null || finalFragmentAsset == null) return false;
-        String fragSrc = withShaderDefine(fragmentSource(appContext, finalFragmentAsset), "LUT3D");
+        String fragSrc = fragmentSource(shaderSource(appContext, finalFragmentAsset),
+                finalFragmentAsset, packing, true);
         int prog = program(vertexShaderSource, fragSrc);
         lutFinalProgram = prog;
         GLES30.glUseProgram(prog);

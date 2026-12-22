@@ -155,6 +155,26 @@ public class UpscalingShaderTest {
     }
 
     @Test
+    public void packedLayoutSelectionSurvivesLutCompilationAndLeavesOtherShadersAlone() throws Exception {
+        String name = "packed444.frag";
+        String packed = source(name);
+        Packed444 v1 = new Packed444(1, 128, 128, 0, 0);
+        Packed444 v2 = new Packed444(2, 128, 128, 0, 0);
+        for (boolean lut : new boolean[]{false, true}) {
+            String expected = lut ? GlesUpscaler.withShaderDefine(packed, "LUT3D") : packed;
+            assertEquals(expected, GlesUpscaler.fragmentSource(packed, name, null, lut));
+            assertEquals(expected, GlesUpscaler.fragmentSource(packed, name, v1, lut));
+            String selected = GlesUpscaler.fragmentSource(packed, name, v2, lut);
+            assertTrue(selected.startsWith("#version 300 es\n#extension GL_EXT_YUV_target : require\n"
+                    + (lut ? "#define LUT3D 1\n" : "") + "#define PACKED_V2 1\n"));
+            assertEquals(1, occurrences(selected, "#define PACKED_V2"));
+            String bilinear = source("bilinear.frag");
+            assertEquals(lut ? GlesUpscaler.withShaderDefine(bilinear, "LUT3D") : bilinear,
+                    GlesUpscaler.fragmentSource(bilinear, "bilinear.frag", v2, lut));
+        }
+    }
+
+    @Test
     public void glesOutputShadersApplyColorLutAtDisplayOutput() throws Exception {
         for (String name : new String[] {"bilinear.frag", "rcas.frag", "sgsr.frag", "warp.frag", "packed444.frag"}) {
             String text = source(name);
@@ -173,9 +193,7 @@ public class UpscalingShaderTest {
             }
         }
         String packed = source("packed444.frag");
-        String v2Lut = GlesUpscaler.withShaderDefine(GlesUpscaler.withShaderDefine(packed, "PACKED_V2"), "LUT3D");
-        assertTrue(v2Lut.contains("#extension GL_EXT_YUV_target : require\n#define LUT3D 1\n#define PACKED_V2 1\n"));
-        assertTrue(v2Lut.contains("#ifdef PACKED_V2\nconst bool residualPacking = true;"));
+        assertTrue(packed.contains("#ifdef PACKED_V2\nconst bool residualPacking = true;"));
         assertFalse(packed.contains("uniform int packingVersion;"));
         assertTrue("packed444 reconstructRgb must clamp superwhites to [0, 1] before toLinear/PQ",
                 packed.contains("return clamp(vec3(r, g, b), 0.0, 1.0);"));
