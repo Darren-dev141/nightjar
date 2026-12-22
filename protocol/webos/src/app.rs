@@ -138,6 +138,8 @@ pub enum Event {
     Motion { session_id: u64, controller: u16, kind: u8, rate_hz: u16 },
     /// The PC's guests on this game, read or changed.
     Guests { session_id: u64, answer: crate::guests::GuestsAnswer },
+    /// What the PC knows of the stream, read for the Control Center or after a Doctor's step.
+    Doctor { session_id: u64, answer: crate::doctor::DoctorAnswer },
     /// The PC's night mode and headphone surround, read or changed.
     HostAudio { session_id: u64, answer: crate::extras::AudioAnswer },
     /// A sleep, restart, shut down or host update worker's answer.
@@ -164,6 +166,7 @@ impl Event {
             | Event::Bitrate { session_id, .. }
             | Event::Curtain { session_id, .. }
             | Event::Guests { session_id, .. }
+            | Event::Doctor { session_id, .. }
             | Event::HostAudio { session_id, .. }
             | Event::Suspend { session_id, .. }
             | Event::ReplayState { session_id, .. }
@@ -239,6 +242,8 @@ pub struct App<'a> {
     /// Mouse speed and the side buttons snapshotted for the active stream, as above.
     stream_mouse_speed: crate::input::MouseSpeed,
     stream_mouse_nav_buttons: bool,
+    /// Controllers is Off for the stream: what the Control Center says to a connected controller.
+    stream_controllers_off: Option<String>,
     /// Send system keys snapshotted for the active stream (honouring PC/game overrides).
     stream_capture_system_keys: bool,
     /// Auto-reconnect snapshotted for the active stream (honouring PC/game overrides).
@@ -368,6 +373,7 @@ impl<'a> App<'a> {
             stream_mouse_mode: MouseMode::Capture,
             stream_mouse_speed: crate::input::MouseSpeed::default(),
             stream_mouse_nav_buttons: true,
+            stream_controllers_off: None,
             stream_capture_system_keys: true,
             stream_auto_reconnect: true,
             applied_input_mode: StreamInputMode::default(),
@@ -408,7 +414,7 @@ impl<'a> App<'a> {
         };
         app.pads.configure(&app.launcher.settings);
         app.pads.set_mappings(app.store.controller_mappings());
-        app.model.discovering = true;
+        app.model.discovering = app.hosts.searching();
         app.model.has_identity = true;
         app.seed_initial_hosts();
         app.sync_model();

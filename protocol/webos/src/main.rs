@@ -7,6 +7,8 @@
 #[cfg(target_os = "linux")]
 mod app;
 #[cfg(target_os = "linux")]
+mod doctor;
+#[cfg(target_os = "linux")]
 mod extras;
 #[cfg(target_os = "linux")]
 mod gfx;

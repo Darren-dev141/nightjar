@@ -3014,3 +3014,4 @@
 ["Could not quit the previous session. End it on the PC and try again.", "Önceki oturumdan çıkılamadı. Oturumu bilgisayarda sonlandırıp tekrar deneyin."]
 ["Another device owns this session. End it on that device or on the PC, then try again.", "Bu oturum başka bir cihaza ait. Oturumu o cihazda veya bilgisayarda sonlandırıp tekrar deneyin."]
 ["The app is minimized. Restore it on the PC, or quit the session and start it again.", "Uygulama simge durumunda. Bilgisayarda geri yükleyin veya oturumdan çıkıp yeniden başlatın."]
+["The TV isn’t playing the stream’s sound. Choose Reconnect to start the stream again. The game keeps running on the PC.", "TV yayının sesini çalmıyor. Yayını baştan başlatmak için Yeniden bağlan’ı seçin. Oyun PC’de çalışmaya devam eder."]

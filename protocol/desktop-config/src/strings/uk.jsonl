@@ -3014,3 +3014,4 @@
 ["Could not quit the previous session. End it on the PC and try again.", "Не вдалося закрити попередній сеанс. Завершіть його на ПК і спробуйте ще раз."]
 ["Another device owns this session. End it on that device or on the PC, then try again.", "Цей сеанс належить іншому пристрою. Завершіть його на тому пристрої або на ПК і спробуйте ще раз."]
 ["The app is minimized. Restore it on the PC, or quit the session and start it again.", "Застосунок згорнуто. Розгорніть його на ПК або закрийте сеанс і запустіть знову."]
+["The TV isn’t playing the stream’s sound. Choose Reconnect to start the stream again. The game keeps running on the PC.", "Телевізор не відтворює звук трансляції. Виберіть «Перепід’єднатися», щоб запустити трансляцію заново. Гра й далі працює на ПК."]

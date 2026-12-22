@@ -75,6 +75,7 @@ impl<'a> App<'a> {
         }
         if self.running.is_some() && self.overlay.curtain.is_none() {
             self.poll_guests();
+            self.poll_doctor();
         }
         if self.streaming_input()
             && self.pads.mouse_active()
@@ -95,6 +96,17 @@ impl<'a> App<'a> {
         self.sync_stream_input_mode();
         self.sync_screensaver();
         self.sync_host_polling();
+        self.sync_search(Instant::now());
+    }
+
+    /// Keeps looking for a first PC, and tells the pages whether a search runs.
+    fn sync_search(&mut self, now: Instant) {
+        self.hosts.keep_searching(self.model.list.is_empty(), now);
+        let searching = self.hosts.searching();
+        if self.model.discovering != searching {
+            self.model.discovering = searching;
+            self.dirty = true;
+        }
     }
 
     /// Reconcile here so disconnect, a failed connection and reconnect all
@@ -740,24 +752,40 @@ impl<'a> App<'a> {
                     return;
                 }
                 self.overlay.bitrate_busy = false;
-                match result {
-                    Ok(kbps) => {
-                        self.overlay.bitrate_kbps = kbps;
-                        if let Some(running) = self.running.as_mut() {
-                            running.bitrate_kbps = kbps;
-                        }
-                        self.overlay.next_start_kbps = self
-                            .overlay
-                            .bitrate_by_hand
-                            .then(|| self.next_start_kbps())
-                            .flatten();
-                        self.toast(trf("PC applied {} Mbps", &[&copy::mbps(kbps)]));
-                    }
-                    Err(e) => {
-                        let why = e.trim_end_matches('.');
-                        self.toast(trf("Bitrate not changed: {}.", &[&why]));
-                    }
+                self.bitrate_answered(result);
+            }
+            Event::Doctor { session_id, answer } => {
+                if !self.is_running_session(session_id) {
+                    return;
                 }
+                if let Some(result) = self.overlay.doctor.answered(answer, Instant::now()) {
+                    self.bitrate_answered(result);
+                }
+                if self.overlay.open {
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    /// The bitrate the PC changed the stream to, or why it did not.
+    fn bitrate_answered(&mut self, result: Result<u32, String>) {
+        match result {
+            Ok(kbps) => {
+                self.overlay.bitrate_kbps = kbps;
+                if let Some(running) = self.running.as_mut() {
+                    running.bitrate_kbps = kbps;
+                }
+                self.overlay.next_start_kbps = self
+                    .overlay
+                    .bitrate_by_hand
+                    .then(|| self.next_start_kbps())
+                    .flatten();
+                self.toast(trf("PC applied {} Mbps", &[&copy::mbps(kbps)]));
+            }
+            Err(e) => {
+                let why = e.trim_end_matches('.');
+                self.toast(trf("Bitrate not changed: {}.", &[&why]));
             }
         }
     }

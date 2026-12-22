@@ -49,7 +49,7 @@ impl HostEntry {
                 && (shared.address == ep.address || shared.other_addresses.contains(&ep.address)))
     }
 
-    fn primary(&self) -> Option<&EndpointSlot> {
+    pub(super) fn primary(&self) -> Option<&EndpointSlot> {
         self.pinned_endpoint
             .as_ref()
             .or(self.local_endpoint.as_ref())

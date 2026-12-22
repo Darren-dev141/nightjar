@@ -534,7 +534,8 @@ impl Pads {
         }
     }
 
-    fn sends(&self) -> bool {
+    /// Whether controllers play on the PC: not with Controllers Off.
+    pub fn sends(&self) -> bool {
         self.controllers != Controllers::Off
     }
 

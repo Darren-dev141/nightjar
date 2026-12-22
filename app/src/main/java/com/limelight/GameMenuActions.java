@@ -278,10 +278,6 @@ final class GameMenuActions {
         doctor.watchProblems();
     }
 
-    boolean streamMenuOpen() {
-        return streamMenuSheet != null;
-    }
-
     // The stream's size or rate changed: a menu left open names the new ones in its header. UI thread.
     void refreshStreamMenu() {
         if (streamMenuSheet == null) return;

@@ -3014,3 +3014,4 @@
 ["Could not quit the previous session. End it on the PC and try again.", "前のセッションを終了できませんでした。PC でセッションを終了してから、もう一度お試しください。"]
 ["Another device owns this session. End it on that device or on the PC, then try again.", "このセッションは別のデバイスが使用しています。そのデバイスか PC でセッションを終了してから、もう一度お試しください。"]
 ["The app is minimized. Restore it on the PC, or quit the session and start it again.", "アプリが最小化されています。PC でアプリを元に戻すか、セッションを終了して再起動してください。"]
+["The TV isn’t playing the stream’s sound. Choose Reconnect to start the stream again. The game keeps running on the PC.", "テレビがストリームの音声を再生していません。「再接続」を選ぶとストリームを開始し直します。ゲームは PC で実行されたままです。"]
