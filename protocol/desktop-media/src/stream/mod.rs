@@ -151,6 +151,8 @@ pub(crate) mod stage_times;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod wl_scanout;
 // amdgpu's sysfs files are Linux's; the parsing is tested everywhere.
+#[cfg(target_vendor = "apple")]
+mod coreaudio;
 #[cfg(windows)]
 mod d3d11;
 #[cfg(windows)]
@@ -159,6 +161,8 @@ pub(crate) mod direct_planes;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod gpu_clocks;
 pub mod gpu_planes;
+#[cfg(any(windows, target_vendor = "apple", test))]
+mod pull_queue;
 pub mod pyrowave_sdk;
 #[cfg(windows)]
 mod wasapi;

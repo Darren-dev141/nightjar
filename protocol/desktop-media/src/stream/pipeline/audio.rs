@@ -481,6 +481,56 @@ unsafe fn sdl_device_name(stream: *mut SDL_AudioStream) -> String {
     }
 }
 
+/// A direct output that has not asked for sound for this long will not. A Bluetooth output can
+/// take over a second to start.
+#[cfg(any(target_vendor = "apple", test))]
+const DIRECT_STALLED_US: u64 = 3_000_000;
+
+/// What the direct CoreAudio output is judged by.
+#[cfg(any(target_vendor = "apple", test))]
+#[derive(Clone, Copy)]
+struct DirectOutput {
+    /// iOS and tvOS, where the audio session owns the route.
+    mobile: bool,
+    /// The app is in the background, or a call or Siri has the sound.
+    held: bool,
+    /// The route or the devices changed.
+    changed: bool,
+    /// SDL opened a microphone in this stream.
+    microphone: bool,
+    /// For how long it has not asked for sound though it could.
+    silent_us: u64,
+}
+
+#[cfg(any(target_vendor = "apple", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Direct {
+    Keep,
+    Reopen,
+    /// SDL plays the rest of the stream.
+    GiveUp,
+}
+
+/// Whether the direct output goes on playing. While the app is held nothing is judged: opening an
+/// output then would take the sound back from a call or another app. A microphone hands the sound
+/// to SDL, which else gives iOS' audio session a category for recording alone, and ends the
+/// session with the microphone. On iOS and tvOS a new route, the end of a call and the way back
+/// from the background need a new output; macOS moves it to a new default output itself.
+#[cfg(any(target_vendor = "apple", test))]
+fn direct_output(output: DirectOutput) -> Direct {
+    if output.held {
+        Direct::Keep
+    } else if output.mobile && output.microphone {
+        Direct::GiveUp
+    } else if output.mobile && output.changed {
+        Direct::Reopen
+    } else if output.silent_us >= DIRECT_STALLED_US {
+        Direct::GiveUp
+    } else {
+        Direct::Keep
+    }
+}
+
 /// How many stream-rate frames the SDL stream's bound output device pulls at once (0 when unknown).
 ///
 /// Never call it holding the stream's lock (`StreamLock`): `SDL_GetAudioDeviceFormat` takes the
@@ -613,6 +663,12 @@ pub struct Audio {
     /// 7.1.4's output instead of `stream`: SDL opens at most 8 channels.
     #[cfg(windows)]
     wasapi: Option<super::super::wasapi::Output>,
+    /// Stereo on Apple devices, instead of `stream`: SDL queues 25 ms ahead of the device.
+    #[cfg(target_vendor = "apple")]
+    core_audio: Option<super::super::coreaudio::Output>,
+    /// Until when `core_audio` had a reason not to ask for sound.
+    #[cfg(target_vendor = "apple")]
+    core_audio_excused_us: u64,
     /// The callback's reference to `playout`, released after the stream is destroyed.
     callback: *const Mutex<Playout>,
     /// The no-output-device toast was shown: once per stream, not per reopen attempt.
@@ -654,6 +710,10 @@ impl Audio {
             last_device_gen,
             #[cfg(windows)]
             wasapi: None,
+            #[cfg(target_vendor = "apple")]
+            core_audio: None,
+            #[cfg(target_vendor = "apple")]
+            core_audio_excused_us: 0,
             callback: std::ptr::null(),
             no_output_noted: false,
             controller_sinks: Vec::new(),
@@ -785,6 +845,10 @@ impl Audio {
             return;
         }
         let current_gen = self.shared.audio_devices_changed.load(Ordering::Acquire);
+        #[cfg(target_vendor = "apple")]
+        if self.keep_core_audio(current_gen) {
+            return;
+        }
         if current_gen == self.last_device_gen {
             return;
         }
@@ -858,7 +922,11 @@ impl Audio {
     fn sink(&self) -> Sink<'_> {
         #[cfg(windows)]
         if let Some(output) = &self.wasapi {
-            return Sink::Wasapi(lock(&output.queue));
+            return Sink::Pulled(lock(&output.queue));
+        }
+        #[cfg(target_vendor = "apple")]
+        if let Some(output) = &self.core_audio {
+            return Sink::Pulled(output.queue());
         }
         if self.stream.is_null() {
             Sink::None
@@ -913,6 +981,88 @@ impl Audio {
                 ))));
             }
         }
+    }
+
+    /// Plays `self.playout` through CoreAudio directly. False leaves it to SDL.
+    #[cfg(target_vendor = "apple")]
+    fn open_core_audio(&mut self) -> bool {
+        use super::super::coreaudio::{CHANNELS, Output, RATE};
+        let Some(playout) = self.playout.clone() else {
+            return false;
+        };
+        if self.channels != CHANNELS
+            || self.sample_rate != RATE
+            || !self.output_device.trim().is_empty()
+            || std::env::var("NIGHTJAR_AUDIO_UNIT").is_ok_and(|v| v.trim() == "0")
+        {
+            return false;
+        }
+        // The old one first: it stops its callback before the playout starts over.
+        self.core_audio = None;
+        match Output::open() {
+            Ok(output) => {
+                {
+                    let mut playout = lock(&playout);
+                    playout.set_device_frames(output.period_frames());
+                    playout.stop();
+                }
+                {
+                    let mut queue = output.queue();
+                    queue.stream_gain = self.shared.stream_gain.clone();
+                    queue.stream_muted = self.shared.stream_muted.clone();
+                    queue.playout = Some(playout);
+                }
+                eprintln!("nightjar: audio: stereo through CoreAudio, {RATE} Hz");
+                self.core_audio = Some(output);
+                self.output_open(true);
+                self.shared
+                    .counters
+                    .audio_channels
+                    .store(CHANNELS as u64, Ordering::Relaxed);
+                true
+            }
+            Err(e) => {
+                eprintln!("nightjar: audio: no direct CoreAudio output ({e}); playing through SDL");
+                false
+            }
+        }
+    }
+
+    /// Acts on [`direct_output`]. False when SDL plays the stream.
+    #[cfg(target_vendor = "apple")]
+    fn keep_core_audio(&mut self, generation: u64) -> bool {
+        let Some(output) = &self.core_audio else {
+            return false;
+        };
+        let mobile = !cfg!(target_os = "macos");
+        let held = crate::ios_bridge::audio_is_interrupted()
+            || (mobile && self.shared.background_muted.load(Ordering::Relaxed));
+        let changed = generation != self.last_device_gen;
+        let now = now_us();
+        if held || changed {
+            self.core_audio_excused_us = now;
+        }
+        let next = direct_output(DirectOutput {
+            mobile,
+            held,
+            changed,
+            microphone: self.shared.sdl_microphone.load(Ordering::Acquire),
+            silent_us: now.saturating_sub(output.asked_us().max(self.core_audio_excused_us)),
+        });
+        if held {
+            // A change is still news when the sound is ours again.
+            return true;
+        }
+        self.last_device_gen = generation;
+        match next {
+            Direct::Keep => return true,
+            Direct::Reopen if self.open_core_audio() => return true,
+            Direct::Reopen | Direct::GiveUp => {}
+        }
+        eprintln!("nightjar: audio: playing through SDL instead of CoreAudio directly");
+        self.core_audio = None;
+        self.open_sdl_stream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
+        true
     }
 
     fn sink_sample_rate(&self) -> u32 {
@@ -1088,12 +1238,12 @@ enum Sink<'a> {
         stream: *mut SDL_AudioStream,
         _locked: StreamLock,
     },
-    #[cfg(windows)]
-    Wasapi(std::sync::MutexGuard<'a, super::super::wasapi::Queue>),
-    #[cfg(not(windows))]
+    #[cfg(any(windows, target_vendor = "apple"))]
+    Pulled(std::sync::MutexGuard<'a, super::super::pull_queue::Queue>),
+    #[cfg(not(any(windows, target_vendor = "apple")))]
     #[allow(
         dead_code,
-        reason = "retains lifetime 'a when Wasapi variant is absent"
+        reason = "retains lifetime 'a when the Pulled variant is absent"
     )]
     Unused(std::marker::PhantomData<&'a ()>),
 }
@@ -1108,8 +1258,8 @@ impl Sink<'_> {
         match self {
             // SAFETY: the stream is open until cleanup, which runs on this thread.
             Self::Sdl { stream, .. } => unsafe { SDL_GetAudioStreamQueued(*stream) }.max(0),
-            #[cfg(windows)]
-            Self::Wasapi(queue) => (queue.pcm.len() * 4) as i32,
+            #[cfg(any(windows, target_vendor = "apple"))]
+            Self::Pulled(queue) => (queue.pcm.len() * 4) as i32,
             _ => 0,
         }
     }
@@ -1120,8 +1270,8 @@ impl Sink<'_> {
             Self::Sdl { stream, .. } => {
                 unsafe { SDL_ClearAudioStream(*stream) };
             }
-            #[cfg(windows)]
-            Self::Wasapi(queue) => queue.pcm.clear(),
+            #[cfg(any(windows, target_vendor = "apple"))]
+            Self::Pulled(queue) => queue.pcm.clear(),
             _ => {}
         }
     }
@@ -1138,8 +1288,8 @@ impl Sink<'_> {
                     )
                 };
             }
-            #[cfg(windows)]
-            Self::Wasapi(queue) => queue.pcm.extend(pcm),
+            #[cfg(any(windows, target_vendor = "apple"))]
+            Self::Pulled(queue) => queue.pcm.extend(pcm),
             _ => {}
         }
     }
@@ -1282,6 +1432,10 @@ impl AudioRenderer for Audio {
             setup.samples_per_frame as usize,
             0,
         ))));
+        #[cfg(target_vendor = "apple")]
+        if self.open_core_audio() {
+            return Ok(());
+        }
         let device = if self.output_device.trim().is_empty() {
             SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK
         } else {
@@ -1335,6 +1489,9 @@ impl AudioRenderer for Audio {
         // Joins the render thread, which then holds no reference to the playout.
         #[cfg(windows)]
         drop(self.wasapi.take());
+        // Stops its callback, which then holds no reference to the playout.
+        #[cfg(target_vendor = "apple")]
+        drop(self.core_audio.take());
         if !self.stream.is_null() {
             // SAFETY: opened in init, destroyed once; the callback cannot run after this.
             unsafe { SDL_DestroyAudioStream(self.stream) };
@@ -1352,6 +1509,74 @@ impl AudioRenderer for Audio {
 impl Drop for Audio {
     fn drop(&mut self) {
         self.cleanup();
+    }
+}
+
+#[cfg(test)]
+mod direct_output_tests {
+    use super::*;
+
+    const PHONE: DirectOutput = DirectOutput {
+        mobile: true,
+        held: false,
+        changed: false,
+        microphone: false,
+        silent_us: 0,
+    };
+
+    #[test]
+    fn a_call_or_the_background_is_no_reason_to_leave_the_direct_output() {
+        for changed in [false, true] {
+            for microphone in [false, true] {
+                let held = DirectOutput {
+                    held: true,
+                    changed,
+                    microphone,
+                    silent_us: 60_000_000,
+                    ..PHONE
+                };
+                assert_eq!(direct_output(held), Direct::Keep);
+            }
+        }
+        // The sound is ours again: a new output, however long the old one was silent.
+        let back = DirectOutput {
+            changed: true,
+            silent_us: 60_000_000,
+            ..PHONE
+        };
+        assert_eq!(direct_output(back), Direct::Reopen);
+    }
+
+    #[test]
+    fn a_microphone_hands_the_sound_to_sdl_on_phones_only() {
+        for changed in [false, true] {
+            let speaking = DirectOutput {
+                microphone: true,
+                changed,
+                ..PHONE
+            };
+            assert_eq!(direct_output(speaking), Direct::GiveUp);
+            let mac = DirectOutput {
+                mobile: false,
+                ..speaking
+            };
+            assert_eq!(direct_output(mac), Direct::Keep);
+        }
+    }
+
+    #[test]
+    fn an_output_that_never_asks_is_given_up_after_three_seconds() {
+        for mobile in [false, true] {
+            let waits = |silent_us| {
+                direct_output(DirectOutput {
+                    mobile,
+                    silent_us,
+                    ..PHONE
+                })
+            };
+            assert_eq!(waits(1_500_000), Direct::Keep, "Bluetooth takes its time");
+            assert_eq!(waits(3_000_000), Direct::GiveUp);
+        }
     }
 }
 

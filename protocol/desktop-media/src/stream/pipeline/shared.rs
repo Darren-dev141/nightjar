@@ -234,6 +234,9 @@ pub struct Shared {
     /// Monotonic counter incremented on `SDL_EVENT_AUDIO_DEVICE_ADDED`/`REMOVED` so the audio
     /// thread reopens hotplugged or recovered output streams without waiting for restart.
     pub audio_devices_changed: AtomicU64,
+    /// SDL opened a microphone in this stream. On iOS SDL then owns the audio session and gives it
+    /// the category its own open devices need, so the sound has to play through SDL as well.
+    pub sdl_microphone: std::sync::atomic::AtomicBool,
     /// The stream ends into a reconnect (`Streaming::keep_decoder_for_reconnect`): the decoder's
     /// device and codec context are kept for the session that follows it, when they serve it
     /// (`Decoder::cleanup`).
@@ -290,6 +293,7 @@ impl Shared {
             present_refused: AtomicU64::new(0),
             render_device_lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             audio_devices_changed: AtomicU64::new(0),
+            sdl_microphone: std::sync::atomic::AtomicBool::new(false),
             keep_decoder: std::sync::atomic::AtomicBool::new(false),
             background_muted: std::sync::atomic::AtomicBool::new(false),
             stream_gain: Arc::new(AtomicU32::new(1.0_f32.to_bits())),

@@ -43,7 +43,7 @@ mod vaapi_direct;
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 mod vk_direct;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_vendor = "apple", test))]
 pub(super) use audio::effective_stream_gain;
 pub use audio::{
     Audio, audio_renderer, passthrough_codecs, playback_device_names, resolve_playback_device,
