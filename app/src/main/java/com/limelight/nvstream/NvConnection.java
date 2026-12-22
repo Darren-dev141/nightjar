@@ -845,6 +845,9 @@ public class NvConnection {
         return false;
     }
 
+    /** Who places this stream's sound around the player; null with Spatial sound off. */
+    public com.limelight.binding.audio.SpatialSound spatialSound() { return context.spatialSound; }
+
     public boolean offersUsbForwarding() { return nativeUsbForwarding; }
     /** Whether the launch named a foldable's other screen (0x555E). */
     public boolean askedForScreenChange() { return NvHTTP.asksScreenChange(context); }

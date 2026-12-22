@@ -338,6 +338,11 @@ final class NvConnectionAudio {
         if (!prefs.audioPassthrough || app.getRole() == NvApp.Role.INPUT_ONLY || renderer instanceof SilentAudioRenderer) {
             return new Passthrough(false, 0, 0);
         }
+        // Passthrough goes past Android's own rendering, and sound the PC placed needs its mark on the track.
+        if (renderer instanceof AndroidAudioRenderer placed && placed.isSoundPlaced()) {
+            LimeLog.info("Audio passthrough: off for this stream, whose sound is placed around the player");
+            return new Passthrough(false, 0, 0);
+        }
         int selected = prefs.audioPassthroughCodec;
         int codecs = AudioPassthrough.requestedCodecs(playableCodecs.applyAsInt(channels), selected, channels);
         if (selected != 0) {

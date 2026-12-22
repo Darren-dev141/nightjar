@@ -199,6 +199,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
     ],
     &[
         &["audio"],
+        &["spatial_sound"],
         &["play_audio_on_host"],
         &["microphone"],
         &["mic_input_device"],

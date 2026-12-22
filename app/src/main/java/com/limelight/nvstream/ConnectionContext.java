@@ -1,5 +1,6 @@
 package com.limelight.nvstream;
 
+import com.limelight.binding.audio.SpatialSound;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.FecChoice;
 import com.limelight.nvstream.http.HostCapabilities;
@@ -38,6 +39,8 @@ public class ConnectionContext {
     public String launchWarningCode;
     public String launchWarningMessage;
     public boolean launchActionCompleted;
+    // Who places the sound around the player; null with Spatial sound off
+    public SpatialSound spatialSound;
     public String preparedControllers = "";
     // The video FEC to ask for; null leaves it to the host and sends nothing
     public FecChoice fecChoice;

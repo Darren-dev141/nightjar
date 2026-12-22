@@ -43,6 +43,13 @@ public final class NightjarPolicyJni {
     public static native int meteredNotice(boolean metered, boolean onMobileData, int capKbps, boolean capShown,
                                            long toldAtMs, long nowMs, long utcOffsetMs);
 
+    // Who places a game's surround around the player (nightjar_policy::spatial_sound), for binding.audio.SpatialSound,
+    // whose bits these are.
+    public static native int spatialSoundPlan(boolean on, int device, boolean pcSurround, boolean pc714);
+    public static native int spatialSoundState(boolean on, int channels, int device, boolean pcSurround, boolean pc714,
+                                               boolean pcActive);
+    public static native int spatialSoundFollow(int by, int device, boolean pcOn);
+
     // ClientHintBitrateController
     public static native int[] clientHintRange(int initialKbps);
     public static native long clientHintCreate(int initialKbps, int limitKbps, long nowMs);

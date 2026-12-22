@@ -55,6 +55,8 @@ public class StreamConfiguration {
     private boolean hdrStaticOnly;
     private boolean frameWarp;
     private boolean motionCover;
+    private boolean spatialSound;
+    private String audioOutputDevice;
     private boolean rateChange;
     // A foldable's screen that is not in use, {width, height} in the stream's orientation; null for none.
     private int[] otherScreen;
@@ -193,6 +195,13 @@ public class StreamConfiguration {
         }
 
         /** Frame Warp and "Smooth over lost frames": what draws the picture moved, with a PC that offers it. */
+        /** Place this stream's sound around the player ({@code binding.audio.SpatialSound}), who listens on the preferred output. */
+        public StreamConfiguration.Builder setSpatialSound(boolean spatialSound, String audioOutputDevice) {
+            config.spatialSound = spatialSound;
+            config.audioOutputDevice = audioOutputDevice;
+            return this;
+        }
+
         public StreamConfiguration.Builder setMovedPicture(boolean frameWarp, boolean motionCover) {
             config.frameWarp = frameWarp;
             config.motionCover = motionCover;
@@ -408,6 +417,14 @@ public class StreamConfiguration {
 
     public boolean getHdrStaticOnly() {
         return hdrStaticOnly;
+    }
+
+    public boolean getSpatialSound() {
+        return spatialSound;
+    }
+
+    public String getAudioOutputDevice() {
+        return audioOutputDevice;
     }
 
     public boolean getMotionCover() {

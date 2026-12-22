@@ -983,6 +983,12 @@ type = "String"
 value = "checkbox_usb_switch_pro"
 
 [[android_const]]
+name = "SPATIAL_SOUND_PREF_STRING"
+vis = "package"
+type = "String"
+value = "checkbox_spatial_sound"
+
+[[android_const]]
 name = "USB_FORWARDING_PREF_STRING"
 vis = "package"
 type = "String"
@@ -3586,6 +3592,17 @@ desktop_key = "audio"
 advice = "Choose 5.1, 7.1 or 7.1.4 for a matching audio output and host configuration; use stereo for headphones or two speakers. 7.1.4 needs Android 12L or newer, a 12-channel output and a Rubylight 3.0 PC; it is hidden for an output with fewer channels, and other PCs and outputs get 7.1."
 
 [[android_setting]]
+key = "checkbox_spatial_sound"
+search = ["3d sound", "3d audio", "head tracking", "virtual surround", "airpods", "galaxy buds"]
+category = "category_audio_main"
+tier = "main"
+kind = "bool"
+xml_default = "false"
+scope = "global"
+desktop_key = "spatial_sound"
+advice = "Off by default. Turn on if you play with headphones. This device places the game's surround around you where Android can do it on the output in use (Android 12L or newer, with its own spatial audio switched on), and follows your head where the headphones report it; other headphones get the PC's headphone surround (Rubylight 3.0), and loudspeakers nothing. It asks for the channels it needs, whatever Audio channels says, and turns Audio passthrough off for the stream. The sound can arrive a little later. See [Spatial sound](video-and-latency.md#spatial-sound)."
+
+[[android_setting]]
 key = "checkbox_host_audio"
 search = ["no sound on pc", "mute pc", "pc speakers", "sound on both"]
 category = "category_audio_main"
@@ -4565,6 +4582,14 @@ default_expr = "String::new()"
 scope = "layer"
 override_allowed = true
 android_key = "audio_output_device"
+
+[[desktop_setting]]
+key = "spatial_sound"
+rust_type = "bool"
+default_expr = "false"
+scope = "layer"
+override_allowed = true
+android_key = "checkbox_spatial_sound"
 
 [[desktop_setting]]
 key = "play_audio_on_host"

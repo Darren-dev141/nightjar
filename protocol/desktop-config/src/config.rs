@@ -85,6 +85,9 @@ pub struct Settings {
     pub audio: AudioChannels,
     /// Preferred SDL playback device name; empty uses the OS default audio output.
     pub audio_output_device: String,
+    /// "Spatial sound": this device or the PC places the sound around the player
+    /// (`nightjar_policy::spatial_sound`).
+    pub spatial_sound: bool,
     pub play_audio_on_host: bool,
     /// "Mute audio": the stream's audio is received and never opened on an output
     /// (`pipeline::audio_renderer`).

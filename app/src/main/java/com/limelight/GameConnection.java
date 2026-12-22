@@ -355,6 +355,7 @@ final class GameConnection {
         }
         destroyMoveWatch();
         endPlayback();
+        game.menuActions.hostActions.stopSpatialSound();
         if (hostLossWatch != null) hostLossWatch.stop();
         if (openPlaySettled != null) game.bitrateHandler.removeCallbacks(openPlaySettled);
         game.adaptation.stopFoundationAbr();
@@ -606,6 +607,7 @@ final class GameConnection {
                 startStreamGuests();
                 startStreamDvr();
             }));
+            game.menuActions.hostActions.watchSpatialSound();
             game.getIntent().removeExtra(Game.EXTRA_RECOVERY_MEDIA_FAILURE);
             game.bitrateHandler.removeCallbacks(game.adaptation.sampleStreamHealth);
             game.bitrateHandler.postDelayed(game.adaptation.sampleStreamHealth, 1000);

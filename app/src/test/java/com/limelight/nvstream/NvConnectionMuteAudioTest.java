@@ -37,6 +37,14 @@ public class NvConnectionMuteAudioTest {
         assertDisabled(game, output);
     }
 
+    @Test public void soundPlacedAroundThePlayerIsNeverPassedThrough() {
+        prefs.audioPassthrough = true;
+        AndroidAudioRenderer placed = new AndroidAudioRenderer(null, false) {
+            @Override public boolean isSoundPlaced() { return true; }
+        };
+        assertDisabled(game, placed);
+    }
+
     @Test public void defaultMediaRouteCannotAuthorizeAnUnverifiedPreferredOutput() {
         prefs.audioPassthrough = true;
         for (String device : new String[] {"bluetooth", "usb"}) {

@@ -310,6 +310,7 @@ settings_fields!(
     bool prefer_yuv444,
     bool sdr_10bit,
     bool native_decoders,
+    bool spatial_sound,
     bool play_audio_on_host,
     bool mute_audio,
     bool mute_on_focus_loss,

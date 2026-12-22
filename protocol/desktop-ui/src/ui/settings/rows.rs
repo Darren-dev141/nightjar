@@ -354,6 +354,7 @@ pub(in crate::ui) const MAIN_KEYS: [(&str, &[&str]); SECTION_COUNT] = [
         "audio",
         &[
             "list_audio_config",
+            "checkbox_spatial_sound",
             "checkbox_host_audio",
             "checkbox_enable_mic",
             "checkbox_mic_button",
@@ -491,6 +492,7 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("usb_forwarding", "checkbox_usb_forwarding"),
     // Audio
     ("audio", "list_audio_config"),
+    ("spatial_sound", "checkbox_spatial_sound"),
     ("play_audio_on_host", "checkbox_host_audio"),
     ("microphone", "checkbox_enable_mic"),
     ("mic_echo_cancel", "list_mic_echo_cancel"),

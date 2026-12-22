@@ -72,6 +72,7 @@ final class StreamMenuModulePage {
     // Whether the Controls & PC tab rendered the quick touch-preset switcher row (#302).
     private boolean padPresetRowShown;
     private String padPresetNameShown;
+    private TextView spatialSoundNote;
     private boolean streamVolumeShown, streamMuteShown, privacyCurtainShown, monitorSwitchShown, screenshotShown;
 
     StreamMenuModulePage(Activity activity, android.content.Context context, ControlCenterPage view, Host host) {
@@ -101,6 +102,7 @@ final class StreamMenuModulePage {
         dvrShown = null;
         padPresetRowShown = false;
         padPresetNameShown = null;
+        spatialSoundNote = null;
         streamVolumeShown = streamMuteShown = privacyCurtainShown = monitorSwitchShown = screenshotShown = false;
     }
 
@@ -129,6 +131,10 @@ final class StreamMenuModulePage {
 
     StepSlider volumeSlider() {
         return volumeSlider;
+    }
+
+    TextView spatialSoundNote() {
+        return spatialSoundNote;
     }
 
     TextView audioNote() {
@@ -169,6 +175,7 @@ final class StreamMenuModulePage {
         boolean padPreset = (ControlCenterModel.CONTROLS_PC.equals(tab) || ControlCenterModel.CONTROLLER.equals(tab))
                 && o.padPresetSwitch != null;
         String padPresetName = padPreset ? o.activePadPresetName : null;
+        String spatial = ControlCenterModel.AUDIO.equals(tab) ? o.spatialSound : null;
         boolean volume = ControlCenterModel.AUDIO.equals(tab) && o.streamVolumeChange != null;
         boolean mute = ControlCenterModel.AUDIO.equals(tab) && o.streamMuteAvailable;
         boolean curtain = ControlCenterModel.CONTROLS_PC.equals(tab) && o.privacyCurtainOffered;
@@ -185,6 +192,7 @@ final class StreamMenuModulePage {
                 && java.util.Objects.equals(update, hostUpdateShown)
                 && padPreset == padPresetRowShown
                 && java.util.Objects.equals(padPresetName, padPresetNameShown)
+                && java.util.Objects.equals(spatial, spatialSoundNote == null ? null : spatialSoundNote.getText().toString())
                 && volume == streamVolumeShown
                 && mute == streamMuteShown
                 && curtain == privacyCurtainShown
@@ -227,7 +235,8 @@ final class StreamMenuModulePage {
                 || (o.hostUpdateVersion != null && !o.hostUpdateVersion.isEmpty())
                 || (o.role == com.limelight.nvstream.http.NvApp.Role.STREAM && o.hostAudioUnread)
                 || o.screenshotAvailable || o.callPaused)) return true;
-        if (ControlCenterModel.AUDIO.equals(page.module) && (o.streamVolumeChange != null || o.streamMuteAvailable)) {
+        if (ControlCenterModel.AUDIO.equals(page.module) && (o.streamVolumeChange != null || o.streamMuteAvailable
+                || o.spatialSound != null)) {
             return true;
         }
         if (ControlCenterModel.PICTURE.equals(page.module)
@@ -392,6 +401,9 @@ final class StreamMenuModulePage {
         if (ControlCenterModel.AUDIO.equals(page.module) && o.streamVolumeChange != null) {
             streamVolumeShown = true;
             addVolumeSlider(o);
+        }
+        if (ControlCenterModel.AUDIO.equals(page.module) && o.spatialSound != null) {
+            spatialSoundNote = view.addNote(view.addGroup(), o.spatialSound, false);
         }
         // One-tap host update banner directly on Quick when the host advertises Feature.HOST_UPDATE and an available update.
         if (quick && o.hostUpdateVersion != null && !o.hostUpdateVersion.isEmpty()) {

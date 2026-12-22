@@ -46,6 +46,7 @@ final class GameHostActions {
     // The host offers the switches but its answer didn't come: the menu says so instead of leaving them out silently.
     private boolean hostAudioUnread;
     private boolean hostAudioBusy;
+    private Runnable spatialSoundWatch;
     private com.limelight.console.NativeMenuController nativeMenuController;
     private final com.limelight.binding.audio.MicNotice.Once microphoneNotice = new com.limelight.binding.audio.MicNotice.Once();
     private boolean latencyTestRunning;
@@ -409,11 +410,18 @@ final class GameHostActions {
 
     // Reads the host's audio switches on the native menu thread; the open menu shows them once it answers.
     void refreshHostAudio() {
-        if (!offersHostAudio()) return;
+        boolean offered = offersHostAudio();
+        com.limelight.binding.audio.SpatialSound spatial = game.conn == null ? null : game.conn.spatialSound();
+        if (!offered && spatial == null) return;
         NvConnection connection = game.conn;
         int generation = game.foregroundGeneration;
         try {
             nativeMenuThread().execute(() -> {
+                if (spatial != null) spatial.refresh();
+                if (!offered) {
+                    game.runOnUiThread(menu::refreshStreamMenu);
+                    return;
+                }
                 com.limelight.nativeapi.NativeAudio audio = null;
                 try {
                     audio = connection.hostAudio();
@@ -425,6 +433,66 @@ final class GameHostActions {
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
             // The stream is over.
+        }
+    }
+
+    /** Follows the output while a stream with Spatial sound runs. */
+    void watchSpatialSound() {
+        stopSpatialSound();
+        if (game.conn == null || game.conn.spatialSound() == null) return;
+        spatialSoundWatch = com.limelight.binding.audio.SpatialSound.watch(game, game.bitrateHandler, this::followSpatialSound);
+    }
+
+    void stopSpatialSound() {
+        if (spatialSoundWatch != null) spatialSoundWatch.run();
+        spatialSoundWatch = null;
+    }
+
+    // Headphones came or went: the PC's rendering for headphones goes off on speakers and on again on headphones.
+    private void followSpatialSound() {
+        NvConnection connection = game.conn;
+        com.limelight.binding.audio.SpatialSound spatial = connection == null ? null : connection.spatialSound();
+        if (spatial == null) return;
+        int generation = game.foregroundGeneration;
+        try {
+            nativeMenuThread().execute(() -> {
+                com.limelight.nativeapi.NativeAudio audio = followOutput(spatial, connection::hostAudio,
+                        on -> connection.writeHostAudio(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND, on));
+                game.runOnUiThread(() -> {
+                    if (audio != null) showHostAudio(audio, generation);
+                    else menu.refreshStreamMenu();
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // The stream is over.
+        }
+    }
+
+    interface HostAudioRead {
+        com.limelight.nativeapi.NativeAudio read() throws IOException;
+    }
+
+    interface HostSurroundWrite {
+        com.limelight.nativeapi.NativeAudio write(boolean on) throws IOException;
+    }
+
+    /** Returns what the PC said last; null when it wasn't asked or didn't answer, and the sound stays as it is. */
+    static com.limelight.nativeapi.NativeAudio followOutput(com.limelight.binding.audio.SpatialSound spatial,
+                                                            HostAudioRead read, HostSurroundWrite write) {
+        spatial.refresh();
+        if (spatial.by() != com.limelight.binding.audio.SpatialSound.BY_PC) return null;
+        com.limelight.nativeapi.NativeAudio audio = null;
+        try {
+            audio = read.read();
+            com.limelight.nativeapi.NativeAudio.Setting surround =
+                    audio.get(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND);
+            Boolean wanted = surround == null || !surround.switchable() ? null : spatial.follow(surround.value);
+            if (wanted == null) return audio;
+            LimeLog.info("Spatial sound: the output changed, the PC's headphone surround goes " + (wanted ? "on" : "off"));
+            return write.write(wanted);
+        } catch (IOException e) {
+            LimeLog.warning("Spatial sound: the PC's headphone surround stays as it is: " + e.getMessage());
+            return audio;
         }
     }
 

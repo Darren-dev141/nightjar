@@ -16,13 +16,17 @@ import android.os.Build;
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
 import com.limelight.R;
+import com.limelight.binding.audio.AndroidAudioRenderer;
 import com.limelight.binding.audio.AudioPassthrough;
+import com.limelight.binding.audio.SpatialSound;
 import com.limelight.binding.audio.Surround714;
 import com.limelight.binding.video.PyroWaveDecoderRenderer;
 import com.limelight.computers.HostNotices;
 import com.limelight.computers.HostPackedModes;
 import com.limelight.computers.InternetPlay;
 import com.limelight.nativeapi.KnownCapabilities;
+import com.limelight.nativeapi.NativeApiClient;
+import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -376,6 +380,21 @@ final class NvConnectionPreflight {
         return h;
     }
 
+    // Only the PC's native listing says whether it renders for headphones; no screen has read it before a cold start.
+    private static void readAudioOffer(NvConnection conn, ComputerDetails details) {
+        if (KnownCapabilities.of(details.uuid) != null || !details.caps.has(HostCapabilities.Feature.NATIVE_API)) return;
+        NativeApiClient client = NvConnectionActions.nativeClient(conn);
+        if (client == null) return;
+        try {
+            client.capabilities();
+            details.caps = details.caps.withNativeCapabilities(KnownCapabilities.of(details.uuid));
+            conn.context.hostCaps = details.caps;
+            conn.context.streamConfig.getApp().setHostCapabilities(details.caps);
+        } catch (NativeApiException | JSONException e) {
+            LimeLog.warning("Spatial sound: the PC's sound settings could not be read: " + e.getMessage());
+        }
+    }
+
     static boolean startApp(NvConnection conn, VideoDecoderRenderer renderer)
             throws XmlPullParserException, IOException, InterruptedException {
         Context appContext = conn.appContext;
@@ -405,6 +424,12 @@ final class NvConnectionPreflight {
         context.streamConfig.getApp().setHostCapabilities(details.caps);
         context.streamConfig.setHostAudioConfiguration(
                 Surround714.forHost(context.streamConfig.getAudioConfiguration(), details.caps));
+        if (context.streamConfig.getSpatialSound() && context.streamConfig.getApp().getRole() == NvApp.Role.STREAM) {
+            readAudioOffer(conn, details);
+            context.spatialSound = new SpatialSound(appContext, context.streamConfig.getAudioOutputDevice());
+            context.streamConfig.setHostAudioConfiguration(
+                    context.spatialSound.plan(context.streamConfig.getAudioConfiguration(), details.caps));
+        }
         if (conn.canSendControllerInput()
                 && details.caps.has(HostCapabilities.Feature.CONTROLLER_PREPARATION)
                 && conn.controllerPreparation != null) {
@@ -622,6 +647,7 @@ final class NvConnectionPreflight {
                 return;
             }
             if (conn.stopRequested) return;
+            if (audioRenderer instanceof AndroidAudioRenderer output) output.setSpatialSound(context.spatialSound);
             context.connListener.stageComplete(appName);
             if (!context.launchActionCompleted) {
                 boolean pyroWave = (context.negotiatedVideoFormats & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
