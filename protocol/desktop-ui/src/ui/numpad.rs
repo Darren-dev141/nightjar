@@ -9,11 +9,12 @@
 //!   gamepad-friendly numeric keypad popover with digits `0–9`, optional `.`, backspace, LT/RT
 //!   coarse stepping, Clear, Cancel (`B`/`Esc`), and Confirm (`Apply`).
 
-use egui::{Align, Context, Id, Key, Layout, RichText, vec2};
+use egui::{Context, Id, Key, RichText, vec2};
 
+use crate::menu_style::exit_button;
 use crate::strings::{tr, trf};
-use crate::theme::{ON_SURFACE, ON_SURFACE_VARIANT, regular, semibold, text};
-use crate::ui::{Tone, modal, pin_key, primary_button, quiet_button};
+use crate::theme::{ON_SURFACE, ON_SURFACE_VARIANT, bold, regular, space, text};
+use crate::ui::{Tone, modal, pin_key};
 
 /// Synthetic egui key emitted by the launcher when Left Trigger (LT) crosses its press threshold.
 pub const KEY_TRIGGER_LEFT: Key = Key::F13;
@@ -236,6 +237,10 @@ pub fn take_committed(ctx: &Context, owner: Id) -> Option<f64> {
     })
 }
 
+/// A key's size, and the space between two.
+const KEY: egui::Vec2 = vec2(92.0, 52.0);
+const KEY_GAP: f32 = space::S;
+
 /// Draws the controller numeric keypad popover when open and handles trigger/keyboard shortcuts.
 pub fn show(ctx: &Context) {
     let Some(mut state) = ctx.data(|d| d.get_temp::<NumpadState>(state_id())) else {
@@ -285,16 +290,16 @@ pub fn show(ctx: &Context) {
     if !close {
         let focus_first = std::mem::take(&mut state.just_opened);
         modal(ctx, "controller-numpad-modal", |ui| {
-            ui.set_min_width(300.0);
+            ui.set_min_width(3.0 * KEY.x + 2.0 * KEY_GAP);
             ui.vertical_centered(|ui| {
                 ui.label(
                     RichText::new(tr("Enter value"))
-                        .font(semibold(text::SECTION))
+                        .font(bold(text::TITLE))
                         .color(ON_SURFACE),
                 );
                 ui.label(
                     RichText::new(trf("Range: {}", &[&state.range_label()]))
-                        .font(regular(text::CAPTION))
+                        .font(regular(text::LABEL))
                         .color(ON_SURFACE_VARIANT),
                 );
                 ui.add_space(10.0);
@@ -305,12 +310,11 @@ pub fn show(ctx: &Context) {
                 };
                 ui.label(
                     RichText::new(display)
-                        .font(semibold(28.0))
+                        .font(bold(text::LARGE_TITLE))
                         .color(ON_SURFACE),
                 );
                 ui.add_space(12.0);
-                let key_size = vec2(76.0, 44.0);
-                let gap = 8.0;
+                let (key_size, gap) = (KEY, KEY_GAP);
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing = vec2(gap, gap);
                     for (row_idx, row) in [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']]
@@ -363,42 +367,37 @@ pub fn show(ctx: &Context) {
                         }
                     });
                 });
-                ui.add_space(10.0);
+                ui.add_space(gap);
                 let coarse_label = format_number(state.coarse_step, state.allow_decimal);
                 let lt_label = format!("LT −{coarse_label}");
                 let rt_label = format!("RT +{coarse_label}");
+                let mut steps: Vec<(&str, i32)> = vec![(&lt_label, -1), (&rt_label, 1)];
+                if state.allow_decimal {
+                    steps.push((tr("Clear"), 0));
+                }
+                let count = steps.len() as f32;
+                let width = ((ui.available_width() - gap * (count - 1.0)) / count).floor();
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if crate::ui::button(ui, None, &lt_label, Tone::Quiet, crate::ui::Size::COMPACT)
-                        .clicked()
-                    {
-                        state.apply_coarse_step(-1);
-                    }
-                    if crate::ui::button(ui, None, &rt_label, Tone::Quiet, crate::ui::Size::COMPACT)
-                        .clicked()
-                    {
-                        state.apply_coarse_step(1);
-                    }
-                    if state.allow_decimal
-                        && crate::ui::button(
-                            ui,
-                            None,
-                            tr("Clear"),
-                            Tone::Quiet,
-                            crate::ui::Size::COMPACT,
-                        )
-                        .clicked()
-                    {
-                        state.clear();
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for (label, step) in steps {
+                        if !exit_button(ui, width, None, label, None, Tone::Quiet).clicked() {
+                            continue;
+                        }
+                        match step {
+                            0 => state.clear(),
+                            step => state.apply_coarse_step(step),
+                        }
                     }
                 });
-                ui.add_space(12.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, "Apply").clicked() {
-                        commit = true;
+                ui.add_space(space::L);
+                let width = ((ui.available_width() - gap) / 2.0).floor();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    if exit_button(ui, width, None, tr("Cancel"), None, Tone::Quiet).clicked() {
                         close = true;
                     }
-                    if quiet_button(ui, "Cancel").clicked() {
+                    if exit_button(ui, width, None, tr("Apply"), None, Tone::Primary).clicked() {
+                        commit = true;
                         close = true;
                     }
                 });
