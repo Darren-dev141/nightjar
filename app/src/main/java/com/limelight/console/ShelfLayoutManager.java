@@ -37,8 +37,16 @@ final class ShelfLayoutManager extends LinearLayoutManager {
             return null;
         }
 
-        /** Where the row at {@code position} starts when it is brought in, in pixels from the list's top: under what covers the list there. */
+        /**
+         * Where the row at {@code position} starts at least when it is brought in, in pixels from the list's top: under what covers the
+         * list there.
+         */
         default int topOf(int position) {
+            return 0;
+        }
+
+        /** How much further down that row stands where the list has the room: clear of what fades out under the cover. */
+        default int clearOf(int position) {
             return 0;
         }
 
@@ -101,6 +109,11 @@ final class ShelfLayoutManager extends LinearLayoutManager {
         return bottom > end ? bottom - end : 0;
     }
 
+    /** The same with {@code clear} more over the row, as far as the space has it to spare. */
+    static int rowShift(int top, int bottom, int start, int clear, int end) {
+        return rowShift(top, bottom, Math.max(start, Math.min(start + clear, end - (bottom - top))), end);
+    }
+
     /**
      * The scroll that puts a card at {@code left..right} where it belongs in a strip from {@code start} to {@code end}: fully
      * in view, and short of the end by one card, which is the peek of the next one. Positive scrolls toward the end.
@@ -115,10 +128,11 @@ final class ShelfLayoutManager extends LinearLayoutManager {
     @Override
     public boolean requestChildRectangleOnScreen(RecyclerView parent, View child, Rect rect, boolean immediate,
                                                  boolean focusedChildVisible) {
+        int row = cards || rowFocus == null ? 0 : getPosition(child);
         int shift = cards
                 ? cardShift(child.getLeft(), child.getRight(), getPaddingLeft(), getWidth() - getPaddingRight())
-                : rowShift(child.getTop(), child.getBottom(), Math.max(getPaddingTop(), rowFocus == null ? 0 : rowFocus.topOf(getPosition(child))),
-                        getHeight() - getPaddingBottom());
+                : rowShift(child.getTop(), child.getBottom(), Math.max(getPaddingTop(), rowFocus == null ? 0 : rowFocus.topOf(row)),
+                        rowFocus == null ? 0 : rowFocus.clearOf(row), getHeight() - getPaddingBottom());
         if (shift == 0) return false;
         int dx = cards ? shift : 0;
         int dy = cards ? 0 : shift;

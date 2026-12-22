@@ -94,6 +94,11 @@ public final class ShellFrame extends GlassHost {
         return form == GlassForm.PHONE ? phoneTop : bar;
     }
 
+    /** How far the canvas behind the bar reaches past its foot, in pixels: a focus ring in there loses its top edge. */
+    public static int fade(PageMetrics metrics) {
+        return metrics.px(FADE_DP);
+    }
+
     /** The window's own inset at the top, which the bar stands under. */
     public int windowTop() {
         return windowTop;

@@ -15,6 +15,7 @@ import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.ui.Motion;
 import com.limelight.ui.PageMetrics;
+import com.limelight.ui.ShellFrame;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -518,6 +519,12 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         if (position == 0 && withStage && hero != null || barFoot == 0) return 0;
         android.content.res.Resources res = env.context.getResources();
         return barFoot + res.getDimensionPixelSize(R.dimen.glass_ring_gap) + res.getDimensionPixelSize(R.dimen.glass_ring_width);
+    }
+
+    /** The first row at rest has the page's own start over it; a phone's top row leaves with the page. */
+    @Override
+    public int clearOf(int position) {
+        return position == 0 || barFoot == 0 || metrics.phone() ? 0 : ShellFrame.fade(metrics);
     }
 
     /** The laid-out card whose centre is the closest across to {@code from}'s. */

@@ -124,6 +124,16 @@ public class HomeShelvesTest {
         return next;
     }
 
+    /** The bar's canvas fades out past its foot: the row right under the bar had its heading's ring dimmed at the top. */
+    @Test
+    public void aRowComesInUnderTheBarsFadeWhereTheListHasTheRoom() {
+        assertEquals("inside the fade", -8, ShelfLayoutManager.rowShift(80, 280, 72, 16, 420));
+        assertEquals("clear of it", 0, ShelfLayoutManager.rowShift(88, 288, 72, 16, 420));
+        assertEquals("its foot is not pushed out for that", -20, ShelfLayoutManager.rowShift(60, 400, 72, 16, 420));
+        assertEquals("a row higher than the list starts under the bar", -12, ShelfLayoutManager.rowShift(60, 460, 72, 16, 420));
+        assertEquals("one under the list comes up to its foot", 30, ShelfLayoutManager.rowShift(250, 450, 72, 16, 420));
+    }
+
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-xhdpi")
     public void aHandheldsDpadGoesFromTheBarOverPlayAndTheHeadingsToEachShelf() {
