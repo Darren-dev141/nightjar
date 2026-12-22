@@ -472,7 +472,7 @@ pub(super) const SOURCES: [(&str, &str); 125] = [
 ];
 
 /// Read for its marked texts and its toasts only: the stream code keeps its own overlay lines.
-pub(super) const MARKED_ONLY: [(&str, &str); 49] = [
+pub(super) const MARKED_ONLY: [(&str, &str); 50] = [
     (
         "app/launch_probe.rs",
         include_str!("../../../../desktop/src/app/launch_probe.rs"),
@@ -656,5 +656,9 @@ pub(super) const MARKED_ONLY: [(&str, &str); 49] = [
     (
         "steam_controller_2026/hid.rs",
         include_str!("../../../../desktop-media/src/steam_controller_2026/hid.rs"),
+    ),
+    (
+        "webos/session.rs",
+        include_str!("../../../../webos/src/app/session.rs"),
     ),
 ];

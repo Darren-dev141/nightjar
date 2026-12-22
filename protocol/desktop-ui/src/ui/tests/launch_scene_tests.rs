@@ -118,7 +118,7 @@ fn a_start_says_how_to_open_the_control_center() {
     f.settle();
     assert!(!shows(&f, hint), "{:?}", f.drawn);
     f.l.reconnecting = false;
-    f.size = vec2(640.0, 230.0);
+    f.size = vec2(640.0, 190.0);
     f.settle();
     assert!(!shows(&f, hint), "{:?}", f.drawn);
     for word in ["Racing Game", "Checking network profile", "Cancel"] {
