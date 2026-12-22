@@ -1,5 +1,5 @@
 //! Portable CDEF. Modified 2026-12-22 for Nightjar by the Rubylight project
-//! (RamazanKara, https://github.com/RamazanKara/Rubylight). See COPYING and NOTICE.
+//! (RamazanKara, https://github.com/RamazanKara/Rubylight). See COPYING and the README beside it.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::include::common::bitdepth::AsPrimitive;
