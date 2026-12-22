@@ -1058,6 +1058,7 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Then {
         Ended,
+        TakenOver,
         ReadWithdrawn,
         Unpaired,
         EndedFromHere,
@@ -1070,6 +1071,7 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
     use Then::*;
     for then in [
         Ended,
+        TakenOver,
         ReadWithdrawn,
         Unpaired,
         EndedFromHere,
@@ -1084,13 +1086,23 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
         coord.clipboard_backend = Box::new(Clip(Arc::clone(&clears)));
         let mut launcher = test_launcher();
         let mut status = work_status(WorkPhase::Active, true);
+        // Two visits of one device: the name alone doesn't tell them apart.
+        let visit = |since_unix_ms| {
+            Some(MemberSummary {
+                role: WireRole::Control,
+                device: "Laptop".into(),
+                since_unix_ms,
+            })
+        };
         let mut say = |coord: &mut WorkCoordinator,
                        launcher: &mut Launcher,
                        hosts: &mut Hosts,
                        phase,
+                       controller,
                        clipboard_read| {
             status.revision += 1;
             status.phase = phase;
+            status.controller = controller;
             status.caller.clipboard_read = clipboard_read;
             let event = WorkstationEvent::Status(Ok(status.clone()));
             coord.handle_event(id, event, launcher, hosts);
@@ -1101,6 +1113,7 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
             &mut launcher,
             &mut hosts,
             WorkPhase::Active,
+            None,
             true,
         );
         let mut server = PassiveLoopbackServer::spawn(&identity, "kept_1", 7);
@@ -1108,6 +1121,18 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
         let start = SessionAction::Start {};
         deliver_ticket(&mut coord, &mut launcher, &mut hosts, id, 1, start, ticket);
         server.wait_accepted();
+        // Somebody can take over before this device hears that its connection is gone.
+        let last = if then == TakenOver { 6 } else { 5 };
+        for named in [visit(5), visit(last)] {
+            say(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                WorkPhase::Active,
+                named,
+                true,
+            );
+        }
         let since = clears.load(Ordering::SeqCst);
         let gone = || clears.load(Ordering::SeqCst) - since;
         if matches!(then, Disconnected | ResetForAFile) {
@@ -1147,20 +1172,32 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(!coord.has_active_session());
-        say(
-            &mut coord,
-            &mut launcher,
-            &mut hosts,
-            WorkPhase::Detached,
-            true,
-        );
-        assert_eq!(gone(), 0, "{then:?}: Work still offers to resume");
+        // The PC notices the loss a moment later, and names this device until then.
+        let unnoticed = [
+            (WorkPhase::Active, visit(5)),
+            (WorkPhase::Active, visit(5)),
+            (WorkPhase::Detached, None),
+        ];
+        for (phase, named) in unnoticed.into_iter().filter(|_| then != TakenOver) {
+            say(&mut coord, &mut launcher, &mut hosts, phase, named, true);
+            assert!(coord.detached_sessions.contains_key(&id), "{then:?}");
+            assert_eq!(gone(), 0, "{then:?}: Work still offers to resume");
+        }
         match then {
             Ended => say(
                 &mut coord,
                 &mut launcher,
                 &mut hosts,
                 WorkPhase::Ended,
+                None,
+                true,
+            ),
+            TakenOver => say(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                WorkPhase::Active,
+                visit(6),
                 true,
             ),
             ReadWithdrawn => say(
@@ -1168,6 +1205,7 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
                 &mut launcher,
                 &mut hosts,
                 WorkPhase::Detached,
+                None,
                 false,
             ),
             Unpaired => {

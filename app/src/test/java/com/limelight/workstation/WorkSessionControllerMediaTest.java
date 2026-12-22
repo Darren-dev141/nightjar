@@ -935,6 +935,44 @@ public class WorkSessionControllerMediaTest {
     }
 
     @Test
+    public void aCopyFromWorkStaysWhileThePcHasNotNoticedTheLostConnection() {
+        String detached = STATUS_ACTIVE.replace("\"phase\":\"active\"", "\"phase\":\"detached\"")
+                .replaceFirst("\"controller\":\\{[^}]*\\},", "").replace("\"revision\":7", "\"revision\":8");
+        // The same name on another visit is somebody else, or this device's Work on another screen.
+        String takenOver = STATUS_ACTIVE.replace("\"revision\":7", "\"revision\":8")
+                .replace("1792303200000", "1792303260000");
+        bridge.reconnectSupported = true;
+        for (String then : new String[]{detached, takenOver}) {
+            Fixture fixture = createController();
+            List<Runnable> later = new ArrayList<>();
+            fixture.controller.setLaterForTest((step, delayMs) -> later.add(step));
+            attach(fixture);
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+            fixture.controller.refresh(true);
+            assertTrue(later.isEmpty());
+            int before = clipboard.clears;
+            bridge.connected = false;
+            fixture.controller.pollLive();
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+            fixture.controller.refresh(true);
+            for (int i = 0; i < 2; i++) {
+                assertTrue("Work still offers to resume", fixture.controller.state().isDetached());
+                assertTrue(fixture.controller.state().hasRetainedResumeState());
+                assertEquals(before, clipboard.clears);
+                assertEquals("One question at a time", 1, later.size());
+                if (i == 0) later.remove(0).run();
+            }
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(then));
+            later.remove(0).run();
+            boolean over = then.equals(takenOver);
+            assertEquals(then, over ? before + 1 : before, clipboard.clears);
+            assertEquals(!over, fixture.controller.state().hasRetainedResumeState());
+            assertTrue("The PC has answered", later.isEmpty());
+            fixture.controller.release();
+        }
+    }
+
+    @Test
     public void explicitBrowserCopyFencesQueuedRemoteClipboardAndKeepsNewerContentAndFileOffers() {
         List<Runnable> deferredMain = new ArrayList<>();
         Fixture fixture = createController(deferredMain::add);
