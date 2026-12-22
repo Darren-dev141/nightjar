@@ -64,6 +64,26 @@ pub(super) fn check_stall_unless_waiting(
     check_stall(stall_since_us, now_us, label)
 }
 
+/// Pictures a native decoder gave up because a reference was missing or damaged.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+#[derive(Default)]
+pub(super) struct Losses {
+    at_us: smallvec::SmallVec<[u64; 3]>,
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+impl Losses {
+    /// Notes one more. True for the third within ten seconds: the receiver holds back what a
+    /// lost packet breaks, so the decoder most likely follows the references wrongly, and one
+    /// key frame after another would not help.
+    pub(super) fn keep_happening(&mut self, now_us: u64) -> bool {
+        self.at_us
+            .retain(|at| now_us.saturating_sub(*at) < 10_000_000);
+        self.at_us.push(now_us);
+        self.at_us.len() >= 3
+    }
+}
+
 /// Clears `stall_since_us` only when a frame actually reached the decoded counter; dropped
 /// or failed frames leave `last_decoded_count` unchanged so the stall deadline stays armed.
 #[cfg(any(
@@ -933,6 +953,16 @@ mod tests {
     #[test]
     fn stall_bound_is_the_shared_one_and_a_half_seconds() {
         assert_eq!(SILENT_STALL_US, 1_500_000);
+    }
+
+    #[test]
+    fn a_third_loss_within_ten_seconds_is_the_decoders_own() {
+        let mut losses = Losses::default();
+        assert!(!losses.keep_happening(1_000_000));
+        assert!(!losses.keep_happening(2_000_000));
+        // By now the first one is forgotten.
+        assert!(!losses.keep_happening(11_500_000));
+        assert!(losses.keep_happening(11_600_000));
     }
 
     #[test]

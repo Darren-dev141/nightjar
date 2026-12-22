@@ -47,10 +47,11 @@ use super::Decoded;
 use super::Shared;
 #[cfg(target_os = "linux")]
 use super::native_common::{
-    DmabufMetaInput, ParseErrorCtx, Parsed, arm_stall_since, build_dmabuf_meta, check_stall,
-    finish_rebuild, frame_pts, handle_parse_error, note_decoded_progress, parsed_coded_size,
-    parsed_display_size, parsed_is_keyframe, record_decode_window, record_pipeline_full_drop,
-    require_eight_bit_420_dmabuf, resolve_picture_geometry,
+    DmabufMetaInput, ParseErrorCtx, Parsed, arm_stall_since, build_dmabuf_meta,
+    check_stall_unless_waiting, finish_rebuild, frame_pts, handle_parse_error,
+    note_decoded_progress, parsed_coded_size, parsed_display_size, parsed_is_keyframe,
+    record_decode_window, record_pipeline_full_drop, require_eight_bit_420_dmabuf,
+    resolve_picture_geometry,
 };
 use super::native_common::{H264HevcParsers, native_codec_of};
 use crate::native_decode::Codec;
@@ -182,6 +183,9 @@ pub(super) struct V4l2Direct {
     #[cfg(target_os = "linux")]
     pending: std::collections::VecDeque<Pending>,
     last_decoded_count: u64,
+    /// A frame was lost to the driver: nothing is queued until the next key frame.
+    #[cfg(target_os = "linux")]
+    awaiting_idr: bool,
     stall_since_us: Option<u64>,
     said_full: bool,
     /// In-rung session rebuilds this stream (capture-format change on a
@@ -207,6 +211,8 @@ impl V4l2Direct {
             #[cfg(target_os = "linux")]
             pending: std::collections::VecDeque::new(),
             last_decoded_count,
+            #[cfg(target_os = "linux")]
+            awaiting_idr: false,
             stall_since_us: None,
             said_full: false,
             rebuilds: 0,
@@ -387,16 +393,19 @@ impl V4l2Direct {
     fn submit_frame_linux(&mut self, frame: &Frame) -> Result<DecodeStatus, String> {
         use crate::native_decode::v4l2_decode::{Session, SessionParams, V4l2DecodeError};
 
-        let now_us = session::now_us();
+        let started = session::now_us();
+        // What the driver finished since the last frame counts before the clock is read.
+        if self.session.is_some() {
+            self.drain_pictures(frame.number, false, false, false)?;
+        }
         let decoded_now = self.shared.counters.decoded.load(Ordering::Relaxed);
         note_decoded_progress(
             &mut self.last_decoded_count,
             &mut self.stall_since_us,
             decoded_now,
         );
-        check_stall(self.stall_since_us, now_us, LABEL)?;
-
-        let started = session::now_us();
+        let waiting = self.awaiting_idr || self.session.is_none();
+        check_stall_unless_waiting(waiting, self.stall_since_us, session::now_us(), LABEL)?;
         // Parse -> open/flush -> queue -> drain, retried exactly once after an
         // in-rung rebuild (`rebuilt`): a capture-format change on a keyframe
         // (the coded-size check below, or `SourceChanged` at dequeue) drops the
@@ -420,7 +429,7 @@ impl V4l2Direct {
                     return handle_parse_error(
                         &self.shared,
                         ParseErrorCtx {
-                            waiting_for_idr: self.session.is_none(),
+                            waiting_for_idr: waiting,
                             rebuilt,
                             frame_type: frame.frame_type,
                             backend_label: "native V4L2",
@@ -430,6 +439,9 @@ impl V4l2Direct {
                     );
                 }
             };
+            if self.awaiting_idr && !parsed_is_keyframe(&parsed, frame.frame_type) {
+                return Ok(DecodeStatus::NeedIdr);
+            }
             // HLG (transfer 18) is accepted here: the parsed transfer rides each
             // picture's meta at drain time via `meta_color_trc`, where the
             // presenter's HLG route (`hdr && color_trc == TRC_HLG`) draws it.
@@ -516,6 +528,7 @@ impl V4l2Direct {
                     eprintln!(
                         "nightjar: native V4L2 parameters changed at {size:?} on non-keyframe; flushed decoder queues and asking for a key frame"
                     );
+                    self.awaiting_idr = true;
                     return Ok(DecodeStatus::NeedIdr);
                 }
                 eprintln!(
@@ -551,6 +564,7 @@ impl V4l2Direct {
                     match retry {
                         Ok(()) => {}
                         Err(V4l2DecodeError::PipelineFull) => {
+                            self.awaiting_idr = true;
                             return record_pipeline_full_drop(
                                 &self.shared,
                                 &mut self.stall_since_us,
@@ -577,6 +591,10 @@ impl V4l2Direct {
                 }
             };
 
+            if std::mem::take(&mut self.awaiting_idr) {
+                // The driver gets its whole 1.5 s for the key frame that ended the wait.
+                self.stall_since_us = Some(started);
+            }
             self.push_pending_from_frame(parsed, frame, started);
             let (drained, rebuild_after_drain) =
                 self.drain_pictures(frame.number, is_keyframe, rebuilt, true)?;

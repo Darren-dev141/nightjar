@@ -397,9 +397,9 @@ impl Decoder {
         // The native rungs have no FFmpeg decoder installed while they are active, so the
         // generic ladder below would reach GiveUp at its first threshold (~3 frames over
         // 1 s) and end the stream. Mirroring the VideoToolbox branch above: the
-        // Reopen/Rebuild stages only log here, which leaves the key frame a rung waits for
-        // (after a loss, or joining mid-GOP) about three seconds to arrive, and GiveUp falls
-        // back to FFmpeg stickily instead of ending the stream.
+        // Reopen/Rebuild stages only log here, because a rung waits for the key frame it asked
+        // for by itself, and GiveUp falls back to FFmpeg stickily instead of ending the stream.
+        // While the receiver holds everything back until that key frame, nothing counts here.
         #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
         if self.vk_direct.is_some() {
             match self.failing.failed(now_us, true, true) {

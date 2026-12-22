@@ -21,9 +21,9 @@ use nightjar_core::session::{self, DecodeStatus, VideoSetup};
 use nightjar_core::video::Frame;
 
 use super::native_common::{
-    AllCodecParsers, DmabufMetaInput, ParseErrorCtx, Parsed, build_dmabuf_meta, finish_rebuild,
-    frame_pts, handle_parse_error, native_codec_of, parsed_display_size, parsed_is_keyframe,
-    record_decode_window, record_pipeline_full_drop, resolve_picture_geometry,
+    AllCodecParsers, DmabufMetaInput, Losses, ParseErrorCtx, Parsed, build_dmabuf_meta,
+    finish_rebuild, frame_pts, handle_parse_error, native_codec_of, parsed_display_size,
+    parsed_is_keyframe, record_decode_window, record_pipeline_full_drop, resolve_picture_geometry,
     starts_with_keyframe,
 };
 use super::{Decoded, Shared};
@@ -119,6 +119,7 @@ pub(super) struct VaapiDirect {
     session: Option<VaapiSession>,
     /// A frame was lost to the session: nothing decodes until the next key frame.
     awaiting_idr: bool,
+    losses: Losses,
     stall_since_us: Option<u64>,
     said_full: bool,
     rebuilds: u64,
@@ -140,6 +141,7 @@ impl VaapiDirect {
             parsers: AllCodecParsers::new(),
             session: None,
             awaiting_idr: false,
+            losses: Losses::default(),
             stall_since_us: None,
             said_full: false,
             rebuilds: 0,
@@ -160,11 +162,14 @@ impl VaapiDirect {
     }
 
     /// The picture is lost, and so is what refers to it.
-    fn lost(&mut self, why: impl std::fmt::Display) -> DecodeStatus {
+    fn lost(&mut self, why: impl std::fmt::Display) -> Result<DecodeStatus, String> {
+        if self.losses.keep_happening(session::now_us()) {
+            return Err(self.failed(format_args!("keeps losing pictures: {why}")));
+        }
         eprintln!("nightjar: {LABEL}: {why}; asking for a key frame");
         self.awaiting_idr = true;
         self.count_error();
-        DecodeStatus::NeedIdr
+        Ok(DecodeStatus::NeedIdr)
     }
 
     /// The reason to leave the stream to FFmpeg.
@@ -269,13 +274,13 @@ impl VaapiDirect {
                         );
                     }
                     Err(error @ VaapiDecodeError::MissingReference(_)) => {
-                        return Ok(self.lost(error));
+                        return self.lost(error);
                     }
                     Err(error) => return Err(self.failed(format_args!("did not decode: {error}"))),
                 };
                 match lease.finish() {
                     Ok(()) => {}
-                    Err(ExportError::DecodeError(error)) => return Ok(self.lost(error)),
+                    Err(ExportError::DecodeError(error)) => return self.lost(error),
                     Err(ExportError::Export(error)) => {
                         return Err(self.failed(format_args!("did not export a picture: {error}")));
                     }

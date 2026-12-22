@@ -32,7 +32,7 @@ use nightjar_core::video::Frame;
 use sdl3_sys::everything::*;
 
 use super::native_common::{
-    AllCodecParsers, ParseErrorCtx, Parsed, arm_stall_since, check_stall_unless_waiting,
+    AllCodecParsers, Losses, ParseErrorCtx, Parsed, arm_stall_since, check_stall_unless_waiting,
     finish_rebuild, frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for,
     meta_color_trc, native_codec_of, parsed_centred_chroma, parsed_coded_size, parsed_display_size,
     parsed_is_keyframe, parsed_sei, parsed_transfer_characteristics, record_decode_window,
@@ -271,10 +271,13 @@ enum DecodeFail {
     /// (see the `*_rebuild_kind` classifiers): on a keyframe the submit retries
     /// this AU once on a rebuilt session, otherwise it is the sticky fallback.
     ParameterChange(String),
-    /// A reference/DPB refusal (`MissingReference`, `DpbExhausted`,
-    /// `ReferenceEvicted`): fatal normally, but triggers one session rebuild
-    /// when recovering from `awaiting_idr` on a keyframe.
-    StaleDpb(String),
+    /// The picture does not fit the pictures held: a reference is missing (`lost`), which asks
+    /// for a key frame, or there is no slot for it (`DpbExhausted`, `ReferenceEvicted`), which
+    /// is fatal. On a keyframe either takes one session rebuild.
+    StaleDpb {
+        why: String,
+        lost: bool,
+    },
     /// Shared Vulkan render device returned `VK_ERROR_DEVICE_LOST`.
     DeviceLost(String),
     Fatal(String),
@@ -320,9 +323,10 @@ fn decode_vk_picture(
                         "native Vulkan video decode failed: {error}"
                     ))
                 }
-                error @ VkDecodeError::ReferenceEvicted => {
-                    DecodeFail::StaleDpb(format!("native Vulkan video decode failed: {error}"))
-                }
+                error @ VkDecodeError::ReferenceEvicted => DecodeFail::StaleDpb {
+                    why: format!("native Vulkan video decode failed: {error}"),
+                    lost: false,
+                },
                 error @ VkDecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST) => {
                     DecodeFail::DeviceLost(format!("native Vulkan video decode failed: {error}"))
                 }
@@ -339,9 +343,10 @@ fn decode_vk_picture(
                 error if av1_rebuild_kind(&error) == super::RebuildKind::ParameterChange => {
                     DecodeFail::ParameterChange(format!("native Vulkan AV1 decode failed: {error}"))
                 }
-                error @ VkAv1DecodeError::MissingReference => {
-                    DecodeFail::StaleDpb(format!("native Vulkan AV1 decode failed: {error}"))
-                }
+                error @ VkAv1DecodeError::MissingReference => DecodeFail::StaleDpb {
+                    why: format!("native Vulkan AV1 decode failed: {error}"),
+                    lost: true,
+                },
                 error @ VkAv1DecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST) => {
                     DecodeFail::DeviceLost(format!("native Vulkan AV1 decode failed: {error}"))
                 }
@@ -414,9 +419,10 @@ fn hevc_attempt<T>(result: Result<Option<T>, VkHevcDecodeError>) -> Result<Optio
             DecodeFail::ParameterChange(format!("native Vulkan HEVC decode failed: {error}")),
         ),
         Err(error @ (VkHevcDecodeError::MissingReference(_) | VkHevcDecodeError::DpbExhausted)) => {
-            Err(DecodeFail::StaleDpb(format!(
-                "native Vulkan video decode failed: {error}"
-            )))
+            Err(DecodeFail::StaleDpb {
+                why: format!("native Vulkan video decode failed: {error}"),
+                lost: matches!(error, VkHevcDecodeError::MissingReference(_)),
+            })
         }
         Err(error @ VkHevcDecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST)) => Err(
             DecodeFail::DeviceLost(format!("native Vulkan HEVC decode failed: {error}")),
@@ -452,6 +458,7 @@ pub(super) struct VkDirect {
     /// the stream: non-keyframes are skipped requesting an IDR until a keyframe
     /// recovers cleanly without latching sticky FFmpeg fallback.
     awaiting_idr: bool,
+    losses: Losses,
     /// In-rung session rebuilds this stream (parameter change on a keyframe):
     /// counted for the log line, deliberately uncapped — see
     /// `pipeline::rebuild_decision`.
@@ -480,6 +487,7 @@ impl VkDirect {
             stall_since_us: None,
             said_full: false,
             awaiting_idr: false,
+            losses: Losses::default(),
             rebuilds: 0,
             shapes: Vec::with_capacity(4),
         }
@@ -888,34 +896,32 @@ impl VkDirect {
                             .fetch_add(1, Ordering::Relaxed);
                         return Err(VkDirectError::Fallback(message));
                     }
-                    Err(DecodeFail::StaleDpb(message)) => {
+                    Err(DecodeFail::StaleDpb { why, lost }) => {
                         if !rebuilt
                             && !submitted_any
                             && parsed_is_keyframe(parsed, frame.frame_type)
                         {
                             eprintln!(
-                                "nightjar: native Vulkan video stale DPB on keyframe ({message}); rebuilding session once"
+                                "nightjar: native Vulkan video stale DPB on keyframe ({why}); rebuilding session once"
                             );
                             self.reset_for_rebuild();
                             rebuilt = true;
                             continue 'attempt;
                         }
-                        if !self.awaiting_idr && !parsed_is_keyframe(parsed, frame.frame_type) {
-                            eprintln!(
-                                "nightjar: native Vulkan video missing reference ({message}); requesting IDR"
-                            );
-                            self.awaiting_idr = true;
-                            self.shared
-                                .counters
-                                .decode_errors
-                                .fetch_add(1, Ordering::Relaxed);
-                            return Ok(DecodeStatus::NeedIdr);
-                        }
                         self.shared
                             .counters
                             .decode_errors
                             .fetch_add(1, Ordering::Relaxed);
-                        return Err(VkDirectError::Fallback(message));
+                        if lost
+                            && !self.awaiting_idr
+                            && !parsed_is_keyframe(parsed, frame.frame_type)
+                            && !self.losses.keep_happening(started)
+                        {
+                            eprintln!("nightjar: {LABEL}: {why}; asking for a key frame");
+                            self.awaiting_idr = true;
+                            return Ok(DecodeStatus::NeedIdr);
+                        }
+                        return Err(VkDirectError::Fallback(why));
                     }
                     Err(DecodeFail::DeviceLost(message)) => {
                         self.shared
@@ -1360,9 +1366,14 @@ mod tests {
                 stale_evicts += 1;
                 true
             },
-            || Err(DecodeFail::StaleDpb("missing ref".into())),
+            || {
+                Err(DecodeFail::StaleDpb {
+                    why: "missing ref".into(),
+                    lost: true,
+                })
+            },
         );
-        assert!(matches!(stale, Err(DecodeFail::StaleDpb(_))));
+        assert!(matches!(stale, Err(DecodeFail::StaleDpb { .. })));
         assert_eq!(stale_evicts, 1, "stops evicting on non-Full error");
     }
 }
