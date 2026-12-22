@@ -8,8 +8,8 @@
 //! per-control scale slider, symmetric pair mirroring, Reset to default, and Done/Save.
 
 use egui::{
-    Align2, Color32, Context, CornerRadius, FontId, Id, Order, Pos2, Rect, Sense, Stroke,
-    StrokeKind, pos2, vec2,
+    Align2, Context, CornerRadius, FontId, Id, Order, Pos2, Rect, Sense, Stroke, StrokeKind, pos2,
+    vec2,
 };
 use nightjar_policy::gamepad_constants::button as btn;
 use nightjar_policy::onscreen_pad::{

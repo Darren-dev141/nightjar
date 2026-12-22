@@ -1488,7 +1488,8 @@ fn draw_monitors_error(ui: &mut egui::Ui, loading: bool, error: &str) -> bool {
     let clicked = ui
         .add_enabled_ui(!loading, |ui| {
             let id = egui::Id::unique("control-center-monitor-switch-retry");
-            cards::card(ui, id, ui.available_width(), &card)
+            let width = ui.available_width();
+            cards::card(ui, id, width, &card)
         })
         .inner
         .clicked();

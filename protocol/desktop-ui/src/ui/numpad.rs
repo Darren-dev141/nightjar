@@ -14,7 +14,7 @@ use egui::{Context, Id, Key, RichText, vec2};
 use crate::menu_style::exit_button;
 use crate::strings::{tr, trf};
 use crate::theme::{ON_SURFACE, ON_SURFACE_VARIANT, bold, regular, space, text};
-use crate::ui::{Tone, modal, pin_key};
+use crate::ui::{Tone, dialog_width, modal, pin_key};
 
 /// Synthetic egui key emitted by the launcher when Left Trigger (LT) crosses its press threshold.
 pub const KEY_TRIGGER_LEFT: Key = Key::F13;
@@ -290,7 +290,7 @@ pub fn show(ctx: &Context) {
     if !close {
         let focus_first = std::mem::take(&mut state.just_opened);
         modal(ctx, "controller-numpad-modal", |ui| {
-            ui.set_min_width(3.0 * KEY.x + 2.0 * KEY_GAP);
+            dialog_width(ui, 3.0 * KEY.x + 2.0 * KEY_GAP);
             ui.vertical_centered(|ui| {
                 ui.label(
                     RichText::new(tr("Enter value"))
@@ -371,7 +371,8 @@ pub fn show(ctx: &Context) {
                 let coarse_label = format_number(state.coarse_step, state.allow_decimal);
                 let lt_label = format!("LT −{coarse_label}");
                 let rt_label = format!("RT +{coarse_label}");
-                let mut steps: Vec<(&str, i32)> = vec![(&lt_label, -1), (&rt_label, 1)];
+                let mut steps: Vec<(&str, i32)> =
+                    vec![(lt_label.as_str(), -1), (rt_label.as_str(), 1)];
                 if state.allow_decimal {
                     steps.push((tr("Clear"), 0));
                 }
