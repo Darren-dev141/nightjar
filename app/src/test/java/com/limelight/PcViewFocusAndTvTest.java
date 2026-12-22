@@ -612,4 +612,44 @@ public class PcViewFocusAndTvTest {
             controller.pause().stop().destroy();
         }
     }
+
+    /** No key of a remote reaches the Resume on a PC's card: OK on a PC that runs a game must lead to it. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void onATelevisionOkOnAPcWithARunningGameOpensItsMenuOnResume() {
+        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        try {
+            Library screen = controller.get();
+            com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
+            ComputerDetails running = pc("running", "Den", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED);
+            running.runningGameId = 7;
+            support.report(running);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            PcView.ComputerObject den = screen.findComputer("running");
+            assertEquals(R.string.pc_accessibility_actions, com.limelight.grid.PcGridAdapter.mainActionLabel(screen, den));
+            GridView grid = screen.findViewById(R.id.fragmentView);
+            int at = 0;
+            while (grid.getItemAtPosition(at) != den) at++;
+            grid.requestFocus();
+            grid.setSelection(at);
+            long now = android.os.SystemClock.uptimeMillis();
+            screen.dispatchKeyEvent(new android.view.KeyEvent(now, now,
+                    android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_LEFT, 0));
+            String hint = ((TextView) screen.findViewById(R.id.pc_options_hint)).getText().toString(), options = screen.getString(R.string.console_hint_options);
+            assertTrue("the line says what OK does: " + hint, hint.contains(options));
+            assertEquals("and says it once: " + hint, hint.indexOf(options), hint.lastIndexOf(options));
+
+            grid.performItemClick(grid.getChildAt(at), at, at);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertNull("the library does not open", Shadows.shadowOf(screen).getNextStartedActivity());
+            com.limelight.ui.ActionSheet menu = ReflectionHelpers.getField(screen, "pcMenu");
+            assertNotNull(menu);
+            android.view.View resume = com.limelight.computers.HostMenuFixture.button(menu, R.string.applist_menu_resume);
+            assertNotNull("the menu has Resume", resume);
+            assertSame("and the keys start on it", resume, ReflectionHelpers.getField(menu, "firstAction"));
+            menu.dismiss();
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
 }

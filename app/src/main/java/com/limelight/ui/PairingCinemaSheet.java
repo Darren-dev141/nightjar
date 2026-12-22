@@ -113,7 +113,10 @@ public final class PairingCinemaSheet {
             });
         }
         dialog.show();
-        FocusRing.letOut(panel.findViewById(R.id.pairing_cinema_cancel), dialog.getWindow() == null ? null : dialog.getWindow().getDecorView());
+        // Android 7.1 has no focusedByDefault. A remote still starts on Cancel.
+        View cancel = panel.findViewById(R.id.pairing_cinema_cancel);
+        if (!cancel.isInTouchMode()) cancel.requestFocus();
+        FocusRing.letOut(cancel, dialog.getWindow() == null ? null : dialog.getWindow().getDecorView());
         return dialog;
     }
 

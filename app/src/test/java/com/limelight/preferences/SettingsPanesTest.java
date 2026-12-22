@@ -631,4 +631,39 @@ public class SettingsPanesTest {
         }
         return null;
     }
+
+    /** Left is the way back from every row: on a slider's it changed the bitrate instead, and stored it. OK opens the slider. */
+    @Test @Config(qualifiers = TV)
+    public void leftOnASlidersRowGoesBackToTheSectionsAndChangesNothing() {
+        ActivityController<StreamSettings> controller = open();
+        try {
+            StreamSettings screen = controller.get();
+            android.content.SharedPreferences stored = android.preference.PreferenceManager.getDefaultSharedPreferences(screen);
+            ListView list = sections(screen);
+            list.setSelection(row(list, "video"));
+            settle(screen);
+            key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
+            settle(screen);
+            ListView pane = content(screen);
+            pane.setSelection(row(pane, "seekbar_bitrate_kbps"));
+            settle(screen);
+            assertTrue("on the slider", pane.getSelectedItem() instanceof SeekBarPreference);
+            Object before = stored.getAll().get("seekbar_bitrate_kbps");
+            org.robolectric.shadows.ShadowDialog.reset();
+            key(screen, KeyEvent.KEYCODE_DPAD_LEFT);
+            settle(screen);
+            assertTrue("Left returns to the sections", sections(screen).hasFocus());
+            assertEquals("and moves nothing", before, stored.getAll().get("seekbar_bitrate_kbps"));
+
+            key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
+            settle(screen);
+            assertTrue(content(screen).getSelectedItem() instanceof SeekBarPreference);
+            key(screen, KeyEvent.KEYCODE_DPAD_CENTER);
+            settle(screen);
+            android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertNotNull("OK opens the slider", dialog);
+            assertTrue(dialog.isShowing());
+            dialog.dismiss();
+        } finally { controller.pause().stop().destroy(); }
+    }
 }

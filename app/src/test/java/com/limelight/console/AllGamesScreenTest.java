@@ -213,17 +213,52 @@ public class AllGamesScreenTest {
         // On the real TV the bottom fade ended at the bottom padding's edge, a hard line with bright rows below it.
         assertTrue("rows fade at the top only", rows instanceof TopFadeRecyclerView);
         assertEquals(0f, ReflectionHelpers.<Float>callInstanceMethod(rows, "getBottomFadingEdgeStrength"), 0f);
-        assertEquals(grid.getString(R.string.console_all_games_title), text(grid, R.id.page_title));
-        assertEquals("3", text(grid, R.id.page_count));
         assertEquals(View.VISIBLE, grid.findViewById(R.id.page_name).getVisibility());
         assertEquals("Doom", text(grid, R.id.page_name));
+        // Over the name what the covers do not say: its store, whether it runs or is missing, an update, and its PC.
+        String about = text(grid, R.id.page_title);
+        assertEquals(ShelfAdapter.CardHolder.metaOf(grid, ((ShelfAdapter) list(grid).getAdapter()).item(0).game), about);
+        assertTrue(about, about.startsWith("Steam · ") && about.contains("Tower"));
+        assertEquals("the game's line has no number after it", "", text(grid, R.id.page_count));
+        assertEquals("a screen reader still hears the page's name", grid.getString(R.string.console_all_games_title),
+                String.valueOf(grid.findViewById(R.id.page_title).getContentDescription()));
         View next = HomeShellTest.focusAfter(grid, list(grid).getFocusedChild(), View.FOCUS_RIGHT);
         next.requestFocus();
         settle();
         assertEquals("Hades", text(grid, R.id.page_name));
+        assertTrue(text(grid, R.id.page_title), text(grid, R.id.page_title).startsWith("Epic"));
         View head = grid.findViewById(R.id.all_games_header);
         assertTrue("the first row is under the head",
                 at(list(grid).getFocusedChild())[1] >= at(head)[1] + head.getHeight());
+    }
+
+    /** Covers without names say as little during a search: the head goes on under the field, without the filters. */
+    @Test
+    public void onATelevisionASearchStillNamesTheGameTheKeysAreOn() {
+        tower(DOOM, HADES, PORTAL);
+        Grid grid = open(null);
+        assertNotNull(list(grid).getFocusedChild());
+        grid.findViewById(R.id.home_search).performClick();
+        ((android.widget.EditText) grid.findViewById(R.id.home_search_field)).setText("por");
+        settle();
+        View head = grid.findViewById(R.id.all_games_header), bar = grid.findViewById(R.id.home_search_bar);
+        View filters = grid.findViewById(R.id.all_games_dropdown_scroll);
+        assertEquals(View.VISIBLE, head.getVisibility());
+        assertEquals("no filters under a search", View.GONE, filters.getVisibility());
+        View card = list(grid).getChildAt(0);
+        card.requestFocus();
+        settle();
+        assertEquals("Portal", text(grid, R.id.page_name));
+        assertTrue(text(grid, R.id.page_title), text(grid, R.id.page_title).startsWith("Steam"));
+        assertTrue("the head is under the field", at(head)[1] >= at(bar)[1] + bar.getHeight());
+        assertTrue("and the covers under the head", at(list(grid).getChildAt(0))[1] >= at(head)[1] + head.getHeight());
+        View up = card.focusSearch(View.FOCUS_UP);
+        assertTrue("Up goes back to the field", up != null && isInside(bar, up));
+
+        grid.getOnBackPressedDispatcher().onBackPressed();
+        settle();
+        assertEquals(View.VISIBLE, filters.getVisibility());
+        assertEquals(View.VISIBLE, head.getVisibility());
     }
 
     /** The cover that has the keys can say its name while the page is being laid out: the number stays beside the title. */

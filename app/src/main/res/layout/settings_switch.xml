@@ -2,7 +2,7 @@
 <!-- A row's switch. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical">
-    <!-- Why a switch cannot be used: shown only on a disabled row (MaterialSwitchPreference). -->
+    <!-- The whole explanation, where the row's line leaves some of it out, and why a switch cannot be used (MaterialSwitchPreference). -->
     <ImageButton android:id="@+id/preference_info" style="@style/ToolbarIcon"
         android:src="@drawable/ic_info" android:visibility="gone"
         android:focusable="false" android:importantForAccessibility="no" />

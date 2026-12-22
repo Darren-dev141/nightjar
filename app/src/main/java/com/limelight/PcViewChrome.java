@@ -435,11 +435,12 @@ final class PcViewChrome {
         PcView.ComputerObject computer = item instanceof PcView.ComputerObject ? (PcView.ComputerObject) item : null;
         TextView hint = view.findViewById(R.id.pc_options_hint);
         if (hintSource == null) return;
-        boolean options = form == GlassForm.TELEVISION && pcList instanceof AdaptiveGridView
-                && ((AdaptiveGridView) pcList).isActionMarked();
         String more = view.getString(R.string.console_hint_options);
-        CharSequence line = computer == null ? null : HomeHints.line(view, hintSource, hintVendor,
-                options ? more : goWord(computer), options ? null : more);
+        boolean marked = form == GlassForm.TELEVISION && pcList instanceof AdaptiveGridView
+                && ((AdaptiveGridView) pcList).isActionMarked();
+        CharSequence go = computer == null ? null : marked ? more : goWord(computer);
+        // Where OK opens the options, the key for them has nothing to add.
+        CharSequence line = computer == null ? null : HomeHints.line(view, hintSource, hintVendor, go, more.contentEquals(go == null ? "" : go) ? null : more);
         setSelectionText(hint, line != null ? line : "");
     }
 
@@ -462,7 +463,9 @@ final class PcViewChrome {
         if (LaunchPolicy.resumesOnPcTap(quickResume, state == PcGridAdapter.RowState.RUNNING)) {
             return view.getString(R.string.applist_menu_resume);
         }
-        if (state == PcGridAdapter.RowState.RUNNING) return view.getString(R.string.console_hint_open);
+        if (state == PcGridAdapter.RowState.RUNNING) {
+            return view.getString(PcGridAdapter.opensMenu(view, state) ? R.string.console_hint_options : R.string.console_hint_open);
+        }
         int word = PcGridAdapter.actionWord(view, computer);
         return word == 0 ? null : view.getString(word);
     }

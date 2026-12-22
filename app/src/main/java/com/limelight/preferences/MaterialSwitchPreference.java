@@ -19,8 +19,8 @@ import java.lang.ref.WeakReference;
 /**
  * A settings switch: its name, one muted line and the switch. The line is android:summary, or else the first sentence of the
  * android:dialogMessage explanation, so a list explains itself without buttons beside every switch. All of the explanation opens
- * from the row: a long press, Right or F1, and a screen reader's action. A switch that cannot be used shows a button for it, since
- * the explanation says why and a disabled row takes no long press.
+ * from the row: a long press, Right or F1, and a screen reader's action. A button for it stands beside a switch whose explanation
+ * says more than the line, and beside one that cannot be used, since the explanation says why and a disabled row takes no long press.
  */
 public class MaterialSwitchPreference extends SwitchPreference {
     private static final String ANDROID_SCHEMA_URL = "http://schemas.android.com/apk/res/android";
@@ -83,7 +83,8 @@ public class MaterialSwitchPreference extends SwitchPreference {
             line.setVisibility(View.VISIBLE);
         }
         ImageButton info = view.findViewById(R.id.preference_info);
-        info.setVisibility(showExplanation == null || isEnabled() ? View.GONE : View.VISIBLE);
+        boolean more = explanation != null && (line == null || HelpLine.leavesOut(line.getText(), explanation));
+        info.setVisibility(more || (explanation != null && !isEnabled()) ? View.VISIBLE : View.GONE);
         info.setContentDescription(getContext().getString(R.string.setting_help, getTitle()));
         info.setOnClickListener(showExplanation == null ? null : v -> showExplanation.run());
         // The explanation also says why a switch is unavailable, so it still opens on a disabled row,

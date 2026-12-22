@@ -949,7 +949,7 @@ public final class StreamMenu {
         return modulePage.colourTexts();
     }
 
-    List<MaterialButton> colourButtons() {
+    List<TileGrid.Tile> colourButtons() {
         return modulePage.colourButtons();
     }
 

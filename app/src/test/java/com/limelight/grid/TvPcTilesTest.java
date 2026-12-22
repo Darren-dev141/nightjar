@@ -143,6 +143,26 @@ public class TvPcTilesTest {
         assertEquals("the action stays in its place meanwhile", R.string.files_refresh, PcGridAdapter.actionWord(screen, away));
     }
 
+    /** The keys stop at the card as a whole, so a TV shows no gear they cannot reach; a phone's fingers can. */
+    @Test
+    public void onlyATouchScreensCardHasTheGear() {
+        MotionTest.Screen screen = screen();
+        assertEquals(View.GONE, gear(screen).getVisibility());
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port-notelevision-xxhdpi")
+    public void aPhonesCardHasTheGear() {
+        MotionTest.Screen screen = screen();
+        assertEquals(View.VISIBLE, gear(screen).getVisibility());
+    }
+
+    private static View gear(MotionTest.Screen screen) {
+        PcGridAdapter adapter = new PcGridAdapter(screen, PreferenceConfiguration.readPreferences(screen));
+        adapter.addComputer(pc("den", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED, null));
+        return bind(screen, adapter, 0).findViewById(R.id.grid_settings);
+    }
+
     private static View bind(MotionTest.Screen screen, PcGridAdapter adapter, int position) {
         return adapter.getView(position, null, new FrameLayout(screen));
     }
