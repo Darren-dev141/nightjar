@@ -14,7 +14,8 @@
 //! This is only for a game whose period is a whole number of refreshes, two at least (30 fps on 60 Hz; 24, 30 and 40
 //! on 120 Hz), and steady: the last [`LONG`] picture times lie on a line. Everything else keeps the caller's
 //! own rule from the first picture that leaves the line: a game at the stream's full rate, one at 40 or 50 fps on
-//! 60 Hz (measured, nothing helps there), one whose rate swings, and the pointer and menus of a desktop.
+//! 60 Hz (measured, nothing helps there), one whose rate swings (a slow swing counts as steady only where it rests
+//! on such a rate for seconds), and the pointer and menus of a desktop.
 
 use std::collections::VecDeque;
 
@@ -55,7 +56,9 @@ pub enum Hold {
     #[default]
     Firm,
     /// Lowest latency: four late ones, and back after a quarter of a second without one within 0.25 ms. Over all
-    /// places in the refresh that is 1 to 3 ms on average, half of what `Firm` costs with little jitter.
+    /// places in the refresh that is 1 to 3 ms on average, half of what `Firm` costs with little jitter. A stream
+    /// can stay at one place for minutes: where pictures come right on the limit it is about 10 ms on 60 Hz (13 with
+    /// `Firm`), and that is the place that is uneven most without it.
     Gentle,
 }
 

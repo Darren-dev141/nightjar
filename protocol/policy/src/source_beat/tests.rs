@@ -59,6 +59,8 @@ struct Outcome {
     /// Share of the pictures placed by the rhythm, and how often it began or ended.
     followed: f64,
     switches: u32,
+    /// Pictures nobody saw, because the next one took the same refresh.
+    lost: u32,
 }
 
 /// Pictures as (host time, ready time).
@@ -119,7 +121,7 @@ fn run(case: Case, phase: i64, hold: Option<Hold>) -> Outcome {
             out.longest_hold = out.longest_hold.max(plan.hold_ns);
             out.followed += 1.0 / all.len() as f64;
             assert!(plan.vsync_ns >= taken && plan.vsync_ns - lead > ready_ns);
-            slots.reset();
+            slots.claim(plan.vsync_ns, iv);
             plan.vsync_ns
         } else {
             slots.plan(ready_ns, screen.vsync_ns, iv, lead).vsync_ns
@@ -129,6 +131,7 @@ fn run(case: Case, phase: i64, hold: Option<Hold>) -> Outcome {
         taken = vsync;
         if shown.last().is_some_and(|last| last.1 == vsync) {
             shown.pop();
+            out.lost += 1;
         }
         shown.push((source_ns, vsync, ready_ns));
     }
@@ -144,6 +147,11 @@ fn run(case: Case, phase: i64, hold: Option<Hold>) -> Outcome {
     out
 }
 
+/// A game between 40 and 60 fps, there and back in `turn_ms`.
+fn swing_fps(at: f64, turn_ms: f64) -> f64 {
+    50.0 + 10.0 * (at / turn_ms * std::f64::consts::TAU).sin()
+}
+
 /// Every place in the refresh the pictures can arrive at: the mean, and the worst for the holds.
 fn sweep(case: Case, hold: Option<Hold>) -> (Outcome, f64) {
     let all: Vec<_> = (0..PHASES).map(|phase| run(case, phase, hold)).collect();
@@ -154,6 +162,7 @@ fn sweep(case: Case, hold: Option<Hold>) -> (Outcome, f64) {
         longest_hold: all.iter().map(|run| run.longest_hold).max().unwrap(),
         followed: mean(|run| run.followed),
         switches: all.iter().map(|run| run.switches).max().unwrap(),
+        lost: all.iter().map(|run| run.lost).sum(),
     };
     (
         outcome,
@@ -194,6 +203,7 @@ fn a_steady_slower_game_keeps_its_rhythm_wherever_it_lies_in_the_refresh() {
         assert!(gentle.wait_ms - today.wait_ms < 3.0, "{name}: {gentle:?}");
         for run in [firm, gentle] {
             assert!(run.followed > 0.85 && run.switches == 1, "{name}: {run:?}");
+            assert!(run.lost <= today.lost, "{name}: {run:?} {today:?}");
             assert!(run.longest_hold <= (1e9 / hz) as i64, "{name}: {run:?}");
         }
         // No place in the refresh costs more than the share, on top of the wait for the first refresh.
@@ -220,6 +230,7 @@ fn an_uneven_emulator_at_30_fps_on_a_60_hz_pc_gets_steadier() {
         let (firm, _) = sweep(case, Some(Hold::Firm));
         eprintln!("{hz} Hz: today {today:?}\n  firm {firm:?}");
         assert!(firm.uneven <= today.uneven, "{hz} Hz: {firm:?} {today:?}");
+        assert!(firm.lost <= today.lost, "{hz} Hz: {firm:?} {today:?}");
         assert!(firm.wait_ms - today.wait_ms < 500.0 / hz, "{hz} Hz");
         // Now and then, not back and forth: once in five seconds at most.
         assert!(firm.switches <= 16, "{hz} Hz: {firm:?}");
@@ -228,10 +239,7 @@ fn an_uneven_emulator_at_30_fps_on_a_60_hz_pc_gets_steadier() {
 
 #[test]
 fn everything_else_is_left_to_the_callers_rule() {
-    let swing: Pattern = |at, dice| {
-        let fps = 50.0 + 10.0 * (at / 7000.0 * std::f64::consts::TAU).sin();
-        1000.0 / fps + 0.5 * dice.normal()
-    };
+    let swing: Pattern = |at, dice| 1000.0 / swing_fps(at, 7000.0) + 0.5 * dice.normal();
     let steps: Pattern = |at, _| {
         if (at / 1500.0) as i64 % 2 == 0 {
             1000.0 / 60.0
@@ -240,7 +248,7 @@ fn everything_else_is_left_to_the_callers_rule() {
         }
     };
     let pointer: Pattern = |_, dice| 8.0 + 60.0 * dice.unit();
-    let cases: [(&str, f64, f64, Pattern); 11] = [
+    let cases: [(&str, f64, f64, Pattern); 12] = [
         ("60 in 60 on 60", 60.0, 60.0, |_, _| 1000.0 / 60.0),
         ("59.94 in 60 on 120", 120.0, 60.0, |_, _| 1000.0 / 59.94),
         ("120 in 120 on 120", 120.0, 120.0, |_, _| 1000.0 / 120.0),
@@ -248,6 +256,7 @@ fn everything_else_is_left_to_the_callers_rule() {
         ("50 on 60", 60.0, 60.0, |_, _| 1000.0 / 50.0),
         ("45 on 120", 120.0, 60.0, |_, _| 1000.0 / 45.0),
         ("swinging on 60", 60.0, 60.0, swing),
+        ("swinging on 90", 90.0, 90.0, swing),
         ("swinging on 120", 120.0, 60.0, swing),
         ("swinging on 144", 144.0, 60.0, swing),
         ("60 and 45 in turn on 120", 120.0, 60.0, steps),
@@ -262,6 +271,56 @@ fn everything_else_is_left_to_the_callers_rule() {
         };
         let (run, _) = sweep(case, Some(Hold::Firm));
         assert_eq!(run.switches, 0, "{name}: {run:?}");
+    }
+}
+
+#[test]
+fn a_slow_swing_is_followed_only_where_it_rests_and_never_gets_worse() {
+    let quarter_minute: Pattern = |at, dice| 1000.0 / swing_fps(at, 15_000.0) + 0.5 * dice.normal();
+    let slower: Pattern = |at, dice| 1000.0 / swing_fps(at, 40_000.0) + 0.5 * dice.normal();
+    for (hz, stream_fps) in [(60.0, 60.0), (90.0, 90.0), (120.0, 60.0), (144.0, 60.0)] {
+        for period_ms in [quarter_minute, slower] {
+            let case = Case {
+                hz,
+                stream_fps,
+                period_ms,
+                ..STEADY_30
+            };
+            let (today, _) = sweep(case, None);
+            for hold in [Hold::Firm, Hold::Gentle] {
+                let (run, _) = sweep(case, Some(hold));
+                eprintln!("{hz} Hz {hold:?}: today {today:?}\n  {run:?}");
+                assert!(run.uneven <= today.uneven * 1.02, "{hz} Hz: {run:?}");
+                assert!(run.wait_ms < today.wait_ms + 0.5, "{hz} Hz: {run:?}");
+                assert!(run.lost <= today.lost, "{hz} Hz: {run:?}");
+                assert!(run.followed < 0.15, "{hz} Hz: {run:?}");
+            }
+        }
+    }
+}
+
+/// 30 fps menus and 60 fps play in turn: letting go of a held picture costs one picture at most.
+#[test]
+fn speeding_up_loses_no_more_pictures_than_today() {
+    let turns: Pattern = |at, _| {
+        if (at / 5000.0) as i64 % 2 == 0 {
+            1000.0 / 30.0
+        } else {
+            1000.0 / 60.0
+        }
+    };
+    let case = Case {
+        period_ms: turns,
+        ..STEADY_30
+    };
+    let (today, _) = sweep(case, None);
+    for hold in [Hold::Firm, Hold::Gentle] {
+        let (run, _) = sweep(case, Some(hold));
+        eprintln!("{hold:?}: today {today:?}\n  {run:?}");
+        assert!(run.followed > 0.05, "{run:?}");
+        // Four changes a run; the rest is today's own share at 60 fps on 60 Hz.
+        assert!(run.lost <= today.lost + 4 * PHASES as u32, "{run:?}");
+        assert!(run.uneven < today.uneven, "{run:?}");
     }
 }
 
