@@ -750,8 +750,39 @@ public class SettingsPanesTest {
     }
 
     @Test @Config(qualifiers = WIDE)
-    public void openedWithKeysBesideAPageTheSectionsTakeItFromTheEmptyField() {
-        opensOn(R.id.settings_search);
+    public void openedWithKeysBesideAPageTheSectionsTakeItFromTheScope() {
+        opensOn(R.id.settings_scope);
+    }
+
+    /** The window gave its first focus to the empty field before the sections were there: a real TV opened its keyboard, which kept every key. */
+    @Test @Config(qualifiers = TV)
+    public void onATelevisionTheEmptySearchNeverTakesTheFirstFocus() {
+        theFieldWaitsForTheSections();
+    }
+
+    @Test @Config(qualifiers = WIDE)
+    public void besideAPageTheEmptySearchNeverTakesTheFirstFocus() {
+        theFieldWaitsForTheSections();
+    }
+
+    private static void theFieldWaitsForTheSections() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
+        try {
+            ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).create().start().postCreate(null).resume();
+            try {
+                StreamSettings screen = controller.get();
+                View search = screen.findViewById(R.id.settings_search);
+                assertFalse("the field took the focus before the sections were there", search.requestFocus());
+                screen.getWindow().getDecorView().restoreDefaultFocus();
+                assertFalse("the window gave it to the field", search.hasFocus());
+                controller.visible();
+                settle(screen);
+                assertTrue("the sections have the keys, not " + screen.findViewById(android.R.id.content).findFocus(), sections(screen).hasFocus());
+                assertTrue("later the field is there for the keys again", search.requestFocus());
+            } finally { controller.pause().stop().destroy(); }
+        } finally {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
+        }
     }
 
     private static void opensOn(Integer first) {
