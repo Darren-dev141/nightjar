@@ -15,9 +15,12 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
 /** The bar of a wide window gives up its name where the room is short. */
 @RunWith(RobolectricTestRunner.class)
+// Real text widths decide what has room.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 34, application = Application.class, qualifiers = "w960dp-h540dp-land-television-xhdpi")
 public class ShellTopBarTest {
     private static void layOut(View bar, int width) {

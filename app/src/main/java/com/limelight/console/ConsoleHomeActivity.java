@@ -569,16 +569,23 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         if (up && empty.hasFocus() && recovery.firstAction().isFocused() && !recovery.canScrollVertically(-1)) {
             return close.requestFocus();
         }
-        View stage = findViewById(R.id.home_stage);
         View focused = getWindow().getDecorView().findFocus();
-        boolean onStage = isIn(stage, focused);
-        if (!close.isFocusable() || !onStage && !isIn(list, focused)) return false;
+        boolean onStage = isIn(findViewById(R.id.home_stage), focused);
+        if (!onStage && !isIn(list, focused)) return false;
+        // Where the key would go without the card: its button may be the nearest itself.
+        boolean inReach = close.isFocusable();
+        close.setFocusable(false);
         View next = focused.focusSearch(up ? View.FOCUS_UP : View.FOCUS_DOWN);
-        boolean toStage = isIn(stage, next);
+        close.setFocusable(inReach);
+        // Asked after the search: that brings a stage in which had scrolled away.
+        boolean toStage = isIn(findViewById(R.id.home_stage), next);
         boolean passes;
         if (underStage) passes = up ? !onStage && toStage : onStage && !toStage && isIn(list, next);
         else passes = up && !toStage && !isIn(list, next);
-        if (!passes || !close.requestFocus()) return false;
+        if (!passes) return false;
+        // The first row may have scrolled the card under the bar: its button brings it back when it gets the focus.
+        close.setFocusable(true);
+        if (!close.requestFocus()) return false;
         setupCardCameFrom = new WeakReference<>(up ? focused : next);
         return true;
     }

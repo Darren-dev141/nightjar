@@ -160,7 +160,9 @@ public class HomeShellNavigationTest extends HomeShellCase {
             }
             View now = home.getWindow().getDecorView().findFocus();
             assertNotNull("focus after step " + i + " from " + at, now);
-            if (isInside(home.findViewById(R.id.home_top_row), now)) return now;
+            // A phone has its picker and Search over the page, a wide window the bar.
+            View row = home.findViewById(R.id.home_top_row);
+            if (isInside(row != null ? row : home.findViewById(R.id.shell_bar), now)) return now;
             // A press may only scroll the list to the header above the first row; the next one moves on.
             if (now == at && ++stuck > 2) return at;
             if (now != at) stuck = 0;
@@ -496,6 +498,8 @@ public class HomeShellNavigationTest extends HomeShellCase {
             Object root = ReflectionHelpers.callInstanceMethod(home.getWindow().getDecorView(), "getViewRootImpl");
             ReflectionHelpers.callInstanceMethod(root, "ensureTouchMode", ReflectionHelpers.ClassParameter.from(boolean.class, false));
             home.findViewById(R.id.home_pc).setVisibility(View.VISIBLE);
+            // As the picker does when its first PC comes.
+            com.limelight.ui.ShellBar.onPicker(home.findViewById(R.id.home_pc));
             layOut(home);
             View at = home.findViewById(R.id.shell_settings);
             for (int id : new int[] {R.id.home_search, R.id.home_pc}) {

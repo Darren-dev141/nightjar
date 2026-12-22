@@ -223,8 +223,8 @@ public class HomeSetupCardTest {
             View card = cardAfter(home, nativeHost("tower", "Tower", true));
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertTrue("the card is laid out", card.getHeight() > 0);
-            assertTrue("it stands under the page's top row: " + card.getTranslationY(),
-                    card.getTranslationY() >= home.findViewById(R.id.home_top_row).getBottom());
+            assertTrue("it stands under the page's top row: " + card.getY(),
+                    card.getY() >= home.findViewById(R.id.home_top_row).getBottom());
             assertTrue("the first row leaves the card's height and a gap: " + chrome.setupCardRoom(),
                     chrome.setupCardRoom() > card.getHeight());
             assertEquals("the list's own top stays", top, list.getPaddingTop());
@@ -451,8 +451,12 @@ public class HomeSetupCardTest {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
     }
 
+    /** The first game of the rows. The stage is a row of the list too, and its cover takes the focus: that is not one of them. */
     private static View firstGame(android.view.ViewGroup list) {
-        for (View stop : list.getFocusables(View.FOCUS_DOWN)) if (stop.findViewById(R.id.console_cover_frame) != null) return stop;
+        View stage = list.findViewById(R.id.home_stage);
+        for (View stop : list.getFocusables(View.FOCUS_DOWN)) {
+            if (stop.findViewById(R.id.console_cover_frame) != null && (stage == null || !inside(stage, stop))) return stop;
+        }
         return null;
     }
 

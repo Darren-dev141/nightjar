@@ -141,12 +141,17 @@ final class HomeGridLayoutManager extends GridLayoutManager {
 
     /**
      * A TV keeps a screen's worth of rows above the list's edge laid out: the title over a row that focus comes back up
-     * to is measured where it has to stand, and the top fade has content to dissolve.
+     * to is measured where it has to stand, and the top fade has content to dissolve. The focused card stays laid out wherever it is:
+     * a key can focus one past the edge, and a layout before the scroll to it (a cover arrives) dropped it and its focus.
      */
     @Override
     protected void calculateExtraLayoutSpace(RecyclerView.State state, int[] extraLayoutSpace) {
         super.calculateExtraLayoutSpace(state, extraLayoutSpace);
         if (television) extraLayoutSpace[0] = Math.max(extraLayoutSpace[0], getHeight());
+        View focused = getFocusedChild();
+        if (focused == null) return;
+        extraLayoutSpace[0] = Math.max(extraLayoutSpace[0], getPaddingTop() - getDecoratedTop(focused));
+        extraLayoutSpace[1] = Math.max(extraLayoutSpace[1], getDecoratedBottom(focused) - (getHeight() - getPaddingBottom()));
     }
 
     /** The heading's height over a card in its section's first row, else 0. */

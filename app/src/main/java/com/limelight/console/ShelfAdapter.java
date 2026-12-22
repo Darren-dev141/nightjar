@@ -302,8 +302,11 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
         void bindGame(String shelf, Item item, boolean keepLine) {
             HomeModel.GameCard card = item.game;
             Context context = env.context;
-            if (itemView instanceof com.limelight.ui.CoverCard) ((com.limelight.ui.CoverCard) itemView).reset();
-            setFrameHeight();
+            // A line of the List layout spans the page and keeps the small cover of its layout.
+            if (itemView instanceof com.limelight.ui.CoverCard) {
+                ((com.limelight.ui.CoverCard) itemView).reset();
+                setFrameHeight();
+            }
             image.setImageTintList(null);
             // Set once here, never animated: the art that loads later is drawn through it.
             image.setColorFilter(cover && card.notInstalled() ? NOT_INSTALLED : null);
