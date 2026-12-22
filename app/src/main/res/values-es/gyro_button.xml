@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_gyro_button">Botón del giroscopio</string>
+    <string name="summary_list_gyro_button">Apunta con el giroscopio solo mientras mantienes este botón, o actívalo y desactívalo con él. El botón sigue funcionando en el juego. Si un juego no usa el giroscopio, activa Steam Input para él en el PC.</string>
+    <string name="gyro_button_hold_l2">Mantener L2 (LT)</string>
+    <string name="gyro_button_hold_r2">Mantener R2 (RT)</string>
+    <string name="gyro_button_hold_l1">Mantener L1 (LB)</string>
+    <string name="gyro_button_hold_r1">Mantener R1 (RB)</string>
+    <string name="gyro_button_hold_l3">Mantener L3</string>
+    <string name="gyro_button_hold_r3">Mantener R3</string>
+    <string name="gyro_button_switch_l3">L3 lo activa y lo desactiva</string>
+    <string name="gyro_button_switch_r3">R3 lo activa y lo desactiva</string>
+</resources>

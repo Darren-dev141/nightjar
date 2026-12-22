@@ -123,6 +123,9 @@ public final class NightjarJni {
             boolean receiveCoalescing, int decodeQueueBound,
             boolean wifiKeepAwakeRequested);
 
+    /** {@code list_gyro_button} for the streams started from now on. */
+    public static native void setGyroButton(String button);
+
     public static native void stopConnection();
 
     public static native void interruptConnection();
@@ -347,6 +350,8 @@ public final class NightjarJni {
     public static native boolean sendTextInputRequest(boolean enabled);
 
     public static native boolean sendRateChange(int serial, int bitrateKbps, int fpsMillihz);
+
+    public static native boolean sendScreenChange(int sequence, int panel, int width, int height);
 
     public static native boolean sendStreamDvr(int requestId, int op, int durationSecs);
 
@@ -989,6 +994,11 @@ public final class NightjarJni {
         return nativeUriCall(request);
     }
 
+    public static String gamesOutsideCall(String request) {
+        ensureLibraryLoaded();
+        return nativeGamesOutsideCall(request);
+    }
+
     public static String hdrCalibrationCall(String request) {
         ensureLibraryLoaded();
         return nativeHdrCalibrationCall(request);
@@ -1012,6 +1022,8 @@ public final class NightjarJni {
     private static native String nativeCapabilitiesCall(String request);
 
     private static native String nativeUriCall(String request);
+
+    private static native String nativeGamesOutsideCall(String request);
 
     private static native String nativeHdrCalibrationCall(String request);
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_gyro_button">Pulsante del giroscopio</string>
+    <string name="summary_list_gyro_button">Mira con il giroscopio solo mentre tieni premuto questo pulsante, oppure attivalo e disattivalo con esso. Il pulsante continua a funzionare nel gioco. Se un gioco ignora il giroscopio, attiva Steam Input per quel gioco sul PC.</string>
+    <string name="gyro_button_hold_l2">Tieni premuto L2 (LT)</string>
+    <string name="gyro_button_hold_r2">Tieni premuto R2 (RT)</string>
+    <string name="gyro_button_hold_l1">Tieni premuto L1 (LB)</string>
+    <string name="gyro_button_hold_r1">Tieni premuto R1 (RB)</string>
+    <string name="gyro_button_hold_l3">Tieni premuto L3</string>
+    <string name="gyro_button_hold_r3">Tieni premuto R3</string>
+    <string name="gyro_button_switch_l3">L3 lo attiva e lo disattiva</string>
+    <string name="gyro_button_switch_r3">R3 lo attiva e lo disattiva</string>
+</resources>

@@ -1,9 +1,11 @@
 //! Blocking HTTP/1.1 over TCP, or over TLS with the client certificate and a pinned server
 //! certificate, as NvHTTP.java configures OkHttp.
 
+mod kept;
 mod tls;
 mod transfer;
 
+pub(crate) use kept::{After, Kept, idle_time, learn};
 pub(crate) use tls::{io_tls_error, tls_config, tls_config_observe_server_cert, tls_error};
 use transfer::{CONTINUE_WAIT, ContinueBy, continue_elapsed};
 #[cfg(test)]
@@ -39,7 +41,8 @@ pub(super) fn user_agent() -> &'static str {
     USER_AGENT.get().map_or("Nightjar", String::as_str)
 }
 
-/// A host address: an IP literal (IPv6 may carry a numeric `%scope`) or a host name.
+/// A host address: an IP literal (IPv6 may carry a `%scope`, the number of an interface or, except
+/// on Windows, its name) or a host name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Host {
     /// Without brackets or scope.
@@ -63,7 +66,11 @@ impl Host {
         let scope_id = match scope {
             Some(scope) => scope
                 .parse()
-                .map_err(|_| Error::InvalidArgument(format!("unsupported IPv6 scope: {scope}")))?,
+                .ok()
+                .or_else(|| Some(crate::wol::scope_id_from_name(scope)).filter(|id| *id != 0))
+                .ok_or_else(|| {
+                    Error::InvalidArgument(format!("unsupported IPv6 scope: {scope}"))
+                })?,
             None => 0,
         };
         // An IPv4-mapped IPv6 literal is used as plain IPv4.
@@ -1143,6 +1150,29 @@ fn open(
     head: &str,
     continue_by: Option<&ContinueBy>,
 ) -> Result<(Box<dyn Stream>, SocketAddr), Error> {
+    let (tcp, peer) = socket(request, tcp, abort, deadline, write_timeout, continue_by)?;
+    let mut stream: Box<dyn Stream> = match &request.tls {
+        None => Box::new(tcp),
+        Some(config) => Box::new(handshake(config, request.host, peer, tcp)?),
+    };
+    stream.write_all(head.as_bytes()).map_err(io_tls_error)?;
+    if let Some(continue_by) = continue_by {
+        continue_by.set(Some(std::time::Instant::now() + CONTINUE_WAIT));
+    }
+    Ok((stream, peer))
+}
+
+type TlsStream = StreamOwned<ClientConnection, DeadlineSocket>;
+
+/// A connected socket with the request's timeouts, and the host's address.
+fn socket(
+    request: &Request<'_>,
+    tcp: TcpStream,
+    abort: Arc<Abort>,
+    deadline: Deadline,
+    write_timeout: Option<Duration>,
+    continue_by: Option<&ContinueBy>,
+) -> Result<(DeadlineSocket, SocketAddr), Error> {
     let peer = tcp.peer_addr()?;
     tcp.set_read_timeout(request.timeouts.read)?;
     tcp.set_write_timeout(write_timeout)?;
@@ -1165,26 +1195,25 @@ fn open(
         continue_by: continue_by.cloned(),
         capped: false,
     };
-    let mut stream: Box<dyn Stream> = match &request.tls {
-        None => Box::new(tcp),
-        Some(config) => {
-            let name = tls_server_name(request.host, peer);
-            let connection = ClientConnection::new(config.clone(), name).map_err(tls_error)?;
-            let mut stream = StreamOwned::new(connection, tcp);
-            while stream.conn.is_handshaking() {
-                stream
-                    .conn
-                    .complete_io(&mut stream.sock)
-                    .map_err(io_tls_error)?;
-            }
-            Box::new(stream)
-        }
-    };
-    stream.write_all(head.as_bytes()).map_err(io_tls_error)?;
-    if let Some(continue_by) = continue_by {
-        continue_by.set(Some(std::time::Instant::now() + CONTINUE_WAIT));
+    Ok((tcp, peer))
+}
+
+fn handshake(
+    config: &Arc<ClientConfig>,
+    host: &Host,
+    peer: SocketAddr,
+    tcp: DeadlineSocket,
+) -> Result<TlsStream, Error> {
+    let name = tls_server_name(host, peer);
+    let connection = ClientConnection::new(config.clone(), name).map_err(tls_error)?;
+    let mut stream = StreamOwned::new(connection, tcp);
+    while stream.conn.is_handshaking() {
+        stream
+            .conn
+            .complete_io(&mut stream.sock)
+            .map_err(io_tls_error)?;
     }
-    Ok((stream, peer))
+    Ok(stream)
 }
 
 fn request_head(request: &Request<'_>, body: Option<Body<'_>>) -> String {
@@ -1209,8 +1238,19 @@ fn head_with_headers(
     extra_headers: &[(&str, &str)],
     body: Option<(&str, u64)>,
 ) -> Result<String, Error> {
+    head_on("close", method, request, extra_headers, body)
+}
+
+/// [`head_with_headers`] with its `Connection` field.
+fn head_on(
+    connection: &str,
+    method: &str,
+    request: &Request<'_>,
+    extra_headers: &[(&str, &str)],
+    body: Option<(&str, u64)>,
+) -> Result<String, Error> {
     let mut head = format!(
-        "{method} /{} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\nUser-Agent: {}\r\n",
+        "{method} /{} HTTP/1.1\r\nHost: {}:{}\r\nConnection: {connection}\r\nUser-Agent: {}\r\n",
         request.target,
         request.host.url_host(),
         request.port,
@@ -1248,6 +1288,20 @@ struct DeadlineSocket {
 }
 
 impl DeadlineSocket {
+    /// Takes the timeouts of the next request on a kept connection.
+    fn start(
+        &mut self,
+        request: &Request<'_>,
+        deadline: Option<std::time::Instant>,
+    ) -> Result<(), Error> {
+        self.deadline = deadline;
+        self.read_timeout = request.timeouts.read;
+        self.write_timeout = Some(write_timeout(request));
+        self.socket.set_read_timeout(self.read_timeout)?;
+        self.socket.set_write_timeout(self.write_timeout)?;
+        Ok(())
+    }
+
     fn remaining(&self) -> std::io::Result<Option<Duration>> {
         self.deadline
             .map(|deadline| {

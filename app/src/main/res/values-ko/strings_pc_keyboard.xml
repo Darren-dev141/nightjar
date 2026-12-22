@@ -10,4 +10,11 @@
     <string name="pc_keyboard_size_title">키보드 크기</string>
     <string name="pc_keyboard_opacity_title">키보드 불투명도</string>
     <string name="pc_keyboard_layout_fr">프랑스어(AZERTY)</string>
+    <string name="pc_keyboard_function_title">기능 키 표시</string>
+    <string name="pc_keyboard_function_summary">화면 PC 키보드의 Esc와 F1–F12입니다. 끄면 다른 키가 커지고 Esc는 숫자 줄이나 Ctrl 옆으로 이동합니다.</string>
+    <string name="pc_keyboard_numbers_title">숫자 줄 표시</string>
+    <string name="pc_keyboard_numbers_summary">화면 PC 키보드의 글자 위에 있는 숫자와 기호입니다. 끄면 다른 키가 커지고 Backspace는 맨 아래 글자 줄 끝으로 이동합니다.</string>
+    <string name="pc_keyboard_navigation_title">탐색 키와 화살표 표시</string>
+    <string name="pc_keyboard_navigation_summary">화면 PC 키보드의 화살표, Home, End, Page Up, Page Down, Delete입니다. 끄면 다른 키가 커집니다.</string>
+    <string name="pc_keyboard_keys">키</string>
 </resources>

@@ -2,7 +2,7 @@
 <resources>
     <string name="gpu_driver_title">Власний драйвер GPU</string>
     <string name="gpu_driver_system">Системний драйвер GPU</string>
-    <string name="gpu_driver_explanation">Завантажує власний ZIP-архів драйвера Vulkan для Adreno або Mali (MediaTek) (із meta.json та бібліотеками arm64) для PyroWave і рендерингу Vulkan. Використовуйте лише надійні пакети, що відповідають вашому GPU й версії Android. Застосовується з наступної трансляції лише для Nightjar і повертається до системного драйвера після помилки завантаження або збою.</string>
+    <string name="gpu_driver_explanation">Завантажує власний драйвер Vulkan для Adreno або Mali (MediaTek) у ZIP-архіві (з meta.json і бібліотеками arm64) для PyroWave і рендерингу через Vulkan. Використовуйте лише пакети, яким довіряєте і які підходять до вашого GPU та версії Android. Діє з наступної трансляції й лише в Nightjar; після помилки завантаження або збою повертається системний драйвер.</string>
     <string name="gpu_driver_unsupported">Для власних драйверів потрібні Android 10 або новіший, 64-бітний застосунок arm64 і GPU Adreno або Mali (MediaTek). Цей пристрій використовує системний драйвер GPU.</string>
     <string name="gpu_driver_system_fallback">Використовується системний драйвер GPU після збою власного драйвера.</string>
     <string name="gpu_driver_import">Імпортувати ZIP драйвера</string>

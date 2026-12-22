@@ -24,6 +24,7 @@ use nightjar_policy::http::{App, ServerInfo};
 
 use crate::app::{AddedPc, Event, send_event};
 use crate::logf;
+use crate::pairing::Attempts;
 
 /// Disk budget for cached box-art thumbnails under `<data_dir>/covers/` (40 MiB).
 const COVER_DISK_BUDGET: u64 = 40 * 1024 * 1024;
@@ -164,6 +165,8 @@ pub struct Hosts {
     adding: Arc<Mutex<HashSet<EndpointSlot>>>,
     /// The PCs being read again on a worker, and whether another read was asked for meanwhile.
     refreshing: Arc<Mutex<HashMap<String, bool>>>,
+    /// The pairing the player waits for; Cancel ends it.
+    pub pairing: Attempts,
     covers: Sender<CoverJob>,
 }
 
@@ -205,6 +208,7 @@ impl Hosts {
             search: Search::default(),
             adding: Arc::new(Mutex::new(HashSet::new())),
             refreshing: Arc::new(Mutex::new(HashMap::new())),
+            pairing: Attempts::default(),
             covers,
         };
         hosts.search_again();
@@ -360,28 +364,37 @@ impl Hosts {
     }
 
     /// Pairs with a PIN the person types into the PC (Sunshine's PIN page), or with the one-time PIN
-    /// and passphrase the PC's web page made.
+    /// and passphrase the PC's web page made. Ends the pairing before.
     pub fn pair(&self, uuid: &str, secret: PairSecret) {
         let manager = self.manager.clone();
         let events = self.events.clone();
         let uuid = uuid.to_owned();
         let reach = manager.get_snapshot(&uuid);
+        let pairing = self.pairing.clone();
+        let attempt = pairing.begin();
         std::thread::spawn(move || {
-            let result = (|| -> Result<(), String> {
-                let reach = reach.ok_or(tr("This PC is no longer in your list."))?;
-                let client = request_client(&manager, &reach)?;
-                let der = execute_pair_for_entry(&client, &secret, &reach.entry, false)
-                    .map_err(|kind| pair_failure(kind, client.take_pairing_refusal()))?;
-                manager
-                    .save_pairing(&reach, &der)
-                    .map_err(|e| e.to_string())?;
-                manager.poll_host(&uuid, true);
-                Ok(())
-            })();
-            if let Err(e) = &result {
-                logf!("pairing failed: {e}");
+            let result = reach
+                .ok_or_else(|| tr("This PC is no longer in your list.").to_owned())
+                .and_then(|reach| {
+                    pair_selected(&manager, &pairing, attempt, &reach, |client| {
+                        execute_pair_for_entry(client, &secret, &reach.entry, false)
+                            .map_err(|kind| pair_failure(kind, client.take_pairing_refusal()))
+                    })
+                });
+            match &result {
+                Ok(()) => {
+                    manager.poll_host(&uuid, true);
+                }
+                Err(e) => logf!("pairing failed: {e}"),
             }
-            send_event(&events, Event::Paired { uuid, result });
+            send_event(
+                &events,
+                Event::Paired {
+                    uuid,
+                    attempt,
+                    result,
+                },
+            );
         });
     }
 
@@ -542,6 +555,27 @@ impl Hosts {
         crate::stream::spawn_host_teardown(move || {
             let result = client.and_then(crate::quit::quit_app);
             send_event(&events, Event::Quit { uuid, result });
+        });
+    }
+
+    /// Asks the game's store on the PC to update it. No stream starts.
+    pub fn update_game(&self, uuid: &str, install_id: String, store: String, title: String) {
+        let events = self.events.clone();
+        let uuid = uuid.to_owned();
+        let client = self.client(&uuid);
+        std::thread::spawn(move || {
+            let result = client
+                .and_then(|client| client.update_game(&install_id).map_err(|e| e.to_string()))
+                .map(|reply| reply.asked);
+            send_event(
+                &events,
+                Event::GameUpdate {
+                    uuid,
+                    store,
+                    title,
+                    result,
+                },
+            );
         });
     }
 
@@ -942,6 +976,28 @@ fn typed_address(endpoint: &EndpointSlot) -> String {
     }
 }
 
+/// Runs `handshake` with the PC `selected` and saves the certificate it proved, unless `attempt`
+/// was cancelled before.
+fn pair_selected(
+    manager: &HostManager,
+    pairing: &Attempts,
+    attempt: u64,
+    selected: &HostSnapshot,
+    handshake: impl FnOnce(&HostClient) -> Result<Vec<u8>, String>,
+) -> Result<(), String> {
+    // Nobody reads this one: the answer of a cancelled attempt is dropped.
+    let cancelled = || "Cancelled.".to_owned();
+    let client = request_client(manager, selected)?;
+    if !pairing.asks_with(attempt, client.canceller()) {
+        return Err(cancelled());
+    }
+    let der = handshake(&client)?;
+    pairing
+        .save(attempt, || manager.save_pairing(selected, &der))
+        .ok_or_else(cancelled)?
+        .map_err(|e| e.to_string())
+}
+
 /// Why the pairing failed, with the PC's own `said` reason where it gives a better one.
 fn pair_failure(kind: PairFailureKind, said: Option<String>) -> String {
     words::pair_failure_text(pair_failure_advice(kind), kind, said)
@@ -1092,6 +1148,7 @@ mod tests {
             search: Search::default(),
             adding: Arc::default(),
             refreshing: Arc::default(),
+            pairing: Attempts::default(),
             covers: std::sync::mpsc::channel().0,
         };
         let mut entry = HostEntry::default();
@@ -1120,6 +1177,54 @@ mod tests {
     }
 
     #[test]
+    fn a_cancelled_pairing_ends_its_requests_and_saves_no_certificate() {
+        let dir = std::env::temp_dir().join(format!("nightjar-webos-pair-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let manager = HostManager::open(&dir, None).expect("open");
+        let mut entry = HostEntry::default();
+        entry.shared.unique_id = "pc".into();
+        entry.local_endpoint = EndpointSlot::new("192.0.2.5", 47989);
+        entry.sync_shared_from_slots();
+        manager.upsert_tuple(entry);
+        let selected = manager.get_snapshot("pc").expect("known");
+        let saved = || {
+            let pc = manager.get_snapshot("pc").expect("known");
+            pc.entry.server_certificate_der()
+        };
+        let pairing = Attempts::default();
+
+        // Cancelled while the PC waits for the PIN, which somebody then types all the same.
+        let first = pairing.begin();
+        let ended = pair_selected(&manager, &pairing, first, &selected, |client| {
+            assert!(!client.is_cancelled());
+            pairing.cancel();
+            assert!(client.is_cancelled(), "the PC is no longer asked");
+            Ok(vec![1, 2, 3])
+        });
+        assert!(ended.is_err());
+        assert_eq!(saved(), None);
+
+        // Cancelled before the worker got to it: the PC is not asked at all.
+        let second = pairing.begin();
+        let third = pairing.begin();
+        let ended = pair_selected(&manager, &pairing, second, &selected, |_| {
+            panic!("a cancelled pairing asked the PC")
+        });
+        assert!(ended.is_err());
+        assert_eq!(saved(), None);
+
+        // The one that counts is saved.
+        pair_selected(&manager, &pairing, third, &selected, |client| {
+            assert!(!client.is_cancelled());
+            Ok(vec![1, 2, 3])
+        })
+        .expect("paired");
+        assert_eq!(saved(), Some(vec![1, 2, 3]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_choice_that_could_not_be_saved_outlives_the_next_poll() {
         let dir =
             std::env::temp_dir().join(format!("nightjar-webos-unsaved-{}", std::process::id()));
@@ -1131,6 +1236,7 @@ mod tests {
             search: Search::default(),
             adding: Arc::default(),
             refreshing: Arc::default(),
+            pairing: Attempts::default(),
             covers: std::sync::mpsc::channel().0,
         };
         let mut entry = HostEntry::default();

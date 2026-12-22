@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat;
 
 import com.limelight.R;
 import com.limelight.binding.input.StartRadialWheelState;
+import com.limelight.binding.input.WheelSlots;
 
 import java.util.Locale;
 
@@ -68,6 +69,10 @@ public final class RadialQuickWheelView extends View {
 
     private final String[] labels = new String[StartRadialWheelState.SECTOR_COUNT];
     private final boolean[] enabled = new boolean[StartRadialWheelState.SECTOR_COUNT];
+    /** The places that end the stream or the game: red, and counted down. */
+    private final boolean[] danger = new boolean[StartRadialWheelState.SECTOR_COUNT];
+    /** In the settings: no scrim, and the hub only names the place. */
+    private boolean editing;
     private int selectedSector = StartRadialWheelState.SECTOR_NONE;
     private boolean disconnectCountdown;
     private long disconnectRemainingMs;
@@ -211,15 +216,10 @@ public final class RadialQuickWheelView extends View {
     public void refreshDefaultLabels(boolean screenshotAvailable, boolean dvrAvailable,
                                      boolean micAvailable, boolean micMuted) {
         Context ctx = getContext();
-        labels[StartRadialWheelState.Sector.CONTROL_CENTER.index] = ctx.getString(R.string.radial_wheel_control_center);
-        labels[StartRadialWheelState.Sector.MOUSE_EMULATION.index] = ctx.getString(R.string.radial_wheel_mouse);
-        labels[StartRadialWheelState.Sector.KEYBOARD.index] = ctx.getString(R.string.radial_wheel_keyboard);
-        labels[StartRadialWheelState.Sector.HUD_CYCLE.index] = ctx.getString(R.string.radial_wheel_hud);
-        labels[StartRadialWheelState.Sector.SCREENSHOT.index] = ctx.getString(R.string.radial_wheel_screenshot);
-        labels[StartRadialWheelState.Sector.SAVE_CLIP.index] = ctx.getString(R.string.radial_wheel_save_clip);
-        labels[StartRadialWheelState.Sector.MIC_MUTE.index] = ctx.getString(
-                micMuted ? R.string.radial_wheel_mic_unmute : R.string.radial_wheel_mic_mute);
-        labels[StartRadialWheelState.Sector.DISCONNECT.index] = ctx.getString(R.string.radial_wheel_disconnect);
+        for (StartRadialWheelState.Sector sector : StartRadialWheelState.Sector.values()) {
+            labels[sector.index] = ctx.getString(actionLabel(sector, micMuted));
+            danger[sector.index] = sector == StartRadialWheelState.Sector.DISCONNECT;
+        }
 
         enabled[StartRadialWheelState.Sector.CONTROL_CENTER.index] = true;
         enabled[StartRadialWheelState.Sector.MOUSE_EMULATION.index] = true;
@@ -231,6 +231,55 @@ public final class RadialQuickWheelView extends View {
         enabled[StartRadialWheelState.Sector.DISCONNECT.index] = true;
         updateAccessibilityDescription();
         invalidate();
+    }
+
+    private static int actionLabel(StartRadialWheelState.Sector sector, boolean micMuted) {
+        switch (sector) {
+            case CONTROL_CENTER: return R.string.radial_wheel_control_center;
+            case MOUSE_EMULATION: return R.string.radial_wheel_mouse;
+            case KEYBOARD: return R.string.radial_wheel_keyboard;
+            case HUD_CYCLE: return R.string.radial_wheel_hud;
+            case SCREENSHOT: return R.string.radial_wheel_screenshot;
+            case SAVE_CLIP: return R.string.radial_wheel_save_clip;
+            case MIC_MUTE: return micMuted ? R.string.radial_wheel_mic_unmute : R.string.radial_wheel_mic_mute;
+            default: return R.string.radial_wheel_disconnect;
+        }
+    }
+
+    /** What a place says, as the wheel shows it: a wheel action's label may hold its own line break. */
+    public static String label(Context context, WheelSlots.Seat seat, boolean micMuted) {
+        switch (seat.kind) {
+            case ACTION: return context.getString(actionLabel(seat.action, micMuted));
+            case TILE: {
+                int tile = StreamMenuCatalog.tileLabel(seat.name);
+                return tile == 0 ? seat.name : context.getString(tile);
+            }
+            case KEYS: return context.getString(StreamMenu.builtInLabel(seat.id));
+            case SHORTCUT: return seat.name;
+            default: return "";
+        }
+    }
+
+    /** Shows the player's own places, clockwise from the top; {@code available} dims those that do nothing now. */
+    public void showPlaces(WheelSlots.Seat[] places, boolean[] available, boolean micMuted) {
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = label(getContext(), places[i], micMuted);
+            enabled[i] = available[i];
+            danger[i] = places[i].countdown;
+        }
+        updateAccessibilityDescription();
+        invalidate();
+    }
+
+    /** Draws the wheel as a picture for the settings: every place can be tapped, and nothing runs. */
+    public void setEditing(boolean editing) {
+        this.editing = editing;
+        invalidate();
+    }
+
+    /** What the hub and TalkBack call a place: an empty one has no label of its own. */
+    private String spoken(int sector) {
+        return labels[sector].isEmpty() ? getContext().getString(R.string.controller_mapping_disabled) : labels[sector];
     }
 
     /** Convenience overload deriving screenshot availability from {@link com.limelight.StreamScreenshot#isSupported()}. */
@@ -258,11 +307,16 @@ public final class RadialQuickWheelView extends View {
     }
 
     public void setDisconnectCountdown(boolean active, long remainingMs, float progress) {
+        setDisconnectCountdown(StartRadialWheelState.Sector.DISCONNECT.index, active, remainingMs, progress);
+    }
+
+    /** The countdown of the way out in {@code place}. */
+    public void setDisconnectCountdown(int place, boolean active, long remainingMs, float progress) {
         this.disconnectCountdown = active;
         this.disconnectRemainingMs = Math.max(0L, remainingMs);
         this.disconnectProgress = Math.max(0f, Math.min(1f, progress));
         if (active) {
-            this.selectedSector = StartRadialWheelState.Sector.DISCONNECT.index;
+            this.selectedSector = place;
         }
         updateAccessibilityDescription();
         invalidate();
@@ -271,10 +325,10 @@ public final class RadialQuickWheelView extends View {
     private void updateAccessibilityDescription() {
         if (disconnectCountdown) {
             String seconds = String.format(Locale.getDefault(), "%.1fs", disconnectRemainingMs / 1000f);
-            setContentDescription(labels[StartRadialWheelState.Sector.DISCONNECT.index] + ", " + seconds);
+            setContentDescription(spoken(selectedSector) + ", " + seconds);
         } else if (selectedSector >= 0 && selectedSector < labels.length) {
-            String desc = labels[selectedSector];
-            if (!enabled[selectedSector]) {
+            String desc = spoken(selectedSector);
+            if (!enabled[selectedSector] && !labels[selectedSector].isEmpty()) {
                 desc = desc + ", " + getContext().getString(R.string.radial_wheel_unavailable);
             }
             setContentDescription(desc);
@@ -322,7 +376,7 @@ public final class RadialQuickWheelView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        canvas.drawRect(0, 0, getWidth(), getHeight(), scrimPaint);
+        if (!editing) canvas.drawRect(0, 0, getWidth(), getHeight(), scrimPaint);
 
         if (outerRadius <= 0f) {
             return;
@@ -338,7 +392,7 @@ public final class RadialQuickWheelView extends View {
             float sweep = SWEEP_DEG - GAP_DEG;
             boolean sectorEnabled = enabled[i];
             boolean selected = (i == selectedSector);
-            boolean danger = (i == StartRadialWheelState.Sector.DISCONNECT.index);
+            boolean danger = this.danger[i];
 
             sectorPath.reset();
             sectorPath.arcTo(outerOval, startDeg, sweep, true);
@@ -386,9 +440,9 @@ public final class RadialQuickWheelView extends View {
             }
             canvas.drawCircle(centerX, centerY, hubRadius, hubStrokePaint);
             String title = selectedSector >= 0 && selectedSector < labels.length
-                    ? labels[selectedSector]
-                    : getContext().getString(R.string.radial_wheel_cancel);
-            String sub = selectedSector >= 0
+                    ? spoken(selectedSector)
+                    : editing ? "" : getContext().getString(R.string.radial_wheel_cancel);
+            String sub = editing || (selectedSector >= 0 && labels[selectedSector].isEmpty()) ? "" : selectedSector >= 0
                     ? getContext().getString(isSectorEnabled(selectedSector)
                             ? R.string.radial_wheel_release_to_run
                             : R.string.radial_wheel_unavailable)

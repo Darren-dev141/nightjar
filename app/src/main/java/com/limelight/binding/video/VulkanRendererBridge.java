@@ -573,6 +573,18 @@ public class VulkanRendererBridge {
         }
     }
 
+    /** The magnifier to draw over each picture, {@link MagnifierLens#CLOSED} for none. */
+    void setLens(MagnifierLens lens) {
+        if (!gate.enter()) return;
+        try {
+            if (handle != 0) {
+                nativeSetLens(handle, lens.x, lens.y, lens.width, lens.height, lens.spotX, lens.spotY, lens.zoom);
+            }
+        } finally {
+            gate.exit();
+        }
+    }
+
     public boolean setColorLut(int size, float[] domainMin, float[] domainMax, byte[] rgba16f,
                                boolean forHdr, boolean enabled, long revision) {
         if (!gate.enter()) return false;
@@ -854,6 +866,8 @@ public class VulkanRendererBridge {
     private static native boolean nativeIsFrontBufferCompressionUnconfirmed(long handle);
     private static native boolean nativeIsHdrToneMapped(long handle);
     private static native boolean nativeDrawsFrameWarp(long handle);
+    private static native void nativeSetLens(long handle, float x, float y, float width, float height,
+                                             float spotX, float spotY, float zoom);
     private static native void nativeSetColorLut(long handle, int size, float[] domainMin, float[] domainMax,
                                                  byte[] rgba16f, boolean forHdr, boolean enabled, long revision);
     private static native void nativeSetColorLutEnabled(long handle, boolean enabled);

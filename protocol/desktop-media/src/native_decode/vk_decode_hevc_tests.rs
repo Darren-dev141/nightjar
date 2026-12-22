@@ -1229,6 +1229,40 @@ fn poc_table_allocation_never_evicts_a_listed_reference() {
     assert!(dpb.slot_of(6).is_some(), "the current picture was inserted");
 }
 
+/// As for the leading pictures of a random access point, which itself predicts from nothing.
+#[test]
+fn a_picture_kept_for_later_ones_is_listed_after_the_used_references() {
+    let mut dpb = HevcPocDpb::new(4);
+    let mut decode = |info: &HevcPictureInfo, limit| {
+        let refs = dpb.resolve(info).unwrap();
+        let slot = dpb.apply(info, &refs).unwrap();
+        let listed = listed_references(&dpb, slot, &refs, limit);
+        let pocs: Vec<i32> = listed.iter().map(|reference| reference.poc).collect();
+        assert!(listed.iter().all(|reference| reference.slot != slot));
+        pocs
+    };
+    assert!(decode(&poc_info(0, true, &[], &[]), 16).is_empty());
+    assert_eq!(decode(&poc_info(8, false, &[-8], &[]), 16), [0]);
+    let mut random_access = poc_info(16, false, &[-8, -16], &[]);
+    let used = &mut random_access.short_term_ref_pic_set.used_by_curr_pic_s0;
+    *used = vec![false, false];
+    assert_eq!(
+        decode(&random_access, 16),
+        [0, 8],
+        "kept, not predicted from"
+    );
+    let mut leading = poc_info(12, false, &[-4, -12], &[4]);
+    leading.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true, false];
+    assert_eq!(decode(&leading, 16), [8, 16, 0], "the used ones first");
+    let mut next = poc_info(20, false, &[-4, -8, -20], &[]);
+    next.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true, true, false];
+    assert_eq!(
+        decode(&next, 2),
+        [16, 12],
+        "a small limit keeps the used ones"
+    );
+}
+
 #[test]
 fn poc_table_does_not_guess_a_cycle_for_a_long_term_picture() {
     let mut dpb = HevcPocDpb::new(3);

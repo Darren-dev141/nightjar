@@ -83,7 +83,7 @@ launch: am start -n com.butterpollo.client/com.limelight.ShortcutTrampoline -a a
 
 ## Open at boot
 
-A launcher or a device that starts an app at boot needs no entry for one game: set "When Nightjar opens" to your last game or to a game chosen from its menu, and starting Nightjar counts down into it. On Windows and Linux, "Start Nightjar when I sign in" starts it too. Shortcuts, links and the intents below never trigger this. [Settings](settings.md)
+A launcher or a device that starts an app at boot needs no entry for one game: set "Startup screen" to your last game or to a game chosen from its menu, and starting Nightjar counts down into it. On Windows and Linux, "Launch at sign-in" starts it too. Shortcuts, links and the intents below never trigger this. [Settings](settings.md)
 
 ## Entry format and direct intents
 
@@ -115,7 +115,24 @@ A launcher can also target the same component with these string extras instead o
 
 The parser is [FrontendEntry.java](../app/src/main/java/com/limelight/utils/FrontendEntry.java), export paths/commands are in [FrontendExporter.java](../app/src/main/java/com/limelight/utils/FrontendExporter.java), and intent handling is in [ShortcutTrampoline.java](../app/src/main/java/com/limelight/ShortcutTrampoline.java) and the [manifest](../app/src/main/AndroidManifest.xml).
 
+## Links to a game
+
+**Copy link** on a game's page and in its menu copies a link that opens that page. Open it from a note, an NFC tag, a Stream Deck or a home automation; one press on **Play** then starts the game, waking the PC if needed. The link works on every device that has the PC paired.
+
+- **iPhone and iPad:** for an icon on the Home Screen, open Apple's Shortcuts app, add the action **Open URLs**, paste the link, and choose **Add to Home Screen**.
+- **A link never starts anything.** Any web page or message can hold one, so it only shows the game, with **Play** in focus. The page shows what is saved on the device and asks the PC for nothing until you use it, and it takes no press in its first second, so a tap meant for the web page can't land on **Play**. A link can't pair, wake a PC, change a setting or run a command either. To start a game with one click, use a [shortcut](#windows-and-linux), or **Create shortcut** on Android.
+- A link opened during a stream, a start or a file transfer, or while Nightjar asks something, waits for its end.
+- A PC that is not on the device, one that is not paired, a game Nightjar has not seen on that PC and a link of a newer Nightjar each say so.
+
+```
+rubylight://play?v=1&pc=<PC's unique id>&app=<app UUID or number>&name=<name>
+```
+
+Portable Windows copies and Linux archives do not register `rubylight:` links ([details](pairing.md#open-a-pairing-link)). `nightjar "<link>"` works there too. On an Android TV, an Apple TV and an LG TV, **Copy link** is not offered.
+
 ## Windows and Linux
+
+To start a game from the desktop, open its page in Nightjar and choose **Create shortcut**. On Windows the shortcut goes on the desktop, on Linux in the app menu; from there Steam can add it to its library. It wakes the PC first if needed. On Linux the Flatpak asks before it adds the entry, and Steam's Game Mode has no place for one, so create it in Desktop Mode. Delete the shortcut like any other.
 
 Frontends such as ES-DE, Pegasus and Playnite start a game with:
 
@@ -126,7 +143,7 @@ nightjar --host <PC name or UUID> [--app <app name or UUID>] [--quit-on-exit]
 - The PC must be saved and paired in Nightjar. Names match the PC's own name or the name you gave it, ignoring case.
 - With `--app`, a PC that is asleep is woken first, when Nightjar knows its MAC address and **Wake-on-LAN** is on. Nightjar then waits up to 90 seconds for it, longer through a wake relay.
 - Without `--app`, the PC's app list opens. A running app is resumed; a different running app is an error unless the PC asks its user itself.
-- `--quit-on-exit` closes Nightjar when the stream ends.
+- `--quit-on-exit` closes Nightjar when the stream ends. `--keep-open`, which Nightjar's own shortcuts use, starts the game as **Play** in the window does: it asks before it closes another game, and says there why a start failed.
 - Exit codes: 0 when you cancel the start, 1 when the PC or app is unknown, ambiguous or unreachable or the stream cannot start (the reason goes to stderr and the log), and 64 for a wrong command line.
 
 Tools written for moonlight-qt, such as MoonDeck, can use its form instead:

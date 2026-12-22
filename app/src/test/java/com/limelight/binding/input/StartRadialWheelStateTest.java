@@ -100,7 +100,7 @@ public class StartRadialWheelStateTest {
 
         // Release Start commits Keyboard
         assertEquals(StartRadialWheelState.StartUpAction.COMMIT_SECTOR, state.onStartUp(pad1));
-        assertEquals(StartRadialWheelState.Sector.KEYBOARD, state.lastCommittedSector());
+        assertEquals(StartRadialWheelState.Sector.KEYBOARD.index, state.lastCommittedPlace());
         assertEquals(StartRadialWheelState.Phase.IDLE, state.phase());
     }
 
@@ -162,7 +162,7 @@ public class StartRadialWheelStateTest {
     public void startPressCancelingDisconnectCountdownSetsAtomicConsumeFlag() {
         StartRadialWheelState state = new StartRadialWheelState();
         Object pad = new Object();
-        state.startDisconnectCountdown(5000L);
+        state.startDisconnectCountdown(StartRadialWheelState.Sector.DISCONNECT.index, 5000L);
 
         assertEquals(StartRadialWheelState.StartDownAction.SWALLOW, state.onStartDown(true, pad, false));
         assertFalse(state.isDisconnectCountdownActive());
@@ -177,7 +177,7 @@ public class StartRadialWheelStateTest {
         StartRadialWheelState state = new StartRadialWheelState();
         long t0 = 10_000L;
 
-        state.startDisconnectCountdown(t0);
+        state.startDisconnectCountdown(StartRadialWheelState.Sector.DISCONNECT.index, t0);
         assertTrue(state.isDisconnectCountdownActive());
         assertTrue(state.isOverlayVisible());
         assertEquals(2000L, state.disconnectRemainingMs(t0));
@@ -192,9 +192,21 @@ public class StartRadialWheelStateTest {
         assertFalse(state.pollDisconnectCountdownComplete(t0 + 3000L));
 
         // Letting a fresh countdown expire completes cleanly
-        state.startDisconnectCountdown(t0);
+        state.startDisconnectCountdown(StartRadialWheelState.Sector.DISCONNECT.index, t0);
         assertTrue(state.pollDisconnectCountdownComplete(t0 + StartRadialWheelState.DISCONNECT_COUNTDOWN_MS));
         assertEquals(StartRadialWheelState.Phase.IDLE, state.phase());
+    }
+
+    @Test
+    public void theCountdownStaysOnThePlaceItsWayOutSitsIn() {
+        for (int place = 0; place < StartRadialWheelState.SECTOR_COUNT; place++) {
+            StartRadialWheelState state = new StartRadialWheelState();
+            state.startDisconnectCountdown(place, 1000L);
+            assertEquals(place, state.selectedSector());
+            assertFalse(state.pollDisconnectCountdownComplete(2999L));
+            assertEquals(place, state.selectedSector());
+            assertTrue(state.pollDisconnectCountdownComplete(3000L));
+        }
     }
 
     @Test

@@ -184,7 +184,7 @@ Adjust audio, switch PC monitors, blank the PC screen for privacy, grab a screen
   </picture>
 </p>
 
-- **Unified 8-Sector Radial Quick Wheel:** Turn on **Hold Start radial wheel** in Controller settings (off by default). Then hold **Start** on Android or Desktop to flick straight to **Control Center**, **Mouse**, **Keyboard**, **Stats**, **Screenshot**, **Save clip**, **Mute mic** or a safe 2-second cancelable **Disconnect** — zero blur, full High-Contrast AAA legibility.
+- **Unified 8-Sector Radial Quick Wheel:** Turn on **Hold Start radial wheel** in Controller settings (off by default). Then hold **Start** on Android or Desktop to flick straight to **Control Center**, **Mouse**, **Keyboard**, **Stats**, **Screenshot**, **Save clip**, **Mute mic** or a safe 2-second cancelable **Disconnect**, or put your own in any place: Alt+Tab, a saved shortcut, a Control Center tile — zero blur, full High-Contrast AAA legibility.
 - **Tactile PC Virtual Keyboard:** Full 6-row (`Esc`, `F1`–`F12`, arrows, `Del`/`Home`/`End`/`PgUp`/`PgDn`) and large-key **Compact** layouts with sticky &amp; double-tap-locked `Shift`/`Ctrl`/`Alt`/`Win` modifiers, driven smoothly by controller, TV remote, mouse or touch.
 
 ### Zero-blur Console Control Center 8.0 &amp; built-in DVR Clips
@@ -322,7 +322,7 @@ From a [Rubylight repository](https://github.com/RamazanKara/Rubylight) checkout
 ## Get started in three steps
 
 1. **Prepare the PC.** Nightjar works with **Rubylight**, **Apollo**, **Vibepollo**, **Sunshine**, NVIDIA GameStream and other [Moonlight-compatible hosts](#host-compatibility). Need a host? Try [Rubylight](https://github.com/RamazanKara/Rubylight) on Windows or [Sunshine](https://github.com/LizardByte/Sunshine).
-2. **Pair on the same network.** [Install Nightjar](#install), select your PC and enter the PIN in the host's pairing page — or scan a **QR code** on Android / paste a **pairing link** on Desktop with Rubylight.
+2. **Pair on the same network.** [Install Nightjar](#install), select your PC and enter the PIN in the host's pairing page — or scan a **QR code** on Android / paste a **pairing link** on Desktop with Rubylight. Coming from Moonlight on the same computer? [Bring its PCs along](docs/pairing.md#from-moonlight), already paired.
 3. **Launch and play.** Pick any game or **Desktop**. Open the **Control Center** with **Back** on Android, **Start+Back** on handhelds, or **Ctrl+Alt+Shift+Tab** on Desktop (or hold **Start** for the radial wheel, once you turn it on). By default, **Disconnect** leaves the game running; **Quit game** closes it on the PC.
 
 [Quick start](docs/quick-start.md) · [Pairing and permissions](docs/pairing.md) · [Play together &amp; away from home](docs/remote-setup.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
@@ -347,7 +347,7 @@ Paths are for Android. On Windows, Linux and macOS, **Touch &amp; keyboard** is 
 
 ## Install
 
-Grab the package for your screen from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) (checksums in `SHA256SUMS-<version>.txt`). Check [system requirements](#requirements) before installing.
+Grab the package for your screen from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) (checksums in `SHA256SUMS-<version>.txt`, for Apple devices in `SHA256SUMS-<version>-apple.txt`). Check [system requirements](#requirements) before installing.
 
 | Device | Installation |
 | --- | --- |

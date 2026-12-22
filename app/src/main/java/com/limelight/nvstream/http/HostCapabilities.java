@@ -107,6 +107,7 @@ public final class HostCapabilities {
         CHACHA_CIPHER(0),
         AEAD_AUDIO(0),
         ACKED_LTR(0),
+        INPUT_REPEAT(0),
         HDR_CALIBRATION(0),
         GAMEPAD_OVERRIDE(0),
         WORKSTATION_WORKSPACES(0),
@@ -117,7 +118,10 @@ public final class HostCapabilities {
         PRIVACY_CURTAIN(0),
         MONITOR_SWITCH(0),
         DVR_DOWNLOAD(0),
-        WORKSTATION_AGENT(0);
+        WORKSTATION_AGENT(0),
+        GAME_UPDATES(0),
+        /** ScreenChangeVersion 1: the PC's virtual display takes a foldable's other screen's size too. */
+        SCREEN_CHANGE(0);
 
         @StringRes public final int label;
 

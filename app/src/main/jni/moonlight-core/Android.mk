@@ -23,8 +23,6 @@ endif
 
 LOCAL_LDLIBS := -llog -ldl
 
-LOCAL_LDFLAGS += -Wl,--exclude-libs,ALL
-
 LOCAL_BRANCH_PROTECTION := standard
 
 include $(BUILD_SHARED_LIBRARY)

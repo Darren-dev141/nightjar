@@ -1,390 +1,235 @@
-"""Decky Loader plugin backend entrypoint for Nightjar on SteamOS / Steam Deck."""
+"""Decky Loader plugin backend entrypoint for Nightjar on SteamOS and other handhelds."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import sys
 import threading
-import time
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 # Ensure bundled `py_modules/` is importable when loaded directly by Decky or tests.
-_PLUGIN_DIR = Path(__file__).resolve().parent
-_PY_MODULES = _PLUGIN_DIR / "py_modules"
-if _PY_MODULES.is_dir() and str(_PY_MODULES) not in sys.path:
+_PY_MODULES = Path(__file__).resolve().parent / "py_modules"
+if str(_PY_MODULES) not in sys.path:
     sys.path.insert(0, str(_PY_MODULES))
 
 try:
     import decky  # type: ignore[import-not-found]
 except ImportError:
-    class _FallbackDecky:
-        HOME = str(Path.home())
+    class _NoDecky:
+        """What the tests run with."""
+
         DECKY_USER_HOME = str(Path.home())
         logger = logging.getLogger("nightjar-decky")
 
-    decky = _FallbackDecky()
+        @staticmethod
+        async def emit(event: str, *args: Any) -> None:
+            pass
 
-from nightjar_decky.config import ConfigSnapshot, PairedHost, load_snapshot  # noqa: E402
-from nightjar_decky.flatpak import (  # noqa: E402
-    FlatpakInstall,
-    apply_update,
-    build_session_env,
-    check_update,
-    detect_installation,
+    decky = _NoDecky()
+
+from nightjar_decky.copies import Copies, Copy, CopyError, Runner, run, session_env  # noqa: E402
+from nightjar_decky.nightjar import (  # noqa: E402
+    COVERS_TIMEOUT,
+    QUIT_TIMEOUT,
+    StateWatch,
+    ask,
+    refusal,
 )
-from nightjar_decky.host_probe import DEFAULT_PROBE_TIMEOUT_SECS, probe_host, probe_hosts  # noqa: E402
-from nightjar_decky.launcher import (  # noqa: E402
-    launch_flatpak,
-    prepare_steam_launch,
-    save_managed_shortcut_id,
-)
-from nightjar_decky.wol import send_wol  # noqa: E402
+from nightjar_decky.steam import Shortcuts  # noqa: E402
 
-
-_INSTALL_CACHE_TTL_SECS = 60.0
+STATE_EVENT = "nightjar_state"
+# Larger than any cover Nightjar keeps.
+MAX_COVER_BYTES = 8 * 1024 * 1024
+_PICTURES = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp", b"BM": "image/bmp"}
 
 
 class Plugin:
-    """Decky Loader backend methods invoked from the Quick Access Panel UI."""
+    """The methods the Quick Access panel calls. Each answers with an object that has `ok`."""
 
     def __init__(
         self,
         *,
         home: Path | None = None,
-        env: dict[str, str] | None = None,
+        env: Mapping[str, str] | None = None,
         settings_dir: Path | None = None,
+        runner: Runner = run,
     ) -> None:
-        self._home = home
-        self._env = env
-        self._settings_dir_override = settings_dir
-        self._install_lock = threading.Lock()
-        self._install_cache: tuple[float, FlatpakInstall] | None = None
+        home = home or Path(getattr(decky, "DECKY_USER_HOME", None) or Path.home())
+        user = getattr(decky, "DECKY_USER", None)
+        self._env = dict(env) if env is not None else session_env(home, user, os.environ)
+        self._runner = runner
+        self._copies = Copies(home, self._env, runner)
+        folder = settings_dir or getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", None)
+        self._shortcuts = Shortcuts(Path(folder) if folder else home / ".config" / "nightjar-decky")
+        self._copy: Copy | None = None
+        self._copy_lock = threading.Lock()
+        self._covers: set[str] = set()
+        self._watch: StateWatch | None = None
 
     async def _main(self) -> None:
-        decky.logger.info("Nightjar Decky plugin loaded")
+        decky.logger.info("Nightjar plugin loaded")
 
     async def _unload(self) -> None:
-        decky.logger.info("Nightjar Decky plugin unloaded")
+        if self._watch is not None:
+            self._watch.stop()
 
-    async def _uninstall(self) -> None:
-        decky.logger.info("Nightjar Decky plugin uninstalled")
+    def _nightjar(self, look_again: bool = False) -> Copy | None:
+        """The installed Nightjar. Looked for once; an install or update looks again."""
+        with self._copy_lock:
+            if self._copy is None or look_again:
+                self._copy = self._copies.find()
+            return self._copy
 
-    def _effective_settings_dir(self) -> Path | None:
-        if self._settings_dir_override is not None:
-            return self._settings_dir_override
-        raw = getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", None)
-        if raw:
-            return Path(str(raw))
-        return None
+    def _ask(self, *args: str, **limits: float) -> dict[str, Any]:
+        return ask(self._nightjar(), self._env, args, runner=self._runner, **limits)
 
-    def _effective_home(self) -> Path:
-        if self._home is not None:
-            return self._home
-        user_home = getattr(decky, "DECKY_USER_HOME", None) or getattr(decky, "HOME", None)
-        return Path(user_home) if user_home else Path.home()
+    async def _json(self, *args: str, **limits: float) -> dict[str, Any]:
+        return await asyncio.to_thread(self._ask, *args, **limits)
 
-    def _config_env(self) -> dict[str, str]:
-        """Lightweight environment for config reads without probing display sockets."""
-        if self._env is not None:
-            return dict(self._env)
-        env = dict(os.environ)
-        env["HOME"] = str(self._effective_home())
-        return env
+    # Nightjar itself
 
-    def _effective_env(self) -> dict[str, str]:
-        if self._env is not None:
-            return dict(self._env)
-        user_name = getattr(decky, "DECKY_USER", None) or getattr(decky, "USER", None)
-        return build_session_env(
-            user_home=self._effective_home(),
-            user_name=user_name,
-            base_env=os.environ,
-        )
+    async def get_nightjar(self) -> dict[str, Any]:
+        copy = await asyncio.to_thread(self._nightjar, True)
+        return {"ok": True, "copy": copy.to_dict() if copy else None}
 
-    def _load_config(self) -> ConfigSnapshot:
-        return load_snapshot(home=self._effective_home(), env=self._config_env())
+    async def _change(self, work: Callable[[], str | None]) -> dict[str, Any]:
+        """Runs an install, an update or its check, and says what came of it."""
 
-    def _detect_installation_cached(
-        self,
-        env: Mapping[str, str],
-        *,
-        force_refresh: bool = False,
-    ) -> FlatpakInstall:
-        now = time.monotonic()
-        if not force_refresh:
-            with self._install_lock:
-                if self._install_cache is not None:
-                    cached_at, cached = self._install_cache
-                    if cached.installed and now - cached_at < _INSTALL_CACHE_TTL_SECS:
-                        return cached
-        install = detect_installation(env=env)
-        with self._install_lock:
-            self._install_cache = (time.monotonic(), install) if install.installed else None
-        return install
+        def changed() -> dict[str, Any]:
+            try:
+                newer = work()
+            except CopyError as error:
+                return refusal("failed", str(error))
+            finally:
+                copy = self._nightjar(look_again=True)
+            return {"ok": True, "copy": copy.to_dict() if copy else None, "newer": newer}
 
-    def _invalidate_install_cache(self) -> None:
-        with self._install_lock:
-            self._install_cache = None
+        return await asyncio.to_thread(changed)
 
-    def _find_host(self, snapshot: ConfigSnapshot, host_ref: str) -> PairedHost | None:
-        needle = host_ref.strip()
-        if not needle:
-            return None
-        for host in snapshot.hosts:
-            if host.unique_id and host.unique_id == needle:
-                return host
-        lower = needle.lower()
-        for host in snapshot.hosts:
-            if (
-                host.display_name.lower() == lower
-                or host.name.lower() == lower
-                or host.address.lower() == lower
-            ):
-                return host
-        return None
+    async def check_update(self) -> dict[str, Any]:
+        def check() -> str | None:
+            copy = self._nightjar()
+            return self._copies.newer(copy) if copy else None
 
-    async def get_status(self) -> dict[str, Any]:
-        """Return Nightjar config state, Flatpak info, and live paired host statuses."""
-        return await asyncio.to_thread(self._get_status_sync)
+        return await self._change(check)
 
-    def _get_status_sync(self) -> dict[str, Any]:
-        snapshot = self._load_config()
-        install: FlatpakInstall = self._detect_installation_cached(
-            self._effective_env(),
-            force_refresh=True,
-        )
-        probed = probe_hosts(
-            snapshot.hosts,
-            snapshot.identity,
-            timeout=DEFAULT_PROBE_TIMEOUT_SECS,
-        )
-        return {
-            "config_dir": str(snapshot.config_dir) if snapshot.config_dir else None,
-            "config_source": snapshot.source,
-            "has_identity": snapshot.identity is not None,
-            "total_hosts": snapshot.total_hosts,
-            "flatpak": install.to_dict(),
-            "hosts": [item.to_dict() for item in probed],
-        }
+    async def update_nightjar(self) -> dict[str, Any]:
+        def update() -> None:
+            copy = self._nightjar()
+            if copy is None:
+                raise CopyError("Nightjar is not installed yet.")
+            self._copies.update(copy)
+
+        return await self._change(update)
+
+    async def install_nightjar(self, kind: str) -> dict[str, Any]:
+        return await self._change(lambda: self._copies.install("appimage" if kind == "appimage" else "flatpak"))
+
+    # PCs and games
 
     async def get_hosts(self) -> dict[str, Any]:
-        """Refresh live host reachability and running game state."""
-        return await asyncio.to_thread(self._get_hosts_sync)
+        return await self._json("hosts")
 
-    def _get_hosts_sync(self) -> dict[str, Any]:
-        snapshot = self._load_config()
-        probed = probe_hosts(
-            snapshot.hosts,
-            snapshot.identity,
-            timeout=DEFAULT_PROBE_TIMEOUT_SECS,
+    async def wake_host(self, host: str) -> dict[str, Any]:
+        return await self._json("wake", host)
+
+    async def get_games(self, host: str, covers: bool = False) -> dict[str, Any]:
+        answer = await self._json(
+            "games", host, *(["--covers"] if covers else []), **({"timeout": COVERS_TIMEOUT} if covers else {})
         )
-        return {
-            "config_dir": str(snapshot.config_dir) if snapshot.config_dir else None,
-            "config_source": snapshot.source,
-            "total_hosts": snapshot.total_hosts,
-            "hosts": [item.to_dict() for item in probed],
-        }
+        entries = self._shortcuts.games()
+        for game in answer.get("games", []):
+            game["steam_app_id"] = entries.get(Shortcuts.key(host, game["uuid"] or game["name"]))
+            if game["cover"]:
+                self._covers.add(game["cover"])
+        return answer
 
-    async def wake_host(self, host_id: str) -> dict[str, Any]:
-        """Send Wake-on-LAN magic packets to a paired host."""
-        return await asyncio.to_thread(self._wake_host_sync, host_id)
+    async def get_cover(self, path: str) -> dict[str, Any]:
+        """A cover as a data URL. Only files Nightjar named as covers are read."""
 
-    def _wake_host_sync(self, host_id: str) -> dict[str, Any]:
-        snapshot = self._load_config()
-        host = self._find_host(snapshot, host_id)
-        if host is None:
-            return {
-                "ok": False,
-                "macs": [],
-                "packets_sent": 0,
-                "error": f"Paired host {host_id!r} was not found in Nightjar's config.",
-            }
-        return send_wol(host)
+        def read() -> str | None:
+            if path not in self._covers:
+                return None
+            try:
+                with open(path, "rb") as file:
+                    picture = file.read(MAX_COVER_BYTES + 1)
+            except OSError:
+                return None
+            kind = next((kind for magic, kind in _PICTURES.items() if picture.startswith(magic)), None)
+            if kind is None or len(picture) > MAX_COVER_BYTES:
+                return None
+            return f"data:{kind};base64,{base64.b64encode(picture).decode('ascii')}"
 
-    async def launch_host(
-        self,
-        host_id: str | None = None,
-        app_name: str | None = None,
-    ) -> dict[str, Any]:
-        """Launch Nightjar Flatpak (launcher, a PC's library, or directly into an app)."""
-        return await asyncio.to_thread(self._launch_host_sync, host_id, app_name)
+        return {"ok": True, "url": await asyncio.to_thread(read)}
 
-    def _launch_host_sync(
-        self,
-        host_id: str | None = None,
-        app_name: str | None = None,
-    ) -> dict[str, Any]:
-        env = self._effective_env()
-        install = self._detect_installation_cached(env)
-        host_ref: str | None = None
-        if host_id and host_id.strip():
-            snapshot = self._load_config()
-            matched = self._find_host(snapshot, host_id)
-            host_ref = matched.cli_ref if matched is not None else host_id.strip()
-        return launch_flatpak(
-            host_ref=host_ref,
-            app_ref=app_name,
-            install=install,
-            env=env,
-        )
+    # The stream
 
-    async def resume_game(
-        self,
-        host_id: str,
-        app_name: str | None = None,
-    ) -> dict[str, Any]:
-        """Resume the currently running game on a paired host in Nightjar Flatpak."""
-        return await asyncio.to_thread(self._resume_game_sync, host_id, app_name)
+    async def get_state(self) -> dict[str, Any]:
+        return await self._json("state")
 
-    def _resume_game_sync(
-        self,
-        host_id: str,
-        app_name: str | None = None,
-    ) -> dict[str, Any]:
-        snapshot = self._load_config()
-        host = self._find_host(snapshot, host_id)
-        if host is None:
-            return {
-                "ok": False,
-                "pid": None,
-                "argv": [],
-                "command": "",
-                "error": f"Paired host {host_id!r} was not found in Nightjar's config.",
-            }
-
-        target_app = app_name.strip() if app_name and app_name.strip() else None
-        if target_app is None:
-            result = probe_host(host, snapshot.identity, timeout=DEFAULT_PROBE_TIMEOUT_SECS)
-            if not result.online:
-                return {
-                    "ok": False,
-                    "pid": None,
-                    "argv": [],
-                    "command": "",
-                    "error": f"{host.display_name} is offline.",
-                }
-            if result.running_app_id <= 0:
-                return {
-                    "ok": False,
-                    "pid": None,
-                    "argv": [],
-                    "command": "",
-                    "error": f"No game is currently running on {host.display_name}.",
-                }
-            target_app = result.running_app_ref
-
-        env = self._effective_env()
-        install = self._detect_installation_cached(env)
-        launched = launch_flatpak(
-            host_ref=host.cli_ref,
-            app_ref=target_app,
-            install=install,
-            env=env,
-        )
-        launched["resumed_directly"] = target_app is not None
-        return launched
-
-    async def get_launch_spec(
-        self,
-        host_id: str | None = None,
-        app_name: str | None = None,
-        resume: bool = False,
-    ) -> dict[str, Any]:
-        """Return executable and arguments for a Steam-managed launch in Game Mode."""
-        return await asyncio.to_thread(self._get_launch_spec_sync, host_id, app_name, resume)
-
-    def _get_launch_spec_sync(
-        self,
-        host_id: str | None = None,
-        app_name: str | None = None,
-        resume: bool = False,
-    ) -> dict[str, Any]:
-        host_ref: str | None = None
-        target_app = app_name.strip() if app_name and app_name.strip() else None
-        if resume:
-            if not host_id or not host_id.strip():
-                return prepare_steam_launch(
-                    install=FlatpakInstall(installed=False, error="Paired host was not specified."),
-                    settings_dir=self._effective_settings_dir(),
-                )
-            snapshot = self._load_config()
-            host = self._find_host(snapshot, host_id)
-            if host is None:
-                return {
-                    **prepare_steam_launch(
-                        install=FlatpakInstall(
-                            installed=False,
-                            error=f"Paired host {host_id!r} was not found in Nightjar's config.",
-                        ),
-                        settings_dir=self._effective_settings_dir(),
-                    ),
-                    "resumed_directly": False,
-                }
-            if target_app is None:
-                result = probe_host(host, snapshot.identity, timeout=DEFAULT_PROBE_TIMEOUT_SECS)
-                if not result.online:
-                    return {
-                        **prepare_steam_launch(
-                            install=FlatpakInstall(
-                                installed=False,
-                                error=f"{host.display_name} is offline.",
-                            ),
-                            settings_dir=self._effective_settings_dir(),
-                        ),
-                        "resumed_directly": False,
-                    }
-                if result.running_app_id <= 0:
-                    return {
-                        **prepare_steam_launch(
-                            install=FlatpakInstall(
-                                installed=False,
-                                error=f"No game is currently running on {host.display_name}.",
-                            ),
-                            settings_dir=self._effective_settings_dir(),
-                        ),
-                        "resumed_directly": False,
-                    }
-                target_app = result.running_app_ref
-            host_ref = host.cli_ref
-        elif host_id and host_id.strip():
-            snapshot = self._load_config()
-            matched = self._find_host(snapshot, host_id)
-            host_ref = matched.cli_ref if matched is not None else host_id.strip()
-
-        env = self._effective_env()
-        install = self._detect_installation_cached(env)
-        spec = prepare_steam_launch(
-            host_ref=host_ref,
-            app_ref=target_app,
-            install=install,
-            settings_dir=self._effective_settings_dir(),
-        )
-        if resume:
-            spec["resumed_directly"] = target_app is not None
-        return spec
-
-    async def set_managed_shortcut_id(self, app_id: int | None = None) -> dict[str, Any]:
-        """Persist or clear the AppID of Nightjar Decky's own managed Steam shortcut."""
-        saved = await asyncio.to_thread(
-            save_managed_shortcut_id,
-            self._effective_settings_dir(),
-            app_id,
-        )
-        return {"ok": saved, "app_id": app_id}
-
-    async def check_flatpak_update(self) -> dict[str, Any]:
-        """Check whether an update is available for Nightjar's Flatpak."""
-        return await asyncio.to_thread(check_update, env=self._effective_env())
-
-    def _apply_flatpak_update_sync(self) -> dict[str, Any]:
+    async def watch_state(self) -> dict[str, Any]:
+        """Sends `nightjar_state` events for a while; the panel renews it while it is on screen."""
+        loop = asyncio.get_running_loop()
+        copy = await asyncio.to_thread(self._nightjar)
+        if copy is None:
+            return refusal("not_installed", "Nightjar is not installed yet.")
+        if self._watch is None:
+            self._watch = StateWatch(
+                lambda state: void(asyncio.run_coroutine_threadsafe(decky.emit(STATE_EVENT, state), loop))
+            )
         try:
-            return apply_update(env=self._effective_env())
-        finally:
-            self._invalidate_install_cache()
+            await asyncio.to_thread(self._watch.renew, copy, self._env)
+        except OSError as error:
+            return refusal("failed", str(error))
+        return {"ok": True}
 
-    async def apply_flatpak_update(self) -> dict[str, Any]:
-        """Install an available Nightjar Flatpak update non-interactively."""
-        return await asyncio.to_thread(self._apply_flatpak_update_sync)
+    async def unwatch_state(self) -> dict[str, Any]:
+        if self._watch is not None:
+            self._watch.stop()
+        return {"ok": True}
+
+    async def disconnect(self) -> dict[str, Any]:
+        return await self._json("disconnect")
+
+    async def quit_game(self, host: str, game: str) -> dict[str, Any]:
+        """Quits the game the panel showed, and nothing when the PC runs another one by now."""
+        return await self._json("quit", host, game, timeout=QUIT_TIMEOUT)
+
+    async def get_settings(self) -> dict[str, Any]:
+        return await self._json("settings")
+
+    async def set_settings(self, change: dict[str, Any]) -> dict[str, Any]:
+        args = []
+        if "width" in change and "height" in change:
+            size = (int(change["width"]), int(change["height"]))
+            args.append(f"--resolution={'native' if 0 in size else '{}x{}'.format(*size)}")
+        if "fps" in change:
+            args.append(f"--fps={int(change['fps']) or 'display'}")
+        if "bitrate_kbps" in change:
+            args.append(f"--bitrate={int(change['bitrate_kbps']) or 'auto'}")
+        if "hdr" in change:
+            args.append("--hdr" if change["hdr"] else "--no-hdr")
+        return await self._json("settings", *args)
+
+    # Steam
+
+    async def get_shortcut(
+        self, host: str | None = None, game: str | None = None, name: str | None = None
+    ) -> dict[str, Any]:
+        """What the Steam shortcut that starts this must say; with `name`, the game's own one."""
+        copy = await asyncio.to_thread(self._nightjar)
+        if copy is None:
+            return refusal("not_installed", "Nightjar is not installed yet.")
+        return self._shortcuts.spec(copy, host, game, name)
+
+    async def save_shortcut(self, key: str | None, app_id: int | None) -> dict[str, Any]:
+        copy = await asyncio.to_thread(self._nightjar)
+        return {"ok": await asyncio.to_thread(self._shortcuts.save, key, app_id, copy)}
+
+
+def void(_: object) -> None:
+    """Drops a result nobody waits for."""

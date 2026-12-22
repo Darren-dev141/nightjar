@@ -9,6 +9,7 @@ import com.limelight.binding.audio.AudioPassthrough;
 import com.limelight.binding.audio.MicGain;
 import com.limelight.binding.audio.MicProcessing;
 import com.limelight.binding.audio.Surround714;
+import com.limelight.binding.input.keyboard.PcKeyGroups;
 import com.limelight.binding.input.touch.FingerTapGesture;
 import com.limelight.binding.input.touch.TouchMode;
 import com.limelight.binding.input.touch.TrackpadArea;
@@ -25,8 +26,8 @@ import static com.limelight.preferences.SettingsCatalogGen.*;
  * Reads global and layered (named profile, PC, game) {@link PreferenceConfiguration} snapshots from {@link SharedPreferences}.
  */
 final class PreferenceReader {
-    // Android-only switch (the desktop runs the network test only by hand), so it is not in the
-    // shared settings catalog: the automatic port test after a failure may be turned off.
+    // Android-only switch (the desktop runs the network test only by hand): the automatic port test
+    // after a failure may be turned off.
     static final String CONNTEST_AUTO_PREF_STRING = "conntest_auto";
 
     private PreferenceReader() {}
@@ -436,6 +437,7 @@ final class PreferenceReader {
         config.pcKeyboardLayout = prefs.getString(PC_KEYBOARD_LAYOUT_PREF_STRING, "auto");
         config.pcKeyboardSize = Math.max(30, Math.min(70, prefs.getInt(PC_KEYBOARD_SIZE_PREF_STRING, 50)));
         config.pcKeyboardOpacity = Math.max(30, Math.min(100, prefs.getInt(PC_KEYBOARD_OPACITY_PREF_STRING, 90)));
+        config.pcKeyGroups = pcKeyGroups(prefs);
         config.mouseSpeed = Math.max(25, Math.min(400, prefs.getInt(MOUSE_SPEED_PREF_STRING, DEFAULT_MOUSE_SPEED)));
         config.trackpadSensitivityX = Math.max(-200, Math.min(200, prefs.getInt(TRACKPAD_SENSITIVITY_X_PREF_STRING, DEFAULT_TRACKPAD_SENSITIVITY)));
         config.trackpadSensitivityY = Math.max(-200, Math.min(200, prefs.getInt(TRACKPAD_SENSITIVITY_Y_PREF_STRING, DEFAULT_TRACKPAD_SENSITIVITY)));
@@ -478,6 +480,7 @@ final class PreferenceReader {
         boolean defaultMotionSensors = DEFAULT_GAMEPAD_MOTION_SENSORS && Build.VERSION.SDK_INT != Build.VERSION_CODES.S;
         config.gamepadMotionSensors = prefs.getBoolean(GAMEPAD_MOTION_SENSORS_PREF_STRING, defaultMotionSensors);
         config.gamepadMotionSensorsFallbackToDevice = prefs.getBoolean(GAMEPAD_MOTION_FALLBACK_PREF_STRING, DEFAULT_GAMEPAD_MOTION_FALLBACK);
+        config.gyroButton = prefs.getString(GYRO_BUTTON_PREF_STRING, DEFAULT_GYRO_BUTTON);
         config.reportDeviceBattery = prefs.getBoolean(REPORT_DEVICE_BATTERY_PREF_STRING, DEFAULT_REPORT_DEVICE_BATTERY);
         config.hevcLowLatencyMode = PreferenceConfiguration.readHevcLowLatencyMode(prefs);
         config.disableHevcLowLatency = config.hevcLowLatencyMode == HEVC_LOW_LATENCY_OFF;
@@ -510,6 +513,12 @@ final class PreferenceReader {
         config.vulkanFrontBuffer = prefs.getBoolean(VULKAN_FRONT_BUFFER_PREF_STRING, false);
         config.debugHdrHlgOnly = prefs.getBoolean(DEBUG_HDR_HLG_ONLY_PREF_STRING, false);
         config.applyVrrAvailability(com.limelight.binding.video.DisplayFrameRatePolicy.vrrOffered(context));
+    }
+
+    static PcKeyGroups pcKeyGroups(SharedPreferences prefs) {
+        return new PcKeyGroups(prefs.getBoolean(PC_KEYBOARD_FUNCTION_PREF_STRING, true),
+                prefs.getBoolean(PC_KEYBOARD_NUMBERS_PREF_STRING, true),
+                prefs.getBoolean(PC_KEYBOARD_NAVIGATION_PREF_STRING, true));
     }
 
     /** Parses a global RTX enhancement preference ("on", "off", or "host"/null). */

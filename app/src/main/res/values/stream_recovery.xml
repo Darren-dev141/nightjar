@@ -5,12 +5,12 @@
     <string name="stream_recovery_attempt">Reconnecting · Attempt %1$d of %2$d</string>
     <string name="stream_recovery_session_changed">The previous game session is no longer available. Automatic recovery stopped to avoid starting or replacing a game.</string>
     <string name="continue_here_browser_stream">Another device is playing this game in a browser, and this stream can’t run beside it. End that stream first.</string>
-    <string name="stream_recovery_exhausted">Automatic recovery could not reconnect within one minute. Your game was not quit. Check the connection, then choose Reconnect to try again.</string>
+    <string name="stream_recovery_exhausted">Automatic recovery could not reconnect within one minute. Your game was not quit. Check the connection, then choose Reconnect stream to try again.</string>
     <!-- After why the last attempt failed (desktop's RECOVERY_STOPPED in stream/connect.rs). -->
     <string name="stream_recovery_stopped">Automatic reconnecting stopped. Your game was not quit; check the connection and try again.</string>
     <!-- Why a recovery gave up when no attempt got as far as failing (desktop's RECOVERY_UNREACHABLE). -->
     <string name="stream_recovery_unreachable">The PC could not be reached.</string>
-    <string name="stream_recovery_paused">Automatic recovery stopped when you left the stream. Choose Reconnect to continue.</string>
+    <string name="stream_recovery_paused">Automatic recovery stopped when you left the stream. Choose Reconnect stream to continue.</string>
     <string name="stream_stop_timeout">The previous connection has not closed yet. Try again in a moment.</string>
     <plurals name="startup_launch_timeout">
         <item quantity="one">The PC didn’t answer the start within %1$d second. Try again, or check what the PC is doing.</item>

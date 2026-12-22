@@ -2,7 +2,7 @@
 <resources>
     <!-- Controller and keyboard options -->
     <string name="title_checkbox_mouse_emulation_fixed_step">步進式控制器滑鼠</string>
-    <string name="summary_checkbox_mouse_emulation_fixed_step">在控制器滑鼠模式下，按住 X 可依固定像素步距微調游標以點選細小介面。按 Y 切換步距大小（1-128 px）。</string>
+    <string name="summary_checkbox_mouse_emulation_fixed_step">在控制器滑鼠模式下，按住 X 可讓游標以固定像素步距微幅移動，方便點選細小的介面元素。按 Y 切換步距（1-128 px）。</string>
     <string name="title_checkbox_capture_system_keys">傳送系統按鍵</string>
     <string name="title_checkbox_back_as_meta">鍵盤返回鍵傳送 Windows 鍵</string>
     <string name="summary_checkbox_back_as_meta">將實體鍵盤的 Back 鍵對應為 Windows 鍵而非 Esc。Android 返回手勢與控制中心快速鍵仍會正常運作。</string>
@@ -32,7 +32,7 @@
     <string name="controller_test_rumble_left_trigger">左扳機</string>
     <string name="controller_test_rumble_right_trigger">右扳機</string>
     <string name="controller_test_rumble_stop">停止</string>
-    <string name="controller_test_rumble_disabled_note">「停用震動」已開啟，因此串流時不會震動。這些測試仍會震動。</string>
+    <string name="controller_test_rumble_disabled_note">「震動」已關閉，因此串流時不會震動。這些測試仍會震動。</string>
     <string name="controller_test_lights">燈光</string>
     <string name="controller_test_light_red">紅色</string>
     <string name="controller_test_light_green">綠色</string>

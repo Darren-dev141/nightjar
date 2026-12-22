@@ -7,9 +7,9 @@
     <string name="stream_rate_change_nothing">Сначала измените битрейт или частоту кадров</string>
     <string name="stream_rate_change_not_sent">Не удалось отправить изменение на ПК.</string>
     <string name="stream_rate_change_stream_ended">Трансляция завершилась до отправки изменения. Ничего не изменено.</string>
-    <string name="stream_rate_change_bitrate_applied">Битрейт: %1$.1f Mbps</string>
-    <string name="stream_rate_change_bitrate_clamped">Битрейт: %1$.1f Mbps, ниже запрошенного. %2$s</string>
-    <string name="stream_rate_change_bitrate_refused">Битрейт не изменён, по-прежнему %1$.1f Mbps. %2$s</string>
+    <string name="stream_rate_change_bitrate_applied">Битрейт: %1$.1f Мбит/с</string>
+    <string name="stream_rate_change_bitrate_clamped">Битрейт: %1$.1f Мбит/с, ниже запрошенного. %2$s</string>
+    <string name="stream_rate_change_bitrate_refused">Битрейт не изменён, по-прежнему %1$.1f Мбит/с. %2$s</string>
     <string name="stream_rate_change_fps_applied">Частота кадров: %1$s fps</string>
     <string name="stream_rate_change_fps_clamped">Частота кадров: %1$s fps, ниже запрошенной. %2$s</string>
     <string name="stream_rate_change_fps_refused">Частота кадров не изменена, по-прежнему %1$s fps. %2$s</string>

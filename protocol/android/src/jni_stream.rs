@@ -547,6 +547,22 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_sendRateChang
     jbool(extras::rate_change_message(serial, bitrate_kbps, fps_millihz).is_some_and(engine::send))
 }
 
+/// A foldable's screen in use (0x555E): `panel` 0 is the one the stream started on, 1 the other,
+/// with the size of the picture shown on it; 255 takes the request before it back. The host
+/// answers with `bridgeClScreenChange` and the same sequence. False for a bad value, or without
+/// a host that announced it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_sendScreenChange(
+    _: JNIEnv,
+    _: JClass,
+    sequence: jint,
+    panel: jint,
+    width: jint,
+    height: jint,
+) -> jboolean {
+    jbool(extras::screen_change_message(sequence, panel, width, height).is_some_and(engine::send))
+}
+
 /// A Stream DVR request (0x554A): `op` 1 asks for the state, 2 saves a clip of `duration_secs`
 /// (0 for the whole buffer), 3 starts and 4 stops a recording. The host answers with
 /// `bridgeClDvrState` or `bridgeClDvrClip` and the same id. False for a bad op or length, or

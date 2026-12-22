@@ -35,7 +35,7 @@ fn the_pipeline_line_says_each_stage_in_fps() {
     crate::strings::set(crate::strings::Lang::De);
     assert_eq!(
         pipeline_rates_line(&report),
-        "119.9 Quelle, 240.0 erfasst, 120.0 kodiert, 120.0 gesendet, 0.0 wiederholt fps"
+        "FPS: 119.9 Quelle, 240.0 erfasst, 120.0 kodiert, 120.0 gesendet, 0.0 wiederholt"
     );
 }
 
@@ -261,6 +261,19 @@ fn a_reconfigured_rate_is_confirmed_by_the_hosts_frame_timestamps() {
     assert!(!shows_rate(750, 60_000));
     assert!(!shows_rate(0, 60_000));
     assert!(!shows_rate(1500, 0), "no rate to confirm");
+}
+
+/// Turning automatic quality on asks for the mode the stream runs at. A still desktop sends 30
+/// pictures a second, so waiting for pictures at 60 fps ended in "Adaptive quality stopped".
+#[test]
+fn a_request_for_the_running_rate_waits_for_no_pictures() {
+    let running = |fps_millihz| ModeBefore::of((1920, 1080, 60), fps_millihz, &Settings::default());
+    assert!(!shows_rate(3000, 60_000), "a still desktop's pictures");
+    assert!(running(60_000).runs_at(60_000));
+    assert!(running(59_940).runs_at(60_000), "the menu rounds the rate");
+    assert!(!running(60_000).runs_at(120_000));
+    assert!(!running(120_000).runs_at(60_000));
+    assert!(!running(0).runs_at(60_000), "no rate known");
 }
 
 #[test]

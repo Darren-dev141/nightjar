@@ -350,6 +350,51 @@ public class NvConnectionRecoveryTest {
         }
     }
 
+    /** Asks the PC for its state ahead of the start, and waits for the answer. */
+    private static NvConnection prefetched() throws Exception {
+        NvConnection connection = connection(false);
+        connection.prefetch();
+        java.util.concurrent.Future<?> request = ReflectionHelpers.getField(
+                ReflectionHelpers.getField(connection, "prefetch"), "request");
+        request.get(ConnectionStartup.HANG_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        return connection;
+    }
+
+    @Test public void aStartUsesThePcsStateThatWasAskedForAhead() throws Exception {
+        NvConnection connection = prefetched();
+        FakeHost.initial = FakeHost.probed;
+        start(connection);
+        assertEquals("the answer from before the start", List.of("resume"), FakeHost.requests);
+    }
+
+    // The game ended with the stream before this one: a resume, which the older answer asks for, would be refused.
+    @Test public void aStartThatWaitedForTheLastStreamAsksThePcAgain() throws Exception {
+        java.util.concurrent.Semaphore semaphore = ReflectionHelpers.getStaticField(NvConnection.class, "connectionAllowed");
+        NvConnection connection = prefetched();
+        assertTrue(semaphore.tryAcquire());
+        FakeHost.initial = FakeHost.probed;
+        Thread lastStream = new Thread(() -> {
+            while (!semaphore.hasQueuedThreads()) Thread.yield();
+            semaphore.release();
+        });
+        lastStream.start();
+        start(connection);
+        lastStream.join();
+        assertEquals(List.of("launch"), FakeHost.requests);
+    }
+
+    @Test public void nothingIsAskedAheadWhileAnotherStreamEnds() throws Exception {
+        java.util.concurrent.Semaphore semaphore = ReflectionHelpers.getStaticField(NvConnection.class, "connectionAllowed");
+        assertTrue(semaphore.tryAcquire());
+        try {
+            NvConnection connection = connection(false);
+            connection.prefetch();
+            assertNull(ReflectionHelpers.getField(connection, "prefetch"));
+        } finally {
+            semaphore.release();
+        }
+    }
+
     @Test public void aRecoveryProbeCancelledDuringTeardownCannotFinishTheSession() throws Exception {
         NvConnection connection = connection(true);
         NvHTTP http = new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984,

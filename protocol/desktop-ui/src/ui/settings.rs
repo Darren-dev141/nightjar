@@ -12,6 +12,7 @@ use nightjar_policy::choices::{BackButton, LowerBitrate, Roaming, SystemKeys};
 use nightjar_policy::controllers::Controllers;
 use nightjar_policy::open_play::StartScreen;
 use nightjar_policy::presets::{self, Preset};
+use nightjar_policy::settings_search::{self, Query};
 use nightjar_policy::simple_profile as simple;
 use nightjar_policy::stream_menu::{Hotkey, NO_TILE};
 
@@ -123,6 +124,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["stream_orientation"],
         &["safe_area_fit"],
         &["flip_screen"],
+        &["external_display"],
         &["vrr", "vrr_tear_free"],
         &["frame_pacing"],
         &["vsync"],
@@ -154,6 +156,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["emulated_controller"],
         &["stick_outer_deadzone"],
         &["controller_motion"],
+        &["gyro_button"],
         &["swap_face_buttons"],
         &["gamepad_quit_combo"],
         &["controller_mouse"],
@@ -161,6 +164,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["mouse_fixed_step"],
         &["mouse_emulation_sensitivity"],
         &["gamepad_radial_wheel"],
+        &["radial_wheel_slots"],
         &["gamepad_touchpad_as_mouse"],
         &["background_controllers"],
         &["disable_ui_gamepad"],
@@ -188,6 +192,9 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["capture_system_keys", "system_keys_fullscreen_only"],
         &["right_alt_as_meta"],
         &["work_shortcut_mode"],
+        &["pc_keyboard_function_keys"],
+        &["pc_keyboard_number_row"],
+        &["pc_keyboard_navigation_keys"],
         &["swap_macos_modifiers"],
     ],
     &[
@@ -239,6 +246,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["minimize_to_tray"],
         &["home_card_size"],
         &["home_artwork"],
+        &["games_outside"],
         &["duo_rail_right"],
         &["show_debug_settings"],
         &["ui_zoom"],
@@ -254,7 +262,6 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["mcp_require_session_approval"],
         &["mcp_human_takeover_cooldown_ms"],
         &["mcp_max_actions_per_sec"],
-        &["mcp_spectator_virtual_display"],
     ],
     &[
         &["error_correction"],
@@ -328,6 +335,7 @@ mod advanced_sections;
 mod choices;
 pub(super) mod controller_section;
 mod controls_sections;
+mod finger_tap_rows;
 pub(in crate::ui) mod ios;
 mod profiles;
 mod rows;
@@ -370,6 +378,7 @@ pub(super) use rows::{
     Rows, VIBRATION_CHOICES, network_test_pc, set_start_screen, set_vibration_choice, start_screen,
     test_pcs, value_text_for, vibration_choice, vibration_name,
 };
+pub(in crate::ui) use tv::starts_games;
 pub use tv::{decoder_falling_behind_warning, fall_behind_warning, stream_may_fall_behind};
 pub(super) use view::SettingsView;
 pub(crate) use view::{
@@ -379,20 +388,20 @@ pub(crate) use view::{
 pub(super) use widgets::setting_row;
 
 use choices::{
-    EMULATED_CONTROLLER_BASE, EMULATED_CONTROLLER_EXTENDED, back_button_name, controllers_name,
-    decoder_name, emulated_controller_matches, enhancement_choice, lower_bitrate_name, mouse_name,
-    no_results, offers_extended_emulated_controllers, picked_keys, roaming_name, scrolling_name,
-    sharp_color_name, short_edge_name, system_keys_name, unused_with, video_position_name,
-    vrr_choice_name, window_name,
+    EMULATED_CONTROLLER_BASE, EMULATED_CONTROLLER_EXTENDED, NoResults, back_button_name,
+    controllers_name, decoder_name, emulated_controller_matches, enhancement_choice,
+    lower_bitrate_name, mouse_name, no_results, offers_extended_emulated_controllers, picked_keys,
+    roaming_name, scrolling_name, sharp_color_name, short_edge_name, system_keys_name, unused_with,
+    video_position_name, vrr_choice_name, window_name,
 };
 use rows::{
-    audio_name, drawable_language_name, guide_hold_name, menu_combo_name, mobile_bitrate_name,
-    network_grace_name, offline, reduce_motion_name, start_screen_name, stream_menu_button,
-    test_pc_choice,
+    audio_name, drawable_language_name, guide_hold_name, gyro_button_name, menu_combo_name,
+    mobile_bitrate_name, network_grace_name, offline, reduce_motion_name, start_screen_name,
+    stream_menu_button, test_pc_choice,
 };
 #[cfg(test)]
 use rows::{stream_menu_button_choice, stream_menu_button_name};
-use view::{found, search_id, search_words, section_index, simple_picture_name};
+use view::{search_id, section_index, simple_picture_name};
 pub(in crate::ui) use view::{simple_hdr_name, simple_smoothness_name};
 #[cfg(test)]
 use widgets::banner;
@@ -402,6 +411,8 @@ use widgets::{Badge, KEYS_IN_HAND, notice, section_chip, section_chip_with};
 pub(super) struct SectionsCtx<'a, 'h> {
     pub(super) display: Display,
     pub(super) screen_keyboard: bool,
+    /// The system keeps three- and four-finger touches for itself (Windows 11's own gestures).
+    pub(super) taps_kept: bool,
     pub(super) wayland: bool,
     pub(super) layered: bool,
     pub(super) open: &'static str,
@@ -1241,6 +1252,7 @@ impl Launcher {
     ) {
         let display = self.display;
         let (screen_keyboard, wayland) = (self.screen_keyboard, self.wayland);
+        let taps_kept = self.taps_kept;
         let layered = self.screen != Screen::Settings;
         let searching = self.settings_view.searching();
         let open = self.settings_view.section;
@@ -1261,6 +1273,7 @@ impl Launcher {
         let focus_first = focus_first || self.settings_view.focus_rows;
         let mut rows = Rows {
             layer: layered.then_some((inherited, overrides)),
+            screen: self.screen,
             layer_id: Id::unique((
                 "settings-layer",
                 self.screen,
@@ -1269,7 +1282,11 @@ impl Launcher {
             display_modes: true,
             sources: &self.inherited_from,
             own,
-            words: search_words(&self.settings_view.query),
+            query: Query::new(&self.settings_view.query),
+            pass: 0,
+            hits: Vec::new(),
+            at: 0,
+            also: None,
             open,
             section: "",
             group: "",
@@ -1303,6 +1320,7 @@ impl Launcher {
             open_previews: &mut self.settings_view.open_previews,
             tv: self.tv,
             ios: self.ios,
+            touch_screen: self.touch_screen,
         };
         let screen = self.screen;
         // Variable refresh rate needs tearing on Windows and VRR capability on Linux: where the
@@ -1355,7 +1373,8 @@ impl Launcher {
             sharp_color(s),
         );
         let before_digest = (!self.settings_dirty).then(|| s.digest());
-        let (mut reset_all, mut clear_search) = (false, false);
+        let mut reset_all = false;
+        let mut instead = None;
         let reset_stream;
         // A page the rows open: Controller buttons (with the test on or off), Help, About, the
         // latency benchmark.
@@ -1387,6 +1406,7 @@ impl Launcher {
             let mut ctx = SectionsCtx {
                 display,
                 screen_keyboard,
+                taps_kept,
                 wayland,
                 layered,
                 open,
@@ -1440,9 +1460,19 @@ impl Launcher {
                 screen,
                 style,
             };
-            video_sections::draw_video_sections(ui, view, s, &mut rows, &mut ctx);
-            controls_sections::draw_controls_sections(ui, view, commands, s, &mut rows, &mut ctx);
-            advanced_sections::draw_advanced_sections(ui, commands, s, &mut rows, &mut ctx);
+            // Browsing draws the rows once, a search once for each rank it found, best first.
+            let passes = if searching { settings_search::RANKS } else { 1 };
+            for rank in 0..passes {
+                if !rows.start_pass(rank) {
+                    continue;
+                }
+                video_sections::draw_video_sections(ui, view, s, &mut rows, &mut ctx);
+                controls_sections::draw_controls_sections(
+                    ui, view, commands, s, &mut rows, &mut ctx,
+                );
+                advanced_sections::draw_advanced_sections(ui, commands, s, &mut rows, &mut ctx);
+                rows.finish(ui);
+            }
             mobile_limit = ctx.mobile_limit;
             reset_all = ctx.reset_all;
             reset_stream = ctx.reset_stream;
@@ -1456,23 +1486,32 @@ impl Launcher {
             section_toast = ctx.toast.take();
             self.hdr_display = ctx.hdr_display;
             self.settings_view.hdr_probed = ctx.hdr_probed;
-            rows.finish(ui);
 
             if searching && !profile_result && rows.found.iter().sum::<usize>() == 0 {
-                clear_search = no_results(ui, self.settings_view.query.trim());
+                instead = no_results(ui, self.settings_view.query.trim());
             }
             if open != ESSENTIALS || searching {
                 ui.add_space(space::XL);
             }
         }
-        if clear_search {
-            self.settings_view.query.clear();
-            self.settings_view.to_top = true;
-            ui.memory_mut(|m| m.request_focus(search_id()));
+        match instead {
+            Some(NoResults::Clear) => {
+                self.settings_view.query.clear();
+                self.settings_view.to_top = true;
+                ui.memory_mut(|m| m.request_focus(search_id()));
+            }
+            Some(NoResults::ConnectionTest) => jump_section = Some(en("Streaming")),
+            Some(NoResults::ControllerButtons) => open_controllers = Some(false),
+            Some(NoResults::Help) => open_help = true,
+            None => {}
         }
         if reset_all {
             *s = reset_to_defaults(s);
             (*custom_size_on, *custom_fps_on) = (None, None);
+            // The cap for mobile data is a row of the page too, though the profiles keep it.
+            if mobile_shown && !self.ios {
+                mobile_limit = 0;
+            }
             if self.sign_in == Some(true) {
                 commands.push(Command::SetSignIn(false));
             }

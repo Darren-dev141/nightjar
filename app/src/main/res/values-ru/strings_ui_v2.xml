@@ -10,12 +10,12 @@
     <string name="settings_version">Версия %1$s</string>
     <string name="settings_source">Исходный код и лицензии</string>
     <string name="settings_support_development">Поддержать разработку</string>
-    <string name="settings_csv_summary">Экспортировать последние результаты теста задержки в файл CSV.</string>
+    <string name="settings_csv_summary">Сохраняет замеры времени последней трансляции в файл CSV.</string>
     <string name="host_profile_footer">Сохраните настройки трансляции перед выходом. Режим дисплея сохраняется отдельно кнопкой «Сохранить режим дисплея» в его диалоге. Изменения вступят в силу со следующей трансляции.</string>
     <string name="stream_overlay_menu">Оверлей</string>
     <string name="stream_bitrate_manual">Задать битрейт</string>
     <string-array name="stream_preset_names">
-        <item>Нативный (советуем)</item>
+        <item>Нативный (рекомендуется)</item>
         <item>Энтузиаст</item>
         <item>Плавный ТВ</item>
         <item>Wi-Fi / В дороге</item>

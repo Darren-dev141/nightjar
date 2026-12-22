@@ -12,4 +12,5 @@
     <string name="settings_profile_unsaved_context">此电脑有未保存的更改</string>
     <string name="settings_profile_reset_message">使用适用于所有电脑的默认设置。保存后此更改将应用于此电脑。</string>
     <string name="settings_profile_display_immediate">显示模式会在其对话框中单独保存。</string>
+    <string name="settings_search_also">也称：%1$s</string>
 </resources>

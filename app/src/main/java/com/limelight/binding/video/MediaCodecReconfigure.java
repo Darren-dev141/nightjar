@@ -41,8 +41,33 @@ final class MediaCodecReconfigure {
     volatile MediaCodecDecoderRenderer.StreamSizeListener streamSizeListener;
     volatile MediaCodecDecoderRenderer.PackedFailureListener packedFailureListener;
 
+    // The size of the decoder's pictures since its last format change, and who wants to know when one is shown.
+    private volatile PictureSize pictureSize;
+    private volatile ShownWatch shownWatch;
+
     MediaCodecReconfigure(MediaCodecDecoderRenderer renderer) {
         this.r = renderer;
+    }
+
+    private static final class PictureSize {
+        final int width, height;
+        // The presentation time of the first picture of this size; none came out of the decoder yet.
+        volatile long fromPtsUs = Long.MAX_VALUE;
+
+        PictureSize(int width, int height) {
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    private static final class ShownWatch {
+        final MediaCodecDecoderRenderer.ShownFrameListener listener;
+        // The last size told; the callback thread's own.
+        PictureSize told;
+
+        ShownWatch(MediaCodecDecoderRenderer.ShownFrameListener listener) {
+            this.listener = listener;
+        }
     }
 
     static final class ReconfigureCaps {
@@ -348,6 +373,7 @@ final class MediaCodecReconfigure {
             return;
         }
         int[] shown = StreamResizePolicy.shownSize(visible[0], visible[1], r.expectedWidth, r.expectedHeight);
+        pictureSize = new PictureSize(shown[0], shown[1]);
         LimeLog.info("Decoded size: " + visible[0] + "x" + visible[1] + ", shown as " + shown[0] + "x" + shown[1]);
         MediaCodecDecoderRenderer.StreamSizeListener sizeListener = streamSizeListener;
         if (sizeListener != null) {
@@ -366,6 +392,27 @@ final class MediaCodecReconfigure {
         if (listener != null) {
             listener.onStreamSizeChanged(shown[0], shown[1]);
         }
+    }
+
+    void watchShownFrames(MediaCodecDecoderRenderer.ShownFrameListener listener) {
+        shownWatch = listener == null ? null : new ShownWatch(listener);
+    }
+
+    // A picture came out of the decoder.
+    void noteOutput(long ptsUs) {
+        PictureSize size = pictureSize;
+        if (size != null && size.fromPtsUs == Long.MAX_VALUE) size.fromPtsUs = ptsUs;
+    }
+
+    // The picture with this presentation time was drawn on the screen. Callbacks come late and in
+    // batches, so one of the size before must not count for the new one.
+    void noteShown(long ptsUs) {
+        ShownWatch watch = shownWatch;
+        if (watch == null) return;
+        PictureSize size = pictureSize;
+        if (size == null || size == watch.told || ptsUs < size.fromPtsUs) return;
+        watch.told = size;
+        watch.listener.onFrameShown(size.width, size.height);
     }
 
     private static int formatInteger(MediaFormat format, String key) {

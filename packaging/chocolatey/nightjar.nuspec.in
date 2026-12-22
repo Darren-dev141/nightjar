@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>nightjar</id>
+    <version>@VERSION@</version>
+    <packageSourceUrl>https://github.com/RamazanKara/nightjar/tree/main/packaging/chocolatey</packageSourceUrl>
+    <owners>RamazanKara</owners>
+    <title>Nightjar</title>
+    <authors>RamazanKara</authors>
+    <projectUrl>https://github.com/RamazanKara/nightjar</projectUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/RamazanKara/nightjar@v@VERSION@/protocol/desktop/packaging/icons/256.png</iconUrl>
+    <copyright>2026 RamazanKara</copyright>
+    <licenseUrl>https://github.com/RamazanKara/nightjar/blob/v@VERSION@/LICENSE.txt</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/RamazanKara/nightjar</projectSourceUrl>
+    <docsUrl>https://github.com/RamazanKara/nightjar/blob/main/docs/index.md</docsUrl>
+    <bugTrackerUrl>https://github.com/RamazanKara/nightjar/issues</bugTrackerUrl>
+    <tags>nightjar @TAGS@</tags>
+    <summary>@SUMMARY@</summary>
+    <description>@DESCRIPTION@
+
+Nightjar installs for the user who runs Chocolatey, without a desktop shortcut. It can also update itself; `choco upgrade nightjar` then leaves the newer version alone.</description>
+    <releaseNotes>https://github.com/RamazanKara/nightjar/releases/tag/v@VERSION@</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

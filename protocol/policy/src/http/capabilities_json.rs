@@ -226,6 +226,10 @@ impl Evidence {
         map.insert("sessionCiphers".into(), Value::from(self.session_ciphers));
         map.insert("ltrAckVersion".into(), Value::from(self.ltr_ack_version));
         map.insert(
+            "inputRepeatVersion".into(),
+            Value::from(self.input_repeat_version),
+        );
+        map.insert(
             "hdrCalibrationVersion".into(),
             Value::from(self.hdr_calibration_version),
         );
@@ -242,6 +246,10 @@ impl Evidence {
             Value::from(self.wifi_keepawake_version),
         );
         map.insert(
+            "screenChangeVersion".into(),
+            Value::from(self.screen_change_version),
+        );
+        map.insert(
             "privacyCurtainOffered".into(),
             Value::from(self.privacy_curtain_offered),
         );
@@ -256,6 +264,10 @@ impl Evidence {
         map.insert(
             "workstationAgentOffered".into(),
             Value::from(self.workstation_agent_offered),
+        );
+        map.insert(
+            "gameUpdatesOffered".into(),
+            Value::from(self.game_updates_offered),
         );
         if let Some(version) = &self.rust_host_version {
             map.insert("rustHostVersion".into(), Value::from(version.as_str()));
@@ -416,6 +428,7 @@ impl Evidence {
             pairing_pake_version: opt_i32("pairingPakeVersion", -1)?,
             session_ciphers: opt_i32("sessionCiphers", -1)?,
             ltr_ack_version: opt_i32("ltrAckVersion", -1)?,
+            input_repeat_version: opt_i32("inputRepeatVersion", -1)?,
             hdr_calibration_version: opt_i32("hdrCalibrationVersion", -1)?,
             gamepad_override_version: opt_i32("gamepadOverrideVersion", -1)?,
             pairing_guide_version: opt_i32("pairingGuideVersion", -1)?,
@@ -423,10 +436,12 @@ impl Evidence {
             workstation_workspaces_offered: false,
             workstation_control_offered: false,
             wifi_keepawake_version: opt_i32("wifiKeepAwakeVersion", -1)?,
+            screen_change_version: opt_i32("screenChangeVersion", -1)?,
             privacy_curtain_offered: opt_bool("privacyCurtainOffered")?,
             monitor_switch_offered: opt_bool("monitorSwitchOffered")?,
             dvr_download_offered: opt_bool("dvrDownloadOffered")?,
             workstation_agent_offered: opt_bool("workstationAgentOffered")?,
+            game_updates_offered: opt_bool("gameUpdatesOffered")?,
         })
     }
 }

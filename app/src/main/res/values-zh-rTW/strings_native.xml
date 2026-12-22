@@ -8,7 +8,7 @@
     <string name="native_info_host">電腦</string>
     <string name="native_info_codec">編解碼器</string>
     <string name="native_info_resolution">解析度</string>
-    <string name="native_info_bitrate">位元率</string>
+    <string name="native_info_bitrate">位元速率</string>
     <string name="native_info_link">連結</string>
     <string name="native_info_resolution_value">%1$d × %2$d，%3$d fps</string>
     <string name="native_info_bitrate_value">%1$s Mbps</string>
@@ -31,8 +31,8 @@
     <string name="native_row_unsupported">此 GPU 或驅動程式不支援</string>
     <string name="native_row_unavailable">暫時無法使用</string>
     <string name="native_row_external">需要在驅動程式控制台中進行一次性設定</string>
-    <string name="native_on">開</string>
-    <string name="native_off">關</string>
+    <string name="native_on">開啟</string>
+    <string name="native_off">關閉</string>
     <string name="native_restore_hint">結束工作階段後會恢復為 %1$s</string>
     <string name="native_applying">正在套用…</string>
     <string name="native_error_invalid_value">電腦不接受該值。</string>
@@ -52,15 +52,15 @@
     <string name="native_group_afmf">AMD Fluid Motion Frames</string>
     <string name="native_group_rsr">Radeon Super Resolution</string>
     <string name="native_group_vsync">垂直同步</string>
-    <string name="native_group_nvidia_low_latency">Low Latency Mode</string>
-    <string name="native_group_nvidia_frame_rate_limit">最大畫面更新率</string>
+    <string name="native_group_nvidia_low_latency">低延遲模式</string>
+    <string name="native_group_nvidia_frame_rate_limit">最高影格率</string>
     <string name="native_group_nvidia_power">電源管理模式</string>
-    <string name="native_group_nvidia_texture_filtering">材質過濾品質</string>
+    <string name="native_group_nvidia_texture_filtering">紋理過濾品質</string>
     <string name="native_group_nvidia_anisotropic_filtering">非等向性過濾</string>
     <string name="native_group_nvidia_smooth_motion">Smooth Motion</string>
     <string name="native_field_min_fps">最低 FPS</string>
     <string name="native_field_max_fps">最高 FPS</string>
-    <string name="native_field_fps">畫面更新率</string>
+    <string name="native_field_fps">影格率</string>
     <string name="native_field_min_resolution">最低解析度</string>
     <string name="native_field_sharpness">銳利度</string>
 </resources>

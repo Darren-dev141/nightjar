@@ -1,0 +1,85 @@
+{
+  lib,
+  stdenv,
+  fetchurl,
+  autoPatchelfHook,
+  alsa-lib,
+  libdecor,
+  libdrm,
+  libopus,
+  libpulseaudio,
+  libva,
+  libx11,
+  libxext,
+  libxkbcommon,
+  pipewire,
+  udev,
+  vulkan-loader,
+  wayland,
+}:
+
+let
+  sources = {
+    x86_64-linux = {
+      arch = "x86_64";
+      hash = "@HASH_X86_64@";
+    };
+    aarch64-linux = {
+      arch = "aarch64";
+      hash = "@HASH_AARCH64@";
+    };
+  };
+  source = sources.${stdenv.hostPlatform.system} or (throw "nightjar-desktop: unsupported system");
+in
+stdenv.mkDerivation (finalAttrs: {
+  pname = "nightjar-desktop";
+  version = "@VERSION@";
+
+  src = fetchurl {
+    url = "https://github.com/RamazanKara/nightjar/releases/download/v${finalAttrs.version}/nightjar-desktop-${finalAttrs.version}-linux-${source.arch}.tar.gz";
+    inherit (source) hash;
+  };
+
+  nativeBuildInputs = [ autoPatchelfHook ];
+  buildInputs = [
+    libdrm
+    libopus
+    libva
+    stdenv.cc.cc.lib
+    udev
+  ];
+  # Opened at run time by SDL and the PyroWave decoder.
+  runtimeDependencies = [
+    alsa-lib
+    libdecor
+    libpulseaudio
+    libx11
+    libxext
+    libxkbcommon
+    pipewire
+    udev
+    vulkan-loader
+    wayland
+  ];
+
+  installPhase = ''
+    runHook preInstall
+    mkdir -p $out/opt $out/bin $out/lib/udev/rules.d
+    cp -r . $out/opt/nightjar
+    mv $out/opt/nightjar/share $out/share
+    mv $out/opt/nightjar/udev/*.rules $out/lib/udev/rules.d/
+    rm -r $out/opt/nightjar/udev $out/opt/nightjar/usb $out/opt/nightjar/flatpak
+    ln -s $out/opt/nightjar/nightjar $out/bin/nightjar
+    runHook postInstall
+  '';
+
+  meta = {
+    description = "Moonlight-protocol game-streaming client";
+    homepage = "https://github.com/RamazanKara/nightjar";
+    changelog = "https://github.com/RamazanKara/nightjar/releases/tag/v${finalAttrs.version}";
+    license = lib.licenses.gpl3Only;
+    sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+    platforms = lib.attrNames sources;
+    mainProgram = "nightjar";
+  };
+})

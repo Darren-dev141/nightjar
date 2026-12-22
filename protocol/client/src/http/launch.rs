@@ -12,7 +12,7 @@ use super::{
 use crate::sdp::AudioConfiguration;
 use rubylight_protocol::clipboard_sync;
 use rubylight_protocol::fec_report::{FecChoice, LAUNCH_PARAMETER};
-use rubylight_protocol::rate_change;
+use rubylight_protocol::{rate_change, screen_change};
 use std::time::Duration;
 
 pub use nightjar_policy::http::HostDisplay;
@@ -87,6 +87,12 @@ pub struct LaunchRequest {
     /// Asks a host that offers [`Feature::MotionCover`] for the picture's moves
     /// (`rlMotionCover=1`, control message 0x5559). Only a stream with a picture asks.
     pub motion_cover: bool,
+    /// A foldable's screen that is not in use now, in the stream's orientation: asks a host with
+    /// [`Feature::ScreenChange`] to give its virtual display that size too
+    /// (`rlScreenChange=1&rlOtherScreen=WxH`, control message 0x555E). `width` x `height` is the
+    /// screen in use. Left out for sizes that are no pair ([`screen_change::fits`]) and for a
+    /// launch that already rules out a display of exactly the stream's size.
+    pub other_screen: Option<(u16, u16)>,
     /// The display's luminance, sent at launch to hosts other than Rubylight (which gets it in
     /// the DisplayCaps control message); `None` leaves it to the host.
     pub display_luminance: Option<DisplayLuminance>,
@@ -146,6 +152,7 @@ impl Default for LaunchRequest {
             launch_curtain: false,
             party_audio: false,
             motion_cover: false,
+            other_screen: None,
             display_luminance: None,
             hdr_calibration: None,
             rtx_hdr: None,
@@ -358,6 +365,22 @@ impl LaunchRequest {
         }
     }
 
+    /// The other screen's size, when this launch may name it to this host.
+    fn screen_pair(&self, caps: &HostCapabilities) -> Option<(u16, u16)> {
+        let other = self.other_screen?;
+        let first = (
+            u16::try_from(self.width).ok()?,
+            u16::try_from(self.height).ok()?,
+        );
+        let scaled = self.virtual_display_scale != 100 && self.wants_virtual_display(caps);
+        (self.role == AppRole::Stream
+            && caps.has(Feature::ScreenChange)
+            && self.host_display_choice(caps) != HostDisplay::Physical
+            && !scaled
+            && screen_change::fits(first, other))
+        .then_some(other)
+    }
+
     /// The query for `/launch` or `/resume`, including [`CORE_LAUNCH_PARAMETERS`].
     /// `nvidia` is GameStream (ServerInfo::nvidia_server).
     pub fn query(&self, caps: &HostCapabilities, nvidia: bool) -> String {
@@ -497,10 +520,24 @@ impl LaunchRequest {
                 rubylight_protocol::motion_cover::LAUNCH_PARAMETER
             ));
         }
+        if let Some(other) = self.screen_pair(caps) {
+            q.push_str(&format!(
+                "&{}=1&{}={}",
+                screen_change::LAUNCH_PARAMETER,
+                screen_change::OTHER_PARAMETER,
+                screen_change::format_size(other)
+            ));
+        }
         if self.role == AppRole::Stream && caps.has(Feature::AckedLtr) {
             q.push_str(&format!(
                 "&{}=1",
                 rubylight_protocol::session_cipher::LTR_ACK_LAUNCH_PARAMETER
+            ));
+        }
+        if self.role != AppRole::RemoteMonitor && caps.has(Feature::InputRepeat) {
+            q.push_str(&format!(
+                "&{}=1",
+                rubylight_protocol::input_repeat::LAUNCH_PARAMETER
             ));
         }
         if !input_only {

@@ -36,7 +36,7 @@ Yes. Start the PC's **Remote Input** or **Input-only** entry, or turn on **Input
 
 ## Can I keep Moonlight installed?
 
-Yes. Nightjar has its own application ID and pairs separately, so it installs beside Moonlight and other clients. It can import Artemis on-screen keyboard layouts and Custom Keys files ([import from Artemis](controls.md#import-from-artemis)).
+Yes. Nightjar has its own application ID and pairs separately, so it installs beside Moonlight and other clients. On Windows, macOS and Linux it can also [take over Moonlight's PCs and pairing](pairing.md#from-moonlight), so you don't pair again. It can import Artemis on-screen keyboard layouts and Custom Keys files ([import from Artemis](controls.md#import-from-artemis)).
 
 ## Does it need root?
 

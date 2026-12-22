@@ -12,6 +12,7 @@ use crate::pads_view::{PadEntry, PadsView};
 use crate::strings::{en, trf};
 use nightjar_core::input::InputQueue;
 use nightjar_core::input::packets::{motion_type, touch_event};
+use nightjar_policy::controller::pad_shortcut::Combo;
 use nightjar_policy::controllers::Controllers;
 use sdl3_sys::everything::*;
 
@@ -23,12 +24,14 @@ mod controls;
 pub(crate) mod pad;
 mod protocol;
 mod steam_deck_imu;
+#[cfg(any(target_os = "ios", target_os = "tvos", test))]
+pub(crate) mod trigger_modes;
 
 pub use pad::Pad;
 
 #[cfg(test)]
 use pad::GUIDE_TAP;
-use pad::Guide;
+use pad::{Guide, ShortcutRules};
 pub(crate) use protocol::{HOST_RUMBLE_MS, device_motion};
 #[cfg(test)]
 use protocol::{describe, trigger_effect};
@@ -56,10 +59,12 @@ impl NotOpened {
 /// What a controller asked the UI to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// The quit combo (Start+Select+LB+RB unless the settings choose another): leave the stream.
+    /// The quit combo (none unless the settings choose one): leave the stream.
     Quit,
     Menu,
     Mouse(bool),
+    /// A combo sends its saved keyboard shortcut ([`Gamepads::shortcut_of`]).
+    Shortcut(Combo),
 }
 
 #[derive(Default)]
@@ -76,6 +81,10 @@ pub struct Gamepads {
     /// The settings' "Buttons to show/hide the Control Center" (Start+Back unless chosen otherwise).
     menu_combo: crate::config::GamepadMenuCombo,
     menu_buttons: nightjar_policy::stream_menu::Buttons,
+    /// The keyboard shortcuts the combos send, for a stream with any assigned.
+    shortcuts: Vec<(Combo, crate::shortcuts::Shortcut)>,
+    /// Something of Nightjar's own is over the game, so no combo runs ([`Self::pause_shortcuts`]).
+    shortcuts_paused: bool,
     mouse_emulation: bool,
     analog_scrolling: crate::config::AnalogScrolling,
     mouse_fixed_step: bool,
@@ -139,27 +148,6 @@ pub struct Gamepads {
     sdl_suspended: bool,
     #[cfg(windows)]
     suspended_pads: Vec<arbitration::SuspendedPad>,
-}
-
-/// The physical buttons of a quit combo, as bits of `1 << SDL_GamepadButton`. Face buttons are
-/// positions (A is south) like the rest of the local chords, so the Nintendo layout swap leaves
-/// them where they are.
-pub fn quit_mask(combo: crate::config::GamepadQuitCombo) -> u32 {
-    use crate::config::GamepadQuitCombo as Combo;
-    let bits = |buttons: &[SDL_GamepadButton]| buttons.iter().fold(0u32, |mask, b| mask | 1 << b.0);
-    let shoulders = [
-        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
-        SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
-    ];
-    bits(&shoulders)
-        | match combo {
-            Combo::StartSelectLbRb => bits(&[SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK]),
-            Combo::SelectLbRbY => bits(&[SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_NORTH]),
-            Combo::StartLbRbA => bits(&[SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_SOUTH]),
-            Combo::StartLbRbB => bits(&[SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_EAST]),
-            Combo::LbRbXY => bits(&[SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH]),
-            Combo::LbRbAB => bits(&[SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST]),
-        }
 }
 
 /// Whether Back held over `held` may still complete the Control Center combo `combo` (0: none), so
@@ -648,6 +636,7 @@ impl Gamepads {
             back_waiting: false,
             guide: Guide::Up,
             guide_bit: 1 << SDL_GAMEPAD_BUTTON_GUIDE.0,
+            shortcut_gate: None,
             touchpad_contacts: Vec::new(),
             deck_imu: None,
             rumble_failed: false,
@@ -705,6 +694,7 @@ impl Gamepads {
         for pad in &mut self.pads {
             pad.raw_buttons = 0;
             pad.back_waiting = false;
+            pad.shortcut_gate = None;
             if matches!(pad.guide, Guide::Held(_)) {
                 pad.guide = Guide::Opened;
             }
@@ -712,6 +702,7 @@ impl Gamepads {
         for sc in self.sc26.controllers_mut() {
             sc.chord.raw_buttons = 0;
             sc.chord.back_waiting = false;
+            sc.chord.pause_shortcuts();
             if matches!(sc.chord.guide, Guide::Held(_)) {
                 sc.chord.guide = Guide::Opened;
             }
@@ -899,6 +890,39 @@ impl Gamepads {
         }
     }
 
+    /// The saved keyboard shortcuts the controller combos send, each combo once.
+    pub fn set_shortcuts(&mut self, shortcuts: Vec<(Combo, crate::shortcuts::Shortcut)>) {
+        self.shortcuts = shortcuts;
+    }
+
+    /// Whether something of Nightjar's own is over the game: an on-screen keyboard, the Hold Start
+    /// wheel, the touch layout editor. The Control Center, the launch curtain and a lost focus
+    /// already keep the controllers or their local actions away.
+    pub fn pause_shortcuts(&mut self, paused: bool) {
+        self.shortcuts_paused = paused;
+    }
+
+    /// The keyboard shortcut `combo` sends.
+    pub fn shortcut_of(&self, combo: Combo) -> Option<crate::shortcuts::Shortcut> {
+        self.shortcuts
+            .iter()
+            .find(|(assigned, _)| *assigned == combo)
+            .map(|(_, shortcut)| shortcut.clone())
+    }
+
+    /// The combos in use now. None while Back is Guide's or opens the menu: it is no Select then.
+    fn shortcut_rules(&self, local_actions: bool) -> ShortcutRules {
+        let select = !self.back_as_guide && !self.back_opens_menu;
+        ShortcutRules {
+            assigned: self
+                .shortcuts
+                .iter()
+                .filter(|_| select)
+                .fold(0, |mask, (combo, _)| mask | combo.bit()),
+            here: local_actions && !self.shortcuts_paused,
+        }
+    }
+
     /// The type of this gamepad if it is a real pad, with a stick: SDL also calls some other devices
     /// gamepads.
     pub fn real_pad_type(&self, id: SDL_JoystickID) -> Option<SDL_GamepadType> {
@@ -943,9 +967,11 @@ impl Gamepads {
         let guide_hold = local_actions.then_some(self.guide_hold).flatten();
         let quit = quit_mask(self.quit_combo);
         let menu_combo = menu_combo_mask(self.menu_combo, self.quit_combo);
+        let menu_also = menu_also_mask(self.menu_combo, self.quit_combo);
         let mouse_emulation = self.mouse_emulation;
         let precision = self.mouse_fixed_step;
         let touchpad_as_mouse = self.touchpad_as_mouse;
+        let rules = self.shortcut_rules(local_actions);
         // SAFETY: union members read by event type.
         unsafe {
             let kind = SDL_EventType(event.r#type);
@@ -953,9 +979,14 @@ impl Gamepads {
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP => {
                     let b = event.gbutton;
                     let pad = self.find(b.which)?;
+                    pad::watch(&mut pad.shortcut_gate, rules, pad.raw_buttons);
                     if i32::from(b.button) == SDL_GAMEPAD_BUTTON_MISC2.0 {
                         // The Switch 2 controllers' C button: not mapped, sent as itself.
                         if pad.c_down != b.down {
+                            if b.down && pad.pass_select_on(rules, std::time::Instant::now()) {
+                                pad.update_with(pad_settings, forced_ctype);
+                                send_state(pad, mask, queue);
+                            }
                             pad.c_down = b.down;
                             pad.update_with(pad_settings, forced_ctype);
                             send_state(pad, mask, queue);
@@ -1018,8 +1049,8 @@ impl Gamepads {
                         pad.guide = Guide::Passed;
                     }
                     // Local escape chords use physical buttons even when remapped or disabled.
-                    // The chosen menu combo, Start+Back by default, is the only menu chord.
-                    let menu = menu_combo;
+                    // Start+Back by default, and then Start+Back+LB+RB as well (`menu_also`).
+                    let menu = menu_also;
                     if back_opens_menu && i32::from(b.button) == SDL_GAMEPAD_BUTTON_BACK.0 {
                         if !local_actions {
                             pad.back_waiting = false;
@@ -1034,7 +1065,7 @@ impl Gamepads {
                         let held = pad.raw_buttons | flag;
                         if held != quit && held != menu && held != menu_combo {
                             pad.back_waiting = pad.raw_buttons != 0
-                                && (held & !quit == 0 || waits_for(held, menu_combo));
+                                && (held & !quit == 0 || waits_for(held, menu));
                             return (!pad.back_waiting).then_some(Action::Menu);
                         }
                         pad.back_waiting = true;
@@ -1059,6 +1090,7 @@ impl Gamepads {
                             Action::Menu
                         };
                         pad.raw_buttons = 0;
+                        pad.shortcut_gate = None;
                         pad.c_down = false;
                         pad.back_waiting = false;
                         pad.raw_axes = [0; 6];
@@ -1068,6 +1100,12 @@ impl Gamepads {
                         pad.update_with(pad_settings, forced_ctype);
                         send_state(pad, mask, queue);
                         return Some(action);
+                    }
+                    let (fired, before) =
+                        pad.step_shortcuts(pad.raw_buttons, rules, std::time::Instant::now());
+                    if let Some(before) = before {
+                        pad.update_from(before, pad_settings, forced_ctype);
+                        send_state(pad, mask, queue);
                     }
                     pad.update_with(pad_settings, forced_ctype);
                     let action = pad.mouse.update_with_toggle(
@@ -1079,12 +1117,19 @@ impl Gamepads {
                         queue,
                     );
                     send_state(pad, mask, queue);
-                    return action.map(Action::Mouse);
+                    return fired.map(Action::Shortcut).or(action.map(Action::Mouse));
                 }
                 SDL_EVENT_GAMEPAD_AXIS_MOTION => {
                     let a = event.gaxis;
                     let pad = self.find(a.which)?;
-                    *pad.raw_axes.get_mut(usize::from(a.axis))? = a.value;
+                    let before = *pad.raw_axes.get(usize::from(a.axis))?;
+                    if pad::pulls_trigger(a.axis, before, a.value)
+                        && pad.pass_select_on(rules, std::time::Instant::now())
+                    {
+                        pad.update_with(pad_settings, forced_ctype);
+                        send_state(pad, mask, queue);
+                    }
+                    pad.raw_axes[usize::from(a.axis)] = a.value;
                     pad.update_with(pad_settings, forced_ctype);
                     send_state(pad, mask, queue);
                 }
@@ -1183,6 +1228,8 @@ impl Gamepads {
 
 #[cfg(test)]
 mod chords_tests;
+#[cfg(test)]
+mod shortcut_tests;
 #[cfg(test)]
 mod slots_tests;
 #[cfg(test)]

@@ -4,6 +4,8 @@
 
 use std::cell::RefCell;
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::Path;
+use std::time::Instant;
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JObject, JString, JValue};
@@ -12,6 +14,7 @@ use nightjar_core::connect::actions::{HardwareMetricsPoller, HardwareStepError};
 #[path = "connect_launch.rs"]
 pub mod connect_launch;
 
+use nightjar_core::connect::jumbo_memory::{JumboPath, jumbo_packets};
 use nightjar_core::connect::negotiate::{
     NegotiationNotice, PlatformVideoFormats, TwoStepConfig, formats_after_pick, negotiate_two_step,
     negotiate_video_formats, pyro_wave_hdr_lost, sharp_color_input,
@@ -20,7 +23,6 @@ use nightjar_core::connect::preflight::{
     JumboPreflight, JumboSkip, RouteLocation, effective_android_requested_packet_size,
     first_bitrate_kbps, jumbo_preflight, location_for_route, probes_first_bitrate,
     pyro_wave_link_notice, pyro_wave_start_kbps, reset_packet_size, resume_packet_size,
-    run_jumbo_probe,
 };
 use nightjar_core::http::{self, pace::Measurement};
 use nightjar_core::sharp_color::{Pick, Why};
@@ -595,6 +597,7 @@ pub(crate) fn resolve_packet_size_values(
     jumbo_frames: bool,
     auto_reconnect: bool,
     negotiated_packet_size: i32,
+    path: Option<&mut JumboPath>,
     probe_fn: impl FnMut(u32, u32, u32, u32) -> Result<Measurement, http::Error>,
 ) -> [i32; 2] {
     let base_loc = match location_ordinal {
@@ -626,10 +629,18 @@ pub(crate) fn resolve_packet_size_values(
         }
         JumboPreflight::Skip(_) => [reset_packet_size(route_pkt, req), 0],
         JumboPreflight::Probe { candidate } => {
-            let outcome = run_jumbo_probe(candidate, route_pkt, req, jumbo_frames, probe_fn);
+            let outcome = jumbo_packets(path, candidate, route_pkt, req, jumbo_frames, probe_fn);
             [outcome.packet_size, i32::from(outcome.fallback_notice)]
         }
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_beginLaunchTiming(
+    _: JNIEnv,
+    _: JClass,
+) {
+    crate::engine::begin_launch();
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -646,9 +657,28 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_resolv
     jumbo_frames: jboolean,
     auto_reconnect: jboolean,
     negotiated_packet_size: jint,
+    memory_dir: JString,
+    host_uuid: JString,
+    host_address: JString,
+    wired_link_mbps: jint,
     host_callback: JObject,
 ) -> jintArray {
-    let out = resolve_packet_size_values(
+    // Without all three the path is not remembered and jumbo packets are tested every time.
+    let mut path = match (
+        jstr(&mut env, &memory_dir),
+        jstr(&mut env, &host_uuid),
+        jstr(&mut env, &host_address),
+    ) {
+        (Some(dir), Some(host), Some(address)) => JumboPath::new(
+            Path::new(&dir),
+            &host,
+            &address,
+            u32::try_from(wired_link_mbps).unwrap_or(0),
+        ),
+        _ => None,
+    };
+    let began = Instant::now();
+    let [packet_size, fallback] = resolve_packet_size_values(
         location_ordinal,
         is_private_addr != 0,
         vpn_or_tunnel != 0,
@@ -658,6 +688,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_resolv
         jumbo_frames != 0,
         auto_reconnect != 0,
         negotiated_packet_size,
+        path.as_mut(),
         |kbps, size, fps, pace| {
             if host_callback.is_null() {
                 return Err(http::Error::Cancelled);
@@ -681,7 +712,10 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_resolv
             parse_pace_envelope(&text)
         },
     );
-    int_array(&env, &out)
+    crate::engine::launch().took("packet size", began, began.elapsed());
+    let untested = path.as_ref().is_some_and(JumboPath::untested);
+    crate::engine::set_jumbo_path(path);
+    int_array(&env, &[packet_size, fallback, i32::from(untested)])
 }
 
 pub(crate) fn parse_envelope(text: &str) -> Result<Value, http::Error> {

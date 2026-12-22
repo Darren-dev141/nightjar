@@ -2,10 +2,10 @@
 <resources>
     <string name="color_lut_title">Калібрування кольорів (3D LUT)</string>
     <string name="color_lut_summary">Імпорт 3D LUT Adobe .cube для кожного екрана для калібрування SDR і HDR10</string>
-    <string name="color_lut_off">Вимк.</string>
+    <string name="color_lut_off">Вимкнено</string>
     <string name="color_lut_disabled">Вимкнено</string>
     <string name="color_lut_display_header">Екран: %1$s</string>
-    <string name="color_lut_explanation">Імпортуйте окремі файли 3D LUT Adobe .cube (до 65×65×65) для SDR і HDR10 на цьому екрані. Застосовується після тонального відображення, масштабування та Frame Warp; оверлеї залишаються без змін.</string>
+    <string name="color_lut_explanation">Імпортуйте окремі файли Adobe .cube 3D LUT (до 65×65×65) для SDR і HDR10 на цьому екрані. LUT діє після тонального відображення, масштабування та Frame Warp; оверлеї не змінюються.</string>
     <string name="color_lut_inherited_note">Використовується загальне калібрування вбудованого екрана, доки ви не імпортуєте LUT саме для цього екрана.</string>
     <string name="color_lut_sdr_title">Колірна LUT SDR</string>
     <string name="color_lut_hdr_title">Колірна LUT HDR10</string>
@@ -26,7 +26,7 @@
     <string name="color_lut_unavailable_hdr">Для 3D LUT HDR10 потрібен рендерер Vulkan</string>
     <string name="color_lut_missing_file_notice">Збережений файл 3D LUT відсутній; імпортуйте його знову в Налаштуваннях</string>
     <string name="color_lut_corrupt_notice">Не вдалося завантажити збережений файл 3D LUT; імпортуйте його знову в Налаштуваннях</string>
-    <string name="color_lut_reconnect_required">Перепідключіть потік, щоб застосувати 3D LUT для цього екрана</string>
+    <string name="color_lut_reconnect_required">Щоб застосувати 3D LUT цього екрана, підключіться до трансляції знову</string>
     <string name="stream_color_lut">Колір. LUT</string>
     <string name="color_lut_gpu_failed_notice">Не вдалося застосувати калібрування 3D LUT на цьому GPU</string>
     <string name="color_lut_direct_fallback_notice">Калібрування 3D LUT призупинено після переходу на прямий вивід</string>

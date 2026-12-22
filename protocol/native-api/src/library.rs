@@ -40,6 +40,55 @@ pub struct Game {
     /// categories, by name. Absent when it is in none, and from hosts older than the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<String>,
+    /// What the store still has to download for the installed game. Absent when it is up to date,
+    /// when the store's files don't say, and from hosts older than the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update: Option<GameUpdate>,
+}
+
+/// An installed game's update, from its store's own files (feature `library.updates`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameUpdate {
+    pub state: UpdateState,
+    /// The whole download in bytes; absent while the store has not worked it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_total: Option<u64>,
+    /// How much of it is here, never more than `bytes_total` and only beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_done: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateState {
+    /// The store knows of an update and is not downloading it.
+    Waiting,
+    /// The store is downloading or installing it.
+    Updating,
+    /// Started, then paused in the store.
+    Paused,
+    /// A state from a newer host. Clients say nothing about it.
+    #[serde(other)]
+    Unknown,
+}
+
+/// The body of `POST /library/update`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateRequest {
+    /// The [`Game::install_id`] to update.
+    pub install_id: String,
+}
+
+/// The answer to `POST /library/update`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateReply {
+    /// The store was asked to update the game. False when there was nothing to ask for: the game
+    /// is up to date or already updating.
+    pub asked: bool,
+    /// The game's update as it was when the request came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update: Option<GameUpdate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

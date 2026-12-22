@@ -86,6 +86,13 @@
     <string name="stream_tile_quality">Quality</string>
     <string name="stream_tile_video_output">Video output</string>
     <string name="stream_tile_zoom">Zoom</string>
+    <string name="stream_tile_magnifier">Magnifier</string>
+    <string name="stream_magnifier_help">Drag the magnifier to move it and pinch it to zoom. Drag its lower corner to change its size.</string>
+    <string name="stream_magnifier_direct">This stream’s picture can’t be magnified yet. Turn on “%1$s” in Settings, then start the stream again.</string>
+    <string name="stream_magnifier_front_buffer">The magnifier doesn’t work with “%1$s”. Turn it off in Settings, then start the stream again.</string>
+    <string name="stream_magnifier_unavailable">This device can’t magnify the picture of this stream.</string>
+    <string name="stream_magnifier_starting">The picture isn’t ready yet. Try again in a moment.</string>
+    <string name="stream_magnifier_no_room">The picture is too small here for the magnifier.</string>
     <string name="stream_tile_send_clipboard">Send clipboard</string>
     <string name="stream_tile_get_clipboard">Get clipboard</string>
     <string name="stream_tile_pc_commands">PC commands</string>

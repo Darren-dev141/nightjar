@@ -1198,6 +1198,71 @@ fn wifi_keepawake_version_round_trips_and_is_capability_gated() {
 }
 
 #[test]
+fn numbered_input_needs_its_serverinfo_version() {
+    let xml =
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+    let absent = HostCapabilities::from_server_info_xml(xml).unwrap();
+    assert_eq!(
+        absent.availability(Feature::InputRepeat),
+        Availability::Unsupported(None)
+    );
+    let with = |value: &str| {
+        let field = format!("<InputRepeatVersion>{value}</InputRepeatVersion></root>");
+        HostCapabilities::from_server_info_xml(&xml.replace("</root>", &field)).unwrap()
+    };
+    let offered = with("1");
+    assert!(offered.has(Feature::InputRepeat));
+    let restored = HostCapabilities::from_versioned_json(&offered.to_versioned_json().unwrap());
+    assert_eq!(restored, offered);
+    for bad in ["0", "-1", "bad", ""] {
+        assert!(!with(bad).has(Feature::InputRepeat), "{bad}");
+    }
+}
+
+#[test]
+fn screen_change_needs_exactly_the_version_this_client_speaks() {
+    let xml =
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+    let with = |version: &str| {
+        let field = format!("<ScreenChangeVersion>{version}</ScreenChangeVersion></root>");
+        HostCapabilities::from_server_info_xml(&xml.replace("</root>", &field)).unwrap()
+    };
+    let offered = with("1");
+    assert!(offered.has(Feature::ScreenChange));
+    let json = offered.to_versioned_json().unwrap();
+    let restored = HostCapabilities::from_versioned_json(&json);
+    assert_eq!(restored, offered);
+    assert!(restored.has(Feature::ScreenChange));
+    assert_eq!(
+        with("2").availability(Feature::ScreenChange),
+        Availability::Unsupported(Some(Reason::UpdateHost))
+    );
+    for bad in ["0", "-1", "bad", "", "65536"] {
+        assert_eq!(
+            with(bad).availability(Feature::ScreenChange),
+            Availability::Unsupported(None),
+            "{bad:?}"
+        );
+    }
+    // A host without the field, now or in what an older Nightjar stored.
+    let absent = HostCapabilities::from_server_info_xml(xml).unwrap();
+    let older = json
+        .replace(",\"screenChangeVersion\":1", "")
+        .replace("\"screenChangeVersion\":1,", "");
+    assert!(!older.contains("screenChangeVersion"));
+    for caps in [absent, HostCapabilities::from_versioned_json(&older)] {
+        assert_eq!(
+            caps.availability(Feature::ScreenChange),
+            Availability::Unsupported(None)
+        );
+    }
+    assert_eq!(
+        HostCapabilities::UNKNOWN.availability(Feature::ScreenChange),
+        Availability::Unknown
+    );
+}
+
+#[test]
 fn privacy_curtain_monitor_switch_and_dvr_download_are_capability_gated_with_view_or_launch() {
     let xml =
         include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
@@ -1262,6 +1327,34 @@ fn privacy_curtain_monitor_switch_and_dvr_download_are_capability_gated_with_vie
         ] {
             assert_eq!(other.availability(feature), Availability::NEVER);
         }
+    }
+}
+
+#[test]
+fn game_updates_are_capability_gated_with_launch() {
+    let xml =
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+    let native = |features: &str, launch: bool| -> NativeCapabilities {
+        serde_json::from_str(&format!(
+            r#"{{"api_version":1,"host":{{"name":"RL","version":"8.0.2","unique_id":"rl"}},"features":[{features}],"permissions":{{"list":true,"view":true,"launch":{launch},"host_control":false}}}}"#
+        ))
+        .unwrap()
+    };
+    let host = HostCapabilities::from_server_info_xml(xml).unwrap();
+    assert_eq!(
+        host.availability(Feature::GameUpdates),
+        Availability::Unknown
+    );
+    let offered = host.with_native(&native(r#""library.updates""#, true));
+    assert!(offered.has(Feature::GameUpdates));
+    let cached = HostCapabilities::from_versioned_json(&offered.to_versioned_json().unwrap());
+    assert_eq!(cached, offered);
+    for (features, launch) in [(r#""library.updates""#, false), (r#""library""#, true)] {
+        assert_eq!(
+            host.with_native(&native(features, launch))
+                .availability(Feature::GameUpdates),
+            Availability::NEVER
+        );
     }
 }
 

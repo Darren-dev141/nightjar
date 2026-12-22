@@ -329,11 +329,15 @@ impl SharedFolders {
                 move |source: &dyn FolderSource,
                       progress: &mut dyn FnMut(u64, u64),
                       stop: &TransferCancel| {
-                    let mut file = std::fs::File::open(&local).map_err(FileError::Local)?;
-                    let length = file.metadata().map_err(FileError::Local)?.len();
-                    source
-                        .upload(&folder.id, &remote, &mut file, length, progress, stop)
-                        .map(|up| (trf("Uploaded as {}", &[&up.name]), true))
+                    let sent = std::fs::File::open(&local)
+                        .and_then(|file| Ok((file.metadata()?.len(), file)))
+                        .map_err(FileError::Local)
+                        .and_then(|(length, mut file)| {
+                            source.upload(&folder.id, &remote, &mut file, length, progress, stop)
+                        });
+                    // Sending it again asks for the file again.
+                    nightjar_desktop_config::discard_picked_copy(&local);
+                    sent.map(|up| (trf("Uploaded as {}", &[&up.name]), true))
                 },
             ),
         );

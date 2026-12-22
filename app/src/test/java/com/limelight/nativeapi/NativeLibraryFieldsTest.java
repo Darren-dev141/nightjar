@@ -164,6 +164,39 @@ public class NativeLibraryFieldsTest {
     }
 
     @Test
+    public void updatingAGameSendsItsIdAndSaysWhetherTheStoreWasAsked() throws Exception {
+        transport.reply("pc", "library_update", ok("{\"asked\":true,\"update\":{\"state\":\"waiting\"}}"));
+        assertTrue(client().updateGame("i-570"));
+        assertEquals("pc|library_update", transport.calls.get(0));
+        assertEquals("i-570", Json.parseObject(transport.arguments.get(0)).getString("install_id"));
+        transport.reply("pc", "library_update", ok("{\"asked\":false}"));
+        assertFalse(client().updateGame("i-570"));
+        transport.reply("pc", "library_update", ok("{}"));
+        try {
+            client().updateGame("i-570");
+            fail("a reply that does not say");
+        } catch (NativeApiException e) {
+            assertEquals(NativeApiException.Kind.MALFORMED, e.getKind());
+        }
+    }
+
+    @Test
+    public void anUpdateIsReadFromItsKindAndNonsenseSaysNothing() {
+        GameUpdate waiting = GameUpdate.parse(Json.parseObject("{\"kind\":\"waiting\",\"bytes\":12000000000}"));
+        assertEquals(GameUpdate.Kind.WAITING, waiting.kind);
+        assertEquals(Long.valueOf(12_000_000_000L), waiting.bytes);
+        assertTrue(waiting.canStart());
+        GameUpdate updating = GameUpdate.parse(Json.parseObject("{\"kind\":\"updating\",\"percent\":40}"));
+        assertEquals(Integer.valueOf(40), updating.percent);
+        assertFalse(updating.canStart());
+        GameUpdate paused = GameUpdate.parse(Json.parseObject("{\"kind\":\"paused\",\"percent\":null}"));
+        assertNull(paused.percent);
+        assertTrue(paused.canStart());
+        assertNull(GameUpdate.parse(Json.parseObject("{\"kind\":\"unpacking\"}")));
+        assertNull(GameUpdate.parse(null));
+    }
+
+    @Test
     public void addingAGameSendsItsIdAndReadsTheEntryTheHostAdded() throws Exception {
         transport.reply("pc", "library_add", ok("{\"install_id\":\"i9\",\"app_id\":9,\"title\":\"Celeste\","
                 + "\"game_id\":\"gog:c\",\"added\":true}"));

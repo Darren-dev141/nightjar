@@ -14,6 +14,7 @@ import com.limelight.nvstream.jni.MoonBridge;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 import static com.limelight.GameRecoveryTestSupport.*;
@@ -35,6 +36,16 @@ public class GameTerminationFlowTest {
         } finally {
             cleanupRecovery(game);
         }
+    }
+
+    /** A start that skipped the jumbo packet test names that beside the firewall, as the next start tests again. */
+    @Test
+    public void noVideoAfterASkippedJumboTestNamesIt() {
+        Application app = RuntimeEnvironment.getApplication();
+        String firewall = app.getString(R.string.no_video_received_error);
+        assertEquals(firewall, GameTerminationFlow.noVideoText(app, false));
+        assertEquals(firewall + "\n\n" + app.getString(R.string.jumbo_untested_no_video),
+                GameTerminationFlow.noVideoText(app, true));
     }
 
     /** This app's Vulkan renderer failure (-105) says so, not the classifier's disconnected. */

@@ -16,3 +16,6 @@ DECKY_PLUGIN_NAME: str
 DECKY_PLUGIN_VERSION: str
 
 logger: logging.Logger
+
+
+async def emit(event: str, *args: object) -> None: ...

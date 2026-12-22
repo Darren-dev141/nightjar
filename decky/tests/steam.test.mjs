@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import {
+  ART,
+  addToLibrary,
+  closeLibraryEntry,
+  launchLibraryEntry,
   launchViaSteamShortcut,
+  removeFromLibrary,
+  repointLibraryEntry,
   resetSteamShortcutStateForTests,
   shortcutGameId,
 } from "../src/steam.ts";
@@ -13,6 +19,7 @@ const FLATPAK_EXE = "/usr/bin/flatpak";
 function baseSpec(overrides = {}) {
   return {
     ok: true,
+    key: null,
     shortcut_name: MANAGED_NAME,
     exe: FLATPAK_EXE,
     start_dir: "/usr/bin",
@@ -51,7 +58,7 @@ test("shortcutGameId encodes non-Steam shortcut AppIDs cleanly", () => {
   assert.equal(shortcutGameId(2774512345), ((2774512345n << 32n) | 0x02000000n).toString());
 });
 
-test("launchViaSteamShortcut falls back cleanly when SteamClient.Apps is unavailable", async () => {
+test("launchViaSteamShortcut says so when SteamClient.Apps is unavailable", async () => {
   delete globalThis.SteamClient;
   delete globalThis.appStore;
   let saved = null;
@@ -73,7 +80,10 @@ test("launchViaSteamShortcut falls back cleanly when SteamClient.Apps is unavail
       saved = id;
     },
   );
-  assert.deepEqual(result, { launched: false, error: null });
+  assert.deepEqual(result, {
+    launched: false,
+    error: "Steam does not offer shortcuts to plugins here.",
+  });
   assert.equal(saved, null);
 });
 
@@ -505,7 +515,7 @@ test("invalid AppIDs returned by AddShortcut are rejected before pending state i
   }
 });
 
-test("missing SetShortcutName falls back cleanly to the backend launcher", async () => {
+test("missing SetShortcutName is an error before anything is created", async () => {
   let addCalls = 0;
   let saves = 0;
   let runCalls = 0;
@@ -531,7 +541,10 @@ test("missing SetShortcutName falls back cleanly to the backend launcher", async
   const res = await launchViaSteamShortcut(baseSpec(), async () => {
     saves += 1;
   });
-  assert.deepEqual(res, { launched: false, error: null });
+  assert.deepEqual(res, {
+    launched: false,
+    error: "Steam does not offer shortcuts to plugins here.",
+  });
   assert.equal(addCalls, 0);
   assert.equal(saves, 0);
   assert.equal(runCalls, 0);
@@ -928,4 +941,140 @@ test("aborts launch when final overview conflicts on shortcut type, appid, or di
     });
     assert.deepEqual(calls, []);
   }
+});
+
+/** A Steam that keeps shortcuts and says what was done to them. */
+function fakeSteam() {
+  const shortcuts = new Map();
+  const done = [];
+  let next = 100;
+  globalThis.SteamClient = {
+    Apps: {
+      AddShortcut(name) {
+        next += 1;
+        shortcuts.set(next, shortcutOverview(next, "flatpak"));
+        done.push(["add", name]);
+        return next;
+      },
+      SetShortcutName: (id, name) => {
+        shortcuts.get(id).display_name = name;
+      },
+      SetShortcutExe() {},
+      SetShortcutLaunchOptions: (id, options) => done.push(["options", id, options]),
+      SetCustomArtworkForApp: async (id, image, type, kind) => {
+        if (image === "broken") throw new Error("no");
+        done.push(["art", id, image, type, kind]);
+      },
+      RemoveShortcut: (id) => {
+        shortcuts.delete(id);
+        done.push(["remove", id]);
+      },
+      TerminateApp: (gameId) => done.push(["close", gameId]),
+      RunGame: (gameId) => done.push(["run", gameId]),
+    },
+  };
+  globalThis.appStore = { GetAppOverviewByAppID: (id) => shortcuts.get(id) ?? null };
+  return { shortcuts, done };
+}
+
+function gameSpec(name, managed = null) {
+  return baseSpec({
+    key: `u1/${name}`,
+    shortcut_name: name,
+    launch_options: `stream u1 ${name}`,
+    managed_app_id: managed,
+  });
+}
+
+test("a game gets its own library entry with artwork and is not started", async () => {
+  const { shortcuts, done } = fakeSteam();
+  const saved = [];
+  const result = await addToLibrary(gameSpec("Hades"), async (id) => void saved.push(id), {
+    portrait: "data:image/png;base64,AAA",
+    wide: "data:image/png;base64,BBB",
+  });
+  assert.deepEqual(result, { appId: 101, error: null, missingArt: false });
+  assert.deepEqual(saved, [101]);
+  assert.equal(shortcuts.get(101).display_name, "Hades");
+  assert.deepEqual(done, [
+    ["add", "Hades"],
+    ["options", 101, "stream u1 Hades"],
+    ["art", 101, "AAA", "png", ART.portrait],
+    ["art", 101, "BBB", "png", ART.wide],
+  ]);
+});
+
+test("a second game and the panel's own start never take each other's shortcut", async () => {
+  const { shortcuts, done } = fakeSteam();
+  const save = async () => {};
+  await addToLibrary(gameSpec("Hades"), save, {});
+  await addToLibrary(gameSpec("Celeste"), save, {});
+  await launchViaSteamShortcut(baseSpec(), save);
+  assert.deepEqual(
+    [...shortcuts.values()].map((entry) => entry.display_name),
+    ["Hades", "Celeste", MANAGED_NAME],
+  );
+  // Added again: the entry it has is updated.
+  const again = await addToLibrary(gameSpec("Hades", 101), save, {});
+  assert.equal(again.appId, 101);
+  assert.equal(shortcuts.size, 3);
+  assert.deepEqual(done.at(-1), ["options", 101, "stream u1 Hades"]);
+});
+
+test("an entry whose artwork Steam refuses stays and says so", async () => {
+  fakeSteam();
+  const result = await addToLibrary(gameSpec("Hades"), async () => {}, {
+    portrait: "data:image/png;base64,broken",
+  });
+  assert.deepEqual(result, { appId: 101, error: null, missingArt: true });
+});
+
+test("a renamed entry still starts and a removed one is told from it", async () => {
+  const { shortcuts, done } = fakeSteam();
+  await addToLibrary(gameSpec("Hades"), async () => {}, {});
+  shortcuts.get(101).display_name = "Hades on the PC";
+  assert.deepEqual(await launchLibraryEntry(101), { launched: true, error: null });
+  assert.deepEqual(done.at(-1), ["run", shortcutGameId(101)]);
+  closeLibraryEntry(101);
+  assert.deepEqual(done.at(-1), ["close", shortcutGameId(101)]);
+  await removeFromLibrary(101);
+  assert.equal(await launchLibraryEntry(101), null);
+  const before = done.length;
+  await removeFromLibrary(101);
+  closeLibraryEntry(101);
+  assert.equal(done.length, before, "nothing left to touch");
+});
+
+test("an entry of another copy of Nightjar is pointed at the one in use and keeps its name", async () => {
+  const { shortcuts, done } = fakeSteam();
+  const { Apps } = globalThis.SteamClient;
+  Apps.SetShortcutExe = (id, exe) => done.push(["exe", id, exe]);
+  Apps.SetShortcutStartDir = (id, dir) => done.push(["dir", id, dir]);
+  await addToLibrary(gameSpec("Hades"), async () => {}, {});
+  shortcuts.get(101).display_name = "Hades on the PC";
+  done.length = 0;
+  const image = "/home/deck/Applications/Nightjar.AppImage";
+  await repointLibraryEntry(101, {
+    ...gameSpec("Hades"),
+    exe: image,
+    start_dir: "/home/deck/Applications",
+  });
+  assert.deepEqual(await launchLibraryEntry(101), { launched: true, error: null });
+  assert.deepEqual(done, [
+    ["exe", 101, image],
+    ["dir", 101, "/home/deck/Applications"],
+    ["options", 101, "stream u1 Hades"],
+    ["run", shortcutGameId(101)],
+  ]);
+  assert.equal(shortcuts.get(101).display_name, "Hades on the PC");
+  assert.equal(shortcuts.size, 1);
+  delete Apps.SetShortcutExe;
+  await assert.rejects(repointLibraryEntry(101, gameSpec("Hades")), /does not offer shortcuts/);
+});
+
+test("a shortcut that is no non-Steam entry is never removed", async () => {
+  const { shortcuts, done } = fakeSteam();
+  shortcuts.set(570, { appid: 570, display_name: "Dota 2", BIsShortcut: () => false });
+  await removeFromLibrary(570);
+  assert.deepEqual(done, []);
 });

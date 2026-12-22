@@ -115,10 +115,12 @@ impl Evidence {
             pairing_pake_version: -1,
             session_ciphers: -1,
             ltr_ack_version: -1,
+            input_repeat_version: -1,
             hdr_calibration_version: -1,
             gamepad_override_version: -1,
             pairing_guide_version: -1,
             wifi_keepawake_version: -1,
+            screen_change_version: -1,
             ..Default::default()
         };
         let (mut encoder, mut initial_encoder) = (false, false);
@@ -228,6 +230,9 @@ impl Evidence {
                 rubylight_protocol::session_cipher::LTR_ACK_SERVERINFO_FIELD => {
                     e.ltr_ack_version = unsigned(&text, 0xFFFF) as i32
                 }
+                rubylight_protocol::input_repeat::SERVERINFO_FIELD => {
+                    e.input_repeat_version = unsigned(&text, 0xFFFF) as i32
+                }
                 rubylight_protocol::hdr_calibration::SERVERINFO_FIELD => {
                     e.hdr_calibration_version = unsigned(&text, 0xFFFF) as i32
                 }
@@ -236,6 +241,9 @@ impl Evidence {
                 }
                 rubylight_protocol::wifi_keepawake::SERVERINFO_FIELD => {
                     e.wifi_keepawake_version = unsigned(&text, 0xFFFF) as i32
+                }
+                rubylight_protocol::screen_change::SERVERINFO_FIELD => {
+                    e.screen_change_version = unsigned(&text, 0xFFFF) as i32
                 }
                 "NativeApiVersion" => e.native_api_version = unsigned(&text, 0xFFFF) as i32,
                 "PowerActionVersion" => e.power_action_version = unsigned(&text, 0xFFFF) as i32,

@@ -21,7 +21,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use egui::{Align, CornerRadius, Frame, Layout, Margin, Response, RichText, Ui};
 use nightjar_policy::http::transfers::{
-    Direction, Problem, Start, State, Transfer, Transfers, partial_path, upload_name,
+    Direction, Problem, Start, State, Transfer, Transfers, local_name, partial_path, upload_name,
 };
 use nightjar_policy::http::{
     Availability, Error, Feature, FileError, FileList, HostCapabilities, NativeCapabilities,
@@ -134,6 +134,8 @@ pub struct Page {
     seen_failed: HashSet<u64>,
     /// Each upload's file on this device, for as long as it is listed.
     sources: HashMap<u64, PathBuf>,
+    /// Takes an upload's file once it is not needed again: an iPhone's file picker made a copy.
+    discard: fn(&Path),
     /// Where downloads land, or why there is no such folder.
     pub folder: Result<PathBuf, String>,
     /// Chosen files that were not queued, and dialogs that failed, in the words to show.
@@ -149,6 +151,7 @@ impl Drop for Page {
     fn drop(&mut self) {
         // The workers end with `Cancelled` and report to a channel nobody reads.
         self.transfers.cancel_all();
+        self.sources.values().for_each(|path| (self.discard)(path));
     }
 }
 
@@ -174,6 +177,7 @@ impl Page {
             transfers: Transfers::new(),
             seen_failed: HashSet::new(),
             sources: HashMap::new(),
+            discard: nightjar_desktop_config::discard_picked_copy,
             folder,
             notices: Vec::new(),
             choosing: false,
@@ -352,8 +356,14 @@ impl Page {
 
     pub fn clear_finished(&mut self) {
         self.transfers.clear_finished();
-        let transfers = &self.transfers;
-        self.sources.retain(|id, _| transfers.get(*id).is_some());
+        let (transfers, discard) = (&self.transfers, self.discard);
+        self.sources.retain(|id, path| {
+            let listed = transfers.get(*id).is_some();
+            if !listed {
+                discard(path);
+            }
+            listed
+        });
     }
 
     /// Starts what the host's limits leave room for.
@@ -494,6 +504,12 @@ impl Page {
                 self.transfers.progress(id, done, total);
             }
             Event::Uploaded { id, result } => {
+                // A failed or cancelled one keeps its file for Try again.
+                if result.is_ok()
+                    && let Some(path) = self.sources.remove(&id)
+                {
+                    (self.discard)(&path);
+                }
                 self.transfers.finish_upload(id, result);
                 if self.transfers.uploaded_since(&[id]) {
                     self.read_folder();
@@ -623,21 +639,24 @@ pub fn downloads_folder() -> Result<PathBuf, String> {
 }
 
 /// `name`, or `name (2)`, `name (3)`, ... before its extension: the first that no file in
-/// `folder` has, as itself or as its `.part` file, and no download in `taken` is going to.
+/// `folder` has, as itself or as its `.part` file, and no download in `taken` is going to. A name
+/// too long for this system is cut ([`local_name`]).
 fn free_name(folder: &Path, name: &str, taken: &[&str]) -> String {
-    let (stem, extension) = match name.rfind('.') {
-        Some(dot) if dot > 0 => name.split_at(dot),
-        _ => (name, ""),
-    };
     let free = |candidate: &str| {
         let path = folder.join(candidate);
         !taken.iter().any(|t| t.eq_ignore_ascii_case(candidate))
             && !path.exists()
             && !partial_path(&path).exists()
     };
-    if free(name) {
-        return name.to_owned();
+    let whole = local_name(name, false);
+    if free(&whole) {
+        return whole;
     }
+    let name = local_name(name, true);
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 => name.split_at(dot),
+        _ => (name.as_str(), ""),
+    };
     (2..)
         .map(|n| format!("{stem} ({n}){extension}"))
         .find(|candidate| free(candidate))

@@ -99,13 +99,13 @@ bool Renderer::redrawSlot(int index, int64_t vsyncNs) {
     }
     // The vsync after the new picture is looked at now; from here on, only while the view turns
     warpLookAfterPicture = false;
+    // The magnifier moved over a picture that stands still, whether or not the view turned
+    if (lensPending() && lensRedrawInNs() <= 0) {
+        lensTriedNs = nowNs();
+        return presentAgain(index, warp);
+    }
     // Without the stream's lock first: nothing can have moved unless the view turns
     if (!warpDrawn.mayMove(warp)) return true;
-    Slot &slot = slots[index];
-    // Never wait for the GPU here
-    const VkResult drawn = vk.GetFenceStatus(device, slot.drawFence);
-    if (drawn == VK_NOT_READY) return true;
-    if (!check(drawn, "Frame Warp draw fence")) return false;
     // Peeked, so a vsync that draws nothing is not counted; setWarpShift() takes what is drawn
     float peeked[FRAME_WARP_FLOATS] = {};
     const bool active = warp->peek(warpSlots[index].frameNumber, peeked) != FRAME_WARP_INACTIVE;
@@ -118,6 +118,18 @@ bool Renderer::redrawSlot(int index, int64_t vsyncNs) {
         }
         return true;
     }
+    return presentAgain(index, warp);
+}
+
+// Presents slot `index`'s picture, the one on screen, once more: with the Frame Warp shift as of
+// now (redrawSlot()) and the magnifier as it is now (presentLoop()). True without a present when
+// the GPU or the swapchain is not ready for one; false when the renderer failed.
+bool Renderer::presentAgain(int index, const FrameWarpApi *warp) {
+    Slot &slot = slots[index];
+    // Never wait for the GPU here
+    const VkResult drawn = vk.GetFenceStatus(device, slot.drawFence);
+    if (drawn == VK_NOT_READY) return true;
+    if (!check(drawn, "redraw fence")) return false;
     if (!applyPendingHdr()) return false;
     applyPendingLut();
     if (surfaceEmpty) {
@@ -135,7 +147,8 @@ bool Renderer::redrawSlot(int index, int64_t vsyncNs) {
     float warpOut[FRAME_WARP_FLOATS];
     frameWarpStill(warpOut);
     uint32_t warpSeq = 0;
-    const int32_t warpCode = setWarpShift(index, warp, warpMask, warpOut, &warpSeq);
+    int32_t warpCode = FRAME_WARP_INACTIVE;
+    if (warp != nullptr) warpCode = setWarpShift(index, warp, warpMask, warpOut, &warpSeq);
 
     VkPresentTimeGOOGLE presentTime = {0, 0};
     if (displayTimingSupported && presentMode.load(std::memory_order_relaxed) != VK_PRESENT_MODE_MAILBOX_KHR) {
@@ -143,14 +156,16 @@ bool Renderer::redrawSlot(int index, int64_t vsyncNs) {
     }
     VkResult presented;
     if (!submitDraw(slot, imageIndex, presentTime, presented)) return false;
-    warpSlots[index].generation = warpSlots[index].writing;
     const bool shown = presented == VK_SUCCESS || presented == VK_SUBOPTIMAL_KHR;
-    if (shown) warpShown(index, warpOut, warpCode, warpSeq, 0, false);
+    if (warp != nullptr) {
+        warpSlots[index].generation = warpSlots[index].writing;
+        if (shown) warpShown(index, warpOut, warpCode, warpSeq, 0, false);
+    }
     if (presented == VK_ERROR_OUT_OF_DATE_KHR) return recreateSwapchain();
     if (shown && preacquireImages) {
         imageHold.preacquire([this](uint32_t *image) { return acquireImage(image, 0); });
     }
-    return shown || check(presented, "vkQueuePresentKHR(Frame Warp)");
+    return shown || check(presented, "vkQueuePresentKHR(redraw)");
 }
 
 // Frame Warp: the slot's draw fence has signalled, so the GPU is done with its mask and staging

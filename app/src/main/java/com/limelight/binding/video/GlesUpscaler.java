@@ -43,6 +43,8 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     private final boolean stretch;
     private boolean hdr;
     private byte[] hdrMetadata;
+    // Set before the first frame, for a packed stream asked for with HDR10+; null otherwise.
+    private volatile PackedHdr10Plus hdr10Plus;
     private final UpscalingFrameQueue frames = new UpscalingFrameQueue();
     private final long[] frame = new long[4];
     private final float[] transform = new float[16];
@@ -138,6 +140,15 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     private long refreshFollowsNs;
     private final long[] refreshGapsNs = new long[4];
     private int refreshGapIndex;
+    // The magnifier (StreamMagnifier): the lens drawn over the picture, whether it changed since the last draw, and
+    // when the picture on screen came. The GL thread's.
+    private static final long LENS_STILL_NS = 50_000_000L;
+    private static final long LENS_RETRY_MS = 8L;
+    private MagnifierLens lens = MagnifierLens.CLOSED;
+    private boolean lensChanged;
+    private long pictureNs;
+    private int maxViewport;
+    private final Runnable lensRedraw = this::redrawForLens;
     // A redraw between pictures moves the shift by at least this much, picture px, or moves the
     // off-diagonal homography cross terms (h01, h10) by at least REDRAW_CROSS.
     static final float REDRAW_SHIFT_PX = 0.25f;
@@ -238,9 +249,23 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         return frames.release(System.nanoTime(), targetNs);
     }
 
-    /** As releaseFrame(long), with the decoder's presentation time of the frame for Frame Warp. */
+    /** As releaseFrame(long), with the decoder's presentation time of the frame, where {@link #needsPts}. */
     long releaseFrame(long targetNs, long ptsUs) {
         return frames.release(System.nanoTime(), targetNs, ptsUs);
+    }
+
+    /** Whether drawing looks something up by the frame's presentation time: Frame Warp's shift, HDR10+. */
+    boolean needsPts() {
+        return frameWarp || hdr10Plus != null;
+    }
+
+    /** Hands each frame's HDR10+ to the output window; called before the first frame, closed with this. */
+    void setHdr10Plus(PackedHdr10Plus metadata) {
+        hdr10Plus = metadata;
+    }
+
+    PackedHdr10Plus hdr10Plus() {
+        return hdr10Plus;
     }
 
     /** Whether this presenter draws Frame Warp. */
@@ -313,6 +338,48 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         }
     }
 
+    /** The magnifier to draw over each picture, {@link MagnifierLens#CLOSED} for none. */
+    void setLens(MagnifierLens value) {
+        handler.post(() -> {
+            if (closed) return;
+            lens = value;
+            lensChanged = true;
+            handler.removeCallbacks(lensRedraw);
+            handler.post(lensRedraw);
+        });
+    }
+
+    /**
+     * Draws the picture on screen again for a lens that changed while the PC sends nothing, as a desktop
+     * standing still does. Pictures that keep coming bring the lens along, so none is drawn twice then.
+     */
+    private void redrawForLens() {
+        if (closed || paused || !lensChanged || pictureNs == 0 || policy.getReason() != UpscalingPolicy.Reason.NONE) return;
+        long waitNs = pictureNs + LENS_STILL_NS - System.nanoTime();
+        if (waitNs > 0) {
+            handler.postDelayed(lensRedraw, waitNs / 1_000_000L + 1);
+            return;
+        }
+        try {
+            if (fence != 0 && pollFenceNonBlocking() && frameAvailable) {
+                drawFrame();
+                return;
+            }
+            if (fence != 0 || frameAvailable || frames.oldestReleaseNs() != 0) {
+                handler.postDelayed(lensRedraw, LENS_RETRY_MS);
+                return;
+            }
+            long nowNs = System.nanoTime();
+            workStartNs = nowNs;
+            gpuStartNs = nowNs;
+            pendingDrops = 0;
+            render(shownPtsUs, nowNs);
+        } catch (RuntimeException e) {
+            LimeLog.warning("Magnifier redraw failed: " + e);
+            failGpu(e);
+        }
+    }
+
     void setFrameRate(int fps) {
         // Keep hysteresis updates on the thread that records completed GPU work.
         handler.post(() -> policy.setFrameRate(fps));
@@ -363,6 +430,8 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         }
         if (packing != null) require(extensions.contains("GL_EXT_YUV_target"), "raw YUV sampling");
         require(EGL14.eglSwapInterval(display, 0), "EGL swap interval");
+        GLES30.glGetIntegerv(GLES30.GL_MAX_VIEWPORT_DIMS, size, 0);
+        maxViewport = Math.min(size[0], size[1]);
         querySurfaceSize();
         lastSurfaceQueryNs = System.nanoTime();
         surfaceWidth = size[0];
@@ -972,6 +1041,7 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             if (!frames.consume(texture.getTimestamp(), frame)) return;
             workStartNs = frame[0];
             gpuStartNs = System.nanoTime();
+            pictureNs = gpuStartNs;
             pendingDrops = (int) frame[2];
             if (gpuStartNs - lastSurfaceQueryNs >= SURFACE_QUERY_INTERVAL_NS) {
                 lastSurfaceQueryNs = gpuStartNs;
@@ -1007,7 +1077,7 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         }
     }
 
-    /** Draws the latched picture and presents it at presentNs; ptsUs is its decoder time, for Frame Warp. */
+    /** Draws the latched picture and presents it at presentNs; ptsUs is its decoder time ({@link #needsPts}). */
     private void render(long ptsUs, long presentNs) {
         boolean checkErrors = BuildConfig.DEBUG || ++drawnFrames % ERROR_CHECK_INTERVAL == 0;
         drawUpscaled(ptsUs, checkErrors);
@@ -1015,6 +1085,9 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         require(fence != 0, "GPU completion fence");
         require(EGLExt.eglPresentationTimeANDROID(display, window, presentNs), "EGL presentation time");
         if (frameWarp) lastTargetNs = presentNs > 0 ? presentNs : System.nanoTime();
+        PackedHdr10Plus metadata = hdr10Plus;
+        // The LUT changes the PQ values HDR10+ describes, as in VulkanRenderer::passHdr10Plus.
+        if (metadata != null) metadata.present(ptsUs, hdr && !colorLutActive);
         require(EGL14.eglSwapBuffers(display, window), "EGL swap");
         submitDurationNs = System.nanoTime() - gpuStartNs;
         // Pipeline fence retirement 1 frame deep; fallback timer retires static frames before STALL_LIMIT_NS.
@@ -1050,7 +1123,26 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
         GLES30.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+        lensChanged = false;
+        if (lens.open()) drawLens(useLut);
         if (checkErrors) require(GLES30.glGetError() == GLES30.GL_NO_ERROR, "Upscaling draw");
+    }
+
+    /** The magnifier: the last draw once more with the program still in use, enlarged and cut to the lens. */
+    private void drawLens(boolean useLut) {
+        int[] pass = lens.glPass(viewport, surfaceWidth, surfaceHeight, maxViewport);
+        if (pass == null) return;
+        // Packed 4:4:4 at its own size reads one pixel for one: enlarged, it has to interpolate.
+        int nativeUniform = useLut ? lutNativeResolutionUniform : nativeResolutionUniform;
+        boolean interpolate = packing != null && nativeUniform >= 0 &&
+                viewport[2] == packing.width && viewport[3] == packing.height;
+        if (interpolate) GLES30.glUniform1i(nativeUniform, 0);
+        GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glScissor(pass[4], pass[5], pass[6], pass[7]);
+        GLES30.glViewport(pass[0], pass[1], pass[2], pass[3]);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        if (interpolate) GLES30.glUniform1i(nativeUniform, 1);
     }
 
     static boolean shouldDisarmZeroShift(float drawnX, float drawnY, float drawnH01, float drawnH10) {
@@ -1176,6 +1268,7 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             if (choreographer != null) choreographer.removeFrameCallback(warpRefresh);
             if (inputSurface != null) inputSurface.release();
             if (texture != null) texture.release();
+            if (hdr10Plus != null) hdr10Plus.close();
             if (display != EGL14.EGL_NO_DISPLAY) {
                 if (fence != 0) GLES30.glDeleteSync(fence);
                 // The context owns the programs, textures and framebuffer.

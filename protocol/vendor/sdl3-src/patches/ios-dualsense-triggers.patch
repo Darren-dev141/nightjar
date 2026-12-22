@@ -1,0 +1,19 @@
+--- a/src/joystick/apple/SDL_mfijoystick.m
++++ b/src/joystick/apple/SDL_mfijoystick.m
+@@ -722,6 +722,7 @@
+     }
+ 
+     if (device->joystick) {
++        SDL_ClearProperty(SDL_GetJoystickProperties(device->joystick), "SDL.joystick.ios.gc_controller");
+         device->joystick->hwdata = NULL;
+     }
+ 
+@@ -933,6 +934,8 @@
+ 
+     @autoreleasepool {
+ #ifdef SDL_JOYSTICK_MFI
++        /* Nightjar: the app sets a DualSense's trigger effects on it, which IOS_JoystickSendEffect does not. */
++        SDL_SetPointerProperty(SDL_GetJoystickProperties(joystick), "SDL.joystick.ios.gc_controller", (__bridge void *)device->controller);
+         if (device->pause_button_index >= 0) {
+             GCController *controller = device->controller;
+             controller.controllerPausedHandler = ^(GCController *c) {

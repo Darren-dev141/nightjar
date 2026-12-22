@@ -125,6 +125,14 @@
             android:exported="true">
         </provider>
 
+        <!-- The games of the paired PCs for the system's own search, while the player lets them show. Only that search
+             may ask: no app from a store can hold the permission. Answers carry links to the games' pages. -->
+        <provider
+            android:name=".outside.GameSearchProvider"
+            android:authorities="games.${applicationId}"
+            android:permission="android.permission.GLOBAL_SEARCH"
+            android:exported="true" />
+
         <!-- Disable Game Mode downscaling since it can break our UI dialogs and doesn't benefit
              performance much for us since we don't use GL/Vulkan for rendering anyway -->
         <meta-data
@@ -267,6 +275,7 @@
             android:exported="false" />
         <activity android:name=".preferences.KeyboardShortcutsActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name=".preferences.StreamHotkeysActivity" android:exported="false" android:resizeableActivity="true" />
+        <activity android:name=".preferences.RadialWheelActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name=".LatencyBenchmarkActivity" android:exported="false" android:resizeableActivity="true" />
         <activity
             android:name=".HdrCalibrationActivity"
@@ -364,7 +373,27 @@
 
                 <data android:scheme="rubylight" android:host="pair" />
                 <data android:scheme="rubylight" android:host="invite" />
+                <data android:scheme="rubylight" android:host="play" />
             </intent-filter>
+        </activity>
+        <!-- A result of the system's search, and "search for … on Nightjar". Never shows: it hands a link on to
+             PairLinkActivity as text, or opens All games with the words. -->
+        <activity
+            android:name=".outside.GameSearchActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity=""
+            android:noHistory="true"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.actions.SEARCH_ACTION" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.searchable" android:resource="@xml/searchable" />
         </activity>
         <!-- excludeFromRecents on the stream activities is a deliberate, still-open decision:
              it keeps an ended stream's task out of Recents (no stale/streaming entry to reopen,

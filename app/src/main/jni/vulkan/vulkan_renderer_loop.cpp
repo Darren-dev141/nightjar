@@ -482,7 +482,7 @@ void VulkanRenderer::onVsync(int64_t frameTimeNanos) {
     if (presentAhead_ && !presentOnArrival_) {
         presentAhead();
     }
-    if (!frame && !warpRefresh(frameTimeNanos)) {
+    if (!frame && !warpRefresh(frameTimeNanos) && !lensRefresh()) {
         keepAlive();
     }
     collectPresentTimings();
@@ -516,7 +516,7 @@ bool VulkanRenderer::drawsWithoutVsync() const {
 // kKeepAliveAfterNs (the stream has paused).
 bool VulkanRenderer::canParkVsync() {
     if (drawsWithoutVsync()) return true;
-    if (keepAliveNs_ > 0 || warpApi_ || swapchainDirty_ || !alignedDraws_.empty() || quit_) {
+    if (keepAliveNs_ > 0 || warpApi_ || swapchainDirty_ || !alignedDraws_.empty() || quit_ || lensPending()) {
         return false;
     }
     if (!pendingPresents_.empty() && nowNs() - lastPresentNs_ < kParkAfterPresentNs) {
@@ -531,6 +531,35 @@ bool VulkanRenderer::canParkVsync() {
     }
     std::lock_guard<std::mutex> lock(mutex_);
     return pending_.empty();
+}
+
+void VulkanRenderer::setLens(const LensDraw& lens) {
+    lens_.set(lens);
+    // The vsync that draws it when no picture is coming (lensRefresh())
+    wake(kWakeVsync);
+}
+
+bool VulkanRenderer::lensPending() const {
+    return current_ && !frontBuffer_ && lens_.changed(lensDrawn_);
+}
+
+// A desktop standing still sends nothing for a moved lens to come with. At most one present a
+// vsync, and none while pictures are arriving, which bring the lens along.
+bool VulkanRenderer::lensRefresh() {
+    if (!lensPending() || swapchainDirty_ || nowNs() - lastNewFrameNs_ < kLensStillNs) {
+        return false;
+    }
+    uint64_t presentId = 0;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!pending_.empty()) {
+            return false;
+        }
+        if (hasDisplayTimingExt_) {
+            presentId = nextPresentId();
+        }
+    }
+    return renderFrame(current_, presentId, 0, false, 0, true);
 }
 
 // While the host sends nothing (a game paused, or its desktop with the frame rate allowed to drop

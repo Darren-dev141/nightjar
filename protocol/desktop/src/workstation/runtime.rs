@@ -12,7 +12,7 @@ use std::fs::File as FsFile;
 use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use nightjar_core::http::native_api::workstation::{
     AttachmentTicket, FileEntrySummary, PreparedUpload, WORK_ALPN, WorkRole as WireRole,
@@ -33,8 +33,8 @@ use nightjar_core::work_files::{
 };
 use nightjar_core::work_input::Error as InputError;
 use nightjar_core::work_video::{
-    self, EndedWindows, Error as VideoError, Negotiation as VideoNegotiation, Picture, Track,
-    Video, next_keyframe_wait,
+    self, Error as VideoError, LayoutRenewal, Negotiation as VideoNegotiation, Picture, Track,
+    Video,
 };
 use nightjar_core::work_webauthn::{CancelReason as WebAuthnCancelReason, Error as WebAuthnError};
 use nightjar_desktop_config::strings::{en, trf};
@@ -499,9 +499,8 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     video_keyframe_needed_on_resume: bool,
     /// Windows that lost a picture and can't show another one before a keyframe.
     lost_pictures: BTreeSet<SurfaceKey>,
-    /// Time of the last keyframe request for them and the wait after it.
-    keyframe_request: Option<(Instant, Duration)>,
-    ended_windows: EndedWindows,
+    /// When to ask for them again, and whether any window is left.
+    layout_renewal: LayoutRenewal,
     window_notice: Option<&'static str>,
     has_presented_frame: bool,
     confirmed_clipboard_access: Option<ClipboardAccess>,
@@ -634,8 +633,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             soft_suspended: false,
             video_keyframe_needed_on_resume: false,
             lost_pictures: BTreeSet::new(),
-            keyframe_request: None,
-            ended_windows: EndedWindows::default(),
+            layout_renewal: LayoutRenewal::default(),
             window_notice: None,
             has_presented_frame: false,
             confirmed_clipboard_access: None,
@@ -1141,10 +1139,10 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     }
                 };
                 (!allowed).then_some((*id, match managed.origin {
-                    TransferOrigin::DirectDownload => "Download stopped because the Files read grant was revoked.",
-                    TransferOrigin::DirectUpload => "Upload stopped because the Files write grant was revoked.",
-                    TransferOrigin::ClipboardDownload => "Clipboard download stopped because the Clipboard read or Files read grant was revoked.",
-                    TransferOrigin::ClipboardUpload => "Clipboard upload stopped because the Clipboard write or Files write grant was revoked.",
+                    TransferOrigin::DirectDownload => "Download cancelled because “Read files” or the feature is no longer on.",
+                    TransferOrigin::DirectUpload => "Upload cancelled because “Write files” is no longer on.",
+                    TransferOrigin::ClipboardDownload => "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
+                    TransferOrigin::ClipboardUpload => "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
                 }))
             })
             .collect();
@@ -1423,6 +1421,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.pending_input_surface = None;
         self.input_blocked_surface = None;
         self.pending_video = None;
+        self.layout_renewal = LayoutRenewal::default();
         self.abort_pending_file(en("Connection lost; confirm resume after reattaching."));
         self.transport_failed = false;
         self.flush_pending_file_cancels();
@@ -1514,12 +1513,23 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// window is gone then. If one comes back and stops again, tell the player.
     fn note_ended_window(&mut self, surface: SurfaceKey, now: Instant) {
         self.note_lost_picture(surface);
-        let windows = self.windows.surface_count();
-        if self.ended_windows.note(self.video_revision, windows, now) {
-            self.window_notice = Some(en(
-                "The PC can’t show one of your windows right now. Nightjar keeps trying.",
-            ));
+        if self
+            .layout_renewal
+            .window_ended(surface, &self.controller, now)
+        {
+            self.tell_window_keeps_failing();
         }
+    }
+
+    fn tell_window_keeps_failing(&mut self) {
+        self.window_notice = Some(en(
+            "The PC can’t show one of your windows right now. Nightjar keeps trying.",
+        ));
+    }
+
+    /// Whether Work goes on without a window. The next one that opens shows by itself.
+    pub fn no_window_open(&self) -> bool {
+        self.is_active() && self.layout_renewal.no_window()
     }
 
     /// The host sends keyframes only on request. After a lost picture, ask for one or the
@@ -1534,7 +1544,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 .descriptor(surface)
                 .is_some_and(|window| window.visible && !window.minimized)
         });
-        if !visible
+        if !(visible || self.layout_renewal.no_window())
             || self.soft_suspended
             || self.desired.video
             || self.video_terminal_error.is_some()
@@ -1542,8 +1552,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         {
             return;
         }
-        if let Some(wait) = next_keyframe_wait(self.keyframe_request, now) {
-            self.keyframe_request = Some((now, wait));
+        if self.layout_renewal.ask(now) {
             self.request_video_renegotiation();
         }
     }
@@ -1580,6 +1589,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 self.video_keyframe_needed_on_resume = false;
                 // The host starts every new subscription with a keyframe.
                 self.lost_pictures.clear();
+                if self.layout_renewal.accepted() {
+                    self.tell_window_keeps_failing();
+                }
                 if pending.request_gen >= self.video_request_gen {
                     self.desired.video = false;
                 }
@@ -1627,6 +1639,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 self.reconcile_channels();
                 true
             }
+            Err(VideoError::Denied) if self.keep_waiting_for_a_window(sink) => {
+                if pending.request_gen >= self.video_request_gen {
+                    self.desired.video = false;
+                }
+                self.reconcile_channels();
+                false
+            }
             Err(err) => {
                 // B1: Preserve `self.desired.video = true`; retry wire refusals / transient
                 // failures up to MAX_VIDEO_NEGOTIATION_RETRIES (wire REFUSED maps to `Denied`),
@@ -1648,6 +1667,29 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 false
             }
         }
+    }
+
+    /// The host refused a layout, and `request_lost_keyframes` asks again on its own: either
+    /// no window is open, or one that stopped isn't back yet. Everything else goes on.
+    fn keep_waiting_for_a_window<S: WindowedWorkVideoSink>(&mut self, sink: &mut S) -> bool {
+        let waited = self.layout_renewal.no_window();
+        if self.endpoint.role != Role::Control
+            || !self
+                .layout_renewal
+                .refused(&self.controller, Instant::now())
+        {
+            return !self.lost_pictures.is_empty();
+        }
+        if !self.has_host_video_tracks && self.video_retry_attempts < MAX_VIDEO_NEGOTIATION_RETRIES
+        {
+            return false;
+        }
+        if !waited {
+            self.pending_decode_pictures.clear();
+            self.media_video.clear_all(sink);
+            self.windows.clear_all_frames();
+        }
+        true
     }
 
     fn refresh_authenticated_window_apps(&mut self) {
@@ -2990,7 +3032,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.ensure_file_transfer_slot_available()?;
         if !self.clipboard_file_download_ready() {
             return Err(en(
-                "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+                "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
             )
             .to_owned());
         }
@@ -3147,7 +3189,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.ensure_file_transfer_slot_available()?;
         if !self.clipboard_file_upload_ready() {
             return Err(en(
-                "To send clipboard files, connect with Clipboard write and Files write enabled.",
+                "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
             )
             .to_owned());
         }
@@ -3320,15 +3362,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         || !self.clipboard_file_download_ready()
                     {
                         return Err(en(
-                            "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+                            "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
                         )
                         .to_owned());
                     }
                 } else {
                     if !self.files_read_granted {
-                        return Err(
-                            en("Files read grant is required to resume downloads.").to_owned()
-                        );
+                        return Err(en("“Read files” is required to resume downloads.").to_owned());
                     }
                     if origin == TransferOrigin::DirectDownload && !self.capabilities.files_download
                     {
@@ -3348,12 +3388,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         || !self.clipboard_file_upload_ready()
                     {
                         return Err(en(
-                            "To send clipboard files, connect with Clipboard write and Files write enabled.",
+                            "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
                         )
                         .to_owned());
                     }
                 } else if !self.files_write_granted {
-                    return Err(en("Files write grant is required to resume uploads.").to_owned());
+                    return Err(en("“Write files” is required to resume uploads.").to_owned());
                 }
             }
         }

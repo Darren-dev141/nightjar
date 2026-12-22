@@ -88,7 +88,7 @@ fn stage_text(stage: Stage) -> &'static str {
     }
 }
 
-pub use nightjar_desktop_config::failure_text::termination_text;
+pub use nightjar_desktop_config::failure_text::{jumbo_untested_text, termination_text};
 pub use nightjar_policy::launch::host_ended_stream;
 
 pub fn connect_timeout_text() -> String {
@@ -418,6 +418,9 @@ pub(super) fn session_config(
         // Set by the caller from the host's CursorShapeVersion once serverinfo is known.
         cursor_shape_large: false,
         cursor_state: false,
+        // Set by the caller: once the route is known, and as it connects.
+        jumbo_path: None,
+        timeline: Default::default(),
     }
 }
 

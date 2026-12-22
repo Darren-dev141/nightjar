@@ -242,6 +242,7 @@ final class GameLifecycle {
                 game.overlays.dismissStreamMenuHint(false);
                 game.callNotice.refresh();
                 game.radialWheel.dismiss(false);
+                game.magnifier.onOverlaysHidden();
 
                 // Disable sensors while in PiP mode
                 game.controllerHandler.disableSensors();
@@ -264,6 +265,7 @@ final class GameLifecycle {
             // way out of PiP restores what it hid.
             else if (leftPictureInPicture) {
                 game.isHidingOverlays = false;
+                game.magnifier.onOverlaysHidden();
                 boolean canSendInput = game.conn != null && game.conn.canSendInput();
                 if (game.trackpadPointer != null) game.trackpadPointer.setCursorShown(true);
                 // A session without input permission keeps its controls hidden.
@@ -675,6 +677,7 @@ final class GameLifecycle {
         }
 
         game.videoOutput.updatePipAutoEnter();
+        game.videoOutput.screens.look();
         game.videoOutput.scheduleReconfigureCheck();
 
         // Correct the system UI visibility flags

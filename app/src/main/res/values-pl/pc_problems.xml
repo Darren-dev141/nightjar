@@ -1,15 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pc_problem_picture_stopped">Obraz zatrzymał się na komputerze, a komputer uruchamia go ponownie. Jeśli po pół minuty nadal stoi, połącz ponownie.</string>
-    <string name="pc_problem_display_lost">Ekran pokazywany w tej transmisji zniknął na komputerze. Komputer czeka na jego powrót. Jeśli nie wróci, połącz ponownie.</string>
+    <string name="pc_problem_display_lost">Ekran pokazywany w tym strumieniu zniknął na komputerze. Komputer czeka na jego powrót. Jeśli nie wróci, połącz się ponownie.</string>
     <string name="pc_problem_sound_stopped">Komputer przestał wysyłać dźwięk. Połącz ponownie, aby go przywrócić.</string>
-    <string name="pc_problem_sound_unavailable">Komputer nie może teraz przechwycić swojego dźwięku, dlatego w transmisji panuje cisza. Próbuje dalej. Jeśli dźwięk nie wróci, sprawdź wyjście audio komputera i połącz ponownie.</string>
+    <string name="pc_problem_sound_unavailable">Komputer nie może teraz przechwycić swojego dźwięku, dlatego w strumieniu panuje cisza. Próbuje dalej. Jeśli dźwięk nie wróci, sprawdź wyjście dźwięku komputera i połącz się ponownie.</string>
     <string name="pc_problem_sound_not_connected">Połączenie dźwięku z tego urządzenia nie dotarło do komputera. Połącz ponownie. Jeśli nadal nie ma dźwięku, może je blokować zapora lub VPN.</string>
-    <string name="pc_problem_controller_driver">Sterownik wirtualnego kontrolera na komputerze nie działa, więc gry nie widzą twojego kontrolera. Połącz ponownie. Jeśli to nie pomoże, uruchom na komputerze ponownie instalator aplikacji do strumieniowania i wybierz sterownik gamepada.</string>
+    <string name="pc_problem_controller_driver">Sterownik kontrolera wirtualnego na komputerze nie działa, więc gry nie widzą twojego kontrolera. Połącz się ponownie. Jeśli to nie pomoże, uruchom na komputerze ponownie instalator aplikacji do strumieniowania i wybierz sterownik gamepada.</string>
     <string name="pc_problem_input_not_ready">Komputer nie jest jeszcze gotowy na wszystkie twoje urządzenia sterujące. Jeśli za kilka sekund nic się nie zmieni, połącz ponownie.</string>
     <string name="pc_problem_input_blocked">System Windows na komputerze odrzucił część twojego sterowania. Może się tak zdarzyć, gdy komputer jest zablokowany lub prosi o zgodę. W takim razie zaloguj się na komputerze albo odpowiedz tam na pytanie.</string>
-    <string name="pc_problem_input_not_allowed">Komputer ignoruje część sterowania z tego urządzenia, bo nie pozwalają na nie jego uprawnienia. Na komputerze otwórz konsolę aplikacji do strumieniowania, wybierz to urządzenie w „Devices” i zezwól na klawiaturę, mysz lub kontrolery. Potem połącz ponownie.</string>
-    <string name="pc_problem_games_on_monitor">Gry otwierają się na monitorze komputera zamiast w tej transmisji. Na komputerze otwórz konsolę aplikacji do strumieniowania, wybierz to urządzenie w „Devices” i ustaw „Monitor layout while streaming” na „Exclusive”. Potem połącz ponownie.</string>
-    <string name="stream_problem_sound_off">Dźwięk transmisji jest wyłączony na tym urządzeniu. Włącz go ponownie w „Dźwięk”.</string>
-    <string name="stream_problem_device_volume">Głośność tego urządzenia jest ustawiona na zero. Zwiększ ją, aby słyszeć transmisję.</string>
+    <string name="pc_problem_input_not_allowed">Komputer ignoruje część sterowania z tego urządzenia, bo nie pozwalają na nie jego uprawnienia. Na komputerze otwórz interfejs WWW aplikacji do strumieniowania, wybierz to urządzenie na stronie „Urządzenia” i zezwól na klawiaturę, mysz lub kontrolery. Potem połącz się ponownie.</string>
+    <string name="pc_problem_games_on_monitor">Gry otwierają się na monitorze komputera zamiast w tym strumieniu. Na komputerze otwórz interfejs WWW aplikacji do strumieniowania, wybierz to urządzenie na stronie „Urządzenia” i ustaw „Układ monitorów podczas strumieniowania” na „Wyłączny”. Potem połącz się ponownie.</string>
+    <string name="stream_problem_sound_off">Dźwięk strumienia jest wyłączony na tym urządzeniu. Włącz go ponownie w sekcji „Dźwięk”.</string>
+    <string name="stream_problem_device_volume">Głośność tego urządzenia jest ustawiona na zero. Zwiększ ją, aby słyszeć strumień.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows pokazuje grom najwyżej cztery kontrolery Xbox, a cztery są już używane. Dlatego jeden z twoich działa jako DualShock 4. Wiele gier też go rozpoznaje, ale nie wszystkie.</string>
+    <string name="pc_problem_hdr_picture_unlabelled">Obraz tej gry wygląda na HDR10, ale Windows tego nie zgłasza. Jeśli kolory są wyblakłe, wyłącz HDR w grze.</string>
+    <string name="pc_problem_hdr_needs_real_display">Ta gra oferuje HDR tylko na prawdziwym ekranie HDR. Podłącz do karty graficznej komputera monitor lub telewizor HDR albo zaślepkę, która zgłasza HDR.</string>
+    <string name="pc_colour_looks_like_hdr10">Obraz tej gry wygląda na HDR10, ale Windows tego nie zgłasza. Jeśli kolory są wyblakłe, odczytaj go jako HDR10. Jeśli potem będą złe, cofnij to.</string>
+    <string name="pc_colour_read_as_hdr10">Komputer odczytuje obraz tej gry jako HDR10 w tej transmisji. Jeśli kolory są teraz złe, cofnij to.</string>
+    <string name="pc_colour_can_play_on">Ta gra oferuje HDR tylko na prawdziwym ekranie HDR, a nie na wirtualnym, który teraz widzisz. Od następnego uruchomienia komputer może wyświetlać ją na ekranie %1$s.</string>
+    <string name="pc_colour_play_on_needs_host_control">Ta gra oferuje HDR tylko na prawdziwym ekranie HDR, a nie na wirtualnym, który teraz widzisz. Aby grać na ekranie %1$s, włącz w interfejsie WWW komputera „Zarządzanie komputerem” dla tego urządzenia.</string>
+    <string name="pc_colour_play_on_is_the_owners">Ta gra oferuje HDR tylko na prawdziwym ekranie HDR, a nie na wirtualnym, który teraz widzisz. Urządzenie, które rozpoczęło transmisję, może ustawić, by od następnego uruchomienia komputer wyświetlał ją na ekranie %1$s.</string>
+    <string name="pc_colour_plays_on_hdr_display">Od następnego uruchomienia komputer wyświetla tę grę na swoim ekranie HDR. Ten wybór jest zapisany dla tej gry.</string>
+    <string name="pc_colour_button_read_as_hdr10">Odczytaj jako HDR10</string>
+    <string name="pc_colour_button_play_on">Następnym razem graj na %1$s</string>
 </resources>

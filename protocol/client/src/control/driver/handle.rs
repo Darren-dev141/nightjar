@@ -190,7 +190,7 @@ pub(super) struct InputAccess<'a> {
 
 impl Drop for InputAccess<'_> {
     fn drop(&mut self) {
-        let pending = !self.queue.is_empty();
+        let pending = self.queue.has_work();
         if self.pending.load(Ordering::Relaxed) != pending {
             self.pending.store(pending, Ordering::Release);
         }
@@ -198,7 +198,7 @@ impl Drop for InputAccess<'_> {
 }
 
 impl Shared {
-    fn edit_input(&self) -> InputAccess<'_> {
+    pub(super) fn edit_input(&self) -> InputAccess<'_> {
         InputAccess {
             queue: lock(&self.input),
             pending: &self.input_pending,

@@ -9,7 +9,7 @@
     <string name="health_host">Máy chủ: các khung hình chậm hơn của PC mất lâu hơn khoảng khung hình. Khi PC gửi báo cáo thời gian, thời gian này tính từ khung hình đến gói cuối cùng được gửi, nên bao gồm cả chờ và gửi, không chỉ mã hóa. Hãy so sánh tải trò chơi/GPU và thử giới hạn khung hình trong trò chơi thấp hơn.</string>
     <string name="health_presentation">Hiển thị: khung hình được đưa ra nhanh hơn tốc độ hiển thị, và lên màn hình trễ. Hãy so sánh các chế độ nhịp độ khung hình và tần số quét màn hình.</string>
     <string name="health_heat">Nhiệt độ: Android báo áp lực nhiệt cao. Hãy giảm tốc độ khung hình/độ phân giải hoặc tắt các xử lý tốn tài nguyên trên thiết bị; để thiết bị nguội bớt.</string>
-    <string name="health_evidence">Giá trị lớn nhất quan sát được:\nMất khung hình: %1$s %%\nGiải mã: %2$s ms\nXử lý trên máy chủ p95: %3$s ms\nChờ hiển thị p95: %4$s ms\nTổng các giai đoạn này không bằng độ trễ từ đầu vào đến màn hình.</string>
+    <string name="health_evidence">Giá trị lớn nhất quan sát được:\nMất khung hình: %1$s %%\nGiải mã: %2$s ms\nXử lý trên PC p95: %3$s ms\nChờ hiển thị p95: %4$s ms\nTổng các giai đoạn này không bằng độ trễ từ đầu vào đến màn hình.</string>
     <string name="health_evidence_send">Giá trị lớn nhất quan sát được:\nMất khung hình: %1$s %%\nGiải mã: %2$s ms\nMáy chủ đến mạng p95: %3$s ms\nChờ hiển thị p95: %4$s ms\nTổng các giai đoạn này không bằng độ trễ từ đầu vào đến màn hình.</string>
     <string name="health_bitrate_unavailable">PC không báo tốc độ bit hiện tại của bộ mã hóa. Chưa áp dụng lần thử.</string>
     <string name="health_trial_replaced">Tốc độ bit của PC đã thay đổi kể từ lần thử. Đã hủy hoàn tác để giữ thay đổi đó.</string>
@@ -30,13 +30,13 @@
     <string name="doctor_body_healthy">Không có gì lặp lại trong 30 giây qua. Một đợt tăng vọt ngắn vẫn có thể thỉnh thoảng gây giật.</string>
     <string name="doctor_body_network">Wi-Fi hoặc mạng của bạn gửi khung hình theo từng đợt không đều hoặc làm mất một số, gây ra giật ngắn. Tốc độ bit thấp hơn một chút thường giúp mượt hơn.</string>
     <string name="doctor_body_host_send">PC đã gửi các khung hình hoàn chỉnh muộn, nên chúng đến thiết bị này không đều. Đóng các tác vụ khác trên PC hoặc giảm nhẹ tốc độ bit thường giúp ích.</string>
-    <string name="doctor_body_host">GPU hoặc bộ mã hóa của PC không theo kịp tốc độ khung hình của trò chơi. Độ phân giải stream thấp hơn giảm tải cho PC.</string>
-    <string name="doctor_body_decode">Bộ giải mã video của thiết bị này mất hơn một khung hình để hoàn tất một hình ảnh. Độ phân giải hoặc tốc độ khung hình stream thấp hơn giữ chuyển động mượt mà.</string>
+    <string name="doctor_body_host">GPU hoặc bộ mã hóa của PC không theo kịp tốc độ khung hình của trò chơi. Độ phân giải stream thấp hơn sẽ giảm tải cho PC.</string>
+    <string name="doctor_body_decode">Bộ giải mã video của thiết bị này cần hơn thời lượng một khung hình để xử lý xong một hình ảnh. Độ phân giải hoặc tốc độ khung hình stream thấp hơn giúp chuyển động mượt mà.</string>
     <string name="doctor_body_display">Khung hình đến và được giải mã đúng lúc, nhưng màn hình hiển thị chúng trễ. Một chế độ nhịp độ khung hình khác hoặc tần số quét của màn hình thường khắc phục được.</string>
-    <string name="doctor_body_receive_buffer">Thiết bị này giới hạn bộ đệm nhận mạng thấp hơn mức video tốc độ bit cao cần, nên các đợt gói tin bị mất. Tốc độ bit thấp hơn một chút sẽ ngăn mất gói.</string>
+    <string name="doctor_body_receive_buffer">Thiết bị này giới hạn bộ đệm nhận mạng thấp hơn mức mà video có tốc độ bit cao cần, nên mất gói khi dữ liệu đến dồn dập. Giảm tốc độ bit một chút sẽ hết mất gói.</string>
     <string name="doctor_key_loss">Mất tới %1$.1f%% khung hình</string>
     <plurals name="doctor_key_late">
-        <item quantity="other">Khung hình đến dồn cục trong %1$d trên %2$d giây gần nhất</item>
+        <item quantity="other">Khung hình đến dồn dập trong %1$d trên %2$d giây gần nhất</item>
     </plurals>
     <string name="doctor_key_host_lost">%1$d trên %2$d hình ảnh rời PC trễ · %3$s: mất %4$.0f ms</string>
     <string name="doctor_key_host_p95">PC mất tới %1$.1f ms mỗi khung hình; một khung hình kéo dài %2$.1f ms</string>
@@ -52,9 +52,9 @@
     <string name="doctor_remedy_resolution">Giảm độ phân giải xuống %1$d×%2$d (stream này)</string>
     <string name="doctor_undo_bitrate">Hoàn tác: trở lại %1$s Mbps</string>
     <string name="doctor_undo_resolution">Hoàn tác: trở lại %1$d×%2$d</string>
-    <string name="doctor_host_only">Chỉ thiết bị chủ: chỉ thiết bị đã bắt đầu stream này mới có thể áp dụng các bản sửa này.</string>
+    <string name="doctor_host_only">Chỉ thiết bị đã bắt đầu stream này mới áp dụng được các cách khắc phục này.</string>
     <string name="doctor_resize_not_sent">Không thể chuyển stream sang %1$d×%2$d. Không có gì thay đổi.</string>
-    <string name="doctor_resize_kept">PC giữ nguyên kích thước stream thay vì %1$d×%2$d. Không có gì thay đổi.</string>
+    <string name="doctor_resize_kept">PC giữ nguyên kích thước stream thay vì đổi sang %1$d×%2$d. Không có gì thay đổi.</string>
     <string name="doctor_host_unread">Không đọc được số đo của chính PC: %1$s</string>
     <string name="doctor_advice_wifi">Dùng cáp, hoặc một kênh Wi-Fi 5 hay 6 GHz ít đông hơn.</string>
     <string name="doctor_advice_scans">Giật lặp lại khoảng mỗi %1$s: quét Wi-Fi nền trên thiết bị này hoặc PC gây ra nhịp như vậy.</string>
@@ -63,14 +63,16 @@
     <string name="doctor_advice_frame_rate">Giảm tốc độ khung hình của stream trong Cài đặt cho stream tiếp theo.</string>
     <string name="doctor_advice_cool">Hãy để thiết bị này nguội bớt: nó báo áp lực nhiệt cao.</string>
     <string name="doctor_advice_pacing">So sánh các chế độ nhịp độ khung hình và tần số quét của màn hình trong Cài đặt.</string>
-    <string name="doctor_advice_upscaler">Cho stream tiếp theo: độ phân giải thấp hơn với nâng cấp độ phân giải %1$s giữ hình ảnh sắc nét.</string>
+    <string name="doctor_advice_upscaler">Với stream tiếp theo: độ phân giải thấp hơn cùng tính năng nâng độ phân giải %1$s vẫn giữ hình ảnh sắc nét.</string>
     <string name="doctor_upscaler_not_needed">Nâng cấp độ phân giải ở đây tốn nhiều hơn lợi ích: stream đã lớn bằng màn hình.</string>
     <string name="doctor_upscaler_lighter">Nâng cấp độ phân giải ở đây tốn nhiều hơn lợi ích: màn hình hoặc bộ giải mã bị chậm lại khi bật. %1$s nhẹ hơn cho stream tiếp theo.</string>
     <string name="doctor_upscaler_off">Nâng cấp độ phân giải ở đây tốn nhiều hơn lợi ích: màn hình hoặc bộ giải mã bị chậm lại khi bật. Hãy tắt nó cho stream tiếp theo.</string>
     <string name="doctor_technical_show">Hiện số đo kỹ thuật</string>
     <string name="doctor_technical_hide">Ẩn số đo kỹ thuật</string>
     <string name="doctor_technical_host">PC: %1$d trên %2$d hình ảnh trễ\nThời gian mất (ms): chụp %3$s, chuyển đổi màu %4$s, mã hóa %5$s, đóng gói %6$s, gửi %7$s\nBộ mã hóa: %8$s</string>
-    <string name="doctor_remedy_wifi_keepawake">Giữ Wi-Fi luôn thức (luồng này)</string>
-    <string name="doctor_undo_wifi_keepawake">Hoàn tác giữ Wi-Fi luôn thức</string>
-    <string name="doctor_advice_wifi_keepawake">Hãy bật “Giữ Wi-Fi luôn thức” trong Cài đặt nếu chế độ tiết kiệm điện Wi-Fi vẫn tiếp tục gom khung hình.</string>
+    <string name="doctor_remedy_wifi_keepawake">Giữ Wi-Fi hoạt động (stream này)</string>
+    <string name="doctor_undo_wifi_keepawake">Hoàn tác “Giữ Wi-Fi hoạt động”</string>
+    <string name="doctor_advice_wifi_keepawake">Hãy bật “Giữ Wi-Fi hoạt động” trong Cài đặt nếu chế độ tiết kiệm điện của Wi-Fi vẫn gom khung hình lại.</string>
+    <string name="doctor_advice_router_scan">Cứ khoảng %1$d giây, Wi-Fi lại ngắt vài lần, mỗi lần khoảng %2$d ms. Thường là bộ định tuyến đang dò các kênh khác. Đặt kênh Wi-Fi cố định trong cài đặt của nó có thể khắc phục việc này.</string>
+    <string name="doctor_advice_stop_scans">Trên thiết bị này: trong Cài đặt → Vị trí → Dịch vụ vị trí, tắt Quét tìm Wi-Fi và Quét tìm Bluetooth.</string>
 </resources>

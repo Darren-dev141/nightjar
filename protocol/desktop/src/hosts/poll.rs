@@ -6,7 +6,7 @@ use std::sync::mpsc::channel;
 use std::time::Instant;
 
 use nightjar_core::http::native_api::session::{ActionId, Session};
-use nightjar_core::http::{App, InfoPath, PcPower, ServerInfo, StreamMove};
+use nightjar_core::http::{App, InfoPath, PcPower, ServerInfo, StreamMove, certificate_sha256};
 
 use super::{
     ANOTHER_PC_ANSWERS, Art, Hosts, Lane, MDNS_SERVICE, NativeRead, PcJob, PcPowerStep,
@@ -84,18 +84,34 @@ impl Selection {
             fn paired(target: &Target) -> bool {
                 target.entry.shared.server_certificate.is_some()
             }
+            // A PIN and an invite for the same PC can both be under way. Whichever ends second
+            // brings the certificate the first one saved, which is no other PC's.
+            let brought = match event {
+                Event::Paired {
+                    result: Ok(pem), ..
+                } => Some(pem),
+                Event::Invited { result: Ok(r), .. } => Some(&r.server_certificate_pem),
+                _ => None,
+            };
+            let brought = brought.and_then(|pem| certificate_sha256(pem).ok());
+            let agrees = |target: &Target| {
+                let pin = target.entry.shared.server_certificate.as_deref();
+                brought.is_some() && pin.and_then(|pem| certificate_sha256(pem).ok()) == brought
+            };
             // A card that has just identified itself holds nothing an accepted invite could
             // replace. `apply_invite` looks for other services with its ID once more.
             if matches!(event, Event::Invited { .. }) {
-                current
-                    .peers
-                    .retain(|now| paired(now) || self.peers.iter().any(|old| old.id == now.id));
+                current.peers.retain(|now| {
+                    (paired(now) && !agrees(now)) || self.peers.iter().any(|old| old.id == now.id)
+                });
             }
             // An old pairing that a poll found to be gone meanwhile is what this one replaces.
             for old in self.source.iter_mut().chain(&mut self.peers) {
                 let mut cards = current.source.iter().chain(&current.peers);
-                if let Some(now) = cards.find(|now| now.id == old.id && !paired(now)) {
-                    old.unpaired_as(now);
+                if let Some(now) = cards.find(|now| now.id == old.id)
+                    && (!paired(now) || agrees(now))
+                {
+                    old.paired_as(now);
                 }
             }
             let by_port = [&*self, &current].iter().all(|s| {
@@ -512,6 +528,13 @@ pub enum Event {
         id: u64,
         result: Result<(), String>,
     },
+    /// Update now was sent for the game `title`; true when its `store` was asked.
+    GameUpdate {
+        id: u64,
+        store: String,
+        title: String,
+        result: Result<bool, String>,
+    },
     Wake {
         id: u64,
         run: u64,
@@ -620,6 +643,10 @@ static MDNS_FOUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// How long the browse may stay empty before the unicast probe runs.
 #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
 const MDNS_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// A STUN answer is good for every PC found this soon after it. Later this device may be on
+/// another network.
+pub(super) const WAN_ADDRESS_KEPT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[cfg(any(target_os = "ios", target_os = "tvos"))]
 static IOS_BONJOUR_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -960,21 +987,38 @@ impl Hosts {
     /// Asks STUN for this device's WAN address, which reaches a PC on its LAN from outside it
     /// once the router forwards the PC's ports (`LiFindExternalAddressIP4`, as Moonlight V+ PC
     /// does for a PC found by mDNS or added by a private IPv4 address).
-    pub(super) fn find_remote_address(&self, id: u64) {
+    /// True when the saved address changed.
+    pub(super) fn find_remote_address(&mut self, id: u64) -> bool {
         // Legacy STUN for a LAN PC's remote address only while Play over the internet is on:
         // with it off, no public-network contact at all (the PC may then simply have no
         // remote address; LAN and manual addresses are unaffected).
         if !self.stun || !nightjar_core::internet::enabled() {
-            return;
+            return false;
         }
-        self.spawn("stun", move || {
-            let result = nightjar_core::stun::find_external_ipv4(
-                nightjar_core::stun::MOONLIGHT_STUN_SERVER,
-                nightjar_core::stun::MOONLIGHT_STUN_PORT,
-                nightjar_core::stun::STUN_TIMEOUT,
-            );
-            Some(Event::Remote { id, result })
-        });
+        self.wan_address_for(id, |hosts| {
+            hosts.spawn("stun", move || {
+                let result = nightjar_core::stun::find_external_ipv4(
+                    nightjar_core::stun::MOONLIGHT_STUN_SERVER,
+                    nightjar_core::stun::MOONLIGHT_STUN_PORT,
+                    nightjar_core::stun::STUN_TIMEOUT,
+                );
+                Some(Event::Remote { id, result })
+            })
+        })
+    }
+
+    /// Every PC here has the same WAN address, so PC `id` takes the last answer or waits for the
+    /// request that is out. `ask` sends one.
+    pub(super) fn wan_address_for(&mut self, id: u64, ask: impl FnOnce(&Self) -> bool) -> bool {
+        if let Some((_, address)) = self.wan.filter(|(at, _)| at.elapsed() < WAN_ADDRESS_KEPT) {
+            return address.is_some_and(|address| self.apply_remote_address(id, address));
+        }
+        if let Some(waiting) = &mut self.wan_waiting {
+            waiting.push(id);
+        } else if ask(self) {
+            self.wan_waiting = Some(Vec::new());
+        }
+        false
     }
 
     /// Checks every host that is due. While the window is away (`shown` false) only the PC being
@@ -1010,7 +1054,8 @@ impl Hosts {
 
     /// The hosts [`Self::poll`] asks at `now`.
     pub(super) fn due(&self, now: Instant, shown: bool, waking: Option<u64>) -> Vec<u64> {
-        self.list
+        let mut due: Vec<&super::Host> = self
+            .list
             .iter()
             .filter(|h| {
                 shown || Some(h.id) == waking || h.recheck_until.is_some_and(|until| now < until)
@@ -1020,8 +1065,19 @@ impl Hosts {
                 h.last_poll
                     .is_none_or(|t| now.saturating_duration_since(t) >= h.poll_interval(now))
             })
-            .map(|h| h.id)
-            .collect()
+            .collect();
+        // Of the found PCs those that waited the longest, as many as there is room for.
+        due.sort_by_key(|h| h.last_poll);
+        let mut room = self.room_for_checks();
+        due.retain(|h| {
+            if !h.only_found() || Some(h.id) == waking {
+                return true;
+            }
+            let fits = room > 0;
+            room = room.saturating_sub(1);
+            fits
+        });
+        due.into_iter().map(|h| h.id).collect()
     }
 
     /// A quit, a closed game or a stream has ended: ask the PC what runs now, and keep asking

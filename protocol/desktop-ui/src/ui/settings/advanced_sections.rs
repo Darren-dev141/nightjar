@@ -64,7 +64,7 @@ pub(super) fn draw_advanced_sections(
             rows,
             &["renderer"],
             "Renderer",
-            "OpenGL cannot play HDR, upscaling, PyroWave, or 4:4:4 streams. Leave on Automatic to switch to Vulkan automatically when needed. Applies on next launch.",
+            "OpenGL cannot play HDR, upscaling, PyroWave, or 4:4:4 streams. Leave on Automatic to switch to Vulkan automatically when needed. Applies once nothing is streaming.",
             |ui, s| {
                 Combo::from_id_salt("renderer")
                     .selected_text(tr(s.renderer.label()))
@@ -120,7 +120,7 @@ pub(super) fn draw_advanced_sections(
                 *WARN,
             );
         }
-        setting_row(
+        let drew_mcp_toggle = setting_row(
             ui,
             s,
             rows,
@@ -130,12 +130,9 @@ pub(super) fn draw_advanced_sections(
                 "Allow a local MCP client to capture stream frames and send input to this session. Off by default; turn on only while actively supervising an agent.",
             ),
             |ui, s| toggle(ui, &mut s.mcp_computer_use_enabled),
-        );
+        )
+        .is_some();
         let mcp_on = s.mcp_computer_use_enabled;
-        let drew_mcp_toggle = rows
-            .drawn
-            .iter()
-            .any(|(key, _)| *key == "mcp_computer_use_enabled");
         if mcp_on && drew_mcp_toggle {
             draw_mcp_setup_card(ui, ctx.mcp_bridge_status, &mut ctx.toast, commands);
         }
@@ -206,25 +203,6 @@ pub(super) fn draw_advanced_sections(
                         |rail| rail,
                         |field| field.suffix("/s"),
                     )
-                })
-                .inner
-            },
-        );
-        rows.unused(mcp_on, || {
-            trf("Not used without {}", &[&tr("Enable MCP computer use")])
-        });
-        setting_row(
-            ui,
-            s,
-            rows,
-            &["mcp_spectator_virtual_display"],
-            en("Use spectator virtual display"),
-            en(
-                "Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input.",
-            ),
-            |ui, s| {
-                ui.add_enabled_ui(mcp_on, |ui| {
-                    toggle(ui, &mut s.mcp_spectator_virtual_display)
                 })
                 .inner
             },
@@ -486,7 +464,7 @@ pub(super) fn draw_advanced_sections(
             rows,
             &[],
             "Export latency CSV",
-            "Export the latest latency benchmark results as a CSV file.",
+            "Save the last stream’s timings as a CSV file.",
             |ui, _| {
                 let button = quiet_button(ui, "Export");
                 if button.clicked() {

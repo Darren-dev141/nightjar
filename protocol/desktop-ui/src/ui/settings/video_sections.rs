@@ -1064,6 +1064,18 @@ pub(super) fn draw_video_sections(
             "Rotate the stream picture 180° for upside-down mounts or grips.",
             |ui, s| toggle(ui, &mut s.flip_screen),
         );
+        // For the whole app: a game or a PC has no choice of its own.
+        if rows.layer.is_none() {
+            setting_row(
+                ui,
+                s,
+                rows,
+                &["external_display"],
+                "Stream on a connected monitor",
+                "Shows the stream full screen on a monitor or TV connected by cable or AirPlay, at its resolution, refresh rate and HDR. This screen becomes the touchpad. Off: iOS mirrors this screen.",
+                |ui, s| toggle(ui, &mut s.external_display),
+            );
+        }
     }
     let windowed = crate::platform_hooks::hooks().windowed_stream(s.window_mode);
     let windowed_vrr_fallback = s.vrr && vrr_capable && windowed;
@@ -1132,11 +1144,11 @@ pub(super) fn draw_video_sections(
         "Frame pacing",
         if cfg!(windows) {
             en(
-                "Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.",
+                "Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest video queues frames in order for steadier motion with extra delay.",
             )
         } else {
             en(
-                "Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Balanced paces to the stream’s frame rate using the newest frame. Smoothest queues frames in order for steadier motion with extra delay.",
+                "Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Balanced paces to the stream’s frame rate using the newest frame. Smoothest video queues frames in order for steadier motion with extra delay.",
             )
         },
         |ui, s| {

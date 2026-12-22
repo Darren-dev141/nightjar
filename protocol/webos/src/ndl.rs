@@ -10,7 +10,7 @@
 //! TV with v2 never takes the legacy path.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use libloading::Library;
@@ -172,8 +172,25 @@ static MODE_STEREO: &CStr = c"stereo";
 static MODE_MONO: &CStr = c"mono";
 static MODE_6CH: &CStr = c"6-channel";
 
-/// NDL's load takes a callback for its player's events; Nightjar acts on none of them.
-extern "C" fn load_callback(_kind: c_int, _value: i64, _text: *const c_char) {}
+/// The player's events Nightjar follows, as ss4s and Punktfunk's webOS client found them: the load
+/// is ready (`LOADCOMPLETED`), and the player gave up.
+const PLAYER_LOADED: c_int = 0x16;
+const PLAYER_ERROR: c_int = 0x12;
+const NO_ERROR: i64 = i64::MIN;
+
+/// What the callback of the current load said. It gets no context to find its [`Ndl`] with, and
+/// NDL has one load per process.
+static LOAD_CONFIRMED: AtomicBool = AtomicBool::new(false);
+static LAST_ERROR: AtomicI64 = AtomicI64::new(NO_ERROR);
+
+/// NDL's player tells its events on a thread of its own, some from inside the load: no locks here.
+extern "C" fn load_callback(kind: c_int, value: i64, _text: *const c_char) {
+    match kind {
+        PLAYER_LOADED => LOAD_CONFIRMED.store(true, Ordering::Release),
+        PLAYER_ERROR => LAST_ERROR.store(value, Ordering::Release),
+        _ => {}
+    }
+}
 
 /// Which media path this TV's NDL library supports, decided once by the symbols it exports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -509,15 +526,34 @@ impl Ndl {
         info
     }
 
-    fn try_load(&self, state: &mut State, info: &mut DataInfo) -> Result<(), String> {
+    /// Whether the player said that the current load is ready.
+    pub fn load_confirmed(&self) -> bool {
+        LOAD_CONFIRMED.load(Ordering::Acquire)
+    }
+
+    /// The error the player reported since the last call.
+    pub fn take_player_error(&self) -> Option<i64> {
+        if LAST_ERROR.load(Ordering::Relaxed) == NO_ERROR {
+            return None;
+        }
+        let error = LAST_ERROR.swap(NO_ERROR, Ordering::AcqRel);
+        (error != NO_ERROR).then_some(error)
+    }
+
+    fn load_once(&self, info: &mut DataInfo) -> c_int {
+        LOAD_CONFIRMED.store(false, Ordering::Release);
+        LAST_ERROR.store(NO_ERROR, Ordering::Release);
         // SAFETY: `info` is a complete DataInfo; all pointers are 'static or null.
-        let mut rc = unsafe { (self.api.load)(info, Some(load_callback)) };
+        unsafe { (self.api.load)(info, Some(load_callback)) }
+    }
+
+    fn try_load(&self, state: &mut State, info: &mut DataInfo) -> Result<(), String> {
+        let mut rc = self.load_once(info);
         if rc != 0 {
             // NDL can refuse a load ("player is not loaded", as at the first stream); a
             // restarted NDL takes it.
             if self.restart(state) {
-                // SAFETY: as above.
-                rc = unsafe { (self.api.load)(info, Some(load_callback)) };
+                rc = self.load_once(info);
             }
             if rc != 0 {
                 return Err(format!(
@@ -1079,8 +1115,16 @@ pub(crate) mod test_support {
     unsafe extern "C" fn fake_get_error() -> *const c_char {
         c"fake error".as_ptr()
     }
-    unsafe extern "C" fn fake_load(info: *mut DataInfo, _cb: Option<LoadCallback>) -> c_int {
+    /// The TV's player tells `event` to the callback of the last load.
+    pub fn player_says(event: c_int, value: i64) {
+        let callback = *CALLBACK.lock().unwrap_or_else(|p| p.into_inner());
+        callback.expect("no load")(event, value, c"".as_ptr());
+    }
+    static CALLBACK: std::sync::Mutex<Option<LoadCallback>> = std::sync::Mutex::new(None);
+
+    unsafe extern "C" fn fake_load(info: *mut DataInfo, cb: Option<LoadCallback>) -> c_int {
         LOAD_CALLS.fetch_add(1, Ordering::SeqCst);
+        *CALLBACK.lock().unwrap_or_else(|p| p.into_inner()) = cb;
         // SAFETY: `info` is a live `DataInfo` passed by `Ndl::try_load`.
         let audio_kind = unsafe { (*info).audio.kind };
         LAST_AUDIO_TYPE.store(audio_kind, Ordering::SeqCst);
@@ -1175,6 +1219,26 @@ mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn each_load_waits_for_its_own_answer() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let ndl = fake_ndl();
+        ndl.load(1920, 1080, VIDEO_H265, 2).expect("load");
+        assert!(!ndl.load_confirmed());
+        // Other events are not the answer.
+        player_says(0x17, 0);
+        assert!(!ndl.load_confirmed());
+        player_says(PLAYER_LOADED, 0);
+        assert!(ndl.load_confirmed());
+        player_says(PLAYER_ERROR, 600);
+        assert_eq!(ndl.take_player_error(), Some(600));
+        assert_eq!(ndl.take_player_error(), None);
+        player_says(PLAYER_ERROR, 0);
+        ndl.load(1920, 1080, VIDEO_H265, 2).expect("load");
+        assert!(!ndl.load_confirmed());
+        assert_eq!(ndl.take_player_error(), None);
+    }
 
     #[test]
     fn quit_unloads_active_media_and_calls_direct_media_quit_once() {

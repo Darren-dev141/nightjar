@@ -67,6 +67,8 @@ public class ConnectionContext {
     public long packetNetwork;
     // Jumbo packets were asked for but did not pass the pre-flight or the PC's offer.
     public boolean jumboFallback;
+    // Jumbo packets were not tested, because they passed on this network before.
+    public boolean jumboUntested;
 
     public int videoCapabilities;
 }

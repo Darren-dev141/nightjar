@@ -5,18 +5,23 @@
 
 mod hold;
 mod poll;
+mod repeat;
 mod send;
 mod watch;
 
 use std::time::{Duration, Instant};
 
 use hold::Held;
+use repeat::Repeat;
 pub use watch::{InputKind, LATE_INPUT};
 use watch::{entry_kind, Entries, InputWatch, Miss};
 
+use nightjar_policy::controller::gyro_button::{GyroButton, GyroGate};
+use nightjar_policy::controller::play::Play;
+
 use super::packets::{touch_event, InputEvent, MAX_CONTROLLERS};
 use crate::control::negotiation::HostCapabilities;
-use crate::control::wire::Delivery;
+use crate::control::wire::{Delivery, ptype};
 
 /// Most packets waiting to be sent (`MAX_QUEUED_INPUT_PACKETS`).
 pub const MAX_QUEUED: usize = 150;
@@ -42,6 +47,8 @@ pub struct InputPacket {
     pub data: Vec<u8>,
     pub channel: u8,
     pub delivery: Delivery,
+    /// `data` is the event with its number (`ptype::INPUT_REPEAT`), not the event alone.
+    pub numbered: bool,
 }
 
 /// Reusable flat buffer of encoded input packets so the control driver encodes and seals input
@@ -49,7 +56,7 @@ pub struct InputPacket {
 #[derive(Default)]
 pub(crate) struct InputBatch {
     bytes: Vec<u8>,
-    spans: Vec<(std::ops::Range<usize>, u8, Delivery)>,
+    spans: Vec<(std::ops::Range<usize>, u16, u8, Delivery)>,
 }
 
 impl InputBatch {
@@ -58,15 +65,18 @@ impl InputBatch {
         self.spans.clear();
     }
 
-    pub(crate) fn for_each(&self, mut f: impl FnMut(&[u8], u8, Delivery)) {
-        for &(ref range, channel, delivery) in &self.spans {
-            f(&self.bytes[range.clone()], channel, delivery);
+    /// Calls `f` with each packet's message type, payload, channel and delivery.
+    pub(crate) fn for_each(&self, mut f: impl FnMut(u16, &[u8], u8, Delivery)) {
+        for &(ref range, message_type, channel, delivery) in &self.spans {
+            f(message_type, &self.bytes[range.clone()], channel, delivery);
         }
     }
 }
 
 pub(super) trait InputSink {
     fn push_event(&mut self, event: &InputEvent, sunshine: bool, channel: u8, delivery: Delivery);
+    /// A reliable event as its `ptype::INPUT_REPEAT` payload.
+    fn push_numbered(&mut self, payload: &[u8], channel: u8);
 }
 
 impl InputSink for Vec<InputPacket> {
@@ -75,6 +85,16 @@ impl InputSink for Vec<InputPacket> {
             data: event.encode(sunshine),
             channel,
             delivery,
+            numbered: false,
+        });
+    }
+
+    fn push_numbered(&mut self, payload: &[u8], channel: u8) {
+        self.push(InputPacket {
+            data: payload.to_vec(),
+            channel,
+            delivery: Delivery::Reliable,
+            numbered: true,
         });
     }
 }
@@ -84,7 +104,16 @@ impl InputSink for InputBatch {
         let start = self.bytes.len();
         event.append_encoded(sunshine, &mut self.bytes);
         let end = self.bytes.len();
-        self.spans.push((start..end, channel, delivery));
+        self.spans
+            .push((start..end, ptype::INPUT_DATA, channel, delivery));
+    }
+
+    fn push_numbered(&mut self, payload: &[u8], channel: u8) {
+        let start = self.bytes.len();
+        self.bytes.extend_from_slice(payload);
+        let end = self.bytes.len();
+        self.spans
+            .push((start..end, ptype::INPUT_REPEAT, channel, Delivery::Reliable));
     }
 }
 
@@ -241,12 +270,17 @@ pub struct InputQueue {
     direct_input: Option<std::sync::Arc<crate::control::driver::direct_input::DirectInputSender>>,
     /// Reusable buffer for encoding direct-UDP input payloads without heap allocation.
     direct_scratch: Vec<u8>,
+    /// Numbers discrete events and repeats what is unconfirmed, for a host that takes it.
+    repeat: Option<Box<Repeat>>,
     /// Last `(active_mask, buttons, axes_nonzero_mask)` sent per controller slot, so pure
     /// analog updates bypass ENet while button/mask transitions and any single stick or trigger
     /// returning to neutral stay on reliable ENet.
     controller_direct_state: [Option<(u16, u32, u8)>; MAX_CONTROLLERS as usize],
     /// The slots whose last state had a button, stick or trigger in use.
     controllers_in_use: u16,
+    /// The player's "Gyro button": which gyro samples leave.
+    gyro: GyroGate,
+    play: Play,
 }
 
 impl InputQueue {
@@ -285,11 +319,19 @@ impl InputQueue {
             speaker_slots: 0,
             direct_input: None,
             direct_scratch: Vec::with_capacity(64),
+            repeat: caps.repeats_input().then(|| Box::new(Repeat::new())),
             controller_direct_state: [None; MAX_CONTROLLERS as usize],
             controllers_in_use: 0,
+            gyro: GyroGate::default(),
+            play: Play::default(),
         };
         let _ = queue.offer(Entry::Event(Pending::new(InputEvent::EnableHaptics)));
         queue
+    }
+
+    /// Whether somebody is playing with a controller, so nothing may open over the game by itself.
+    pub fn playing(&self, now: Instant) -> bool {
+        self.play.playing(now)
     }
 
     /// Attaches or clears the direct-UDP continuous input sender.
@@ -327,13 +369,16 @@ impl InputQueue {
     /// the queue is empty (e.g. sent directly over UDP) or when only a mouse flush timer is
     /// pending and the control thread is already armed for that deadline.
     pub(crate) fn needs_wake(&self) -> bool {
-        !self.is_empty() && !self.mouse_timer_armed
+        (!self.is_empty() && !self.mouse_timer_armed) || self.repeat_needs_wake()
     }
 
     /// Attempts to send a continuous input event directly over UDP outside ENet.
     pub(super) fn try_send_direct(&mut self, event: &InputEvent, flags: u8) -> bool {
         if self.holding {
             return false;
+        }
+        if self.repeat.is_some() {
+            return self.send_state(event);
         }
         let Some(direct) = &self.direct_input else {
             return false;
@@ -406,6 +451,12 @@ impl InputQueue {
     /// from a host without identities itself, as the desktop does).
     pub fn set_controller_identity(&mut self, offered: bool) {
         self.controller_identity = offered;
+    }
+
+    /// Lets a controller's gyro through only by this button ("Gyro button"). Set it before the
+    /// first controller state; the button itself still reaches the PC.
+    pub fn set_gyro_button(&mut self, button: GyroButton) {
+        self.gyro = GyroGate::new(button);
     }
 
     /// Whether [`Self::send_controller_identity`] reaches the host. An app that

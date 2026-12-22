@@ -1082,7 +1082,7 @@ fn kms_vrr_verdict_drives_fallback_and_keeps_active_kms_vrr() {
     let mut vrr = VrrPacing::new(true, without_vrr(&settings), VrrSync::Off, mode);
 
     // Engaged KMS plane with VRR active keeps HostTimes.
-    let on = kms_vrr_verdict(true, true);
+    let on = told_vrr_verdict(true, true);
     vrr.step(&mut mode, Some(&on), 0);
     assert_eq!(
         (mode, vrr.fell_back, vrr.display_vrr()),
@@ -1090,7 +1090,7 @@ fn kms_vrr_verdict_drives_fallback_and_keeps_active_kms_vrr() {
     );
 
     // Engaged KMS plane without VRR falls back to V-Sync so may_tear is false and Phase Lock engages.
-    let off = kms_vrr_verdict(true, false);
+    let off = told_vrr_verdict(true, false);
     vrr.step(&mut mode, Some(&off), 16_667);
     assert_eq!(
         (mode, vrr.fell_back, vrr.display_vrr()),
@@ -1115,7 +1115,7 @@ fn kms_applies_the_interval_on_transition_and_reapplies_it_on_sdl_fallback() {
         let (mut mode, _) = pacing(&settings, true);
         let mut vrr = VrrPacing::new(true, without_vrr(&settings), VrrSync::Off, mode);
         let before = vrr.display_vrr();
-        let verdict = kms_vrr_verdict(vrr.probe_tears(mode), engaged);
+        let verdict = told_vrr_verdict(vrr.probe_tears(mode), engaged);
         let change = vrr.step(&mut mode, Some(&verdict), 0);
         assert_eq!(
             vrr.renderer_interval(change, before, false),
@@ -1153,7 +1153,7 @@ fn moving_between_fixed_and_adaptive_displays_rearms_only_for_an_eligible_displa
             assert!(vrr.check && vrr.fell_back && vrr.probe_tears(mode));
             assert_eq!(vrr.step(&mut mode, Some(&Verdict::Checking), 0), None);
             assert_eq!(mode, fallback);
-            let positive = kms_vrr_verdict(true, true);
+            let positive = told_vrr_verdict(true, true);
             let change = vrr.step(&mut mode, Some(&positive), 1);
             assert_eq!(change, interval_change(fallback, PacingMode::HostTimes));
             assert_eq!(mode, PacingMode::HostTimes);
@@ -1182,11 +1182,11 @@ fn a_display_change_respects_disabled_vrr_and_the_explicit_probe_override() {
     let mut vrr = VrrPacing::new(false, mode, VrrSync::Off, mode);
     assert!(vrr.update_for_display_vrr(&settings, true, false, &mut mode, false));
     assert!(!vrr.check);
-    vrr.step(&mut mode, Some(&kms_vrr_verdict(true, false)), 0);
+    vrr.step(&mut mode, Some(&told_vrr_verdict(true, false)), 0);
     assert_eq!(mode, PacingMode::HostTimes);
     settings.vrr = false;
     assert!(!vrr.update_for_display_vrr(&settings, true, false, &mut mode, true));
-    vrr.step(&mut mode, Some(&kms_vrr_verdict(true, true)), 0);
+    vrr.step(&mut mode, Some(&told_vrr_verdict(true, true)), 0);
     assert_eq!(mode, PacingMode::Vsync);
     assert_eq!(vrr.interval, 1);
     assert!(!vrr.check);

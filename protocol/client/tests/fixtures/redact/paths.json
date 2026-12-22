@@ -21,6 +21,16 @@
       "expect": "Crash dump C:\\Users\\[user]\\AppData\\Local\\Nightjar\\logs\\nightjar-crash-1.dmp written"
     },
     {
+      "name": "a name with an apostrophe",
+      "input": "opened C:\\Users\\Sean O'Brien\\Videos and /home/d'arc/.config",
+      "expect": "opened C:\\Users\\[user]\\Videos and /home/[user]/.config"
+    },
+    {
+      "name": "a path in single quotes",
+      "input": "copy 'C:\\Users\\Max' to 'D:\\Games\\x', 'C:\\Users\\O'Brien'",
+      "expect": "copy 'C:\\Users\\[user]' to 'D:\\Games\\x', 'C:\\Users\\[user]'"
+    },
+    {
       "name": "Documents and Settings",
       "input": "Profile C:\\Documents and Settings\\bob\\Desktop",
       "expect": "Profile C:\\Documents and Settings\\[user]\\Desktop"

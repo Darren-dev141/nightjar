@@ -2,7 +2,7 @@
 <resources>
     <string name="report_problem">Báo cáo sự cố</string>
     <string name="report_problem_summary">Chia sẻ báo cáo chẩn đoán đã xóa thông tin cá nhân.</string>
-    <string name="report_problem_details">Chia sẻ báo cáo đã loại bỏ thông tin cá nhân.\nBạn chọn nơi gửi báo cáo.</string>
+    <string name="report_problem_details">Chia sẻ báo cáo đã xóa thông tin cá nhân.\nBạn chọn nơi gửi báo cáo.</string>
     <string name="report_problem_share">Chia sẻ báo cáo sự cố</string>
     <string name="report_problem_failed">Không thể chia sẻ báo cáo.\nHãy kiểm tra bộ nhớ và cài đặt một ứng dụng chia sẻ tệp.</string>
     <string name="crash_report_title">%1$s đã đóng đột ngột</string>
@@ -11,8 +11,8 @@
     <string name="crash_report_not_now">Để sau</string>
     <string name="stream_restore_help">Stream bị gián đoạn.\nMở danh sách ứng dụng của PC để tiếp tục.</string>
     <string name="stream_presets">Cấu hình sẵn</string>
-    <string name="stream_presets_help">Gốc: độ phân giải và tần số quét màn hình với mặc định độ trễ thấp.\nTV mượt: độ phân giải và tần số quét màn hình tối ưu cho chuyển động mượt nhất.\nWi-Fi / Đi xa: 2/3 độ phân giải ở 60 FPS cho mạng yếu hơn.\nTiết kiệm pin: 2/3 độ phân giải ở 30 FPS.\nCài đặt ghi đè theo từng PC vẫn được ưu tiên.</string>
-    <string name="summary_frame_pacing">Độ trễ thấp nhất hiển thị khung hình ngay lập tức. Cân bằng và Mượt nhất chờ nhịp làm tươi màn hình để chuyển động đều hơn với độ trễ nhỉnh hơn chút.</string>
+    <string name="stream_presets_help">Gốc: độ phân giải và tần số quét của màn hình với mặc định độ trễ thấp.\nTV mượt: độ phân giải và tần số quét của màn hình, nhịp khung hình cho chuyển động mượt nhất.\nWi-Fi / Đi xa: 2/3 độ phân giải ở 60 FPS cho mạng yếu hơn.\nTiết kiệm pin: 2/3 độ phân giải ở 30 FPS.\nCài đặt riêng cho từng PC vẫn được ưu tiên.</string>
+    <string name="summary_frame_pacing">Độ trễ thấp nhất hiển thị khung hình ngay lập tức. Cân bằng và Mượt nhất chờ nhịp quét của màn hình để chuyển động đều hơn, đổi lại độ trễ cao hơn một chút.</string>
     <string name="summary_language">Ngôn ngữ hiển thị cho menu Nightjar.</string>
     <string name="overlay_mode_help">Tắt sẽ ẩn lớp phủ. Thu gọn hiển thị một dòng: FPS đã kết xuất, thời gian khứ hồi mạng (RTT) và tỷ lệ mất khung hình, cạnh một chấm chuyển sang màu hổ phách hoặc đỏ khi stream gặp khó khăn. Siêu gọn hiển thị cùng ba số đó không kèm nhãn, chữ nhỏ hơn, phù hợp khi luôn bật lớp phủ. Thống kê hiển thị số đo stream trực tiếp. Gỡ lỗi bổ sung phân vị thời gian và chẩn đoán trình giải mã; cuộn để xem toàn bộ chi tiết. Bạn cũng có thể đổi từ Trung tâm điều khiển.</string>
     <string name="overlay_statistics">Thống kê</string>
@@ -23,12 +23,12 @@
     <string name="overlay_video">Video</string>
     <string name="overlay_network">Mạng</string>
     <string name="overlay_decode">Giải mã</string>
-    <string name="overlay_host">Máy chủ</string>
-    <string name="perf_overlay_onscreenfps">Đã gửi hiển thị: %1$s</string>
+    <string name="overlay_host">PC</string>
+    <string name="perf_overlay_onscreenfps">Đã hiển thị: %1$s</string>
     <string name="perf_overlay_shownfps">Đã kết xuất: %1$s</string>
-    <string name="perf_overlay_presentdrops">Số khung hình hiển thị bị rớt ước tính: %1$s (cửa sổ 2 giây, đến 5 giây trước)</string>
-    <string name="perf_overlay_frame_pacing">Nhịp khung hình: %1$s ms · jitter %2$s ms · giật %3$s%%</string>
-    <string name="perf_overlay_frame_pacing_release">Nhịp khung hình (thời điểm giải phóng): %1$s ms · jitter %2$s ms · giật %3$s%%</string>
+    <string name="perf_overlay_presentdrops">Số khung hình bị rớt khi hiển thị (ước tính): %1$s (trong 2 giây, tính đến 5 giây trước)</string>
+    <string name="perf_overlay_frame_pacing">Nhịp độ khung hình: %1$s ms · dao động %2$s ms · giật %3$s%%</string>
+    <string name="perf_overlay_frame_pacing_release">Nhịp độ khung hình (lúc gửi ra màn hình): %1$s ms · dao động %2$s ms · giật %3$s%%</string>
     <string name="perf_overlay_frame_pacing_fast">Nhịp khung hình: %1$s ms · jitter %2$s ms · giật chưa đo: luồng nhanh hơn màn hình</string>
     <string name="perf_overlay_frame_pacing_release_fast">Nhịp khung hình (thời điểm giải phóng): %1$s ms · jitter %2$s ms · giật chưa đo: luồng nhanh hơn màn hình</string>
     <string name="perf_overlay_vsyncs_per_frame">VSync mỗi khung hình: %1$s</string>
@@ -61,7 +61,7 @@
     <string name="connection_test_cant_connect">Không thể kết nối với PC này</string>
     <string name="connection_test_cant_connect_step">Hãy kiểm tra PC đang bật và ở trong mạng này, rồi thử lại.</string>
     <string name="connection_test_stutters">Stream sẽ bị giật</string>
-    <string name="connection_test_step_loss">Mạng đang mất dữ liệu. Hãy nối thiết bị này hoặc PC bằng cáp, hoặc đến gần bộ định tuyến hơn.</string>
+    <string name="connection_test_step_loss">Mạng đang mất dữ liệu. Hãy nối thiết bị này hoặc PC bằng cáp, hoặc đến gần router hơn.</string>
     <string name="connection_test_step_jitter">Độ trễ liên tục thay đổi. Hãy kết nối bằng cáp, hoặc tạm dừng các lượt tải xuống khác trong mạng này.</string>
     <string name="connection_test_step_speed">Kết nối chậm hơn mức stream cần. Hãy giảm tốc độ bit trong Cài đặt.</string>
     <string name="connection_test_good">Tốt cho stream</string>

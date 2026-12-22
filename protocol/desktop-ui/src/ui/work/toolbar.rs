@@ -6,10 +6,10 @@
 
 use egui::{
     Align, Align2, Area, Color32, Context, Frame, Id, Key, Label, Layout, Margin, Order, RichText,
-    Sense, Shape, Stroke, StrokeKind, Ui, vec2,
+    Sense, Shape, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 
-use crate::strings::{tr, trf};
+use crate::strings::{en, tr, trf};
 use crate::theme::{
     self, ACCENT_TEXT, ERROR, ERROR_CONTAINER, MOON, ON_ERROR_CONTAINER, ON_MOON, ON_SURFACE,
     ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_HIGH, SURFACE_LOW, SURFACE_LOWEST, WARN,
@@ -104,6 +104,44 @@ pub struct WorkAgentAction {
     pub target: WorkAgentActionTarget,
 }
 
+/// Shown instead of a picture, and on the Work page, while Work has no window.
+pub const NO_WINDOW_OPEN: &str = en("No window open in Work");
+
+/// A short message on its own opaque plate.
+fn show_note(
+    ctx: &Context,
+    id: &str,
+    (anchor, offset): (Align2, Vec2),
+    (message, size): (&str, f32),
+    (fill, rim, ink): (Color32, Color32, Color32),
+) {
+    Area::new(Id::unique(id))
+        .order(Order::Foreground)
+        .interactable(false)
+        .fade_in(false)
+        .anchor(anchor, offset)
+        .show(ctx, |ui| {
+            let place = ui.painter().add(Shape::Noop);
+            let frame = Frame::new()
+                .inner_margin(Margin::symmetric(12, 6))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(message).font(semibold(size)).color(ink));
+                });
+            ui.painter().set(
+                place,
+                Shape::Vec(vec![
+                    Shape::rect_filled(frame.response.rect, 10.0, fill),
+                    Shape::rect_stroke(
+                        frame.response.rect,
+                        10.0,
+                        Stroke::new(if high_contrast() { 2.0 } else { 1.0 }, rim),
+                        StrokeKind::Inside,
+                    ),
+                ]),
+            );
+        });
+}
+
 /// Live snapshot consumed by [`WorkToolbar`] during an active workstation stream.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkToolbarState {
@@ -131,6 +169,8 @@ pub struct WorkToolbarState {
     pub agent_feed_open: bool,
     /// Optional status/error feedback from a remote host agent control action `(message, is_error)`.
     pub agent_feedback: Option<(String, bool)>,
+    /// Work goes on without a window and waits for the next one.
+    pub no_window: bool,
 }
 
 impl Default for WorkToolbarState {
@@ -159,6 +199,7 @@ impl Default for WorkToolbarState {
             agent_hud: None,
             agent_feed_open: false,
             agent_feedback: None,
+            no_window: false,
         }
     }
 }
@@ -201,6 +242,7 @@ impl From<&WorkHostState> for WorkToolbarState {
             agent_hud: None,
             agent_feed_open: false,
             agent_feedback: None,
+            no_window: false,
         }
     }
 }
@@ -469,36 +511,23 @@ impl WorkToolbar {
             } else {
                 (*SURFACE_LOW, *OUTLINE_VARIANT, *ON_SURFACE)
             };
-            Area::new(Id::unique("work-agent-feedback"))
-                .order(Order::Foreground)
-                .interactable(false)
-                .fade_in(false)
-                .anchor(Align2::CENTER_TOP, vec2(0.0, feedback_y))
-                .show(ctx, |ui| {
-                    let place = ui.painter().add(Shape::Noop);
-                    let frame =
-                        Frame::new()
-                            .inner_margin(Margin::symmetric(12, 6))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(message)
-                                        .font(semibold(text::CAPTION))
-                                        .color(ink),
-                                );
-                            });
-                    ui.painter().set(
-                        place,
-                        Shape::Vec(vec![
-                            Shape::rect_filled(frame.response.rect, 10.0, fill),
-                            Shape::rect_stroke(
-                                frame.response.rect,
-                                10.0,
-                                Stroke::new(if high_contrast() { 2.0 } else { 1.0 }, rim),
-                                StrokeKind::Inside,
-                            ),
-                        ]),
-                    );
-                });
+            show_note(
+                ctx,
+                "work-agent-feedback",
+                (Align2::CENTER_TOP, vec2(0.0, feedback_y)),
+                (message, text::CAPTION),
+                (fill, rim, ink),
+            );
+        }
+
+        if state.no_window {
+            show_note(
+                ctx,
+                "work-no-window",
+                (Align2::CENTER_CENTER, vec2(0.0, 0.0)),
+                (tr(NO_WINDOW_OPEN), text::BODY),
+                (*SURFACE_LOW, *OUTLINE_VARIANT, *ON_SURFACE),
+            );
         }
 
         // Lifecycle confirmation dialogs render above everything with Cancel focused by default.

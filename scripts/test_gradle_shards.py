@@ -382,7 +382,24 @@ class WorkflowPhase2Tests(unittest.TestCase):
             s for s in build_job["steps"]
             if isinstance(s, dict) and str(s.get("uses", "")).startswith("actions/cache/save@")
         ]
-        self.assertEqual(len(save_steps), 2, f"{label}: expected separate dependency and build-cache saves")
+        if label.startswith("client/"):
+            self.assertEqual(len(save_steps), 2, f"{label}: expected separate dependency and build-cache saves")
+        else:
+            # One dependency cache for the three jobs, saved by the lint job with everything they need.
+            self.assertEqual(len(save_steps), 1, label)
+            keys = {name: _find_step(jobs[name], "gradle-cache")["with"]["key"] for name in ("build", "lint", "unit-tests")}
+            self.assertEqual(len(set(keys.values())), 1, keys)
+            steps = jobs["lint"]["steps"]
+            save = next(i for i, s in enumerate(steps) if "gradle-cache.outputs.cache-primary-key" in str(s.get("with")))
+            fill = steps[save - 1]
+            self.assertIn("--init-script gradle/download-dependencies.init.gradle", fill["run"])
+            self.assertEqual(fill["if"], steps[save]["if"])
+            self.assertFalse(any("cache/save@" in str(s.get("uses")) for s in jobs["unit-tests"]["steps"]))
+            # The Android images are a download, not a cache, and never from the rate-limited repository.
+            self.assertNotIn("robolectric", str([s.get("with") for s in jobs["unit-tests"]["steps"]]))
+            tests = next(s for s in jobs["unit-tests"]["steps"] if "-PtestShard" in s.get("run", ""))
+            self.assertEqual(tests["env"], {"NIGHTJAR_ROBOLECTRIC_MIRROR": "1"})
+            self.assertIn("System.getenv('NIGHTJAR_ROBOLECTRIC_MIRROR') == '1'", APP_BUILD_GRADLE.read_text(encoding="utf-8"))
         bc_save = next(s for s in save_steps if "build-cache-1" in s["with"]["path"])
         self.assertIn("github.ref == 'refs/heads/main'", bc_save["if"], label)
         self.assertIn("steps.gradle-buildcache.outputs.cache-primary-key", bc_save["with"]["key"], label)
@@ -391,11 +408,14 @@ class WorkflowPhase2Tests(unittest.TestCase):
         self.assertLess(build_job["steps"].index(prune), build_job["steps"].index(bc_save))
         self.assertIn("github.ref == 'refs/heads/main'", prune["if"])
         self.assertNotEqual(build_job.get("permissions", {}).get("actions"), "write")
-        cleanup = jobs["trim-cache"]
-        self.assertEqual(cleanup["permissions"], {"actions": "write"})
-        self.assertEqual(cleanup["needs"], "build")
-        self.assertIn("github.ref == 'refs/heads/main'", cleanup["if"])
-        self.assertFalse(any("uses" in step for step in cleanup["steps"]))
+        # Rubylight's trim-caches.yml does this for all of its workflows (tools/test_trim_caches.py).
+        self.assertEqual("trim-cache" in jobs, label.startswith("client/"))
+        if "trim-cache" in jobs:
+            cleanup = jobs["trim-cache"]
+            self.assertEqual(cleanup["permissions"], {"actions": "write"})
+            self.assertEqual(cleanup["needs"], "build")
+            self.assertIn("github.ref == 'refs/heads/main'", cleanup["if"])
+            self.assertFalse(any("uses" in step for step in cleanup["steps"]))
 
         for job_name in ("lint", "unit-tests"):
             job = jobs[job_name]
@@ -459,9 +479,7 @@ class WorkflowPhase2Tests(unittest.TestCase):
           esac
         }
         """
-        for path in (MIRROR_WORKFLOW, ROOT_WORKFLOW):
-            if not path.exists():
-                continue
+        for path in (MIRROR_WORKFLOW,):
             job = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["trim-cache"]
             for key, deleted in ((entries[0]["key"], "2"), ("missing", ""), (entries[1]["key"], "")):
                 result = subprocess.run(
@@ -492,13 +510,16 @@ class WorkflowPhase2Tests(unittest.TestCase):
             self.skipTest("Rubylight root workflow absent in standalone mirror checkout")
         data = yaml.safe_load(ROOT_WORKFLOW.read_text(encoding="utf-8"))
         concurrency = data["concurrency"]
-        self.assertEqual(concurrency["group"], "nightjar-android-${{ github.ref }}")
+        self.assertEqual(
+            concurrency["group"],
+            "nightjar-android-${{ github.ref }}${{ github.event_name == 'schedule' && '-weekly' || '' }}",
+        )
         self.assertTrue(concurrency["cancel-in-progress"])
         self._assert_split_gradle_caches(data, ".github/workflows/nightjar-android.yml")
         self._assert_four_shards_and_pr_scoping(
             data,
             ".github/workflows/nightjar-android.yml",
-            full_expr="${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}",
+            full_expr="${{ github.event_name != 'pull_request' }}",
         )
 
 

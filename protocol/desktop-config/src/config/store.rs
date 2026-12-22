@@ -153,7 +153,7 @@ fn read_hotkeys(path: &Path) -> Result<Option<HotkeysFile>, String> {
 
 /// Copies `path` to `<path>.<suffix>` (`.<suffix>.2` and on beside earlier, different copies),
 /// unless a copy already holds the same bytes.
-fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
+pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
     let bytes = std::fs::read(path)?;
     let name = path
         .file_name()
@@ -266,8 +266,14 @@ pub const BACKED_UP_FILES: &[&str] = &[
     "hdr-calibration.json",
     "controllers.json",
     "shortcuts.json",
+    PAD_SHORTCUTS_FILE,
     HOTKEYS_FILE,
+    // The game Startup screen starts: the setting itself is in settings.json.
+    "open_play.json",
 ];
+
+/// Which controller combo sends which saved shortcut, this device's own: never in a shortcut export.
+pub(super) const PAD_SHORTCUTS_FILE: &str = "shortcut-combos.json";
 
 /// Called after a successful write, both here and by the shared host and identity stores.
 pub fn back_up_copy(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -835,8 +841,60 @@ impl Store {
         self.write(&self.dir.join("window.json"), placement)
     }
 
+    /// Where the player left the magnifier; None before its first use or when it doesn't read.
+    pub fn magnifier(&self) -> Option<nightjar_policy::magnifier::Saved> {
+        let path = self.dir.join("magnifier.json");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(e) => {
+                eprintln!("nightjar: cannot read {}: {e}", path.display());
+                return None;
+            }
+        };
+        serde_json::from_str(&text)
+            .map_err(|e| eprintln!("nightjar: cannot read {}: {e}", path.display()))
+            .ok()
+    }
+
+    pub fn save_magnifier(&self, saved: &nightjar_policy::magnifier::Saved) -> std::io::Result<()> {
+        self.write(&self.dir.join("magnifier.json"), saved)
+    }
+
     pub fn save_shortcuts(&self, shortcuts: &crate::shortcuts::Shortcuts) -> std::io::Result<()> {
         self.write(&self.dir.join("shortcuts.json"), shortcuts)
+    }
+
+    /// The controller combos of the saved shortcuts; none when there is no file or it doesn't read.
+    pub fn pad_shortcuts(&self) -> nightjar_policy::shortcuts::pad::PadShortcuts {
+        let path = self.dir.join(PAD_SHORTCUTS_FILE);
+        let read = match std::fs::read_to_string(&path) {
+            Ok(text) => nightjar_policy::shortcuts::pad::PadShortcuts::parse(&text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Default::default(),
+            Err(e) => Err(e.to_string()),
+        };
+        read.unwrap_or_else(|e| {
+            eprintln!(
+                "nightjar: cannot read {}: {e}; no controller combo is assigned",
+                path.display()
+            );
+            // The next save replaces it: a newer version may still read the copy.
+            if let Err(e) = back_up(&path, "bad") {
+                eprintln!("nightjar: cannot copy {}: {e}", path.display());
+            }
+            Default::default()
+        })
+    }
+
+    pub fn save_pad_shortcuts(
+        &self,
+        combos: &nightjar_policy::shortcuts::pad::PadShortcuts,
+    ) -> std::io::Result<()> {
+        let path = self.dir.join(PAD_SHORTCUTS_FILE);
+        if combos.is_empty() && !path.exists() {
+            return Ok(());
+        }
+        self.write(&path, combos)
     }
 
     /// The user's changes to the stream hotkeys, by action ID (nightjar-policy's `HotkeyBindings`),
@@ -1104,6 +1162,40 @@ impl Store {
         self.forget_classic_apps(host);
     }
 
+    /// The games of PC `from` in the recent and favourite lists, and the one to open, become `to`'s.
+    pub fn move_games(
+        &self,
+        from: &str,
+        to: &str,
+        recents: &mut [Recent],
+        favourites: &mut [Favourite],
+    ) -> std::io::Result<()> {
+        let moved = |host: &mut String| {
+            let own = !from.is_empty() && host == from;
+            if own {
+                *host = to.to_owned();
+            }
+            usize::from(own)
+        };
+        if recents
+            .iter_mut()
+            .map(|r| moved(&mut r.host))
+            .sum::<usize>()
+            > 0
+        {
+            self.save_recents(recents)?;
+        }
+        let stars = favourites.iter_mut().map(|f| moved(&mut f.host));
+        if stars.sum::<usize>() > 0 {
+            self.save_favourites(favourites)?;
+        }
+        let mut open_play = self.open_play();
+        if open_play.game.as_mut().map_or(0, |g| moved(&mut g.host)) > 0 {
+            self.save_open_play(&open_play)?;
+        }
+        Ok(())
+    }
+
     /// Everything kept for a PC that is removed: its library, its covers, and its games in the
     /// recent and favourite lists. Returns both lists as they are now.
     pub fn forget_host(
@@ -1310,6 +1402,63 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_magnifiers_place_comes_back_and_a_broken_file_does_not_stop_it() {
+        use nightjar_policy::magnifier::Saved;
+        let dir = std::env::temp_dir().join(format!("nightjar-magnifier-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::at(dir.clone()).unwrap();
+        assert_eq!(store.magnifier(), None, "never used");
+        let left = Saved {
+            spot: (0.1, 0.9),
+            size: (0.5, 0.3),
+            zoom: 3.5,
+        };
+        store.save_magnifier(&left).unwrap();
+        assert_eq!(store.magnifier(), Some(left));
+        std::fs::write(dir.join("magnifier.json"), "{").unwrap();
+        assert_eq!(store.magnifier(), None);
+        store.save_magnifier(&left).unwrap();
+        assert_eq!(store.magnifier(), Some(left));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn controller_combos_have_their_own_file_and_a_broken_one_assigns_none() {
+        use nightjar_policy::controller::pad_shortcut::Combo;
+        use nightjar_policy::shortcuts::pad::Target;
+        let dir = std::env::temp_dir().join(format!("nightjar-combos-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::at(dir.clone()).unwrap();
+        let file = dir.join(PAD_SHORTCUTS_FILE);
+        let mut combos = store.pad_shortcuts();
+        assert!(combos.is_empty());
+        store.save_pad_shortcuts(&combos).unwrap();
+        assert!(!file.exists(), "nothing assigned writes nothing");
+
+        let keys = ["WIN".to_owned()];
+        let target = Target {
+            id: "a",
+            keys: &keys,
+        };
+        assert!(combos.assign(target, Some(Combo::X)));
+        store.save_pad_shortcuts(&combos).unwrap();
+        assert_eq!(store.pad_shortcuts().combo_of(target), Some(Combo::X));
+        // Taking the last one away is saved too.
+        combos.assign(target, None);
+        store.save_pad_shortcuts(&combos).unwrap();
+        assert!(store.pad_shortcuts().is_empty());
+
+        std::fs::write(&file, "{broken").unwrap();
+        assert!(store.pad_shortcuts().is_empty());
+        store.save_pad_shortcuts(&combos).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("shortcut-combos.json.bad")).unwrap(),
+            "{broken"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

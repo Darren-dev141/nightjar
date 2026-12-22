@@ -82,7 +82,8 @@ pub enum Event {
     SystemLanguage(String),
     /// The answer to a PC added by hand, with the address as it was typed.
     Added { address: String, result: Result<AddedPc, String> },
-    Paired { uuid: String, result: Result<(), String> },
+    /// Pairing `attempt` with a PC ended (`crate::pairing::Attempts`).
+    Paired { uuid: String, attempt: u64, result: Result<(), String> },
     /// The PC's games and its server info (boxed: the info is large beside the other events).
     Apps { uuid: String, result: Result<(Vec<HostApp>, Box<ServerInfo>), String> },
     Cover {
@@ -98,6 +99,10 @@ pub enum Event {
     /// A host's native API read (Rubylight): its capabilities, library, session and more.
     Native { uuid: String, result: Result<Box<crate::hosts::NativeRead>, String> },
     Quit { uuid: String, result: Result<(), String> },
+    /// The PC's answer to a Disconnect or Terminate tile.
+    ControlAction { uuid: String, result: Result<(), String> },
+    /// Update now was sent for the game `title`; true when its `store` was asked.
+    GameUpdate { uuid: String, store: String, title: String, result: Result<bool, String> },
     /// A detached native session action completed on the PC; refresh host state and game list.
     RefreshHost { uuid: String },
     /// The wake packets of wake `run` for the PC `host` went out, or none could.
@@ -146,6 +151,8 @@ pub enum Event {
     PairingAnswer { uuid: String, request: String, name: String, denied: bool, result: Result<(), String> },
     /// Quick Suspend's state or refusal (0x554B).
     Suspend { session_id: u64, report: rubylight_protocol::quick_suspend::HostState },
+    /// A text field on the PC got or lost the focus (0x553B).
+    TextField { session_id: u64, kind: rubylight_protocol::text_input::NoticeKind },
     /// Instant Replay's state, and a clip the PC saved (0x554A).
     ReplayState { session_id: u64, report: rubylight_protocol::stream_dvr::HostState },
     ReplayClip { session_id: u64, clip: rubylight_protocol::stream_dvr::ClipResult },
@@ -170,6 +177,7 @@ impl Event {
             | Event::Doctor { session_id, .. }
             | Event::HostAudio { session_id, .. }
             | Event::Suspend { session_id, .. }
+            | Event::TextField { session_id, .. }
             | Event::ReplayState { session_id, .. }
             | Event::ReplayClip { session_id, .. } => Some(*session_id),
             _ => None,
@@ -187,8 +195,17 @@ struct LaunchSpec {
 
 impl LaunchSpec {
     /// The way back to this stream: it resumes the game, beside another device's stream if it was
-    /// so before, and never starts or replaces one.
+    /// so before, and never starts or replaces one. A control tile starts again beside the game.
     fn again(self) -> Self {
+        if self.intent.control_tile {
+            return Self {
+                intent: LaunchIntent {
+                    control_tile: true,
+                    ..Default::default()
+                },
+                ..self
+            };
+        }
         Self {
             intent: LaunchIntent {
                 resume_only: true,
@@ -236,8 +253,15 @@ pub struct App<'a> {
     pads: Pads,
     /// The TV's on-screen keyboard for text fields.
     keyboard: Keyboard,
-    /// The TV's keyboard is up during a stream, its text going to the PC (the Keyboard tile).
+    /// The TV's keyboard is up during a stream, its text going to the PC (the Keyboard tile, or a
+    /// text field on the PC).
     stream_keyboard: bool,
+    /// Whether a text field on the PC opened it.
+    text_follow: crate::text_follow::TextFollow,
+    /// "Auto-open keyboard for text fields", snapshotted for the active stream.
+    stream_follows_text: bool,
+    /// This stream has said what the keyboard is for.
+    keyboard_explained: bool,
     /// Mouse mode snapshotted for the active stream (honouring PC/game overrides).
     stream_mouse_mode: MouseMode,
     /// Mouse speed and the side buttons snapshotted for the active stream, as above.
@@ -249,6 +273,11 @@ pub struct App<'a> {
     stream_capture_system_keys: bool,
     /// Auto-reconnect snapshotted for the active stream (honouring PC/game overrides).
     stream_auto_reconnect: bool,
+    /// What the running stream shows over its picture, from its own effective settings.
+    stream_shows: overlay::StreamShows,
+    /// Nothing was pressed since the start, so Home may still take the place of the PC list once a
+    /// PC's library is there to show ([`events::opens_home`]).
+    just_started: bool,
     /// Currently applied SDL pointer/relative/Meta-key state so transitions stay idempotent.
     applied_input_mode: StreamInputMode,
     tx: Sender<Event>,
@@ -345,6 +374,8 @@ impl<'a> App<'a> {
         let mut launcher = Launcher::new(settings, store.profiles(), store.shortcuts(), display);
         // Settings leaves out what only the desktop app does with a stream.
         launcher.tv = true;
+        // Interface scale's Auto, which Reset all settings goes back to, is the size of a first start.
+        launcher.auto_zoom = Some(crate::settings::tv_zoom_percent());
         // Favourite and hidden games, as the desktop keeps them (favourites.json, hidden_games.json).
         launcher.favourites = store.favourites();
         launcher.hidden_games = store.hidden_games();
@@ -371,12 +402,17 @@ impl<'a> App<'a> {
             pads: Pads::default(),
             keyboard: Keyboard::default(),
             stream_keyboard: false,
+            text_follow: Default::default(),
+            stream_follows_text: true,
+            keyboard_explained: false,
             stream_mouse_mode: MouseMode::Capture,
             stream_mouse_speed: crate::input::MouseSpeed::default(),
             stream_mouse_nav_buttons: true,
             stream_controllers_off: None,
             stream_capture_system_keys: true,
             stream_auto_reconnect: true,
+            stream_shows: overlay::StreamShows::default(),
+            just_started: true,
             applied_input_mode: StreamInputMode::default(),
             tx,
             rx,

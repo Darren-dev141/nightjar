@@ -180,7 +180,7 @@ fn require_control(ctx: &DispatchContext<'_>) -> Result<(), String> {
     if ctx.work.grants.can_control() {
         Ok(())
     } else {
-        Err(en("This device does not hold a Work control grant on this PC.").to_owned())
+        Err(en("This device may not control workstations on this PC.").to_owned())
     }
 }
 
@@ -235,7 +235,7 @@ pub fn translate_intent(
         WorkIntent::Watch => {
             if !ctx.work.grants.can_watch() {
                 return DispatchedWorkAction::RefusedLocally(
-                    en("This device does not hold a Work view grant on this PC.").to_owned(),
+                    en("This device may not view workstations on this PC.").to_owned(),
                 );
             }
             build_session_request(
@@ -666,7 +666,7 @@ pub fn translate_intent(
         WorkIntent::RefreshSharedFolders => {
             if !ctx.work.grants.can_files_read() && !ctx.work.grants.can_files_write() {
                 return DispatchedWorkAction::RefusedLocally(
-                    en("File sharing requires Files read or Files write grants on this PC.")
+                    en("File sharing requires “Read files” or “Write files” on this PC.")
                         .to_owned(),
                 );
             }
@@ -682,8 +682,7 @@ pub fn translate_intent(
         } => {
             if !ctx.work.grants.can_files_read() {
                 return DispatchedWorkAction::RefusedLocally(
-                    en("Browsing shared folders requires the Files read grant on this PC.")
-                        .to_owned(),
+                    en("Browsing shared folders requires “Read files” on this PC.").to_owned(),
                 );
             }
             build_files_request(
@@ -703,7 +702,7 @@ pub fn translate_intent(
         } => {
             if !ctx.work.grants.can_files_read() {
                 return DispatchedWorkAction::RefusedLocally(
-                    en("Downloading files requires the Files read grant on this PC.").to_owned(),
+                    en("Downloading files requires “Read files” on this PC.").to_owned(),
                 );
             }
             if !ctx.work.capabilities.files_download {
@@ -726,7 +725,7 @@ pub fn translate_intent(
         } => {
             if !ctx.work.grants.can_files_write() {
                 return DispatchedWorkAction::RefusedLocally(
-                    en("Uploading files requires the Files write grant on this PC.").to_owned(),
+                    en("Uploading files requires “Write files” on this PC.").to_owned(),
                 );
             }
             if let Err(msg) = require_attachment(ctx) {
@@ -745,12 +744,12 @@ pub fn translate_intent(
             }
             if !ctx.work.grants.can_clipboard_write() {
                 return DispatchedWorkAction::RefusedLocally(
-                    en("Requires Clipboard write grant on the PC.").to_owned(),
+                    en("Requires “Write clipboard” on the PC.").to_owned(),
                 );
             }
             if !ctx.work.grants.can_files_write() {
                 return DispatchedWorkAction::RefusedLocally(
-                    en("Uploading files requires the Files write grant on this PC.").to_owned(),
+                    en("Uploading files requires “Write files” on this PC.").to_owned(),
                 );
             }
             if let Err(msg) = require_attachment(ctx) {
@@ -770,12 +769,12 @@ pub fn translate_intent(
         WorkIntent::AcceptFileOffer { offer_id } => {
             if !ctx.work.grants.can_clipboard_read() {
                 return DispatchedWorkAction::RefusedLocally(
-                    en("Requires Clipboard read grant on the PC.").to_owned(),
+                    en("Requires “Read clipboard” on the PC.").to_owned(),
                 );
             }
             if !ctx.work.grants.can_files_read() {
                 return DispatchedWorkAction::RefusedLocally(
-                    en("Downloading files requires the Files read grant on this PC.").to_owned(),
+                    en("Downloading files requires “Read files” on this PC.").to_owned(),
                 );
             }
             if let Err(msg) = require_attachment(ctx) {
@@ -802,7 +801,7 @@ pub fn translate_intent(
                 (TransferOrigin::Clipboard, TransferDirection::Download) => {
                     if !(ctx.work.grants.can_clipboard_read() && ctx.work.grants.can_files_read()) {
                         Some(en(
-                            "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+                            "To receive clipboard files, connect with “Read clipboard” and “Read files” turned on.",
                         ))
                     } else {
                         None
@@ -812,7 +811,7 @@ pub fn translate_intent(
                     if !(ctx.work.grants.can_clipboard_write() && ctx.work.grants.can_files_write())
                     {
                         Some(en(
-                            "To send clipboard files, connect with Clipboard write and Files write enabled.",
+                            "To send clipboard files, connect with “Write clipboard” and “Write files” turned on.",
                         ))
                     } else {
                         None
@@ -820,14 +819,14 @@ pub fn translate_intent(
                 }
                 (TransferOrigin::Direct, TransferDirection::Download) => {
                     if !ctx.work.grants.can_files_read() {
-                        Some(en("Files read grant is required to resume downloads."))
+                        Some(en("“Read files” is required to resume downloads."))
                     } else {
                         None
                     }
                 }
                 (TransferOrigin::Direct, TransferDirection::Upload) => {
                     if !ctx.work.grants.can_files_write() {
-                        Some(en("Files write grant is required to resume uploads."))
+                        Some(en("“Write files” is required to resume uploads."))
                     } else {
                         None
                     }

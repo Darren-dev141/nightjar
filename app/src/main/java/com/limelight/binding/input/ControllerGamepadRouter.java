@@ -127,6 +127,7 @@ final class ControllerGamepadRouter {
         }
         context.startTapping = false;
         context.startHeldDown = null;
+        handler.padShortcuts.release(context);
         if (context instanceof ControllerHandler.InputDeviceContext) {
             ControllerHandler.InputDeviceContext inputContext = (ControllerHandler.InputDeviceContext) context;
             inputContext.pressedButtons.clear();
@@ -451,8 +452,11 @@ final class ControllerGamepadRouter {
         // a pad with digital ZL/ZR (no trigger axes) otherwise has its held trigger cleared by
         // every stick event until the key repeat sets it again.
         if (hasTriggers) {
-            context.leftTrigger = (byte) axisSetOut[1];
-            context.rightTrigger = (byte) axisSetOut[2];
+            int left = axisSetOut[1], right = axisSetOut[2];
+            // A pulled trigger is a button to a Select that waits for a combo: Select goes to the PC first.
+            if (handler.padShortcuts.watches(context)) handler.padShortcuts.triggers(context, left, right);
+            context.leftTrigger = (byte) left;
+            context.rightTrigger = (byte) right;
         }
         if (hasLeftStick) {
             context.leftStickX = (short) axisSetOut[3];
@@ -677,6 +681,12 @@ final class ControllerGamepadRouter {
                 }
             }
             return true;
+        }
+
+        if (handler.padShortcuts.watches(context)) {
+            int hidden = handler.padShortcuts.hat(context, hatX, hatY);
+            if ((hidden & (ControllerPacket.LEFT_FLAG | ControllerPacket.RIGHT_FLAG)) != 0) hatX = 0;
+            if ((hidden & (ControllerPacket.UP_FLAG | ControllerPacket.DOWN_FLAG)) != 0) hatY = 0;
         }
 
         if (hatX != 0 || hatY != 0) {

@@ -95,6 +95,16 @@ public class ClientBackupTest {
         assertArrayEquals(secret, decrypted);
     }
 
+    /** The desktop's {@code nightjar_core::backup} opens and writes the same text. */
+    @Test
+    public void cryptoOpensTheEnvelopeTheDesktopWrites() throws Exception {
+        String envelope = "{\"format\":\"nightjar-backup-v1\",\"version\":1,\"kdf\":\"PBKDF2-HMAC-SHA256\",\"iterations\":10000,\"cipher\":\"AES-256-GCM\""
+                + ",\"salt\":\"AAECAwQFBgcICQoLDA0ODw==\",\"iv\":\"ZGVmZ2hpamtsbW5v\""
+                + ",\"ciphertext\":\"1HknOsYar5Q4eN3HZnQFrktrpATW8WUSC+d5cfGFk7ut7CUPWInqDT/laarkAPzLdQ==\"}";
+        assertEquals("{\"schemaVersion\":1,\"sections\":{}}",
+                new String(BackupCrypto.decrypt(envelope, "K\u00e4se 7".toCharArray()), StandardCharsets.UTF_8));
+    }
+
     @Test
     public void cryptoRejectsWrongPasswordAndTamperedEnvelope() throws Exception {
         byte[] payload = "sensitive-client-state".getBytes(StandardCharsets.UTF_8);
@@ -139,6 +149,17 @@ public class ClientBackupTest {
         } catch (BackupCrypto.InvalidBackupFormatException expected) {
             // Expected
         }
+    }
+
+    @Test
+    public void controllerCombosStayOnThisDevice() throws Exception {
+        String key = com.limelight.binding.input.PadShortcuts.PREF;
+        SharedPreferences defaults = PreferenceManager.getDefaultSharedPreferences(context);
+        defaults.edit().putString(key, "theirs").putString("video_format", "av1").commit();
+        String encrypted = manager.exportEncrypted("backup-pass".toCharArray(), false, FAST_TEST_ITERATIONS);
+        String payload = new String(BackupCrypto.decrypt(encrypted, "backup-pass".toCharArray()), StandardCharsets.UTF_8);
+        assertTrue(payload.contains("video_format"));
+        assertFalse(payload.contains(key));
     }
 
     @Test
@@ -556,6 +577,53 @@ public class ClientBackupTest {
         autoMgr.setAutoSyncEnabled(false);
         assertTrue(cleared.get());
         assertFalse(autoMgr.getFolderSyncState().autoSyncEnabled);
+    }
+
+    /** A PC's own display and quality choices and the game to start with travel; a failed start's guard stays here. */
+    @Test
+    public void aPcsDisplayAndQualityChoicesAndTheStartGameTravel() throws Exception {
+        SharedPreferences display = context.getSharedPreferences("HostDisplayChoices", Context.MODE_PRIVATE);
+        SharedPreferences quality = context.getSharedPreferences("AdaptiveQuality", Context.MODE_PRIVATE);
+        SharedPreferences start = context.getSharedPreferences("open_play", Context.MODE_PRIVATE);
+        display.edit().putString("pc-1", "EXCLUSIVE").commit();
+        quality.edit().putString("pc-1", "motion").commit();
+        start.edit().putString("game", "{\"host\":\"pc-1\",\"app\":7}").putBoolean("armed", true).commit();
+        String backup = manager.exportEncrypted("pass".toCharArray(), false, FAST_TEST_ITERATIONS);
+
+        display.edit().putString("pc-1", "PHYSICAL").putString("pc-2", "EXTENDED").commit();
+        quality.edit().clear().commit();
+        start.edit().clear().putBoolean("armed", false).commit();
+        ClientBackupManager.RestoreResult result = manager.restoreEncrypted(backup, "pass".toCharArray(), false);
+        assertEquals(3, result.profilesApplied);
+        assertEquals(java.util.Collections.singletonMap("pc-1", "EXCLUSIVE"), display.getAll());
+        assertEquals("motion", quality.getString("pc-1", null));
+        assertEquals("{\"host\":\"pc-1\",\"app\":7}", start.getString("game", null));
+        assertFalse("the guard of a failed start is this device's", start.getBoolean("armed", false));
+    }
+
+    /** A backup of 8.0.1 names none of the stores added since: this device keeps what they hold. */
+    @Test
+    public void anOlderBackupLeavesTheStoresItDoesNotKnow() throws Exception {
+        SharedPreferences display = context.getSharedPreferences("HostDisplayChoices", Context.MODE_PRIVATE);
+        SharedPreferences own = context.getSharedPreferences("LowerBitrate", Context.MODE_PRIVATE);
+        String empty = manager.exportEncrypted("pass".toCharArray(), false, FAST_TEST_ITERATIONS);
+        JSONObject root = new JSONObject(new String(
+                BackupCrypto.decrypt(empty, "pass".toCharArray()), StandardCharsets.UTF_8));
+        JSONObject stores = root.getJSONObject("sections").getJSONObject("profileStores");
+        display.edit().putString("pc-1", "EXCLUSIVE").commit();
+        own.edit().putString("pc-1", "keep").commit();
+
+        // As this version writes it, an empty store says that there is no choice.
+        assertTrue(stores.has("HostDisplayChoices"));
+        for (String store : new String[] {"HostDisplayChoices", "AdaptiveQuality", "open_play"}) stores.remove(store);
+        String older = BackupCrypto.encrypt(root.toString().getBytes(StandardCharsets.UTF_8),
+                "pass".toCharArray(), FAST_TEST_ITERATIONS);
+        manager.restoreEncrypted(older, "pass".toCharArray(), false);
+        assertEquals("EXCLUSIVE", display.getString("pc-1", null));
+        assertFalse(own.contains("pc-1"));
+
+        manager.restoreEncrypted(empty, "pass".toCharArray(), false);
+        assertFalse(display.contains("pc-1"));
     }
 
     @Test

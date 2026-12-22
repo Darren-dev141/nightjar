@@ -38,6 +38,7 @@ import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.ShellBar;
 import com.limelight.ui.TopAppBar;
 import com.limelight.utils.FrontendSync;
+import com.limelight.utils.PlayLinks;
 import com.limelight.utils.UiHelper;
 
 import java.util.ArrayList;
@@ -56,6 +57,8 @@ import java.util.concurrent.Executors;
 public class AllGamesActivity extends NightjarActivity implements HostFeed.Listener {
     /** The filter to start under: {@link HomeModel#FILTER_ALL}, "store:steam", ... */
     public static final String EXTRA_FILTER = "filter";
+    /** Words to open the search with ({@link com.limelight.outside.GameSearchActivity}). */
+    public static final String EXTRA_QUERY = "search";
     static final int MAX_COLUMNS = 6;
     private static final int COVER_WIDTH_DP = 140;
     /** How far a focused TV poster's glow reaches past its 24 dp bleed: the grid's frame keeps that much room. */
@@ -263,7 +266,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         });
         searchBar = new AllGamesSearchBar(this, topRow, tools, () -> focusPending = false,
                 this::bindGrid, this::focusFirstMatch);
-        searchBar.install(state != null ? state.getString(STATE_QUERY) : null);
+        searchBar.install(state != null ? state.getString(STATE_QUERY) : getIntent().getStringExtra(EXTRA_QUERY));
         feed.bind();
     }
 
@@ -905,19 +908,25 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         CharSequence hiding = getString(hide ? R.string.applist_menu_hide_app : R.string.applist_menu_show_app);
         CharSequence openPlay = OpenPlay.menuLabel(this, card.hostUuid, card.appId,
                 card.source != null ? card.source.stableId() : "");
+        List<CharSequence> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        labels.add(star);
+        actions.add(() -> setFavourite(card, !remove));
+        labels.add(openPlay);
+        actions.add(() -> OpenPlay.toggle(this, card.hostUuid, card.hostName, card.appId,
+                card.source != null ? card.source.stableId() : "", card.title));
+        ComputerDetails linked = feed.host(card.hostUuid);
+        if (PlayLinks.offered(this, linked)) {
+            labels.add(getString(R.string.play_link_copy));
+            actions.add(() -> PlayLinks.copy(this, linked, card.source, card.appId, card.title));
+        }
+        if (!copies.isEmpty()) {
+            labels.add(hiding);
+            actions.add(() -> setHidden(copies, hide));
+        }
         UiHelper.showDialog(this, new NavigationDialogBuilder(this)
                 .setTitle(card.title)
-                .setItems(copies.isEmpty() ? new CharSequence[]{star, openPlay}
-                        : new CharSequence[]{star, openPlay, hiding}, (dialog, which) -> {
-                    if (which == 0) {
-                        setFavourite(card, !remove);
-                    } else if (which == 1) {
-                        OpenPlay.toggle(this, card.hostUuid, card.hostName, card.appId,
-                                card.source != null ? card.source.stableId() : "", card.title);
-                    } else {
-                        setHidden(copies, hide);
-                    }
-                })
+                .setItems(labels.toArray(new CharSequence[0]), (dialog, which) -> actions.get(which).run())
                 .setNegativeButton(android.R.string.cancel, null).create());
     }
 

@@ -60,6 +60,19 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   `SDL.ios.main_callbacks.display_link`. SDL asks for two thirds of the screen's maximum at least,
   so a ProMotion screen stayed at 80 to 120 Hz on a still home screen. The view controller's second
   link, which calls nothing when the app uses SDL's main callbacks, is no longer made then.
+- `patches/ios-dualsense-triggers.patch` (Apple's GameController driver, iOS and tvOS only) keeps
+  the framework's controller in the joystick property `SDL.joystick.ios.gc_controller` while it is
+  connected. SDL sends no controller effects there, so Nightjar sets a DualSense's trigger effects
+  on the framework's own object (`desktop-media/src/ios_bridge.m`).
+- `patches/metal-command-queue.patch` (Metal renderer and Metal GPU backend; macOS, iOS and tvOS)
+  puts the renderer's `MTLCommandQueue` in its property `SDL.renderer.metal.command_queue`, for
+  MetalFX and a connected monitor. Changed 2026-12-22: it also calls the function in the global
+  pointer property `SDL.metal.presenting` with each drawable just before its present. Nightjar asks
+  the drawable there when it was shown (`desktop-media/src/stream/macos_metal_present.m`).
+- `patches/metal-texture-pointer.patch` (Metal renderer, iOS only) puts a texture's `MTLTexture` in
+  its property `SDL.texture.metal.texture`, as SDL's Direct3D and OpenGL renderers do with theirs.
+  A stream on a connected monitor is drawn into a target texture and copied from there into the
+  monitor's own layer.
 - `patches/window-target.patch` (GPU renderer only) draws a frame straight into its swapchain
   image instead of the backbuffer, which SDL 3.4.20 blits to the swapchain at present. The image
   is acquired on the frame's first draw into the window's target (a clear before it is folded into
@@ -110,6 +123,12 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   there) and about 2.5 times too bright on Mesa's scRGB swapchain, where 1.0 already is the
   reference white. `handheld::renderer_sdr_white` says which output gets which. Check it again
   when upstream SDL changes what the Wayland backend reports (its `main` sets 1.0 there).
+- `patches/texture-headroom.patch` (Linux via `build.rs` and macOS via `desktop-media/macos-deps.sh`)
+  makes a draw read the texture's `SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT` again, so SDL's own tone map
+  follows the peak of each HDR10+ picture. SDL 3.4.20 reads the headroom once, as it makes the
+  texture. sRGB textures and textures made without a headroom are left alone. The renderer property
+  `SDL.renderer.texture_headroom_follows` says the patch is in; without it Nightjar keeps the static
+  metadata's peak (`stream::tone_map`).
 - `patches/wayland-scanout.patch` (Vulkan backend only) adds two window properties for Wayland.
   `SDL.window.gpu.vulkan.hdr10_pass_through` makes an HDR10 swapchain of Mesa's driver take
   `VK_COLOR_SPACE_PASS_THROUGH_EXT`, so Mesa's WSI attaches no colour description and the app

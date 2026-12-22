@@ -236,6 +236,39 @@ public final class NightjarInputJni {
      */
     public static native int menuComboGateStep(int[] state, int bit, boolean down, int combo);
 
+    /**
+     * {@link #padShortcutGate}'s operations: the held buttons changed, its timer ran, the controller is not the game's,
+     * something without a place in the combos was pressed.
+     */
+    public static final int PAD_SHORTCUT_STEP = 0, PAD_SHORTCUT_TICK = 1, PAD_SHORTCUT_OFF = 2, PAD_SHORTCUT_PASS = 3;
+
+    /**
+     * One physical controller through the gate of the combos that send a keyboard shortcut (nightjar#381), kept in
+     * {@code state} (5 ints, zeroed for a new controller). {@code held} are its buttons by their place on it,
+     * {@code assigned} has a bit for each combo in use. {@code out} (5 ints): the held buttons the PC may see; 1 when it
+     * has to be sent other ones first, and those; the combo that fired or -1; milliseconds until the next tick or -1.
+     */
+    public static native void padShortcutGate(int[] state, int op, int held, int assigned, long nowMs, int[] out);
+
+    /** Whether a trigger (0 to 255) was pulled between two reports, for a Select waiting in {@link #padShortcutGate}. */
+    public static native boolean padShortcutTrigger(int before, int now);
+
+    /**
+     * The combos saved in {@code text} that still fit the {@code saved} shortcuts ({@code [{"id","keys"}]}), after giving
+     * the shortcut {@code id} (null: no change) the combo {@code combo} (-1: none). JSON: {@code text} to save (null when
+     * none is left), {@code owners} (each combo's shortcut ID or null), and {@code ok}, false when the combo is taken.
+     */
+    public static native String padShortcutAssignments(String text, String saved, String id, int combo);
+
+    /** A combo's name on a controller of this USB vendor: {@code Select+X}. {@code direction} names its D-pad direction. */
+    public static native String padShortcutLabel(int combo, int vendor, String direction);
+
+    /**
+     * One JSON request about what sits in the Hold Start wheel's places (nightjar-policy's {@code wheel_slots::json}),
+     * answered with {@code {"ok": …}} or {@code {"error": code}}; {@link com.limelight.binding.input.WheelSlots} asks.
+     */
+    public static native String wheelCall(String request);
+
     public static native int guideHoldStep(int stateBits, int op, long holdMs, boolean repeat);
 
     public static native void usbGuideHoldStep(
@@ -391,6 +424,38 @@ public final class NightjarInputJni {
     public static native boolean cursorModeConfinement(long handle, long nowMs, int[] out);
 
     public static native long cursorModeEchoTolerance(int width, int height, float streamPixelsPerViewPixel);
+
+    // --- 7b. The magnifier over the stream (policy_input/magnifier.rs, nightjar_policy::magnifier) ---
+    // Pixels of the stream's parent view, x right and y down. binding/input/touch/Magnifier.java has the handle.
+
+    public static native long magnifierCreate(float spotX, float spotY, float width, float height, float zoom);
+
+    public static native void magnifierDestroy(long handle);
+
+    public static native void magnifierSetOpen(long handle, boolean open);
+
+    public static native void magnifierSetView(long handle, float pictureX, float pictureY, float pictureWidth,
+            float pictureHeight, float screenX, float screenY, float screenWidth, float screenHeight, float density);
+
+    /** @param out 19 floats: lens, close button and handle (x, y, width, height each), then the draw's 7 */
+    public static native boolean magnifierPlacement(long handle, float surfaceX, float surfaceY, float surfaceWidth,
+            float surfaceHeight, float[] out);
+
+    public static native boolean magnifierDown(long handle, int id, float x, float y);
+
+    public static native boolean magnifierMoved(long handle, int id, float x, float y);
+
+    /** 0 for a pointer that was not the lens's, 1 for one that was, 2 when lifting it closed the lens. */
+    public static native int magnifierUp(long handle, int id, float x, float y);
+
+    public static native void magnifierCancel(long handle);
+
+    public static native boolean magnifierHoldsPointers(long handle);
+
+    public static native boolean magnifierWheel(long handle, float x, float y, float steps);
+
+    /** @param out 5 floats, as magnifierCreate takes them */
+    public static native void magnifierSaved(long handle, float[] out);
 
     // --- 8. Client-side audio-to-haptics DSP & lock-free PCM tap (audio_haptics.rs) ---
 

@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 127] = [
+pub(super) const SOURCES: [(&str, &str); 135] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("clips.rs", include_str!("../../clips.rs")),
@@ -18,6 +18,22 @@ pub(super) const SOURCES: [(&str, &str); 127] = [
     (
         "autostart.rs",
         include_str!("../../../../desktop/src/autostart.rs"),
+    ),
+    (
+        "app/backup.rs",
+        include_str!("../../../../desktop/src/app/backup.rs"),
+    ),
+    (
+        "ui/dialogs/backup_dialogs.rs",
+        include_str!("../../../../desktop-ui/src/ui/dialogs/backup_dialogs.rs"),
+    ),
+    (
+        "play_link.rs",
+        include_str!("../../../../desktop/src/play_link.rs"),
+    ),
+    (
+        "game_shortcut.rs",
+        include_str!("../../../../desktop/src/game_shortcut.rs"),
     ),
     ("ui.rs", include_str!("../../../../desktop-ui/src/ui.rs")),
     (
@@ -87,6 +103,14 @@ pub(super) const SOURCES: [(&str, &str); 127] = [
     (
         "ui/game/rows.rs",
         include_str!("../../../../desktop-ui/src/ui/game/rows.rs"),
+    ),
+    (
+        "from_moonlight.rs",
+        include_str!("../../../../desktop/src/from_moonlight.rs"),
+    ),
+    (
+        "ui/from_moonlight.rs",
+        include_str!("../../../../desktop-ui/src/ui/from_moonlight.rs"),
     ),
     (
         "ui/first_run.rs",
@@ -175,6 +199,10 @@ pub(super) const SOURCES: [(&str, &str); 127] = [
     (
         "ui/dialogs/session_dialogs.rs",
         include_str!("../../../../desktop-ui/src/ui/dialogs/session_dialogs.rs"),
+    ),
+    (
+        "ui/dialogs/shortcut_combo.rs",
+        include_str!("../../../../desktop-ui/src/ui/dialogs/shortcut_combo.rs"),
     ),
     (
         "ui/launch_scene.rs",
@@ -394,6 +422,10 @@ pub(super) const SOURCES: [(&str, &str); 127] = [
         include_str!("../../../../desktop-ui/src/ui/radial_wheel.rs"),
     ),
     (
+        "ui/wheel_page.rs",
+        include_str!("../../../../desktop-ui/src/ui/wheel_page.rs"),
+    ),
+    (
         "ui/doctor_card.rs",
         include_str!("../../../../desktop-ui/src/ui/doctor_card.rs"),
     ),
@@ -477,7 +509,7 @@ pub(super) const SOURCES: [(&str, &str); 127] = [
 ];
 
 /// Read for its marked texts and its toasts only: the stream code keeps its own overlay lines.
-pub(super) const MARKED_ONLY: [(&str, &str); 65] = [
+pub(super) const MARKED_ONLY: [(&str, &str); 66] = [
     (
         "app/launch_probe.rs",
         include_str!("../../../../desktop/src/app/launch_probe.rs"),
@@ -553,6 +585,10 @@ pub(super) const MARKED_ONLY: [(&str, &str); 65] = [
     (
         "stream/render/flip.rs",
         include_str!("../../../../desktop-media/src/stream/render/flip.rs"),
+    ),
+    (
+        "stream/render/monitor.rs",
+        include_str!("../../../../desktop-media/src/stream/render/monitor.rs"),
     ),
     (
         "stream/render/pacing.rs",

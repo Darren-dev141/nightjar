@@ -88,6 +88,8 @@ pub struct TextField {
     key_typed: bool,
     /// [`Self::put_away`] closed the keyboard: the field the host still has does not bring it back.
     away: bool,
+    /// The field no keyboard opened for, as somebody played: its element id, 0 when unknown.
+    refused: Option<u32>,
     /// iPhone Duo: when the host lowered the field the keyboard is still up for.
     lowered: Option<(Props, Instant)>,
     #[cfg(any(target_os = "ios", test))]
@@ -144,12 +146,16 @@ fn secure(props: Props) -> bool {
 const REFOCUS: Duration = Duration::from_millis(1200);
 
 impl TextField {
+    /// `playing`: a controller is in use for the game, see [`Self::over_a_game`].
     #[cfg(any(not(target_os = "ios"), test))]
-    pub fn notice(&mut self, notice: &TextInputNotice) {
+    pub fn notice(&mut self, notice: &TextInputNotice, playing: bool) {
         if self.away && notice.kind == NoticeKind::Update {
             return;
         }
         self.away = false;
+        if self.over_a_game(notice, playing) {
+            return;
+        }
         match notice.kind {
             NoticeKind::Lower => {
                 eprintln!("nightjar: text field: lower");
@@ -166,6 +172,24 @@ impl TextField {
                 self.lowered = None;
             }
         }
+    }
+
+    /// Whether `notice` may open no keyboard: it would take the controller from somebody `playing`.
+    /// None opens when they stop either, however that field changes; another field may open it then.
+    fn over_a_game(&mut self, notice: &TextInputNotice, playing: bool) -> bool {
+        let same = notice.kind == NoticeKind::Update
+            && self
+                .refused
+                .is_some_and(|element| element == 0 || element == notice.element);
+        if notice.kind == NoticeKind::Lower || self.focused.is_some() || !(playing || same) {
+            self.refused = None;
+            return false;
+        }
+        if !same {
+            eprintln!("nightjar: text field: no keyboard over a game played with a controller");
+            self.refused = Some(notice.element);
+        }
+        true
     }
 
     /// What SDL text input should be: the focused field's, unless the menu (egui owns text
@@ -660,21 +684,54 @@ mod tests {
     #[test]
     fn a_keyboard_put_away_stays_away_until_the_host_raises_a_field() {
         let mut field = TextField::default();
-        field.notice(&notice(NoticeKind::Raise, InputType::Search));
+        field.notice(&notice(NoticeKind::Raise, InputType::Search), false);
         assert!(field.wanted(false, true).is_some());
         field.put_away();
         assert!(field.wanted(false, true).is_none());
-        field.notice(&notice(NoticeKind::Update, InputType::Search));
+        field.notice(&notice(NoticeKind::Update, InputType::Search), false);
         assert!(
             field.wanted(false, true).is_none(),
             "the same field does not bring it back"
         );
-        field.notice(&notice(NoticeKind::Raise, InputType::Search));
+        field.notice(&notice(NoticeKind::Raise, InputType::Search), false);
         assert!(
             field.wanted(false, true).is_some(),
             "another tap into a field does"
         );
-        field.notice(&notice(NoticeKind::Update, InputType::Number));
+        field.notice(&notice(NoticeKind::Update, InputType::Number), false);
+        assert_eq!(
+            field.focused.map(|p| p.kind.0),
+            Some(SDL_TEXTINPUT_TYPE_NUMBER.0)
+        );
+    }
+
+    #[test]
+    fn no_keyboard_opens_over_a_game_and_none_comes_late() {
+        let in_element = |kind, element| TextInputNotice {
+            element,
+            ..notice(kind, InputType::Text)
+        };
+        // An older PC names no field: 0.
+        for element in [0, 7] {
+            let mut field = TextField::default();
+            field.notice(&in_element(NoticeKind::Raise, element), true);
+            assert!(!field.is_focused() && field.wanted(false, true).is_none());
+            // The player has stopped, and the field moves or changes.
+            for _ in 0..2 {
+                field.notice(&in_element(NoticeKind::Update, element), false);
+                assert!(!field.is_focused(), "late, for a field from back then");
+            }
+            field.notice(&in_element(NoticeKind::Lower, 0), false);
+            assert!(!field.is_focused());
+            field.notice(&in_element(NoticeKind::Raise, element), false);
+            assert!(field.is_focused(), "the focus came to it anew");
+        }
+        let mut field = TextField::default();
+        field.notice(&in_element(NoticeKind::Raise, 7), true);
+        field.notice(&in_element(NoticeKind::Update, 8), false);
+        assert!(field.is_focused(), "another field, with nobody playing");
+        // One that is up follows its field, whatever the controller does.
+        field.notice(&notice(NoticeKind::Update, InputType::Number), true);
         assert_eq!(
             field.focused.map(|p| p.kind.0),
             Some(SDL_TEXTINPUT_TYPE_NUMBER.0)
@@ -794,7 +851,7 @@ mod tests {
     fn text_input_follows_the_field_but_not_over_the_menu() {
         let mut field = TextField::default();
         assert_eq!(field.wanted(false, true), None);
-        field.notice(&notice(NoticeKind::Raise, InputType::Number));
+        field.notice(&notice(NoticeKind::Raise, InputType::Number), false);
         assert_eq!(
             field.wanted(false, true).map(|p| p.kind.0),
             Some(SDL_TEXTINPUT_TYPE_NUMBER.0)
@@ -809,12 +866,12 @@ mod tests {
             None,
             "no on-screen keyboard: a physical one types"
         );
-        field.notice(&notice(NoticeKind::Update, InputType::Password));
+        field.notice(&notice(NoticeKind::Update, InputType::Password), false);
         assert_eq!(
             field.wanted(false, true).map(|p| p.kind.0),
             Some(SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN.0)
         );
-        field.notice(&notice(NoticeKind::Lower, InputType::Text));
+        field.notice(&notice(NoticeKind::Lower, InputType::Text), false);
         assert_eq!(field.wanted(false, true), None);
     }
 

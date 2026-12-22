@@ -13,14 +13,14 @@
     <string name="touch_layout_deadzone">デッドゾーン（スティックの移動量に対する %、0～50）</string>
     <string name="touch_layout_wasd_keys">上、左、下、右のキー</string>
     <string name="touch_layout_wasd_help">この順に異なる 4 つのキー。例：W + A + S + D または UP + LEFT + DOWN + RIGHT</string>
-    <string name="touch_layout_diagonal">斜め（度、0～90）：0 は 2 つのキーを同時に押さない、45 は 8 方向が均等</string>
+    <string name="touch_layout_diagonal">斜め（度、0～90）: 0 では 2 つのキーを同時に押しません。45 では 8 方向が均等になります</string>
     <string name="touch_layout_snap">グリッドに合わせる：%1$s</string>
     <string name="touch_layout_snap_title">グリッドに合わせる</string>
     <string name="touch_layout_error_json">Nightjar レイアウト、Artemis のキーボードレイアウト、Artemis のカスタムキーファイルのいずれでもありません。</string>
     <string name="touch_layout_error_version">このレイアウトはバージョン %1$s です。この Nightjar が読めるのはバージョン 1 と 2 です。インポートするには Nightjar を更新してください。</string>
     <string name="touch_layout_error_size">レイアウトはコントロール 32 個、64 KiB までです。</string>
     <string name="touch_layout_error_duplicate">2 つのコントロールが ID %1$s を共有しています。コントロールごとに別の ID が必要です。</string>
-    <string name="touch_layout_error_control">コントロール %1$d（%2$s）の種類、キー、ボタン、またはサイズに対応していません。</string>
+    <string name="touch_layout_error_control">コントロール %1$d（%2$s）は、種類、キー、ボタン、またはサイズに対応していません。</string>
     <string name="touch_layout_import_done">レイアウトをインポートしました</string>
     <plurals name="touch_layout_imported">
         <item quantity="other">%d 個のコントロールをインポートしました。</item>

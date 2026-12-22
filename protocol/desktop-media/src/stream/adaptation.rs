@@ -88,8 +88,9 @@ impl Streaming {
         // Before any field takes the asked mode: a request the host does not apply goes back to
         // this.
         if self.mode_before.is_none() {
+            let (width, height) = self.stream_sizes.size();
             self.mode_before = Some(ModeBefore::of(
-                (self.facts.width, self.facts.height, self.facts.fps),
+                (width, height, self.facts.fps),
                 self.shared.fps_millihz.load(Ordering::Relaxed),
                 &self.settings,
             ));
@@ -183,25 +184,38 @@ impl Streaming {
 
     /// One picture's RTP interval toward confirming an fps-only reconfigure: the host's own frame
     /// timestamps show it applied the rate. A request that changes the size is confirmed by the
-    /// pictures' size instead (`StreamSizes::arrive`); a request that only changes the rate has no
-    /// other evidence, and without this the pacing stays at the old frame time for the stream.
+    /// pictures' size instead (`StreamSizes::arrive`); a request that only changes the rate, or a
+    /// size the PC scales down to the one it sends already (`StreamSizes::shows`), has no other
+    /// evidence, and without this the pacing stays at the old frame time for the stream.
     pub(super) fn fps_evidence_step(&mut self, ticks: i32) {
         let Some((mode, _)) = self.pending_mode else {
             return;
         };
-        if (i32::from(mode.width), i32::from(mode.height)) != (self.facts.width, self.facts.height)
+        if !self
+            .stream_sizes
+            .shows((i32::from(mode.width), i32::from(mode.height)))
         {
             return;
         }
-        if ticks <= 0 || !shows_rate(ticks as u32, mode.fps_millihz) {
-            self.fps_evidence = 0;
-            return;
-        }
-        self.fps_evidence += 1;
-        if self.fps_evidence < FPS_EVIDENCE_FRAMES {
-            return;
+        // The mode the stream runs at already, as automatic quality asks for when it is turned on:
+        // there is nothing to wait for, and a still desktop or a slow game on VRR sends fewer
+        // pictures than the rate, which would read as a refusal.
+        let unchanged = self
+            .mode_before
+            .as_ref()
+            .is_some_and(|before| before.runs_at(mode.fps_millihz));
+        if !unchanged {
+            if ticks <= 0 || !shows_rate(ticks as u32, mode.fps_millihz) {
+                self.fps_evidence = 0;
+                return;
+            }
+            self.fps_evidence += 1;
+            if self.fps_evidence < FPS_EVIDENCE_FRAMES {
+                return;
+            }
         }
         self.fps_evidence = 0;
+        self.stream_sizes.applied();
         self.mode_before = None;
         self.late_mode = None;
         if let Some((mode, _)) = self.pending_mode.take() {
@@ -629,7 +643,7 @@ impl Streaming {
         for hint in [
             packed,
             self.doctor.receive_buffer_hint(),
-            self.doctor.wlan_streaming_hint(),
+            self.wifi_hint(&report),
         ]
         .into_iter()
         .flatten()
@@ -642,6 +656,14 @@ impl Streaming {
             text.push_str(doctor::trial_help());
         }
         (text, offer)
+    }
+
+    /// What to change on this device's Wi-Fi: its driver refused streaming mode, or its stalls come
+    /// on a beat.
+    fn wifi_hint(&self, report: &nightjar_policy::health::Report) -> Option<String> {
+        self.doctor
+            .wlan_streaming_hint()
+            .or_else(|| doctor::scan_hint(report, self.facts.wireless, doctor_v2::platform()))
     }
 
     /// Runs the step `offer` names if the doctor still offers it: lowers the host's live encoder
@@ -707,9 +729,9 @@ impl Streaming {
             return None;
         }
         let buffer = self.doctor.receive_buffer_hint();
-        let wlan_hint = self.doctor.wlan_streaming_hint();
+        let wifi_hint = self.wifi_hint(&report);
         doctor::summary(&report, false).map(|summary| {
-            [packed, buffer, wlan_hint]
+            [packed, buffer, wifi_hint]
                 .into_iter()
                 .flatten()
                 .fold(summary, |text, hint| format!("{text}\n\n{hint}"))

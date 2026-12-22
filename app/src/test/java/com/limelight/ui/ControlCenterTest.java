@@ -461,6 +461,55 @@ public class ControlCenterTest {
     }
 
     @Test
+    public void aColourProblemHasItsRemedyRightUnderItAndThenItsUndo() throws Exception {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+            Activity activity = controller.get();
+            StreamMenu.Options state = everything(NvApp.Role.STREAM);
+            List<String> pressed = new ArrayList<>();
+            state.colourPress = line -> pressed.add(line.remedy + (line.undo ? " undo " : " apply ") + line.trialId);
+            state.colours = colours("{\"id\":\"hdr10_picture\",\"configurable\":true}", "");
+            StreamMenu menu = open(activity, state, new ArrayList<>(), null);
+            assertEquals(ControlCenterModel.QUICK, menu.module());
+            assertNull("no paragraph among the other problems", menu.problems());
+            TextView text = menu.colourTexts().get(0);
+            MaterialButton button = menu.colourButtons().get(0);
+            assertEquals(activity.getString(R.string.pc_colour_looks_like_hdr10), text.getText().toString());
+            assertEquals(activity.getString(R.string.pc_colour_button_read_as_hdr10), button.getText().toString());
+            assertTrue(inWindow(text)[1] <= inWindow(button)[1] && inWindow(button)[1] <= inWindow(menu.grid())[1]);
+            button.performClick();
+
+            // The PC's answer: the same row is the undo now, so the focus keeps its place.
+            state.colours = colours("", "{\"trial_id\":\"t-9\",\"remedy\":\"hdr10_picture\",\"applied_value\":1,"
+                    + "\"previous_value\":0,\"can_undo\":true}");
+            menu.refresh();
+            assertSame(button, menu.colourButtons().get(0));
+            assertEquals(activity.getString(R.string.pc_colour_read_as_hdr10), text.getText().toString());
+            assertEquals(activity.getString(R.string.library_undo), button.getText().toString());
+            button.performClick();
+            assertEquals(List.of("hdr10_picture apply null", "hdr10_picture undo t-9"), pressed);
+
+            // A PC without the remedy: the text alone.
+            state.colours = colours("", "");
+            menu.refresh();
+            assertEquals(activity.getString(R.string.pc_problem_hdr_picture_unlabelled),
+                    menu.colourTexts().get(0).getText().toString());
+            assertNull(menu.colourButtons().get(0));
+            state.colours = java.util.Collections.emptyList();
+            menu.refresh();
+            assertTrue(menu.colourTexts().isEmpty());
+        }
+    }
+
+    // The lines the shared policy makes of a PC that names a picture without its colour space.
+    private static List<com.limelight.nativeapi.StreamProblems.Colour> colours(String remedies, String trials) {
+        return com.limelight.nativeapi.StreamProblems.coloursOf(com.limelight.nativeapi.NativeStreamDoctor.parse(
+                com.limelight.nvstream.jni.Json.parseObject("{\"schema_version\":1,\"session_active\":true,"
+                        + "\"caller_is_owner\":true,\"window_seconds\":30,\"encoder\":null,\"host_stages\":null,"
+                        + "\"active_trials\":[" + trials + "],\"eligible_remedies\":[" + remedies + "],"
+                        + "\"problems\":[\"hdr_picture_unlabelled\"]}")));
+    }
+
+    @Test
     public void theStreamsNoticeHeadsQuickAndThePcsEncoderLoadStandsOnPicture() throws Exception {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();

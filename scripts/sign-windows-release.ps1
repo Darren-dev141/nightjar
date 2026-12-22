@@ -160,8 +160,8 @@ Get-ChildItem -LiteralPath $out -File | ForEach-Object { Write-Host "Signed: $($
 if ($NoUpload) { return }
 gh release upload $Tag -R $Repository --clobber @(Get-ChildItem -LiteralPath $out -File | ForEach-Object FullName)
 if ($LASTEXITCODE -ne 0) { throw 'Uploading the signed files failed' }
-# The release workflow's text says no desktop, iOS/iPadOS or TV package is signed (release.yml).
-$unsigned = 'the desktop, iOS/iPadOS and TV packages (Windows installer and zip; '
+# The release workflow's text says no desktop or TV package is signed (release.yml).
+$unsigned = 'the desktop and TV packages (Windows installer and zip; '
 if ($release.body.Contains($unsigned)) {
     $body = $release.body.Replace($unsigned, 'the Windows installers and nightjar.exe are signed by Ramazan Kara (Certum open-source code signing certificate), and the bundled Windows DLLs are also signed; the other packages (')
     $notes = Join-Path $WorkDirectory 'body.md'

@@ -15,6 +15,7 @@ fn update_banner_shows_the_available_and_installed_versions() {
         progress: None,
         failure_text: None,
         can_install: true,
+        opens_page: true,
         held: false,
     };
     let mut placed = Vec::new();
@@ -42,6 +43,90 @@ fn update_banner_shows_the_available_and_installed_versions() {
                 .iter()
                 .any(|(text, rect, clip)| text.contains(version) && clip.contains_rect(*rect)),
             "missing or clipped version {version} in {placed:?}"
+        );
+    }
+}
+
+/// An upright iPhone's notice stands above its tab bar and home indicator, and between its edges; an
+/// Apple TV, which has no browser, is offered no page to open.
+#[test]
+fn update_banner_fits_an_iphone_and_an_apple_tv() {
+    use crate::update_banner::{UpdateBannerState, show};
+    use safe_area::{MobileContext, SafeAreaInsets, set_mobile_context};
+
+    crate::theme::own_palette();
+    let insets = |sides, bottom| SafeAreaInsets {
+        top: bottom,
+        bottom,
+        left: sides,
+        right: sides,
+    };
+    for (size, touch, safe, bar) in [
+        (
+            vec2(320.0, 568.0),
+            true,
+            insets(0.0, 0.0),
+            BOTTOM_TAB_BAR_ROOM,
+        ),
+        (
+            vec2(393.0, 852.0),
+            true,
+            insets(0.0, 34.0),
+            BOTTOM_TAB_BAR_ROOM,
+        ),
+        (vec2(1920.0, 1080.0), false, insets(80.0, 60.0), 0.0),
+    ] {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        set_mobile_context(
+            &ctx,
+            MobileContext {
+                safe,
+                touch_device: touch,
+                ..MobileContext::default()
+            },
+        );
+        let state = UpdateBannerState {
+            version: "99.88.77".into(),
+            url: String::new(),
+            progress: None,
+            failure_text: None,
+            can_install: false,
+            opens_page: touch,
+            held: false,
+        };
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let mut placed = Vec::new();
+        for frame in 0..4 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(frame as f64 * 0.1),
+                    ..Default::default()
+                },
+                |ui| {
+                    show(ui.ctx(), &state);
+                },
+            );
+            output.textures_delta.clear();
+            placed.clear();
+            for clipped in &output.shapes {
+                collect_placed(&clipped.shape, clipped.clip_rect, &mut placed);
+            }
+        }
+        let mut free = safe.inset_rect(screen);
+        free.max.y -= bar;
+        let banner = ctx
+            .memory(|m| m.area_rect(Id::unique("update-notice")))
+            .expect("the notice");
+        assert!(
+            free.contains_rect(banner),
+            "{size:?}: {banner:?} in {free:?}"
+        );
+        assert_eq!(
+            placed.iter().any(|(text, ..)| text == "Open download page"),
+            touch,
+            "{size:?}: {placed:?}"
         );
     }
 }
@@ -1514,6 +1599,56 @@ fn a_saved_clip_can_be_shared_on_an_iphone_only() {
             );
         }
     }
+}
+
+/// An iPhone that locks itself suspends Nightjar: each kind of transfer keeps its screen on until it
+/// is over, and no other device's.
+#[test]
+fn every_transfer_keeps_an_iphones_screen_on() {
+    use crate::folders_page::{Place, tests as folders};
+    let expect = |f: &mut Frames, needs: bool, what: &str| {
+        for ios in [true, false] {
+            f.l.ios = ios;
+            assert_eq!(f.l.transfer_needs_screen(), needs && ios, "{what}");
+        }
+    };
+    let (mut f, id, _) = clips_page();
+    expect(&mut f, false, "nothing runs");
+
+    // What a worker did counts only once it is polled, so each transfer still runs here.
+    let clip = f.l.dvr_clips.state_for(id).unwrap().clips[0].clone();
+    f.l.dvr_clips.save_clip(id, &clip);
+    expect(&mut f, true, "a clip");
+    for _ in 0..200 {
+        f.l.dvr_clips.poll(Some(id));
+        if !f.l.dvr_clips.downloading() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    expect(&mut f, false, "the clip is saved");
+
+    let source = Arc::new(folders::Fake::default());
+    f.l.folders.open(id, source, folders::waker());
+    folders::settle(&mut f.l.folders, id);
+    let place = Place::Dir {
+        folder: f.l.folders.state_for(id).unwrap().folders[0].clone(),
+        path: String::new(),
+    };
+    let to = std::env::temp_dir();
+    assert!(f.l.folders.download(id, &place, "a.txt", 3, to));
+    expect(&mut f, true, "a shared folder");
+    folders::settle(&mut f.l.folders, id);
+    expect(&mut f, false, "the shared folder's file is there");
+
+    let (downloads, here) = (
+        files::tests::Folder::new("screen"),
+        files::tests::Folder::new("screen-here"),
+    );
+    f.l.files.page = Some(files::tests::sending(id, &downloads, &here));
+    expect(&mut f, true, "an upload");
+    f.l.files.page = None;
+    expect(&mut f, false, "the page is gone");
 }
 
 #[test]

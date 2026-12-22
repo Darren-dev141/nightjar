@@ -1170,6 +1170,7 @@ fn pages_without_art_have_one_opaque_canvas() {
         Screen::Controllers,
         Screen::Shortcuts,
         Screen::StreamHotkeys,
+        Screen::WheelPlaces,
     ];
     let windows = [
         (vec2(1280.0, 800.0), 150, false),

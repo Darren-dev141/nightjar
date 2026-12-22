@@ -118,9 +118,9 @@ fn the_update_is_the_disk_image_the_release_publishes() {
         asset_version("nightjar-desktop-7.4.2-windows-x86_64-setup.exe"),
         None
     );
-    let release = include_str!("../../../../../.github/workflows/release.yml");
+    let release = include_str!("../../../../../.github/workflows/release-apple.yml");
     assert!(
-        release.contains(&format!("\"dist/{}\"", asset("${VERSION}"))),
+        release.contains(&format!("\"../dist/{}\"", asset("$VERSION"))),
         "the name the release gives it"
     );
     let package = include_str!("../../../package-macos.py");

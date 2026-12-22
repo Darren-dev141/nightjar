@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_gyro_button">Кнопка гироскопа</string>
+    <string name="summary_list_gyro_button">Прицеливайтесь гироскопом, только пока удерживаете эту кнопку, или включайте и выключайте его ею. В игре кнопка работает как обычно. Если игра не реагирует на гироскоп, включите для неё Steam Input на ПК.</string>
+    <string name="gyro_button_hold_l2">Удерживать L2 (LT)</string>
+    <string name="gyro_button_hold_r2">Удерживать R2 (RT)</string>
+    <string name="gyro_button_hold_l1">Удерживать L1 (LB)</string>
+    <string name="gyro_button_hold_r1">Удерживать R1 (RB)</string>
+    <string name="gyro_button_hold_l3">Удерживать L3</string>
+    <string name="gyro_button_hold_r3">Удерживать R3</string>
+    <string name="gyro_button_switch_l3">L3 включает и выключает его</string>
+    <string name="gyro_button_switch_r3">R3 включает и выключает его</string>
+</resources>

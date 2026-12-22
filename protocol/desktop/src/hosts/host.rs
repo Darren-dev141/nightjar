@@ -234,6 +234,12 @@ impl Host {
             || (self.info.is_none() && self.native.library.is_some())
     }
 
+    /// Whether the PC can still say which network adapters it has. Only its answer to a paired
+    /// device tells: a Rubylight PC hides its native API from others.
+    pub fn may_list_adapters(&self) -> bool {
+        self.native_api() || !self.info.as_ref().is_some_and(|i| i.paired)
+    }
+
     /// The games Home shows for the PC: its native library, else its app list as a library
     /// ([`crate::console::classic_library`]).
     pub fn library(&self) -> Option<&Library> {
@@ -559,9 +565,11 @@ impl Target {
         }
     }
 
-    /// The PC forgot this device after the snapshot was taken: nothing else about it changed.
-    pub(super) fn unpaired_as(&mut self, now: &Self) {
-        self.entry.shared.server_certificate = None;
+    /// The PC forgot or paired this device after the snapshot was taken: nothing else about it
+    /// changed.
+    pub(super) fn paired_as(&mut self, now: &Self) {
+        let pin = &now.entry.shared.server_certificate;
+        self.entry.shared.server_certificate.clone_from(pin);
         self.epoch = now.epoch;
     }
 

@@ -34,6 +34,23 @@ pub(super) fn library_running_for_quit(pc: Option<&hosts::Host>) -> bool {
 }
 
 impl App {
+    /// Saves the keyboard shortcuts with the controller combos that still fit them, and tells the
+    /// controllers, which a running stream listens to.
+    pub(super) fn save_shortcuts(&mut self) -> std::io::Result<()> {
+        // The file still has the list from before this change.
+        let before = self.store.shortcuts();
+        if self.launcher.follow_wheel_shortcuts(&before.data) {
+            self.command(Command::SaveSettings);
+        }
+        self.launcher.keep_fitting_combos();
+        self.pads.set_shortcuts(self.launcher.combo_shortcuts());
+        self.store.save_shortcuts(&self.launcher.shortcuts)?;
+        match &self.launcher.pad_shortcuts {
+            Some(combos) => self.store.save_pad_shortcuts(combos),
+            None => Ok(()),
+        }
+    }
+
     pub(crate) fn command(&mut self, command: Command) {
         match command {
             Command::PinPassed => match self.pin_pending.take() {
@@ -64,6 +81,23 @@ impl App {
             Command::Quit => self.running = false,
             Command::OpenOnStart(game) => self.open_play_choose(game),
             Command::SetSignIn(on) => self.sign_in_set(on),
+            Command::CopyPlayLink(game) => self.copy_play_link(&game),
+            Command::CreateShortcut { host, app } => {
+                if let Some(pc) = self.hosts.get(host) {
+                    let target = crate::game_shortcut::Target {
+                        pc: pc.display_name().to_owned(),
+                        host: pc.record.unique_id.clone(),
+                        app: if app.uuid.is_empty() {
+                            app.name.clone()
+                        } else {
+                            app.uuid
+                        },
+                        title: app.name,
+                    };
+                    self.game_shortcut =
+                        Some(crate::game_shortcut::create(target, self.waker.clone()));
+                }
+            }
             Command::SetGameInfoKeys(keys) => {
                 if keys != self.hosts.game_info_keys() {
                     // Never the keys themselves in the log.
@@ -233,6 +267,30 @@ impl App {
                     pin: pin.clone(),
                 });
                 self.hosts.pair(host, pin, None);
+            }
+            Command::PairAgain(host) => {
+                let Some(pc) = self.hosts.get(host) else {
+                    return;
+                };
+                // A card of its own, so the pairing with the old PC stays until the new one is
+                // made: this can be another PC after all.
+                let (address, port) = (pc.record.address.clone(), pc.record.http_port);
+                let new = self.hosts.add_typed(&address, Some(port));
+                let known = self
+                    .hosts
+                    .get(new)
+                    .filter(|pc| pc.paired() && pc.reach == hosts::Reach::Online);
+                if let Some(known) = known {
+                    let words = trf("{} is online.", &[&known.display_name()]);
+                    self.launcher.toast(words);
+                    // It may have paired before without taking this card's place.
+                    self.hosts.refresh_native(new, true);
+                    self.take_over_soon(host, new);
+                    return;
+                }
+                self.pair_again = Some((host, new));
+                self.pair_when_answered(new);
+                self.save_hosts();
             }
             Command::PairOtp {
                 host,
@@ -544,7 +602,7 @@ impl App {
                 self.launcher.open(Screen::Shortcuts);
             }
             Command::SaveShortcuts => {
-                if let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
+                if let Err(e) = self.save_shortcuts() {
                     self.launcher
                         .message(tr("Could not save shortcuts"), e.to_string());
                 }
@@ -574,6 +632,11 @@ impl App {
                 #[cfg(any(target_os = "ios", target_os = "tvos"))]
                 drop(dir);
             }
+            command @ (Command::Backup
+            | Command::SaveBackup { .. }
+            | Command::ChooseBackup
+            | Command::OpenBackup { .. }
+            | Command::RestoreBackup { .. }) => self.backup_command(command),
             Command::OpenLogs => {
                 if let Err(e) = logfile::open_folder() {
                     self.launcher
@@ -895,6 +958,8 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
             }
             Command::CancelPair => self.hosts.cancel_pairing(),
             Command::AddHost(text) => self.add_entry(&text),
+            Command::FromMoonlight => self.from_moonlight(None),
+            Command::ChooseMoonlightFile => self.choose_moonlight_file(),
             Command::PairLink(link) => self.pair_link(*link),
             Command::RedeemInvite(link) => self.redeem_invite(*link),
             Command::AddFromClipboard => match gui::clipboard_text() {
@@ -963,6 +1028,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     .request_hero_art(host, app, &version, &self.store)
             }
             Command::CloseGame(host) => self.hosts.session_action(host, ActionId::CloseGame),
+            Command::UpdateGame { host, app } => self.hosts.update_game(host, app),
             Command::LoadApps(host) => {
                 if matches!(self.hosts.get(host).map(|h| &h.apps), Some(Apps::NotLoaded)) {
                     self.hosts.load_apps(host);
@@ -1087,6 +1153,7 @@ mod tests {
                 last_played: None,
                 playtime_minutes: None,
                 collections: Vec::new(),
+                update: None,
             }],
         }));
         hosts

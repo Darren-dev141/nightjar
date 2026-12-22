@@ -801,6 +801,71 @@ fn an_accepted_invite_is_kept_when_polls_change_the_card_meanwhile() {
 }
 
 #[test]
+fn a_pin_and_an_invite_for_one_pc_both_finish_unless_another_pc_answered() {
+    const OTHER_PEM: &str = "-----BEGIN CERTIFICATE-----\nBAUG\n-----END CERTIFICATE-----\n";
+    for (invite_first, invite_pem) in [
+        (true, PEM),
+        (false, PEM),
+        (true, OTHER_PEM),
+        (false, OTHER_PEM),
+    ] {
+        let mut record = saved("pc", FIRST);
+        record.server_certificate = None;
+        let mut hosts = Hosts::without_discovery(vec![record], Arc::new(|| {}));
+        let id = hosts.list[0].id;
+        let pin = hosts.selection(hosts.get(id), "pc").checked(Event::Paired {
+            id,
+            request: 0,
+            result: Ok(PEM.into()),
+        });
+        let invite = hosts.selection(None, "pc").checked(Event::Invited {
+            id: None,
+            result: Ok(Box::new(nightjar_core::invite::Redeemed {
+                unique_id: "pc".into(),
+                name: "PC".into(),
+                address: (OLD.parse::<std::net::IpAddr>().unwrap(), FIRST).into(),
+                path: nightjar_core::internet::InternetPath::Lan,
+                https_port: 47984,
+                server_certificate_pem: invite_pem.into(),
+                reply: "the invite's".into(),
+            })),
+        });
+        let (first, second) = if invite_first {
+            (invite, pin)
+        } else {
+            (pin, invite)
+        };
+        hosts.sender.send(first).unwrap();
+        hosts.sender.send(second).unwrap();
+        let (events, _) = hosts.drain(&egui::Context::default());
+        let results: Vec<_> = events
+            .into_iter()
+            .map(|event| match event {
+                Event::Paired { result, .. } => result.map(|_| ()),
+                Event::Invited { result, .. } => result.map(|_| ()),
+                _ => unreachable!(),
+            })
+            .collect();
+        let record = &hosts.list[0].record;
+        if invite_pem == PEM {
+            assert_eq!(results, [Ok(()), Ok(())]);
+            assert_eq!(record.server_certificate.as_deref(), Some(PEM));
+            assert_eq!(record.internet_play.as_deref(), Some("the invite's"));
+        } else {
+            // Two PCs with one ID: the first one stays, and the warning is right.
+            let why = if invite_first {
+                PAIR_UNVERIFIED
+            } else {
+                INVITE_KNOWN_PC
+            };
+            assert_eq!(results, [Ok(()), Err(why.to_owned())]);
+            let kept = if invite_first { OTHER_PEM } else { PEM };
+            assert_eq!(record.server_certificate.as_deref(), Some(kept));
+        }
+    }
+}
+
+#[test]
 fn a_pin_waits_for_whichever_announced_address_answers() {
     let mut hosts = Hosts::without_discovery(Vec::new(), Arc::new(|| {}));
     // The first address belongs to an adapter of virtual machines that nothing here reaches.

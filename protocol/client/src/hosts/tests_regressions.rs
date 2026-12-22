@@ -445,6 +445,32 @@ fn three_plus_endpoints_preserved_in_other_addresses_and_probed() {
 }
 
 #[test]
+fn a_new_internet_address_of_the_router_replaces_the_former_one() {
+    let dir = temp_dir("wan-changes");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let seen = |remote: &str| {
+        let mut entry = HostEntry::default();
+        entry.shared.unique_id = "pc".into();
+        entry.local_endpoint = EndpointSlot::new("192.168.1.10", 47989);
+        entry.remote_endpoint = EndpointSlot::new(remote, 47989);
+        mgr.upsert_tuple(entry).entry
+    };
+    seen("203.0.113.1");
+    let entry = seen("203.0.113.2");
+    assert_eq!(
+        entry.remote_endpoint,
+        EndpointSlot::new("203.0.113.2", 47989)
+    );
+    // Whoever has the former one now would be asked at every poll.
+    assert!(
+        entry.shared.other_addresses.is_empty(),
+        "{:?}",
+        entry.shared.other_addresses
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn meta_and_wake_stores_refuse_corrupt_overwrite_and_clear_guard_after_good_read() {
     let dir = temp_dir("store-guard-clear");
 
@@ -515,6 +541,9 @@ fn add_invited_computer_preserves_internet_play_and_path_on_existing_host() {
 
     let saved = mgr.store().get_by_uuid("pc-inv").unwrap();
     assert_eq!(saved.shared.internet_play.as_deref(), Some(reply));
+    // Its home address too, which would otherwise be gone after a restart.
+    assert_eq!(saved.shared.address, "192.168.1.50");
+    assert_eq!(saved.local_endpoint, snap.entry.local_endpoint);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

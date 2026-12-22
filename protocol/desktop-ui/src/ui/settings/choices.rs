@@ -130,8 +130,18 @@ pub(in crate::ui) fn reset_to_defaults(settings: &Settings) -> Settings {
     defaults.apply(settings)
 }
 
-/// The search found nothing: say so, and offer the way back. True when Clear search was clicked.
-pub(super) fn no_results(ui: &mut Ui, query: &str) -> bool {
+/// What the empty search page offers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoResults {
+    ConnectionTest,
+    ControllerButtons,
+    Help,
+    Clear,
+}
+
+/// The search found nothing: say so, and offer the pages that answer most questions and the way
+/// back. The one clicked.
+pub(super) fn no_results(ui: &mut Ui, query: &str) -> Option<NoResults> {
     ui.add_space(space::XXL);
     ui.vertical_centered(|ui| {
         ui.label(
@@ -146,7 +156,19 @@ pub(super) fn no_results(ui: &mut Ui, query: &str) -> bool {
                 .color(ON_SURFACE_VARIANT),
         );
         ui.add_space(space::L);
-        quiet_button(ui, "Clear search").clicked()
+        let mut chosen = None;
+        for (page, name) in [
+            (NoResults::ConnectionTest, en("Connection test")),
+            (NoResults::ControllerButtons, en("Button remapping")),
+            (NoResults::Help, en("Help")),
+            (NoResults::Clear, en("Clear search")),
+        ] {
+            if quiet_button(ui, name).clicked() {
+                chosen = Some(page);
+            }
+            ui.add_space(space::S);
+        }
+        chosen
     })
     .inner
 }

@@ -4,14 +4,14 @@
     <string name="refresh_diag_needs_match_setting">画面は要求された %1$s Hz ではなく %2$s Hz のままです。切り替えると一瞬黒くなり、Android はディスプレイ設定で「コンテンツのフレームレートに合わせる」が許可されている場合のみ切り替えます（モード: %3$s Hz）。</string>
     <string name="refresh_diag_user_limit">画面は要求された%1$s Hzではなく%2$s Hzのままです。Androidのリフレッシュレート設定が最大%3$s Hzに制限しています。</string>
     <string name="refresh_diag_battery_saver">画面は要求された%1$s Hzではなく%2$s Hzのままです。バッテリーセーバーが制限しています。</string>
-    <string name="refresh_diag_thermal">画面は要求された%1$s Hzではなく%2$s Hzのままです。端末が高温のため60 Hzに制限されています。</string>
+    <string name="refresh_diag_thermal">画面は要求された %1$s Hz ではなく %2$s Hz のままです。デバイスが高温のため 60 Hz に制限されています。</string>
     <string name="refresh_diag_unexplained">画面は要求された%1$s Hzではなく%2$s Hzのままです。Androidは理由を示していません（モード：%3$s Hz）。</string>
     <string name="stream_vrr_arr_half_rate">画面には %2$d FPS のうち %1$d FPS しか表示されていません。Android がストリームの半分のレートに制限しています。</string>
     <string name="stream_hdr_mode_unsupported">この画面モードはHDRを表示できないため、ストリームはSDRです。</string>
     <string name="stream_hdr_not_negotiated">HDRを要求しましたが、PCがHDR映像を送らなかったため、ストリームはSDRです。</string>
     <string name="stream_hdr_host_sdr">HDRを要求しましたが、PCはSDRと報告しています。Windowsでストリーミング中のディスプレイのHDRをオンにしてください。</string>
     <string name="stream_hdr_no_metadata">HDRはオンですが、PCがマスタリングデータを送らなかったため、明るさが正しく見えない場合があります。</string>
-    <string name="stream_hdr_output_not_pq">HDRはオンですが、この端末のデコーダーがHDRではない出力を報告しているため、色が薄く見える場合があります。</string>
+    <string name="stream_hdr_output_not_pq">HDR はオンですが、このデバイスのデコーダーが HDR ではない出力を報告しているため、色が薄く見える場合があります。</string>
     <string name="stream_hdr_hlg_needs_direct_output">この画面はHDRをHLGでしか表示できず、「Vulkanで描画」はHLGを描画できないため、ストリームはSDRです。</string>
     <string name="stream_hdr_pq_on_hlg_screen">この画面はHDRをHLGでしか表示できませんが、PCはHDR10を送っているため、明るさや色が正しく見えない場合があります。</string>
     <string name="stream_hdr_vulkan_shown_as_sdr">%1$sはSDRで表示されています。画面が「Vulkanで描画」からのHDRを受け付けませんでした。</string>

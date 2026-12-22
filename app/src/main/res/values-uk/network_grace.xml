@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="title_network_grace">Тайм-аут розриву мережі</string>
+    <string name="title_network_grace">Час очікування після обриву мережі</string>
     <string name="summary_network_grace">Скільки чекати під час зникнення мережі перед завершенням потоку. Збільште, якщо короткі обриви роз’єднують вас; тайм-аут на ПК має збігатися.</string>
-    <string name="network_grace_off">Вимк. (10 секунд)</string>
+    <string name="network_grace_off">Вимкнено (10 секунд)</string>
     <string name="network_grace_15">15 секунд</string>
     <string name="network_grace_20">20 секунд</string>
     <string name="network_grace_30">30 секунд</string>

@@ -4,8 +4,9 @@ use nightjar_core::input::InputQueue;
 use sdl3_sys::everything::*;
 
 use crate::gamepad_types::*;
+use nightjar_policy::controller::pad_shortcut::Gate;
 
-use super::pad::{GUIDE_TAP, Guide};
+use super::pad::{GUIDE_TAP, Guide, gate_ms};
 use super::protocol::send_state;
 use super::{Action, Gamepads, quit_mask};
 
@@ -24,6 +25,7 @@ impl Gamepads {
             pad.clickpad_swallowed = 0;
             pad.back_waiting = false;
             pad.guide = Guide::Up;
+            pad.shortcut_gate = None;
             pad.buttons = 0;
             pad.lt = 0;
             pad.rt = 0;
@@ -48,8 +50,10 @@ impl Gamepads {
             if clear_curtain_buttons || !matches!(pad.guide, Guide::Tapped(_)) {
                 pad.guide = Guide::Up;
             }
+            // A Select still waiting goes on to the PC with the controllers' other input.
             if clear_curtain_buttons {
                 pad.raw_buttons = 0;
+                pad.shortcut_gate = None;
             }
         }
         for sc in self.sc26.controllers_mut() {
@@ -59,6 +63,7 @@ impl Gamepads {
             }
             if clear_curtain_buttons {
                 sc.chord.raw_buttons = 0;
+                sc.chord.pause_shortcuts();
             }
         }
     }
@@ -71,8 +76,8 @@ impl Gamepads {
         let guide_hold = self.guide_hold;
         let quit = quit_mask(self.quit_combo);
         let menu_combo = super::menu_combo_mask(self.menu_combo, self.quit_combo);
-        // The chosen menu combo, Start+Back by default, is the only menu chord.
-        let menu = menu_combo;
+        // Start+Back by default, and then Start+Back+LB+RB as well.
+        let menu = super::menu_also_mask(self.menu_combo, self.quit_combo);
         // SAFETY: union members read by event type.
         unsafe {
             let kind = SDL_EventType(event.r#type);
@@ -160,6 +165,15 @@ impl Gamepads {
                 }
                 _ => {}
             }
+            if pad
+                .shortcut_gate
+                .as_mut()
+                .is_some_and(|gate| gate.tick(gate_ms(now)))
+                && !suppress_host
+            {
+                pad.update_with(pad_settings, forced_ctype);
+                send_state(pad, mask, queue);
+            }
         }
         let mut sc26_release: Vec<(u8, u32)> = Vec::new();
         for sc in self.sc26.controllers_mut() {
@@ -189,10 +203,19 @@ impl Gamepads {
                         if self.back_opens_menu {
                             buttons &= !nightjar_core::input::packets::button::BACK;
                         }
-                        sc26_release.push((sc.index, buttons));
+                        sc26_release.push((sc.index, sc.chord.visible_buttons(buttons)));
                     }
                 }
                 _ => {}
+            }
+            if sc.chord.tick_shortcuts(gate_ms(now)) && !suppress_host {
+                let mut buttons = sc.last_input.buttons;
+                if matches!(sc.chord.guide, Guide::Held(_) | Guide::Opened) {
+                    buttons &= !crate::steam_controller_2026::sdl_button_bit_to_moonlight(
+                        sc.chord.guide_bit,
+                    );
+                }
+                sc26_release.push((sc.index, sc.chord.visible_buttons(buttons)));
             }
         }
         for (index, buttons) in sc26_release {
@@ -202,16 +225,21 @@ impl Gamepads {
         open
     }
 
-    /// A Guide press waits on [`Self::guide_tick`]: the stream loop wakes often until it is settled.
+    /// A Guide press, or a Select held back for a shortcut's combo, waits on [`Self::guide_tick`]:
+    /// the stream loop wakes often until it is settled.
     pub fn guide_waiting(&self) -> bool {
+        let waits = |guide: Guide, gate: Option<Gate>| {
+            matches!(guide, Guide::Held(_) | Guide::Tapped(_))
+                || gate.is_some_and(|gate| gate.due_in(0).is_some())
+        };
         self.pads
             .iter()
-            .any(|pad| matches!(pad.guide, Guide::Held(_) | Guide::Tapped(_)))
+            .any(|pad| waits(pad.guide, pad.shortcut_gate))
             || self
                 .sc26
                 .controllers()
                 .iter()
-                .any(|sc| matches!(sc.chord.guide, Guide::Held(_) | Guide::Tapped(_)))
+                .any(|sc| waits(sc.chord.guide, sc.chord.shortcut_gate))
     }
 
     pub fn update_mouse(&mut self, queue: &mut InputQueue) -> bool {
@@ -283,6 +311,7 @@ impl Gamepads {
             back_waiting: false,
             guide: Guide::Up,
             guide_bit: 1 << SDL_GAMEPAD_BUTTON_GUIDE.0,
+            shortcut_gate: None,
             touchpad_contacts: Vec::new(),
             deck_imu: None,
             rumble_failed: false,
@@ -307,6 +336,30 @@ impl Gamepads {
             crate::config::GamepadMenuCombo::StartSelect => 0,
             menu => super::menu_combo_mask(menu, self.quit_combo),
         }
+    }
+
+    /// Whether `button` is a shoulder pressed while the Start+Back that opened the Control Center are
+    /// still down: the rest of Start+Back+LB+RB, held as on Android. The open menu leaves it alone,
+    /// or it would send the clipboard (LB) or open the commands (RB).
+    pub fn finishes_menu_chord(&self, id: SDL_JoystickID, button: u8) -> bool {
+        let button = i32::from(button);
+        if self.menu_combo != crate::config::GamepadMenuCombo::StartSelect
+            || (button != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER.0
+                && button != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER.0)
+        {
+            return false;
+        }
+        let chord = [SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK];
+        if let Some(pad) = self.pads.iter().find(|p| p.id == id) {
+            return !pad.handle.is_null()
+                // SAFETY: `pad.handle` is an open gamepad on the UI thread.
+                && chord.iter().all(|b| unsafe { SDL_GetGamepadButton(pad.handle, *b) });
+        }
+        self.sc26.find_by_synthetic_id(id).is_some_and(|sc| {
+            chord
+                .iter()
+                .all(|b| sc.chord.prev_live_buttons & 1 << b.0 != 0)
+        })
     }
 
     pub fn quit_combo(&self) -> crate::config::GamepadQuitCombo {
@@ -421,7 +474,7 @@ fn step_curtain_chord(
         let held = *raw_buttons | flag;
         if held != quit && held != menu && held != menu_combo {
             *back_waiting =
-                *raw_buttons != 0 && (held & !quit == 0 || super::waits_for(held, menu_combo));
+                *raw_buttons != 0 && (held & !quit == 0 || super::waits_for(held, menu));
             return (!*back_waiting).then_some(Action::Menu);
         }
         *back_waiting = true;

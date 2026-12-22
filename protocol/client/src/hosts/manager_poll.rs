@@ -15,9 +15,9 @@ use crate::http::{Error, HostApiError};
 use super::manager::{HostManager, Inner, ManagedTuple, PollSignal};
 use super::manager_ops::PollCommitOutcome;
 use super::poll::{
-    PollCancel, compute_internet_path, is_site_local_host, parallel_poll_direct_cancellable,
-    parse_internet_reply, poll_over_the_internet_cancellable, refresh_internet_play_cancellable,
-    try_poll_ip_cancellable,
+    PollCancel, compute_internet_path, is_at_home, is_site_local_host,
+    parallel_poll_direct_cancellable, parse_internet_reply, poll_over_the_internet_cancellable,
+    refresh_internet_play_cancellable, try_poll_ip_cancellable,
 };
 use super::siblings::same_address;
 
@@ -416,7 +416,7 @@ impl HostManager {
             && !win.should_clear_cert
             && !is_cancelled()
             && is_internet_play_read_due(last_internet_read_ms, now_ms)
-            && is_site_local_host(&win.candidate.address)
+            && is_at_home(&win.candidate.address)
             && let Some(ref cert) = cert_der
         {
             let ip_net = Some(network_lock.lock().unwrap_or_else(|e| e.into_inner()));

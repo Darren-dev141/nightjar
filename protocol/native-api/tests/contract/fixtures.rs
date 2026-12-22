@@ -5,7 +5,7 @@ use rubylight_native_api::capabilities::Capabilities;
 use rubylight_native_api::error::{ErrorBody, ErrorCode};
 use rubylight_native_api::files::{FileList, Uploaded};
 use rubylight_native_api::folders::{EntryKind, FolderAccess, FolderEntries, FolderList};
-use rubylight_native_api::library::Library;
+use rubylight_native_api::library::{Library, UpdateReply, UpdateRequest, UpdateState};
 use rubylight_native_api::pairing::{PairingApprove, PairingDeny, PairingRequests};
 use rubylight_native_api::power::{Power, PowerRequest, Update};
 use rubylight_native_api::radeon::{Change, ControlState, Kind, Radeon, SettingsWrite, Value};
@@ -157,10 +157,26 @@ fn library_round_trip_keeps_nulls_on_purpose() {
     assert_eq!(manual.playtime_minutes, None, "absent: no store says");
     assert_eq!(library.games[0].collections, ["Favorites", "VR"]);
     assert!(manual.collections.is_empty(), "absent: in none");
+    let update = library.games[0].update.unwrap();
+    assert_eq!(update.state, UpdateState::Updating);
+    assert_eq!(update.bytes_done, Some(4_800_000_000));
+    assert_eq!(manual.update, None, "absent: nothing to update");
     let text = serde_json::to_string(&library).unwrap();
     assert!(text.contains("\"game_id\":null"));
     assert!(text.contains("\"store\":null"));
     assert!(text.contains("\"installed\":null"));
+}
+
+#[test]
+fn library_update_round_trips_and_the_request_stays_strict() {
+    let reply: UpdateReply = round_trip("library_update");
+    assert!(reply.asked);
+    assert_eq!(reply.update.unwrap().state, UpdateState::Waiting);
+    let idle: UpdateReply = serde_json::from_value(json!({"asked": false})).unwrap();
+    assert_eq!(idle.update, None);
+    assert!(serde_json::from_value::<UpdateRequest>(json!({"install_id": "a"})).is_ok());
+    assert!(serde_json::from_value::<UpdateRequest>(json!({"install_id": "a", "x": 1})).is_err());
+    assert_eq!(feature::LIBRARY_UPDATES, "library.updates");
 }
 
 #[test]

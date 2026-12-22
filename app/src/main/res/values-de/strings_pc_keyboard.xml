@@ -5,9 +5,16 @@
     <string name="pc_keyboard_layout_auto">Automatisch</string>
     <string name="pc_keyboard_layout_us">Englisch (US)</string>
     <string name="pc_keyboard_layout_de">Deutsch (QWERTZ)</string>
-    <string name="pc_keyboard_layout_title">Tastaturbelegung</string>
-    <string name="pc_keyboard_layout_summary">Tastenbeschriftung der Bildschirm-PC-Tastatur. An das Windows-Tastaturlayout deines PCs anpassen, damit die richtigen Zeichen erscheinen.</string>
+    <string name="pc_keyboard_layout_title">Tastaturlayout</string>
+    <string name="pc_keyboard_layout_summary">Beschriftung der Tasten auf der PC-Tastatur. Wähle das Tastaturlayout, das dein PC in Windows nutzt, damit die richtigen Zeichen erscheinen.</string>
     <string name="pc_keyboard_size_title">Tastaturgröße</string>
     <string name="pc_keyboard_opacity_title">Tastaturdeckkraft</string>
     <string name="pc_keyboard_layout_fr">Französisch (AZERTY)</string>
+    <string name="pc_keyboard_function_title">Funktionstasten anzeigen</string>
+    <string name="pc_keyboard_function_summary">Esc und F1–F12 auf der Bildschirm-PC-Tastatur. Wenn aus, sind die anderen Tasten größer und Esc rückt in die Zahlenreihe oder neben Strg.</string>
+    <string name="pc_keyboard_numbers_title">Zahlenreihe anzeigen</string>
+    <string name="pc_keyboard_numbers_summary">Zahlen und Zeichen über den Buchstaben der Bildschirm-PC-Tastatur. Wenn aus, sind die anderen Tasten größer und die Rücktaste rückt ans Ende der untersten Buchstabenreihe.</string>
+    <string name="pc_keyboard_navigation_title">Navigations- und Pfeiltasten anzeigen</string>
+    <string name="pc_keyboard_navigation_summary">Pfeiltasten, Pos1, Ende, Bild auf, Bild ab und Entf auf der Bildschirm-PC-Tastatur. Wenn aus, sind die anderen Tasten größer.</string>
+    <string name="pc_keyboard_keys">Tasten</string>
 </resources>

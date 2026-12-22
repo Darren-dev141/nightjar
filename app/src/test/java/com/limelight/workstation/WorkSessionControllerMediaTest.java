@@ -512,6 +512,36 @@ public class WorkSessionControllerMediaTest {
         assertEquals(0, videoFactory.sinks.get(1).releaseCalls);
     }
 
+    /** The last window closed: its picture goes, everything else stays, and the next one shows. */
+    @Test
+    public void workWithoutAWindowKeepsSoundAndShowsTheNextOne() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.decoder.setSurface(7, surface());
+        bridge.frames.add(frame(true, 1, "idr"));
+        fixture.controller.pollTickOffMainForTest();
+        assertFalse(fixture.decoder.isBlanked());
+        int videoBegins = bridge.videoBegins.size();
+        bridge.controlOps.clear();
+
+        bridge.noWindowOpen = true;
+        for (int refusal = 0; refusal < 3; refusal++) {
+            bridge.transportEvents.add(new String[]{"video_waiting", "video"});
+            fixture.controller.pollTickOffMainForTest();
+        }
+        assertTrue(fixture.decoder.isBlanked());
+        assertTrue(fixture.controller.isConnected());
+        assertEquals("the native session asks on its own", videoBegins, bridge.videoBegins.size());
+        assertEquals(0, countContaining(bridge.controlOps, "stop_"));
+
+        bridge.noWindowOpen = false;
+        bridge.transportEvents.add(new String[]{"video_bound", "video"});
+        bridge.frames.add(frame(true, 2, "next"));
+        fixture.controller.pollTickOffMainForTest();
+        assertFalse(fixture.decoder.isBlanked());
+        assertEquals(Collections.singletonList("next"), videoFactory.sinks.get(1).queued);
+    }
+
     /** The old video asked for a keyframe in the round that brings the new one, which starts with one. */
     @Test
     public void aRequestForTheVideoBeforeDoesNotRestartTheNewOne() {

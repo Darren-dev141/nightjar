@@ -228,6 +228,7 @@ final class MediaCodecSession {
                 // Vulkan paces its own frames; stop any Choreographer thread started before a mid-stream switch.
                 r.vsyncPacer.quitChoreographerThread();
                 r.colorLut.applyToActivePresenter();
+                r.magnifier.onPresenterReady();
             } else {
                 r.wantVulkan = false;
                 String detail = VulkanRendererBridge.getLastError();
@@ -244,6 +245,7 @@ final class MediaCodecSession {
                     r.vulkanHelper.notifyFullRange(R.string.full_range_vulkan_unavailable);
                 }
                 r.colorLut.onPresenterHandedBackToDirect();
+                r.magnifier.onPresenterHandedBackToDirect();
             }
         }
         Surface surface = r.vulkanRenderer != null ? r.vulkanRenderer.getDecoderSurface() :
@@ -716,10 +718,12 @@ final class MediaCodecSession {
                 public void onFrameRendered(MediaCodec mediaCodec, long presentationTimeUs, long renderTimeNanos) {
                     // Callbacks may be batched; their timestamp, not delivery time, measures rendering.
                     r.frameLatencyStats.onFrameRendered(presentationTimeUs, renderTimeNanos, System.nanoTime());
+                    r.vsyncPacer.onFrameShown(presentationTimeUs, renderTimeNanos);
                     if (r.hostFrameTimes) {
                         r.inFlight.onRendered(presentationTimeUs);
                     }
                     r.framePresenter.cadenceGuard.onFrameRenderedCallback();
+                    r.reconfigure.noteShown(presentationTimeUs);
                 }
             }, handler);
             frameRenderedListenerSet = true;
@@ -970,8 +974,10 @@ final class MediaCodecSession {
         r.framePresenter.cadenceGuard.resetDisplayCallbacks();
         r.refreshSlots.close(); r.vsyncPacer.holdStamp.close(); r.residency.close(); r.debt.close();
         r.inFlight.close(); r.framePresenter.displayQueue.close(); r.presentScheduler.close(); r.compositorWatch.close();
-        r.telemetry.lossWindow.close(); r.telemetry.pyroWaveLossWindow.close();
+        r.telemetry.lossWindow.close(); r.telemetry.pyroWaveLossWindow.close(); r.lateFrames.close();
         if (r.recoveryBackoff != null) r.recoveryBackoff.close();
+        ExternalHold externalHold = r.vsyncPacer.externalHold;
+        if (externalHold != null) externalHold.close();
     }
 
     // Promotes None/Flush to Restart and leaves Reset alone.
