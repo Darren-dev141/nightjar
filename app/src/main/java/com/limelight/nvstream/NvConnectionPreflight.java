@@ -713,6 +713,12 @@ final class NvConnectionPreflight {
                 context.connListener.displayMessage(appContext.getResources().getQuantityString(R.plurals.startup_launch_timeout, e.seconds, e.seconds));
                 context.connListener.stageFailed(appName, 0, 0);
             }
+        } catch (NvHTTP.NotPairedException e) {
+            if (!conn.stopRequested) {
+                LimeLog.warning(e.getMessage());
+                conn.reportStartupFailure(R.string.startup_not_paired);
+                context.connListener.stageFailed(appName, 0, 0);
+            }
         } catch (HostHttpResponseException e) {
             if (!conn.stopRequested) {
                 e.printStackTrace();

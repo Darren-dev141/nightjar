@@ -80,6 +80,13 @@ public class NvHTTP implements AutoCloseable {
         }
     }
 
+    /** The PC with the pinned certificate refused this device: it answered, and only pairing again helps. */
+    public static final class NotPairedException extends IOException {
+        NotPairedException() {
+            super("The PC no longer knows this device");
+        }
+    }
+
     public NvHTTP(ComputerDetails.AddressTuple address, int httpsPort, String uniqueId,
                   X509Certificate serverCert, LimelightCryptoProvider cryptoProvider) throws IOException {
         this(address, httpsPort, uniqueId, serverCert, cryptoProvider, NightjarHttpJni::parseServerInfoXml);
@@ -170,6 +177,7 @@ public class NvHTTP implements AutoCloseable {
         String path = ok.optString("path");
         serverInfoFromAnotherCertificate = "cert_mismatch".equals(path);
         // Discovery may fall back to HTTP. A stream must use the selected PC's pinned certificate.
+        if (hostKey != null && "refused".equals(path)) throw new NotPairedException();
         if (hostKey != null && !"pinned".equals(path)) {
             throw new IOException("Host certificate could not be verified");
         }
