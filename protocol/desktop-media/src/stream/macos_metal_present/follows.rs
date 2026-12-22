@@ -109,7 +109,7 @@ impl Follows {
     }
 
     /// When the display takes the next picture: later than `now_us` while it still draws the last
-    /// one, by one refresh at most, and a little later still for a picture that shows whether the
+    /// one, by one refresh at most, and by up to one more for the few pictures that show whether the
     /// display follows. A present before that would wait in Metal's queue, where a stream at
     /// the display's top rate piles up pictures.
     pub fn free_at(&self, now_us: u64) -> u64 {
@@ -118,7 +118,13 @@ impl Follows {
         };
         let now = now_us as i64;
         let free = (shows_at + shortest - self.way_us()).clamp(now, now + shortest);
-        (free + self.grid.later_us().unwrap_or(0)) as u64
+        match self.last_shown.filter(|_| self.grid.tries()) {
+            Some((_, shown_us)) => self
+                .grid
+                .try_at(shown_us, self.pending.len(), shortest)
+                .clamp(free, free + shortest) as u64,
+            None => free as u64,
+        }
     }
 
     fn way_us(&self) -> i64 {
@@ -138,7 +144,7 @@ impl Follows {
                 self.pending.pop_front();
             }
             self.pending
-                .push_back((serial, issued_us, self.grid.later_us().is_some()));
+                .push_back((serial, issued_us, self.grid.tries()));
         }
         self.grid.went();
         if self.unseen {

@@ -828,7 +828,8 @@ public final class ControllerStudioCardView extends FrameLayout {
                 faces, stickDeadzonePercent, triggerDeadzonePercent);
         if (stickOuterDeadzonePercent > 0) {
             summary += ", " + getResources().getString(R.string.title_seekbar_stick_outer_deadzone)
-                    + " " + stickOuterDeadzonePercent + "%";
+                    + " " + java.text.NumberFormat.getPercentInstance(
+                            getResources().getConfiguration().locale).format(stickOuterDeadzonePercent / 100.0);
         }
         setContentDescription(caption + ". " + summary);
     }

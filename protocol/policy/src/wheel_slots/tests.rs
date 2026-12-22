@@ -126,6 +126,7 @@ fn a_choice_has_one_name_and_pc_commands_are_no_choice() {
             "bitrate",
             "video_output",
             "zoom",
+            "magnifier",
             "clipboard_send",
             "clipboard_receive",
             "overlay_page",

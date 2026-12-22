@@ -24,8 +24,10 @@ import com.limelight.console.KnownGames;
 import com.limelight.nvstream.http.NvApp;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class ContinueChannel {
     /** No PC's id, which the channels of the PCs go by. */
@@ -115,13 +117,25 @@ public final class ContinueChannel {
         shown = state.toString();
     }
 
-    /** Whether a game of this app stands on the TV's home screen, in whichever of its channels. */
+    /** Whether a game of this app stands on the TV's home screen, in whichever of its channels that is shown there. */
     public static boolean anyGame(Context context) {
         if (!here(context)) return false;
-        try (Cursor cursor = context.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,
-                new String[]{TvContract.PreviewPrograms._ID}, null, null, null)) {
-            return cursor != null && cursor.moveToFirst();
+        // The TV lets no app select rows, so this goes through them.
+        Set<Long> channels = new HashSet<>();
+        try (Cursor cursor = context.getContentResolver().query(TvContract.Channels.CONTENT_URI,
+                new String[]{TvContract.Channels._ID, TvContract.Channels.COLUMN_BROWSABLE}, null, null, null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                if (cursor.getInt(1) != 0) channels.add(cursor.getLong(0));
+            }
         }
+        try (Cursor cursor = context.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,
+                new String[]{TvContract.PreviewPrograms.COLUMN_CHANNEL_ID, TvContract.PreviewPrograms.COLUMN_BROWSABLE},
+                null, null, null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                if (cursor.getInt(1) != 0 && channels.contains(cursor.getLong(0))) return true;
+            }
+        }
+        return false;
     }
 
     /** Takes every game off the home screen, those in the channels of the PCs too. */

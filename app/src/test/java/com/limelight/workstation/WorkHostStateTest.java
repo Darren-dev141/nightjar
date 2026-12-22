@@ -585,7 +585,7 @@ public class WorkHostStateTest {
         transport.arguments.clear();
         state.openTerminal();
         assertTrue(transport.calls.isEmpty());
-        assertEquals("The terminal grant is required for the integrated terminal.", state.lastError());
+        assertEquals("“Integrated terminal” must be on for this device to use the terminal.", state.lastError());
 
         state.applyStatusJson(Json.parseObject(STATUS_JSON));
         state.openTerminal();
