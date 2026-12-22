@@ -24,7 +24,7 @@ Each tab holds what the stream, this device and the PC allow; entries marked And
 
 | Tab | What it holds |
 | --- | --- |
-| Quick | Everyday controls and Instant Replay clips: **Keyboard** (Y, system keyboard; Android), **PC keyboard** (full on-screen PC keyboard; Android), **Mouse** (X, controller mouse), **Overlay** (RB), **Shortcuts** (LB), Touch mode and Zoom (Android), **Send clipboard** and **Get clipboard**, **Save clip** and **Start recording** with a PC that offers Stream DVR ([Instant Replay](console.md#instant-replay)), plus your own [shortcuts](#custom-keyboard-shortcuts) and **Add shortcut**. Rows: clipboard images; on Android Show mouse cursor, Keyboard & mouse, Reset zoom and Picture-in-picture; on desktop Shortcuts & help. |
+| Quick | Everyday controls and Instant Replay clips: **Keyboard** (Y, system keyboard; Android), **PC keyboard** (full on-screen PC keyboard), **Mouse** (X, controller mouse), **Overlay** (RB), **Shortcuts** (LB), Touch mode and Zoom (Android), **Send clipboard** and **Get clipboard**, **Save clip** and **Start recording** with a PC that offers Stream DVR ([Instant Replay](console.md#instant-replay)), plus your own [shortcuts](#custom-keyboard-shortcuts) and **Add shortcut**. Rows: clipboard images; on Android Show mouse cursor, Keyboard & mouse, Reset zoom and Picture-in-picture; on desktop Shortcuts & help. |
 | Picture | **Quality** (live bitrate and frame rate), and on Android Video output, [**Magnifier**](#magnifier) and **Diagnostics**. Rows: [Video size](video-and-latency.md#video-size), [Picture position](video-and-latency.md#picture-position) and **Flip screen 180°** (Android), Automatic stream quality (Android), **Lower bitrate when the network is busy** (**Keep my bitrate** is in **Change bitrate / frame rate**), **Why did my stream stutter?** ([stream health](stream-health.md)), and on desktop the performance overlay, its position, Stream size, Export statistics and the PC's video encoder load when reported. |
 | Audio | **Microphone** and **Party audio** (Couch Party Audio mixer: game/voice balance, voice ducking at Off / Subtle -6 dB / Clear -12 dB, per-guest volume/mute/stereo pan, and PC speaker mirroring for the session owner on hosts advertising `audio.party` / `0x554C`). Rows: the [microphone button](#microphone), the PC's night mode and headphone surround, and on desktop **DualSense USB audio and waveform haptics**. |
 | Controls & PC | Controller, PC, Guests and Power actions in one tab: On-screen controls, Edit controller layout, floating menu button and Controls for this game (Android), **USB devices** ([sharing](sharing.md#usb-devices)), **Controller settings** (opens the [controller editor](#the-controller-editor); asks before leaving the stream while the game stays running), **Session and graphics** ([Rubylight 3.0](console.md#session-and-graphics)), **PC commands**, **Files** ([sharing](sharing.md)), host menu, **Open the PC's web UI**, one-tap **Update host** when a host update is ready, **Guests** ([play together](console.md#play-together)), **Suspend game** / **Resume game** ([Quick Suspend](console.md#quick-suspend)), Reconnect stream and, with a supporting host, End session. |
@@ -258,7 +258,7 @@ A stylus sends its pressure and tilt to hosts that take native pen input. Nightj
 
 ### PC keyboard
 
-**PC keyboard** on the Control Center's Quick page, **Ctrl+Alt+Shift+K** or a finger-tap gesture set to **PC keyboard** opens a full PC keyboard over the bottom of the stream: Esc and F1-F12, the number row, letters, Tab, Caps, Enter, Backspace, Space, arrows, Home, End, PgUp, PgDn, Ins, Del and PrtSc. It is for keys a phone keyboard lacks, such as F-keys, Ctrl combinations and Win. Opening it closes the desktop panel and the system keyboard, and the other way round.
+**PC keyboard** on the Control Center's Quick page, **Ctrl+Alt+Shift+K** or a finger-tap gesture set to **PC keyboard** opens a full PC keyboard over the bottom of the stream: Esc and F1-F12, the number row, letters, Tab, Caps, Enter, Backspace, Space, arrows, Home, End, PgUp, PgDn, Ins, Del and PrtSc. It is for keys a phone keyboard lacks, such as F-keys, Ctrl combinations and Win. Opening it closes the desktop panel and the system keyboard, and the other way round. Nightjar for Windows, Linux and macOS has its own version, described [below](#pc-keyboard-on-windows-linux-and-macos).
 
 - **Modifiers are sticky.** Tap Ctrl, Alt, Shift or Win once to apply it to the next key (blue). Tap Ctrl, Alt or Shift a second time to lock it (amber) and a third time to release it; locked modifiers stay held on the PC until released. Tap Win a second time while armed to press and release the Windows key by itself (for example, to open the Start menu). An Alt that was locked and never combined with a key sends a neutral key first when released, so it does not steal focus to a menu bar.
 - **Keys repeat** while held, like a PC keyboard, and several fingers can press at once.
@@ -285,6 +285,14 @@ While the keyboard is open, controllers and TV remotes steer it and the game get
 With **Nintendo button layout** on, A/B and X/Y swap here as they do in games, and a button you remapped for that controller in the button map does what its target does here (a disabled button does nothing). A TV remote uses the D-pad and OK. A controller that reports its D-pad both as keys and as a hat moves the selection once. This works for Android-mapped and USB-driver controllers alike; [gamepad navigation](gamepad-navigation.md) describes how each type of controller is handled.
 
 On iPhone, iPad and desktop, **View** (**Share** on PlayStation, **−** on Nintendo) opens the switches for the keys. Left and Right choose one, the confirm button changes it, and the back button or Down returns to the keys.
+
+#### PC keyboard on Windows, Linux and macOS
+
+Open and close it with **Ctrl+Alt+Shift+K** (**Control+Option+Shift+K** on a Mac) or **PC keyboard** on the Control Center's Quick page. It has US legends and two sizes: **Standard** has every row from Esc and F1-F12 to the arrows, **Compact** has only the numbers, letters and most-used keys, but larger. The button in its header switches between the two, and the one beside it closes the keyboard.
+
+Ctrl, Alt, Shift and Win work as on Android: tap once for the next key, twice to lock and a third time to release. Click the keys, or steer with a controller: A presses the selected key, B closes, X is Backspace, Y is Space, LB is Shift, RB switches the size and Start is Enter. While it is open, your mouse and keyboard stay with Nightjar; Esc closes it. Closing it, opening the Control Center or leaving the window releases every key it holds.
+
+With **Keyboard follows text fields** on, it also opens by itself for a text field on the PC where your computer has no on-screen keyboard of its own.
 
 ### Keyboard options
 
@@ -509,7 +517,7 @@ Both clients take the same stream hotkeys, as Moonlight's desktop client does. *
 | Ctrl+Alt+Shift+V / Ctrl+Alt+Shift+C | Send this computer's clipboard to the PC / copy the PC's clipboard here. | Desktop |
 | Ctrl+Alt+Shift+X | Toggle fullscreen. | Desktop |
 | Ctrl+Alt+Shift+D | Minimize the window. | Desktop |
-| Ctrl+Alt+Shift+K | Show or hide the PC keyboard. | Android |
+| Ctrl+Alt+Shift+K | Show or hide the PC keyboard. | Both |
 | Ctrl+Alt+Shift+P | Show or hide the local cursor and recapture input if needed. With a mouse attached, **Show mouse cursor** on the Control Center's Quick page does the same. | Android |
 
 On Android, the earlier Ctrl+Alt+Shift+C (cursor) still works while that hotkey is unchanged; the first use says where it moved. Ctrl+Alt+Shift+M, which opened the Control Center on Android before, now switches the mouse mode on both clients.

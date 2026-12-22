@@ -174,11 +174,11 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | Smooth over lost frames (motion cover, `0x5559`) | Yes | Yes | Yes | The last whole frame moves on with the camera while the next ones are missing. Drawn by every path that draws Frame Warp, with it or alone. |
 | Keyboard, mouse and pen | Yes | Yes | Yes | The desktop also sends pen rotation. |
 | Send system keys: In full screen | Yes | Yes | Yes | With **Send system keys** on **In full screen**, Alt+Tab, the Windows key and similar stay with this device while the stream is in a window (Android: split screen or a window). |
-| On-screen PC keyboard | Yes | N/A | N/A | |
+| On-screen PC keyboard | Yes | Yes | Yes | Android adds German and French legends, size, opacity and key repeat; the desktop has a Standard and a Compact size. |
 | Keyboard follows text fields | Yes | Yes | Yes | A setting on both, on by default. Android opens it only after a tap, click or key of the player's own; the desktop opens it for any field, but not while a controller is played with (`controller/play.rs` in `protocol/policy`). |
 | Keyboard layout reported to the PC | Yes | Yes | Yes | |
 | Saved key chords, import and export | Yes | Yes | Yes | Same file format on both clients. |
-| Stream hotkeys, changeable | Yes | Yes | Yes | One table for both clients. Mouse mode, clipboard, fullscreen, minimize and the shortcut list are desktop-only; the PC keyboard and local cursor are Android-only. |
+| Stream hotkeys, changeable | Yes | Yes | Yes | One table for both clients. Mouse mode, clipboard, fullscreen, minimize and the shortcut list are desktop-only; the local cursor is Android-only. |
 
 ## Sharing with your PC
 
