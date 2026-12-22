@@ -76,6 +76,14 @@ impl HostCapabilities {
         self.control_messages.contains(&message_type)
     }
 
+    /// Whether the host takes numbered input (`rubylight_protocol::input_repeat`): direct
+    /// datagrams that repeat what it has not confirmed.
+    pub fn repeats_input(&self) -> bool {
+        self.direct_input
+            && self.sunshine_extensions()
+            && self.supports_control_message(super::wire::ptype::INPUT_REPEAT)
+    }
+
     /// Whether a Sunshine extension message may be sent: a Sunshine host on the encrypted
     /// control stream, as the C checks for every 0x55xx message.
     pub fn sunshine_extensions(&self) -> bool {

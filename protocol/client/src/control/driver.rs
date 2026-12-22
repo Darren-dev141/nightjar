@@ -501,9 +501,10 @@ impl ControlClient {
             for (at, signal) in self.video_signals.drain(..) {
                 apply_video_signal(&mut session, signal, at);
             }
-            self.input.for_each(|data, channel, delivery| {
-                let _ = session.send_input(data, channel, delivery);
-            });
+            self.input
+                .for_each(|message_type, data, channel, delivery| {
+                    let _ = session.send_input_as(message_type, data, channel, delivery);
+                });
             let wake = session.poll(now);
             self.outgoing
                 .extend(std::iter::from_fn(|| session.poll_transmit()));
@@ -528,15 +529,21 @@ impl ControlClient {
             // incoming events so outgoing packets leave in the same turn.
             self.host.flush();
         }
-        match (input_wake, session_wake) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        // After ENet's datagram, so events that travel over ENet alone keep their place.
+        let repeat_wake = self
+            .shared
+            .input_for_transmit(false)
+            .and_then(|mut input| input.queue.poll_repeat(Instant::now()));
+        [input_wake, session_wake, repeat_wake]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Services ENet until it has no event. Returns whether any arrived, or an error.
     fn service(&mut self) -> io::Result<bool> {
         let mut any = false;
+        let mut confirmed = None;
         while let Some(event) = self.host.service()? {
             any = true;
             let now = Instant::now();
@@ -544,6 +551,7 @@ impl ControlClient {
             match event {
                 Event::Receive { packet, .. } => {
                     let _ = session.handle_datagram(now, packet.data());
+                    confirmed = confirmed.max(session.take_input_confirmed());
                 }
                 Event::Disconnect { .. } => {
                     // Before the termination it brings, so whoever reports it can tell.
@@ -556,6 +564,9 @@ impl ControlClient {
             if session.terminated().is_some() {
                 break;
             }
+        }
+        if let Some(seq) = confirmed {
+            self.shared.edit_input().queue.repeat_confirmed(seq);
         }
         Ok(any)
     }

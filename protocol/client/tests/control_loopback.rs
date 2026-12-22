@@ -5,5 +5,7 @@
 mod driver;
 #[path = "control_loopback/host.rs"]
 mod host;
+#[path = "control_loopback/input_loss.rs"]
+mod input_loss;
 #[path = "control_loopback/roaming.rs"]
 mod roaming;
