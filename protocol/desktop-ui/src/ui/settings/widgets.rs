@@ -142,7 +142,7 @@ impl Launcher {
     }
 
     /// The search field, a filled control. Ctrl+F reaches it.
-    pub(super) fn search_field(&mut self, ui: &mut Ui) {
+    pub(super) fn settings_search(&mut self, ui: &mut Ui) {
         const ICON: f32 = 20.0;
         const PAD: f32 = 14.0;
         let keys_named = self.input_source.names_keys();
@@ -288,12 +288,15 @@ impl Launcher {
         ui: &mut Ui,
         sections: &[&'static str],
         layered: bool,
+        place: ListPlace,
         commands: &mut Vec<Command>,
     ) -> (Vec<(&'static str, Id)>, bool) {
         let searching = self.settings_view.searching();
         let mut entries = Vec::new();
-        ui.add_space(SIDE_INSET);
-        ui.spacing_mut().item_spacing.y = space::XS;
+        if place == ListPlace::Side {
+            ui.add_space(SIDE_INSET);
+            ui.spacing_mut().item_spacing.y = space::XS;
+        }
         // Simple first: the sections most people need, then More settings,
         // which unfolds Profiles and the sections of detail under it.
         let mut profiles = false;
@@ -314,13 +317,19 @@ impl Launcher {
             if !fold_drawn && rail_folded(name) {
                 fold_drawn = true;
                 if !searching {
-                    let more = rail_fold_item(ui, open);
+                    let more = rail_fold_item(ui, open, place);
                     self.focus_item(&more, "rail-more", false);
                     toggled = more.clicked();
                 }
                 if open {
-                    let item =
-                        section_item(ui, en("Profiles"), false, Badge::None, egui::Role::Link);
+                    let item = section_item(
+                        ui,
+                        en("Profiles"),
+                        false,
+                        Badge::None,
+                        egui::Role::Link,
+                        place,
+                    );
                     name_for_readers(
                         ui,
                         &item,
@@ -349,17 +358,34 @@ impl Launcher {
             } else {
                 Badge::None
             };
-            let current = !searching && self.settings_view.section == *name;
-            let item = section_item(ui, name, current, badge, egui::Role::Tab);
+            let current =
+                place == ListPlace::Side && !searching && self.settings_view.section == *name;
+            let role = match place {
+                ListPlace::Side => egui::Role::Tab,
+                ListPlace::Page => egui::Role::Link,
+            };
+            let item = section_item(ui, name, current, badge, role, place);
             self.focus_item(&item, &format!("section-{name}"), false);
             entries.push((*name, item.id));
             if item.clicked() {
                 self.settings_view.open(name);
+                // Its page takes the list's place, so the focus goes to its rows.
+                if place == ListPlace::Page {
+                    self.settings_view.focus_rows = true;
+                    self.settings_view.to_top = true;
+                }
             }
         }
         // Nothing folds on an Apple TV (`rail_folded`): Profiles closes the list.
         if !fold_drawn && !searching {
-            let item = section_item(ui, en("Profiles"), false, Badge::None, egui::Role::Link);
+            let item = section_item(
+                ui,
+                en("Profiles"),
+                false,
+                Badge::None,
+                egui::Role::Link,
+                place,
+            );
             name_for_readers(
                 ui,
                 &item,
@@ -372,7 +398,9 @@ impl Launcher {
         if toggled {
             self.toggle_more_settings(commands);
         }
-        ui.add_space(SIDE_INSET);
+        if place == ListPlace::Side {
+            ui.add_space(SIDE_INSET);
+        }
         (entries, profiles)
     }
 }
@@ -780,6 +808,15 @@ pub(super) fn chosen(ui: &Ui) -> bool {
     })
 }
 
+/// Where the list of sections stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ListPlace {
+    /// Beside the rows, the open section marked.
+    Side,
+    /// A page of its own on a narrow window, each entry leading to its section's.
+    Page,
+}
+
 /// What a section's entry says on its right.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Badge {
@@ -825,8 +862,9 @@ fn badge_count(badge: Badge) -> Option<usize> {
     }
 }
 
-/// A line of the list beside the rows: an icon, a name and a count at its end. The current one stands on
-/// the neutral selected fill.
+/// A line of the list of sections: an icon, a name and a count at its end. Beside the rows the current one
+/// stands on the neutral selected fill; on a page of their own they share one surface and point onwards.
+#[allow(clippy::too_many_arguments)]
 fn list_item(
     ui: &mut Ui,
     icon: Icon,
@@ -834,16 +872,24 @@ fn list_item(
     current: bool,
     ink: Color32,
     count: Option<usize>,
+    place: ListPlace,
+    leads_on: bool,
 ) -> Response {
-    const PAD: f32 = 14.0;
     const ICON: f32 = 20.0;
     const GAP: f32 = 12.0;
-    let width = ui.max_rect().width() - 2.0 * SIDE_INSET;
-    let (_, slot) = ui.allocate_space(vec2(ui.available_width(), SIDE_ITEM_H));
-    let rect = Rect::from_min_size(
-        Pos2::new(ui.max_rect().left() + SIDE_INSET, slot.top()),
-        vec2(width, SIDE_ITEM_H),
-    );
+    const ONWARDS: f32 = 18.0;
+    let page = place == ListPlace::Page;
+    let pad = if page { 18.0 } else { 14.0 };
+    let rect = if page {
+        surface_row(ui, design_tokens::SIZE_ROW_HEIGHT, pad + ICON + GAP)
+    } else {
+        let width = ui.max_rect().width() - 2.0 * SIDE_INSET;
+        let (_, slot) = ui.allocate_space(vec2(ui.available_width(), SIDE_ITEM_H));
+        Rect::from_min_size(
+            Pos2::new(ui.max_rect().left() + SIDE_INSET, slot.top()),
+            vec2(width, SIDE_ITEM_H),
+        )
+    };
     let response = ui
         .interact(rect, ui.next_auto_id(), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -851,21 +897,30 @@ fn list_item(
     let ctx = ui.ctx();
     let feel = glass::feel(ctx, &response, 1.0, 1.0);
     let lit = current || feel.hovered || feel.focused;
-    let ink = if lit { *ON_SURFACE } else { ink };
+    let ink = if lit || page { *ON_SURFACE } else { ink };
     let r = f32::from(radius::CONTROL);
     let mut shapes = Vec::new();
     if current {
         Tone::Selected.paint(&mut shapes, ctx, rect, r);
     } else {
-        paint_lift(&mut shapes, ctx, rect, r, feel.lift);
+        let lit = if page { rect.shrink(4.0) } else { rect };
+        paint_lift(&mut shapes, ctx, lit, r, feel.lift);
     }
     let y = rect.center().y;
     let glyph = Rect::from_min_size(
-        Pos2::new(rect.left() + PAD, y - ICON / 2.0),
+        Pos2::new(rect.left() + pad, y - ICON / 2.0),
         Vec2::splat(ICON),
     );
     shapes.extend(icons::shapes(icon, glyph, ink));
-    let mut right = rect.right() - PAD;
+    let mut right = rect.right() - pad;
+    if page && leads_on {
+        let at = Rect::from_min_size(
+            Pos2::new(right - ONWARDS, y - ONWARDS / 2.0),
+            Vec2::splat(ONWARDS),
+        );
+        shapes.extend(icons::shapes(Icon::Right, at, *ON_SURFACE_VARIANT));
+        right = at.left() - GAP;
+    }
     if let Some(count) = count {
         let count = ui.painter().layout_no_wrap(
             count.to_string(),
@@ -881,7 +936,7 @@ fn list_item(
     let font = if current && high_contrast() {
         bold(text::CONTROL)
     } else {
-        semibold(text::CONTROL)
+        semibold(if page { text::BODY } else { text::CONTROL })
     };
     let mut job = egui::text::LayoutJob::simple_singleline(words.to_owned(), font, ink);
     job.wrap = egui::text::TextWrapping::truncate_at_width((right - left).max(1.0));
@@ -889,7 +944,8 @@ fn list_item(
     let at = Pos2::new(left, y - name.size().y / 2.0);
     shapes.push(egui::Shape::galley(at, name, ink));
     ui.painter().extend(shapes);
-    focus_ring(ui, rect, &response, radius::CONTROL);
+    let ring = if page { rect.shrink(4.0) } else { rect };
+    focus_ring(ui, ring, &response, radius::CONTROL);
     response
 }
 
@@ -901,6 +957,7 @@ pub(super) fn section_item(
     current: bool,
     badge: Badge,
     role: egui::Role,
+    place: ListPlace,
 ) -> Response {
     let words = tr(name);
     let ink = match badge {
@@ -909,7 +966,16 @@ pub(super) fn section_item(
         Badge::None | Badge::Set(_) => *ON_SURFACE_VARIANT,
     };
     let count = badge_count(badge);
-    let response = list_item(ui, section_icon(name), words, current, ink, count);
+    let response = list_item(
+        ui,
+        section_icon(name),
+        words,
+        current,
+        ink,
+        count,
+        place,
+        true,
+    );
     let said = badge_said(words, badge);
     response.widget_info(|| egui::WidgetInfo::selected(role, true, current, &said));
     response
@@ -917,35 +983,29 @@ pub(super) fn section_item(
 
 /// "More settings" in the list beside the rows: an entry without a page, with a chevron where a
 /// section has its icon, down to unfold Profiles and the sections of detail and up to fold them.
-pub(super) fn rail_fold_item(ui: &mut Ui, open: bool) -> Response {
+pub(super) fn rail_fold_item(ui: &mut Ui, open: bool, place: ListPlace) -> Response {
     let words = tr("More settings");
     let icon = if open { Icon::Up } else { Icon::Down };
-    let response = list_item(ui, icon, words, false, *ON_SURFACE_VARIANT, None);
+    let response = list_item(
+        ui,
+        icon,
+        words,
+        false,
+        *ON_SURFACE_VARIANT,
+        None,
+        place,
+        false,
+    );
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, words));
     response
 }
 
-/// A section, preset or other choice of several in a line, where there is no room for the list beside the
-/// rows: the current one is a stronger neutral.
+/// A preset or another choice of several in a line: the current one is a stronger neutral.
 pub(super) fn section_chip(ui: &mut Ui, name: &str, current: bool, size: Size) -> Response {
-    section_chip_with(ui, name, current, Badge::None, None, size)
-}
-
-/// [`section_chip`] with a count, or a chevron when it unfolds more of them.
-pub(super) fn section_chip_with(
-    ui: &mut Ui,
-    name: &str,
-    current: bool,
-    badge: Badge,
-    chevron: Option<bool>,
-    size: Size,
-) -> Response {
     let words = tr(name);
     let tone = if current { Tone::Selected } else { Tone::Quiet };
-    let icon = chevron.map(|open| if open { Icon::Up } else { Icon::Down });
-    let response = button_with(ui, None, icon, words, badge_count(badge), tone, size);
-    let said = badge_said(words, badge);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, current, &said));
+    let response = button(ui, None, words, tone, size);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, current, words));
     response
 }
 

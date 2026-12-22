@@ -45,6 +45,7 @@ fn keeping_hdr_persists_the_current_choice_only_in_the_open_scope() {
             }
         }
         f.settle();
+        open_page(&mut f, "Video");
         let keep = action(&f, &format!("Keep this value, HDR, Off, {scope}"));
         assert!(
             keep.height() >= 36.0 && keep.left() >= 0.0 && keep.right() <= width,
@@ -68,6 +69,9 @@ fn keeping_hdr_persists_the_current_choice_only_in_the_open_scope() {
                 })
                 .hdr
         );
+        if f.l.settings_view.stacked {
+            assert!(f.press(Key::Escape).is_empty(), "first back to the list");
+        }
         let back = f.press(Key::Escape);
         assert!(back.iter().any(|command| match command {
             Command::SaveHostSettings(id) => scope == "For this PC" && *id == pc,
@@ -86,6 +90,7 @@ fn controller_keeps_then_resets_a_whole_choice_without_losing_focus() {
         let pc = f.hosts.list[0].id;
         f.l.open_host_settings(pc, &f.hosts.list[0]);
         f.settle();
+        open_page(&mut f, "Video");
         f.press(if width < 520.0 {
             Key::ArrowRight
         } else {
@@ -138,6 +143,7 @@ fn controller_can_reset_the_value_it_just_selected_in_each_scope() {
             }
         }
         f.settle();
+        open_page(&mut f, "Video");
         pad_press(&mut f, Key::ArrowDown);
         assert!(
             focus_shows(&f, "120 fps"),

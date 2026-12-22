@@ -1580,7 +1580,7 @@ fn draw_wake_relay_row(
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(tr("Wake relay actions"))
-                    .font(regular(text::CAPTION))
+                    .font(regular(text::LABEL))
                     .color(ON_SURFACE_VARIANT),
             );
             ui.add_space(space::S);
