@@ -7,7 +7,9 @@
 //!
 //! - Each transition gets the next number of its ENet channel. It travels over ENet as before,
 //!   reliable and ordered, now in a [`INPUT_REPEAT_MESSAGE_TYPE`] message with its number, and
-//!   also in a log at the front of every direct datagram until the host confirms it.
+//!   also in a log at the front of every direct datagram until the host confirms it. The message
+//!   leaves alone and the first datagram [`FIRST_COPY_MS`] later: Wi-Fi can hold two packets sent
+//!   together back for some milliseconds, and the press with them.
 //! - Each state carries how many transitions of its channel came before it. The host applies it
 //!   only after exactly those, so an old state never undoes a release and a new one never
 //!   overtakes a press. A repeated report is applied once: it names itself by a small count.
@@ -71,6 +73,9 @@ pub const TRIGGER_PULLED: u8 = 128;
 /// Below this it counts as let go. In between it stays what it was: one held near half pull
 /// jitters by a step or two, and must not be pulled and let go all the time.
 pub const TRIGGER_LET_GO: u8 = 96;
+/// How long after a transition's message its first two copies follow, each after the one before.
+/// A Retroid's Wi-Fi brought a message alone in 2 ms and one with a datagram right behind it in 6.
+pub const FIRST_COPY_MS: u32 = 2;
 /// The longest packet the log repeats; a longer transition travels over ENet alone.
 pub const MAX_LOGGED_BYTES: usize = 48;
 /// The longest packet a message can carry.
@@ -299,6 +304,11 @@ pub struct Sender {
     fresh: bool,
     /// Datagrams since then.
     repeats: u32,
+    /// Every transition in the log came since the last datagram: their messages are the first
+    /// copies on their way, not behind ones the host may still wait for.
+    alone: bool,
+    /// Copies still to come [`FIRST_COPY_MS`] apart.
+    early: u8,
     scratch: Vec<u8>,
 }
 
@@ -314,6 +324,8 @@ impl Default for Sender {
             total_since: 0,
             fresh: false,
             repeats: 0,
+            alone: false,
+            early: 0,
             scratch: Vec::with_capacity(MAX_LOGGED_ENTRY),
         }
     }
@@ -327,6 +339,7 @@ impl Sender {
         if slot >= CHANNELS || packet.is_empty() || packet.len() > MAX_EVENT_BYTES {
             return false;
         }
+        self.alone = self.log.is_empty() || self.alone && self.fresh;
         self.counts[slot] += 1;
         let number = self.counts[slot];
         let entry = Entry {
@@ -439,10 +452,29 @@ impl Sender {
         self.fresh
     }
 
-    /// How long after the last datagram to repeat it; None with nothing to repeat.
+    /// The messages of the new transitions just left. True if they do for now, and the first
+    /// datagram waits for [`Self::repeat_after_ms`]; false if it must go at once, because the
+    /// host may lack an earlier transition too.
+    pub fn left_in_messages(&mut self) -> bool {
+        if !self.fresh || !self.alone || self.log.is_empty() {
+            return false;
+        }
+        self.fresh = false;
+        self.repeats = 0;
+        self.early = 2;
+        true
+    }
+
+    /// How long after the last datagram, or after [`Self::left_in_messages`], to send the next;
+    /// None with nothing to repeat.
     pub fn repeat_after_ms(&self) -> Option<u32> {
-        self.pending()
-            .then(|| repeat_after_ms(self.repeats, !self.log.is_empty()))
+        self.pending().then(|| {
+            if self.early != 0 && !self.log.is_empty() {
+                FIRST_COPY_MS
+            } else {
+                repeat_after_ms(self.repeats, !self.log.is_empty())
+            }
+        })
     }
 
     /// Writes the plaintext of the datagram `seq`: the oldest unconfirmed transitions that fit,
@@ -497,11 +529,14 @@ impl Sender {
             }
         }
         self.states.retain(|state| !state.once);
-        self.repeats = if self.fresh {
-            0
+        if self.fresh {
+            self.repeats = 0;
+            self.early = 0;
+        } else if self.early != 0 {
+            self.early -= 1;
         } else {
-            self.repeats.saturating_add(1)
-        };
+            self.repeats = self.repeats.saturating_add(1);
+        }
         self.fresh = false;
         true
     }

@@ -234,10 +234,10 @@ fn stop(
     assert_eq!(running.join().unwrap(), Outcome::Stopped);
 }
 
-/// On a good line a press counts when it is made: its message or its first datagram brings it,
-/// and no repeat, 4 ms later, is ever the one that does.
+/// On a good line a press counts when it is made, and it leaves as one packet: with a second one
+/// right behind it Wi-Fi can hold both back for milliseconds.
 #[test]
-fn a_press_counts_with_its_first_copy_on_a_good_line() {
+fn a_press_leaves_alone_and_counts_at_once_on_a_good_line() {
     const PRESSES: usize = 100;
     let mut host = listening();
     let address = host.host.socket().socket.local_addr().unwrap();
@@ -270,17 +270,22 @@ fn a_press_counts_with_its_first_copy_on_a_good_line() {
             counted.push(Instant::now());
         }
     };
+    let mut message_at = None;
+    let mut together = 0;
     let deadline = Instant::now() + Duration::from_secs(20);
     while !player.is_finished() || receiver.confirmed() == 0 {
         host.pump();
         for (_, kind, payload) in std::mem::take(&mut host.received) {
             if kind == INPUT_REPEAT_MESSAGE_TYPE {
                 receiver.message(&payload, &mut take).unwrap();
+                message_at = Some(Instant::now());
             }
         }
         let mut confirm = Confirm::No;
         for wire in std::mem::take(&mut host.host.socket_mut().direct) {
             let (seq, plain) = open(&cipher, &wire);
+            let after = message_at.take().map(|at| at.elapsed());
+            together += usize::from(after.is_some_and(|after| after < Duration::from_millis(1)));
             confirm = confirm.max(receiver.datagram(seq, &plain, &mut take).unwrap());
         }
         if confirm != Confirm::No {
@@ -294,6 +299,8 @@ fn a_press_counts_with_its_first_copy_on_a_good_line() {
     }
     let made = player.join().unwrap();
     stop(&mut host, &handle, running);
+    // A busy PC can bring some together that left apart.
+    assert!(together < PRESSES / 4, "{together} with a datagram behind");
     // The last one may still have been on its way.
     assert!(counted.len() + 1 >= made.len(), "{} counted", counted.len());
     let mut took: Vec<_> = made.iter().zip(&counted).map(|(m, c)| *c - *m).collect();

@@ -347,7 +347,19 @@ impl World {
                 assert!(self.sender.state(SENSOR, &packet, false));
             }
         }
-        self.send_direct();
+        self.send_new();
+    }
+
+    /// What the control thread does with something new: a transition's message goes alone.
+    fn send_new(&mut self) {
+        if self.link.enet && self.link.direct && self.sender.left_in_messages() {
+            let wait = self.sender.repeat_after_ms().expect("a copy follows");
+            // The timer of the datagram before counts no more.
+            self.seq += 1;
+            self.at(self.now + u64::from(wait) * 1000, Event::Repeat(self.seq));
+        } else {
+            self.send_direct();
+        }
     }
 
     fn host_datagram(&mut self, seq: u32, body: &[u8]) {
@@ -549,6 +561,48 @@ fn most_datagrams_make_the_host_current() {
     world.run(20_000_000);
     assert_eq!(world.host, world.hands);
     assert!(world.checked > 600, "{} of {}", world.checked, world.seq);
+}
+
+/// The first datagram of a press waits only while its message is all the host can lack.
+#[test]
+fn a_press_leaves_alone_unless_an_earlier_one_is_still_unconfirmed() {
+    let mut sender = Sender::default();
+    let (mut message, mut body) = (Vec::new(), Vec::new());
+    let pad = |buttons| pad_packet(0, Pad { buttons, stick: 0 });
+    // A stick report the host has not confirmed is nothing a press waits for.
+    assert!(sender.state(
+        GAMEPAD,
+        &pad_packet(
+            0,
+            Pad {
+                buttons: 0,
+                stick: 9
+            }
+        ),
+        true
+    ));
+    assert!(!sender.left_in_messages());
+    assert!(sender.write(1, &mut body));
+    // Two events of one pass share ENet's datagram.
+    assert!(sender.transition(GAMEPAD, &pad(1), &mut message));
+    assert!(sender.transition(KEYBOARD, &key_packet(65, true), &mut message));
+    assert!(sender.left_in_messages());
+    assert!(!sender.left_in_messages(), "nothing new");
+    let mut waits = Vec::new();
+    for seq in 2..5 {
+        waits.extend(sender.repeat_after_ms());
+        assert!(sender.write(seq, &mut body));
+        assert_eq!(body[0], 2);
+    }
+    assert_eq!(waits, [FIRST_COPY_MS, FIRST_COPY_MS, 4]);
+    // The host may still wait for those, so the release's datagram goes with its message.
+    assert!(sender.transition(GAMEPAD, &pad(0), &mut message));
+    assert!(!sender.left_in_messages());
+    assert!(sender.write(5, &mut body));
+    assert_eq!((body[0], sender.repeat_after_ms()), (3, Some(4)));
+    sender.confirmed(5);
+    assert!(sender.transition(GAMEPAD, &pad(1), &mut message));
+    assert!(sender.left_in_messages());
 }
 
 #[test]
@@ -970,7 +1024,7 @@ fn press_delays(link: Link, stick_every: u64, presses: usize, seed: u64) -> (Vec
             world.run(at);
             pad.buttons = down;
             world.transition(GAMEPAD, &pad_packet(0, pad));
-            world.send_direct();
+            world.send_new();
             let number = 2 * n as u32 + 2 - u32::from(down);
             let sent = world.now;
             let mut step = sent;
@@ -1046,7 +1100,7 @@ fn a_press_waits_milliseconds_not_resends() {
                     after.2
                 );
                 assert!(after.0 <= before.0 + 0.001);
-                // Two copies at once, then one more every 4 ms.
+                // One copy at once, two more 2 ms apart, then one every 4 ms.
                 assert!(after.1 <= 4.2, "99 % of presses wait at most one repeat");
                 assert!(after.2 <= 16.2, "the unluckiest: {after:?}");
             }

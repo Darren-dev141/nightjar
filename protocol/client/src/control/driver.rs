@@ -544,10 +544,11 @@ impl ControlClient {
             self.host.flush();
         }
         // After ENet's datagram, so events that travel over ENet alone keep their place.
+        let messages_left = !self.host.peer(self.peer).has_unsent_reliable();
         let repeat_wake = self
             .shared
             .input_for_transmit(false)
-            .and_then(|mut input| input.queue.poll_repeat(Instant::now()));
+            .and_then(|mut input| input.queue.poll_repeat(Instant::now(), messages_left));
         [input_wake, session_wake, repeat_wake]
             .into_iter()
             .flatten()
