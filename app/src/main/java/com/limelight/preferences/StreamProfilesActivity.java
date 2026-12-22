@@ -56,6 +56,7 @@ public class StreamProfilesActivity extends NightjarActivity {
                             .setPositiveButton(android.R.string.ok, null).create());
                     return true;
                 });
+        SubPage.dress(findViewById(R.id.page_toolbar));
         if (state == null) {
             getFragmentManager().beginTransaction().replace(content.getId(), new ProfilesFragment()).commit();
         }
