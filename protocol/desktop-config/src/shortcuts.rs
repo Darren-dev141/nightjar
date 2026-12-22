@@ -93,8 +93,13 @@ pub fn save(
     name: &str,
     chord: &str,
 ) -> Result<(), String> {
+    // The time in a new one's ID: another window may add one before either sees the other's, and
+    // the two would be one in the file.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
     shortcuts
-        .save_chord(id, name, chord, "desktop")
+        .save_chord(id, name, chord, &format!("desktop-{now:x}"))
         .map(drop)
         .map_err(|e| error_text(&e))
 }

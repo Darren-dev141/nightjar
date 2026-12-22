@@ -246,3 +246,39 @@ fn the_pc_list_keeps_what_both_windows_did_to_it() {
     assert!(saved.contains(&theirs[1]));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn shortcuts_added_in_two_windows_are_all_kept_up_to_the_limit() {
+    use crate::shortcuts::save;
+    let (dir, launcher, stream) = windows("shortcuts");
+    let mut ours = launcher.shortcuts();
+    save(&mut ours, None, "Tasks", "CTRL + SHIFT + ESC").unwrap();
+    save(&mut ours, None, "Desktop", "WIN + D").unwrap();
+    launcher.save_shortcuts(&ours).unwrap();
+
+    // The settings page sorts and adds; the stream menu of the other window deletes and adds.
+    let mut theirs = stream.shortcuts();
+    let (tasks, desktop) = (ours.data[0].id.clone(), ours.data[1].id.clone());
+    ours.move_to(&desktop, 0).unwrap();
+    save(&mut ours, None, "Capture", "PRINTSCREEN").unwrap();
+    launcher.save_shortcuts(&ours).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    theirs.remove(&tasks).unwrap();
+    save(&mut theirs, None, "Close", "ALT + F4").unwrap();
+    save(&mut theirs, None, "Lock", "WIN + L").unwrap();
+    stream.save_shortcuts(&theirs).unwrap();
+    let names = |store: &Store| -> Vec<String> {
+        let saved = store.shortcuts().data.into_iter();
+        saved.map(|shortcut| shortcut.name).collect()
+    };
+    let restarted = Store::at(dir.clone()).unwrap();
+    assert_eq!(names(&restarted), ["Desktop", "Close", "Lock", "Capture"]);
+
+    // Together they may be more than the file takes: the save says so and the file stays.
+    for n in 0..29 {
+        save(&mut ours, None, &format!("Mine {n}"), "F1").unwrap();
+    }
+    assert!(launcher.save_shortcuts(&ours).is_err());
+    assert_eq!(names(&restarted), ["Desktop", "Close", "Lock", "Capture"]);
+    std::fs::remove_dir_all(dir).ok();
+}

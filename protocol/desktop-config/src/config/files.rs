@@ -35,6 +35,9 @@ pub(super) struct Kind {
     pub tidy: Option<fn(&mut Value)>,
     /// Puts what `saved` holds and this version doesn't know into the value that replaces it.
     pub keep: Option<fn(saved: &Value, now: &mut Value)>,
+    /// The last touch on a file that holds the changes of two windows, or why this version must not
+    /// write it.
+    pub check: Option<fn(&mut Value) -> Result<(), String>>,
 }
 
 /// What this window last read or saved of a file.
@@ -204,8 +207,12 @@ impl Files {
                 if let Some(tidy) = kind.tidy {
                     tidy(&mut saved);
                 }
-                let merged = merge(&kind.rule, Some(&seen.value), Some(&now), Some(&saved));
-                (merged.unwrap_or_else(|| now.clone()), false)
+                let mut merged = merge(&kind.rule, Some(&seen.value), Some(&now), Some(&saved))
+                    .unwrap_or_else(|| now.clone());
+                if let Some(check) = kind.check {
+                    check(&mut merged).map_err(io::Error::other)?;
+                }
+                (merged, false)
             }
             (Some(Ok(saved)), _) => {
                 let mut value = now.clone();

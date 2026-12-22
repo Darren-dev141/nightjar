@@ -8,7 +8,7 @@ use nightjar_policy::http::NativeLibrary;
 use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
-use super::kinds::{HOSTS, PROFILES, SETTINGS};
+use super::kinds::{HOSTS, PROFILES, SETTINGS, SHORTCUTS};
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
 pub use crate::{downloads_dir, register_internet_hook};
@@ -753,8 +753,15 @@ impl Store {
     }
 
     pub fn shortcuts(&self) -> crate::shortcuts::Shortcuts {
+        let mut text = None;
+        let shortcuts = self.read_shortcuts(&mut text);
+        self.files.has_read(&SHORTCUTS, &shortcuts, text);
+        shortcuts
+    }
+
+    fn read_shortcuts(&self, contents: &mut Option<String>) -> crate::shortcuts::Shortcuts {
         use std::io::Read as _;
-        let path = self.dir.join("shortcuts.json");
+        let path = self.dir.join(SHORTCUTS.name);
         let file = match std::fs::File::open(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -781,7 +788,9 @@ impl Store {
             self.leave_as_it_is(&path);
             return crate::shortcuts::Shortcuts::default();
         }
-        match crate::shortcuts::parse(&text) {
+        let parsed = crate::shortcuts::parse(&text);
+        *contents = Some(text);
+        match parsed {
             Ok(shortcuts) => shortcuts,
             Err(e) => {
                 eprintln!("nightjar: {} can't be read whole: {e}", path.display());
@@ -810,7 +819,7 @@ impl Store {
     }
 
     pub fn save_shortcuts(&self, shortcuts: &crate::shortcuts::Shortcuts) -> std::io::Result<()> {
-        self.write(&self.dir.join("shortcuts.json"), shortcuts)
+        self.save(&SHORTCUTS, shortcuts)
     }
 
     /// The user's changes to the stream hotkeys, by action ID (nightjar-policy's `HotkeyBindings`),

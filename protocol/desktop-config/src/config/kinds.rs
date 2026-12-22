@@ -35,6 +35,7 @@ pub(super) static SETTINGS: Kind = Kind {
     rule: SETTINGS_RULE,
     tidy: Some(tidy_settings),
     keep: Some(keep_newer_settings),
+    check: None,
 };
 
 pub(super) static PROFILES: Kind = Kind {
@@ -55,6 +56,7 @@ pub(super) static PROFILES: Kind = Kind {
     },
     tidy: Some(tidy_profiles),
     keep: None,
+    check: None,
 };
 
 pub(super) static HOSTS: Kind = Kind {
@@ -88,6 +90,26 @@ pub(super) static HOSTS: Kind = Kind {
     },
     tidy: Some(tidy_hosts),
     keep: None,
+    check: None,
+};
+
+pub(super) static SHORTCUTS: Kind = Kind {
+    name: "shortcuts.json",
+    rule: Rule::Fields {
+        named: &[(
+            "data",
+            Rule::Entries {
+                id: |shortcut| shortcut["id"].to_string(),
+                entry: &Rule::Whole,
+                comes_back: |_, _| true,
+            },
+        )],
+        together: &[],
+    },
+    tidy: None,
+    keep: None,
+    // Together the two windows' shortcuts may be more than the file takes.
+    check: Some(|merged| crate::shortcuts::parse(&merged.to_string()).map(drop)),
 };
 
 /// A list of names, each there or not.
