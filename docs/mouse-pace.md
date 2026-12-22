@@ -57,7 +57,8 @@ events, once per refresh.
 While V-Sync holds the loop in the present it changes nothing, so it lends the filter what it
 decides with for that time (`DirectMotion::presenting`, `DirectMotion::lend`): whether keys are the
 PC's (captured, focused, menu hidden) and the settings that map them, whether clicks are (the same
-with a relative pointer), whether controllers send, and its controllers themselves. Meanwhile a
+with nothing of Nightjar's under the pointer), whether controllers send, and its controllers
+themselves. Meanwhile a
 thread calls `SDL_UpdateJoysticks` every millisecond, as SDL does while the loop waits for events,
 so controller events go through the filter on that thread; `Gamepads::handle` turns them into what
 the PC gets, the same code the loop runs. Clicks of a captured mouse already come from SDL's raw
@@ -77,6 +78,14 @@ input still reports it, so the PC would get it too. Without the grab keys stay o
 - The UI is unchanged: outside the present, and with the menu open, everything goes through the
   loop; stream shortcuts, F12, Escape and B in the menu, holding Guide and the quit combo work as
   they did.
+- Desktop pointer (absolute) mode: the loop also lends where the picture is, and the filter sends
+  each move as a position before the click that follows it. A move the loop has not sent yet holds
+  later positions and clicks back. The filter leaves the pointer alone while something of
+  Nightjar's can be under it (the launch curtain, the on-screen keyboard, the wheel, the agent
+  banner, the floating button), while a warp's own motion is still to come, and while the next
+  motion switches automatic mouse mode to relative input: those are the loop's decisions. Automatic
+  mode learns of the positions sent before it reads the PC's next cursor state, which may answer
+  them.
 - Locks: the filter may run under SDL's joystick lock, so it only tries the lent state's lock and
   leaves the event to the loop when it is taken (while the loop draws with its controllers).
 
