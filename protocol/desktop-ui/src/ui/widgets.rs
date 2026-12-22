@@ -1328,9 +1328,10 @@ impl<'a> Combo<'a> {
                 }
                 crate::gui::follow_focus_under(ui, "combo-list", 0.0);
                 let contents = add(ui);
-                // Space also picks an option. Close only when it was pressed inside the list,
-                // so Space on the button can still open it.
-                if ui.input(|i| i.key_pressed(Key::Space))
+                // egui closes the list only on the pointer's click. Enter (a controller's A) and Space
+                // pick an option too. Close only when it was pressed inside the list, so the same key
+                // on the button can still open it.
+                if ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space))
                     && let Some(id) = ui.memory(|m| m.focused())
                     && ui
                         .ctx()

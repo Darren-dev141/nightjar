@@ -229,7 +229,10 @@ impl Streaming {
                         Ok(kbps) => {
                             self.client_took_bitrate = true;
                             self.facts.bitrate_kbps = i32::try_from(kbps).unwrap_or(i32::MAX);
-                            self.bitrate_kbps = kbps;
+                            // Moved on since: the slider keeps where it stands.
+                            if self.bitrate_kbps == requested {
+                                self.bitrate_kbps = kbps;
+                            }
                             if let Some(rates) = &mut self.rate_change {
                                 rates.bitrate_set(kbps, self.started.elapsed().as_millis() as u64);
                             }
@@ -294,6 +297,9 @@ impl Streaming {
                 | Notice::WaitingFor(_)
                 | Notice::Started => {}
             }
+        }
+        if self.bitrate_again && !self.bitrate_busy {
+            self.set_bitrate();
         }
         self.poll_guests();
         self.poll_party_audio();
