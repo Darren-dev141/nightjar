@@ -81,6 +81,12 @@ pub(super) fn wake_timed_out(host: u64, name: &str) -> Dialog {
     }
 }
 
+/// Whether a game may start. One that waited for its PC to wake can come up to 90 seconds after the
+/// press, when another app has the TV's picture and decoder: that player went on to something else.
+pub(super) fn may_start(background: bool) -> bool {
+    !background
+}
+
 /// The app a launch starts: the PC's list has it, or a resume goes back into the game the PC runs
 /// although its list does not (a game started on the PC itself, a list that could not be read).
 pub(super) fn app_to_launch(
@@ -492,6 +498,10 @@ impl<'a> App<'a> {
                     crate::pages::open_coop(&mut self.launcher.coop, host, client, waker);
                 }
             }
+            Command::TestConnection => {
+                let waker = self.page_waker();
+                self.launcher.test_connection(waker);
+            }
             Command::PinAddress { host, address } => {
                 if let Some(uuid) = self.uuid_of(host) {
                     self.hosts.pin_address(&uuid, address.as_deref());
@@ -755,6 +765,7 @@ impl<'a> App<'a> {
             .hosts
             .save_and_reload(|| self.store.save_hosts(&records));
         if let Err(e) = saved {
+            self.hosts.keep_unsaved(&records);
             self.save_failed("the PCs", &e);
         }
     }
@@ -823,6 +834,10 @@ impl<'a> App<'a> {
         recovery: Option<Recovery>,
     ) {
         if self.connecting.is_some() || self.running.is_some() {
+            return;
+        }
+        if !may_start(self.background) {
+            logf!("another app is in front: the game is not started");
             return;
         }
         let Some(h) = self.model.get(host) else {
