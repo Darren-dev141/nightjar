@@ -71,6 +71,8 @@ mod tests {
             "ds4",
             "ds5",
             "vhf",
+            // Only the PC's owner chooses this one: every program there reads it.
+            "xinput_x360",
             "bogus",
         ] {
             assert_eq!(parse_gamepad_choice(Some(ignored)), None, "{ignored}");
