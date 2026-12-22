@@ -401,7 +401,9 @@ final class MediaCodecDecodeLoop {
      */
     int beforeDecodeUnit(int decodeUnitLength, int frameNumber, int frameType,
                          char frameHostProcessingLatency, long receiveTimeUs,
-                         long receiveTimeNs, long presentationTimeUs) {
+                         long receiveTimeNs, long presentationTimeUs, long enqueueTimeUs) {
+        // An IDR's parameter sets come first, each far too small to count.
+        r.telemetry.onCompletePicture(decodeUnitLength, receiveTimeUs, enqueueTimeUs);
         // A frame's first unit (an IDR's VPS or SPS, or its picture): the frame may be the first at
         // a size the UI asked for.
         boolean restartForSize = frameNumber != r.lastFrameNumber && r.reconfigure.applyStreamChanges();

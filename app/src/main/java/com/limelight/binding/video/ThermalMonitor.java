@@ -24,6 +24,7 @@ public final class ThermalMonitor {
     private long lastPollMs = -POLL_MS;
     private int level = NORMAL;
     private float headroom = Float.NaN;
+    private boolean statusSeen;
 
     public ThermalMonitor(Context context) {
         powerManager = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ?
@@ -41,10 +42,20 @@ public final class ThermalMonitor {
                 // NaN means unsupported or polled too soon; keep the last reading.
                 if (!Float.isNaN(forecast)) headroom = forecast;
             }
-            level = levelFor(headroom, powerManager.getCurrentThermalStatus());
+            int status = powerManager.getCurrentThermalStatus();
+            statusSeen |= status != PowerManager.THERMAL_STATUS_NONE;
+            level = levelFor(headroom, status);
         } catch (RuntimeException ignored) {
         }
         return level;
+    }
+
+    /**
+     * Whether this device really reports its temperature. Without a sensor behind it, Android answers "none" for good,
+     * which would read as always cool.
+     */
+    public synchronized boolean reports() {
+        return statusSeen || headroom >= 0;
     }
 
     /** Last forecast headroom, or NaN when the phone does not report one. */

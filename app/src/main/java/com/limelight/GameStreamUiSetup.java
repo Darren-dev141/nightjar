@@ -621,7 +621,7 @@ final class GameStreamUiSetup {
         }
         if (mediaStream && !game.decoderRenderer.isAvcSupported()) {
             if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
-            conn.streamFailed = true;
+            conn.streamFailed = conn.endedWithError = true;
             game.displayedFailureDialog = true;
             game.streamRecovery.showUnavailableStart(R.string.stream_h264_decoder_missing);
             return true;

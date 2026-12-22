@@ -113,6 +113,8 @@ public final class StreamTips {
     /** A stream ended, with an error or without. */
     public static void ended(boolean failed) {
         lastFailed = failed;
+        // Home may be in front already: a stream stops after the screen under it came back.
+        added();
     }
 
     /** Main thread. */

@@ -127,7 +127,7 @@ public final class SimpleProfile {
      * counts only when a decoder that is not software supports it, and HDR only when that decoder's profile is a
      * 10-bit HDR one. The decoder benchmark is a decode time, not a sustained rate, so it does not cap the stream.
      */
-    private static Codecs codecs() {
+    static Codecs codecs() {
         Codecs known = cachedCodecs;
         if (known != null) return known;
         synchronized (SimpleProfile.class) {

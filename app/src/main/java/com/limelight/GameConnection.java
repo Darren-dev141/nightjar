@@ -63,6 +63,8 @@ final class GameConnection {
     HostLossWatch hostLossWatch;
     private Runnable openPlaySettled;
     volatile boolean streamFailed;
+    /** The stream did not start, or ended with an error: no stream tip follows it. */
+    volatile boolean endedWithError;
     volatile String movedAwayTo;
     long moveWatchHandle;
     Runnable moveWatchTask;
@@ -296,6 +298,8 @@ final class GameConnection {
                 com.limelight.console.HostFeed.noteStreamEnded(details.uuid);
             }
         }
+        // The bitrate, the renderer and the settings are still the stream's.
+        if (game.connecting || game.connected || endedWithError) game.streamTips.stop(endedWithError);
         destroyMoveWatch();
         endPlayback();
         if (hostLossWatch != null) hostLossWatch.stop();
@@ -545,6 +549,7 @@ final class GameConnection {
             game.getIntent().removeExtra(Game.EXTRA_RECOVERY_MEDIA_FAILURE);
             game.bitrateHandler.removeCallbacks(game.adaptation.sampleStreamHealth);
             game.bitrateHandler.postDelayed(game.adaptation.sampleStreamHealth, 1000);
+            game.streamTips.start();
             game.bitrateHandler.removeCallbacks(game.videoOutput.pollContentRateVote);
             if (game.prefConfig.contentRateFrameRate) game.bitrateHandler.postDelayed(game.videoOutput.pollContentRateVote, 1000);
             game.videoOutput.startRefreshSwitchPolling();

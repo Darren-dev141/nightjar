@@ -30,6 +30,27 @@ public final class StreamHealth {
         return run > BURST_LONG_RUN ? run : Math.min(run, BURST_RUN_VOTES);
     }
 
+    /** What the stream tips read of a second besides the doctor's numbers. */
+    public static final class Pictures {
+        /** Nothing measured. */
+        public static final Pictures NONE = new Pictures(-1, false, 0, 0, false);
+        /** The usual time from the complete picture to the screen, or to Nightjar's hand-off; -1 when unknown. */
+        public final float shownMs;
+        public final boolean onScreen;
+        /** All large pictures of the stream so far: their bytes, and the time from first packet to last. */
+        public final long largeBytes, largeUs;
+        /** The device reports its temperature: level 0 means cool. */
+        public final boolean thermalKnown;
+
+        public Pictures(float shownMs, boolean onScreen, long largeBytes, long largeUs, boolean thermalKnown) {
+            this.shownMs = shownMs;
+            this.onScreen = onScreen;
+            this.largeBytes = largeBytes;
+            this.largeUs = largeUs;
+            this.thermalKnown = thermalKnown;
+        }
+    }
+
     public static final class Sample {
         public final long atMs;
         public final boolean fresh;
@@ -45,6 +66,7 @@ public final class StreamHealth {
          * finding judges it when known; display wait (displayP95Ms) ends at Nightjar's hand-off.
          */
         public final float screenP95Ms;
+        public final Pictures pictures;
         public Sample(long atMs, boolean fresh, int fps, float lossPercent, float jitterMs,
                       float decodeMs, float hostP95Ms, float displayP95Ms,
                       float receivedFps, float releasedFps, float shownFps, int thermal,
@@ -63,6 +85,14 @@ public final class StreamHealth {
                       float decodeMs, float hostP95Ms, float displayP95Ms,
                       float receivedFps, float releasedFps, float shownFps, int thermal,
                       boolean hostIncludesSend, int lateFrames, float screenP95Ms) {
+            this(atMs, fresh, fps, lossPercent, jitterMs, decodeMs, hostP95Ms, displayP95Ms, receivedFps,
+                    releasedFps, shownFps, thermal, hostIncludesSend, lateFrames, screenP95Ms, Pictures.NONE);
+        }
+        public Sample(long atMs, boolean fresh, int fps, float lossPercent, float jitterMs,
+                      float decodeMs, float hostP95Ms, float displayP95Ms,
+                      float receivedFps, float releasedFps, float shownFps, int thermal,
+                      boolean hostIncludesSend, int lateFrames, float screenP95Ms, Pictures pictures) {
+            this.pictures = pictures;
             this.lateFrames = lateFrames;
             this.screenP95Ms = screenP95Ms;
             this.atMs = atMs;

@@ -9,7 +9,9 @@ import com.limelight.tips.TipCalls;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * The settings a stream tip ({@link com.limelight.tips.TipCalls}) compares and changes. It writes one value of one PC's
@@ -28,6 +30,10 @@ public final class TipSettings {
             PreferenceConfiguration.FRAME_PACING_CAP_FPS, PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS};
     /** The tips' names for the pacings, in the same order. */
     private static final String[] PACING_NAMES = {"latency", "balanced", "capped", "smoothest"};
+
+    /** The bits of a PC's {@code ServerCodecModeSupport}, as nightjar-core's sdp.rs names them. */
+    private static final int HOST_H264 = 0x1, HOST_HEVC = 0x100, HOST_HEVC_10BIT = 0x200, HOST_AV1 = 0x10000,
+            HOST_AV1_10BIT = 0x20000;
 
     private TipSettings() { }
 
@@ -96,6 +102,16 @@ public final class TipSettings {
             if (layers.source(field) == StreamLayers.Source.GAME) return true;
         }
         return false;
+    }
+
+    /** The codecs both this device's hardware and a PC with these {@code ServerCodecModeSupport} bits can use. */
+    public static List<String> codecs(int hostModes, boolean hdr) {
+        SimpleProfile.Codecs device = SimpleProfile.codecs();
+        List<String> both = new ArrayList<>();
+        if (!hdr && (hostModes & HOST_H264) != 0) both.add("h264");
+        if (device.hevc && (hostModes & (hdr ? HOST_HEVC_10BIT : HOST_HEVC)) != 0) both.add("hevc");
+        if (device.av1 && (hostModes & (hdr ? HOST_AV1_10BIT : HOST_AV1)) != 0) both.add("av1");
+        return both;
     }
 
     /** What can be suggested for a PC on the network and screen of {@code context} now, but for what only a stream knows. */
