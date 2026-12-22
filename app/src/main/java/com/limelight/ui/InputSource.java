@@ -156,6 +156,11 @@ public enum InputSource {
         }
     }
 
+    /** Whether controllers of this USB vendor carry labels of their own, a PlayStation's symbols or a Switch's letters. */
+    public static boolean hasOwnLabels(int vendor) {
+        return vendor == SONY || vendor == NINTENDO;
+    }
+
     /** The vendor of the device behind a key, or 0: a pad's face buttons have that vendor's labels. */
     public static int vendorOf(KeyEvent event) {
         InputDevice device = event.getDevice();

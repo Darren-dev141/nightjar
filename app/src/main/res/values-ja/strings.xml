@@ -1135,4 +1135,8 @@
     <string name="widget_wake_no_mac">PC の電源を入れて Nightjar を一度開くと、このボタンでウェイクできるようになります。</string>
     <string name="widget_wake_failed">ウェイク信号を送信できませんでした。ホームネットワークへの接続を確認してください。</string>
     <string name="pc_problem_app_sound_missing">PCは1つのアプリの音声だけを送る設定になっていますが、現在その音声を取り込めないため、ストリームは無音です。PCは再試行を続けています。音が戻らない場合は、PCでストリーミングアプリのコンソールを開き、「Audio source」を「System audio」に設定して再接続してください。</string>
+    <string name="keyboard_shortcuts_combo">コントローラーの組み合わせ</string>
+    <string name="keyboard_shortcuts_combo_none">オフ</string>
+    <string name="keyboard_shortcuts_combo_help">1つ目のボタンを押したまま、2つ目を押します。組み合わせを設定したショートカットがある間、1つ目のボタンの短押しは離したときに、長押しは0.25秒遅れてPCに届きます。</string>
+    <string name="keyboard_shortcuts_combo_taken">%1$sで使用中</string>
 </resources>

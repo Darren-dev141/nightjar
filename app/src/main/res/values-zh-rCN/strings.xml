@@ -1135,4 +1135,8 @@
     <string name="widget_wake_no_mac">请打开电脑并运行一次 Nightjar，之后就能用此按钮唤醒它。</string>
     <string name="widget_wake_failed">唤醒信号未发送。请检查此设备是否已连接到家庭网络。</string>
     <string name="pc_problem_app_sound_missing">电脑设置为只发送一个应用的声音，目前无法采集该声音，因此串流没有声音。它会继续尝试。如果声音仍未恢复，请在电脑上打开串流应用的控制台，将“Audio source”设为“System audio”，然后重新连接。</string>
+    <string name="keyboard_shortcuts_combo">手柄组合键</string>
+    <string name="keyboard_shortcuts_combo_none">关闭</string>
+    <string name="keyboard_shortcuts_combo_help">按住第一个按键，再按第二个。只要有快捷键设置了组合键，短按第一个按键会在松开时才发送到电脑，长按则会延迟四分之一秒。</string>
+    <string name="keyboard_shortcuts_combo_taken">已被“%1$s”使用</string>
 </resources>

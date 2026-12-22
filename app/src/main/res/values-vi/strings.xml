@@ -1135,4 +1135,8 @@
     <string name="widget_wake_no_mac">Hãy bật PC và mở Nightjar một lần. Sau đó, nút này có thể đánh thức PC.</string>
     <string name="widget_wake_failed">Chưa gửi được tín hiệu. Hãy kiểm tra xem thiết bị này có ở mạng gia đình không.</string>
     <string name="pc_problem_app_sound_missing">PC được đặt để chỉ gửi âm thanh của một ứng dụng và hiện không thu được âm thanh đó nên luồng không có tiếng. PC vẫn đang thử lại. Nếu vẫn không có tiếng, trên PC hãy mở bảng điều khiển của ứng dụng stream, đặt “Audio source” thành “System audio” rồi kết nối lại.</string>
+    <string name="keyboard_shortcuts_combo">Tổ hợp nút tay cầm</string>
+    <string name="keyboard_shortcuts_combo_none">Tắt</string>
+    <string name="keyboard_shortcuts_combo_help">Giữ nút thứ nhất rồi nhấn nút thứ hai. Khi có phím tắt được gán tổ hợp, PC chỉ nhận lần nhấn ngắn của nút thứ nhất khi bạn thả ra, còn lần nhấn giữ sẽ đến chậm một phần tư giây.</string>
+    <string name="keyboard_shortcuts_combo_taken">Đã dùng cho %1$s</string>
 </resources>

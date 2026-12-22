@@ -1137,4 +1137,8 @@
     <string name="widget_wake_no_mac">Ligue o PC e abra o Nightjar uma vez. Depois disso, este botão poderá despertá-lo.</string>
     <string name="widget_wake_failed">Nenhum sinal foi enviado. Verifique se este dispositivo está na sua rede doméstica.</string>
     <string name="pc_problem_app_sound_missing">O PC está configurado para enviar só o som de um app e não consegue captá-lo agora, por isso a transmissão está sem som. Ele continua tentando. Se o som não voltar, abra no PC o console do app de transmissão, defina “Audio source” como “System audio” e reconecte.</string>
+    <string name="keyboard_shortcuts_combo">Combinação do controle</string>
+    <string name="keyboard_shortcuts_combo_none">Desativado</string>
+    <string name="keyboard_shortcuts_combo_help">Segure o primeiro botão e pressione o segundo. Enquanto um atalho tiver uma combinação, o PC recebe um toque curto do primeiro botão só quando você o solta, e um longo com um quarto de segundo de atraso.</string>
+    <string name="keyboard_shortcuts_combo_taken">Já usado por %1$s</string>
 </resources>

@@ -1137,4 +1137,8 @@
     <string name="widget_wake_no_mac">Schalte den PC ein und öffne Nightjar einmal. Danach kann diese Taste ihn wecken.</string>
     <string name="widget_wake_failed">Kein Wecksignal gesendet. Prüfe, ob dieses Gerät mit deinem Heimnetz verbunden ist.</string>
     <string name="pc_problem_app_sound_missing">Der PC ist so eingestellt, dass er nur den Ton einer App sendet, und kann ihn gerade nicht aufnehmen, deshalb ist der Stream stumm. Er versucht es weiter. Bleibt der Ton weg, öffne am PC die Konsole der Streaming-App, stelle „Audio source“ auf „System audio“ und verbinde dich neu.</string>
+    <string name="keyboard_shortcuts_combo">Controller-Kombination</string>
+    <string name="keyboard_shortcuts_combo_none">Aus</string>
+    <string name="keyboard_shortcuts_combo_help">Halte die erste Taste und drücke dann die zweite. Solange ein Kurzbefehl eine Kombination hat, erhält der PC einen kurzen Druck der ersten Taste erst beim Loslassen und einen langen eine Viertelsekunde später.</string>
+    <string name="keyboard_shortcuts_combo_taken">Bereits belegt: %1$s</string>
 </resources>

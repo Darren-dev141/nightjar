@@ -1137,4 +1137,8 @@
     <string name="widget_wake_no_mac">Accendi il PC e apri Nightjar una volta. Dopo, questo pulsante potrà riattivarlo.</string>
     <string name="widget_wake_failed">Nessun segnale inviato. Controlla che questo dispositivo sia sulla rete di casa.</string>
     <string name="pc_problem_app_sound_missing">Il PC è impostato per inviare solo l’audio di un’app e al momento non riesce a catturarlo, quindi lo stream è muto. Continua a provare. Se l’audio non torna, apri sul PC la console dell’app di streaming, imposta «Audio source» su «System audio» e riconnetti.</string>
+    <string name="keyboard_shortcuts_combo">Combinazione del controller</string>
+    <string name="keyboard_shortcuts_combo_none">Disattivata</string>
+    <string name="keyboard_shortcuts_combo_help">Tieni premuto il primo pulsante, poi premi il secondo. Finché una scorciatoia ha una combinazione, il PC riceve una pressione breve del primo pulsante solo al rilascio e una lunga con un quarto di secondo di ritardo.</string>
+    <string name="keyboard_shortcuts_combo_taken">Già usato da %1$s</string>
 </resources>
