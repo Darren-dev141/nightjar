@@ -3,6 +3,7 @@ package com.limelight;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.media.AudioManager;
 import android.net.wifi.WifiManager;
 import android.os.Looper;
@@ -836,6 +837,22 @@ public class GameLifecycleTest {
         replaced.destroy();
         successor.destroy();
         assertFalse(ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
+    }
+
+    /** The marker by which the next start of the app counts a crash as one of the decoder's. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReplacedStreamLeavesTheCrashMarkerToItsSuccessor() {
+        SharedPreferences tombstone = org.robolectric.RuntimeEnvironment.getApplication()
+                .getSharedPreferences("DecoderTombstone", 0);
+        ActivityController<Game> replaced = openedStream(false);
+        replaced.get().streamConnection.markVideoActive();
+        ActivityController<Game> successor = openedStream(false);
+        successor.get().streamConnection.markVideoActive();
+        replaced.destroy();
+        assertTrue("the new stream's decoder can still crash", tombstone.getBoolean("StreamActive", false));
+        successor.destroy();
+        assertFalse(tombstone.getBoolean("StreamActive", false));
     }
 
     /** Measuring the decoders beside a stream would make both slower. */

@@ -653,7 +653,7 @@ final class GameLifecycle {
         if (soundOwner == this) soundOwner = null;
         if (game.keyboardInput != null) game.keyboardInput.cancelShortcutReleases();
         game.streamConnection.dropAllCovers();
-        com.limelight.binding.video.CrashAccounting.clearStreamActive(game.tombstonePrefs);
+        game.streamConnection.clearVideoActive();
         // Nothing of TV display compatibility outlives the screen, the stream ended or not.
         if (game.videoOutput.compositorHeartbeat != null) {
             game.videoOutput.compositorHeartbeat.stop();

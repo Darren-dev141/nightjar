@@ -52,8 +52,14 @@ import com.limelight.utils.UiHelper;
 import com.limelight.utils.WifiDiagnostics;
 
 import java.net.InetAddress;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 final class GameConnection {
+    // The stream screens whose video is on or starting. A reconnect's old screen ends only after the new one started,
+    // and a second screen can end while the first streams on.
+    private static final Set<GameConnection> videoActive = Collections.newSetFromMap(new WeakHashMap<>());
     private final Game game;
     AlertDialog launchConfirmationDialog;
     private boolean streamNetworkLost;
@@ -289,6 +295,20 @@ final class GameConnection {
         launchCurtain.end();
     }
 
+    /** From here a crash of the app counts as one of the video decoder's, until {@link #clearVideoActive}. */
+    void markVideoActive() {
+        videoActive.add(this);
+        com.limelight.binding.video.CrashAccounting.markStreamActive(
+                game.tombstonePrefs, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), android.os.Process.myPid());
+    }
+
+    void clearVideoActive() {
+        videoActive.remove(this);
+        if (videoActive.isEmpty()) {
+            com.limelight.binding.video.CrashAccounting.clearStreamActive(game.tombstonePrefs);
+        }
+    }
+
     void stopConnection() {
         if (game.conn != null) {
             ComputerDetails details = game.conn.getHostDetails();
@@ -351,7 +371,7 @@ final class GameConnection {
         com.limelight.binding.usb.UsbForwarding detaching = game.usbForwarding;
         if (detaching != null) { detaching.stop(); game.usbForwarding = null; }
         com.limelight.binding.input.driver.SteamControllerBleManager stoppingBle = releaseUsbDriverBinder(true);
-        com.limelight.binding.video.CrashAccounting.clearStreamActive(game.tombstonePrefs);
+        clearVideoActive();
         if (game.connecting || game.connected) {
             game.connecting = game.connected = false;
             if (game.modernController != null) game.modernController.refreshGyro();
@@ -691,8 +711,7 @@ final class GameConnection {
             LimeLog.info("Stream starting");
             UiHelper.notifyStreamConnecting(game);
             if (!game.app.isSmallStreamInputOnly()) {
-                com.limelight.binding.video.CrashAccounting.markStreamActive(
-                        game.tombstonePrefs, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), android.os.Process.myPid());
+                markVideoActive();
             }
             game.decoderRenderer.setRenderTarget(game.videoSurface, game.renderView.getWidth(), game.renderView.getHeight());
             Renderers renderers = renderers(game.app.isSmallStreamInputOnly(), game.prefConfig.muteAudio,
