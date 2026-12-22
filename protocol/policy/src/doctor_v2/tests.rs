@@ -1,6 +1,6 @@
 //! The doctor's verdicts on synthetic reports and host snapshots, and its upscaler rules.
 use super::*;
-use rubylight_native_api::doctor::{EligibleRemedy, HostStages, StageTimes};
+use rubylight_native_api::doctor::{ActiveTrial, EligibleRemedy, HostStages, StageTimes};
 
 fn report(findings: &[Finding]) -> Report {
     Report {
@@ -657,7 +657,8 @@ fn wifi_bursts_prioritize_keepawake_remedy_on_wireless_and_stay_quiet_on_wired()
     let offered = diagnose(&bursts, None, &stream(), &wireless, &can_ka);
     assert_eq!(offered.remedies.first(), Some(&Remedy::WifiKeepAwake));
     assert!(offered.remedies.len() == 2);
-    assert!(!offered.advice.contains(&Advice::WifiKeepAwake));
+    // The press is for this stream: the advice beside it says where the setting is.
+    assert!(offered.advice.contains(&Advice::WifiKeepAwake));
 
     // Without live remedy eligibility (e.g. older host or guest), advise the setting when not active.
     let advised = diagnose(&bursts, None, &stream(), &wireless, &CAN);
@@ -673,6 +674,19 @@ fn wifi_bursts_prioritize_keepawake_remedy_on_wireless_and_stay_quiet_on_wired()
     assert!(!quiet.remedies.contains(&Remedy::WifiKeepAwake));
     assert!(!quiet.advice.contains(&Advice::WifiKeepAwake));
 
+    // A trial that helped: nothing is wrong any more, and the card still says how to keep it.
+    let mut pc = host(HostStage::Send, 0, true);
+    pc.active_trials = vec![ActiveTrial {
+        trial_id: "t-ka-1".into(),
+        remedy: RemedyId::WifiKeepAwake,
+        previous_value: 0,
+        applied_value: 2,
+        can_undo: true,
+    }];
+    let kept = diagnose(&report(&[]), Some(&pc), &stream(), &active, &CAN);
+    assert_eq!(kept.cause, RootCause::Healthy);
+    assert_eq!(kept.advice, [Advice::WifiKeepAwake]);
+
     // Plain network loss without bursts still offers bitrate first, then Keep Wi-Fi awake.
     let loss = Report {
         worst_loss_percent: 4.0,
@@ -683,6 +697,57 @@ fn wifi_bursts_prioritize_keepawake_remedy_on_wireless_and_stay_quiet_on_wired()
         ordered.remedies.as_slice(),
         [Remedy::BitrateStepdown { .. }, Remedy::WifiKeepAwake]
     ));
+}
+
+/// From the arrivals to the offer, with the sleep cycles `rubylight_protocol::wifi_keepawake` is
+/// for: the radio is off for 41 ms of every 102.4 ms and hands over what came meanwhile at once.
+#[test]
+fn a_radio_that_sleeps_41_ms_at_a_time_gets_the_offer() {
+    const CYCLE_US: u64 = 102_400;
+    const ASLEEP_US: u64 = 41_000;
+    let wireless = DeviceFacts {
+        wireless: true,
+        ..device(Platform::Android)
+    };
+    let can = Abilities {
+        wifi_keepawake: true,
+        ..CAN
+    };
+    for fps in [30u32, 60, 120] {
+        for sleeps in [true, false] {
+            let mut late = crate::stats::LateFrames::default();
+            let mut health = crate::health::StreamHealth::default();
+            for frame in 0..fps * 30 {
+                let sent_us = u64::from(frame) * 1_000_000 / u64::from(fps);
+                let into_us = sent_us % CYCLE_US;
+                let held_us = if sleeps {
+                    ASLEEP_US.saturating_sub(into_us)
+                } else {
+                    0
+                };
+                let rtp = (sent_us * 90 / 1000) as u32;
+                late.push(frame, rtp, 0, sent_us + held_us, fps);
+                if (frame + 1) % fps == 0 {
+                    health.add(&crate::stats::Stats {
+                        now_ms: u64::from(frame / fps + 1) * 1000,
+                        recent_video: true,
+                        fps,
+                        late_frames: Some(late.tick(None)),
+                        channel_scan: late.channel_scan(),
+                        ..Default::default()
+                    });
+                }
+            }
+            let report = health.report(30_000);
+            let d = diagnose(&report, None, &stream(), &wireless, &can);
+            let first = d.remedies.first();
+            if sleeps {
+                assert_eq!(first, Some(&Remedy::WifiKeepAwake), "{fps} fps: {report:?}");
+            } else {
+                assert_eq!((d.cause, first), (RootCause::Healthy, None), "{fps} fps");
+            }
+        }
+    }
 }
 
 #[test]
