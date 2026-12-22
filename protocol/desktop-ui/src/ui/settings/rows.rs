@@ -211,7 +211,7 @@ pub(in crate::ui) fn value_text_for(
             .join(", "),
         "analog_scrolling" => scrolling_name(s.analog_scrolling).to_owned(),
         "guide_hold_ms" => guide_hold_name(s.guide_hold_ms),
-        "audio" => audio_name(s.audio).to_owned(),
+        "audio" => audio_name(super::tv::audio_channels(tv, s.audio)).to_owned(),
         "audio_output_device" if s.audio_output_device.is_empty() => {
             tr("System default").to_owned()
         }

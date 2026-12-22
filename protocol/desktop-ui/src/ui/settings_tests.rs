@@ -1738,6 +1738,24 @@ fn a_tv_names_the_one_overlay_it_draws() {
     assert!(shows(&f, "Off") && !shows(&f, "Compact"), "{:?}", f.drawn);
 }
 
+/// An LG TV plays any surround as 5.1: a 7.1 saved on another device reads so, and it is not offered.
+#[test]
+fn a_tv_offers_the_surround_it_plays() {
+    let mut f = settings_with(Settings {
+        audio: AudioChannels::Surround71,
+        ..Settings::default()
+    });
+    f.l.tv = true;
+    in_section(&mut f, "Audio");
+    click_value(&mut f, "Audio channels", "5.1 surround");
+    assert!(
+        shows(&f, "Stereo") && !shows(&f, "7.1 surround"),
+        "{:?}",
+        f.drawn
+    );
+    assert_eq!(f.l.settings.audio, AudioChannels::Surround71, "only read");
+}
+
 /// An LG TV's app starts on Home or the PC list; it has no countdown into a game.
 #[test]
 fn a_tv_offers_only_the_start_screens_it_has() {

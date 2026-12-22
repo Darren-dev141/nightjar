@@ -4,7 +4,7 @@
 //! and panel take care of the picture, so these would change nothing there.
 
 use super::{en, tr};
-use crate::config::OverlayMode;
+use crate::config::{AudioChannels, OverlayMode};
 
 /// Row ids (a row's first settings key, or its action id) that a TV does not draw.
 const HIDDEN: &[&str] = &[
@@ -192,6 +192,15 @@ pub(super) fn overlay_mode(tv: bool, saved: OverlayMode) -> OverlayMode {
     match overlay_modes(tv) {
         [only] => *only,
         _ => saved,
+    }
+}
+
+/// The sound `saved` stands for: webOS's decoder plays 5.1 for any surround.
+pub(super) fn audio_channels(tv: bool, saved: AudioChannels) -> AudioChannels {
+    if tv && !cfg!(target_os = "tvos") && saved != AudioChannels::Stereo {
+        AudioChannels::Surround51
+    } else {
+        saved
     }
 }
 

@@ -443,15 +443,23 @@ pub(super) fn draw_controls_sections(
         "Audio channels",
         "Choose Stereo for headphones or two speakers, or 5.1/7.1/7.1.4 surround if your speakers and PC support it.",
         |ui, s| {
+            let current = super::tv::audio_channels(tv, s.audio);
             Combo::from_id_salt("audio")
-                .selected_text(audio_name(s.audio))
+                .selected_text(audio_name(current))
                 .show_ui(ui, |ui| {
                     for channels in [
                         AudioChannels::Stereo,
                         AudioChannels::Surround51,
                         AudioChannels::Surround71,
                     ] {
-                        ui.selectable_value(&mut s.audio, channels, audio_name(channels));
+                        // More than the TV plays is not on its list.
+                        if super::tv::audio_channels(tv, channels) == channels
+                            && ui
+                                .selectable_label(current == channels, audio_name(channels))
+                                .clicked()
+                        {
+                            s.audio = channels;
+                        }
                     }
                     if (crate::platform_hooks::hooks().offers_714)() {
                         ui.selectable_value(
