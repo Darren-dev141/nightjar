@@ -30,6 +30,7 @@ impl<'a> App<'a> {
             streaming_input: self.streaming_input(),
             mouse_active: self.pads.mouse_active(),
             guide_check_until: self.guide_check_until,
+            nav_repeat_in: self.nav_repeat.next(Instant::now()),
             overlay_sampling: self.launcher.settings.overlay || self.overlay.open,
             overlay_sample_at: self.overlay.sample.map(|(at, ..)| at),
         }
@@ -176,6 +177,8 @@ pub(super) struct WaitSchedule {
     pub(super) streaming_input: bool,
     pub(super) mouse_active: bool,
     pub(super) guide_check_until: Option<Instant>,
+    /// Until a held direction steps again.
+    pub(super) nav_repeat_in: Option<Duration>,
     pub(super) overlay_sampling: bool,
     pub(super) overlay_sample_at: Option<Instant>,
 }
@@ -204,6 +207,9 @@ impl WaitSchedule {
             && let Some(until) = self.launcher_awake_until
         {
             cap(until.saturating_duration_since(now));
+        }
+        if let Some(next) = self.nav_repeat_in {
+            cap(next);
         }
         if self.in_controller_test {
             cap(Duration::from_millis(16));

@@ -24,6 +24,7 @@ use nightjar_desktop_ui::hosts_model::{
     Apps, Host as UiHost, Hosts as UiHosts, Reach, merge_native,
 };
 use nightjar_desktop_ui::input_source::InputSource;
+use nightjar_desktop_ui::nav_repeat::NavRepeat;
 use nightjar_desktop_ui::pads_view::PadsView;
 use nightjar_desktop_ui::ui::{Command, ConnectingView, Launcher};
 use nightjar_policy::hosts::HostReachState;
@@ -257,6 +258,8 @@ pub struct App<'a> {
     repaint_at: Option<Instant>,
     /// Short window after Guide/Back press during streaming where `guide_tick` needs timely wakes.
     guide_check_until: Option<Instant>,
+    /// The D-pad and stick directions held in the interface, which step again.
+    nav_repeat: NavRepeat,
     /// Monotonic launcher frame counter and per-texture last-used frame for VRAM cover LRU eviction.
     art_frame: u64,
     art_used: HashMap<egui::TextureId, u64>,
@@ -360,6 +363,7 @@ impl<'a> App<'a> {
             dirty: true,
             repaint_at: None,
             guide_check_until: None,
+            nav_repeat: NavRepeat::default(),
             art_frame: 0,
             art_used: HashMap::new(),
             art_landed: false,

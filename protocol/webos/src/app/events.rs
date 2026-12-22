@@ -52,6 +52,7 @@ impl<'a> App<'a> {
             self.overlay.stalled = !self.overlay.stalled;
             self.dirty = true;
         }
+        self.repeat_navigation();
         if self.running.is_some() {
             self.pads.keep_rumbling(self.sdl, Instant::now());
             self.update_stats();

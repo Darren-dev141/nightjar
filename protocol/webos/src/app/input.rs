@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use egui::{Key, Modifiers, PointerButton, Pos2, vec2};
 use nightjar_desktop_config::config::MouseMode;
 use nightjar_desktop_ui::input_source::InputSource;
+use nightjar_desktop_ui::nav_repeat;
 use nightjar_desktop_ui::ui::Screen;
 
 use crate::input::{self, Nav};
@@ -276,6 +277,7 @@ impl<'a> App<'a> {
             }
             sdl::CONTROLLERDEVICEREMOVED => {
                 let which = e.controller_which();
+                self.nav_repeat.remove_pad(which as u32);
                 if let Some(running) = &self.running {
                     let pads = &mut self.pads;
                     running.session.input(|q| pads.release_mouse(q, which));
@@ -355,6 +357,7 @@ impl<'a> App<'a> {
                                 input::nav_for_button(button, swap).and_then(Self::nav_key)
                             {
                                 self.nav(key);
+                                self.hold_navigation(which, nav_repeat::Input::Button(button), key);
                             }
                         }
                     }
@@ -392,6 +395,8 @@ impl<'a> App<'a> {
                     {
                         self.set_input_source(self.pad_input_source(which));
                         self.nav(key);
+                        let input = nav_repeat::Input::Axis(axis, value > 0);
+                        self.hold_navigation(which, input, key);
                     }
                     if self.launcher.screen == Screen::Controllers {
                         self.dirty = true;
@@ -641,6 +646,32 @@ impl<'a> App<'a> {
             return;
         }
         self.nav_tap(key);
+    }
+
+    /// A controller's direction went down in the interface and steps again while held.
+    fn hold_navigation(&mut self, instance_id: i32, input: nav_repeat::Input, key: Key) {
+        if matches!(key, Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight) {
+            self.nav_repeat.hold(instance_id as u32, input, key, Instant::now());
+        }
+    }
+
+    /// Steps the held directions that are due, as the desktop does. A direction let go of, or
+    /// held on into the stream, the controller test or another app, stops.
+    pub(super) fn repeat_navigation(&mut self) {
+        if self.background
+            || (self.running.is_some() && !self.overlay.open)
+            || self.in_controller_test()
+        {
+            self.nav_repeat.clear();
+            return;
+        }
+        let pads = &self.pads;
+        let keys = self
+            .nav_repeat
+            .due(Instant::now(), |pad, input| pads.nav_held(pad as i32, input));
+        for key in keys {
+            self.nav(key);
+        }
     }
 }
 

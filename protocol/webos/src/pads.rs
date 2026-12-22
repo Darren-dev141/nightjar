@@ -18,6 +18,7 @@ use nightjar_desktop_config::gamepad_types::{
     host_buttons, quit_mask,
 };
 use nightjar_desktop_config::pads_view::{PadBrand, PadEntry, PadsView};
+use nightjar_desktop_ui::nav_repeat;
 use nightjar_policy::controllers::Controllers;
 use nightjar_policy::rumble::{self, RumbleFeel};
 
@@ -1013,6 +1014,17 @@ impl Pads {
         }
     }
 
+    /// Whether a D-pad button or the stick direction `stick_nav` last gave is still held.
+    pub fn nav_held(&self, instance_id: i32, input: nav_repeat::Input) -> bool {
+        self.pads.get(&instance_id).is_some_and(|pad| match input {
+            nav_repeat::Input::Button(b) => b < 21 && pad.raw_buttons & (1 << b) != 0,
+            nav_repeat::Input::Axis(axis, positive) => {
+                let slot = usize::from(axis == pad::AXIS_LEFTY);
+                pad.stick_nav[slot] == if positive { 1 } else { -1 }
+            }
+        })
+    }
+
     /// Rumble the host asked for on gamepad `number`, shaped by the Vibration setting.
     pub fn rumble(&mut self, sdl: &Sdl, number: u16, low: u16, high: u16) {
         if !rumble::allows(self.disable_rumble) {
@@ -1140,6 +1152,26 @@ mod tests {
         pads.button(&mut queue, 2, pad::B, true);
         let reports = drain_controller_reports(&mut queue);
         assert_eq!(reports.last().map(|r| r.2), Some(button::B as u16));
+    }
+
+    #[test]
+    fn a_menu_direction_counts_as_held_until_it_is_let_go() {
+        use nav_repeat::Input;
+        let mut pads = Pads::default();
+        pads.pads.insert(1, test_pad(1, 0, 0));
+        assert!(!pads.nav_held(1, Input::Button(pad::DPAD_DOWN)));
+        pads.observe_button(1, pad::DPAD_DOWN, true);
+        assert!(pads.nav_held(1, Input::Button(pad::DPAD_DOWN)));
+        pads.observe_button(1, pad::DPAD_DOWN, false);
+        assert!(!pads.nav_held(1, Input::Button(pad::DPAD_DOWN)));
+
+        assert!(pads.stick_nav(1, pad::AXIS_LEFTY, 30_000).is_some());
+        assert!(pads.nav_held(1, Input::Axis(pad::AXIS_LEFTY, true)));
+        assert!(!pads.nav_held(1, Input::Axis(pad::AXIS_LEFTY, false)));
+        assert!(!pads.nav_held(1, Input::Axis(pad::AXIS_LEFTX, true)));
+        pads.stick_nav(1, pad::AXIS_LEFTY, 0);
+        assert!(!pads.nav_held(1, Input::Axis(pad::AXIS_LEFTY, true)));
+        assert!(!pads.nav_held(2, Input::Button(pad::DPAD_DOWN)));
     }
 
     #[test]

@@ -329,6 +329,13 @@ fn wait_schedule_and_needs_frame_wake_while_in_controller_test() {
         ..idle
     };
     assert_eq!(testing.wait_ms(now), 16);
+
+    // A held direction wakes the loop for its next step.
+    let held = WaitSchedule {
+        nav_repeat_in: Some(Duration::from_millis(75)),
+        ..idle
+    };
+    assert_eq!(held.wait_ms(now), 75);
     assert!(should_draw_frame(
         &mut dirty,
         false,
