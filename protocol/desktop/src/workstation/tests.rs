@@ -971,7 +971,11 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
         HandoffAsked,
         EndAsked,
         DisconnectFailed,
-        // The PC refused, or a failed question changed nothing.
+        // The answer got lost, and the PC no longer names this visit.
+        DisconnectFailedAndUnnamed,
+        // The answer got lost, and the second question comes too late.
+        DisconnectRefusedAfterFailed,
+        // The PC's next status still names this visit.
         DisconnectRefused,
         DisconnectFailedAndWorkWentOn,
     }
@@ -990,6 +994,8 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
         HandoffAsked,
         EndAsked,
         DisconnectFailed,
+        DisconnectFailedAndUnnamed,
+        DisconnectRefusedAfterFailed,
         DisconnectRefused,
         DisconnectFailedAndWorkWentOn,
     ] {
@@ -1086,6 +1092,8 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
             }),
             DisconnectAsked
             | DisconnectFailed
+            | DisconnectFailedAndUnnamed
+            | DisconnectRefusedAfterFailed
             | DisconnectRefused
             | DisconnectFailedAndWorkWentOn => Some(WorkIntent::Disconnect),
             _ => None,
@@ -1097,18 +1105,30 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
                 refresh_millihz: 60_000,
                 hdr: false,
             };
-            coord.dispatch_intent(id, intent, &mut launcher, &mut hosts, display);
-            let request_id = coord.leaving.as_ref().expect("asked to leave").request_id;
-            let answer = match then {
-                DisconnectFailed | DisconnectFailedAndWorkWentOn => Some(Err("timed out".into())),
-                DisconnectRefused => Some(Ok(SessionReply::Refused {
-                    request_id,
-                    reason: RefusalReason::RevisionConflict,
-                    message: "Look again.".into(),
-                })),
-                _ => None,
+            // The PC's answers, one for each time it is asked: true for a refusal.
+            let answers: &[bool] = match then {
+                DisconnectFailed | DisconnectFailedAndUnnamed | DisconnectFailedAndWorkWentOn => {
+                    &[false]
+                }
+                DisconnectRefused => &[true],
+                DisconnectRefusedAfterFailed => &[false, true],
+                _ => &[],
             };
-            if let Some(result) = answer {
+            if answers.is_empty() {
+                coord.dispatch_intent(id, intent.clone(), &mut launcher, &mut hosts, display);
+            }
+            for refused in answers {
+                coord.dispatch_intent(id, intent.clone(), &mut launcher, &mut hosts, display);
+                let request_id = coord.leaving.as_ref().expect("asked to leave").request_id;
+                let result = if *refused {
+                    Ok(SessionReply::Refused {
+                        request_id,
+                        reason: RefusalReason::RevisionConflict,
+                        message: "Look again.".into(),
+                    })
+                } else {
+                    Err("timed out".into())
+                };
                 let action = SessionAction::Disconnect {};
                 coord.register_pending_session_request_for_test(id, request_id, action.clone());
                 let event = WorkstationEvent::Session {
@@ -1118,15 +1138,15 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
                 };
                 coord.handle_event(id, event, &mut launcher, &mut hosts);
             }
-            if then == DisconnectFailedAndWorkWentOn {
-                say(
-                    &mut coord,
-                    &mut launcher,
-                    &mut hosts,
-                    WorkPhase::Active,
-                    visit(5),
-                    true,
-                );
+            let status = match then {
+                DisconnectRefused | DisconnectFailedAndWorkWentOn => {
+                    Some((WorkPhase::Active, visit(5)))
+                }
+                DisconnectFailedAndUnnamed => Some((WorkPhase::Detached, None)),
+                _ => None,
+            };
+            if let Some((phase, named)) = status {
+                say(&mut coord, &mut launcher, &mut hosts, phase, named, true);
             }
             assert!(coord.has_active_session());
             assert_eq!(gone(), 0, "{then:?}: Work goes on until the PC answers");
@@ -1140,7 +1160,12 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
         assert!(!coord.has_active_session());
         if matches!(
             then,
-            DisconnectAsked | HandoffAsked | EndAsked | DisconnectFailed
+            DisconnectAsked
+                | HandoffAsked
+                | EndAsked
+                | DisconnectFailed
+                | DisconnectFailedAndUnnamed
+                | DisconnectRefusedAfterFailed
         ) {
             assert_ne!(gone(), 0, "{then:?}: they have left");
             let resumable = coord.detached_sessions.contains_key(&id);
@@ -1214,8 +1239,16 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
                 server.close();
             }
             NightjarCloses | DisconnectRefused | DisconnectFailedAndWorkWentOn => coord.shutdown(),
-            Disconnected | ResetForAFile | DisconnectAsked | HandoffAsked | EndAsked
-            | DisconnectFailed => unreachable!(),
+            Disconnected
+            | ResetForAFile
+            | DisconnectAsked
+            | HandoffAsked
+            | EndAsked
+            | DisconnectFailed
+            | DisconnectFailedAndUnnamed
+            | DisconnectRefusedAfterFailed => {
+                unreachable!()
+            }
         }
         assert_ne!(gone(), 0, "{then:?}");
         coord.shutdown();

@@ -788,7 +788,10 @@ public final class WorkHostState {
      * before the answer, that is no dropout: the PC ends a visit before it says so.
      */
     @Nullable private String leaving;
-    /** That question got no answer. The PC's next answer to another one shows that the visit goes on. */
+    /**
+     * The PC refused, or the question failed. It can have ended the visit all the same, so only a
+     * status that still names the visit shows that it goes on.
+     */
     private boolean leavingFailed;
     private long latestStatusRequest;
     private boolean statusAsked;
@@ -3030,6 +3033,10 @@ public final class WorkHostState {
 
     /** Refreshes authenticated host status and invokes {@code onFreshStatus} on success. */
     public void refreshStatusThen(@Nullable Runnable onFreshStatus) {
+        askStatus(onFreshStatus, null);
+    }
+
+    private void askStatus(@Nullable Runnable onFreshStatus, @Nullable String errorToKeep) {
         final long call = ++latestStatusRequest;
         final long expectedEpoch = attachmentEpoch;
         statusAsked = true;
@@ -3039,6 +3046,7 @@ public final class WorkHostState {
             // An answer from before the attachment changed says nothing, but nobody waits for it now.
             boolean current = attachmentEpoch == expectedEpoch;
             if (current) applyStatus(json);
+            if (errorToKeep != null) lastError = errorToKeep;
             notifyChanged();
             if (current && onFreshStatus != null) onFreshStatus.run();
         }, () -> {
@@ -3872,7 +3880,6 @@ public final class WorkHostState {
                         return;
                     }
                     lastError = null;
-                    if (leavingFailed && hasAttachment()) leaving = null;
                     onSuccess.accept(result);
                 });
             } catch (NativeApiException error) {
@@ -3924,10 +3931,6 @@ public final class WorkHostState {
     }
 
     private void reportError(String action, NativeApiException error) {
-        if (action.equals(leaving) && hasAttachment()) {
-            leavingFailed = error.isUnreachable();
-            if (!leavingFailed) leaving = null;
-        }
         // No answer is part of the lost connection, and that message already says what to do.
         if (!("status".equals(action) && isLossOpen()
                 && error.getKind() == NativeApiException.Kind.NETWORK)) {
@@ -3938,6 +3941,14 @@ public final class WorkHostState {
         }
         notifyError(action, error);
         notifyChanged();
+        askWhetherLeft(action);
+    }
+
+    /** Asks once whether the visit goes on, and lets the reason for the question stand. */
+    private void askWhetherLeft(String action) {
+        if (!action.equals(leaving) || !hasAttachment()) return;
+        leavingFailed = true;
+        askStatus(null, lastError);
     }
 
     void failLocal(String action, String message) {
@@ -3980,9 +3991,8 @@ public final class WorkHostState {
     }
 
     private void applySessionReply(NativeWorkstation.SessionReply reply, String action) {
-        // After a refusal nobody leaves; after a ticket they have left, or are back.
-        leaving = null;
         if (reply.isTicket() && reply.ticket != null) {
+            leaving = null;
             NativeWorkstation.AttachmentTicket ticket = reply.ticket;
             boolean callerRelease = "handoff".equals(action) && isReleasedTicket(ticket);
             boolean disconnect = "disconnect".equals(action);
@@ -4085,6 +4095,7 @@ public final class WorkHostState {
             lastMessage = null;
         }
         notifyChanged();
+        if (reply.isRefused()) askWhetherLeft(action);
     }
 
     private void applyStatus(Json.Obj json) {
@@ -4184,18 +4195,22 @@ public final class WorkHostState {
     private void followOwnVisit() {
         lossOpen = false;
         if (hasAttachment()) {
+            if (leavingFailed && isOwnVisit(controller)) leaving = null;
             // The first entry only: a later one can belong to somebody who took over.
             if (ownVisit == null && currentIdentity != null
                     && "control".equals(currentIdentity.role)) {
                 ownVisit = controller;
             }
-        } else if (retainedContinuity != null && ownVisit != null && controller != null
-                && "active".equals(phase) && ownVisit.device.equals(controller.device)
-                && ownVisit.sinceUnixMs == controller.sinceUnixMs) {
+        } else if (retainedContinuity != null && "active".equals(phase) && isOwnVisit(controller)) {
             lossOpen = true;
             phase = "detached";
             controller = null;
         }
+    }
+
+    private boolean isOwnVisit(@Nullable Member named) {
+        return ownVisit != null && named != null && ownVisit.device.equals(named.device)
+                && ownVisit.sinceUnixMs == named.sinceUnixMs;
     }
 
     private void reconcileRetainedContinuityAfterStatus() {
