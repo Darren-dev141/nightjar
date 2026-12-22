@@ -735,7 +735,7 @@ pub fn pc_sheet(
                 blocked: None,
                 submenu: None,
             };
-            if menu_row(ui, &add, true, 1.0).clicked() {
+            if menu_row(ui, &add, true).clicked() {
                 outcome = MenuOutcome::Chosen(hosts.len());
             }
             let asked = ui.input(|i| {
