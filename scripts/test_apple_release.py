@@ -123,7 +123,7 @@ class PublishTest(unittest.TestCase):
                          assets=[dict(name=name, digest=digest, state="uploaded" if digest != "broken" else "starter") for name, digest in assets])
             with mock.patch.object(apple, "release", return_value=found), mock.patch.object(apple, "gh") as gh:
                 apple.publish(types.SimpleNamespace(tag="v8.0.3", dir=folder))
-            calls = [[arg.removeprefix(f"{folder}/") for arg in call.args] for call in gh.call_args_list]
+            calls = [[arg.removeprefix(f"{folder}{os.sep}") for arg in call.args] for call in gh.call_args_list]
             return calls, (folder / SUMS).read_text(), (folder / "body.md").read_text()
 
     def test_what_was_built_is_published_with_its_checksums(self):
