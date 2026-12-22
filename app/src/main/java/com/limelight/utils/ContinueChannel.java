@@ -24,8 +24,10 @@ import com.limelight.console.KnownGames;
 import com.limelight.nvstream.http.NvApp;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class ContinueChannel {
     /** No PC's id, which the channels of the PCs go by. */
