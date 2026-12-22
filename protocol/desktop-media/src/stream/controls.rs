@@ -180,6 +180,29 @@ impl Streaming {
         self.plan.settings = self.settings.clone();
     }
 
+    /// [`LaunchPlan::start_bitrate`] of this stream.
+    pub fn start_bitrate(&self) -> Option<StartBitrate> {
+        let pyrowave = self.facts.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_PYROWAVE != 0;
+        self.plan
+            .start_bitrate(self.facts.bitrate_kbps, pyrowave)
+            .filter(|_| !crate::second_screen::this_process())
+    }
+
+    /// The player keeps the bitrate set in this stream for the next ones.
+    pub fn keep_start_bitrate(&mut self) {
+        if self.start_bitrate() == Some(StartBitrate::Offered) {
+            let kbps = self.plan.settings.bitrate_kbps;
+            self.plan.bitrate_before_manual = Some(kbps);
+            self.start_bitrate_change = Some(kbps);
+        }
+    }
+
+    /// The bitrate the settings are to keep for the next streams, once
+    /// (`config::keep_start_bitrate`).
+    pub fn take_start_bitrate(&mut self) -> Option<u32> {
+        self.start_bitrate_change.take()
+    }
+
     /// Automatic bitrate is on again: a reconnect starts from the settings' own bitrate with it.
     pub(super) fn forget_manual_bitrate(&mut self) {
         if let Some(kbps) = self.plan.bitrate_before_manual.take() {
@@ -378,6 +401,25 @@ impl Streaming {
         self.captured = self.takes_input();
     }
 
+    /// Whether the controllers are this window's. Steam's overlays in Game Mode take them without
+    /// taking its focus (`nightjar#429`).
+    pub(super) fn pads_focused(&self) -> bool {
+        crate::handheld::overlay::controllers_here(self.focused)
+    }
+
+    /// The controllers went to another window or a Steam overlay: the PC sees what they hold let
+    /// go, unless they play on in the background.
+    pub fn controllers_lost(&mut self, pads: &mut Gamepads) {
+        self.guide_menu = false;
+        if !self.settings.background_controllers {
+            pads.stop_rumble();
+            self.session.input(|q| pads.release(q));
+        } else {
+            pads.clear_local_chords(self.curtain_down());
+        }
+        self.guide_waiting = pads.guide_waiting();
+    }
+
     /// Records the window's input-focus state when the stream starts before any SDL focus event
     /// arrives (including while the Launch Curtain defers `set_capture`).
     pub fn set_focused(&mut self, focused: bool) {
@@ -518,6 +560,13 @@ impl Streaming {
                 }
             }
         }
+    }
+
+    /// Whether the stream shows more pictures than iOS may leave the screen refreshes for: the
+    /// stream's own display link accepts 60 a second, SDL's 80.
+    #[cfg(target_os = "ios")]
+    pub fn needs_full_rate(&self) -> bool {
+        self.facts.fps > 60
     }
 
     /// Whether the stream's own display link runs, which asks iOS for the full refresh rate.
@@ -1326,7 +1375,7 @@ impl Streaming {
     ) -> Option<String> {
         if std::mem::take(&mut self.guide_menu)
             && !self.menu_visible
-            && local_controller_action_allowed(self.focused)
+            && local_controller_action_allowed(self.pads_focused())
         {
             self.toggle_menu(window, pads);
         }
@@ -1338,7 +1387,7 @@ impl Streaming {
         !self.menu_visible
             && !self.quick_suspend.paused()
             && !self.network_lost
-            && (self.focused || self.settings.background_controllers)
+            && (self.pads_focused() || self.settings.background_controllers)
     }
 
     pub fn toggle_menu(&mut self, window: *mut SDL_Window, pads: &mut Gamepads) {
@@ -1556,14 +1605,20 @@ impl Streaming {
         self.first_frame
     }
 
+    /// [`LaunchPlan::http_port`] of this stream's PC.
+    pub fn http_port(&self) -> u16 {
+        self.plan.http_port()
+    }
+
     /// The app this stream started or joined.
     pub fn app(&self) -> &App {
         &self.plan.app
     }
 
-    /// Whether this stream joined the game the PC runs, another device's too (`LaunchPlan::join`).
+    /// Whether this stream began by joining the game the PC runs, another device's too. A reconnect
+    /// keeps it (`LaunchPlan::joined`).
     pub fn joined(&self) -> bool {
-        self.plan.join
+        self.plan.joined
     }
 
     /// Input-only through a small ordinary stream: video and audio arrive and are discarded.

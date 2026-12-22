@@ -41,27 +41,42 @@ impl HostClient {
         };
         let paired = self.state.lock().unwrap().server_certificate.is_some();
         if paired {
-            let https = self
-                .request_text(
-                    Scheme::Https,
-                    "serverinfo",
-                    None,
-                    connect,
-                    Some(READ_TIMEOUT),
-                )
-                .and_then(|raw| ServerInfo::parse(&raw, self.http_port));
-            match https {
+            let raw = self.request_text(
+                Scheme::Https,
+                "serverinfo",
+                None,
+                connect,
+                Some(READ_TIMEOUT),
+            );
+            let refused = if raw.is_ok() {
+                InfoPath::Refused
+            } else {
+                InfoPath::Unauthorized
+            };
+            match raw.and_then(|raw| ServerInfo::parse(&raw, self.http_port)) {
                 Ok(info) => return Ok((info, InfoPath::Pinned)),
                 Err(Error::Status { code: 401, .. }) => {
                     return self
                         .server_info_http(likely_online)
-                        .map(|info| (info, InfoPath::Refused));
+                        .map(|info| (info, refused));
                 }
                 Err(e) => return Err(e),
             }
         }
         self.server_info_http(likely_online)
             .map(|info| (info, InfoPath::Plain))
+    }
+
+    /// [`HostClient::server_info_checked`] for a poll. A bare 401 is not the PC's GameStream
+    /// service, so the address failed: it must neither end the pairing nor become the PC's.
+    pub fn server_info_polled(&self, likely_online: bool) -> Result<(ServerInfo, InfoPath), Error> {
+        match self.server_info_checked(likely_online)? {
+            (_, InfoPath::Unauthorized) => Err(Error::Status {
+                code: 401,
+                message: "Unauthorized".into(),
+            }),
+            answer => Ok(answer),
+        }
     }
 
     /// Serverinfo over plain HTTP; hosts report `PairStatus` 0 there.
@@ -149,6 +164,7 @@ impl HostClient {
         passphrase: Option<&str>,
         fingerprint: Option<[u8; 32]>,
     ) -> Result<PairResult, Error> {
+        self.take_pairing_refusal();
         let major = server_info.major_version()?;
         if major < 7 {
             return Err(Error::InvalidArgument(format!(
@@ -194,9 +210,38 @@ impl HostClient {
         };
         let result = pairing::pair(&mut transport, identity, pin, passphrase);
         if !matches!(result, Ok(PairResult::Paired { .. })) {
+            let paired_before = previous.is_some();
             self.pin(previous);
+            if let Err(Error::Status { code, message }) = &result
+                && refuses_pairing(*code)
+                && (!paired_before || self.confirms_refusal(message))
+            {
+                self.state.lock().unwrap().pairing_refusal = Some(message.clone());
+            }
         }
         result
+    }
+
+    /// The PC's own words for refusing the last pairing, once. From a PC that was paired before,
+    /// only words that came over a connection that proved its certificate: anything can answer at
+    /// its address. From a new PC they are only the answer to this pairing, so quote them.
+    /// `nightjar_policy::hosts::pc_pairing_reason` cleans them and says how to show them.
+    pub fn take_pairing_refusal(&self) -> Option<String> {
+        self.state.lock().unwrap().pairing_refusal.take()
+    }
+
+    /// Whether the pinned PC gives `reason` itself when asked over HTTPS: the classic handshake
+    /// runs over plain HTTP. Without a certificate to pair, the question starts no pairing.
+    fn confirms_refusal(&self, reason: &str) -> bool {
+        self.request_text(
+            Scheme::Https,
+            "pair",
+            Some("updateState=1&phrase=getservercert"),
+            SHORT_CONNECT_TIMEOUT,
+            Some(READ_TIMEOUT),
+        )
+        .and_then(|reply| xml::parse_reply(&reply))
+        .is_err_and(|e| matches!(e, Error::Status { code, message } if refuses_pairing(code) && message == reason))
     }
 
     fn pair_pake(
@@ -263,6 +308,20 @@ impl HostClient {
             &self.cancel,
             Some(transport::Body::json(&start_bytes)),
         )?;
+        // `tls` accepted only `server_der`, so for a paired PC this is its word or a stranger's.
+        if refuses_pairing(start_resp.status.into())
+            && !matches!(start_resp.status, 404 | 409 | 429)
+            && let Some(reason) = refusal_text(&start_resp.body)
+        {
+            let mut state = self.state.lock().unwrap();
+            if state
+                .server_certificate
+                .as_ref()
+                .is_none_or(|pinned| *pinned == server_der)
+            {
+                state.pairing_refusal = Some(reason);
+            }
+        }
         match start_resp.status {
             404 => return Err(Error::NotFound(PAKE_START_PATH.into())),
             409 => return Ok(PairResult::AlreadyInProgress),
@@ -530,6 +589,16 @@ impl HostClient {
             .filter(|applied| (1..=max_kbps).contains(applied))
             .ok_or_else(|| Error::Malformed("The PC did not apply the bitrate".into()))
     }
+}
+
+fn refuses_pairing(code: i32) -> bool {
+    u16::try_from(code).is_ok_and(nightjar_policy::hosts::pairing_refused_status)
+}
+
+/// The `error` of a refused `/access/v1/pake/*` request.
+fn refusal_text(body: &[u8]) -> Option<String> {
+    let body: serde_json::Value = serde_json::from_slice(body).ok()?;
+    Some(body.get("error")?.as_str()?.to_owned())
 }
 
 struct PairingClient<'a> {

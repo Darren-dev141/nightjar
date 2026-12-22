@@ -389,10 +389,14 @@ fn the_lost_network_notice_promises_a_reconnect_only_when_one_follows() {
 }
 
 #[test]
-fn a_network_return_rejoins_without_the_first_delay_and_only_on_its_own() {
+fn a_network_return_rejoins_without_a_delay_and_only_on_its_own() {
     let mut plan = launch_plan();
     plan.app.control = nightjar_core::http::AppControl::None;
     let now = recovery::now_ms();
+    // The first attempt never waits; this drop follows one that already reconnected.
+    let mut begun = recovery::Backoff::default();
+    assert_eq!(begun.next_delay(now), Some(0));
+    plan.recovery = Some(begun);
     let mut rejoined =
         automatic_rejoin(&plan, AppRole::Stream, true, false, 0, true, true).expect("a plan");
     assert!(rejoined.resume);
@@ -403,13 +407,13 @@ fn a_network_return_rejoins_without_the_first_delay_and_only_on_its_own() {
         Some(0),
         "no delay, but it spends an attempt"
     );
-    assert_eq!(budget.attempts(), 1);
-    // Without retry_now the usual first delay.
+    assert_eq!(budget.attempts(), 2);
+    // Without retry_now the usual delay.
     let mut usual = automatic_rejoin(&plan, AppRole::Stream, true, false, 0, false, true)
         .unwrap()
         .recovery
         .unwrap();
-    assert_eq!(usual.next_delay(now), Some(1000));
+    assert_eq!(usual.next_delay(now), Some(2000));
     // Minimized, off, or a stream that is not a game: the user decides.
     assert!(automatic_rejoin(&plan, AppRole::Stream, true, true, 0, true, true).is_none());
     assert!(automatic_rejoin(&plan, AppRole::Stream, false, false, 0, true, true).is_none());
@@ -439,6 +443,26 @@ fn a_refused_join_says_what_happened_in_our_words() {
         resume_refused(true, 409, "Another device is streaming over WebRTC").expect("our words");
     assert!(browser.contains("browser"), "{browser}");
     assert_eq!(resume_refused(true, 503, "Encoder failure"), None);
+}
+
+#[test]
+fn a_refusal_while_the_old_stream_is_open_is_retried_and_named_when_the_recovery_gives_up() {
+    use nightjar_policy::recovery::{HOST_STILL_CLOSING, HOST_STREAM_LIMIT};
+    let other = retried_refusal("refused".into(), 503, "Encoder failure");
+    assert!(!other.retryable && other.cause.is_none());
+    for (pc_says, words) in [
+        (HOST_STILL_CLOSING, STILL_CLOSING),
+        (HOST_STREAM_LIMIT, STREAM_LIMIT),
+    ] {
+        let open = retried_refusal("refused".into(), 503, pc_says);
+        assert!(open.retryable);
+        // What a start without a recovery shows.
+        assert_eq!(open.message, "refused");
+        assert_eq!(
+            recovery_gave_up(open.cause.map(tr)),
+            format!("{words}\n\n{RECOVERY_STOPPED}")
+        );
+    }
 }
 
 #[test]
@@ -709,6 +733,11 @@ fn a_replace_prompt_hands_back_the_plan_to_launch_again() {
     for asks_replace in [true, false] {
         let (sender, result) = channel();
         let mut connecting = connecting(result, None);
+        let read: nightjar_core::http::StreamMove = serde_json::from_str(
+            r#"{"playing_on":{"device":"TV","app":{"install_id":"a","app_id":1,"title":"Hades"}}}"#,
+        )
+        .unwrap();
+        *lock(&connecting.shared.replaces) = read.playing_on;
         sender
             .send(Err(ConnectError {
                 message: "refused".into(),
@@ -720,8 +749,9 @@ fn a_replace_prompt_hands_back_the_plan_to_launch_again() {
             }))
             .unwrap();
         match connecting.poll() {
-            Err(ConnectFailed::ConfirmReplace(plan)) => {
+            Err(ConnectFailed::ConfirmReplace { plan, played }) => {
                 assert!(asks_replace);
+                assert_eq!(played.map(|played| played.device).as_deref(), Some("TV"));
                 assert!(plan.app.id == 9 && !plan.resume && !plan.confirm_replace);
             }
             Err(ConnectFailed::Message(message)) => {

@@ -60,9 +60,9 @@ pub use remote_check_types::{
 pub use serverinfo::{HostPlatform, ServerInfo, parse_version_quad};
 pub use session_guests::{
     EXPIRED, FEATURE_GUEST_INVITES, FEATURE_SESSION_GUESTS, GAME_OVER, GUEST_CONTROLLER,
-    GUEST_KEYBOARD_MOUSE, GUEST_PERMISSIONS, GUEST_VIEW, GUESTS_POLL_MS, GuestAction, GuestRequest,
-    INVITED_JOINS_ONLY, InviteCreate, InviteCreated, KICKED, REVOKED, SessionGuest, SessionGuests,
-    guest_ended, join_refused,
+    GUEST_KEYBOARD_MOUSE, GUEST_PERMISSIONS, GUEST_VIEW, GUESTS_POLL_MS, GuestAction, GuestNotice,
+    GuestRequest, INVITED_JOINS_ONLY, InviteCreate, InviteCreated, KICKED, REVOKED, SessionGuest,
+    SessionGuests, guest_ended, guest_notice,
 };
 
 /// The Rubylight native API v1 wire types.

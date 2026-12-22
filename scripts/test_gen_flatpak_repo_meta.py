@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import configparser
+import re
 import sys
 import tempfile
 import unittest
@@ -92,8 +93,12 @@ class GenFlatpakRepoMetaTest(unittest.TestCase):
             self.assertTrue(shot.findtext("caption"), "screenshot missing caption")
         releases = root.findall("releases/release")
         self.assertGreaterEqual(len(releases), 1)
-        self.assertTrue(releases[0].attrib.get("version"))
         self.assertTrue(releases[0].attrib.get("date"))
+        # Software centers show this list; tools/nightjar_notes.py adds each stable release to it.
+        gradle = (CLIENT_DIR / "app" / "build.gradle").read_text(encoding="utf-8")
+        version = re.search(r'(?m)^\s*versionName\s*=?\s*"([^"]+)"', gradle)
+        if "-" not in version[1]:
+            self.assertEqual(releases[0].attrib.get("version"), version[1])
 
 
 if __name__ == "__main__":

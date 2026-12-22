@@ -17,6 +17,7 @@ LOCAL_SRC_FILES := \
     vulkan_renderer.cpp \
     vulkan_renderer_frame.cpp \
     vulkan_renderer_lifecycle.cpp \
+    vulkan_renderer_linear.cpp \
     vulkan_renderer_loop.cpp \
     vulkan_renderer_lut.cpp \
     vulkan_renderer_swapchain.cpp \

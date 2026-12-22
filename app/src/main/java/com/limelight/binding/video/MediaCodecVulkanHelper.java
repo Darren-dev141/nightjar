@@ -130,7 +130,16 @@ final class MediaCodecVulkanHelper {
         if (nowNs - lastScanoutLogNs < 5_000_000_000L) return;
         lastScanoutLogNs = nowNs;
         String line = r.frameLatencyStats.takeScanoutLatency();
-        if (line != null) LimeLog.info(line);
+        if (line != null) LimeLog.info(line + scanoutNote(r.vulkanRenderer == null ? r.activeDecoderName : null));
+    }
+
+    /**
+     * Android times a frame of an OMX decoder by the release fence of its buffer. On a hardware overlay
+     * that signals once the next frame has replaced it, a refresh later or more.
+     */
+    static String scanoutNote(String directDecoder) {
+        return directDecoder != null && directDecoder.startsWith("OMX.") ?
+                " (OMX decoders can report a frame when it leaves the screen, a refresh or more late)" : "";
     }
 
     // Every 10 s, so a log started after the stream still has the output and swapchain the Vulkan
@@ -507,9 +516,16 @@ final class MediaCodecVulkanHelper {
 
     VulkanRendererBridge createVulkanRenderer() {
         VulkanRendererBridge.setAppContext(r.context);
+        int fpsMilliHz = r.streamFrameRateMilliHz > 0 ? r.streamFrameRateMilliHz : r.refreshRate * 1000;
+        int pacing = FramePacingPolicy.vulkanMode(r.prefs.framePacing,
+                r.unlockedAboveRefresh(fpsMilliHz, r.initialWidth, r.initialHeight));
+        if (pacing != r.prefs.framePacing) {
+            LimeLog.info("Vulkan renderer: the stream is faster than the refresh rate this screen reports; " +
+                    "pictures are shown as they arrive");
+        }
         VulkanRendererBridge renderer = VulkanRendererBridge.create(r.renderTarget,
-                r.initialWidth, r.initialHeight, r.refreshRate, r.prefs.framePacing,
-                jitterBufferForFramePacing(r.prefs.framePacing), 0, r.getPreferredColorSpace(),
+                r.initialWidth, r.initialHeight, r.refreshRate, pacing,
+                jitterBufferForFramePacing(pacing), 0, r.getPreferredColorSpace(),
                 r.getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL,
                 (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
                 r.getStreamTransfer() == MediaFormat.COLOR_TRANSFER_HLG,

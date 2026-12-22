@@ -36,6 +36,14 @@ public final class ControllersChoice {
     }
 
     /**
+     * Whether a player on a TV, who has only the remote in hand, is told that no controller is connected
+     * (nightjar_policy::controllers::Controllers::misses_one). Not with Off, which was chosen.
+     */
+    public static boolean missesOne(boolean sendControllers, boolean connected) {
+        return sendControllers && !connected;
+    }
+
+    /**
      * The notice that Controllers is Off while a controller is connected, said once a stream: at its
      * start, else for the first controller connected during it. Never on a second screen, whose
      * controllers belong to the first screen's stream.

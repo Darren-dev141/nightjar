@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pc_problem_picture_stopped">The picture stopped on the PC, and the PC is starting it again. If it stays still for half a minute, reconnect.</string>
+    <string name="pc_problem_display_lost">The screen this stream shows disappeared on the PC. The PC waits for it to come back. If it doesn’t, reconnect.</string>
+    <string name="pc_problem_sound_stopped">The PC stopped sending sound. Reconnect to get it back.</string>
+    <string name="pc_problem_sound_unavailable">The PC can’t pick up its sound right now, so the stream is silent. It keeps trying. If the sound stays away, check the sound output on the PC and reconnect.</string>
+    <string name="pc_problem_sound_not_connected">This device’s sound connection didn’t reach the PC. Reconnect. If it stays silent, a firewall or VPN may be blocking it.</string>
+    <string name="pc_problem_controller_driver">The PC’s virtual controller driver isn’t working, so games can’t see your controller. Reconnect. If that doesn’t help, run the setup of the streaming app on the PC again and select the gamepad driver.</string>
+    <string name="pc_problem_input_not_ready">The PC isn’t ready for all of your controls yet. If that doesn’t change in a few seconds, reconnect.</string>
+    <string name="pc_problem_input_blocked">Windows on the PC refused some of your input. That happens while the PC is locked or asks for permission. Sign in or answer the question on the PC.</string>
+    <string name="pc_problem_input_not_allowed">The PC ignores some of this device’s input because its permissions don’t allow it. On the PC, open the streaming app’s console, select this device under “Devices” and allow the keyboard, mouse or controllers. Then reconnect.</string>
+    <string name="pc_problem_games_on_monitor">Games open on the PC’s own monitor instead of in this stream. On the PC, open the streaming app’s console, select this device under “Devices” and set “Monitor layout while streaming” to “Exclusive”. Then reconnect.</string>
+    <string name="stream_problem_sound_off">The stream’s sound is turned off on this device. Turn it back on under Audio.</string>
+    <string name="stream_problem_device_volume">This device’s volume is at zero. Turn it up to hear the stream.</string>
+</resources>

@@ -100,6 +100,19 @@ public final class AppStreamSettings {
         if (touched) editor.apply();
     }
 
+    /**
+     * Up to 8.0.1 a game's page saved a native library's game under its numeric ID alone, where a start from the PC's
+     * list does not look. Copies that value to the UUID once. Such a host derives an ID from the game's UUID and cover,
+     * so it is never another game's.
+     */
+    public static void adoptIdOnly(Context context, String pcUuid, String appUuid, int appId) {
+        if (pcUuid == null || appUuid == null || appUuid.isEmpty() || appId <= 0) return;
+        SharedPreferences prefs = prefs(context);
+        String own = prefs.getString(pcUuid + "/id:" + appId, null);
+        if (own == null || prefs.contains(pcUuid + "/uuid:" + appUuid)) return;
+        prefs.edit().putString(pcUuid + "/uuid:" + appUuid, own).apply();
+    }
+
     public static void save(Context context, String pcUuid, String appUuid, int appId, HostStreamProfile values) {
         if (pcUuid == null) return;
         SharedPreferences.Editor editor = prefs(context).edit();

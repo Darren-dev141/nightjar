@@ -323,10 +323,10 @@ public class PresetPcTransferTest {
             document = PresetDocument.create(activity);
             String encrypted = "ciphertext";
             document.write(encrypted);
-            ReflectionHelpers.setField(activity, "pendingPresetExport", document);
+            ReflectionHelpers.setField(activity, "pendingExport", document);
             screen.recreate();
             activity = screen.get();
-            PresetDocument restored = ReflectionHelpers.getField(activity, "pendingPresetExport");
+            PresetDocument restored = ReflectionHelpers.getField(activity, "pendingExport");
             assertNotSame(document, restored);
             assertEquals(document.token, restored.token);
             File destination = File.createTempFile("export", ".njpresets", activity.getCacheDir());
@@ -346,21 +346,35 @@ public class PresetPcTransferTest {
         idle();
     }
 
-    private void stopAndReplayPositive() throws Exception {
+    /** The screen goes dark and comes back: the dialog is still there. */
+    private AlertDialog darkAndBack() {
+        AlertDialog open = dialog();
+        screen.pause().stop();
+        idle();
+        assertTrue(open.isShowing());
+        screen.restart().resume();
+        idle();
+        assertTrue(open.isShowing());
+        assertSame(open, dialog());
+        return open;
+    }
+
+    /** A click still queued when its dialog closes does nothing. */
+    private void cancelAndReplayPositive() throws Exception {
         AlertDialog stale = dialog();
         var positive = stale.getButton(DialogInterface.BUTTON_POSITIVE);
-        screen.pause().stop();
+        stale.cancel();
+        idle();
         assertFalse(stale.isShowing());
-        screen.restart().start().resume();
         positive.performClick();
         idle();
         drainIo();
         assertSame(stale, dialog());
     }
 
-    @Test public void dismissedPresetPromptsDoNotShowPasswordErrorsOnResume() throws Exception {
+    @Test public void dismissedPresetPromptsIgnoreALateClick() throws Exception {
         activity.unlockPresets("unused");
-        stopAndReplayPositive();
+        cancelAndReplayPositive();
         PadNamedPresets.create(PadNamedPresets.store(activity), "Alpha", true, new PadLayout());
         var export = new java.util.ArrayList<View>();
         activity.getWindow().getDecorView().findViewsWithText(export,
@@ -368,20 +382,86 @@ public class PresetPcTransferTest {
         assertEquals(1, export.size());
         export.get(0).performClick();
         password(dialog().getWindow().getDecorView()).setText("no match");
-        stopAndReplayPositive();
+        cancelAndReplayPositive();
     }
 
-    @Test public void stopInvalidatesUnlockAndPreviewEvenIfAnOldClickArrivesOnResume() throws Exception {
+    @Test public void aDarkScreenKeepsTheUnlockPromptAndThePreview() throws Exception {
         var store = PadNamedPresets.store(activity);
         PadNamedPresets.create(store, "Alpha", true, new PadLayout());
         String encrypted = TouchPresetTransfer.export(store, "password".toCharArray());
         store.edit().clear().commit();
         activity.unlockPresets(encrypted);
         password(dialog().getWindow().getDecorView()).setText("password");
-        stopAndReplayPositive();
+        AlertDialog unlock = darkAndBack();
+        assertEquals("password", password(unlock.getWindow().getDecorView()).getText().toString());
+        confirm();
+        drainIo();
+        assertNotSame(unlock, dialog());
+        darkAndBack();
+        cancelAndReplayPositive();
+        assertTrue("an old click imports nothing", store.getAll().isEmpty());
         activity.showPresetPreview(TouchPresetTransfer.prepare(store, encrypted, "password".toCharArray()));
-        stopAndReplayPositive();
-        assertTrue(store.getAll().isEmpty());
+        darkAndBack();
+        confirm();
+        drainIo();
+        assertFalse(store.getAll().isEmpty());
+    }
+
+    @Test public void aDarkScreenLetsADownloadFinishAndAsksForItsPassword() throws Exception {
+        choose();
+        confirm();
+        ReflectionHelpers.setField(activity, "transfer", attempt);
+        AlertDialog progress = dialog();
+        screen.pause().stop();
+        idle();
+        assertTrue(progress.isShowing());
+        assertEquals(0, files.destroyed);
+        document.write("bytes");
+        attempt.onTransfersChanged(files.terminal(7, false, "done"));
+        idle();
+        screen.restart().resume();
+        idle();
+        assertFalse(progress.isShowing());
+        assertTrue(dialog().isShowing());
+        assertNotNull(password(dialog().getWindow().getDecorView()));
+    }
+
+    @Test public void anUploadThatEndsOnADarkScreenIsToldAboutAfterwards() throws Exception {
+        upload = true;
+        select(document.write("bytes"));
+        ReflectionHelpers.setField(activity, "transfer", attempt);
+        ShadowToast.reset();
+        screen.pause().stop();
+        attempt.onTransfersChanged(files.terminal(7, true, "done"));
+        idle();
+        assertNull(ShadowToast.getLatestToast());
+        screen.restart().resume();
+        assertEquals(activity.getString(R.string.files_sent_as, "nightjar-touch (1).njpresets"),
+                ShadowToast.getTextOfLatestToast());
+    }
+
+    /** PCs are looked for only while their list can be seen, and another screen's search is never stopped. */
+    @Test public void thePcSearchWaitsWithTheScreen() {
+        List<String> calls = new java.util.ArrayList<>();
+        var service = new com.limelight.computers.ComputerManagerService();
+        var binder = service.new ComputerManagerBinder() {
+            @Override public boolean waitForReady() { return true; }
+            @Override public void startPolling(com.limelight.computers.ComputerManagerListener listener) { calls.add("start"); }
+            @Override public void stopPolling() { calls.add("stop"); }
+        };
+        var picker = new com.limelight.files.FilePcPicker(activity, Runnable::run, () -> {});
+        picker.show(R.string.touch_presets_from_pc, chosen -> {});
+        picker.onServiceConnected(null, binder);
+        assertEquals(List.of("start"), calls);
+        picker.pause();
+        picker.pause();
+        assertEquals(List.of("start", "stop"), calls);
+        picker.resume();
+        assertEquals(List.of("start", "stop", "start"), calls);
+        picker.pause();
+        picker.close();
+        picker.resume();
+        assertEquals(List.of("start", "stop", "start", "stop"), calls);
     }
 
     private static EditText password(View view) {
@@ -426,5 +506,147 @@ public class PresetPcTransferTest {
         idle();
         assertEquals(original, store.getAll());
         assertFalse(unlock.isShowing());
+    }
+
+    /** Closing the dialog over a typing mistake would lose the entry and the file chosen before it. */
+    @Test public void aMistypedNewPasswordIsCorrectedInItsDialog() throws Exception {
+        PadNamedPresets.create(PadNamedPresets.store(activity), "Alpha", true, new PadLayout());
+        var export = new java.util.ArrayList<View>();
+        activity.getWindow().getDecorView().findViewsWithText(export,
+                activity.getString(R.string.touch_presets_export), View.FIND_VIEWS_WITH_TEXT);
+        export.get(0).performClick();
+        idle();
+        AlertDialog ask = dialog();
+        EditText first = password(ask.getWindow().getDecorView());
+        EditText second = (EditText) ((ViewGroup) first.getParent()).getChildAt(1);
+        confirm();
+        assertEquals(activity.getString(R.string.backup_password_empty), first.getError());
+        first.setText("password");
+        second.setText("passwort");
+        confirm();
+        assertSame(ask, dialog());
+        assertTrue(ask.isShowing());
+        assertEquals("password", first.getText().toString());
+        assertEquals(activity.getString(R.string.backup_password_mismatch), second.getError());
+        second.setText("password");
+        confirm();
+        assertFalse(ask.isShowing());
+        drainIo();
+    }
+
+    /** The presets a PC sent are gone from the cache by now: another try must not need them sent again. */
+    @Test public void aWrongPasswordAsksAgainForTheSamePresets() throws Exception {
+        var store = PadNamedPresets.store(activity);
+        PadNamedPresets.create(store, "Alpha", true, new PadLayout());
+        String encrypted = TouchPresetTransfer.export(store, "password".toCharArray());
+        activity.unlockPresets(encrypted);
+        AlertDialog first = dialog();
+        password(first.getWindow().getDecorView()).setText("wrong");
+        confirm();
+        drainIo();
+        assertFalse(first.isShowing());
+        assertEquals(activity.getString(R.string.backup_wrong_password),
+                ((TextView) dialog().findViewById(android.R.id.message)).getText().toString());
+        AlertDialog again = ReflectionHelpers.getField(activity, "presetDialog");
+        assertTrue(again.isShowing());
+        password(again.getWindow().getDecorView()).setText("password");
+        again.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        idle();
+        drainIo();
+        assertTrue(((TextView) dialog().findViewById(android.R.id.message)).getText().toString().contains("Alpha"));
+    }
+
+    private void pressBackup() {
+        var backup = new java.util.ArrayList<View>();
+        activity.getWindow().getDecorView().findViewsWithText(backup,
+                activity.getString(R.string.backup_export_button), View.FIND_VIEWS_WITH_TEXT);
+        assertEquals(1, backup.size());
+        backup.get(0).performClick();
+        idle();
+    }
+
+    /** The document picker must not open above the PIN screen: whoever holds the device could make a file without the PIN. */
+    @Test public void aBackupWaitsForThePin() throws Exception {
+        com.limelight.pin.PinGate.resetForTests();
+        com.limelight.pin.PinStore.clearForTests(activity);
+        try {
+            pressBackup();
+            EditText first = password(dialog().getWindow().getDecorView());
+            first.setText("password");
+            ((EditText) ((ViewGroup) first.getParent()).getChildAt(1)).setText("password");
+            screen.pause().stop();
+            confirm();
+            drainIo();
+            var store = new com.limelight.pin.PinStore(activity);
+            store.setPin("2468".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            store.setMode(com.limelight.pin.PinStore.Mode.APP);
+            screen.restart().resume();
+            idle();
+            assertNull("the PIN comes first", shadowOf(activity).getNextStartedActivityForResult());
+            screen.pause().stop();
+            com.limelight.pin.PinGate.unlockApp();
+            screen.restart().resume();
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT,
+                    shadowOf(activity).getNextStartedActivityForResult().intent.getAction());
+        } finally {
+            com.limelight.pin.PinGate.resetForTests();
+            com.limelight.pin.PinStore.clearForTests(activity);
+        }
+    }
+
+    /** Choosing the document creates it, so the password comes first: Cancel leaves no empty file behind. */
+    @Test public void aBackupIsLockedBeforeItsDocumentIsMade() throws Exception {
+        pressBackup();
+        dialog().cancel();
+        idle();
+        drainIo();
+        assertNull(shadowOf(activity).getNextStartedActivityForResult());
+
+        pressBackup();
+        EditText first = password(dialog().getWindow().getDecorView());
+        first.setText("password");
+        ((EditText) ((ViewGroup) first.getParent()).getChildAt(1)).setText("password");
+        screen.pause().stop();
+        confirm();
+        drainIo();
+        assertNull("nothing opens over the app in front", shadowOf(activity).getNextStartedActivityForResult());
+        screen.restart().resume();
+        var picker = shadowOf(activity).getNextStartedActivityForResult();
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.intent.getAction());
+        File destination = File.createTempFile("backup", ".njbackup", activity.getCacheDir());
+        activity.onActivityResult(picker.requestCode, Activity.RESULT_OK, new Intent().setData(Uri.fromFile(destination)));
+        drainIo();
+        new ClientBackupManager(activity).prepareRestore(java.nio.file.Files.readString(destination.toPath()),
+                "password".toCharArray()).clear();
+        assertTrue(destination.delete());
+    }
+
+    private static boolean scrolls(View view) {
+        for (android.view.ViewParent at = view.getParent(); at != null; at = at.getParent()) {
+            if (at instanceof android.widget.ScrollView) return true;
+        }
+        return false;
+    }
+
+    /** Held sideways or with a large font the backup dialogs are taller than the screen. */
+    @Test public void theLastRowOfABackupDialogCanBeReached() throws Exception {
+        pressBackup();
+        assertTrue(scrolls(password(dialog().getWindow().getDecorView())));
+        dialog().cancel();
+
+        ClientBackupManager manager = new ClientBackupManager(activity);
+        java.nio.file.Files.write(new File(activity.getFilesDir(), "identity.json").toPath(), "{}".getBytes());
+        ClientBackupManager.PreparedRestore restore = manager.prepareRestore(
+                manager.exportEncrypted("password".toCharArray(), true), "password".toCharArray());
+        ReflectionHelpers.callInstanceMethod(activity, "showPreApplyPreviewDialog",
+                ReflectionHelpers.ClassParameter.from(ClientBackupManager.PreparedRestore.class, restore));
+        idle();
+        var keys = new java.util.ArrayList<View>();
+        dialog().getWindow().getDecorView().findViewsWithText(keys,
+                activity.getString(R.string.backup_restore_include_keys_opt_in), View.FIND_VIEWS_WITH_TEXT);
+        assertEquals(1, keys.size());
+        assertTrue(scrolls(keys.get(0)));
+        dialog().cancel();
+        idle();
     }
 }

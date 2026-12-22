@@ -13,6 +13,7 @@ import android.os.SystemClock;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.nvstream.jni.NightjarPolicyJni;
 import com.limelight.nvstream.jni.StreamEngine;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.utils.RecentStreams;
@@ -357,10 +358,17 @@ final class MediaCodecOverlayReport {
                 PerformanceOverlay.average(timings, FrameLatencyStats.HOST_SENT_STAGE), t.shownDecodeTimeMs,
                 PerformanceOverlay.average(timings, 2), !mediaCodec);
         statsText = PerformanceOverlay.withDecoderDrops(r.context, statsText, fps.decoderDrops);
+        statsText = PerformanceOverlay.withLine(statsText, t.heatLine());
+        statsText = PerformanceOverlay.withLine(statsText, t.batteryLine());
+        float healthFps = PerformanceOverlay.healthFps(frameRates);
+        t.unshownTicks = NightjarPolicyJni.overlayUnshownTicks(t.unshownTicks, healthFps, frameRates[0]);
+        PerformanceOverlay.Health health = PerformanceOverlay.health(healthFps, frameRates[0], panelHz, networkMs,
+                fps.judgedLossPercent, t.getDecodeTimeMs(), t.unshownTicks);
         r.perfListener.onPerfSnapshot(new PerformanceHudConfig.Snapshot(
                 stream,
                 PerformanceOverlay.renderedFps(frameRates),
-                PerformanceOverlay.healthFps(frameRates),
+                PerformanceOverlay.health(healthFps, frameRates[0], panelHz, networkMs, fps.judgedLossPercent,
+                        t.shownDecodeTimeMs, t.unshownTicks),
                 frameRates[0],
                 panelHz,
                 t.receivedVideoMbps,
@@ -379,11 +387,9 @@ final class MediaCodecOverlayReport {
         r.perfListener.onPerfUpdate(video.toString(), network, decode.toString(),
                 statsText,
                 PerformanceOverlay.compactText(r.context, PerformanceOverlay.renderedFps(frameRates),
-                        PerformanceOverlay.healthFps(frameRates), frameRates[0], panelHz, networkMs,
-                        fps.lossPercent, t.getDecodeTimeMs()),
+                        frameRates[0], panelHz, networkMs, fps.lossPercent, health),
                 PerformanceOverlay.microText(r.context, PerformanceOverlay.renderedFps(frameRates),
-                        PerformanceOverlay.healthFps(frameRates), frameRates[0], panelHz, networkMs,
-                        fps.lossPercent, t.getDecodeTimeMs()));
+                        networkMs, fps.lossPercent, health));
     }
 
     static String formatRendererException(MediaCodecDecoderRenderer renderer, Exception originalException, String delimiter) {
@@ -516,6 +522,8 @@ final class MediaCodecOverlayReport {
             appendLine(out, "Vendor low-latency keys: off by debug.nightjar.mtk_preset override");
         } else if ("hevc_off".equals(offReason)) {
             appendLine(out, "Vendor low-latency keys: off (HEVC low-latency flags disabled)");
+        } else if ("av1_off".equals(offReason)) {
+            appendLine(out, "Low-latency keys: off (AV1 low-latency flags disabled)");
         } else if ("fallback".equals(offReason)) {
             appendLine(out, "Vendor low-latency keys: off on " + decoder +
                     " (not applied after configure fallback)");

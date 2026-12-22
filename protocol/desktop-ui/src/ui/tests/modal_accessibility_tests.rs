@@ -91,6 +91,42 @@ fn pairing_exposes_the_pin_and_cancel_without_the_first_runs_pair_action() {
 }
 
 #[test]
+fn a_reader_hears_the_name_of_the_number_pad_the_profile_conflict_and_the_lut_dialog() {
+    let mut f = Frames::new(record("uid", true, false), Reach::Online);
+    f.ctx.enable_accesskit();
+    f.settle();
+    let host = f.hosts.list[0].id;
+    numpad::open(&f.ctx, Id::unique("owner"), 10.0, 0.0, 100.0, 5.0, false);
+    f.settle();
+    assert_dialog_title(&exposed(&f), "Enter value");
+    f.press(Key::Escape);
+    let conflict = nightjar_policy::hub_sync::ProfileConflict {
+        id: "couch".into(),
+        server_revision: 8,
+        conflicting_fields: vec!["stream.fps".into()],
+        base: None,
+        local: Default::default(),
+        remote: Default::default(),
+    };
+    for (dialog, title) in [
+        (Dialog::ColorLut, "3D LUT color calibration"),
+        (
+            Dialog::HubConflict {
+                host,
+                conflict: Box::new(conflict),
+            },
+            "Profile changed on another device",
+        ),
+    ] {
+        f.l.ask(dialog);
+        f.settle();
+        assert_dialog_title(&exposed(&f), title);
+        f.l.close_dialog();
+        f.settle();
+    }
+}
+
+#[test]
 fn add_pc_hides_discovery_and_navigation_until_the_reader_cancels() {
     let mut f = first_run_frames(Vec::new());
     f.ctx.enable_accesskit();

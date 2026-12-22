@@ -1908,7 +1908,7 @@ fn sampled_only_native_vulkan_fallback_recreates_copy_planes_for_ffmpeg() {
     //    (allocates sampled-only `Planes` without copy-plane images).
     // SAFETY: `rig.device()` is a live SDL GPU device for the duration of this test.
     let shared =
-        unsafe { crate::stream::pipeline::vk_shared_device(rig.device(), NativeCodec::Hevc) }
+        unsafe { crate::stream::pipeline::vk_shared_device(rig.device(), NativeCodec::Hevc, 6) }
             .expect("shared Vulkan device for native HEVC");
     let mut native_session =
         HevcSession::open_on_device(&parsed.params, 2 << 20, shared).expect("native HEVC session");

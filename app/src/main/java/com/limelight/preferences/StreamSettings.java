@@ -147,6 +147,8 @@ public class StreamSettings extends NightjarActivity {
     boolean anyGamepadOverridePc;
     /** This device exposes a MediaTek hardware video decoder (probed off the UI thread). */
     boolean hasMediaTekDecoder;
+    /** This device has an AV1 hardware decoder a stream can use (probed with it). */
+    boolean hasAv1Decoder;
     String searchQuery = "";
     SearchView searchView;
     String searchResultKey;

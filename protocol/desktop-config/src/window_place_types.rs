@@ -50,7 +50,16 @@ pub fn record(previous: Option<&Placement>, display: String, bounds: Rect, seen:
     placement
 }
 
-/// Where the window opens: the saved display by name and bounds, else by name alone; None when
+/// The area two rectangles share, 0 when they don't touch.
+fn shared_area(a: Rect, b: Rect) -> i64 {
+    let shared = |a: i32, a_len: i32, b: i32, b_len: i32| {
+        let end = (i64::from(a) + i64::from(a_len)).min(i64::from(b) + i64::from(b_len));
+        (end - i64::from(a.max(b))).max(0)
+    };
+    shared(a.x, a.w, b.x, b.w) * shared(a.y, a.h, b.y, b.h)
+}
+
+/// Where the window opens: the saved display by name and bounds, else by name and place; None when
 /// it is gone, so the window opens on the primary display. The window is moved and shrunk to fit
 /// the display's usable area if that changed. `frame` is the window's border sizes (top, left,
 /// bottom, right): positions are the client area's, and the title bar stays on the display too.
@@ -64,7 +73,14 @@ pub fn restore(
     let (_, usable) = displays
         .iter()
         .find(|(name, bounds)| *name == saved.display && *bounds == saved.display_bounds)
-        .or_else(|| displays.iter().find(|(name, _)| *name == saved.display))?;
+        // A taskbar, Dock or menu bar shown or hidden since changes the usable bounds: of two displays
+        // of one model, the one where the saved display was.
+        .or_else(|| {
+            displays
+                .iter()
+                .filter(|(name, _)| *name == saved.display)
+                .min_by_key(|(_, bounds)| std::cmp::Reverse(shared_area(*bounds, saved.display_bounds)))
+        })?;
     let (top, left, bottom, right) = frame;
     let area = Rect {
         x: usable.x + left,
@@ -120,6 +136,17 @@ mod tests {
         let displays = vec![("DELL U2720Q".to_owned(), LEFT), ("LG".to_owned(), moved)];
         let saved = placement("LG", RIGHT, Rect { x: 10, y: 10, w: 1280, h: 800 });
         assert_eq!(restore(&saved, &displays, NO_FRAME, CREATED), Some(Rect { x: -2550, y: 10, w: 1280, h: 800 }));
+    }
+
+    #[test]
+    fn twins_are_told_apart_when_a_taskbar_or_menu_bar_changed_the_bounds() {
+        let twins = vec![("DELL".to_owned(), LEFT), ("DELL".to_owned(), RIGHT)];
+        // Closed fullscreen, with the menu bar and Dock hidden: the whole display was usable.
+        let saved = placement("DELL", Rect { h: 1440, ..RIGHT }, Rect::default());
+        assert_eq!(restore(&saved, &twins, NO_FRAME, CREATED), Some(Rect { x: 1920 + 640, y: 300, w: 1280, h: 800 }));
+        // Neither twin is where the saved one was: the first, as for any other display.
+        let saved = placement("DELL", Rect { x: -2560, ..RIGHT }, Rect::default());
+        assert_eq!(restore(&saved, &twins, NO_FRAME, CREATED).unwrap().x, 320);
     }
 
     #[test]

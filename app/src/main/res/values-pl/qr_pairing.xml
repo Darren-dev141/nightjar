@@ -4,6 +4,7 @@
     <string name="addpc_scan_code">Zeskanuj kod parowania</string>
     <string name="addpc_qr_hint">Pokaż kod QR parowania na stronie „Devices” komputera i zeskanuj go, aby dodać komputer i sparować go jednocześnie.</string>
     <string name="addpc_qr_invalid">To nie jest prawidłowy kod parowania. Pokaż nowy kod QR na komputerze i zeskanuj go ponownie.</string>
+    <string name="addpc_link_ended">Android uruchomił ten ekran ponownie, zanim skończył pracę. Jeśli komputera nie ma na liście, otwórz link ponownie albo zeskanuj nowy kod QR.</string>
     <string name="pair_link_address">Adres: %1$s</string>
     <string name="addpc_qr_camera_denied">Skanowanie wymaga aparatu. Zezwól na niego w ustawieniach Androida dla tej aplikacji lub wpisz adres komputera.</string>
     <string name="addpc_qr_paired">Dodano i sparowano komputer</string>

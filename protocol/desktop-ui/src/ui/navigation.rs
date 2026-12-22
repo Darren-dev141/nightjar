@@ -246,6 +246,24 @@ impl Launcher {
         }
     }
 
+    /// [`Self::focus_item`] for a button that stands in for ones that go away: a section's "Browse"
+    /// gives way to its browser, whose rows change with each folder. With the focus gone and last on
+    /// `from`, it comes here, rather than to the page's first item with the next press.
+    pub(super) fn focus_instead(&mut self, response: &Response, key: &str, from: &[&str]) {
+        if !matches!(self.input_source, crate::input_source::InputSource::None)
+            && matches!(self.dialog, Dialog::None)
+            && response.enabled()
+            && response.ctx.memory(|m| m.focused().is_none())
+            && self
+                .focused_key
+                .as_deref()
+                .is_some_and(|last| from.contains(&last))
+        {
+            self.restore_key = Some(key.to_owned());
+        }
+        self.focus_item(response, key, false);
+    }
+
     /// Scrolls an item into view, clear of the chrome content passes beneath.
     pub(super) fn reveal(&self, response: &Response) {
         let mut clear = response.clone();
@@ -277,7 +295,9 @@ impl Launcher {
             key,
             Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight | Key::Enter
         ) && ctx.memory(|m| m.focused().is_none())
-            && !egui::Popup::is_any_open(ctx);
+            && !egui::Popup::is_any_open(ctx)
+            // Its keys act on the measurement itself, with nothing focused.
+            && self.screen != Screen::HdrCalibration;
         if !lost {
             return crate::gui::tap(key).to_vec();
         }
@@ -294,6 +314,19 @@ impl Launcher {
     pub fn ask(&mut self, dialog: Dialog) {
         self.dialog = dialog;
         self.focus_dialog = true;
+    }
+
+    /// "Paste link" found no link: says so, over the address typed before if there was one.
+    pub fn no_link_pasted(&mut self, title: &str, reason: &str) {
+        let text = std::mem::take(&mut self.typed_address);
+        if text.trim().is_empty() {
+            self.message(title, reason);
+        } else {
+            self.ask(Dialog::AddHost {
+                text,
+                error: Some(reason.to_owned()),
+            });
+        }
     }
 
     /// Opens `dialog` once the open one is closed: for an answer that arrives by itself, which must
@@ -567,7 +600,7 @@ impl Launcher {
             },
             Dialog::NetworkTest { .. } => {
                 commands.push(Command::CancelNetworkTest);
-                self.dialog = Dialog::None;
+                self.close_dialog();
             }
             Dialog::Pairing { .. } => {
                 commands.push(Command::CancelPair);

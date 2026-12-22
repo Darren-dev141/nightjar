@@ -92,6 +92,8 @@ In Game Mode, when gamescope's frame queue holds a V-Sync stream back after a ga
 
 Steam keeps the Steam button in Game Mode, so the Hold Guide shortcut does not reach Nightjar there; Start+Back opens the Control Center instead, and the first seconds of each stream say so. The trackpads move the pointer, and the pointer hides again as soon as the controller is used. The Quick Access menu (…) still opens Steam's own overlay.
 
+While that menu, the Steam menu or Steam's on-screen keyboard is open, the controller belongs to Steam. Nightjar and the streamed game ignore it and let go of any button that was held. Sound, picture and typing carry on. Turn on **Background controller input** if the game should keep getting the controller.
+
 In Game Mode, Nightjar's Flatpak exposes Steam Input's read-only `virtualgamepadinfo.txt` so SDL sees the real Steam Deck or Steam Input controller identity instead of falling back to a generic virtual gamepad. Nightjar keeps the Steam Deck's built-in controls in Xbox layout when streaming to a host without `usbip-win2`. When streaming to Rubylight with `usbip-win2` installed (or when pinned to PlayStation or Nintendo in Controller Studio), Nightjar automatically reads the physical Deck's raw gyroscope, accelerometer, dual trackpads, and back grips (L4/R4/L5/R5) directly from `/dev/hidraw*` alongside Steam Virtual Gamepad whenever **Motion controls** is enabled — no launch-option workaround or disabling Steam Input is required (leave the Deck's Steam Input trackpad/grip bindings neutral if you want host-side Steam Input to own them exclusively). Note that Steam Input powers off the Deck's IMU while Nightjar's Steam Input layout has **Gyro Behavior** set to **None**; Nightjar keeps `/dev/hidraw*` read-only so it does not race Steam Input, so if gyro stops registering while Steam is running, enable a Gyro Behavior (for example **Joystick Camera**) in Nightjar's Steam Input layout and bind its activation button to an unused grip button (such as L5) so Steam keeps the IMU active without injecting duplicate stick input. To bypass Steam Virtual Gamepad completely and read the physical controller directly through SDL instead, prepend `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0 SDL_GAMECONTROLLER_IGNORE_DEVICES="" %command%` before the existing `run ...` arguments in Steam's **Launch Options** (or pass `--env=SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0 --env=SDL_GAMECONTROLLER_IGNORE_DEVICES=` after `run`).
 
 ## Variable refresh rate (VRR)
@@ -102,7 +104,15 @@ In Game Mode, Nightjar's Flatpak exposes Steam Input's read-only `virtualgamepad
 
 ## Decky Loader plugin
 
-Nightjar includes a native [Decky Loader](../decky/README.md) Quick Access Panel plugin in `client/decky/`. Without leaving Steam Gaming Mode, it reads Nightjar's existing Flatpak or native config (`hosts.json` and `identity.json`), shows live paired PC reachability and running games, sends Wake-on-LAN packets, launches or resumes Nightjar Flatpak into a PC or game with one tap, and checks or installs Nightjar Flatpak updates. See [client/decky/README.md](../decky/README.md) for build and installation steps.
+Nightjar includes a native [Decky Loader](../decky/README.md) Quick Access Panel plugin in `client/decky/`. Without leaving Steam Gaming Mode, it reads Nightjar's existing Flatpak or native config (`hosts.json` and `identity.json`), shows live paired PC reachability and running games, sends Wake-on-LAN packets, launches or resumes Nightjar Flatpak into a PC or game with one tap, and checks or installs Nightjar Flatpak updates.
+
+To install it, open Decky's settings in the Quick Access menu, turn on **Developer mode** under **General**, then under **Developer** enter this address at **Install Plugin from URL** when the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) includes `nightjar-decky.zip` (8.0.1 and earlier don't). Decky shows no error if the file is missing:
+
+```
+https://github.com/RamazanKara/nightjar/releases/latest/download/nightjar-decky.zip
+```
+
+Decky doesn't update a plugin installed this way by itself. Install the same address again to update. See the [plugin's README](../decky/README.md) for building it yourself.
 
 ## HDR
 
@@ -120,3 +130,4 @@ Nightjar's Game Mode runs were made under gamescope on an Intel mini PC with a v
 
 - Touching the screen. Nightjar ignores the pointer that SDL makes from touch, but gamescope may pass the Deck's touchscreen on as an ordinary mouse, which Nightjar would then follow.
 - The trackpads and HDR on the Steam Deck OLED's own display.
+- The controller staying with Steam while its menus or keyboard are open. That was checked with a stand-in for Steam's overlay.

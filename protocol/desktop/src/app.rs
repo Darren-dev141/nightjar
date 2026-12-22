@@ -7,6 +7,7 @@
 use super::*;
 
 mod command;
+mod control;
 mod control_center;
 mod launch;
 mod launch_probe;
@@ -464,7 +465,7 @@ impl App {
 
     /// Adds the PC a pairing link names and pairs with its one-time PIN and certificate.
     pub(crate) fn pair_link(&mut self, link: rubylight_protocol::pairing_uri::PairingUri) {
-        let id = self.hosts.add_manual(&link.host, Some(link.port));
+        let id = self.hosts.add_linked(&link);
         self.save_hosts();
         self.launcher.ask(Dialog::Pairing {
             host: id,
@@ -530,9 +531,16 @@ impl App {
         match step {
             AddedStep::Wait => return false,
             AddedStep::Pair => self.command(Command::Pair(id)),
-            AddedStep::NoAnswer => self
-                .launcher
-                .toast(nightjar_desktop_config::failure_text::no_pc_there_text()),
+            AddedStep::NoAnswer => {
+                let answered = self
+                    .hosts
+                    .list
+                    .iter()
+                    .any(|pc| pc.reach == hosts::Reach::Online);
+                let error = self.hosts.get(id).and_then(|pc| pc.error.as_deref());
+                self.launcher
+                    .toast(no_answer_text(error, cfg!(target_os = "ios"), answered));
+            }
             AddedStep::Done => {}
         }
         self.added = None;
@@ -544,7 +552,7 @@ impl App {
     fn add_entry(&mut self, text: &str) {
         match hosts::parse_entry(text) {
             Ok(hosts::Entry::Address(address, port)) => {
-                let id = self.hosts.add_manual(&address, port);
+                let id = self.hosts.add_typed(&address, port);
                 self.pair_when_answered(id);
                 self.save_hosts();
             }
@@ -588,16 +596,28 @@ pub(crate) fn added_step(
     late: bool,
 ) -> AddedStep {
     match pc {
-        None | Some((_, true)) => AddedStep::Done,
+        // A PC that forgot this device still reads as paired until it answers.
+        Some((_, true)) if busy && !late => AddedStep::Wait,
+        // A paired PC that is away gets the same words: its owner added it again to find it.
+        None | Some((hosts::Reach::Online, true)) => AddedStep::Done,
         Some(_) if !free => AddedStep::Done,
         Some((hosts::Reach::Online, _)) if !busy => AddedStep::Pair,
-        // iOS refuses the first try while it still asks about the local network.
-        Some((hosts::Reach::Offline, _)) if !busy && !cfg!(target_os = "ios") => {
+        // Apple's systems refuse the first try while they still ask about the local network.
+        Some((hosts::Reach::Offline, _)) if !busy && !cfg!(target_vendor = "apple") => {
             AddedStep::NoAnswer
         }
         Some(_) if late => AddedStep::NoAnswer,
         Some(_) => AddedStep::Wait,
     }
+}
+
+/// Why a PC added by its address cannot be paired, from the `error` on its card: something else
+/// answers there, or nothing does.
+fn no_answer_text(error: Option<&str>, ios: bool, answered: bool) -> String {
+    if error == Some(hosts::ANOTHER_PC_ANSWERS) {
+        return tr(hosts::ANOTHER_PC_ANSWERS).to_owned();
+    }
+    nightjar_desktop_config::failure_text::added_pc_silent_text(ios, answered)
 }
 
 /// Saves the PC list, logging a failure (the caller tells the player once: [`App::save_failed`]).
@@ -969,7 +989,7 @@ pub(super) fn controllers_allowed_for(
     background_controllers: bool,
 ) -> bool {
     // SAFETY: the window lives as long as the app.
-    let focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
+    let focused = launcher::controllers_focused(unsafe { SDL_GetWindowFlags(window) });
     s.sends_controllers() && !s.mic_only() && (focused || background_controllers)
 }
 
@@ -991,10 +1011,28 @@ impl App {
         active
     }
 
-    pub(super) fn window_input_focused(&self) -> bool {
+    pub(super) fn controllers_focused(&self) -> bool {
         !self.window.is_null()
             // SAFETY: SDL window flags query on the main thread.
-            && launcher::window_input_focused(unsafe { SDL_GetWindowFlags(self.window) })
+            && launcher::controllers_focused(unsafe { SDL_GetWindowFlags(self.window) })
+    }
+
+    /// Follows Steam's overlays in Game Mode, which take the controllers but not the window's
+    /// focus (`nightjar#429`). When one opens, held buttons and sticks are let go as when the
+    /// window loses its focus. Keyboard, mouse and sound stay as they are.
+    pub(super) fn follow_steam_overlay(&mut self) {
+        if self.pads.connected_count() != 0 {
+            handheld::overlay::watch(self.window);
+        }
+        if !handheld::overlay::take_opened() {
+            return;
+        }
+        if let Some((streaming, _)) = self.streaming.as_mut() {
+            streaming.controllers_lost(&mut self.pads);
+            self.drop_stream_pad_holds();
+        } else {
+            self.drop_launcher_pad_holds();
+        }
     }
 
     pub(super) fn stream_controllers_allowed(&self) -> bool {
@@ -1012,7 +1050,7 @@ impl App {
     /// Curtain) always requires actual window input focus — never `background_controllers` —
     /// so external overlays such as Steam Deck Big Picture never drive Nightjar menus (`nightjar#429`).
     pub(super) fn stream_local_controllers_allowed(&self) -> bool {
-        self.stream_controllers_allowed() && self.window_input_focused()
+        self.stream_controllers_allowed() && self.controllers_focused()
     }
 
     pub(crate) fn stream_wake_after_dispatch(

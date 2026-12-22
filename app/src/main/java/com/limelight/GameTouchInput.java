@@ -268,6 +268,11 @@ final class GameTouchInput {
         });
     }
 
+    /** UI thread: a finger, a pen or a controller moved the PC's cursor without {@link TrackpadPointer}. */
+    void noteOtherPointer() {
+        if (game.trackpadPointer != null) game.trackpadPointer.noteOtherPointer();
+    }
+
     /** UI thread: the PC's cursor state for automatic mouse mode (MoonBridge.bridgeClCursorState). */
     void onCursorState(int flags, int xNorm, int yNorm, int clipLeft, int clipTop, int clipRight, int clipBottom) {
         if (game.automaticMouse == null || game.trackpadPointer == null) return;
@@ -586,6 +591,7 @@ final class GameTouchInput {
     // Returns true if the event was consumed
     // NB: View is only present if called from a view callback
     boolean handleMotionEvent(View view, MotionEvent event) {
+        com.limelight.binding.input.InputArrival.note(game.conn, event);
         if (game.streamView != null && game.prefConfig != null) {
             game.keyboardInput.noteStreamPress(view, event);
         }
@@ -691,6 +697,7 @@ final class GameTouchInput {
     @SuppressLint("ClickableViewAccessibility")
     boolean onTouch(View view, MotionEvent event) {
         if (event == null || view == null || game.prefConfig == null) return false;
+        com.limelight.binding.input.InputArrival.note(game.conn, event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             // Request this gesture before any recognizer can consume it. The view-level flags
             // alone do not keep Android from batching subsequent moves on every version.
@@ -716,9 +723,13 @@ final class GameTouchInput {
                     TouchMode.isRelative(touchMode()) && fingerTouch.isInTrackpadArea(view, event);
             float offsetX = GameNativeTouchSender.getStreamViewOffsetX(game, view);
             float offsetY = GameNativeTouchSender.getStreamViewOffsetY(game, view);
+            game.desktopGestures.holdPicture(fingerTouch.fingerTapPossible(event));
             boolean handled = game.desktopGestures.onTouch(event, offsetX, offsetY,
                     allowRightClick, !game.desktopGestures.enabled());
             if (handled) {
+                if (game.desktopGestures.enabled()) {
+                    fingerTouch.handleFingerTapInZoomMode(view, event, touchMode());
+                }
                 if (game.trackpadPointer != null) game.trackpadPointer.syncCursor();
                 return true;
             }
@@ -740,8 +751,9 @@ final class GameTouchInput {
     void updateGameTouchProfile() {
         if (game.gameTouchControls == null || game.app == null || game.app.getRole() != NvApp.Role.STREAM ||
                 game.app.isControlAction() || game.recoveryAppId == 0) return;
-        game.gameTouchControls.setProfile(com.limelight.binding.input.TouchLayout.profileKey(
-                game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.recoveryAppUuid, game.recoveryAppId));
+        String stableId = game.app.getControl() == NvApp.Control.NONE ? game.app.getStableId() : null;
+        game.gameTouchControls.setProfile(com.limelight.binding.input.TouchLayout.savedKey(game,
+                game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.recoveryAppUuid, stableId, game.recoveryAppId));
     }
 
     void sendCustomMouse(int button, boolean down) {

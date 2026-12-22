@@ -107,6 +107,24 @@ public final class PadNamedPresets {
                 || key.startsWith(PAD_GAME_PRESET_PREFIX));
     }
 
+    /** Whether {@code key} holds a layout or a preset of one game, for every controller or for one model. */
+    static boolean ofGame(String key, String gameKey) {
+        return key.equals(PadLayoutKeys.key(true, gameKey)) || key.equals(PadLayoutKeys.key(false, gameKey))
+                || key.equals(PadLayoutKeys.legacyKey(gameKey)) || key.equals(gamePresetKey(gameKey))
+                || key.startsWith(padGamePresetKey(gameKey, ""))
+                || key.startsWith(PadControllerLayouts.key(true, "", gameKey))
+                || key.startsWith(PadControllerLayouts.key(false, "", gameKey));
+    }
+
+    /** {@link com.limelight.binding.input.TouchLayout#savedKey} for the on-screen controller. */
+    public static String savedGameKey(Context context, String hostUuid, String appUuid, String stableId, int appId) {
+        java.util.Set<String> keys = store(context).getAll().keySet();
+        return com.limelight.binding.input.TouchLayout.savedKey(hostUuid, appUuid, stableId, appId, game -> {
+            for (String key : keys) if (ofGame(key, game)) return true;
+            return false;
+        });
+    }
+
     public static SharedPreferences store(Context context) {
         return context.getSharedPreferences(ModernController.PREFS, Context.MODE_PRIVATE);
     }

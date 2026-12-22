@@ -9,15 +9,19 @@
 //! `upscaler` `off|sgsr1|fsr1|vendor`, `receive_buffer` `[granted, asked]` bytes or null) and what
 //! the stream can change now (`abilities`). The platform is Android. Android decodes packed full
 //! chroma on the GPU, so a stream never copies it through memory here.
+//!
+//! [`problems`] is the Control Center's part of the same host answer
+//! (`NightjarPolicyJni.streamProblems`): what the PC says is wrong right now.
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
-use jni::sys::jstring;
+use jni::sys::{jboolean, jstring};
 use nightjar_core::http::native_api::doctor::DoctorSnapshot;
 use nightjar_policy::doctor_v2::{
     Abilities, ActiveUpscaler, DeviceFacts, Diagnosis, Platform, StreamFacts, diagnose,
 };
 use nightjar_policy::health::{Finding, Report};
+use nightjar_policy::stream_problems;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -191,6 +195,42 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_doctorD
         None => json!({"error": "invalid", "detail": "the request is not a string"}).to_string(),
     };
     match env.new_string(answer) {
+        Ok(answer) => answer.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// The problems to show of the host's `snapshot`, and whether a reconnect helps:
+/// `{"problems": [names], "reconnect": bool}`. A snapshot that does not parse has none.
+pub fn problems(snapshot: &str, uses: stream_problems::Uses) -> String {
+    let shown = serde_json::from_str::<DoctorSnapshot>(snapshot)
+        .map(|snapshot| stream_problems::shown(&snapshot.problems, uses))
+        .unwrap_or_default();
+    json!({
+        "reconnect": stream_problems::reconnect_helps(&shown),
+        "problems": shown.into_iter().map(stream_problems::key).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_streamProblems(
+    mut env: JNIEnv,
+    _: JClass,
+    snapshot: JString,
+    picture: jboolean,
+    sound: jboolean,
+    input: jboolean,
+    controller: jboolean,
+) -> jstring {
+    let uses = stream_problems::Uses {
+        picture: picture != 0,
+        sound: sound != 0,
+        input: input != 0,
+        controller: controller != 0,
+    };
+    let snapshot = native_api::string(&mut env, &snapshot).unwrap_or_default();
+    match env.new_string(problems(&snapshot, uses)) {
         Ok(answer) => answer.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }

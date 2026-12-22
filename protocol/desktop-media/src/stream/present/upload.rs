@@ -617,7 +617,8 @@ impl VideoTexture {
                 }
             },
             media::Picture::Frame(frame) => {
-                this.upload_frame(renderer, setup, FrameSource::Ref(frame))
+                let shown = this.upload_frame(renderer, setup, FrameSource::Ref(frame));
+                this.release_native(shown)
             }
             media::Picture::Taken => false,
         })
@@ -652,7 +653,9 @@ impl VideoTexture {
                 .take_v4l2()
                 .is_some_and(|(lease, meta)| this.upload_v4l2_take(renderer, lease, meta)),
             media::Picture::Frame(_) => {
-                this.upload_frame(renderer, setup, FrameSource::Owned(&mut decoded.picture))
+                let source = FrameSource::Owned(&mut decoded.picture);
+                let shown = this.upload_frame(renderer, setup, source);
+                this.release_native(shown)
             }
             media::Picture::Taken => false,
         })
@@ -1650,15 +1653,12 @@ impl VideoTexture {
         shown
     }
 
-    /// Shows a native VA-API picture: syncs + exports the lease's surface as
-    /// DMA-BUFs (`lease.descriptor()`, `vaSyncSurface` + `vaExportSurfaceHandle`
-    /// DRM-PRIME-2 separate layers) and imports them through the same EGL importer
-    /// `upload_v4l2` uses. The rung admits 8-bit NV12 only, so a 10-bit meta here
-    /// is a shape mismatch and fails visibly like every other refusal on this
-    /// path; pixels are never mapped through the CPU as a substitute. (`pub(crate)`
-    /// like `upload_v4l2`: the pipeline rung tests pin this entry by name.)
+    /// Shows a native VA-API picture, whose surface is imported once and kept like an FFmpeg
+    /// picture's (`import`). The rung admits 8-bit NV12 only, so a 10-bit meta here is a shape
+    /// mismatch and fails visibly like every other refusal on this path; pixels are never mapped
+    /// through the CPU as a substitute.
     #[cfg(target_os = "linux")]
-    pub(crate) fn upload_vaapi(
+    fn upload_vaapi(
         &mut self,
         renderer: *mut SDL_Renderer,
         lease: &crate::native_decode::VaapiOutputLease,
@@ -1691,14 +1691,6 @@ impl VideoTexture {
                 meta.coded_width, meta.coded_height, meta.width, meta.height
             ));
         }
-        let descriptor = match lease.descriptor() {
-            Ok(descriptor) => *descriptor,
-            Err(error) => {
-                fail!(format!(
-                    "native VA-API picture ({lease_w}x{lease_h}) could not be exported as DMA-BUFs ({error}); falling back to FFmpeg"
-                ));
-            }
-        };
         let info = media::FrameInfo {
             width: meta.coded_width,
             height: meta.coded_height,
@@ -1725,52 +1717,12 @@ impl VideoTexture {
         self.hlg_frame = hdr && route.is_hlg();
         self.dolby_vision_frame = meta.dolby_vision.is_some();
         self.centred_chroma = info.centred_chroma;
-        let made = self.ensure_imported_nv12(
-            renderer,
-            meta.coded_width,
-            meta.coded_height,
-            space,
-            white_level,
-        );
-        if !made {
-            let detail = self
-                .failure
-                .take()
-                .unwrap_or_else(|| "SDL made no NV12 texture".into());
-            self.fail(detail.clone(), detail);
-            return false;
+        if let Err(error) = self.import(renderer, lease.export(), &info, space, white_level) {
+            fail!(format!(
+                "importing a native VA-API picture as DMA-BUF failed ({error}); falling back to FFmpeg"
+            ));
         }
-        self.imported = true;
-        if self.importer.is_none() {
-            match crate::dmabuf::Importer::new() {
-                Ok(importer) => self.importer = Some(importer),
-                Err(error) => {
-                    fail!(format!(
-                        "importing a native VA-API picture failed (no DMA-BUF importer: {error}); falling back to FFmpeg"
-                    ));
-                }
-            }
-        }
-        let importer = self.importer.as_mut().expect("made above");
-        // SAFETY: on the renderer's thread, with its live texture; the descriptor's
-        // fds are the lease's exported DMA-BUFs, open for the call.
-        let result = unsafe {
-            importer.import_descriptor(
-                renderer,
-                self.texture,
-                &descriptor,
-                meta.coded_width as u32,
-                meta.coded_height as u32,
-            )
-        };
-        match result {
-            Ok(()) => true,
-            Err(error) => {
-                fail!(format!(
-                    "importing a native VA-API picture as DMA-BUF failed ({error}); falling back to FFmpeg"
-                ));
-            }
-        }
+        true
     }
 
     /// `upload_vaapi` for the taken picture: on success the texture keeps the lease
@@ -1786,6 +1738,17 @@ impl VideoTexture {
         let shown = self.upload_vaapi(renderer, &lease, meta);
         if shown {
             self.held_vaapi = Some(*lease);
+        }
+        shown
+    }
+
+    /// Lets go of the last picture of a native decoder once one of FFmpeg's, which took over, is
+    /// `shown`: the lease keeps the old decoder's whole pool.
+    fn release_native(&mut self, shown: bool) -> bool {
+        #[cfg(target_os = "linux")]
+        if shown {
+            self.held_vaapi = None;
+            self.held_v4l2 = None;
         }
         shown
     }
@@ -2461,7 +2424,7 @@ impl OpenedD3d12Lease {
 }
 
 #[cfg(windows)]
-const MAX_D3D12_CACHE_SLOTS: usize = 24;
+const MAX_D3D12_CACHE_SLOTS: usize = crate::native_decode::d3d12_decode::MAX_TRANSIENT_OUTPUTS;
 
 #[cfg(windows)]
 const D3D12_FENCE_WATCHDOG_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);

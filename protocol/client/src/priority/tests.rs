@@ -301,11 +301,11 @@ fn a_hung_bus_costs_a_thread_at_most_the_budget_once() {
     // The next thread is refused at once and its job never runs.
     let ran = Arc::new(AtomicBool::new(false));
     let job_ran = ran.clone();
-    let start = std::time::Instant::now();
-    assert!(broker
+    let reasons = broker
         .run(budget, move || job_ran.store(true, Ordering::Release))
-        .is_err());
-    assert!(start.elapsed() < Duration::from_millis(50));
+        .unwrap_err();
+    // A call that waited for the stuck helper would report the budget running out instead.
+    assert!(reasons[0].contains("skipped"), "{reasons:?}");
     drop(release);
     assert!(!ran.load(Ordering::Acquire));
 }

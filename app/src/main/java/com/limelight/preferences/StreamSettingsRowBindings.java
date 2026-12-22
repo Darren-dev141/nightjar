@@ -81,10 +81,12 @@ final class StreamSettingsRowBindings {
         Context context = activity.getApplicationContext();
         activity.savedPcReader.execute(() -> {
             boolean hasMtk = false;
+            boolean hasAv1 = false;
             try {
                 hasMtk = com.limelight.binding.video.MediaCodecHelper.hasMediaTekDecoder();
+                hasAv1 = com.limelight.binding.video.MediaCodecHelper.hasAv1Decoder();
             } catch (RuntimeException e) {
-                LimeLog.warning("Settings could not probe MediaTek decoders: " + e);
+                LimeLog.warning("Settings could not probe the decoders: " + e);
             }
             List<com.limelight.nvstream.http.ComputerDetails> pcs = null;
             List<com.limelight.nvstream.http.ComputerDetails> pace = null;
@@ -95,11 +97,13 @@ final class StreamSettingsRowBindings {
                 LimeLog.warning("Settings could not read the saved PCs: " + e);
             }
             final boolean mtkFound = hasMtk;
+            final boolean av1Found = hasAv1;
             final List<com.limelight.nvstream.http.ComputerDetails> finalPcs = pcs;
             final List<com.limelight.nvstream.http.ComputerDetails> finalPace = pace;
             activity.runOnUiThread(() -> {
                 if (!fragment.isAdded() || fragment.getActivity() != activity || activity.isFinishing()) return;
                 activity.hasMediaTekDecoder = mtkFound;
+                activity.hasAv1Decoder = av1Found;
                 if (finalPcs != null && finalPace != null) {
                     activity.anySavedPc = !finalPcs.isEmpty();
                     activity.anyPacePc = !finalPace.isEmpty();
@@ -131,6 +135,7 @@ final class StreamSettingsRowBindings {
         boolean rtxVideoHidden = fragment.hidden.contains(PreferenceConfiguration.RTX_VIDEO_PREF_STRING);
         boolean vendorHangsHidden = fragment.hidden.contains(StreamSettings.RESET_VENDOR_KEY_HANGS_KEY);
         boolean mtkHidden = fragment.hidden.contains(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING);
+        boolean av1Hidden = fragment.hidden.contains(PreferenceConfiguration.AV1_LOW_LATENCY_MODE_PREF_STRING);
         fragment.setShown(StreamSettings.NETWORK_TESTS_KEY, activity.anySavedPc);
         fragment.setShown(StreamSettings.PACE_CALIBRATION_KEY, activity.anyPacePc);
         // Jumbo frames only where a saved PC offers more than stock packets.
@@ -142,6 +147,7 @@ final class StreamSettingsRowBindings {
                 com.limelight.binding.video.VendorKeyHangs.hasRecords(activity));
         fragment.setShown(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING,
                 activity.hasMediaTekDecoder);
+        fragment.setShown(PreferenceConfiguration.AV1_LOW_LATENCY_MODE_PREF_STRING, activity.hasAv1Decoder);
         updateEmulatedControllerEntries(fragment, activity.anyGamepadOverridePc);
         return testsHidden != fragment.hidden.contains(StreamSettings.NETWORK_TESTS_KEY)
                 || paceHidden != fragment.hidden.contains(StreamSettings.PACE_CALIBRATION_KEY)
@@ -149,7 +155,8 @@ final class StreamSettingsRowBindings {
                 || rtxHdrHidden != fragment.hidden.contains(PreferenceConfiguration.RTX_HDR_PREF_STRING)
                 || rtxVideoHidden != fragment.hidden.contains(PreferenceConfiguration.RTX_VIDEO_PREF_STRING)
                 || vendorHangsHidden != fragment.hidden.contains(StreamSettings.RESET_VENDOR_KEY_HANGS_KEY)
-                || mtkHidden != fragment.hidden.contains(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING);
+                || mtkHidden != fragment.hidden.contains(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING)
+                || av1Hidden != fragment.hidden.contains(PreferenceConfiguration.AV1_LOW_LATENCY_MODE_PREF_STRING);
     }
 
     /** Whether any saved PC reported a jumbo video packet offer. */

@@ -29,6 +29,7 @@ pub use pad::Pad;
 #[cfg(test)]
 use pad::GUIDE_TAP;
 use pad::Guide;
+pub(crate) use protocol::device_motion;
 #[cfg(test)]
 use protocol::{describe, trigger_effect};
 use protocol::{send_battery, send_state};
@@ -66,6 +67,9 @@ pub struct Gamepads {
     pub pads: Vec<Pad>,
     pub swap_face_buttons: bool,
     pub motion: bool,
+    /// iPhone and iPad: the device's own gyro stands in for player one's ("Use device motion
+    /// sensors" with Motion controls).
+    device_motion: bool,
     pub mappings: std::collections::BTreeMap<String, Mapping>,
     back_opens_menu: bool,
     quit_combo: crate::config::GamepadQuitCombo,
@@ -401,6 +405,7 @@ impl Gamepads {
         }
         self.swap_face_buttons = settings.swap_face_buttons;
         self.motion = settings.controller_motion;
+        self.device_motion = device_motion(settings);
         self.back_opens_menu = settings.back_opens_menu;
         self.quit_combo = settings.gamepad_quit_combo;
         self.menu_combo = settings.gamepad_menu_combo;
@@ -808,16 +813,18 @@ impl Gamepads {
     /// The once-a-stream notice for the controllers this host has no slot for, if one is past the
     /// limit: "This PC takes 4 controllers".
     pub fn refused_notice(&mut self) -> Option<String> {
-        if self.refused_notice_shown
-            || (!self.pads.iter().any(|pad| pad.refused) && !self.sc26.has_refused())
-        {
+        if self.refused_notice_shown {
             return None;
         }
+        let text = self.refused_text()?;
         self.refused_notice_shown = true;
-        Some(trf(
-            "This PC takes {} controllers",
-            &[&self.controller_limit()],
-        ))
+        Some(text)
+    }
+
+    /// The words of [`Self::refused_notice`] while a controller is past the limit.
+    pub fn refused_text(&self) -> Option<String> {
+        (self.pads.iter().any(|pad| pad.refused) || self.sc26.has_refused())
+            .then(|| trf("This PC takes {} controllers", &[&self.controller_limit()]))
     }
 
     /// The gamepads the PC has during the stream: player 1 alone with "Controllers" One player

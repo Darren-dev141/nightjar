@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import com.limelight.R;
 import com.limelight.nvstream.jni.Json;
 
 import org.junit.Test;
@@ -36,6 +37,8 @@ public class NativeGuestsTest {
         assertFalse(read.manage);
         assertNull(read.owner);
         assertEquals(-1, read.keyboardMouse);
+        assertEquals(-1, read.asking);
+        assertEquals(3, NativeGuests.parse(Json.parseObject("{\"asking\":3}")).asking);
         assertTrue(read.guests.isEmpty() && read.waiting.isEmpty());
         assertEquals(NativeGuests.CONTROLLER, read.defaultPermission);
     }
@@ -49,5 +52,21 @@ public class NativeGuestsTest {
         assertFalse(NativeGuests.ended("Encoder failed"));
         assertFalse(NativeGuests.ended(""));
         assertFalse(NativeGuests.ended(null));
+    }
+
+    @Test
+    public void everyWordOfThePcToAGuestHasATextHere() {
+        assertEquals(R.string.guest_denied, NativeGuests.noticeText("The player did not let you join"));
+        assertEquals(R.string.guest_unanswered, NativeGuests.noticeText("Nobody answered your request to join"));
+        assertEquals(R.string.guest_full, NativeGuests.noticeText("This game has as many guests as it takes"));
+        assertEquals(R.string.guest_game_ended, NativeGuests.noticeText("The game ended before you could join"));
+        assertEquals(R.string.guest_game_ended, NativeGuests.noticeText("The game you joined ended"));
+        assertEquals(R.string.guest_blocked, NativeGuests.noticeText("The player does not let you join this game"));
+        assertEquals(R.string.guest_removed, NativeGuests.noticeText("The player removed you from the game"));
+        assertEquals(R.string.guest_time_ended, NativeGuests.noticeText("Your time as a guest in this game ended"));
+        assertEquals(R.string.guest_nothing_to_join,
+                NativeGuests.noticeText("You can only join a game someone is playing on this PC"));
+        assertEquals(0, NativeGuests.noticeText("Device disabled"));
+        assertEquals(0, NativeGuests.noticeText(null));
     }
 }

@@ -51,11 +51,15 @@ if [[ ${NIGHTJAR_CHECK_WAYLAND:-0} == 1 ]]; then
 	trap 'kill "$weston_pid" "$xvfb" 2>/dev/null || true' EXIT
 	for _ in $(seq 50); do [[ -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ]] && break; sleep 0.1; done
 	[[ -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ]] || { echo "error: weston headless did not create $WAYLAND_DISPLAY (backend or socket missing)" >&2; exit 1; }
-	"$@" >"$out.wayland" 2>&1 &
+	# Without DISPLAY: Nightjar falls back from Wayland to X11, so the Xvfb above would let a
+	# package without the Wayland libraries pass.
+	env -u DISPLAY "$@" >"$out.wayland" 2>&1 &
 	app=$!
 	sleep 10
 	kill -0 "$app" 2>/dev/null || { echo "error: nightjar exited within 10 s on headless Wayland (see $out.wayland; likely a missing Wayland runtime library — LINUX-RUNTIME.txt lists them)" >&2; tail -n 20 "$out.wayland" >&2 2>/dev/null || true; exit 1; }
 	if grep -qi 'could not start' "$out.wayland" "$log" 2>/dev/null; then echo "error: SDL did not start on headless Wayland (see $out.wayland)" >&2; exit 1; fi
+	# Not in $log: the X11 start above wrote its first frame there.
+	grep -q 'launch to first frame' "$out.wayland" || { echo "error: nightjar runs on headless Wayland but showed no picture within 10 s (see $out.wayland)" >&2; tail -n 20 "$out.wayland" >&2 2>/dev/null || true; exit 1; }
 	echo "started on headless Wayland"
 	kill "$app"
 	wait "$app" 2>/dev/null || true

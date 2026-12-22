@@ -2,7 +2,7 @@
 
 [Nightjar docs](index.md) › [Get started](index.md#get-started) · [Building](building.md) · [Code map](code-map.md) · [iOS and iPadOS](ios.md)
 
-Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s VideoToolbox decoder, Metal renderer and audio session, with the TV layout shared with webOS. To sideload the app, re-sign the `.ipa` with an Apple TV provisioning profile using Sideloadly or another compatible tool.
+Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s VideoToolbox decoder, Metal renderer and audio session, with the TV layout shared with webOS. To install it, download `nightjar-tvos-<version>-arm64.ipa` from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) and re-sign it with an Apple TV provisioning profile using Sideloadly or another compatible tool. Pair the Apple TV with the computer over your network first. With a free Apple ID the signature lasts 7 days, then you have to sign the app again. Releases up to 8.0.1 have no Apple TV package.
 
 ## Controls
 
@@ -30,7 +30,7 @@ python3 desktop/package-ios.py --tvos --ipa
 python3 desktop/tests/verify_ios_bundle.py --platform tvos --arch arm64 --max-minos 17.0 target/aarch64-apple-tvos/release/Nightjar-*-tvos-arm64.ipa
 ```
 
-The `aarch64-apple-tvos` target has no prebuilt standard library. The packager uses nightly Rust with `-Zbuild-std` and builds static media libraries for `appletvos` with `desktop-media/ios-deps.sh`. The [iOS workflow](../.github/workflows/ios.yml) builds and verifies the ad-hoc-signed IPA in its `tvos` job. The IPA is a workflow artifact and requires re-signing before installation.
+The `aarch64-apple-tvos` target has no prebuilt standard library. The packager uses nightly Rust with `-Zbuild-std` and builds static media libraries for `appletvos` with `desktop-media/ios-deps.sh`. The [iOS workflow](../.github/workflows/ios.yml) and the [release workflow](../.github/workflows/release.yml) build and verify the ad-hoc-signed IPA in their `tvos` jobs. It requires re-signing before installation.
 
 ## Troubleshooting
 

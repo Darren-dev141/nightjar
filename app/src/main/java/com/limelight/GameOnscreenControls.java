@@ -3,9 +3,10 @@ package com.limelight;
 import android.widget.FrameLayout;
 
 import com.limelight.binding.input.HeldInputState;
-import com.limelight.binding.input.TouchLayout;
 import com.limelight.binding.input.pad.ModernController;
+import com.limelight.binding.input.pad.PadNamedPresets;
 import com.limelight.binding.input.pad.PadVisibility;
+import com.limelight.nvstream.http.NvApp;
 
 /**
  * On-screen modern controller creation, visibility policy, physical-controller auto-hide,
@@ -14,6 +15,8 @@ import com.limelight.binding.input.pad.PadVisibility;
 final class GameOnscreenControls {
     private final Game game;
     private final int[] pointerMoveDelta = new int[2];
+    private NvApp profileApp;
+    private String profileKey;
 
     GameOnscreenControls(Game game) {
         this.game = game;
@@ -37,8 +40,13 @@ final class GameOnscreenControls {
 
     private String gameProfileKey() {
         if (game.app == null) return null;
-        return TouchLayout.profileKey(game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
-                game.app.getAppUuid(), game.app.getAppId());
+        // Once for a game: the controls go on saving where they were read.
+        if (profileApp != game.app) {
+            profileApp = game.app;
+            profileKey = PadNamedPresets.savedGameKey(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
+                    game.app.getAppUuid(), game.app.getStableId(), game.app.getAppId());
+        }
+        return profileKey;
     }
 
     /**
@@ -129,6 +137,9 @@ final class GameOnscreenControls {
     private void ensureModernController() {
         if (game.modernController != null) return;
         String profile = gameProfileKey();
+        String other = game.app == null ? null : com.limelight.binding.input.TouchLayout.otherKey(profile,
+                game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.app.getAppUuid(), game.app.getStableId(),
+                game.app.getAppId());
         game.modernController = new ModernController(game,
                 (FrameLayout) game.streamView.getParent(), new HeldInputState.Sink() {
                     // The WASD stick: Windows virtual-key codes, sent like the PC keyboard's keys.
@@ -142,7 +153,7 @@ final class GameOnscreenControls {
                         if (game.controllerHandler != null) game.controllerHandler.reportOscState(buttons,
                                 leftX, leftY, rightX, rightY, leftTrigger, rightTrigger);
                     }
-                }, game.prefConfig, profile);
+                }, game.prefConfig, profile, other);
         if (game.app != null && !game.app.isMicOnly() && !game.app.isControlAction()) {
             game.modernController.setGyroInput(game.controllerHandler, () ->
                     game.foreground && game.connected && game.grabbedInput && game.desktopWindowFocused

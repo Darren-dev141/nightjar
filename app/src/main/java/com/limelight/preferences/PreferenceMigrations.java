@@ -83,6 +83,7 @@ final class PreferenceMigrations {
                 .remove(REDUCE_REFRESH_RATE_PREF_STRING)
                 .remove(HEVC_LOW_LATENCY_MODE_PREF_STRING)
                 .remove(DISABLE_HEVC_LOW_LATENCY_PREF_STRING)
+                .remove(PreferenceConfiguration.AV1_LOW_LATENCY_MODE_PREF_STRING)
                 .putBoolean(PHONE_PERFORMANCE_HINTS_PREF_STRING, false)
                 .remove(DECODER_CPU_WARMUP_PREF_STRING)
                 .apply();
@@ -106,8 +107,8 @@ final class PreferenceMigrations {
         prefs.edit().putBoolean(PC_PROFILES_OVERRIDES_PREF_STRING, true).apply();
     }
 
-    // Older installs hold the XML defaults written on first launch (720p60, latency switches off).
-    // Move them once to the phone's native resolution and refresh rate with every latency switch on.
+    // Older installs hold the XML defaults written on first launch (720p60).
+    // Move them once to the phone's native resolution and refresh rate.
     static boolean migrateToNativeDefaults(SharedPreferences prefs, String nativeResolution, float panelMaxHz) {
         int version = prefs.getInt(PREFS_VERSION_PREF_STRING, 0);
         if (nativeResolution == null || version >= FOLLOW_SCREEN_VERSION) {
@@ -122,10 +123,10 @@ final class PreferenceMigrations {
                     .putBoolean(BITRATE_USER_SET_PREF_STRING, false)
                     .remove(BITRATE_PREF_OLD_STRING)
                     .putString(FRAME_PACING_PREF_STRING, DEFAULT_FRAME_PACING)
-                    .putString(UPSCALING_PREF_STRING, "off");
-            for (String key : StreamPreset.LATENCY_SWITCHES) {
-                if (StreamPreset.setsLatencySwitch(key)) editor.putBoolean(key, true);
-            }
+                    .putString(UPSCALING_PREF_STRING, "off")
+                    // Off was only the default of these installs, not a choice (migrateAv1LowLatencyOff).
+                    .remove("checkbox_codec_low_latency")
+                    .remove("checkbox_vendor_low_latency");
         }
         editor.putBoolean(RESOLUTION_FOLLOWS_SCREEN_PREF_STRING, true)
                 .putInt(PREFS_VERSION_PREF_STRING, FOLLOW_SCREEN_VERSION);
@@ -204,6 +205,21 @@ final class PreferenceMigrations {
                 prefs.edit().putString(PreferenceConfiguration.LOW_LATENCY_RELEASE_MODE_PREF_STRING, "fast_vsync").apply();
             }
         }
+    }
+
+    /**
+     * "Low-latency decoding" off, the switch 7.2.0 removed, keeps AV1 without the flags it left out: some boxes show
+     * AV1 only so (nightjar#243). It is still there after an update straight from an older version and in an older
+     * backup. The switch stored both keys; one alone off is no "off".
+     */
+    static void migrateAv1LowLatencyOff(SharedPreferences prefs) {
+        if (!prefs.contains("checkbox_codec_low_latency") || !prefs.contains("checkbox_vendor_low_latency") ||
+                prefs.getBoolean("checkbox_codec_low_latency", true) || prefs.getBoolean("checkbox_vendor_low_latency", true) ||
+                !"auto".equals(prefs.getString(PreferenceConfiguration.AV1_LOW_LATENCY_MODE_PREF_STRING, "auto"))) {
+            return;
+        }
+        prefs.edit().putString(PreferenceConfiguration.AV1_LOW_LATENCY_MODE_PREF_STRING, "off").apply();
+        com.limelight.LimeLog.info("\"Low-latency decoding\" was off; AV1 low-latency flags are now Off");
     }
 
     /** Removes every retired preference key listed in {@link SettingsCatalogGen#RETIRED_KEYS}. */

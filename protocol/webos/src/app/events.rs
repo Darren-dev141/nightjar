@@ -9,14 +9,14 @@ use nightjar_core::http::NativeLibrary;
 use nightjar_desktop_config::config::ClassicApps;
 use nightjar_desktop_config::strings::notice_shown;
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
-use nightjar_desktop_ui::ui::{Command, Dialog};
+use nightjar_desktop_ui::ui::{Command, Dialog, Failure};
 
 use crate::logf;
 use crate::stream;
 
 use super::overlay::{MenuPage, Overlay};
 use super::session::stream_controls_hint;
-use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE};
+use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE, LaunchSpec};
 
 impl<'a> App<'a> {
     pub fn pump(&mut self) {
@@ -46,10 +46,20 @@ impl<'a> App<'a> {
         {
             self.guide_check_until = None;
         }
+        if let Some(running) = &self.running
+            && running.media.stalled() != self.overlay.stalled
+        {
+            self.overlay.stalled = !self.overlay.stalled;
+            self.dirty = true;
+        }
+        self.repeat_navigation();
         if self.running.is_some() {
+            self.pads.keep_rumbling(self.sdl, Instant::now());
             self.update_stats();
         }
         self.follow_curtain();
+        self.hold_ok_tick(Instant::now());
+        self.wake_step(Instant::now());
         // A held Guide opens the Control Center once held long enough; a short press goes to the PC.
         if self.streaming_input()
             && let Some(running) = &self.running
@@ -140,6 +150,10 @@ impl<'a> App<'a> {
         match event {
             Event::HostsChanged => self.sync_model(),
             Event::Panel(display) => self.launcher.display = display,
+            Event::SystemLanguage(language) => {
+                self.launcher.system_languages = vec![language];
+                self.dirty = true;
+            }
             Event::Added { address, result } => {
                 self.sync_model();
                 match result {
@@ -192,7 +206,9 @@ impl<'a> App<'a> {
                         // finds its game there.
                         Err(e) if matches!(host.apps, Apps::Loaded(_)) => {
                             logf!("reading the games of {uuid} again failed: {e}");
-                            if matches!(self.launcher.dialog, Dialog::None) {
+                            if matches!(self.launcher.dialog, Dialog::None)
+                                && self.connecting.is_none()
+                            {
                                 self.launcher.toast(e);
                             }
                         }
@@ -317,7 +333,7 @@ impl<'a> App<'a> {
             }
             Event::Quit { uuid, result } => {
                 if let Err(e) = result {
-                    self.launcher.message("The game was not closed", e);
+                    self.launcher.notify("The game was not closed", e);
                 }
                 if let Some(id) = self.id_of(&uuid) {
                     self.hosts.refresh(&uuid);
@@ -331,10 +347,9 @@ impl<'a> App<'a> {
                     self.load_apps(id);
                 }
             }
-            Event::Woke { result } => {
+            Event::Woke { host, run, result } => {
                 if let Err(e) = result {
-                    self.launcher.message("Wake-on-LAN failed", e);
-                    self.dirty = true;
+                    self.wake_not_sent(host, run, e);
                 }
             }
             Event::Stage { session_id, stage } => {
@@ -425,19 +440,26 @@ impl<'a> App<'a> {
                     self.on_event(pending);
                 }
             }
-            Event::ConfirmReplace { session_id } => {
+            Event::ConfirmReplace { session_id, played } => {
                 if self.is_connecting_session(session_id)
                     && let Some(connecting) = self.connecting.take()
                 {
                     self.restore_pads();
-                    let running = self.model.get(connecting.launch.host).map_or_else(
-                        || "the running app".to_owned(),
-                        nightjar_desktop_ui::ui::running_name,
-                    );
+                    let (running, played_on) = match played {
+                        Some(played) => (played.app.title, Some(played.device)),
+                        None => (
+                            self.model.get(connecting.launch.host).map_or_else(
+                                || "the running app".to_owned(),
+                                nightjar_desktop_ui::ui::running_name,
+                            ),
+                            None,
+                        ),
+                    };
                     self.pending_replace = Some(connecting.launch);
                     self.launcher.ask(Dialog::ConfirmReplace {
                         app: connecting.view.app,
                         running,
+                        played_on,
                     });
                     self.dirty = true;
                 }
@@ -451,14 +473,38 @@ impl<'a> App<'a> {
                 {
                     self.restore_pads();
                     self.failed = Some(connecting.launch);
-                    self.launcher
-                        .start_failed(connecting.view, message, Some(connecting.mode));
+                    self.launcher.connection_failed(
+                        connecting.view,
+                        message,
+                        Some(connecting.mode),
+                        if connecting.recovering {
+                            Failure::Reconnect
+                        } else {
+                            Failure::Start
+                        },
+                    );
                     self.dirty = true;
                 }
             }
-            Event::StreamEnded { session_id, reason } => {
+            Event::StreamMoved { session_id, device } => {
+                if self.is_connecting_session(session_id)
+                    && let Some(connecting) = self.connecting.take()
+                {
+                    logf!("the game to resume plays on another device");
+                    self.restore_pads();
+                    let LaunchSpec { host, app, .. } = connecting.launch;
+                    self.launcher
+                        .ask_after(Dialog::NowPlaying { host, app, device });
+                    self.dirty = true;
+                }
+            }
+            Event::StreamEnded {
+                session_id,
+                code,
+                reason,
+            } => {
                 if self.is_running_session(session_id) {
-                    self.end_stream(false, reason);
+                    self.stream_dropped(code, reason);
                 }
             }
             Event::Rumble {
@@ -488,6 +534,7 @@ impl<'a> App<'a> {
                 }
             }
             Event::Toast(text) => self.toast(text),
+            Event::SaveFailed { what, error } => self.save_failed(what, &error),
             Event::Guests { session_id, answer } => {
                 if !self.is_running_session(session_id) {
                     return;
@@ -639,6 +686,11 @@ impl<'a> App<'a> {
                         if let Some(running) = self.running.as_mut() {
                             running.bitrate_kbps = kbps;
                         }
+                        self.overlay.next_start_kbps = self
+                            .overlay
+                            .bitrate_by_hand
+                            .then(|| self.next_start_kbps())
+                            .flatten();
                         self.toast(format!(
                             "Bitrate {}",
                             nightjar_desktop_ui::stream_overlay_widgets::bitrate_label(kbps)
@@ -718,6 +770,13 @@ impl<'a> App<'a> {
         self.overlay.sample = Some((now, received, decoded));
         let drops = stats.video.frame_drops;
         let frames = (rx_fps + 0.5) as u64;
+        let loss_percent = if frames > 0 {
+            (drops.saturating_sub(self.overlay.health_drops) as f32 * 100.0 / frames as f32)
+                .min(100.0)
+        } else {
+            0.0
+        };
+        self.overlay.health_drops = drops;
         // Pictures waiting inside the TV (NDL's render buffer), beside the ones in Nightjar's queue.
         let frame_ms = 1000.0 / running.fps.max(1) as f32;
         let tv_buffer = running.media.take_render_buffer();
@@ -732,12 +791,11 @@ impl<'a> App<'a> {
             recent_video: rx_fps > 0.5,
             poor_connection: self.overlay.poor,
             fps: running.fps,
-            loss_percent: Some(if frames > 0 {
-                (drops.saturating_sub(self.overlay.health_drops) as f32 * 100.0 / frames as f32)
-                    .min(100.0)
-            } else {
-                0.0
-            }),
+            loss_percent: self.overlay.health_loss.judge(
+                stats.video.newest_frame,
+                received,
+                Some(loss_percent),
+            ),
             jitter_ms: stats.rtt.map(|(_, var)| var.as_secs_f32() * 1000.0),
             queue_ms: Some(waiting * frame_ms),
             received_fps: Some(rx_fps as f32),
@@ -745,9 +803,7 @@ impl<'a> App<'a> {
             host_p95_ms: summary.as_ref().and_then(|t| t.host.map(|(_, p95)| p95)),
             ..Default::default()
         };
-        self.overlay.health_drops = drops;
         self.overlay.health.add(&sample);
-        let loss_percent = sample.loss_percent.unwrap_or(0.0);
         let queue_ms = sample.queue_ms.unwrap_or(0.0);
         let submit_avg_ms = summary.as_ref().map(|t| t.submit_avg_ms);
         if !self.overlay.decoder_behind_warned {

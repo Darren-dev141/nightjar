@@ -220,16 +220,6 @@ pub fn refresh_slots_applies(frame_iv: i64, refresh_iv: i64) -> bool {
             <= i128::from(refresh_iv) * i128::from(REFRESH_SLOT_RATE_TOLERANCE_PERCENT)
 }
 
-/// The longest [`RefreshSlots::plan`] keeps a refresh in reserve after the last picture that needed
-/// it. Balanced and Smoothest keep it while late pictures return within two seconds: given back
-/// sooner, each of them repeats a picture and the hold starts over (nightjar#7).
-pub fn longest_hold_ns(mode: i32) -> i64 {
-    match FramePacingMode::from_ordinal(mode) {
-        Some(FramePacingMode::Balanced | FramePacingMode::MaxSmoothness) => 2_000_000_000,
-        _ => RefreshSlots::SUSTAINED_HOLD_NS,
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RefreshSlot {
     pub vsync_ns: i64,
@@ -243,18 +233,16 @@ pub struct RefreshSlots {
     last_vsync_ns: i64,
     interval_ns: i64,
     held_since_ns: Option<i64>,
-    /// When a picture last missed its turn, and how long after the one before it.
-    missed_at_ns: Option<i64>,
-    missed_apart_ns: i64,
     planned: i64,
     shared: i64,
 }
 
 impl RefreshSlots {
-    /// How long no picture may have needed a 1-refresh hold before it is shed back onto
-    /// `earliest`, unless late pictures keep returning. Short decode/network bursts (< 300 ms,
-    /// nightjar#194) keep consecutive refreshes untouched, while a latched +1-refresh hold (e.g.
-    /// +50 ppm drift crossing a latch edge in Balanced, nightjar#7) does not stay.
+    /// Longest continuous 1-refresh hold before shedding the latched offset back onto `earliest`.
+    /// Short decode/network bursts (< 300 ms, nightjar#194) keep consecutive refreshes untouched,
+    /// while a permanently latched +1-refresh hold (e.g. +50 ppm drift crossing a latch edge in
+    /// Balanced, nightjar#7) releases after 300 ms instead of holding +16.7 ms latency for the rest
+    /// of the stream.
     pub const SUSTAINED_HOLD_NS: i64 = 300_000_000;
 
     pub fn new() -> Self {
@@ -262,11 +250,9 @@ impl RefreshSlots {
     }
     /// Forgets the grid on a new mode or stream; keeps cumulative `planned`/`shared` counters.
     pub fn reset(&mut self) {
-        *self = Self {
-            planned: self.planned,
-            shared: self.shared,
-            ..Self::default()
-        };
+        self.last_vsync_ns = 0;
+        self.interval_ns = 0;
+        self.held_since_ns = None;
     }
 
     fn next_claimed_vsync(&self, vsync_ns: i64, iv: i64) -> i64 {
@@ -285,36 +271,15 @@ impl RefreshSlots {
         next.saturating_sub(iv) >= earliest
     }
 
-    /// How long a hold outlives the last picture that needed it: twice the time between the last
-    /// two missed turns if they were within `longest_ns`, until a hold ends unused.
-    fn hold_for_ns(&self, longest_ns: i64) -> i64 {
-        if self.missed_apart_ns > longest_ns {
-            return Self::SUSTAINED_HOLD_NS;
-        }
-        let longest_ns = longest_ns.max(Self::SUSTAINED_HOLD_NS);
-        self.missed_apart_ns
-            .saturating_mul(2)
-            .clamp(Self::SUSTAINED_HOLD_NS, longest_ns)
-    }
-
-    /// Gives a picture ready at `release` the next free refresh. A hold is a reserve for the next
-    /// late picture and ends after [`Self::SUSTAINED_HOLD_NS`] without one, or up to `longest_hold`
-    /// ([`longest_hold_ns`]) while late pictures keep returning.
-    pub fn plan(
-        &mut self,
-        release: i64,
-        vsync_ns: i64,
-        iv: i64,
-        lead: i64,
-        longest_hold: i64,
-    ) -> RefreshSlot {
+    pub fn plan(&mut self, release: i64, vsync_ns: i64, iv: i64, lead: i64) -> RefreshSlot {
         if vsync_ns <= 0 || iv <= 0 {
             self.reset();
             return RefreshSlot::default();
         }
         if iv != self.interval_ns {
-            self.reset();
+            self.last_vsync_ns = 0;
             self.interval_ns = iv;
+            self.held_since_ns = None;
         }
         let earliest = first_vsync_ns(release, vsync_ns, iv, lead);
         let (claimed, vsync) = if self.last_vsync_ns == 0 {
@@ -348,11 +313,10 @@ impl RefreshSlots {
                 }
                 Some(since)
                     if i128::from(earliest) - i128::from(since)
-                        >= i128::from(self.hold_for_ns(longest_hold)) =>
+                        >= i128::from(Self::SUSTAINED_HOLD_NS) =>
                 {
                     self.last_vsync_ns = earliest;
                     self.held_since_ns = None;
-                    self.missed_apart_ns = i64::MAX;
                     self.shared += 1;
                     return RefreshSlot {
                         vsync_ns: earliest,
@@ -365,13 +329,6 @@ impl RefreshSlots {
                 None => self.held_since_ns = Some(earliest),
             }
         } else {
-            // Too late for its turn with nothing in reserve: the refresh repeats a picture.
-            if self.last_vsync_ns != 0 && i128::from(vsync) - i128::from(claimed) > i128::from(iv) {
-                self.missed_apart_ns = self
-                    .missed_at_ns
-                    .map_or(i64::MAX, |at| earliest.saturating_sub(at));
-                self.missed_at_ns = Some(earliest);
-            }
             self.held_since_ns = None;
         }
         self.last_vsync_ns = vsync;
@@ -713,8 +670,6 @@ pub fn fps_follows_display(vrr: bool, fps: i32, panel_max_hz: f32) -> bool {
 mod tests {
     use super::*;
 
-    const LONGEST_NS: i64 = 2_000_000_000;
-
     #[test]
     fn balanced_uses_even_turns_when_decode_straddles_the_previous_refresh() {
         // A frame can be ready just before or just after the refresh *before* its turn.
@@ -888,16 +843,16 @@ mod tests {
         let (iv, lead) = (16_666_667_i64, 4_000_000_i64);
         let mut vsync = 1_000_000_000_i64;
         let mut slots = RefreshSlots::new();
-        let s0 = slots.plan(vsync + 2_000_000, vsync, iv, lead, LONGEST_NS);
+        let s0 = slots.plan(vsync + 2_000_000, vsync, iv, lead);
         assert_eq!(s0.hold_ns, 0);
         // Same-refresh second output initiates a 1-refresh hold.
-        let s1 = slots.plan(vsync + 4_000_000, vsync, iv, lead, LONGEST_NS);
+        let s1 = slots.plan(vsync + 4_000_000, vsync, iv, lead);
         assert!(!s1.shared && s1.hold_ns == iv);
 
         // The next 16 frames (267 ms): stay held without sharing (nightjar#194 burst preservation).
         for _ in 0..16 {
             vsync += iv;
-            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead, LONGEST_NS);
+            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead);
             assert!(!s.shared && s.hold_ns == iv);
         }
 
@@ -905,7 +860,7 @@ mod tests {
         let mut released = false;
         for _ in 0..5 {
             vsync += iv;
-            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead, LONGEST_NS);
+            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead);
             if s.shared {
                 assert_eq!(s.hold_ns, 0);
                 released = true;
@@ -921,7 +876,7 @@ mod tests {
         // All subsequent frames stay cleanly at `hold_ns == 0` with zero sharing.
         for _ in 0..180 {
             vsync += iv;
-            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead, LONGEST_NS);
+            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead);
             assert!(!s.shared && s.hold_ns == 0);
         }
     }
@@ -934,21 +889,21 @@ mod tests {
         assert!(adaptive_in_use(true, false, false) && !adaptive_in_use(true, false, true));
         let mut slots = RefreshSlots::new();
         assert!(!slots.earliest_claimed(vsync + 1_000_000, vsync, iv, lead));
-        let s1 = slots.plan(vsync + 1_000_000, vsync, iv, lead, LONGEST_NS);
+        let s1 = slots.plan(vsync + 1_000_000, vsync, iv, lead);
         assert_eq!(s1.hold_ns, 0);
         assert!(slots.earliest_claimed(vsync + 2_000_000, vsync, iv, lead));
         assert!(!slots.earliest_claimed(vsync + iv + 1_000_000, vsync, iv, lead));
-        let s2 = slots.plan(vsync + 2_000_000, vsync, iv, lead, LONGEST_NS);
+        let s2 = slots.plan(vsync + 2_000_000, vsync, iv, lead);
         assert_eq!(s2.hold_ns, iv);
         assert!(slots.earliest_claimed(vsync + 3_000_000, vsync, iv, lead));
         assert!(slots.earliest_claimed(vsync + iv + 1_000_000, vsync, iv, lead));
         assert!(!slots.earliest_claimed(vsync + 2 * iv + 1_000_000, vsync, iv, lead));
         assert!(!slots.earliest_claimed(vsync + 3_000_000, vsync, 16_666_667, lead));
-        let s3 = slots.plan(vsync + 3_000_000, vsync, iv, lead, LONGEST_NS);
+        let s3 = slots.plan(vsync + 3_000_000, vsync, iv, lead);
         assert_eq!(s1.vsync_ns, vsync + 2 * iv);
         assert_eq!(s2.vsync_ns, s1.vsync_ns + iv);
         assert!(!s2.shared && s3.shared && s3.vsync_ns == s2.vsync_ns && s3.hold_ns == iv);
-        let invalid = slots.plan(vsync + 4_000_000, 0, iv, lead, LONGEST_NS);
+        let invalid = slots.plan(vsync + 4_000_000, 0, iv, lead);
         assert_eq!(invalid, RefreshSlot::default());
         assert_eq!(invalid.hold_ns, 0);
         assert!(!slots.earliest_claimed(vsync + 4_000_000, vsync, iv, lead));
@@ -961,7 +916,7 @@ mod tests {
         for f in 0..120_i64 {
             let live = vsync + f * (iv - 50_000) + jitter[(f as usize) % jitter.len()];
             assert!(!drift.earliest_claimed(live + 1_000_000, live, iv, lead));
-            let slot = drift.plan(live + 1_000_000, live, iv, lead, LONGEST_NS);
+            let slot = drift.plan(live + 1_000_000, live, iv, lead);
             assert!(
                 !slot.shared && slot.hold_ns == 0 && (slot.vsync_ns - live).rem_euclid(iv) == 0
             );

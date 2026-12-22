@@ -90,6 +90,8 @@ public class NvConnection {
     volatile ComputerDetails hostDetails = new ComputerDetails();
     // Keep the reason alongside its localized text. Several preflight refusals share code zero.
     private volatile int startupFailureMessage;
+    // The PC refused this start only because the stream before it is still closing.
+    volatile boolean refusedWhileClosing;
     private volatile PermissionCache permissionCache;
     NvHTTP http;
     NvHTTP foundationAbrHttp;
@@ -112,6 +114,8 @@ public class NvConnection {
     private long inputIntervalNs = InputBatcher.intervalNs(60);
 
     volatile boolean micEnabled, micPermitted, micMuted;
+    // A controller left while the PC held its microphone muted, and nobody unmuted since. Guarded by this.
+    boolean controllerLeftMuted;
     MicrophoneCapture microphone;
     volatile MicRoute.InputMode micInputMode = MicRoute.InputMode.AUTO;
     volatile boolean micAllowBluetooth;
@@ -308,6 +312,9 @@ public class NvConnection {
 
     public ComputerDetails getHostDetails() { return hostDetails; }
     public int getStartupFailureMessage() { return startupFailureMessage; }
+
+    /** Whether the PC refused this start only because the previous stream is still closing: a recovery tries again. */
+    public boolean wasRefusedWhileClosing() { return refusedWhileClosing; }
 
     void reportStartupFailure(@androidx.annotation.StringRes int messageId) {
         reportStartupFailure(messageId, appContext.getString(messageId));
@@ -660,6 +667,7 @@ public class NvConnection {
         synchronized (this) {
             changed = micMuted != muted;
             micMuted = muted;
+            if (!muted) controllerLeftMuted = false;
             if (microphone != null) microphone.setMuted(muted);
         }
         if (!muted && nativeConnected) NvConnectionAudio.startMicrophone(this, true);
@@ -669,6 +677,10 @@ public class NvConnection {
     public boolean isMicrophoneMuted() { return micMuted; }
     public synchronized boolean isMicrophoneCapturing() { return microphone != null && microphone.isCapturing(); }
     public synchronized boolean isMicrophoneMutedForReconnect() { return NvConnectionAudio.isMicrophoneMutedForReconnect(this); }
+    /** Whether the PC muted a controller's microphone, that of one that left since included, whatever the session's own mute is. */
+    public synchronized boolean isMicrophoneMutedByController() { return NvConnectionAudio.isMicrophoneMutedByController(this); }
+    /** A controller the PC had muted left: the session took its mute over until someone unmutes. */
+    public synchronized boolean controllerLeftMuted() { return controllerLeftMuted; }
 
     // --- Input Polling & Permissions ---
 
@@ -743,7 +755,17 @@ public class NvConnection {
     }
 
     public int hostHttpsPort() { return context.httpsPort; }
-    public boolean hasEndedSession() { return NvConnectionActions.hasEndedSession(this); }
+    // How long hasEndedSession holds a reconnect back for the PC's answer (tests shorten it).
+    long endedSessionWaitMs = NvConnectionActions.ENDED_SESSION_WAIT_MS;
+
+    /**
+     * Whether the PC confirms that it ended the session. Blocks for up to a second when a reconnect
+     * waits for it and asks again itself ({@code recoveryFollows}), else until the question's own
+     * limit of three seconds: nothing asks later.
+     */
+    public boolean hasEndedSession(boolean recoveryFollows) {
+        return NvConnectionActions.hasEndedSession(this, recoveryFollows ? endedSessionWaitMs : 0);
+    }
     public String hostFailureReason() { return NvConnectionActions.hostFailureReason(this); }
     public int startFoundationAbr(int maxKbps) throws IOException { return NvConnectionActions.startFoundationAbr(this, maxKbps); }
     public void stopFoundationAbr() throws IOException { NvConnectionActions.stopFoundationAbr(this); }
@@ -874,6 +896,11 @@ public class NvConnection {
 
     public int sendControllerMotionEvent(byte n, byte mt, float x, float y, float z) {
         return canSendControllerInput() ? MoonBridge.sendControllerMotionEvent(n, mt, x, y, z) : MoonBridge.LI_ERR_UNSUPPORTED;
+    }
+
+    /** Input Android handed over late, for the log ({@code InputArrival}). Sends nothing. */
+    public void noteInputArrival(byte kind, int ageMs) {
+        MoonBridge.noteInputArrival(kind, ageMs);
     }
 
     public void sendControllerBatteryEvent(byte n, byte state, byte pct) {

@@ -10,11 +10,19 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Predicate;
 
 import com.limelight.binding.PlatformBinding;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.computers.HostActions;
+import com.limelight.console.HomeSettings;
+import com.limelight.AppView;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvHTTP;
@@ -31,6 +39,7 @@ import com.limelight.ui.TopAppBar;
 
 import com.limelight.PcView;
 import com.limelight.ui.NightjarActivity;
+import com.limelight.ui.ShellBar;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Service;
@@ -53,6 +62,8 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
+import androidx.lifecycle.ViewModel;
+import androidx.lifecycle.ViewModelProvider;
 
 /**
  * Activity for manually adding a host by IP/hostname or pairing via a scanned QR code or deep
@@ -71,9 +82,105 @@ public class AddComputerManually extends NightjarActivity {
     private volatile String spinnerTitle;
     private volatile String spinnerMessage;
     private boolean managerServiceBound;
+    private boolean started;
     private boolean foreground;
     /** A PC that answered while this screen was in the background, to go on with once it is back. */
     private ComputerDetails addedInBackground;
+    /** What was last asked for: an address, a pairing link or an invite. */
+    private String requested;
+    private long request;
+    /** This screen came back to an answer: a link that is gone needs no word any more. */
+    private boolean answered;
+    /** A link holds a PIN or a secret: only memory takes it to the screen Android puts in this one's place. */
+    public static final class KeptLink extends ViewModel {
+        String text;
+        /** The PC of an accepted invite, until its message is answered. */
+        String accepted;
+        /** Why adding a PC failed, until that message is answered. */
+        String failedTitle;
+        String failed;
+        /** The request that failed, and the last one any screen made: a link opens a screen of its own over this one. */
+        long failedRequest;
+        private static long lastRequest;
+
+        /** Numbered by the clock, so a message kept while Android closed the app still tells which came later. */
+        static long nextRequest() {
+            return lastRequest = Math.max(lastRequest + 1, System.currentTimeMillis());
+        }
+        /** The tries at invites nobody was told the end of, for the whole app: leaving a screen does not stop one. */
+        private static final Map<String, Redeem> REDEEMS = new HashMap<>();
+        private Redeem redeem;
+
+        private static final class Redeem extends FutureTask<ComputerDetails> {
+            /** Who tells the player; null once the player left. */
+            KeptLink waiting;
+            volatile boolean failed;
+            volatile ComputerDetails added;
+
+            Redeem(Callable<ComputerDetails> ask) {
+                super(ask);
+            }
+
+            @Override
+            protected void set(ComputerDetails pc) {
+                added = pc;
+                super.set(pc);
+            }
+
+            @Override
+            protected void setException(Throwable t) {
+                failed = true;
+                super.setException(t);
+            }
+        }
+
+        /**
+         * An invite works once and a try at it cannot be stopped: whoever asks meanwhile waits for the same answer.
+         * Only a try the player left is made again, once it failed or its PC is no longer {@code listed}.
+         */
+        FutureTask<ComputerDetails> redeem(String invite, Predicate<ComputerDetails> listed, Callable<ComputerDetails> ask) {
+            Redeem old;
+            synchronized (REDEEMS) {
+                old = REDEEMS.get(invite);
+            }
+            // Outside the lock, which the screen takes too: the PC service may take a while to answer.
+            boolean over = old != null && (old.failed || (old.added != null && !listed.test(old.added)));
+            synchronized (REDEEMS) {
+                Redeem running = REDEEMS.get(invite);
+                if (running == null || (over && running == old && running.waiting == null)) {
+                    running = new Redeem(ask);
+                    REDEEMS.put(invite, running);
+                    new Thread(running, "Invite").start();
+                }
+                running.waiting = this;
+                redeem = running;
+                return running;
+            }
+        }
+
+        /** The player was told: opening the invite again is a new try. */
+        void told() {
+            synchronized (REDEEMS) {
+                REDEEMS.values().remove(redeem);
+                redeem = null;
+            }
+        }
+
+        /** The player does not wait for the answer any more. */
+        void leave() {
+            synchronized (REDEEMS) {
+                // Another screen may be waiting for the same try by now.
+                if (redeem != null && redeem.waiting == this) redeem.waiting = null;
+                redeem = null;
+            }
+        }
+
+        @Override
+        protected void onCleared() {
+            leave();
+        }
+    }
+    private KeptLink kept;
     // Opened to pair a link the user confirmed in PairLinkActivity: the link stays in memory, and this mark in the
     // intent also tells a screen back from Recents that it leaves to the PC list.
     static final String EXTRA_FROM_LINK = "com.limelight.preferences.FROM_LINK";
@@ -84,7 +191,7 @@ public class AddComputerManually extends NightjarActivity {
     private final HostActions hostActions = new HostActions(this, new HostActions.Callbacks() {
         @Override public ComputerManagerService.ComputerManagerBinder binder() { return managerBinder; }
         @Override public boolean isForeground() { return foreground; }
-        @Override public void onPaired(ComputerDetails computer) { finish(); }
+        @Override public void onPaired(ComputerDetails computer) { openGames(computer); }
         // The PC is added already: its card offers Pair again.
         @Override public void onPairingCancelled() { finish(); }
         @Override public void onRemoved(ComputerDetails computer) { }
@@ -292,28 +399,76 @@ public class AddComputerManually extends NightjarActivity {
                 spinnerMessage, () -> cancelAdd(attempt));
         ComputerDetails added = null;
         String failure = null;
+        Context app = getApplicationContext();
         try {
             if (invite == null) {
                 failure = getString(R.string.invite_not_a_link);
             } else if (invite.expired(System.currentTimeMillis() / 1000)) {
                 failure = getString(R.string.invite_expired);
             } else {
-                added = Invites.redeem(this, invite.text, binder);
+                added = kept.redeem(invite.text, pc -> binder.getComputer(pc.uuid) != null,
+                        () -> redeem(app, invite.text, binder)).get();
             }
-        } catch (InternetPlay.Unreachable e) {
-            failure = Invites.errorText(this, e.getMessage());
+        } catch (ExecutionException e) {
+            if (!(e.getCause() instanceof InternetPlay.Unreachable)) throw new IllegalStateException(e.getCause());
+            failure = Invites.errorText(this, e.getCause().getMessage());
+        } finally {
+            dialog.dismiss();
         }
-        dialog.dismiss();
         if (Thread.currentThread().isInterrupted() || isFinishing() || isDestroyed()) {
             throw new InterruptedException();
         }
         if (added != null) {
             String shown = added.name == null || added.name.isEmpty() ? name : added.name;
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getString(R.string.invite_accepted_title),
-                    getString(R.string.invite_accepted, shown), true));
+            forAttempt(attempt, () -> inviteAccepted(shown));
         } else {
             String words = failure;
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getString(R.string.invite_failed_title), words, false));
+            forAttempt(attempt, () -> {
+                kept.told();
+                addFailed(getString(R.string.invite_failed_title), words);
+            });
+        }
+    }
+
+    /** Its OK closes the form. Until then the message comes back with the screen: an empty form would say nothing. */
+    @androidx.annotation.VisibleForTesting
+    void inviteAccepted(String name) {
+        kept.told();
+        kept.accepted = name;
+        if (started) showAccepted();
+    }
+
+    /** Left without its OK, this message comes back too: after a link the form alone has nothing to go by. */
+    @androidx.annotation.VisibleForTesting
+    void addFailed(String title, String words) {
+        kept.failedTitle = title;
+        kept.failed = words;
+        kept.failedRequest = request;
+        if (started) showFailed();
+    }
+
+    private void showFailed() {
+        Dialog.displayDialog(this, kept.failedTitle, kept.failed, () -> kept.failed = null);
+    }
+
+    private void showAccepted() {
+        Dialog.displayDialog(this, getString(R.string.invite_accepted_title),
+                getString(R.string.invite_accepted, kept.accepted), true);
+    }
+
+    /** The screen that asked may be gone by the answer. Without the service the PC of a spent invite could not be kept. */
+    @androidx.annotation.VisibleForTesting
+    static ComputerDetails redeem(Context app, String invite, ComputerManagerService.ComputerManagerBinder binder)
+            throws InternetPlay.Unreachable {
+        ServiceConnection hold = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder service) { }
+            @Override public void onServiceDisconnected(ComponentName name) { }
+        };
+        boolean bound = app.bindService(new Intent(app, ComputerManagerService.class), hold, Service.BIND_AUTO_CREATE);
+        try {
+            return Invites.redeem(app, invite, binder);
+        } finally {
+            if (bound) app.unbindService(hold);
         }
     }
 
@@ -325,6 +480,7 @@ public class AddComputerManually extends NightjarActivity {
         boolean wrongSiteLocal = false;
         boolean invalidInput = false;
         boolean pinnedElsewhere = false;
+        boolean anotherAnswers = false;
         PairingLink link = PairingLink.parse(rawUserInput);
         boolean invalidLink = link == null && PairingLink.looksLikeLink(rawUserInput);
         ComputerDetails details = new ComputerDetails();
@@ -359,8 +515,10 @@ public class AddComputerManually extends NightjarActivity {
                 }
 
                 details.manualAddress = new ComputerDetails.AddressTuple(host, port);
-                success = binder.addComputerBlocking(details);
-                if (!success){
+                ComputerManagerService.LinkAdd added = binder.addTypedComputer(details);
+                anotherAnswers = added == ComputerManagerService.LinkAdd.CERTIFICATE_MISMATCH;
+                success = added == ComputerManagerService.LinkAdd.ADDED;
+                if (added == ComputerManagerService.LinkAdd.UNREACHABLE) {
                     wrongSiteLocal = isWrongSubnetSiteLocalAddress(host);
                 }
             } else {
@@ -386,7 +544,7 @@ public class AddComputerManually extends NightjarActivity {
         }
 
         // Keep the SpinnerDialog open while testing connectivity
-        if (!success && !wrongSiteLocal && !invalidInput && !pinnedElsewhere
+        if (!success && !wrongSiteLocal && !invalidInput && !pinnedElsewhere && !anotherAnswers
                 && PreferenceReader.conntestAuto(this)) {
             // Run the test before dismissing the spinner because it can take a few seconds.
             portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443,
@@ -403,16 +561,19 @@ public class AddComputerManually extends NightjarActivity {
         }
 
         if (invalidLink) {
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), getResources().getString(R.string.addpc_qr_invalid), false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.addpc_qr_invalid)));
         }
         else if (pinnedElsewhere) {
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.pair_pairing_title), getResources().getString(R.string.pair_qr_cert_mismatch), false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.pair_pairing_title), getString(R.string.pair_qr_cert_mismatch)));
+        }
+        else if (anotherAnswers) {
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.pc_another_answers)));
         }
         else if (invalidInput) {
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), getResources().getString(R.string.addpc_unknown_host), false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.addpc_unknown_host)));
         }
         else if (wrongSiteLocal) {
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), getResources().getString(R.string.addpc_wrong_sitelocal), false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.addpc_wrong_sitelocal)));
         }
         else if (!success) {
             String dialogText;
@@ -420,7 +581,7 @@ public class AddComputerManually extends NightjarActivity {
             boolean blocked = portTestResult != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTestResult != 0;
             dialogText = getResources().getString(R.string.addpc_fail)
                     + (blocked ? "\n\n" + getResources().getString(R.string.nettest_text_blocked) : "");
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), dialogText, false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), dialogText));
         }
         else if (link != null) {
             // Added: pair now with the link's one-time PIN, refused if the PC's certificate is not the link's.
@@ -450,6 +611,24 @@ public class AddComputerManually extends NightjarActivity {
             return;
         }
         hostActions.pair(computer);
+    }
+
+    /**
+     * The PC just paired opens on its games, as it does from the list of PCs. A screen a link opened on its own leaves to
+     * that list, which first has to look at this device's graphics once.
+     */
+    private void openGames(ComputerDetails computer) {
+        if (!isTaskRoot()) {
+            if (HomeSettings.landsOnHome(this, computer)) {
+                ShellBar.open(this, ShellBar.Destination.PCS, ShellBar.Destination.HOME);
+            } else {
+                startActivity(new Intent(this, AppView.class)
+                        .putExtra(AppView.NAME_EXTRA, computer.displayName())
+                        .putExtra(AppView.UUID_EXTRA, computer.uuid)
+                        .putExtra(AppView.NEW_PAIR_EXTRA, true));
+            }
+        }
+        finish();
     }
 
     private void startAddThread() {
@@ -486,6 +665,7 @@ public class AddComputerManually extends NightjarActivity {
     private void cancelAdd(Thread attempt) {
         if (addThread != attempt) return;
         attempt.interrupt();
+        kept.leave();
         if (openedFromLink) {
             // A link typed nothing into the form: Back leaves, as it does on the form itself.
             finish();
@@ -508,6 +688,16 @@ public class AddComputerManually extends NightjarActivity {
 
             addThread = null;
         }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        if (kept.accepted != null) showAccepted();
+        // The player went on to another request meanwhile: this message would read as the answer to that one.
+        if (kept.failedRequest < KeptLink.lastRequest) kept.failed = null;
+        if (kept.failed != null) showFailed();
     }
 
     @Override
@@ -540,6 +730,7 @@ public class AddComputerManually extends NightjarActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        started = false;
 
         Dialog.closeDialogs(AddComputerManually.this);
         SpinnerDialog.closeDialogs(this);
@@ -564,6 +755,7 @@ public class AddComputerManually extends NightjarActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        kept = new ViewModelProvider(this).get(KeptLink.class);
         UiHelper.setLocale(this);
         boolean tv = com.limelight.ui.GlassForm.of(this) == com.limelight.ui.GlassForm.TELEVISION;
         if (tv) {
@@ -632,6 +824,7 @@ public class AddComputerManually extends NightjarActivity {
                     ComputerManagerService.class), serviceConnection, Service.BIND_AUTO_CREATE);
 
         openedFromLink = getIntent().getBooleanExtra(EXTRA_FROM_LINK, false);
+        if (savedInstanceState != null) goOn(savedInstanceState);
         // Once: coming back from the camera, the address field is the way on.
         if (savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_SCAN, false)
                 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
@@ -652,7 +845,52 @@ public class AddComputerManually extends NightjarActivity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         String entered = hostText.getText().toString();
-        if (parseHostInput(entered.trim()) != null) state.putString("address", entered);
+        boolean address = parseHostInput(entered.trim()) != null;
+        if (address) state.putString("address", entered);
+        // The PIN or the search on screen ends with this screen; the one in its place asks again.
+        boolean open = requested != null && (submitting || addedInBackground != null || hostActions.hasPairingPanel());
+        state.putString("accepted", kept.accepted);
+        state.putString("failedTitle", kept.failedTitle);
+        state.putString("failed", kept.failed);
+        state.putLong("failedRequest", kept.failedRequest);
+        state.putLong("lastRequest", KeptLink.lastRequest);
+        state.putBoolean("adding", open && address && requested.equals(entered.trim()));
+        // Only that there was a link: its PIN or secret stays out of the saved state.
+        state.putBoolean("link", open && parseHostInput(requested) == null);
+        // A link's PIN is used up by the time its pairing begins, so the link goes on only while its PC is looked for.
+        kept.text = submitting && parseHostInput(requested) == null ? requested : null;
+    }
+
+    /** The link did not come along, or its pairing had begun: an empty form alone would not say so. */
+    @Override
+    protected void onPostCreate(Bundle state) {
+        super.onPostCreate(state);
+        // Not in onCreate: the field restores its own error after that.
+        if (state != null && state.getBoolean("link") && !submitting && !answered) {
+            hostInput.setError(getString(R.string.addpc_link_ended));
+        }
+    }
+
+    /** Recreated, as when the dark theme comes on, or back after Android closed the app: what was running starts again. */
+    private void goOn(Bundle state) {
+        // Closed with the app, the screen on top comes back first and tells the ones under it how far things got.
+        KeptLink.lastRequest = Math.max(KeptLink.lastRequest, state.getLong("lastRequest"));
+        if (kept.accepted == null) kept.accepted = state.getString("accepted");
+        if (kept.failed == null) {
+            kept.failedTitle = state.getString("failedTitle");
+            kept.failed = state.getString("failed");
+            kept.failedRequest = state.getLong("failedRequest");
+        }
+        answered = kept.accepted != null || kept.failed != null;
+        String link = kept.text;
+        kept.text = null;
+        // The link just confirmed brought this screen back: onResume takes it, and one request runs at a time.
+        if (openedFromLink && LinkGate.hasConfirmed()) return;
+        if (link != null) {
+            submit(link);
+        } else if (kept.failed == null && state.getBoolean("adding")) {
+            submit(hostText.getText().toString());
+        }
     }
 
     // Returns true if the event should be eaten
@@ -699,6 +937,14 @@ public class AddComputerManually extends NightjarActivity {
         }
 
         hostInput.setError(null);
+        if (kept.accepted != null || kept.failed != null) {
+            // Another link came while the message was up: its OK must not end this request.
+            kept.accepted = null;
+            kept.failed = null;
+            Dialog.closeDialogs(this);
+        }
+        requested = hostAddress;
+        request = KeptLink.nextRequest();
         setSubmitting(true);
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(hostText.getWindowToken(), 0);
@@ -709,6 +955,8 @@ public class AddComputerManually extends NightjarActivity {
     private void setSubmitting(boolean submitting) {
         this.submitting = submitting;
         if (!submitting) {
+            // Answered, perhaps in the background: Android makes the screen again from the state it saved before that.
+            kept.text = null;
             spinnerTitle = null;
             spinnerMessage = null;
         }

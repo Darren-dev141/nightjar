@@ -35,7 +35,7 @@ pub use roam::{NetworkChange, NetworkHint, RoamingConfig};
 pub(crate) use shared::Shared;
 pub use video::{ChunkBatch, DECODE_UNIT_QUEUE_BOUND, VideoChunk};
 
-use shared::{io_code, HostWatch, Microphone, Parts};
+use shared::{lost_code, HostWatch, Microphone, Parts};
 use start::start;
 
 use crate::audio::AudioStats;
@@ -319,6 +319,11 @@ pub trait AudioRenderer: Send {
     fn play(&mut self, packet: Option<&[u8]>);
     fn stop(&mut self) {}
     fn cleanup(&mut self) {}
+    /// Whether `stop` and `cleanup` may still run while the next stream plays: only for a renderer
+    /// that shares nothing with the next one. A sound output that hangs is then left behind.
+    fn can_be_left_behind(&self) -> bool {
+        false
+    }
 }
 
 /// Audio received and never played (Mute audio): the PC streams as it would, and no output is

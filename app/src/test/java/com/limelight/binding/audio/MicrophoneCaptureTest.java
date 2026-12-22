@@ -7,10 +7,13 @@ import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAudioRecord;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -121,6 +124,38 @@ public class MicrophoneCaptureTest {
     }
 
     /** Muting stops the recorder from the capture thread and unmuting starts it again. */
+    /** stop() no longer listens for headphones; a start that finds its thread still busy does again. */
+    @Test public void aStartAfterAStopThatTimedOutHearsOfHeadphonesAgain() throws Exception {
+        CountDownLatch reading = new CountDownLatch(1);
+        Semaphore releaseRead = new Semaphore(0);
+        ShadowAudioRecord.setSource(new ShadowAudioRecord.AudioRecordSource() {
+            @Override public int readInShortArray(short[] data, int offset, int size, boolean blocking) {
+                reading.countDown();
+                // As a driver that hangs: stop()'s interrupt doesn't end it.
+                releaseRead.acquireUninterruptibly();
+                return size;
+            }
+        });
+        AtomicReference<Runnable> watching = new AtomicReference<>();
+        MicRoute route = new MicRoute(RuntimeEnvironment.getApplication()) {
+            @Override public synchronized void watch(Runnable changed) { watching.set(changed); }
+        };
+        MicrophoneCapture capture = new MicrophoneCapture((pcm, samples) -> 0, false, MicProcessing.DEFAULT, route, null);
+        try {
+            capture.start();
+            assertTrue(reading.await(5, TimeUnit.SECONDS));
+            Thread first = ReflectionHelpers.getField(capture, "thread");
+            capture.stop();
+            assertNull(watching.get());
+            capture.start();
+            assertSame("the same thread goes on", first, ReflectionHelpers.getField(capture, "thread"));
+            assertNotNull(watching.get());
+        } finally {
+            releaseRead.release(1_000_000);
+            capture.stop();
+        }
+    }
+
     @Test public void mutingStopsTheRecorderAndUnmutingStartsItAgain() throws Exception {
         AtomicInteger frames = new AtomicInteger();
         ShadowAudioRecord.setSource(new ShadowAudioRecord.AudioRecordSource() {

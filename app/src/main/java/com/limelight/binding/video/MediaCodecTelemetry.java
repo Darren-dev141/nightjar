@@ -47,6 +47,13 @@ final class MediaCodecTelemetry {
     volatile int largestKeyframeBytes;
     volatile int inputBufferBytes;
     volatile float networkFrameLossPercent;
+    // The loss the controllers, Stream Doctor and the overlay's dot go by, -1 while too few frames came.
+    volatile float judgedFrameLossPercent;
+    volatile float judgedPyroWaveLossPercent;
+    final LossWindow lossWindow = new LossWindow();
+    final LossWindow pyroWaveLossWindow = new LossWindow();
+    // Overlay updates in a row that found frames received and none shown.
+    int unshownTicks;
     final AtomicLong receivedVideoBytes = new AtomicLong();
     private long bitrateWindowStartNs;
     private long bitrateWindowStartBytes;
@@ -79,6 +86,7 @@ final class MediaCodecTelemetry {
     volatile float shownHostProcessingMs = -1;
     final PyroWaveSubmissionTiming pyroWaveSubmissionTiming = new PyroWaveSubmissionTiming();
     ThermalMonitor thermalMonitor;
+    PowerMonitor powerMonitor;
     private volatile boolean clocksEasedByHeat;
     private volatile long videoReceiveBuffer = -1;
 
@@ -166,6 +174,7 @@ final class MediaCodecTelemetry {
         noteVideoReceiveBuffer(MoonBridge.getVideoReceiveBufferInfo());
         r.thermalLevel = thermalMonitor.level();
         r.hottestThermalLevel = Math.max(r.hottestThermalLevel, r.thermalLevel);
+        if (powerMonitor != null) powerMonitor.tick(thermalMonitor.throttled());
         // Forced max clocks on a hot phone only bring on harder throttling (with Thermal protection on).
         if (ThermalMonitor.forAdaptation(r.prefs.thermalProtection, r.thermalLevel) == ThermalMonitor.HOT &&
                 r.pyroWaveRenderer.hasMaxClocks()) {
@@ -431,7 +440,6 @@ final class MediaCodecTelemetry {
         return text.toString();
     }
 
-    float getPyroWaveLossPercent() { return Math.max(networkFrameLossPercent, pyroWaveLossPercent); }
     float getPyroWaveQueueDelayMs() { return pyroWaveQueueDelayMs; }
     float getDecodeTimeMs() { return decodeTimeMs; }
     float getQueueDelayMs() { return queueDelayMs; }
@@ -476,8 +484,21 @@ final class MediaCodecTelemetry {
     String thermalStats() {
         float headroom = thermalMonitor.headroom();
         int state = thermalState(r.thermalLevel, r.heatHoldsBitrate, r.heatEasesLoad || clocksEasedByHeat);
+        String battery = batteryLine();
         return r.context.getString(R.string.perf_overlay_thermal, r.context.getString(state)) +
-                (headroom >= 0 ? String.format(Locale.US, " (%.2f)", headroom) : "");
+                (headroom >= 0 ? String.format(Locale.US, " (%.2f)", headroom) : "") +
+                (battery == null ? "" : "\n" + battery);
+    }
+
+    /** "Phone heat: hot, easing load" while the device is warm or hot, else null. */
+    String heatLine() {
+        return r.thermalLevel == ThermalMonitor.NORMAL ? null : r.context.getString(R.string.perf_overlay_thermal,
+                r.context.getString(thermalState(r.thermalLevel, r.heatHoldsBitrate, r.heatEasesLoad || clocksEasedByHeat)));
+    }
+
+    /** What the stream takes from the battery, or null. */
+    String batteryLine() {
+        return powerMonitor == null ? null : powerMonitor.line();
     }
 
     static int thermalState(int level, boolean holdsBitrate, boolean easesLoad) {
@@ -605,12 +626,26 @@ final class MediaCodecTelemetry {
         shownHostProcessingMs = lastTwo.getHostProcessingMs();
         networkFrameLossPercent = r.activeWindowVideoStats.totalFrames == 0 ? 0 :
                 (float) r.activeWindowVideoStats.framesLost / r.activeWindowVideoStats.totalFrames * 100;
-        overlayFps = lastTwo.getFps();
+        judgeLoss(lastTwo.getFps());
 
         r.globalVideoStats.add(r.activeWindowVideoStats);
         lastWindowVideoStats.copy(r.activeWindowVideoStats);
         r.activeWindowVideoStats.clear();
         r.activeWindowVideoStats.measurementStartTimestamp = SystemClock.uptimeMillis();
+    }
+
+    // Decides which of the ended window's loss may be judged, and gives the overlay its two windows.
+    private void judgeLoss(VideoStatsFps shown) {
+        VideoStats window = r.activeWindowVideoStats;
+        float before = judgedFrameLossPercent;
+        float judged = lossWindow.judge(window.totalFrames, window.framesLost, networkFrameLossPercent);
+        judgedPyroWaveLossPercent = pyroWaveLossWindow.judge(window.totalFrames, window.framesLost,
+                Math.max(networkFrameLossPercent, pyroWaveLossPercent));
+        judgedFrameLossPercent = judged;
+        // The dot goes by the loss of both windows, as the text beside it says it, unless one of them had too
+        // few frames to judge.
+        shown.judgedLossPercent = before < 0 || judged < 0 ? judged : shown.lossPercent;
+        overlayFps = shown;
     }
 
     int getAverageDecoderLatency() {

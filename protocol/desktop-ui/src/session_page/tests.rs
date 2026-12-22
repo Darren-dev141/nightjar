@@ -739,6 +739,27 @@ fn reject_before_actions(native: Option<&'static str>, https: Option<&'static st
     assert!(counters.actions.lock().unwrap().is_empty());
 }
 
+/// The connection broke while the page opened: Quit game says so as it did before the page asked
+/// which PC answers, not in the system's words.
+#[test]
+fn a_page_that_reaches_nobody_says_it_in_the_players_words() {
+    let timed_out = Error::Io(std::io::Error::from(std::io::ErrorKind::TimedOut));
+    assert_eq!(setup_failure_text(&timed_out), "Cannot reach the PC.");
+    assert_eq!(
+        setup_failure_text(&Error::CertificateMismatch),
+        crate::hosts::ANOTHER_PC_ANSWERS
+    );
+    assert_eq!(
+        setup_failure_text(&Error::NotPaired),
+        "This PC is not paired."
+    );
+    let other = crate::config::verify_server_id("x", "y").unwrap_err();
+    assert_eq!(
+        setup_failure_text(&other),
+        "A different PC answered at this address."
+    );
+}
+
 #[test]
 fn classic_host_can_still_quit_without_native_capabilities() {
     let (mut fake, counters) = fake(false);
@@ -910,6 +931,7 @@ fn slow_reads_do_not_starve_buttons_between_or_across_cycles() {
         reads: Arc<AtomicUsize>,
         actions: Arc<Mutex<Vec<ActionId>>>,
         read_active: Arc<AtomicUsize>,
+        reads_at_action: Arc<AtomicUsize>,
     }
     impl Api for SlowApi {
         fn server_id(&self) -> &str {
@@ -933,6 +955,9 @@ fn slow_reads_do_not_starve_buttons_between_or_across_cycles() {
             ))
         }
         fn session_action(&self, action: ActionId) -> Result<Session, Error> {
+            let started =
+                self.read_active.load(Ordering::SeqCst) + self.reads.load(Ordering::SeqCst);
+            self.reads_at_action.store(started, Ordering::SeqCst);
             self.actions.lock().unwrap().push(action);
             Ok(session(SessionState::Stopping, &[]))
         }
@@ -952,10 +977,12 @@ fn slow_reads_do_not_starve_buttons_between_or_across_cycles() {
     let reads = Arc::new(AtomicUsize::new(0));
     let actions = Arc::new(Mutex::new(Vec::new()));
     let read_active = Arc::new(AtomicUsize::new(0));
+    let reads_at_action = Arc::new(AtomicUsize::new(0));
     let api = SlowApi {
         reads: reads.clone(),
         actions: actions.clone(),
         read_active: read_active.clone(),
+        reads_at_action: reads_at_action.clone(),
     };
     let page = Page::open_with(
         move || Ok(api),
@@ -966,14 +993,12 @@ fn slow_reads_do_not_starve_buttons_between_or_across_cycles() {
     until("first session read started", || {
         read_active.load(Ordering::SeqCst) >= 1
     });
-    let sent_at = Instant::now();
+    let started_before = read_active.load(Ordering::SeqCst) + reads.load(Ordering::SeqCst);
     assert!(page.exit(HostExit::End));
     until("action handled promptly between slow reads", || {
         !actions.lock().unwrap().is_empty()
     });
-    assert!(
-        sent_at.elapsed() < Duration::from_millis(500),
-        "action delayed by {:?}",
-        sent_at.elapsed()
-    );
+    // At most one read may start before it: one that was starting as it was sent.
+    let between = reads_at_action.load(Ordering::SeqCst) - started_before;
+    assert!(between <= 1, "action waited for {between} reads");
 }

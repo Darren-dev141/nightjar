@@ -342,6 +342,7 @@ impl Launcher {
         let mut forget = None;
         let mut dialog = None;
         let mut return_focus = None;
+        let mut openers = Vec::new();
         for profile in &self.profiles.entries {
             let id = profile.id;
             let current = selected == Some(id);
@@ -413,11 +414,16 @@ impl Launcher {
                             node.set_description(state.as_str());
                         });
                     }
+                    openers.push((format!("profile-more:{id}"), more));
                     if returning == Some(id) {
                         return_focus = Some(edit);
                     }
                 });
             });
+        }
+        // Rename, Duplicate and Delete give the focus back to the menu they were chosen from.
+        for (key, more) in openers {
+            self.focus_item(&more, &key, false);
         }
         if let Some(edit) = return_focus {
             self.focus_screen = false;
@@ -485,6 +491,7 @@ impl Launcher {
         if !self.ssid_supported {
             ui.label(tr("macOS restricts Wi-Fi network names (SSIDs) without Location Services permission, so Wi-Fi connections match Other Wi-Fi instead of Home Wi-Fi."));
         }
+        let keys_on_screen = self.ssid_supported && self.wants_text_pad();
         ui.add_enabled_ui(self.ssid_supported, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let edit = ui.add(
@@ -495,6 +502,9 @@ impl Launcher {
                 );
                 ui.ctx()
                     .accesskit_node_builder(edit.id, |node| node.set_label(tr("Wi-Fi name")));
+                if keys_on_screen {
+                    pad_field(ui, &edit);
+                }
                 // Trimmed, so a name typed with stray spaces is added as it will be matched, and
                 // Enter in the field adds it as the button does.
                 let name = self.home_wifi_name.trim().to_owned();
@@ -528,7 +538,7 @@ impl Launcher {
                 }
             });
         });
-        if self.ssid_supported && self.wants_text_pad() {
+        if keys_on_screen {
             ui.add_space(space::S);
             text_pad(ui, &mut self.home_wifi_name, Some(32));
         }

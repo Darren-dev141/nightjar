@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Locale;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 /** Saves downloaded MP4 clips into {@code Movies/Nightjar} and builds share intents. */
@@ -34,16 +35,48 @@ public final class DvrClipsStorage {
     public static final String RELATIVE_DIR = Environment.DIRECTORY_MOVIES + "/Nightjar";
     public static final String MIME_MP4 = "video/mp4";
     private static final int COPY_BUFFER_BYTES = 64 * 1024;
+    /** A running download or copy writes all the time, so a file untouched for this long has no owner any more. */
+    private static final long LEFTOVER_AGE_MS = TimeUnit.HOURS.toMillis(1);
+    private static final String LEGACY_COPY_PREFIX = ".nightjar_clip_";
 
     private DvrClipsStorage() { }
 
+    private static File stagingDir(Context context) {
+        return new File(context.getCacheDir(), "clips");
+    }
+
     /** Creates a temporary staging file in the app cache for {@code dvr.clips.download}. */
     static File createStagingFile(Context context, String clipId) throws IOException {
-        File dir = new File(context.getCacheDir(), "clips");
+        File dir = stagingDir(context);
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("Could not create clip staging directory");
         }
         return File.createTempFile("clip-" + sanitizeClipId(clipId) + "-", ".mp4.part", dir);
+    }
+
+    /**
+     * Deletes the partial clips of downloads that Android ended together with the app: each is up to a whole clip
+     * and nothing else would remove it. Reads the disk, so off the main thread.
+     */
+    static void deleteLeftovers(Context context) {
+        deleteLeftovers(stagingDir(context), "");
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            File movies = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES);
+            if (movies != null) {
+                deleteLeftovers(new File(movies, "Nightjar"), LEGACY_COPY_PREFIX);
+            }
+        }
+    }
+
+    private static void deleteLeftovers(File dir, String prefix) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        long cutoff = System.currentTimeMillis() - LEFTOVER_AGE_MS;
+        for (File file : files) {
+            if (file.getName().startsWith(prefix) && file.lastModified() < cutoff && !file.delete()) {
+                LimeLog.warning("Could not remove leftover clip file: " + file.getName());
+            }
+        }
     }
 
     private static String sanitizeClipId(String clipId) {
@@ -168,7 +201,7 @@ public final class DvrClipsStorage {
         boolean published = false;
         try {
             checkNotCancelled(cancelled);
-            tempFile = File.createTempFile(".nightjar_clip_", ".tmp", dir);
+            tempFile = File.createTempFile(LEGACY_COPY_PREFIX, ".tmp", dir);
             try (InputStream in = new FileInputStream(sourceMp4);
                  FileOutputStream out = new FileOutputStream(tempFile)) {
                 copy(in, out, cancelled);

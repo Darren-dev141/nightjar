@@ -25,6 +25,8 @@ import android.credentials.GetCredentialResponse;
 
 import android.util.Base64;
 
+import com.limelight.utils.ImportedJson;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -356,7 +358,7 @@ final class WorkWebAuthnPlatformAuthenticator {
         if (rawClientDataJson == null || rawClientDataJson.length == 0) {
             throw new JSONException("raw clientDataJSON unavailable for CredentialManager");
         }
-        JSONObject clientData = new JSONObject(new String(rawClientDataJson, StandardCharsets.UTF_8));
+        JSONObject clientData = ImportedJson.object(new String(rawClientDataJson, StandardCharsets.UTF_8));
         String challenge = clientData.optString("challenge", "");
         if (challenge.isEmpty()) {
             throw new JSONException("clientDataJSON missing challenge");

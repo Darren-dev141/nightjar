@@ -36,6 +36,24 @@ public class FramePacingPolicyTest {
         for (int mode : PACING_MODES) assertNotEquals(mode, FramePacingPolicy.PYROWAVE_HOST_TIMES);
     }
 
+    /** nightjar#231: a TV that reports 60 Hz and shows 120, with the player's 120 fps unlocked. */
+    @Test public void aRateUnlockedAboveTheReportedRefreshIsNotPacedOnThatRefresh() {
+        for (int mode : PACING_MODES) {
+            assertEquals(FRAME_PACING_MIN_LATENCY, FramePacingPolicy.vulkanMode(mode, true));
+            assertEquals(mode, FramePacingPolicy.vulkanMode(mode, false));
+            // Lowest latency has no refresh to leave: nothing may be added to it.
+            assertEquals(mode == FRAME_PACING_MIN_LATENCY ? mode : FramePacingPolicy.PYROWAVE_HOST_TIMES,
+                    FramePacingPolicy.pyroWaveMode(mode, false, false, false, true));
+            assertEquals(mode, FramePacingPolicy.pyroWaveMode(mode, false, false, false, false));
+            for (boolean unlocked : new boolean[] {false, true}) {
+                assertEquals("VRR decides as before", FramePacingPolicy.pyroWaveMode(mode, true, true, true),
+                        FramePacingPolicy.pyroWaveMode(mode, true, true, true, unlocked));
+                assertEquals("VRR decides as before", FramePacingPolicy.pyroWaveMode(mode, true, true, false),
+                        FramePacingPolicy.pyroWaveMode(mode, true, true, false, unlocked));
+            }
+        }
+    }
+
     @Test public void onlyPacedLocalOutputUsesTheFixedDisplayClock() {
         for (int mode : PACING_MODES) {
             assertEquals(mode != FRAME_PACING_MIN_LATENCY,

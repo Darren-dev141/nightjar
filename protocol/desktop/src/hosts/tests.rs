@@ -4,6 +4,7 @@ use super::*;
 
 mod classic_and_links;
 mod covers;
+mod moved_addresses;
 mod power_and_invites;
 mod services;
 
@@ -1700,6 +1701,20 @@ fn pin_move_external_ip_and_stun_keep_typed_endpoints_in_sync() {
         hosts.list[0].record.remote_endpoint,
         EndpointSlot::new("9.9.9.9", 47989)
     );
+}
+
+/// A permission or a streaming app that comes a minute after the start is still found, and a
+/// search that has its PC, cannot pair yet or never started is left alone.
+#[test]
+fn an_empty_search_asks_the_network_again() {
+    let start = Instant::now();
+    let due = start + poll::SEARCH_AGAIN_AFTER;
+    let early = due - Duration::from_millis(1);
+    assert!(poll::search_again_due(true, true, Some(start), due));
+    assert!(!poll::search_again_due(true, true, Some(start), early));
+    assert!(!poll::search_again_due(true, false, Some(start), due));
+    assert!(!poll::search_again_due(false, true, Some(start), due));
+    assert!(!poll::search_again_due(true, true, None, due));
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "tvos")))]

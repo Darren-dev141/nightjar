@@ -1067,6 +1067,41 @@ fn popover_traps_focus_and_absorbs_outside_click_over_game_card() {
     );
 }
 
+/// A held OK on a TV's remote waits only where the hints offer options, so a press elsewhere acts at
+/// once.
+#[test]
+fn a_held_ok_has_options_to_open_on_a_cover_and_none_in_its_menu() {
+    let mut f = store_mix();
+    f.l.tv = true;
+    f.l.input_source = crate::input_source::InputSource::Remote;
+    f.settle();
+    assert!(super::super::focus_has_options(&f.ctx), "a cover has focus");
+    assert!(shows(&f, "OK") && shows(&f, "Options"), "{:?}", f.drawn);
+    assert!(!shows(&f, "Enter") && !shows(&f, "F"), "{:?}", f.drawn);
+    f.press(Key::F2);
+    f.settle();
+    assert!(!super::super::focus_has_options(&f.ctx), "its menu is open");
+}
+
+/// Help tells a remote's player how to open the Control Center with it: a held Back, or a short one
+/// once Back is not sent to the PC.
+#[test]
+fn help_names_the_remotes_back_for_the_control_center() {
+    let mut f = store_mix();
+    f.l.tv = true;
+    f.l.input_source = crate::input_source::InputSource::Remote;
+    f.size = vec2(1920.0, 4000.0);
+    f.l.go(Screen::Help);
+    let mut held = Vec::new();
+    for capture in [true, false] {
+        f.l.settings.capture_system_keys = capture;
+        f.settle();
+        assert!(shows(&f, "Back"), "{:?}", f.drawn);
+        held.push(f.drawn.iter().filter(|text| *text == "Hold").count());
+    }
+    assert_eq!(held[0], held[1] + 1, "{:?}", f.drawn);
+}
+
 /// A cover's menu opens with F2 (X) beside it, with a right-click at the pointer, and from its ⋮
 /// under the dots; it lists the game's actions with Enter on what selecting the cover does, and
 /// Escape gives focus back to the cover.

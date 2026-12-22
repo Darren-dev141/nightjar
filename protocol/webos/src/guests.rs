@@ -173,7 +173,7 @@ impl Guests {
 pub fn read(client: &HostClient, offered: Option<bool>, send: impl Fn(GuestsAnswer)) {
     if offered.is_none() {
         match client.native_capabilities_with_files() {
-            Ok(caps) if !caps.offers_session_guests() && !caps.offers_guest_invites() => {
+            Ok(caps) if !caps.has_guests_to_read() => {
                 return send(GuestsAnswer::NotOffered);
             }
             Ok(caps) => send(GuestsAnswer::MayInvite(caps.may_invite())),

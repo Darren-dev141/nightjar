@@ -40,7 +40,7 @@ pub(super) const LOCAL_NETWORK_IOS: &str = en(
 
 /// The common problems on Windows and Linux and their one-line fixes (`docs/TROUBLESHOOTING.md`).
 /// Only Windows asks about private networks.
-const PROBLEMS: [(&str, &str); 5] = [
+const PROBLEMS: [(&str, &str); 8] = [
     (
         en("PCs are not found"),
         if cfg!(windows) {
@@ -72,8 +72,26 @@ const PROBLEMS: [(&str, &str); 5] = [
         ),
     ),
     (
+        en("Blurry picture"),
+        en(
+            "Raise the bitrate. If that makes the stream stutter, the network can’t carry more: connect the PC by cable, or use 5 or 6 GHz Wi-Fi.",
+        ),
+    ),
+    (
+        en("Slow controls on a TV"),
+        en("Turn on the TV’s game mode. Without it, the TV shows every picture later."),
+    ),
+    (
         en("No sound"),
-        en("Choose Stereo, check the PC’s audio output, then reconnect."),
+        en(
+            "During the stream, open the Control Center: its first page says what is wrong if the PC or this device knows. If it says nothing, choose Stereo, check the PC’s audio output, then reconnect.",
+        ),
+    ),
+    (
+        en("Controller, keyboard or mouse does nothing"),
+        en(
+            "During the stream, open the Control Center: its first page says if the PC ignores this device or has no working controller driver. Also check that Controllers isn’t Off in Settings.",
+        ),
     ),
 ];
 
@@ -301,6 +319,15 @@ impl Launcher {
                         .filter(|_| source.names_keys())
                         .map(|c| glyphs::chord(c, false))
                         .unwrap_or_default();
+                    // An LG TV's remote: a held Back, or a short one while Back stays off the PC.
+                    if source == crate::input_source::InputSource::Remote
+                        && !cfg!(target_os = "tvos")
+                    {
+                        if self.settings.capture_system_keys {
+                            pieces.push(Piece::Word(tr("Hold").to_owned()));
+                        }
+                        pieces.extend(source.back(false));
+                    }
                     if let Some(pad) = shortcuts::pad_in(Scope::Stream)
                         .find(|b| b.action == Action::StreamControls)
                     {
@@ -314,7 +341,9 @@ impl Launcher {
                         let off =
                             matches!(press.as_slice(), [Piece::Word(word)] if word == tr("Off"));
                         if !(off && !pieces.is_empty()) {
-                            pieces.push(Piece::Or);
+                            if !pieces.is_empty() {
+                                pieces.push(Piece::Or);
+                            }
                             pieces.extend(press);
                         }
                     }

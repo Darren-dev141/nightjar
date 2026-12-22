@@ -17,6 +17,13 @@ public class ControllersChoiceTest {
         assertFalse(ControllersChoice.leavesConnectedHere(true, 0));
     }
 
+    @Test
+    public void aTvMissesAControllerUnlessControllersAreOff() {
+        assertTrue(ControllersChoice.missesOne(true, false));
+        assertFalse(ControllersChoice.missesOne(true, true));
+        assertFalse("Off was chosen", ControllersChoice.missesOne(false, false));
+    }
+
     /** Once a stream: at its start, else for the first controller connected during it. */
     @Test
     public void theOffNoticeIsSaidOnceAStream() {

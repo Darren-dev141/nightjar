@@ -6,11 +6,13 @@
 mod hold;
 mod poll;
 mod send;
+mod watch;
 
-use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use hold::Held;
+pub use watch::{InputKind, LATE_INPUT};
+use watch::{entry_kind, Entries, InputWatch, Miss};
 
 use super::packets::{touch_event, InputEvent, MAX_CONTROLLERS};
 use crate::control::negotiation::HostCapabilities;
@@ -200,7 +202,8 @@ pub struct InputQueue {
     unbatched: bool,
     motion_interval_override: Option<Duration>,
     relative_floor: Duration,
-    entries: VecDeque<Entry>,
+    entries: Entries,
+    watch: InputWatch,
     next_id: u64,
     controller_batch: [Option<u64>; MAX_CONTROLLERS as usize],
     relative: (i32, i32),
@@ -254,7 +257,8 @@ impl InputQueue {
             unbatched: false,
             motion_interval_override: None,
             relative_floor: Duration::ZERO,
-            entries: VecDeque::new(),
+            entries: Entries::default(),
+            watch: InputWatch::default(),
             next_id: 0,
             controller_batch: [None; MAX_CONTROLLERS as usize],
             relative: (0, 0),
@@ -459,6 +463,18 @@ impl InputQueue {
         self.entries.is_empty() && !self.holding
     }
 
+    /// A client was handed input `age` after it was made. Past [`LATE_INPUT`] the log says so.
+    pub fn note_arrival(&mut self, kind: InputKind, age: Duration) {
+        if !self.stopped {
+            self.watch.arrived(kind, age, Instant::now());
+        }
+    }
+
+    /// The line for the log when input was late or missed since the last one.
+    pub(crate) fn watch_line(&mut self, now: Instant, ending: bool) -> Option<String> {
+        self.watch.line(now, ending)
+    }
+
     /// Whether input is held back for a silent host.
     pub fn is_holding(&self) -> bool {
         self.holding
@@ -479,10 +495,11 @@ impl InputQueue {
                 && (!is_release(&entry, self.touchpad_buttons)
                     || self.entries.len() >= MAX_QUEUED + RELEASE_RESERVE)
             {
+                self.watch.missed(entry_kind(&entry), Miss::QueueFull, Instant::now());
                 return Err(InputError::QueueFull);
             }
         }
-        self.entries.push_back(entry);
+        self.entries.push_back(entry, Instant::now());
         self.mouse_timer_armed = false;
         Ok(())
     }
@@ -496,7 +513,9 @@ impl InputQueue {
         }) else {
             return false;
         };
-        self.entries.remove(at);
+        if let Some((dropped, _)) = self.entries.remove(at) {
+            self.watch.missed(entry_kind(&dropped), Miss::QueueFull, Instant::now());
+        }
         true
     }
 

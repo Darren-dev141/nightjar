@@ -126,6 +126,7 @@ final class PadStylePickers {
         strengthContainer.addView(strengthHeader, marginLp(0, Math.round(10 * d), 0, 0));
 
         SeekBar strengthBar = new SeekBar(context);
+        PadCustomInspector.describe(strengthBar, strengthTitle.getText(), strengthVal);
         strengthBar.setMax(PadHapticStyle.MAX_STRENGTH);
         strengthBar.setMinimumHeight(Math.round(48 * d));
         strengthContainer.addView(strengthBar, new LinearLayout.LayoutParams(
@@ -300,7 +301,7 @@ final class PadStylePickers {
         TextView chip = new TextView(context);
         chip.setText(text);
         chip.setGravity(Gravity.CENTER);
-        chip.setMaxLines(1);
+        chip.setMaxLines(2);
         chip.setEllipsize(TextUtils.TruncateAt.END);
         chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         chip.setMinWidth(Math.round(48 * d));

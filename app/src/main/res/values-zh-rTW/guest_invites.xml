@@ -21,4 +21,6 @@
     <string name="invite_share">分享邀請</string>
     <string name="invite_this_pc">電腦</string>
     <string name="invite_make_failed_generic">無法建立邀請。請檢查電腦是否已開機並在線上，然後再試一次。</string>
+    <string name="invite_pc_silent">此邀請對應的電腦沒有回應。請讓你的朋友確認電腦已開機、已喚醒且已連上網路，然後再次開啟邀請。邀請尚未被使用。</string>
+    <string name="invite_network_blocks">無法從此網路直接連線到你朋友的電腦。請嘗試其他網路或手機熱點，然後再次開啟邀請。邀請尚未被使用。</string>
 </resources>

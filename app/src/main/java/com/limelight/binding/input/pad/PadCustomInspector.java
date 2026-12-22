@@ -745,6 +745,7 @@ final class PadCustomInspector {
         parent.addView(header, marginLp(0, dp(4), 0, 0));
 
         SeekBar bar = new SeekBar(context);
+        describe(bar, title, valueView);
         bar.setMax(max);
         bar.setMinimumHeight(dp(48));
         final Object[] activeRun = { new Object() };
@@ -776,6 +777,18 @@ final class PadCustomInspector {
         return bar;
     }
 
+    /** Its title and value stand beside a slider: TalkBack reads them with it instead of a share of its range. */
+    static void describe(SeekBar bar, CharSequence title, TextView value) {
+        bar.setContentDescription(title);
+        value.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable text) {
+                ViewCompat.setStateDescription(bar, text.toString());
+            }
+        });
+    }
+
     private TextView makeSectionLabel(String title) {
         TextView label = new TextView(context);
         label.setText(title);
@@ -790,7 +803,7 @@ final class PadCustomInspector {
         TextView chip = new TextView(context);
         chip.setText(text);
         chip.setGravity(Gravity.CENTER);
-        chip.setMaxLines(1);
+        chip.setMaxLines(2);
         chip.setHorizontallyScrolling(false);
         chip.setEllipsize(TextUtils.TruncateAt.END);
         chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);

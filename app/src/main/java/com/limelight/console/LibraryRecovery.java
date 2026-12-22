@@ -23,6 +23,7 @@ public final class LibraryRecovery extends ScrollView {
     private final PageMetrics metrics;
     private GlassButton primary, pcs, add, check;
     private TextView title, status, hint;
+    private int offlineHint = R.string.console_pc_off_body;
 
     public LibraryRecovery(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -75,6 +76,11 @@ public final class LibraryRecovery extends ScrollView {
         container.setLayoutParams(params);
     }
 
+    /** What to do about a PC that is offline, for the next {@link #bind}: Away.adviceText from another network. */
+    public void setOfflineHint(int text) {
+        offlineHint = text;
+    }
+
     /** The label always describes the action attached to this PC and this state. */
     public void bind(String name, int message, int action, OnClickListener onAction,
                      OnClickListener openPcs, OnClickListener addPc) {
@@ -87,7 +93,7 @@ public final class LibraryRecovery extends ScrollView {
             scrollTo(0, 0);
         }
         label(status, offline ? R.string.console_pc_off_title : message);
-        label(hint, offline ? R.string.console_pc_off_body
+        label(hint, offline ? offlineHint
                 : message == R.string.library_no_apps ? R.string.library_empty_hint : 0);
         label(primary, action);
         primary.setOnClickListener(onAction);

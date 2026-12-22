@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR do Android: indisponível nesta versão do Android ou tela. Pedindo a taxa mais alta; os quadros ainda esperam a próxima atualização.</string>
     <string name="stream_host_action_failed">Falha na ação do PC: %1$s</string>
     <string name="stream_quit_on_leave_failed">Não foi possível encerrar %1$s no PC, então ele continua em execução. %2$s</string>
-    <string name="host_launch_permission_denied">Permita que este dispositivo inicie apps na interface web do PC.</string>
+    <string name="host_launch_permission_denied">Este dispositivo só pode entrar em um jogo que já esteja em execução neste PC. Para iniciar ou encerrar jogos daqui, permita que ele inicie apps na interface web do PC.</string>
     <string name="videoformat_pyrowave">PyroWave (requer suporte do PC)</string>
     <string name="settings">Configurações</string>
     <string name="settings_navigate_up">Navegar para cima</string>
@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Salvando clipe…</string>
     <string name="stream_dvr_clip_saved">Clipe salvo (%1$d s, %2$s)</string>
     <string name="stream_dvr_recording_saved">Gravação salva (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">O replay instantâneo está desativado no PC host. Ative o Stream DVR nas configurações do PC host para salvar clipes.</string>
-    <string name="stream_dvr_reason_pyrowave">Não é possível salvar clipes durante o streaming com PyroWave. Mude para H.264, HEVC ou AV1 para usar o Stream DVR.</string>
+    <string name="stream_dvr_reason_disabled">O replay instantâneo está desativado no PC host. Ative o “Instant replay &amp; clips” nas configurações do PC host para salvar clipes.</string>
+    <string name="stream_dvr_reason_pyrowave">Não é possível salvar clipes durante o streaming com PyroWave. Mude para H.264, HEVC ou AV1 para usar o “Instant replay &amp; clips”.</string>
     <string name="stream_dvr_reason_disk">Não há espaço livre suficiente no disco do PC host para salvar este clipe. Libere espaço ou exclua clipes antigos.</string>
     <string name="stream_dvr_reason_no_keyframe">Aguardando o stream capturar um quadro completo. Tente salvar novamente em instantes.</string>
     <string name="stream_dvr_reason_audio">Os clipes exigem áudio Opus. Mude o codec de áudio de passthrough para Opus para gravar clipes.</string>
@@ -1119,6 +1119,14 @@
     <string name="tag_unused_fast_vsync_rate">Requer taxa igual no stream e na tela</string>
     <string name="stream_ended_by_pc_error">O PC encerrou a transmissão com um erro (%1$s). Confira a tela do PC e o app de transmissão dele e conecte-se novamente.</string>
     <string name="library_unpaired">%1$s não reconhece mais este dispositivo. Pareie novamente para ver os jogos.</string>
+    <string name="backup_restore_not_saved">Não foi possível salvar algumas configurações neste dispositivo, então a restauração está incompleta. Libere espaço e restaure o backup novamente.</string>
+    <string name="applist_quit_other_device_confirm">Outro dispositivo está com este jogo aberto.\nEncerrar no PC? O progresso não salvo é perdido.</string>
     <string name="stream_bitrate_keep">Começar com esta taxa de bits de agora em diante</string>
     <string name="stream_bitrate_kept">A próxima transmissão começa com %1$s</string>
+    <string name="pair_pc_says">O PC diz: “%1$s”</string>
+    <string name="continue_here_explains_too">“Continuar aqui” traz o jogo para este dispositivo e encerra a transmissão em %1$s. “Transmitir aqui também” mostra o jogo nos dois dispositivos.</string>
+    <string name="continue_here_explains_join">“Continuar aqui” traz o jogo para este dispositivo e encerra a transmissão em %1$s. Com “Entrar”, vocês jogam juntos; talvez seja preciso primeiro deixar você entrar em %1$s.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s está sendo jogado em %2$s. Essa transmissão será encerrada e o progresso não salvo será perdido.</string>
+    <string name="title_av1_low_latency">Opções de baixa latência AV1</string>
+    <string name="summary_av1_low_latency">Controla sinalizadores de baixa latência para decodificadores AV1. Automático os omite depois que um decodificador travou com eles; escolha Desativado se AV1 tiver som, mas não imagem.</string>
 </resources>

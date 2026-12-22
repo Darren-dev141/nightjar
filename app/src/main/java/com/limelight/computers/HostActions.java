@@ -261,7 +261,11 @@ public final class HostActions {
             int failedAttempt = pairingGeneration;
             showPairingFailure(failure, fromLink ? null : () -> {
                 if (!currentPairing(failedAttempt) || !callbacks.isForeground()) return;
-                if (oneTimePin) pairWithOneTimePin(computer); else pair(computer);
+                // The PC may have moved while the failure was on screen. Its pairing is saved only for a current route.
+                ComputerManagerService.ComputerManagerBinder binder = callbacks.binder();
+                ComputerDetails live = binder == null ? null : binder.getComputer(computer.uuid);
+                ComputerDetails now = live == null ? computer : live;
+                if (oneTimePin) pairWithOneTimePin(now); else pair(now);
             });
         }
         LinkGate.release(this, activity);

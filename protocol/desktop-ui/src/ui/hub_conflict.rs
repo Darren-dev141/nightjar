@@ -18,9 +18,9 @@ pub(super) fn draw(
     let mut focused = false;
     modal(ctx, "hub-conflict", |ui| {
         dialog_width(ui, 480.0);
-        ui.label(
+        name_dialog(ui.label(
             RichText::new(tr("Profile changed on another device")).font(semibold(text::SECTION)),
-        );
+        ));
         ui.add_space(6.0);
         ui.label(
             RichText::new(tr(

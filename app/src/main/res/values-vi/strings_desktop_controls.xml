@@ -57,4 +57,5 @@
     <string name="desktop_controls_modifier_action">%1$s. Chạm để kết hợp với một phím trên bảng; nhấn giữ để chỉ gửi phím này.</string>
     <string name="desktop_controls_choose_mode">Đổi chế độ: %1$s</string>
     <string name="desktop_controls_choose_bank">Đổi nhóm phím: %1$s</string>
+    <string name="system_keyboard_hidden_by_android">Android ẩn bàn phím của mình khi có bàn phím vật lý được kết nối. Trong phần cài đặt của Android, tại “Bàn phím vật lý”, hãy bật “Sử dụng bàn phím ảo”.</string>
 </resources>

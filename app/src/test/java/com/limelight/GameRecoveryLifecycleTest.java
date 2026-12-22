@@ -117,7 +117,7 @@ public class GameRecoveryLifecycleTest {
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(5));
             long failedAt = SystemClock.elapsedRealtime();
             ReflectionHelpers.setField(stream, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             stream.connectionTerminated(-1);
             Intent retry = awaitRecoveryLaunch(stream, 1);
@@ -146,7 +146,7 @@ public class GameRecoveryLifecycleTest {
             long resumedAt = SystemClock.elapsedRealtime();
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10));
             ReflectionHelpers.setField(stream, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             stream.connectionTerminated(-1);
             // 20 s connected in all, short of the 30 s that would earn a fresh budget: had the
@@ -195,13 +195,13 @@ public class GameRecoveryLifecycleTest {
         try {
             long firstFailure = 0;
             int recoveries = 0;
-            long[] delays = {1, 2, 4, 8, 12};
+            long[] delays = {0, 2, 4, 8, 13};
             while (true) {
-                // A flapping connection: up 15 s at a time, never the 30 s that earns a new budget.
-                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(15));
+                // A flapping connection: up 16 s at a time, never the 30 s that earns a new budget.
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(16));
                 if (firstFailure == 0) firstFailure = SystemClock.elapsedRealtime();
                 ReflectionHelpers.setField(stream, "conn", new MuteConnection() {
-                    @Override public boolean hasEndedSession() { return false; }
+                    @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
                 });
                 stream.connectionTerminated(-1);
                 if (ReflectionHelpers.getField(stream, "pendingRecovery") == null) break;
@@ -217,7 +217,7 @@ public class GameRecoveryLifecycleTest {
                 startStream(stream, retry);
                 stream.streamRecovery.onStreamConnected(SystemClock.elapsedRealtime());
             }
-            // Failures at 0, 16, 33 and 52 s: the fourth attempt would end past the minute.
+            // Failures at 0, 16, 34 and 54 s: the fourth attempt would end past the minute.
             assertEquals(3, recoveries);
             assertTrue(SystemClock.elapsedRealtime() - firstFailure < NightjarPolicyJni.RECOVERY_WINDOW_MS);
             assertFalse(stream.isFinishing());
@@ -243,7 +243,7 @@ public class GameRecoveryLifecycleTest {
         ReflectionHelpers.setField(resumed, "connecting", true);
         ReflectionHelpers.setField(resumed.streamRecovery, "connectedAt", -1L);
         ReflectionHelpers.setField(resumed, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             resumed.connectionTerminated(-1);
@@ -255,6 +255,81 @@ public class GameRecoveryLifecycleTest {
             assertFalse(retry.hasExtra("rubylight.tripResumeStarted"));
         } finally {
             cleanupRecovery(resumed);
+        }
+    }
+
+    /**
+     * nightjar#366: back from another app, the control connection got no answer or no picture came for 10 s, and the
+     * stream screen closed itself. The stream had shown video before the trip, so it reconnects instead.
+     */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReturnThatGetsNoPictureInTenSecondsReconnectsInsteadOfClosing() throws Exception {
+        for (int error : new int[] {-1, 110, MoonBridge.ML_ERROR_NO_VIDEO_TRAFFIC, MoonBridge.ML_ERROR_NO_VIDEO_FRAME}) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(100));
+            Game resumed = leaveAndReturn(establishedGame(), 6000);
+            ReflectionHelpers.setField(ReflectionHelpers.getField(resumed, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
+            ReflectionHelpers.setField(resumed, "conn", new MuteConnection() {
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+            });
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10));
+            try {
+                resumed.connectionTerminated(error);
+                assertFalse("code " + error, resumed.isFinishing());
+                assertNotNull("code " + error, ReflectionHelpers.getField(resumed, "pendingRecovery"));
+                assertTrue("a second try that gets no picture either reconnects as well",
+                        awaitRecoveryLaunch(resumed, 1).getBooleanExtra("RecoveryVideoShown", false));
+            } finally {
+                cleanupRecovery(resumed);
+            }
+        }
+    }
+
+    /** Resume pressed in the library is a new start: nothing to reconnect to yet, but no reason to close either. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aStartThatLosesThePcBeforeItsFirstPictureStaysWithItsReconnectButton() {
+        for (boolean recoveryEnabled : new boolean[] {true, false}) {
+            Game game = establishedGame();
+            PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
+            prefs.autoReconnect = recoveryEnabled;
+            ReflectionHelpers.setField(ReflectionHelpers.getField(game, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
+            ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+            });
+            try {
+                game.connectionTerminated(-1);
+                assertFalse("recovery " + recoveryEnabled, game.isFinishing());
+                assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
+                android.app.Dialog dialog = ReflectionHelpers.getField(game, "streamMenu");
+                assertNotNull(dialog);
+                assertEquals(game.getString(R.string.stream_reconnect),
+                        dialog.<android.widget.Button>findViewById(R.id.conn_retry).getText().toString());
+                String message = dialog.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString();
+                assertTrue(message, message.startsWith(game.getString(R.string.lost_connection)));
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** A session without a picture has none to wait for: a lost PC closes it with a message, as before. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void anInputOnlySessionStillClosesWhenItLosesThePc() {
+        Game game = establishedGame();
+        NvApp inputOnly = new NvApp("Input", 73, false);
+        inputOnly.setSmallStreamInputOnly(true);
+        ReflectionHelpers.setField(game, "app", inputOnly);
+        ReflectionHelpers.setField(ReflectionHelpers.getField(game, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
+        ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+        });
+        try {
+            game.connectionTerminated(-1);
+            assertTrue(game.isFinishing());
+        } finally {
+            cleanupRecovery(game);
         }
     }
 
@@ -296,7 +371,7 @@ public class GameRecoveryLifecycleTest {
         long started = SystemClock.elapsedRealtime() - 40000;
         setBudget(game, 4, started);
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             game.onPause();
@@ -326,7 +401,7 @@ public class GameRecoveryLifecycleTest {
         assertEquals(4, resumed.recoveryAttempts);
         assertEquals(58000, SystemClock.elapsedRealtime() - resumed.recoveryStartedAt);
         ReflectionHelpers.setField(resumed, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             resumed.connectionTerminated(-1);

@@ -95,8 +95,9 @@ pub use probe::{
 pub use remote_check::{ConnectionTestStats, REMOTE_CHECK_PROBES, RemoteCheck, RemoteOutcome};
 pub use session_guests::{
     FEATURE_GUEST_INVITES, FEATURE_SESSION_GUESTS, GUEST_CONTROLLER, GUEST_KEYBOARD_MOUSE,
-    GUEST_PERMISSIONS, GUEST_VIEW, GUESTS_POLL_MS, GuestAction, GuestRequest, INVITED_JOINS_ONLY,
-    InviteCreate, InviteCreated, SessionGuest, SessionGuests, guest_ended, join_refused,
+    GUEST_PERMISSIONS, GUEST_VIEW, GUESTS_POLL_MS, GuestAction, GuestNotice, GuestRequest,
+    INVITED_JOINS_ONLY, InviteCreate, InviteCreated, SessionGuest, SessionGuests, guest_ended,
+    guest_notice,
 };
 pub use transport::{HostClientCanceller, set_app_version};
 pub use usb::{
@@ -199,6 +200,10 @@ pub enum InfoPath {
     /// The pinned certificate's host refused this client (401) and answered over HTTP: it no
     /// longer knows this client.
     Refused,
+    /// A 401 under the pinned certificate without the GameStream refusal. Sunshine's web UI has
+    /// the same certificate and answers that to everybody, so on its own it neither moves a PC
+    /// nor ends its pairing. Only a pairing link for the certificate makes it usable.
+    Unauthorized,
     /// Another certificate was presented at this address and the client fell back to HTTP
     /// (`server_info_with_cert_check`); `PairStatus` says nothing about our pairing.
     CertificateMismatch,
@@ -229,6 +234,8 @@ struct State {
     https_port: u16,
     server_certificate: Option<Vec<u8>>,
     tls: Option<Arc<rustls::ClientConfig>>,
+    /// [`HostClient::take_pairing_refusal`].
+    pairing_refusal: Option<String>,
 }
 
 /// One host, reached at one address. Methods block; the client may be shared across threads.
@@ -382,6 +389,7 @@ impl HostClient {
                 https_port: state.https_port,
                 server_certificate: state.server_certificate.clone(),
                 tls: state.tls.clone(),
+                pairing_refusal: None,
             }),
             cancel: Arc::new(Cancel::default()),
         }
@@ -491,6 +499,8 @@ impl HostClient {
         )?;
         match response.status {
             200..=299 => Ok(response.body),
+            // Wolf sends the GameStream refusal with this HTTP status, Sunshine with 200.
+            401 if path == "serverinfo" && is_client_refusal(&response.body) => Ok(response.body),
             404 => Err(Error::NotFound(format!("/{path}"))),
             code => Err(Error::Status {
                 code: code as i32,
@@ -515,6 +525,11 @@ impl HostClient {
         let body = self.request(scheme, path, query, connect, read, limit)?;
         String::from_utf8(body).map_err(|_| Error::Malformed("host reply is not UTF-8".into()))
     }
+}
+
+fn is_client_refusal(body: &[u8]) -> bool {
+    std::str::from_utf8(body)
+        .is_ok_and(|text| matches!(xml::parse_reply(text), Err(Error::Status { code: 401, .. })))
 }
 
 #[cfg(test)]

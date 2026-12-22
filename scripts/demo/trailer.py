@@ -2,8 +2,8 @@
 """Render the Nightjar feature trailer from real demo-mode captures.
 
 Every picture of the app is a real capture: emulator recordings of the debug build's offline demo mode
-(see docs/demo/README.md, "Trailer") and the published stills under docs/assets/shots and
-docs/screenshots/demo. Everything else (background rings, device frames, type) is drawn here with
+(see docs/demo/README.md, "Trailer") and the published stills under docs/assets/readme.
+Everything else (background rings, device frames, type) is drawn here with
 Pillow, in the Nightjar palette and the Figtree font. Frames are piped raw to FFmpeg.
 
     python scripts/demo/trailer.py --clips C:/src/nj-trailer/clips --out C:/src/nj-trailer/out
@@ -42,15 +42,10 @@ WASH_VIOLET = (46, 98, 196)
 FONT_REG = os.path.join(REPO, "protocol", "desktop", "assets", "Figtree-400.ttf")
 FONT_BOLD = os.path.join(REPO, "protocol", "desktop", "assets", "Figtree-600.ttf")
 README_SHOTS = os.path.join(REPO, "docs", "assets", "readme")
-SHOTS = os.path.join(REPO, "docs", "assets", "shots")
-DEMO = os.path.join(REPO, "docs", "screenshots", "demo")
 
 
-def readme_or_shot(readme_name, legacy_name=None):
-    cand = os.path.join(README_SHOTS, readme_name)
-    if os.path.exists(cand):
-        return cand
-    return os.path.join(SHOTS, legacy_name or readme_name)
+def readme_shot(name):
+    return os.path.join(README_SHOTS, name)
 
 # The moon-and-nightjar mark (app/src/main/res/drawable/ic_nightjar_foreground.xml), 108-unit viewport.
 BIRD = ("M 51.75,41.24 C 53.31,40.96 54.50,41.92 54.89,43.31 C 55.16,44.00 55.33,44.55 55.55,44.95 "
@@ -805,9 +800,9 @@ class Platforms(Scene):
         self.win = Device("window", 880 if not V else 760, 550 if not V else 475)
         self.tv = Device("tv", 640 if not V else 560, 360 if not V else 315)
         self.hh = Device("handheld", 520 if not V else 470, 234 if not V else 212)
-        self.desk = Still(readme_or_shot("desktop-home.webp", "desktop-home.png"))
-        self.tvs = Still(readme_or_shot("tv-home.webp", "tv-home.png"))
-        self.hhs = Still(readme_or_shot("handheld-home.webp", "handheld-home.png"))
+        self.desk = Still(readme_shot("desktop-home.webp"))
+        self.tvs = Still(readme_shot("tv-home.webp"))
+        self.hhs = Still(readme_shot("handheld-home.webp"))
 
     def render(self, cv, lt):
         c = self.c
@@ -975,26 +970,26 @@ def build(cut, ctx, clips):
 
     def tv_src(skip=0.0):
         return Sequence([
-            (C("tv-home.mp4", 0.2 + skip, 5.22 - skip, readme_or_shot("tv-home.webp", "tv-home.png")), 5.22 - skip),
-            (C("tv-home.mp4", 6.95, 2.0, readme_or_shot("tv-game.webp", "tv-game-page.png")), 2.0),
+            (C("tv-home.mp4", 0.2 + skip, 5.22 - skip, readme_shot("tv-home.webp")), 5.22 - skip),
+            (C("tv-home.mp4", 6.95, 2.0, readme_shot("tv-game.webp")), 2.0),
         ])
 
-    hh = C("hh-flow.mp4", 1.5, 9.0, readme_or_shot("stream-stats.webp", os.path.join(DEMO, "landscape-compact.png")))
+    hh = C("hh-flow.mp4", 1.5, 9.0, readme_shot("stream-stats.webp"))
     beats = [
-        (0.0, C("hh-menu.mp4", 2.6, 2.5, readme_or_shot("control-center.webp", os.path.join(DEMO, "landscape-stream-menu.png"))),
+        (0.0, C("hh-menu.mp4", 2.6, 2.5, readme_shot("control-center.webp")),
          "Bitrate, quality and the overlay, mid-stream.", None, "handheld"),
-        (2.5, C("hh-radeon.mp4", 3.0, 2.9, readme_or_shot("control-center.webp", "stream-menu-radeon.png")),
+        (2.5, C("hh-radeon.mp4", 3.0, 2.9, readme_shot("control-center.webp")),
          "Your PC's Radeon & NVIDIA settings, from the couch.", "With a Rubylight PC.", "handheld"),
-        (5.4, C("hh-keyboard.mp4", 1.3, 2.3, readme_or_shot("stream-keyboard.webp", "stream-keyboard.png")),
+        (5.4, C("hh-keyboard.mp4", 1.3, 2.3, readme_shot("stream-keyboard.webp")),
          "A full PC keyboard, even with a controller.", None, "handheld"),
-        (7.7, C("pip.mp4", 2.5, 2.4, readme_or_shot("stream-controls.webp", os.path.join(DEMO, "pip.png"))),
+        (7.7, C("pip.mp4", 2.5, 2.4, readme_shot("stream-controls.webp")),
          "Custom on-screen controls and picture-in-picture.", None, "handheld"),
     ]
     if cut == "teaser":
         # A 14.8 s loop: no intro, and the outro fades so the loop point is the empty night.
         t = TvHome(ctx, 5.0, tv=tv_src(skip=2.0))
         t.swap_at = 3.0
-        h = Handheld(ctx, 4.6, src=C("hh-flow.mp4", 4.9, 4.6, os.path.join(DEMO, "landscape-statistics.png")))
+        h = Handheld(ctx, 4.6, src=C("hh-flow.mp4", 4.9, 4.6, readme_shot("stream-stats.webp")))
         h.swap_at = 2.3
         o = Outro(ctx, 2.2)
         o.fade = True

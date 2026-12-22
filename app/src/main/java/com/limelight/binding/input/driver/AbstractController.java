@@ -1,6 +1,8 @@
 package com.limelight.binding.input.driver;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -15,7 +17,8 @@ public abstract class AbstractController {
     // run in order on that device's own worker, never on the caller's (often the main) thread,
     // so a new driver for the same device starts only after the previous one let it go.
     private static final Map<String, ThreadPoolExecutor> usbWorkers = new HashMap<>();
-    private static final Map<String, java.util.concurrent.CountDownLatch> pendingReleases = new HashMap<>();
+    // One latch per driver that has claimed the device; a wireless puck has a driver per interface.
+    private static final Map<String, List<java.util.concurrent.CountDownLatch>> pendingReleases = new HashMap<>();
     private final ThreadPoolExecutor usbWork;
 
     private final int deviceId;
@@ -106,14 +109,15 @@ public abstract class AbstractController {
     protected final void registerPendingRelease(String usbDeviceName, java.util.concurrent.CountDownLatch latch) {
         if (usbDeviceName == null || latch == null) return;
         synchronized (AbstractController.class) {
-            pendingReleases.put(usbDeviceName, latch);
+            pendingReleases.computeIfAbsent(usbDeviceName, name -> new ArrayList<>()).add(latch);
         }
     }
 
     protected final void clearPendingRelease(String usbDeviceName, java.util.concurrent.CountDownLatch latch) {
         if (usbDeviceName == null) return;
         synchronized (AbstractController.class) {
-            if (pendingReleases.get(usbDeviceName) == latch) {
+            List<java.util.concurrent.CountDownLatch> latches = pendingReleases.get(usbDeviceName);
+            if (latches != null && latches.remove(latch) && latches.isEmpty()) {
                 pendingReleases.remove(usbDeviceName);
             }
         }
@@ -139,14 +143,16 @@ public abstract class AbstractController {
                 return false;
             }
         }
-        java.util.concurrent.CountDownLatch latch;
+        List<java.util.concurrent.CountDownLatch> latches;
         synchronized (AbstractController.class) {
-            latch = pendingReleases.get(usbDeviceName);
+            latches = new ArrayList<>(pendingReleases.getOrDefault(usbDeviceName, new ArrayList<>()));
         }
-        if (latch != null) {
+        for (java.util.concurrent.CountDownLatch latch : latches) {
             long remainingNs = deadlineNs - System.nanoTime();
             try {
-                return latch.await(Math.max(0L, remainingNs), TimeUnit.NANOSECONDS);
+                if (!latch.await(Math.max(0L, remainingNs), TimeUnit.NANOSECONDS)) {
+                    return false;
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return false;

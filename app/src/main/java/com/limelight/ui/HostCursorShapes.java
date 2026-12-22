@@ -37,7 +37,10 @@ public final class HostCursorShapes {
     private static final class Shape {
         final Drawable drawable;
         final float hotspotX, hotspotY;
-        /** At video size: the image's size in stream pixels (the hotspot is in them too); otherwise 0. */
+        /**
+         * At video size: the image's size in stream pixels (the hotspot is in them too). Otherwise its size in view
+         * pixels when the view has to scale it, or 0.
+         */
         final float width, height;
 
         Shape(Drawable drawable, float hotspotX, float hotspotY) {
@@ -66,6 +69,8 @@ public final class HostCursorShapes {
     // Decoder thread only.
     private final CursorShapeCache<Shape> cache = new CursorShapeCache<>();
     private boolean rejectionReported;
+    /** Decoder thread: the host display's scale, from the last image it sent at its own size. */
+    private int hostScalePercent = CursorShapeMessage.MIN_SCALE_PERCENT;
     private volatile boolean closed;
     // What the UI thread shows next. Every message updates the cache in order, but a burst only
     // reaches the UI as its newest state: one post, one swap.
@@ -207,15 +212,30 @@ public final class HostCursorShapes {
      */
     private Shape decode(CursorShapeMessage message) {
         Bitmap bitmap = Bitmap.createBitmap(message.argbPixels(), message.width, message.height, Bitmap.Config.ARGB_8888);
+        boolean shrunk = message.originalWidth > 0 && message.originalHeight > 0;
         if (atVideoSize) {
             // As desktop Nightjar draws it: the host's pixels are stream pixels, at the host's full size when it
             // shrank a large cursor to fit the message, and the view scales them with the picture.
-            boolean shrunk = message.originalWidth > 0 && message.originalHeight > 0;
             float width = shrunk ? message.originalWidth : message.width;
             float height = shrunk ? message.originalHeight : message.height;
             bitmap.setDensity(Bitmap.DENSITY_NONE);
             return new Shape(new BitmapDrawable(resources, bitmap), message.hotspotX * width / message.width,
                     message.hotspotY * height / message.height, width, height);
+        }
+        if (!shrunk) hostScalePercent = message.scalePercent;
+        if (shrunk && message.scalePercent == CursorShapeMessage.MIN_SCALE_PERCENT) {
+            // The host lowers the scale along with the image, but never below 100%: from a 100% display the shrunk
+            // image looked like a small cursor. The full size at the display's own scale is the right one; the view
+            // scales it, as a bitmap of that size could take many megabytes.
+            float shrink = Math.max(message.width, message.height)
+                    / (float) Math.max(message.originalWidth, message.originalHeight);
+            float hostScale = Math.min(hostScalePercent, CursorShapeMessage.MIN_SCALE_PERCENT / shrink);
+            float dp = resources.getDisplayMetrics().density * 100f / hostScale;
+            int width = Math.max(1, Math.round(message.originalWidth * dp));
+            int height = Math.max(1, Math.round(message.originalHeight * dp));
+            bitmap.setDensity(Bitmap.DENSITY_NONE);
+            return new Shape(new BitmapDrawable(resources, bitmap), message.hotspotX * (float) width / message.width,
+                    message.hotspotY * (float) height / message.height, width, height);
         }
         float scale = resources.getDisplayMetrics().density * 100f / message.scalePercent;
         int width = Math.max(1, Math.round(message.width * scale));
@@ -270,6 +290,8 @@ public final class HostCursorShapes {
             cursorView.setDefaultCursor();
         } else if (setShape && atVideoSize) {
             cursorView.setStreamCursor(shape.drawable, shape.width, shape.height, shape.hotspotX, shape.hotspotY);
+        } else if (setShape && shape.width > 0) {
+            cursorView.setCursor(shape.drawable, (int) shape.width, (int) shape.height, shape.hotspotX, shape.hotspotY);
         } else if (setShape) {
             cursorView.setCursor(shape.drawable, shape.hotspotX, shape.hotspotY);
         }

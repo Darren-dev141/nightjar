@@ -72,11 +72,15 @@ impl HostSnapshot {
             .map_or(self.entry.shared.https_port, |i| i.https_port)
     }
 
+    /// Whether a PIN exchange with this selection still belongs to `current`. A poll may have
+    /// moved the PC to another of its own addresses, or learned its HTTPS port, meanwhile.
     pub(super) fn same_pairing_target(&self, current: &Self) -> bool {
+        let used = self.request_endpoint();
+        let ports = (self.request_https_port(), current.request_https_port());
         self.entry.shared.unique_id == current.entry.shared.unique_id
             && self.entry.server_id() == current.entry.server_id()
-            && self.request_endpoint() == current.request_endpoint()
-            && self.request_https_port() == current.request_https_port()
+            && (used == current.request_endpoint() || current.entry.knows_route(&used))
+            && (ports.0 == ports.1 || ports.0 == 0 || ports.1 == 0)
             && self.entry.shared.server_certificate == current.entry.shared.server_certificate
             && self.entry.pinned_endpoint == current.entry.pinned_endpoint
     }
@@ -507,13 +511,34 @@ impl HostManager {
         }
     }
 
-    /// Loads saved entries from `hosts.json` into in-memory tuples.
+    /// Loads saved entries from `hosts.json` into in-memory tuples. What only the player sets
+    /// follows the file for a known PC too, cleared or switched off included: the next poll writes
+    /// the tuple back over the file.
     pub fn reload_from_store(&self) {
         let _guard = self
             .inner
             .removal_lock
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        self.reload_locked();
+    }
+
+    /// Runs `save`, another writer's change to `hosts.json`, then loads the file as
+    /// [`Self::reload_from_store`] does. A poll that ends meanwhile waits: it would write what it
+    /// knew before over the change. `save` must not call this manager.
+    pub fn save_and_reload(&self, save: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        let _guard = self
+            .inner
+            .removal_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        save()?;
+        self.reload_locked();
+        Ok(())
+    }
+
+    /// [`Self::reload_from_store`] for a caller that holds `removal_lock`.
+    fn reload_locked(&self) {
         let saved = self.inner.store.all();
         for mut entry in saved {
             if entry.shared.unique_id.is_empty() {
@@ -522,7 +547,20 @@ impl HostManager {
             if !entry.has_android_slots() {
                 entry.sync_slots_from_shared();
             }
+            let uuid = entry.shared.unique_id.clone();
+            let quit_on_leave = entry.shared.quit_on_leave.clone();
+            let own_wake_macs = entry.shared.own_wake_macs.clone();
+            // The desktop's and the TV's own settings of the PC and its games.
+            let extra = entry.extra.clone();
             self.upsert_tuple(entry);
+            // Not part of the merge above: discovery merges entries that have these empty.
+            if let Some(tuple) = self.get_tuple(&uuid) {
+                let mut tuple = tuple.lock().unwrap_or_else(|e| e.into_inner());
+                let known = &mut tuple.snapshot.entry;
+                known.shared.quit_on_leave = quit_on_leave;
+                known.shared.own_wake_macs = own_wake_macs;
+                known.extra = extra;
+            }
         }
     }
 

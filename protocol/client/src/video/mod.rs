@@ -413,6 +413,10 @@ pub struct VideoStats {
     /// requested. Local, not network loss; a frame lost or abandoned meanwhile stays in
     /// [`VideoStats::frame_drops`].
     pub decoder_drops: u64,
+    /// The newest frame of which data arrived, 0 before the first. The step between two readings
+    /// is how many frames the host sent in between: every frame of a gap, which
+    /// [`VideoStats::frame_drops`] counts once.
+    pub newest_frame: u32,
 }
 
 /// A packet waiting in the RTP queue. The buffer holds `packet_size + 16` bytes.
@@ -1161,6 +1165,7 @@ impl VideoReceiver {
             gf16.missing_before_highest = 0;
             gf16.has_seq = false;
             gf16.fast_seq_path = false;
+            io.stats.newest_frame = frame_index;
             io.sink
                 .signal(VideoSignal::FrameSeen { frame: frame_index });
         }

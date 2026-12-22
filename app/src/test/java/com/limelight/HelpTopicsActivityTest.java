@@ -114,6 +114,24 @@ public class HelpTopicsActivityTest {
         assertTrue(text(R.string.help_pairing_body, "en", true).startsWith("Select the PC"));
     }
 
+    /** A blurry picture, slow controls on a TV and a dead controller had no entry, and No sound did not name the Control Center. */
+    @Test
+    public void everyLanguageHelpsWithAStreamThatRunsButIsWrong() {
+        File[] locales = new File("src/main/res").listFiles((dir, name) ->
+                name.matches("values(-[a-z]{2}(-r[A-Z]{2})?)?") && new File(dir, name + "/strings_help.xml").isFile());
+        assertNotNull(locales);
+        for (File dir : locales) {
+            String locale = dir.getName().equals("values") ? "en" : dir.getName().substring(7).replace("-r", "-");
+            assertEquals(locale + ": one paragraph for each problem", 7,
+                    text(R.string.help_problems_body, locale, false).split("\n\n").length);
+        }
+        String help = text(R.string.help_problems_body, "en", false);
+        for (String symptom : new String[] {"Blurry picture:", "Slow controls on a TV:", "Controller, keyboard or mouse does nothing:",
+                "No sound: during the stream, open the Control Center"}) {
+            assertTrue(symptom, help.contains(symptom));
+        }
+    }
+
     private static String text(int id, String locale, boolean television) {
         Configuration config = new Configuration(RuntimeEnvironment.getApplication().getResources().getConfiguration());
         config.setLocale(Locale.forLanguageTag(locale));

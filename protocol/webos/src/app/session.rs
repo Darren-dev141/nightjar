@@ -13,6 +13,7 @@ use nightjar_policy::http::Feature;
 use crate::logf;
 use crate::stream;
 
+use super::command::Recovery;
 use super::overlay::MenuPage;
 use super::{App, Event, LaunchSpec, send_event};
 
@@ -185,6 +186,7 @@ impl<'a> App<'a> {
 
     pub(super) fn close_menu(&mut self) {
         self.overlay.open = false;
+        self.pads.forget_buttons();
         self.overlay.center.closed();
         self.overlay.page = MenuPage::Grid;
         self.overlay.menu_focus = None;
@@ -192,15 +194,40 @@ impl<'a> App<'a> {
         self.dirty = true;
     }
 
+    /// Whether leaving this stream also quits its game, as Quit game when I leave on its page says.
+    pub(super) fn disconnect_quits(&self) -> bool {
+        let (Some(running), Some(spec)) = (&self.running, self.running_launch) else {
+            return false;
+        };
+        self.model
+            .get(spec.host)
+            .is_some_and(|host| leaving_quits(&host.record, &running.app_uuid, spec))
+    }
+
+    /// The player leaves the stream, with Disconnect in the Control Center or with the quit combo:
+    /// Nightjar asks first when that would also quit the game. `answer` is the player's to that
+    /// question. All of them come through here, so none can skip it.
+    pub(super) fn menu_disconnect(&mut self, answer: Option<bool>) {
+        let quits = self.disconnect_quits();
+        match disconnect_step(quits, self.overlay.open, answer) {
+            DisconnectStep::Leave => self.end_stream(quits, None),
+            DisconnectStep::Show { page, open_menu } => {
+                if open_menu {
+                    self.open_menu();
+                }
+                self.overlay.page = page;
+                self.overlay.focus_first = true;
+            }
+        }
+    }
+
     pub(super) fn menu_back(&mut self) {
-        if self.overlay.page == MenuPage::Grid {
-            self.close_menu();
-        } else if self.overlay.page == MenuPage::Editor {
-            self.overlay.page = MenuPage::Shortcuts;
-            self.overlay.focus_first = true;
-        } else {
-            self.overlay.page = MenuPage::Grid;
-            self.overlay.focus_first = true;
+        match self.overlay.page.back() {
+            None => self.close_menu(),
+            Some(page) => {
+                self.overlay.page = page;
+                self.overlay.focus_first = true;
+            }
         }
         self.dirty = true;
     }
@@ -295,11 +322,44 @@ impl<'a> App<'a> {
         }
     }
 
-    pub(super) fn went_to_background(&mut self) {
-        if self.launcher.settings_dirty {
-            let _ = self.store.save_settings(&self.launcher.settings);
-            self.launcher.settings_dirty = false;
+    /// The connection ended by itself: a stream that lost it comes back on its own when it may, and
+    /// else its card says why.
+    pub(super) fn stream_dropped(&mut self, code: i32, reason: Option<String>) {
+        let recovery = self.running.as_ref().and_then(|running| {
+            let frames = running.media.frames.load(std::sync::atomic::Ordering::Relaxed);
+            stream::recovery_after(
+                running.recovery.as_ref(),
+                self.stream_auto_reconnect && !self.background,
+                code,
+                frames,
+                self.overlay.started.elapsed().as_millis() as u64,
+                stream::now_ms(),
+            )
+            .map(|backoff| Recovery {
+                backoff,
+                bitrate_kbps: running.bitrate_kbps,
+            })
+        });
+        let (Some(recovery), Some(spec)) = (recovery, self.running_launch.map(LaunchSpec::again))
+        else {
+            self.end_stream(false, reason);
+            return;
+        };
+        logf!("the connection was lost: reconnecting");
+        self.end_stream(false, None);
+        self.launch_with(spec.host, spec.app, spec.intent, Some(recovery));
+        if self.connecting.is_none()
+            && let Some(body) = reason
+        {
+            // The PC or the game is gone from the list: there is nothing to go back to.
+            self.launcher.ask_after(Dialog::Message {
+                title: "Stream ended".into(),
+                body,
+            });
         }
+    }
+
+    pub(super) fn went_to_background(&mut self) {
         if self.running.is_some() {
             logf!("went to the background: stopping the stream, the game keeps running");
             self.end_stream(
@@ -311,6 +371,10 @@ impl<'a> App<'a> {
             connecting.interrupt.interrupt();
             self.restore_pads();
         }
+        // Last, so a save that fails is said beside the card of the stream that ended.
+        if std::mem::take(&mut self.launcher.settings_dirty) {
+            self.save_settings();
+        }
     }
 
     pub(super) fn menu_chosen(&mut self, chosen: Chosen) {
@@ -318,7 +382,7 @@ impl<'a> App<'a> {
             Chosen::Tile("keyboard") => self.open_stream_keyboard(),
             Chosen::Tile("overlay") => {
                 self.launcher.settings.overlay = !self.launcher.settings.overlay;
-                let _ = self.store.save_settings(&self.launcher.settings);
+                self.save_settings();
             }
             Chosen::Tile("reconnect") => self.reconnect(),
             Chosen::Tile(id) if crate::extras::QuickSuspend::is_tile(id) => {
@@ -359,7 +423,7 @@ impl<'a> App<'a> {
                 self.overlay.page = MenuPage::Commands;
                 self.overlay.focus_first = true;
             }
-            Chosen::Tile("disconnect") => self.end_stream(false, None),
+            Chosen::Tile("disconnect") => self.menu_disconnect(None),
             Chosen::Tile("picture") => {
                 self.toast("Picture: the TV’s settings key opens its picture settings.".to_owned())
             }
@@ -391,7 +455,7 @@ impl<'a> App<'a> {
     pub(super) fn menu_leave(&mut self, leave: Leave) {
         match leave {
             Leave::Close => self.close_menu(),
-            Leave::Disconnect => self.end_stream(false, None),
+            Leave::Disconnect => self.menu_disconnect(None),
             Leave::Exit(exit) => {
                 self.overlay.page = MenuPage::Confirm(exit);
                 self.overlay.focus_first = true;
@@ -533,6 +597,50 @@ impl<'a> App<'a> {
             Err(e) => format!("Could not send the command: {e}"),
         });
     }
+}
+
+/// What leaving the stream does next.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum DisconnectStep {
+    Leave,
+    /// `open_menu`: the page is in the Control Center, which is still closed after the quit combo.
+    Show {
+        page: MenuPage,
+        open_menu: bool,
+    },
+}
+
+pub(super) fn disconnect_step(
+    quits: bool,
+    menu_open: bool,
+    answer: Option<bool>,
+) -> DisconnectStep {
+    let page = match answer {
+        Some(false) => MenuPage::Grid,
+        // Unsaved progress goes with the game, so one press never does it.
+        None if quits => MenuPage::ConfirmDisconnect,
+        _ => return DisconnectStep::Leave,
+    };
+    DisconnectStep::Show {
+        page,
+        open_menu: !menu_open,
+    }
+}
+
+/// Leaving quits the game when its page says so, except beside another device's stream: that
+/// device still plays it.
+pub(super) fn leaving_quits(
+    record: &nightjar_desktop_config::config::HostRecord,
+    app_uuid: &str,
+    spec: LaunchSpec,
+) -> bool {
+    !spec.intent.join_running
+        && nightjar_policy::launch::quits_on_leave(
+            record.quits_on_leave(app_uuid, spec.app),
+            nightjar_policy::launch::Role::Stream,
+            true,
+            false,
+        )
 }
 
 /// Onboarding toast text when a stream starts, naming the real Control Center chord

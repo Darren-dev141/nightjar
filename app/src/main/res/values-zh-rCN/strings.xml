@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">Android ARR：此 Android 版本或屏幕不可用。正在请求最高刷新率；帧仍要等待下一次刷新。</string>
     <string name="stream_host_action_failed">电脑操作失败：%1$s</string>
     <string name="stream_quit_on_leave_failed">无法在电脑上退出 %1$s，它仍在运行。%2$s</string>
-    <string name="host_launch_permission_denied">请在电脑的网页界面中允许此设备启动应用。</string>
+    <string name="host_launch_permission_denied">此设备只能加入这台电脑上已在运行的游戏。要从这里启动或退出游戏，请在电脑的网页界面中允许此设备启动应用。</string>
     <string name="videoformat_pyrowave">PyroWave（需要电脑支持）</string>
     <string name="settings">设置</string>
     <string name="settings_navigate_up">向上导航</string>
@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">正在保存片段…</string>
     <string name="stream_dvr_clip_saved">片段已保存（%1$d 秒，%2$s）</string>
     <string name="stream_dvr_recording_saved">录制已保存（%1$s，%2$s）</string>
-    <string name="stream_dvr_reason_disabled">主机 PC 上的即时回放已关闭。请在主机 PC 的设置中开启 Stream DVR 以保存片段。</string>
-    <string name="stream_dvr_reason_pyrowave">使用 PyroWave 串流时无法保存片段。请切换到 H.264、HEVC 或 AV1 以使用 Stream DVR。</string>
+    <string name="stream_dvr_reason_disabled">主机 PC 上的即时回放已关闭。请在主机 PC 的设置中开启 “Instant replay &amp; clips” 以保存片段。</string>
+    <string name="stream_dvr_reason_pyrowave">使用 PyroWave 串流时无法保存片段。请切换到 H.264、HEVC 或 AV1 以使用 “Instant replay &amp; clips”。</string>
     <string name="stream_dvr_reason_disk">主机 PC 的可用磁盘空间不足，无法保存此片段。请释放空间或删除较早的片段。</string>
     <string name="stream_dvr_reason_no_keyframe">正在等待串流捕获完整画面。请稍后再试一次保存。</string>
     <string name="stream_dvr_reason_audio">片段需要 Opus 音频。请将音频编解码器从直通切换为 Opus 以录制片段。</string>
@@ -1117,6 +1117,14 @@
     <string name="tag_unused_fast_vsync_rate">需要串流帧率与屏幕刷新率一致</string>
     <string name="stream_ended_by_pc_error">电脑因错误结束了串流（%1$s）。请检查电脑屏幕及其串流应用，然后重新连接。</string>
     <string name="library_unpaired">%1$s 不再识别此设备。请重新配对以查看其游戏。</string>
+    <string name="backup_restore_not_saved">部分设置无法保存到此设备，因此恢复不完整。请释放存储空间，然后重新恢复备份。</string>
+    <string name="applist_quit_other_device_confirm">另一台设备已打开此游戏。\n要在电脑上退出吗？未保存的进度将会丢失。</string>
     <string name="stream_bitrate_keep">今后以此码率开始</string>
     <string name="stream_bitrate_kept">下次串流以 %1$s 开始</string>
+    <string name="pair_pc_says">电脑提示：“%1$s”</string>
+    <string name="continue_here_explains_too">“在此继续”会将游戏转到此设备，并结束 %1$s 上的串流。“也在此串流”会在两台设备上同时显示。</string>
+    <string name="continue_here_explains_join">“在此继续”会将游戏转到此设备，并结束 %1$s 上的串流。选择“加入”可以一起玩，可能需要先在 %1$s 上允许你加入。</string>
+    <string name="launch_confirm_played_elsewhere">%1$s 正在 %2$s 上运行。该串流将结束，未保存的进度会丢失。</string>
+    <string name="title_av1_low_latency">AV1 低延迟标志</string>
+    <string name="summary_av1_low_latency">控制 AV1 解码器的低延迟标志。若解码器曾因此卡死，自动会不再使用这些标志；若 AV1 有声音但没有画面，请选择关闭。</string>
 </resources>

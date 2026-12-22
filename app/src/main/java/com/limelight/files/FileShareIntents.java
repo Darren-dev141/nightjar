@@ -196,7 +196,7 @@ public final class FileShareIntents {
     }
 
     /** Whether {@code uri} already holds content before opening {@code "rwt"} for download. */
-    static boolean documentHasExistingContent(ContentResolver resolver, Uri uri) {
+    public static boolean documentHasExistingContent(ContentResolver resolver, Uri uri) {
         if (resolver == null || uri == null) return false;
         try (Cursor cursor = resolver.query(uri, new String[] {OpenableColumns.SIZE}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {

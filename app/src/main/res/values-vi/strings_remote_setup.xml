@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="remote_setup_title">Chơi khi không ở nhà</string>
-    <string name="remote_step">Bước %1$d/3</string>
+    <string name="remote_step">Bước %1$d/%2$d</string>
     <string name="remote_prepare">Chuẩn bị ở nhà\n\nGhép đôi thiết bị này với PC trong mạng gia đình và xác nhận stream bình thường hoạt động. Giữ PC luôn thức và ứng dụng stream của PC đang chạy.\n\nWake-on-LAN từ xa cần router tương thích hoặc một thiết bị luôn bật ở nhà; điện thoại không thể tự đánh thức một PC không truy cập được.</string>
     <string name="remote_vpn">Kết nối các thiết bị\n\nMột VPN riêng như Tailscale có thể kết nối điện thoại và PC mà không để lộ giao diện web của PC ra Internet. Hãy cài đặt trên cả hai thiết bị, đăng nhập bằng tài khoản của bạn và bật kết nối giữa chúng. Bạn cũng có thể dùng VPN sẵn có.\n\nLiên kết sẽ mở hướng dẫn tải xuống chính thức. Ứng dụng này không cài đặt phần mềm, tạo tài khoản, thay đổi cài đặt router hay bật chuyển tiếp cổng.</string>
     <string name="remote_verify">Xác minh từ mạng khác\n\nThêm địa chỉ VPN của PC bằng Thêm địa chỉ, kèm cổng HTTP stream nếu đã tùy chỉnh. Thao tác này cập nhật PC đã lưu khi danh tính khớp. Sau đó quay lại đây.\n\nNgắt kết nối Wi-Fi gia đình và dùng dữ liệu di động hoặc mạng khác. Kiểm tra sẽ xác minh danh tính của PC đã ghép đôi và năm yêu cầu HTTPS nhỏ; không bắt đầu stream hay tải tệp kiểm tra tốc độ. Chỉ kiểm tra ở nhà thì không chứng minh được khả năng truy cập qua Internet.</string>
@@ -22,4 +22,5 @@
     <string name="remote_peer_relay">Tailscale báo đang dùng peer relay. Hiệu năng phụ thuộc vào relay đó và cả hai đường mạng; hãy so sánh bằng một stream thực tế.</string>
     <string name="remote_unknown">Đường trực tiếp hay qua relay: không xác định. PC, VPN hoặc kết nối này không cung cấp phân loại tuyến hiện tại. Hãy kiểm tra trạng thái VPN; chỉ ping thấp không chứng minh được đường trực tiếp.</string>
     <string name="remote_measurements">Trung bình yêu cầu HTTPS: %1$.1f ms\nYêu cầu thất bại: %2$.0f %%\nĐây là số đo yêu cầu ứng dụng, không phải mất gói video hay độ trễ đầu vào.</string>
+    <string name="remote_verify_ready">Thử từ mạng khác\n\nHãy kết nối thiết bị này với một mạng không phải mạng gia đình, chẳng hạn điểm phát sóng của điện thoại hoặc dữ liệu di động, rồi chọn “Kiểm tra PC này”. Bài kiểm tra chỉ xem PC có trả lời không và không bắt đầu stream.</string>
 </resources>

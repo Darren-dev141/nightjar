@@ -22,4 +22,6 @@
     <string name="invite_share_text">Join my game with Nightjar: open this link in Nightjar, or copy it and paste it under Add PC.\n%1$s</string>
     <string name="invite_share">Share invite</string>
     <string name="invite_this_pc">the PC</string>
+    <string name="invite_pc_silent">The PC this invite is for didn’t answer. Ask your friend to check that it’s on, awake and online, then open the invite again. It hasn’t been used up.</string>
+    <string name="invite_network_blocks">No direct connection to your friend’s PC is possible from this network. Try another network or a phone’s hotspot, then open the invite again. It hasn’t been used up.</string>
 </resources>

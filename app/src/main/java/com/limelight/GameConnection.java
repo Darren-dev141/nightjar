@@ -8,6 +8,7 @@ package com.limelight;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
 import android.os.Build;
@@ -42,6 +43,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
 import com.limelight.nvstream.jni.NightjarSessionJni;
+import com.limelight.preferences.ControllersChoice;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.ConnectingScreen;
 import com.limelight.ui.LaunchCurtainController;
@@ -52,8 +54,14 @@ import com.limelight.utils.UiHelper;
 import com.limelight.utils.WifiDiagnostics;
 
 import java.net.InetAddress;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 final class GameConnection {
+    // The stream screens whose video is on or starting. A reconnect's old screen ends only after the new one started,
+    // and a second screen can end while the first streams on.
+    private static final Set<GameConnection> videoActive = Collections.newSetFromMap(new WeakHashMap<>());
     private final Game game;
     AlertDialog launchConfirmationDialog;
     private boolean streamNetworkLost;
@@ -71,6 +79,8 @@ final class GameConnection {
     static final long STOP_REPORT_MS = 10_000;
     static final long USB_DETACH_WAIT_MS = 500;
     static final long BLE_CLOSE_WAIT_MS = 3000;
+    static final long CONTROLLER_BACK_MS = 1500;
+    private final Runnable sayControllerLost = this::sayControllerLost;
     @VisibleForTesting static final int MOVE_WATCH_READS = 50;
 
     final LaunchCurtainController launchCurtain;
@@ -204,14 +214,44 @@ final class GameConnection {
 
     // Until the Control Center was opened once here, a first connect says how to open it. Called once the app and
     // the button settings are read, which the first screen is built ahead of.
+    // On a TV it says first, at every start, that no controller is connected: in time to fetch one.
     void showMenuHint(ConnectingScreen screen) {
-        if (screen == null || StreamMenuHint.seen(game) || game.streamRecovery.isReconnect()
+        if (screen == null || game.streamRecovery.isReconnect()
                 || DualScreen.isSecond(game.getIntent())
                 || game.app.getRole() == NvApp.Role.INPUT_ONLY || game.app.isControlAction()) {
             return;
         }
+        String controller = missesController(game.overlays.hasController())
+                ? game.getString(R.string.stream_no_controller) : "";
         // Back cancels the start while this screen is up: the line says where it is for.
-        screen.showMenuHint(game.getString(R.string.stream_menu_hint_connecting, game.overlays.streamMenuHintText()));
+        String menu = StreamMenuHint.seen(game) ? ""
+                : game.getString(R.string.stream_menu_hint_connecting, game.overlays.streamMenuHintText());
+        screen.showMenuHint(controller + (controller.isEmpty() || menu.isEmpty() ? "" : "\n") + menu);
+    }
+
+    /** Whether someone on the sofa has only the remote for a game: no controller, nor touch controls in its place. */
+    private boolean missesController(boolean connected) {
+        return (game.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
+                == Configuration.UI_MODE_TYPE_TELEVISION
+                && game.prefConfig != null && !game.prefConfig.onscreenController
+                && game.app != null && game.app.getRole() == NvApp.Role.STREAM
+                && !DualScreen.isSecond(game.getIntent())
+                && ControllersChoice.missesOne(game.prefConfig.sendControllers, connected);
+    }
+
+    /** The first controller came or the last one went, on the main thread. */
+    void controllerPresenceChanged(boolean connected) {
+        game.bitrateHandler.removeCallbacks(sayControllerLost);
+        // Also while the launch curtain keeps that screen over the running stream.
+        showMenuHint(game.spinner);
+        // The USB driver takes a controller over from Android, which is away for a moment then.
+        if (game.connected && !connected) game.bitrateHandler.postDelayed(sayControllerLost, CONTROLLER_BACK_MS);
+    }
+
+    private void sayControllerLost() {
+        if (game.connected && game.foreground && !game.isFinishing() && missesController(game.physicalControllerConnected)) {
+            game.messages.alert(R.string.stream_controller_lost, Toast.LENGTH_LONG);
+        }
     }
 
     void readCoverInto(ConnectingScreen screen) { GameStreamUiSetup.readCoverInto(game, this, screen); }
@@ -219,10 +259,12 @@ final class GameConnection {
     void dropConnectingCover() { connectingCover = null; }
     void dropAllCovers() { connectingCover = null; menuCover = null; }
 
-    void stageStarting(final String stage) {
+    void stageStarting(final String stage) { showStage(stageText(stage)); }
+
+    void showStage(int words) {
         game.runOnUiThread(() -> {
             if (game.spinner == null || !game.connecting) return;
-            String text = game.getString(stageText(stage));
+            String text = game.getString(words);
             // A replacement activity keeps the retry number through every stage of this attempt.
             if (game.streamRecovery.isRecoveryAttempt()) game.spinner.setWord(text);
             else game.spinner.setStage(text);
@@ -289,6 +331,20 @@ final class GameConnection {
         launchCurtain.end();
     }
 
+    /** From here a crash of the app counts as one of the video decoder's, until {@link #clearVideoActive}. */
+    void markVideoActive() {
+        videoActive.add(this);
+        com.limelight.binding.video.CrashAccounting.markStreamActive(
+                game.tombstonePrefs, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), android.os.Process.myPid());
+    }
+
+    void clearVideoActive() {
+        videoActive.remove(this);
+        if (videoActive.isEmpty()) {
+            com.limelight.binding.video.CrashAccounting.clearStreamActive(game.tombstonePrefs);
+        }
+    }
+
     void stopConnection() {
         if (game.conn != null) {
             ComputerDetails details = game.conn.getHostDetails();
@@ -351,14 +407,14 @@ final class GameConnection {
         com.limelight.binding.usb.UsbForwarding detaching = game.usbForwarding;
         if (detaching != null) { detaching.stop(); game.usbForwarding = null; }
         com.limelight.binding.input.driver.SteamControllerBleManager stoppingBle = releaseUsbDriverBinder(true);
-        com.limelight.binding.video.CrashAccounting.clearStreamActive(game.tombstonePrefs);
+        clearVideoActive();
         if (game.connecting || game.connected) {
             game.connecting = game.connected = false;
             if (game.modernController != null) game.modernController.refreshGyro();
             game.videoOutput.updatePipAutoEnter();
             game.videoOutput.updateCompositorHeartbeat();
             if (game.controllerHandler != null) game.controllerHandler.stop();
-            if (game.conn.isMicrophoneMutedForReconnect()) game.getIntent().putExtra(Game.EXTRA_MICROPHONE_MUTED, true);
+            if (game.lifecycle.microphoneMutedForReconnect()) game.getIntent().putExtra(Game.EXTRA_MICROPHONE_MUTED, true);
             UiHelper.notifyStreamEnded(game);
             com.limelight.nvstream.NvConnection stoppingConn = game.conn;
             Thread stopping = new Thread(() -> {
@@ -620,6 +676,7 @@ final class GameConnection {
             game.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             UiHelper.notifyStreamConnected(game);
             game.videoOutput.hideSystemUi(1000);
+            game.callNotice.refresh();
             if (!game.prefConfig.disableWarnings && !StreamMenuHint.seen(game)) {
                 game.bitrateHandler.removeCallbacks(game.showStreamMenuHint);
                 game.bitrateHandler.postDelayed(game.showStreamMenuHint, 1500);
@@ -690,8 +747,7 @@ final class GameConnection {
             LimeLog.info("Stream starting");
             UiHelper.notifyStreamConnecting(game);
             if (!game.app.isSmallStreamInputOnly()) {
-                com.limelight.binding.video.CrashAccounting.markStreamActive(
-                        game.tombstonePrefs, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), android.os.Process.myPid());
+                markVideoActive();
             }
             game.decoderRenderer.setRenderTarget(game.videoSurface, game.renderView.getWidth(), game.renderView.getHeight());
             Renderers renderers = renderers(game.app.isSmallStreamInputOnly(), game.prefConfig.muteAudio,

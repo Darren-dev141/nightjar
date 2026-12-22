@@ -6,6 +6,7 @@ import android.hardware.lights.LightsManager;
 import android.os.Handler;
 import android.os.Vibrator;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -181,6 +182,36 @@ public class ControllerSlowSystemCallTest {
         assertFalse("stop() waited for a blocked rumble", waited);
         assertFalse(rumble.isAlive());
         assertFalse("the motor stops with the stream", org.robolectric.Shadows.shadowOf(vibrator).isVibrating());
+    }
+
+    // Since nightjar#436 every key press asks whether it is a TV remote's.
+    @Test
+    public void aKeyPressDoesNotWaitForASystemCallUnderTheHandlersLock() throws InterruptedException {
+        Thread call = new Thread(() -> {
+            synchronized (handler) {
+                SlowDevice.block();
+            }
+        });
+        call.start();
+        assertTrue("the call was reached", SlowDevice.entered.await(10, TimeUnit.SECONDS));
+
+        int[] keys = {KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W};
+        List<Integer> remote = new ArrayList<>();
+        Thread main = new Thread(() -> {
+            for (int key : keys) {
+                if (handler.routeAsRemoteKey(new KeyEvent(KeyEvent.ACTION_DOWN, key))) remote.add(key);
+            }
+        });
+        main.start();
+        main.join(5000);
+        boolean waited = main.isAlive();
+
+        SlowDevice.released.countDown();
+        main.join(5000);
+        call.join(5000);
+        assertFalse("a key press waited for the handler's lock", waited);
+        assertFalse(call.isAlive());
+        assertTrue("a pad's and a keyboard's keys are not a remote's", remote.isEmpty());
     }
 
     @Test

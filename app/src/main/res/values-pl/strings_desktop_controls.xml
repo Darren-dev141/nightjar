@@ -57,4 +57,5 @@
     <string name="desktop_controls_modifier_action">%1$s. Stuknij, aby połączyć z klawiszem panelu; przytrzymaj, aby wysłać tylko ten klawisz.</string>
     <string name="desktop_controls_choose_mode">Zmień tryb: %1$s</string>
     <string name="desktop_controls_choose_bank">Zmień grupę klawiszy: %1$s</string>
+    <string name="system_keyboard_hidden_by_android">Android ukrywa swoją klawiaturę, gdy podłączona jest klawiatura fizyczna. W ustawieniach Androida, w sekcji „Klawiatura fizyczna”, włącz „Używaj klawiatury ekranowej”.</string>
 </resources>

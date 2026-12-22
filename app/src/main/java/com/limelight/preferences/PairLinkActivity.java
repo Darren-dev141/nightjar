@@ -35,6 +35,8 @@ public class PairLinkActivity extends NightjarActivity {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private AlertDialog question;
+    /** The link {@link #question} is about. */
+    private String asked;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -76,6 +78,7 @@ public class PairLinkActivity extends NightjarActivity {
             finish();
         } else {
             String text = LinkGate.take();
+            asked = text;
             if (InviteLink.looksLikeLink(text)) {
                 InviteLink invite = InviteLink.parse(text);
                 if (invite == null) {
@@ -175,6 +178,8 @@ public class PairLinkActivity extends NightjarActivity {
     protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
         if (question != null) {
+            // The dark theme or a language change makes this screen again: it asks once more, unless a newer link waits.
+            if (isChangingConfigurations() && !LinkGate.hasWaiting()) LinkGate.put(asked);
             question.dismiss();
             question = null;
         }

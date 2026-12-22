@@ -45,6 +45,10 @@ fn thread_count(threads: c_int) -> c_int {
     std::thread::available_parallelism().map_or(4, |n| n.get().min(8)) as c_int
 }
 
+/// The largest picture to decode, in pixels: 8192x8192, the most an AV1 encoder in a PC makes.
+/// A header can claim 65536x65536, and rav1d aborts the app when it cannot allocate a picture.
+const MAX_PICTURE_PIXELS: u32 = 8192 * 8192;
+
 /// A rav1d AV1 decoder with the FFmpeg decoder's seam: [`Self::send`] an access unit with its
 /// pts, then [`Self::receive`] pictures until `Received::None`. Synchronous (`max_frame_delay`
 /// 1, as the libdav1d FFmpeg wrapper is opened): a sent frame's picture comes out of the
@@ -143,6 +147,7 @@ impl SwAv1 {
         // One frame in flight, as FFmpeg's libdav1d wrapper (`max_frame_delay` 1 in
         // `VideoDecoder::open_for`): no frame threading, so no added latency.
         settings.max_frame_delay = 1;
+        settings.frame_size_limit = MAX_PICTURE_PIXELS;
         let mut context: Option<Dav1dContext> = None;
         // SAFETY: `context` is a live `Option<Dav1dContext>` to write the opened context (or
         // `None` on failure) to; `settings` is a live `Dav1dSettings` read for this call.
@@ -426,6 +431,22 @@ mod tests {
         }
     }
 
+    /// iPhone, iPad and Apple TV link FFmpeg, dav1d and rav1d into one executable. rav1d's C names
+    /// won there, so FFmpeg's libdav1d decoded without dav1d's ARM assembly (8.0.1's app).
+    #[test]
+    fn rav1d_keeps_its_c_names_private_where_dav1d_is_linked_in() {
+        for source in [
+            include_str!("../../../vendor/rav1d/src/lib.rs"),
+            include_str!("../../../vendor/rav1d/src/cpu.rs"),
+            include_str!("../../../vendor/rav1d/src/tables.rs"),
+        ] {
+            assert!(source.contains("#[cfg_attr(not(private_c_abi), no_mangle)]"));
+            assert!(!source.contains("#[no_mangle]"));
+        }
+        let build = include_str!("../../../vendor/rav1d/build.rs");
+        assert!(build.contains("cargo:rustc-cfg=private_c_abi"));
+    }
+
     /// The bundled 1080p60 AV1 clip's samples (temporal units, as a stream's frames).
     fn clip() -> crate::mp4::Clip {
         crate::mp4::read(crate::latency_bench::AV1_CLIP).expect("the bundled AV1 clip")
@@ -468,6 +489,39 @@ mod tests {
             (1..=8).contains(&thread_count(-2)),
             "a negative count asks automatic too"
         );
+    }
+
+    /// A still-picture sequence header of `side` x `side` pixels and the frame header of its
+    /// one picture, without a tile, so nothing is allocated for it.
+    fn headers_of_a_square_picture(side: u32) -> Vec<u8> {
+        // Profile 0, still_picture, reduced_still_picture_header, level 0, 16-bit size fields,
+        // then the tools and the 8-bit 4:2:0 colour, all 0.
+        let bits = format!(
+            "000_1_1_00000_1111_1111_{0:016b}_{0:016b}_{1:016b}",
+            side - 1,
+            0
+        );
+        let bits: Vec<u8> = bits
+            .bytes()
+            .filter(|&b| b != b'_')
+            .map(|b| b - b'0')
+            .collect();
+        let sequence = bits
+            .chunks(8)
+            .map(|byte| byte.iter().fold(0, |value, bit| (value << 1) | bit) << (8 - byte.len()));
+        let mut unit = vec![(1 << 3) | 2, bits.len().div_ceil(8) as u8];
+        unit.extend(sequence);
+        // Only uniform_tile_spacing_flag is set.
+        unit.extend([(3 << 3) | 2, 16, 0b0001_0000]);
+        unit.resize(unit.len() + 15, 0);
+        unit
+    }
+
+    #[test]
+    fn a_picture_too_large_to_allocate_is_refused_at_its_header() {
+        let mut decoder = SwAv1::with_pool(1, Arc::new(FramePool::new())).unwrap();
+        assert_eq!(decoder.send(&headers_of_a_square_picture(8192), 0, None), 0);
+        assert!(decoder.send(&headers_of_a_square_picture(65_536), 1, None) < 0);
     }
 
     #[test]

@@ -36,7 +36,7 @@ cask "nightjar" do
 
   caveats <<~EOS
     Nightjar is ad-hoc signed and not notarized by Apple.
-    If macOS Gatekeeper blocks launch, install with `--no-quarantine` or run:
-      xattr -dr com.apple.quarantine "/Applications/Nightjar.app"
+    If macOS blocks the first start, open Nightjar, close the warning, then choose
+    Open Anyway under System Settings > Privacy & Security and confirm.
   EOS
 end

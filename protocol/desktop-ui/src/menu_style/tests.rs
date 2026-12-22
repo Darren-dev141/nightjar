@@ -717,7 +717,7 @@ fn a_closed_menu_adds_nothing_to_the_stream() {
 }
 
 /// The ways out sit under every page: the module's page, then the footer with Return to stream
-/// and Disconnect, each drawn once. Reconnect is a row on Power.
+/// and Disconnect, each drawn once. Reconnect is one row, on Power and under a problem it solves.
 #[test]
 fn leaving_sits_right_under_the_grid() {
     let (overlay, center) = stream_overlay_source();
@@ -734,7 +734,7 @@ fn leaving_sits_right_under_the_grid() {
     assert_eq!(
         center.matches("Exit::Reconnect").count(),
         1,
-        "Reconnect is drawn once"
+        "Reconnect is one row"
     );
     let menu = include_str!("../stream_menu.rs");
     let footer = function_source(menu, "pub fn dock_footer_with_policy(");

@@ -450,6 +450,33 @@ fn the_private_network_fix_is_offered_only_on_windows() {
     );
 }
 
+/// A player whose stream runs but is silent, blurry or ignores the controller finds that symptom
+/// and what to do, in their own language.
+#[test]
+fn every_problem_and_its_fix_are_on_the_page() {
+    let mut page = Page::new(Vec::new());
+    page.l.settings.language = crate::config::Language::German;
+    page.l.switch(Screen::Help);
+    page.size = vec2(1280.0, 9000.0);
+    page.settle();
+    let names = page.names();
+    for symptom in [
+        "Blurry picture",
+        "Slow controls on a TV",
+        "No sound",
+        "Controller, keyboard or mouse does nothing",
+    ] {
+        let (_, fix) = PROBLEMS
+            .iter()
+            .find(|(listed, _)| *listed == symptom)
+            .unwrap_or_else(|| panic!("{symptom} has no entry"));
+        for text in [symptom, *fix] {
+            assert_ne!(tr(text), text, "{text} is translated");
+            assert!(names.iter().any(|n| n == tr(text)), "{text} is on the page");
+        }
+    }
+}
+
 /// The page in German fits: every section heading and row label is translated.
 #[test]
 fn the_page_reads_in_german() {

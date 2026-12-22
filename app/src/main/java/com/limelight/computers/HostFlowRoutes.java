@@ -115,6 +115,18 @@ final class HostFlowRoutes {
         }
     }
 
+    /**
+     * Why a pairing failed: the PC's own words, quoted, when they say what to do; else Nightjar's advice, followed
+     * by those words. The native side sends only cleaned words that came from the PC being paired.
+     */
+    static String pairFailureText(Context context, JSONObject result) {
+        String advice = context.getString(pairFailureRes(result.optInt("kind", 10)));
+        String reason = result.optString("reason", "");
+        if (reason.isEmpty()) return advice;
+        String says = context.getString(R.string.pair_pc_says, reason);
+        return result.optBoolean("reason_complete") ? says : advice + "\n\n" + says;
+    }
+
     static boolean alreadyPaired(PairState state, PairingLink link, X509Certificate pinned) {
         return NightjarPolicyJni.alreadyPaired(state == PairState.PAIRED, link != null, pinned != null);
     }
@@ -599,7 +611,7 @@ final class HostFlowRoutes {
                             message = activity.getString(R.string.pair_fail);
                         }
                     } else {
-                        message = activity.getString(pairFailureRes(res.optInt("kind", 10)));
+                        message = pairFailureText(activity, res);
                     }
                 }
             }

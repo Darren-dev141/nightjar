@@ -38,7 +38,7 @@ fn every_hevc_clip_access_unit_parses_with_strictly_increasing_poc() {
                 info.params.log2_max_pic_order_cnt_lsb_minus4,
                 info.params.max_dec_pic_buffering_minus1,
                 info.nal_unit_type,
-                info.slice_type,
+                info.slices[0].header.slice_type,
                 info.temporal_id_plus1,
                 info.short_term_ref_poc_deltas,
             );
@@ -358,6 +358,21 @@ fn an_out_of_range_sub_layer_count_is_rejected_before_the_parser_indexes_it() {
     ));
 }
 
+#[test]
+fn a_vps_that_would_ask_for_gigabytes_is_refused_by_its_size() {
+    let parse = |bytes: usize| {
+        let mut vps = vec![32 << 1, 1];
+        vps.resize(bytes, 0xFF);
+        HevcParser::new().parse_access_unit(&unit_of(&[&vps]))
+    };
+    let refused = |result| match result {
+        Err(ParseError::Malformed(why)) => why.contains("larger than any stream needs"),
+        other => panic!("{other:?}"),
+    };
+    assert!(refused(parse(4097)));
+    assert!(!refused(parse(4096)), "left to the parser's own checks");
+}
+
 /// Builds a one-NAL PPS access unit signalling `tiles` with the given tile counts
 /// (the PPS syntax prefix the pre-scan walks; trailing fields are absent, so cros
 /// itself would reject the unit — what is asserted is only whether the pre-scan's
@@ -461,6 +476,161 @@ fn pps_tile_counts_beyond_the_parser_arrays_are_rejected_before_it_indexes_them(
     }
 }
 
+fn push_ue(bits: &mut Vec<bool>, value: u32) {
+    let code = u64::from(value) + 1;
+    let length = code.ilog2();
+    bits.extend(vec![false; length as usize]);
+    bits.extend((0..=length).rev().map(|shift| (code >> shift) & 1 == 1));
+}
+
+/// A Main profile SPS of 64x64 pixels, with `lists` writing everything from
+/// `scaling_list_enabled_flag` to the short-term reference sets.
+fn small_sps(lists: impl FnOnce(&mut Vec<bool>)) -> Vec<u8> {
+    let mut bits = vec![false; 7]; // vps id 0, one sub-layer
+    bits.push(true); // sps_temporal_id_nesting_flag
+    bits.extend([false, false, false, false, false, false, false, true]); // Main
+    bits.extend([false; 80]); // compatibility and constraint flags
+    bits.extend((0..8).rev().map(|shift| (93 >> shift) & 1 == 1)); // level 3.1
+    for value in [0, 1, 64, 64] {
+        push_ue(&mut bits, value); // id, 4:2:0, size
+    }
+    bits.push(false); // conformance_window_flag
+    for _ in 0..3 {
+        push_ue(&mut bits, 0); // 8 bits, 16 picture order counts
+    }
+    bits.push(true); // sps_sub_layer_ordering_info_present_flag
+    // 17 pictures buffered. Coding blocks 8 to 64, transform blocks 4 to 32.
+    for value in [16, 0, 0, 0, 3, 0, 3, 0, 0] {
+        push_ue(&mut bits, value);
+    }
+    lists(&mut bits);
+    // long-term pictures, temporal MVP, smoothing, VUI, extension
+    bits.extend([false; 5]);
+    pack_nal([33 << 1, 1], &bits)
+}
+
+/// A PPS for [`small_sps`] with `lists` writing the scaling lists, if any.
+fn small_pps(lists: impl FnOnce(&mut Vec<bool>)) -> Vec<u8> {
+    let mut bits = Vec::new();
+    push_ue(&mut bits, 0); // pps id
+    push_ue(&mut bits, 0); // sps id
+    bits.extend([false; 7]);
+    for _ in 0..3 {
+        push_ue(&mut bits, 0); // reference counts, init_qp_minus26
+    }
+    bits.extend([false; 3]);
+    push_ue(&mut bits, 0); // pps_cb_qp_offset
+    push_ue(&mut bits, 0); // pps_cr_qp_offset
+    bits.extend([false; 8]); // up to deblocking_filter_control_present_flag
+    lists(&mut bits);
+    bits.push(false); // lists_modification_present_flag
+    push_ue(&mut bits, 0); // log2_parallel_merge_level_minus2
+    bits.extend([false; 2]); // slice header extension, pps extension
+    pack_nal([34 << 1, 1], &bits)
+}
+
+/// An access unit of `nals`.
+fn unit_of(nals: &[&[u8]]) -> Vec<u8> {
+    nals.iter()
+        .flat_map(|nal| [&[0, 0, 0, 1][..], *nal].concat())
+        .collect()
+}
+
+/// `num_short_term_ref_pic_sets` 0 and no lists: what follows the block sizes of a plain SPS.
+fn no_lists(bits: &mut Vec<bool>) {
+    bits.extend([false; 4]); // scaling lists, amp, sao, pcm
+    push_ue(bits, 0);
+}
+
+fn refused_for_predicted_lists(unit: &[u8]) -> bool {
+    let mut parser = HevcParser::new();
+    let sps = small_sps(no_lists);
+    assert_eq!(
+        parser.parse_access_unit(&unit_of(&[&sps])),
+        Err(ParseError::NoVclNal)
+    );
+    match parser.parse_access_unit(unit) {
+        Err(ParseError::Malformed(why)) => why.contains("predicted from outside"),
+        Err(ParseError::NoVclNal) => false, // every parameter set parsed
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Every matrix either the default or, for `matrixId` 1, spelled out or `delta` back.
+fn scaling_lists(bits: &mut Vec<bool>, delta: u32) {
+    for size_id in 0..4 {
+        for matrix_id in (0..6).step_by(if size_id == 3 { 3 } else { 1 }) {
+            if matrix_id == 2 {
+                bits.push(true); // scaling_list_pred_mode_flag
+                let dc = i32::from(size_id > 1);
+                for _ in 0..(16_i32 << (2 * size_id)).min(64) + dc {
+                    push_ue(bits, 0);
+                }
+            } else {
+                bits.push(false);
+                push_ue(bits, if matrix_id == 1 { delta } else { 0 });
+            }
+        }
+    }
+}
+
+#[test]
+fn a_scaling_list_predicted_from_before_the_first_is_refused() {
+    // cros read matrix 1 - 2 of its six and aborted the app.
+    for (delta, refused) in [(0, false), (1, false), (2, true), (u32::MAX - 1, true)] {
+        let pps = small_pps(|bits| {
+            bits.push(true); // pps_scaling_list_data_present_flag
+            scaling_lists(bits, delta);
+        });
+        assert_eq!(
+            refused_for_predicted_lists(&unit_of(&[&pps])),
+            refused,
+            "PPS, {delta}"
+        );
+        let sps = small_sps(|bits| {
+            bits.extend([true, true]); // scaling lists enabled and present
+            scaling_lists(bits, delta);
+            bits.extend([false; 3]); // amp, sao, pcm
+            push_ue(bits, 0);
+        });
+        assert_eq!(
+            refused_for_predicted_lists(&unit_of(&[&sps])),
+            refused,
+            "SPS, {delta}"
+        );
+    }
+}
+
+#[test]
+fn reference_sets_that_grow_past_the_flag_array_are_refused() {
+    // 16 pictures, then 63 sets that each take over the last one's and add their own. The 50th
+    // set has 65 flags to read and cros aborted the app at its 64-entry array.
+    let sets = |grow: bool| {
+        small_sps(|bits| {
+            bits.extend([false; 4]); // scaling lists, amp, sao, pcm
+            push_ue(bits, 64);
+            push_ue(bits, 16); // num_negative_pics
+            push_ue(bits, 0); // num_positive_pics
+            for _ in 0..16 {
+                push_ue(bits, 0);
+                bits.push(true);
+            }
+            for set in 1..64 {
+                bits.extend([true, true]); // predicted, delta_rps_sign
+                push_ue(bits, 0); // abs_delta_rps_minus1
+                if grow {
+                    bits.extend(vec![true; 16 + set]);
+                } else {
+                    bits.extend([true; 16]);
+                    bits.extend([false; 2]); // its own: neither used nor kept
+                }
+            }
+        })
+    };
+    assert!(refused_for_predicted_lists(&unit_of(&[&sets(true)])));
+    assert!(!refused_for_predicted_lists(&unit_of(&[&sets(false)])));
+}
+
 #[test]
 fn a_slice_without_parameter_sets_is_missing_parameter_sets() {
     let clip = crate::mp4::read(HEVC_CLIP).unwrap();
@@ -557,17 +727,6 @@ fn clip_slices_carry_entry_point_offsets() {
             slice.entry_point_offsets.len(),
             "AU{index}: raw and cumulative forms agree in length"
         );
-        if index == 0 {
-            assert_eq!(
-                slice.entry_point_offset_minus1.len() as u32,
-                info.num_entry_point_offsets,
-                "the pic-wide count is the first segment's count"
-            );
-            assert_eq!(
-                slice.entry_point_offset_minus1, info.entry_point_offset_minus1,
-                "the pic-wide minus-1 values are the first segment's"
-            );
-        }
         // Cumulative derivation: each step adds that subset's size.
         let mut total = 0u32;
         for (position, (&minus1, &offset)) in slice
@@ -936,6 +1095,98 @@ fn non_first_segments_before_the_first_do_not_supply_the_picture_header() {
         !info.slices[0].first_slice_segment_in_pic_flag,
         "the spliced segments really are non-first in the AU"
     );
+}
+
+/// 35 rows of 16x16 blocks with wavefronts: cros would write the 33rd entry point past its array.
+#[test]
+fn more_entry_points_than_cros_holds_are_refused() {
+    let clip = include_bytes!("../../tests/fixtures/hevc-wpp-35-rows.mp4");
+    let clip = crate::mp4::read(clip).unwrap();
+    assert_eq!(
+        HevcParser::new().parse_access_unit(&clip.samples[0]),
+        Err(ParseError::Unsupported("HEVC with over 32 entry points"))
+    );
+}
+
+#[test]
+fn each_slice_keeps_its_own_header() {
+    let clip = crate::mp4::read(HEVC_CLIP).unwrap();
+    let mut parser = HevcParser::new();
+    let mut alone = |index: usize| parser.parse_access_unit(&clip.samples[index]).unwrap();
+    let (idr, first, second) = (alone(0), alone(1), alone(2));
+    assert_ne!(first.slices[0].header, second.slices[0].header);
+    let nal = |index: usize| {
+        let unit = framing::nal_units(&clip.samples[index]).next().unwrap();
+        unit.payload.to_vec()
+    };
+    let mut au = clip.samples[1].clone();
+    au.extend_from_slice(&[0, 0, 0, 1]);
+    au.extend_from_slice(&mid_picture_segment(
+        &nal(2),
+        idr.params.dependent_slice_segments_enabled_flag,
+        false,
+        segment_address_bits(&idr.params),
+    ));
+    let mut parser = HevcParser::new();
+    parser.parse_access_unit(&clip.samples[0]).unwrap();
+    let info = parser.parse_access_unit(&au).unwrap();
+    assert_eq!(info.slices[0].header, first.slices[0].header);
+    assert_eq!(info.slices[1].header, second.slices[0].header);
+}
+
+#[test]
+fn reference_lists_start_with_the_nearer_side_and_follow_modifications() {
+    let clip = crate::mp4::read(HEVC_CLIP).unwrap();
+    let mut info = HevcParser::new()
+        .parse_access_unit(&clip.samples[0])
+        .unwrap();
+    let lists = |info: &HevcPictureInfo| {
+        active_references(info, &info.slices[0].header).map(|list| list.to_vec())
+    };
+    // Two pictures before this one, one of them unused, and a long-term one.
+    info.edit_slice(|header| {
+        header.slice_type = SliceKind::B;
+        header.num_ref_idx_l0_active_minus1 = 2;
+        header.num_ref_idx_l1_active_minus1 = 2;
+    });
+    info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true, false, true];
+    info.num_long_term_pics = 1;
+    info.used_by_curr_pic_lt = vec![true];
+    assert_eq!(lists(&info), [[0, 1, 2], [0, 1, 2]]);
+    // One on each side: list 1 starts with the later one.
+    info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true];
+    info.short_term_ref_pic_set.used_by_curr_pic_s1 = vec![true];
+    assert_eq!(lists(&info), [[0, 1, 2], [1, 0, 2]]);
+    assert_eq!(needed_references(&info), 0b111);
+    // Modified lists name entries of the initial ones.
+    info.edit_slice(|header| {
+        header.num_ref_idx_l0_active_minus1 = 1;
+        header.num_ref_idx_l1_active_minus1 = 0;
+        header.ref_pic_list_modification = HevcRefPicListModification {
+            ref_pic_list_modification_flag_l0: true,
+            list_entry_l0: vec![2, 2],
+            ref_pic_list_modification_flag_l1: true,
+            list_entry_l1: vec![1],
+        };
+    });
+    assert_eq!(lists(&info), [vec![2, 2], vec![0]]);
+    assert_eq!(needed_references(&info), 0b101);
+    // A second slice adds what it reads. A list longer than the set starts over.
+    let mut second = info.slices[0].clone();
+    second.header = Arc::new(HevcSliceHeader {
+        slice_type: SliceKind::P,
+        num_ref_idx_l0_active_minus1: 3,
+        ref_pic_list_modification: Default::default(),
+        ..(*second.header).clone()
+    });
+    let [first_list, second_list] = active_references(&info, &second.header);
+    assert_eq!(first_list.as_slice(), [0, 1, 2, 0]);
+    assert!(second_list.is_empty());
+    info.slices.push(second);
+    assert_eq!(needed_references(&info), 0b111);
+    info.slices.truncate(1);
+    info.edit_slice(|header| header.slice_type = SliceKind::I);
+    assert_eq!(needed_references(&info), 0);
 }
 
 #[test]

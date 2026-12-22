@@ -184,6 +184,72 @@ public class HomeHeroPlayTest {
         assertTrue(home.ended.isEmpty());
     }
 
+    /** Portal runs for another device: the PC's own reports name no game to this one, before or after. */
+    private void askToQuitAnotherDevicesPortal() throws Exception {
+        tower.caps = NativeApiFixtures.NATIVE_CAPS;
+        otherDeviceRuns(true);
+        ConsoleSnapshot snapshot = rig.repository.refresh(Collections.singletonList(new ComputerDetails(tower)));
+        ReflectionHelpers.setField(home, "shownSnapshot", snapshot);
+        ReflectionHelpers.setField(home, "repository", rig.repository);
+        HomeModel.GameCard card = new HomeModel.GameCard("k:portal", "Portal", "tower", "Tower", 11, HomeModel.Badge.RUNNING,
+                snapshot.host("tower").sources.get(0), 1, false, false, Collections.singletonList("tower"), null);
+        assertEquals("Portal", card.source.title);
+        ConsoleHomeAdapter.Listener listener = ReflectionHelpers.callInstanceMethod(home, "cardListener");
+        assertFalse("its button says Play", listener.resumes(card));
+        ReflectionHelpers.<HomeGameActions>getField(home, "gameActions").quitHero(card);
+        assertEquals(home.getString(R.string.applist_quit_other_device_confirm),
+                String.valueOf(prompt().<android.widget.TextView>findViewById(android.R.id.message).getText()));
+    }
+
+    private void otherDeviceRuns(boolean portal) {
+        rig.transport.reply("tower", "library", ok(library(portal ? "p" : "z",
+                game("t-portal", 11, "Portal", "steam:400", portal), game("t-zelda", 12, "Zelda", null, !portal))));
+        rig.transport.reply("tower", "session", ok(session("streaming", "other_device", "null", "[]")));
+    }
+
+    private void confirmQuit() throws Exception {
+        java.util.concurrent.ExecutorService worker = ReflectionHelpers.getField(home, "starWorker");
+        java.util.concurrent.CountDownLatch pcAnswers = new java.util.concurrent.CountDownLatch(1);
+        worker.submit(() -> pcAnswers.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        prompt().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        // The click is only posted: the read is queued once the main looper ran.
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue("nothing is quit before the PC answered", home.ended.isEmpty());
+        assertEquals(home.getString(R.string.applist_quit_app) + " Portal...",
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        pcAnswers.countDown();
+        worker.submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test
+    public void quitEndsAnotherDevicesGameThatStillRuns() throws Exception {
+        askToQuitAnotherDevicesPortal();
+        confirmQuit();
+        assertEquals(Collections.singletonList("Portal"), home.ended);
+    }
+
+    @Test
+    public void quitLeavesTheGameAnotherDeviceStartedWhileTheQuestionWasOpen() throws Exception {
+        askToQuitAnotherDevicesPortal();
+        otherDeviceRuns(false);
+        confirmQuit();
+        assertTrue("Zelda runs now", home.ended.isEmpty());
+        assertEquals(home.getString(R.string.library_replace_changed),
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+    }
+
+    @Test
+    public void quitEndsNothingWhenThePcDoesNotSayWhatRuns() throws Exception {
+        askToQuitAnotherDevicesPortal();
+        rig.transport.replies.clear();
+        rig.transport.unreachable("tower");
+        confirmQuit();
+        assertTrue(home.ended.isEmpty());
+        assertEquals(home.getString(R.string.applist_load_failed),
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+    }
+
     @Test
     public void quitFromAnOpenCardMenuDoesNotFollowAReusedGameNumber() throws Exception {
         read("", true);

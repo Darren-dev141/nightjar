@@ -204,19 +204,31 @@ impl App {
         plan.prepared_controllers = self.pads.launch_controllers(&plan.settings);
     }
 
-    /// The PC refused `plan` until the user confirms closing the app it runs: ask.
-    pub(crate) fn ask_replace(&mut self, plan: Box<LaunchPlan>) {
+    /// The PC refused `plan` until the user confirms closing the app it runs: ask, and name the
+    /// other device when one plays it.
+    pub(crate) fn ask_replace(
+        &mut self,
+        plan: Box<LaunchPlan>,
+        played: Option<nightjar_core::http::PlayingOn>,
+    ) {
         eprintln!(
             "nightjar: the PC asks to confirm closing its running app for app {}",
             plan.app.id
         );
-        let running = self.hosts.get(plan.host_id).map_or_else(
-            || tr("the running app").into(),
-            |h| ui::running_name(&h.ui_view()),
-        );
+        let (running, played_on) = match played {
+            Some(played) => (played.app.title, Some(played.device)),
+            None => (
+                self.hosts.get(plan.host_id).map_or_else(
+                    || tr("the running app").into(),
+                    |h| ui::running_name(&h.ui_view()),
+                ),
+                None,
+            ),
+        };
         self.launcher.ask(Dialog::ConfirmReplace {
             app: plan.app.name.clone(),
             running,
+            played_on,
         });
         self.pending_replace = Some(plan);
     }
@@ -467,7 +479,7 @@ impl App {
             kind.log_suffix()
         );
         self.full_chroma_off = Some(ChromaRetry::HostRefused(plan.host_id));
-        self.kept = StreamKept::of(plan);
+        self.kept = self.kept.after(plan);
         // A microphone-only start launches nothing to resume.
         self.launch_ready(plan.host_id, plan.app.id, kind != LaunchKind::MicOnly, kind);
     }
@@ -1433,9 +1445,7 @@ pub(crate) fn unreadable_list(hosts: &Hosts, host: u64) -> &'static str {
 /// app list that first reported them. Other failures keep the context of the read.
 pub(crate) fn list_failure(reason: &str) -> String {
     let reason = tr(reason);
-    if reason == tr("This PC is not paired.")
-        || reason == tr("The PC presented a different certificate. Pair it again.")
-    {
+    if reason == tr("This PC is not paired.") || reason == tr(hosts::ANOTHER_PC_ANSWERS) {
         reason.to_owned()
     } else {
         trf("The app list could not be loaded. {}", &[&reason])

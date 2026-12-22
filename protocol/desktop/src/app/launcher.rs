@@ -8,13 +8,14 @@ use nightjar_desktop_media::shortcuts_runtime::ButtonSdlExt;
 
 mod helpers;
 pub(crate) use helpers::{
-    FolderPick, StickNav, TriggerNav, animations_seen, effective_launcher_window_mode,
-    launcher_gamepad_input_allowed, pointer_input, sc26_stream_local_routing_allowed,
-    ui_gamepad_navigation_allowed, window_input_focused, window_shown,
+    FolderPick, StickNav, TriggerNav, animations_seen, controllers_focused,
+    effective_launcher_window_mode, launcher_focus_after_stream, launcher_gamepad_input_allowed,
+    pointer_input, sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_shown,
 };
 use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motion};
 
-/// Dispatch focus before launcher shortcuts and the normal egui fallback.
+/// Dispatch focus before launcher shortcuts and the normal egui fallback. The wheel turns the window
+/// under the pointer, focused or not, as every desktop does.
 fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
     // SAFETY: the type is the common SDL event discriminant.
     match SDL_EventType(unsafe { event.r#type }) {
@@ -28,7 +29,6 @@ fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
         | SDL_EVENT_TEXT_EDITING
         | SDL_EVENT_MOUSE_BUTTON_DOWN
         | SDL_EVENT_MOUSE_BUTTON_UP
-        | SDL_EVENT_MOUSE_WHEEL
         | SDL_EVENT_FINGER_DOWN
         | SDL_EVENT_FINGER_MOTION
         | SDL_EVENT_FINGER_UP
@@ -61,7 +61,7 @@ impl App {
             hint: None,
         };
         self.failed_launch = Some((plan.host_id, plan.app.id, plan.resume, kind));
-        self.kept = StreamKept::of(plan);
+        self.kept = self.kept.after(plan);
         self.launcher.connection_failed(
             view,
             body,
@@ -81,7 +81,7 @@ thread_local! {
     static LAUNCHER_WAKE_EVENTS: Cell<u64> = const { Cell::new(0) };
     /// True once the launcher UI has rendered at least one visible frame.
     static LAUNCHER_DRAWN_ONCE: Cell<bool> = const { Cell::new(false) };
-    /// When the launcher last drew, for [`App::hold_full_rate`].
+    /// When the launcher last drew, for [`App::pace_display`].
     #[cfg(target_os = "ios")]
     static LAUNCHER_DREW: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -260,19 +260,28 @@ pub(crate) fn refreshes_hdr_display(kind: SDL_EventType) -> bool {
 }
 
 impl App {
-    /// iPhone Duo: keeps the screen at its full refresh rate while a page is under a finger, coasts or
-    /// animates (the launcher drew within the last moment), and in a stream without a display link of
-    /// its own.
+    /// Keeps the screen at its full refresh rate in a stream above 60 fps. iPhone Duo: also while a
+    /// page is under a finger, coasts or animates (the launcher drew within the last moment), and in
+    /// any stream without a display link of its own. Lets it rest while the home screen stands still.
     #[cfg(target_os = "ios")]
-    pub(crate) fn hold_full_rate(&self) {
-        let moving = LAUNCHER_DREW
-            .with(Cell::get)
-            .is_some_and(|drew| drew.elapsed() < Duration::from_millis(500));
-        let unasked = self
-            .streaming
-            .as_ref()
-            .is_some_and(|(streaming, _)| !streaming.asks_for_full_rate());
-        ios_bridge::hold_full_rate(unasked || moving);
+    pub(crate) fn pace_display(&self) {
+        let ms_ago = |at: Option<Instant>| at.map(|at| at.elapsed().as_millis() as u64);
+        let home = nightjar_policy::power::HomeScreen {
+            streaming: self.streaming.is_some() || self.attempts.is_busy(),
+            controllers: !self.pads.pads.is_empty(),
+            drawn_ms_ago: ms_ago(LAUNCHER_DREW.with(Cell::get)),
+            touched_ms_ago: ms_ago(ios_bridge::last_input()),
+        };
+        ios_bridge::rest_display(home.rests());
+        let duo = ios_bridge::known_foldable();
+        let moving = duo
+            && LAUNCHER_DREW
+                .with(Cell::get)
+                .is_some_and(|drew| drew.elapsed() < Duration::from_millis(500));
+        let streaming = self.streaming.as_ref().is_some_and(|(streaming, _)| {
+            streaming.needs_full_rate() || (duo && !streaming.asks_for_full_rate())
+        });
+        ios_bridge::hold_full_rate(streaming || moving);
     }
 
     /// Refreshes `launcher.hdr_display` from the single-source-of-truth display HDR probe.
@@ -433,10 +442,11 @@ impl App {
                                     let source = self.pads.launcher_pad_source(event.gbutton.which);
                                     let flags = SDL_GetWindowFlags(self.window);
                                     eprintln!(
-                                        "nightjar: Gamescope launcher D-pad: source={source}, input_focus={}, keyboard_focus={}, occluded={}",
-                                        window_input_focused(flags),
+                                        "nightjar: Gamescope launcher D-pad: source={source}, input_focus={}, keyboard_focus={}, occluded={}, overlay_watch={}",
+                                        helpers::window_input_focused(flags),
                                         SDL_GetKeyboardFocus() == self.window,
                                         flags & SDL_WINDOW_OCCLUDED != 0,
+                                        handheld::overlay::watching(),
                                     );
                                 });
                             }
@@ -546,6 +556,16 @@ impl App {
         }
     }
 
+    /// What the controllers hold in the launcher is let go: they went to another window or a
+    /// Steam overlay.
+    pub(super) fn drop_launcher_pad_holds(&mut self) {
+        self.pads.stop_rumble();
+        self.stick_nav.clear();
+        self.trigger_nav.clear();
+        self.nav_repeat.clear();
+        self.cancel_sc26_launcher_pointer_buttons();
+    }
+
     /// Cancels any SC26 trackpad mouse button currently held in `self.gui` (for example on focus
     /// loss, controller removal / USB arbitration, or disabling controllers) without activating
     /// hovered launcher buttons (`nightjar#418`).
@@ -575,7 +595,7 @@ impl App {
         } else {
             unsafe { SDL_GetWindowFlags(self.window) }
         };
-        let focused = (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
+        let focused = controllers_focused(flags);
         let shown = window_shown(flags);
         let route_local = self.ui_gamepad_enabled() && focused && shown && self.pads.has_sc26();
         let mut held_before = Sc26StreamPointerButtons::load(&self.gui);
@@ -713,6 +733,7 @@ impl App {
         self.track_visibility(event);
         // SAFETY: reading the event type.
         self.window_changed |= window_needs_a_frame(SDL_EventType(unsafe { event.r#type }));
+        self.follow_steam_overlay();
         let pad_allowed = self.launcher_gamepad_allowed();
         if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id)) {
             if matches!(source, input_source::InputSource::Pad(_)) {
@@ -773,11 +794,7 @@ impl App {
         }
         let scale = Scale::of(self.window);
         if kind == SDL_EVENT_WINDOW_FOCUS_LOST {
-            self.pads.stop_rumble();
-            self.stick_nav.clear();
-            self.trigger_nav.clear();
-            self.nav_repeat.clear();
-            self.cancel_sc26_launcher_pointer_buttons();
+            self.drop_launcher_pad_holds();
         }
         if dispatch_launcher_focus(&mut self.gui, event) {
             return;
@@ -1003,6 +1020,7 @@ impl App {
             state_changed = true;
             self.recover_renderer();
         }
+        self.follow_steam_overlay();
         state_changed |= self.repeat_navigation();
         let had_dialog = !matches!(self.launcher.dialog, Dialog::None);
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
@@ -1284,10 +1302,14 @@ impl App {
                             );
                         }
                         (Ok(_), None) => {}
-                        (Err(error), _) => self.launcher.notify(
-                            tr("Could not join over the internet"),
-                            crate::hosts::invite_error(&error),
-                        ),
+                        (Err(error), _) => {
+                            eprintln!("nightjar: opening an invite failed: {error}");
+                            let failure = nightjar_core::internet::path_failure(&error);
+                            self.launcher.notify(
+                                tr("Could not join over the internet"),
+                                crate::hosts::invite_error(&error, failure),
+                            );
+                        }
                     }
                 }
                 HostEvent::Paired { id, result, .. } => {
@@ -1638,9 +1660,9 @@ impl App {
                             Some(c) => self.attempt_failed(&c, e),
                             None => self.launcher.message(tr("The stream could not start"), e),
                         },
-                        ConnectFailed::ConfirmReplace(plan) => {
+                        ConnectFailed::ConfirmReplace { plan, played } => {
                             if !self.open_play_game_running() {
-                                self.ask_replace(plan);
+                                self.ask_replace(plan, played);
                             }
                         }
                         ConnectFailed::Moved { host, app, device } => {

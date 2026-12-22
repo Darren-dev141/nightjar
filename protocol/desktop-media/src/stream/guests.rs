@@ -242,7 +242,7 @@ impl Streaming {
                         Ok(caps) => {
                             shared
                                 .notify(Notice::Guests(GuestsAnswer::MayInvite(caps.may_invite())));
-                            if !caps.offers_session_guests() {
+                            if !caps.has_guests_to_read() {
                                 return shared.notify(Notice::Guests(GuestsAnswer::NotOffered));
                             }
                         }
@@ -463,16 +463,23 @@ mod tests {
     }
 
     #[test]
-    fn invites_without_session_guests_stop_polling_and_transient_errors_back_off() {
-        // Invites-only host: MayInvite arrives, followed by NotOffered, stopping future polls.
-        let now = Instant::now();
-        let mut guests = Guests::default();
-        assert!(guests.due(now));
-        guests.answered(GuestsAnswer::MayInvite(true), now);
-        assert!(guests.may_invite());
-        guests.answered(GuestsAnswer::NotOffered, now);
-        assert!(!guests.due(now + MAX_ERROR_POLL * 10));
+    fn a_pc_that_only_makes_invites_still_asks_about_the_friend_who_comes() {
+        // guest_join is off on a new PC, and an invited friend waits for the player there too.
+        let read_from = |features: &str| {
+            let caps: nightjar_core::http::NativeCapabilities = serde_json::from_str(&format!(
+                r#"{{"api_version":1,"host":{{"name":"PC","version":"8.0.2","unique_id":"uid"}},"features":[{features}],"permissions":{{"list":true,"view":true,"launch":true,"host_control":false}}}}"#
+            ))
+            .expect("the answer parses");
+            caps.has_guests_to_read()
+        };
+        assert!(read_from(r#""session.guest-invites""#));
+        assert!(read_from(r#""session.guests""#));
+        assert!(!read_from(r#""library""#));
+    }
 
+    #[test]
+    fn transient_errors_back_off_and_a_missing_route_ends_the_reads() {
+        let now = Instant::now();
         // Transient errors back off exponentially and reset cleanly on recovery.
         let mut transient = Guests::default();
         transient.answered(GuestsAnswer::Read(Err("timeout".into())), now);

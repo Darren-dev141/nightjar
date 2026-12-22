@@ -4,7 +4,7 @@
 
 ## What do I need?
 
-A device with Android 7.1 or newer, Windows 10 or 11, x86-64 Linux with glibc 2.35 or newer, Linux on ARM64, or macOS 13 or newer; a PC running a Moonlight-compatible host such as Sunshine, Apollo, Vibepollo or Rubylight; and a network between them. Start with the [quick start](quick-start.md). Some features, such as PyroWave, the HDR formats and audio passthrough, have further device or host requirements, listed with each feature.
+A device with Android 7.1 or newer, Windows 10 or 11, x86-64 Linux with glibc 2.35 or newer, Linux on ARM64, macOS 13 or newer, iOS or iPadOS 16 or newer, Apple TV 4K with tvOS 17 or newer, or an LG TV with webOS 5 or newer (webOS 4.4 has [its own package](webos.md) when the release includes it); a PC running a Moonlight-compatible host such as Sunshine, Apollo, Vibepollo or Rubylight; and a network between them. Start with the [quick start](quick-start.md). Some features, such as PyroWave, the HDR formats and audio passthrough, have further device or host requirements, listed with each feature.
 
 ## Does Nightjar run the game on this device?
 
@@ -48,7 +48,7 @@ Start with the automatic codec and the default upscaling. Change them only after
 
 ## Why do I see banding in gradients and skies?
 
-8-bit video can show visible steps in smooth gradients. If the screen has no HDR, or you keep HDR off, turn on **Less color banding** (**Settings → Video**). It needs a Main10 HEVC or AV1 decoder on this device and a PC that offers 10-bit; otherwise the stream stays 8-bit and Nightjar says so. The PC's display must be in SDR. See [HDR and color](video-and-latency.md#hdr-and-color).
+8-bit video can show visible steps in smooth gradients. If the screen has no HDR, or you keep HDR off, turn on **10-bit SDR color** (**Settings → Video**). It needs a Main10 HEVC or AV1 decoder on this device and a PC that offers 10-bit; otherwise the stream stays 8-bit and Nightjar says so. The PC's display must be in SDR. See [HDR and color](video-and-latency.md#hdr-and-color).
 
 ## Is the overlay latency the delay I feel?
 

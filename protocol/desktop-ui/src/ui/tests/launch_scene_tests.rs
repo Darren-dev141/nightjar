@@ -14,6 +14,96 @@ fn interrupted() -> (Frames, ConnectingView) {
     (f, launch)
 }
 
+/// The player lets go: longer than the presses meant for the game keep the reconnect.
+fn rest(f: &mut Frames) {
+    for _ in 0..22 {
+        assert!(f.frame(Vec::new()).is_empty());
+    }
+}
+
+#[test]
+fn presses_meant_for_the_dropped_game_do_not_stop_the_reconnect() {
+    let (mut f, launch) = interrupted();
+    for key in [Key::Enter, Key::Escape, Key::Space, Key::Enter] {
+        assert!(f.press(key).is_empty(), "{key:?} was for the game");
+    }
+    rest(&mut f);
+    assert!(matches!(
+        f.press(Key::Enter).as_slice(),
+        [Command::CancelConnect]
+    ));
+
+    // The stream came back and dropped again much later, with no frame of the launcher between.
+    f.time += 600.0;
+    f.connecting = Some(launch);
+    assert!(f.press(Key::Escape).is_empty());
+    rest(&mut f);
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelConnect]
+    ));
+}
+
+#[test]
+fn a_player_who_keeps_pressing_gets_out_of_the_reconnect_after_five_seconds() {
+    let (mut f, _) = interrupted();
+    let dropped = f.time;
+    // A press every 0.4 seconds.
+    let press = |f: &mut Frames| {
+        let commands = f.frame(tap_key(Key::Escape).to_vec());
+        for _ in 0..7 {
+            assert!(f.frame(Vec::new()).is_empty());
+        }
+        commands
+    };
+    while f.time - dropped < 4.0 {
+        assert!(press(&mut f).is_empty());
+    }
+    let stopped = (0..4).any(|_| matches!(press(&mut f).as_slice(), [Command::CancelConnect]));
+    assert!(stopped, "still in the scene {} s later", f.time - dropped);
+}
+
+#[test]
+fn a_dialog_that_ends_the_reconnect_outlasts_the_presses_meant_for_the_game() {
+    let (mut f, launch) = interrupted();
+    // Long after the last press, too: the dialog comes up under the next one.
+    rest(&mut f);
+    f.connecting = None;
+    f.l.reconnecting = false;
+    f.l.ask_after(Dialog::NowPlaying {
+        host: launch.host_id,
+        app: launch.app_id,
+        device: "Phone".into(),
+    });
+    f.settle();
+    for key in [Key::Enter, Key::Escape, Key::Enter] {
+        f.press(key);
+        assert!(matches!(f.l.dialog, Dialog::NowPlaying { .. }), "{key:?}");
+    }
+    for _ in 0..22 {
+        f.frame(Vec::new());
+    }
+    f.press(Key::Enter);
+    assert!(f.no_dialog(), "OK has the focus and closes it");
+
+    // A dialog of the launcher's own takes the first press.
+    f.l.ask(Dialog::NowPlaying {
+        host: launch.host_id,
+        app: launch.app_id,
+        device: "Phone".into(),
+    });
+    f.settle();
+    f.press(Key::Enter);
+    assert!(f.no_dialog());
+}
+
+#[test]
+fn a_click_stops_the_reconnect_at_once() {
+    let (mut f, _) = interrupted();
+    let commands = click_in_dialog(&mut f, "Stop reconnecting");
+    assert!(matches!(commands.as_slice(), [Command::CancelConnect]));
+}
+
 #[test]
 fn the_interruption_survives_the_workers_stage_changes_until_cancelled() {
     let (mut f, mut launch) = interrupted();
@@ -47,6 +137,7 @@ fn the_interruption_survives_the_workers_stage_changes_until_cancelled() {
         );
     }
     for key in [Key::Enter, Key::Escape] {
+        rest(&mut f);
         let events = f.l.controller_key(&f.ctx, key);
         assert!(matches!(
             f.frame(events).as_slice(),
@@ -80,7 +171,7 @@ fn a_start_says_how_to_open_the_control_center() {
     f.settle();
     assert!(!shows(&f, hint), "{:?}", f.drawn);
     f.l.reconnecting = false;
-    f.size = vec2(640.0, 230.0);
+    f.size = vec2(640.0, 190.0);
     f.settle();
     assert!(!shows(&f, hint), "{:?}", f.drawn);
     for word in ["Racing Game", "Checking network profile", "Cancel"] {
@@ -110,6 +201,17 @@ fn reconnect_failure_does_not_offer_to_start_another_game_or_quit() {
         f.ctx.memory(|m| m.focused()),
         Some(Id::unique("launch-retry"))
     );
+    let access = f.access.as_ref().unwrap();
+    let focused = access.nodes.iter().find(|(id, _)| *id == access.focus);
+    assert_eq!(
+        focused.unwrap().1.description(),
+        Some("Connection interrupted. The PC could not be reached."),
+        "a screen reader hears why on the focused button"
+    );
+    // A press still meant for the game leaves the card up.
+    assert!(f.press(Key::Escape).is_empty());
+    assert!(!f.no_dialog());
+    rest(&mut f);
     assert!(matches!(
         f.frame(tap_key(Key::Enter).to_vec()).as_slice(),
         [Command::RetryLaunch]
@@ -149,6 +251,7 @@ fn a_stream_that_ended_with_an_error_offers_the_way_back_to_it() {
 #[test]
 fn backing_out_wins_if_an_activation_arrives_in_the_same_frame() {
     let (mut f, launch) = interrupted();
+    rest(&mut f);
     let both = || [tap_key(Key::Escape), tap_key(Key::Enter)].concat();
     assert!(matches!(
         f.frame(both()).as_slice(),
@@ -157,7 +260,9 @@ fn backing_out_wins_if_an_activation_arrives_in_the_same_frame() {
     f.connecting = None;
     f.l.start_failed(launch, "The PC could not be reached.", None);
     f.settle();
+    rest(&mut f);
     assert!(f.frame(both()).is_empty());
+    assert!(f.no_dialog(), "Back closed the card");
     assert!(f.no_dialog());
 }
 

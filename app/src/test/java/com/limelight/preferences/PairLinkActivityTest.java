@@ -324,4 +324,26 @@ public class PairLinkActivityTest {
             assertNull(LinkGate.takeConfirmed());
         }
     }
+
+    @Test
+    public void aQuestionComesBackAfterAConfigurationChangeAndOnlyWhileUnanswered() {
+        Intent opened = opening(LINK);
+        try (var controller = Robolectric.buildActivity(PairLinkActivity.class, opened).setup()) {
+            AlertDialog first = shownDialog();
+            String question = message(first);
+            // Android hands the new screen the emptied intent of the old one. Robolectric hands it the first one.
+            opened.setAction(null).setData(null);
+            controller.recreate();
+            AlertDialog again = shownDialog();
+            assertFalse(first.isShowing());
+            assertTrue(again.isShowing());
+            assertEquals(question, message(again));
+            assertFalse("the delay starts again", again.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+
+            again.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            ShadowLooper.idleMainLooper();
+            assertTrue(controller.get().isFinishing());
+            assertFalse(LinkGate.hasWaiting());
+        }
+    }
 }

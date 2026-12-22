@@ -1,12 +1,36 @@
 //! Keyboard, mouse, touch and controller events while streaming.
 
 use super::*;
+use nightjar_core::input::queue::{InputKind, LATE_INPUT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct KeyInput {
     pub(super) code: u16,
     pub(super) modifiers: u8,
     pub(super) flags: u8,
+}
+
+/// What a player did with an event, and its age, when it waited long enough to be felt: for the
+/// log a problem report carries. An event without a time of its own has none.
+pub(super) fn late_event(
+    kind: SDL_EventType,
+    at_ns: u64,
+    now_ns: u64,
+) -> Option<(InputKind, Duration)> {
+    let kind = match kind {
+        SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => InputKind::Key,
+        SDL_EVENT_TEXT_INPUT => InputKind::Text,
+        SDL_EVENT_MOUSE_MOTION => InputKind::MouseMove,
+        SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => InputKind::MouseButton,
+        SDL_EVENT_MOUSE_WHEEL => InputKind::Wheel,
+        SDL_EVENT_GAMEPAD_AXIS_MOTION
+        | SDL_EVENT_GAMEPAD_BUTTON_DOWN
+        | SDL_EVENT_GAMEPAD_BUTTON_UP => InputKind::Controller,
+        SDL_EVENT_FINGER_DOWN | SDL_EVENT_FINGER_UP | SDL_EVENT_FINGER_MOTION => InputKind::Touch,
+        _ => return None,
+    };
+    let age = Duration::from_nanos(now_ns.saturating_sub(at_ns));
+    (at_ns != 0 && age >= LATE_INPUT).then_some((kind, age))
 }
 
 /// Swaps macOS Command (`LGUI`/`RGUI`) and Option (`LALT`/`RALT`) scancodes and held modifier
@@ -205,6 +229,7 @@ impl Streaming {
     pub(super) fn direct_rules(&self, window: *mut SDL_Window) -> direct_motion::Rules {
         // SAFETY: a live window.
         let focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
+        let pads_focused = crate::handheld::overlay::controllers_here(focused);
         // A microphone-only session sends the PC no input at all.
         let ours = self.captured
             && self.focused
@@ -228,8 +253,8 @@ impl Streaming {
                 && self.facts.role != AppRole::RemoteMonitor
                 && self.settings.controllers
                 && !self.plan.mic_only
-                && (focused || self.settings.background_controllers),
-            pads_local_actions: local_controller_action_allowed(focused),
+                && (pads_focused || self.settings.background_controllers),
+            pads_local_actions: local_controller_action_allowed(pads_focused),
         }
     }
 
@@ -273,6 +298,17 @@ impl Streaming {
         renderer: *mut SDL_Renderer,
         pads: &mut Gamepads,
     ) {
+        // SAFETY: every event starts with its type and timestamp, on SDL's clock.
+        let (kind, at, now) = unsafe {
+            (
+                SDL_EventType(event.r#type),
+                event.common.timestamp,
+                SDL_GetTicksNS(),
+            )
+        };
+        if let Some((kind, age)) = late_event(kind, at, now) {
+            self.session.input(|q| q.note_arrival(kind, age));
+        }
         self.handle_event(event, window, renderer, pads);
         // Automatic mouse mode: motion queued behind this click as relative input started.
         self.motion_after_click(event);
@@ -371,16 +407,9 @@ impl Streaming {
                     #[cfg(target_os = "macos")]
                     self.direct_motion.set_mac_system_keys(window, false);
                     self.focused = false;
-                    self.guide_menu = false;
                     self.audio_follows_focus(false);
                     self.raise_all_keys_with_pad_mask(pads.active_mask());
-                    if !self.settings.background_controllers {
-                        pads.stop_rumble();
-                        self.session.input(|q| pads.release(q));
-                    } else {
-                        pads.clear_local_chords(self.curtain_down());
-                    }
-                    self.guide_waiting = pads.guide_waiting();
+                    self.controllers_lost(pads);
                     if self.captured {
                         self.set_capture(window, false);
                         self.captured = true; // recapture on focus
@@ -947,11 +976,12 @@ impl Streaming {
                     // A controller event the input filter applied while the loop waited in the
                     // present: only its action is left.
                     let acted = direct_motion::acted(event);
-                    let focused = SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0;
-                    let allowed = self.facts.role != AppRole::RemoteMonitor
-                        && self.settings.controllers
-                        && (focused || self.settings.background_controllers);
-                    if acted.is_none() && !allowed {
+                    let ControllerGate { stream, focused } = controller_gate(
+                        SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0,
+                        self.sends_controllers(),
+                        self.settings.background_controllers,
+                    );
+                    if acted.is_none() && !stream {
                         return;
                     }
                     if launch_curtain::pad_input(kind) && self.curtain_down() && !self.menu_visible

@@ -6,10 +6,53 @@ use std::ffi::c_void;
 unsafe extern "C" {
     fn nj_begin_latency_activity() -> *mut c_void;
     fn nj_end_latency_activity(token: *mut c_void);
+    fn nj_apple_thermal_state() -> i32;
+}
+
+/// How hard heat presses on this Mac, iPhone, iPad or Apple TV, in the system's own word.
+pub(super) fn heat() -> nightjar_policy::power::Heat {
+    // SAFETY: a plain query, safe on any thread.
+    nightjar_policy::power::Heat::from_apple(unsafe { nj_apple_thermal_state() })
+}
+
+/// `NJMacBattery` in macos_activity.m.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+#[derive(Default)]
+struct MacBattery {
+    percent: i64,
+    milliamps: i64,
+    millivolts: i64,
+    left_mah: i64,
+    plugged_in: bool,
+}
+
+/// The Mac's battery; nothing on one without.
+#[cfg(target_os = "macos")]
+pub(super) fn battery() -> nightjar_policy::power::Reading {
+    let mut battery = MacBattery::default();
+    // SAFETY: `battery` is the C struct, writable for the call.
+    if !unsafe { nj_macos_battery(&mut battery) } {
+        return nightjar_policy::power::Reading::default();
+    }
+    let on_battery = !battery.plugged_in;
+    let milli = |milliamps: i64| {
+        u32::try_from(milliamps.checked_mul(battery.millivolts)? / 1000)
+            .ok()
+            .filter(|value| *value > 0)
+    };
+    nightjar_policy::power::Reading {
+        percent: u8::try_from(battery.percent).ok().filter(|p| *p <= 100),
+        on_battery,
+        draw_mw: milli(battery.milliamps.saturating_neg()).filter(|_| on_battery),
+        left_mwh: milli(battery.left_mah),
+        ..nightjar_policy::power::Reading::default()
+    }
 }
 
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
+    fn nj_macos_battery(out: *mut MacBattery) -> bool;
     fn nj_macos_input_monitoring_access() -> i32;
     fn nj_macos_request_input_monitoring_access() -> bool;
     fn nj_macos_microphone_status() -> i32;

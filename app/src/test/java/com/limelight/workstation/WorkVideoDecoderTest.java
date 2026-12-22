@@ -37,6 +37,7 @@ public class WorkVideoDecoderTest {
         Surface surface;
         boolean configureFails;
         boolean queueResult = true;
+        boolean inputRoom = true;
         boolean deferOutput;
         int queueCalls;
         int releaseCalls;
@@ -57,10 +58,15 @@ public class WorkVideoDecoderTest {
         }
 
         @Override
+        public boolean hasInputRoom() {
+            return inputRoom;
+        }
+
+        @Override
         public boolean queueAccessUnit(@NonNull byte[] data, int offset, int length,
                                        long presentationTimeUs, boolean keyFrame) {
             queueCalls++;
-            if (!queueResult) return false;
+            if (!queueResult || !inputRoom) return false;
             keyFlags.add(keyFrame);
             queued.add(Arrays.copyOfRange(data, offset, offset + length));
             readyPts.addLast(presentationTimeUs);
@@ -185,6 +191,55 @@ public class WorkVideoDecoderTest {
         assertEquals(2560, third.width);
         assertEquals(1440, third.height);
         assertEquals(1, second.releaseCalls);
+        assertFalse(decoder.isBlanked());
+    }
+
+    /** A full decoder gets time; one that never takes anything again is opened anew. */
+    @Test
+    public void aFullDecoderIsBusyForAWhileAndThenStuck() {
+        FakeFactory factory = new FakeFactory();
+        int[] keyframes = {0};
+        WorkVideoDecoder decoder = new WorkVideoDecoder(factory, () -> keyframes[0]++);
+        decoder.setSurface(7, surface());
+        assertTrue("nothing is open yet", decoder.acceptsFrame(0));
+        decoder.decode(frame(7, "h264", 1280, 720, true, 1, "idr"));
+        FakeSink sink = factory.last();
+        int asked = keyframes[0];
+
+        long second = 1_000_000_000L;
+        sink.inputRoom = false;
+        assertFalse(decoder.acceptsFrame(second));
+        assertFalse(decoder.acceptsFrame(second + 499_000_000L));
+        sink.inputRoom = true;
+        assertTrue(decoder.acceptsFrame(second + 499_500_000L));
+        sink.inputRoom = false;
+        assertFalse("the wait starts over", decoder.acceptsFrame(2 * second));
+        assertEquals(0, sink.releaseCalls);
+
+        assertTrue(decoder.acceptsFrame(2 * second + 500_000_000L));
+        decoder.decode(frame(7, "h264", 1280, 720, false, 2, "delta"));
+        assertEquals(1, sink.releaseCalls);
+        assertEquals(asked + 1, keyframes[0]);
+        assertTrue(decoder.acceptsFrame(2 * second + 500_000_001L));
+    }
+
+    /** As in a split-screen animation: the surface goes before the keyframe it asked for arrives. */
+    @Test
+    public void aSurfaceAfterOneThatWentEarlyAsksForItsOwnKeyframe() {
+        FakeFactory factory = new FakeFactory();
+        int[] keyframes = {0};
+        WorkVideoDecoder decoder = new WorkVideoDecoder(factory, () -> keyframes[0]++);
+        decoder.setSurface(7, surface());
+        assertEquals(1, keyframes[0]);
+        decoder.removeSurface(7);
+        decoder.decode(frame(7, "h264", 1280, 720, true, 1, "too late"));
+        assertTrue(factory.sinks.isEmpty());
+
+        decoder.setSurface(7, surface());
+        assertEquals(2, keyframes[0]);
+        decoder.decode(frame(7, "h264", 1280, 720, false, 2, "delta"));
+        assertEquals("once is enough", 2, keyframes[0]);
+        decoder.decode(frame(7, "h264", 1280, 720, true, 3, "idr"));
         assertFalse(decoder.isBlanked());
     }
 

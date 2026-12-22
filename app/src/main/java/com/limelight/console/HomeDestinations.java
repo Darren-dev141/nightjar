@@ -53,6 +53,34 @@ public final class HomeDestinations {
     public interface SessionFactory {
         WorkSessionController create(Activity activity, ComputerDetails pc,
                                      WorkSessionController.Host host);
+
+        /** The session of the screen this one replaced goes on here: what follows it moves along. */
+        default void moved(WorkSessionController session, ComputerDetails pc) { }
+    }
+
+    /** Where a session finds the home screen: the one in front, or none while Android recreates it. */
+    static final class SessionHost implements WorkSessionController.Host {
+        private HomeDestinations screen;
+
+        SessionHost(HomeDestinations screen) {
+            this.screen = screen;
+        }
+
+        @Override public void bindWorkState(WorkHostState state) {
+            if (screen != null) screen.workView.bindHostState(state);
+        }
+        @Override public WorkToolbar toolbar() {
+            return screen == null ? null : screen.workView.workToolbar();
+        }
+        @Override public WorkWindowSwitcher windowSwitcher() {
+            return screen == null ? null : screen.workView.windowSwitcher();
+        }
+        @Override public WorkSurfaceHost primarySurfaceHost() {
+            return screen == null ? null : screen.workView.primarySurfaceHost();
+        }
+        @Override public Context context() {
+            return screen == null ? null : screen.activity;
+        }
     }
 
     private final Activity activity;
@@ -69,23 +97,8 @@ public final class HomeDestinations {
     private SessionFactory sessionFactory;
     private WorkSessionController controller;
     private String controllerUuid;
-    private final WorkSessionController.Host sessionHost = new WorkSessionController.Host() {
-        @Override public void bindWorkState(WorkHostState state) {
-            workView.bindHostState(state);
-        }
-        @Override public WorkToolbar toolbar() {
-            return workView.workToolbar();
-        }
-        @Override public WorkWindowSwitcher windowSwitcher() {
-            return workView.windowSwitcher();
-        }
-        @Override public WorkSurfaceHost primarySurfaceHost() {
-            return workView.primarySurfaceHost();
-        }
-        @Override public Context context() {
-            return activity;
-        }
-    };
+    private SessionHost sessionHost = new SessionHost(this);
+    private final KeptWorkSession kept;
     private String uuid;
     private boolean listening;
     private boolean available;
@@ -105,6 +118,7 @@ public final class HomeDestinations {
         this.current = current;
         this.changed = changed;
         this.actions = actions == null ? new Actions() { } : actions;
+        kept = KeptWorkSession.of(activity);
         // Kept out of settings, sync, saved instance state and the host's data.
         choices = activity.getSharedPreferences("home_destinations", Context.MODE_PRIVATE);
         tabs = activity.findViewById(R.id.shell_bar_items);
@@ -176,6 +190,7 @@ public final class HomeDestinations {
         preferWork = explicitWork && !explicitGames;
         listening = true;
         KnownCapabilities.observe(observer);
+        kept.screenResumed();
         refresh();
         if (controller != null && showingWork) controller.onResume();
     }
@@ -184,9 +199,20 @@ public final class HomeDestinations {
         listening = false;
         KnownCapabilities.removeObserver(observer);
         WorkFilePickerFragment picker = WorkFilePickerFragment.find(activity);
-        if (picker != null && picker.isPickInFlight() && controller != null) {
-            // Retain the authorized session attachment across the external SAF document picker
-            // while still immediately blanking video and stopping mic/audio/clipboard/polling.
+        WorkSubViews subViews = workView.workSubViews();
+        boolean answerDue = picker != null && picker.isPickInFlight()
+                || subViews != null && subViews.isAskingForPermission();
+        if (activity.isChangingConfigurations()) {
+            if (keepSession()) return;
+        } else if (answerDue) {
+            kept.hold();
+        } else {
+            kept.end();
+        }
+        if (answerDue && controller != null) {
+            // Retain the authorized session attachment across the external SAF document picker or
+            // Android's permission dialog, while still immediately blanking video and stopping
+            // mic/audio/clipboard/polling.
             controller.onPause();
             return;
         }
@@ -200,6 +226,8 @@ public final class HomeDestinations {
     public void destroy() {
         listening = false;
         KnownCapabilities.removeObserver(observer);
+        // Recreated while a file picker or permission dialog was in front: that pause was no farewell yet.
+        if (activity.isChangingConfigurations()) keepSession();
         clearPanel();
         releaseSessionController();
         if (workView.hostState() != null) workView.bindHostState(null);
@@ -322,6 +350,7 @@ public final class HomeDestinations {
             return;
         }
         preferGames = false;
+        if (!selectWork) kept.end();
         preferWork = false;
         choices.edit().putBoolean(uuid, selectWork).apply();
         display(true, selectWork, pc);
@@ -348,6 +377,7 @@ public final class HomeDestinations {
             releaseSessionController();
         }
         boolean agent = agentOffered(pc);
+        if (controller == null) resumeKeptSession(pc);
         if (controller == null) {
             if (sessionFactory != null) {
                 try {
@@ -372,6 +402,38 @@ public final class HomeDestinations {
         } else {
             controller.setWorkstationAgentAdvertised(agent);
         }
+    }
+
+    /**
+     * Android recreates this screen for a new font, language, dark mode or form. An attached session doesn't end with it:
+     * it waits, paused, for the new screen.
+     */
+    private boolean keepSession() {
+        if (controller == null || !controller.state().hasAttachment()) return false;
+        clearPanel();
+        if (!controller.isPaused()) controller.onPause();
+        controller.bindPrimarySurfaceHost(null);
+        kept.keep(new KeptWorkSession.Held(controller, controllerUuid, sessionHost));
+        sessionHost.screen = null;
+        controller = null;
+        controllerUuid = null;
+        workView.bindHostState(null);
+        return true;
+    }
+
+    /** The other end of {@link #keepSession}: the new screen shows the PC again. */
+    private void resumeKeptSession(ComputerDetails pc) {
+        KeptWorkSession.Held session = kept.take(pc.uuid);
+        if (session == null) return;
+        controller = session.controller;
+        controllerUuid = pc.uuid;
+        sessionHost = session.host;
+        sessionHost.screen = this;
+        workView.bindHostState(controller.state());
+        controller.onHostRecreated();
+        if (sessionFactory != null) sessionFactory.moved(controller, pc);
+        controller.onResume();
+        if (activity.hasWindowFocus()) controller.onFocusGained();
     }
 
     private void releaseSessionController() {

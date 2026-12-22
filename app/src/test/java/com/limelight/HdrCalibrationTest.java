@@ -130,6 +130,41 @@ public class HdrCalibrationTest {
         assertEquals(1000, fallStep.maxRaw);
     }
 
+    /** Next is the only way on by touch: long labels, a saved calibration and large text must leave it on the screen. */
+    @Test
+    @Config(qualifiers = "de-w360dp-h740dp-port-xhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void nextStaysOnANarrowScreen() {
+        assertEveryButtonIsOnTheScreen();
+    }
+
+    @Test
+    @Config(qualifiers = "de-w740dp-h360dp-land-xhdpi", fontScale = 1.5f)
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void nextStaysOnALowScreenWithLargeText() {
+        assertEveryButtonIsOnTheScreen();
+    }
+
+    private static void assertEveryButtonIsOnTheScreen() {
+        try (ActivityController<HdrCalibrationActivity> controller =
+                     Robolectric.buildActivity(HdrCalibrationActivity.class).setup().visible()) {
+            HdrCalibrationActivity activity = controller.get();
+            activity.findViewById(R.id.hdr_cal_clear).setVisibility(View.VISIBLE);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            View root = activity.findViewById(R.id.hdr_cal_root);
+            for (int id : new int[] {R.id.hdr_cal_fine_down, R.id.hdr_cal_fine_up, R.id.hdr_cal_back,
+                    R.id.hdr_cal_reset, R.id.hdr_cal_enter_values, R.id.hdr_cal_clear, R.id.hdr_cal_next}) {
+                android.widget.TextView button = activity.findViewById(id);
+                android.graphics.Rect seen = new android.graphics.Rect();
+                assertTrue(button.getText().toString(), button.getLocalVisibleRect(seen));
+                assertEquals(button.getText().toString(), button.getWidth(), seen.width());
+                assertEquals(button.getText().toString(), button.getHeight(), seen.height());
+                assertEquals("on one line: " + button.getText(), 1, button.getLineCount());
+            }
+            assertTrue(root.getHeight() > 0);
+        }
+    }
+
     @Test
     public void activitySupportsDpadGamepadSteppingSaveReloadAndClear() {
         try (ActivityController<HdrCalibrationActivity> controller =
@@ -138,6 +173,8 @@ public class HdrCalibrationTest {
             assertEquals(HdrCalibrationStore.STEP_MIN_LUMINANCE, activity.currentStep());
             assertEquals(5, activity.currentVolume().minMillinits);
             assertEquals(View.GONE, activity.findViewById(R.id.hdr_cal_clear).getVisibility());
+            assertEquals("TalkBack names the slider", activity.getString(R.string.hdr_calibration_step_min_title),
+                    String.valueOf(activity.findViewById(R.id.hdr_cal_slider).getContentDescription()));
 
             // Fine (+1 millinit below 20) and coarse (+10 millinits below 50) stepping via D-pad / shoulder buttons.
             assertTrue(activity.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT,

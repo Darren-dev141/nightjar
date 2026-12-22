@@ -15,6 +15,11 @@ fn a_pc_added_by_address_is_paired_once_it_answers() {
         step(Some((Online, false)), false, true, false),
         AddedStep::Pair
     );
+    // The PC forgot this device: it reads as paired until it answers.
+    assert_eq!(
+        step(Some((Online, true)), true, true, false),
+        AddedStep::Wait
+    );
     // One already in the list keeps its old state until this check is over.
     assert_eq!(
         step(Some((Offline, false)), true, true, false),
@@ -26,10 +31,23 @@ fn a_pc_added_by_address_is_paired_once_it_answers() {
     );
     assert_eq!(
         step(Some((Offline, false)), false, true, false),
-        AddedStep::NoAnswer
+        if cfg!(target_vendor = "apple") {
+            AddedStep::Wait
+        } else {
+            AddedStep::NoAnswer
+        }
     );
     assert_eq!(
         step(Some((Unknown, false)), true, true, true),
+        AddedStep::NoAnswer
+    );
+    // Added again because it is away: the player learns that it did not answer.
+    assert_eq!(
+        step(Some((Offline, true)), true, true, false),
+        AddedStep::Wait
+    );
+    assert_eq!(
+        step(Some((Offline, true)), false, true, true),
         AddedStep::NoAnswer
     );
     // Paired already, removed again, or the player opened something else meanwhile.
@@ -42,6 +60,34 @@ fn a_pc_added_by_address_is_paired_once_it_answers() {
         step(Some((Online, false)), false, false, false),
         AddedStep::Done
     );
+}
+
+/// Without Local Network access an iPhone or iPad reaches no address and says nothing of it.
+#[test]
+fn a_silent_address_names_the_iphones_permission_until_a_pc_answered() {
+    use nightjar_desktop_config::failure_text::{added_pc_silent_text, no_pc_there_text};
+    let text = added_pc_silent_text(true, false);
+    assert!(text.starts_with(no_pc_there_text()), "{text}");
+    assert!(text.contains("Local Network"), "{text}");
+    assert_eq!(added_pc_silent_text(true, true), no_pc_there_text());
+    assert_eq!(added_pc_silent_text(false, false), no_pc_there_text());
+}
+
+/// The toast and the card beside it name the same cause.
+#[test]
+fn an_added_address_where_another_pc_answers_is_not_called_silent() {
+    use nightjar_desktop_config::failure_text::{added_pc_silent_text, no_pc_there_text};
+    for ios in [false, true] {
+        assert_eq!(
+            no_answer_text(Some(hosts::ANOTHER_PC_ANSWERS), ios, false),
+            tr(hosts::ANOTHER_PC_ANSWERS)
+        );
+        assert_eq!(
+            no_answer_text(Some("The PC did not answer."), ios, false),
+            added_pc_silent_text(ios, false)
+        );
+    }
+    assert_eq!(no_answer_text(None, false, false), no_pc_there_text());
 }
 
 #[test]
@@ -1328,6 +1374,46 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
         resume_bitrate_kbps: None,
         resume_quality: None,
     };
+    // Reached through a router's port 50000, the PC's stream still uses the ports beside its own.
+    plan.record.http_port = 50_000;
+    assert_eq!(plan.http_port(), 47_989);
+    plan.info.external_port = 0;
+    assert_eq!(plan.http_port(), 50_000);
+
+    // A bitrate set in the stream can be kept, unless the next start would not take it.
+    assert_eq!(plan.start_bitrate(0, false), None, "none was set");
+    let settings = plan.settings.clone();
+    plan.settings.bitrate_kbps = 60_000;
+    plan.bitrate_before_manual = Some(settings.bitrate_kbps);
+    let offered = Some(stream::StartBitrate::Offered);
+    assert_eq!(plan.start_bitrate(60_000, false), offered);
+    assert_eq!(
+        plan.start_bitrate(48_000, false),
+        None,
+        "the Doctor's trial"
+    );
+    assert_eq!(
+        plan.start_bitrate(60_000, true),
+        None,
+        "PyroWave has its own"
+    );
+    plan.network.metered = true;
+    assert_eq!(plan.start_bitrate(60_000, false), offered);
+    plan.bitrate_limit_kbps = 20_000;
+    assert_eq!(
+        plan.start_bitrate(60_000, false),
+        None,
+        "the limit lowers it"
+    );
+    plan.network.metered = false;
+    plan.bitrate_before_manual = Some(60_000);
+    assert_eq!(
+        plan.start_bitrate(60_000, false),
+        Some(stream::StartBitrate::Kept(60_000))
+    );
+    plan.settings = settings;
+    plan.bitrate_before_manual = None;
+
     // Reconnect takes the menu's values along; a start that never streamed has none.
     assert!(StreamKept::of(&plan).menu.is_none());
     plan.reconnecting = true;
@@ -1337,6 +1423,14 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
     let mut again = config::Settings::default();
     kept.menu.expect("a stream ran").apply(&mut again);
     assert!(kept.muted && again.video_scaling == config::VideoScaling::Fill);
+    // A Reconnect that fails before a picture keeps them for the next one.
+    plan.reconnecting = false;
+    let mut again = config::Settings::default();
+    let menu = kept.after(&plan).menu;
+    menu.expect("kept through a failed start").apply(&mut again);
+    assert_eq!(again.video_scaling, config::VideoScaling::Fill);
+    assert!(StreamKept::default().after(&plan).menu.is_none());
+    plan.reconnecting = true;
 
     assert!(plan.vrr);
     assert_eq!(plan.pacing, PacingMode::HostTimes);

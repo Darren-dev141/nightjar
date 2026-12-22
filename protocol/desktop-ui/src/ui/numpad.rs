@@ -13,7 +13,7 @@ use egui::{Align, Context, Id, Key, Layout, RichText, vec2};
 
 use crate::strings::{tr, trf};
 use crate::theme::{ON_SURFACE, ON_SURFACE_VARIANT, regular, semibold, text};
-use crate::ui::{Tone, modal, pin_key, primary_button, quiet_button};
+use crate::ui::{Tone, modal, name_dialog, pin_key, primary_button, quiet_button};
 
 /// Synthetic egui key emitted by the launcher when Left Trigger (LT) crosses its press threshold.
 pub const KEY_TRIGGER_LEFT: Key = Key::F13;
@@ -287,10 +287,12 @@ pub fn show(ctx: &Context) {
         modal(ctx, "controller-numpad-modal", |ui| {
             ui.set_min_width(300.0);
             ui.vertical_centered(|ui| {
-                ui.label(
-                    RichText::new(tr("Enter value"))
-                        .font(semibold(text::SECTION))
-                        .color(ON_SURFACE),
+                name_dialog(
+                    ui.label(
+                        RichText::new(tr("Enter value"))
+                            .font(semibold(text::SECTION))
+                            .color(ON_SURFACE),
+                    ),
                 );
                 ui.label(
                     RichText::new(trf("Range: {}", &[&state.range_label()]))

@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR di Android: non disponibile su questa versione di Android o questo schermo. Viene richiesta la frequenza massima; i fotogrammi attendono comunque il prossimo aggiornamento.</string>
     <string name="stream_host_action_failed">Azione del PC non riuscita: %1$s</string>
     <string name="stream_quit_on_leave_failed">Impossibile chiudere %1$s sul PC, quindi è ancora in esecuzione. %2$s</string>
-    <string name="host_launch_permission_denied">Consenti a questo dispositivo di avviare app nell’interfaccia web del PC.</string>
+    <string name="host_launch_permission_denied">Questo dispositivo può solo unirsi a un gioco già in esecuzione su questo PC. Per avviare o chiudere giochi da qui, consentigli di avviare app nell’interfaccia web del PC.</string>
     <string name="videoformat_pyrowave">PyroWave (richiede supporto del PC)</string>
     <string name="settings">Impostazioni</string>
     <string name="settings_navigate_up">Torna su</string>
@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Salvataggio clip…</string>
     <string name="stream_dvr_clip_saved">Clip salvata (%1$d s, %2$s)</string>
     <string name="stream_dvr_recording_saved">Registrazione salvata (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Il replay istantaneo è disattivato sul PC host. Attiva Stream DVR nelle impostazioni del PC host per salvare le clip.</string>
-    <string name="stream_dvr_reason_pyrowave">Non è possibile salvare clip durante lo streaming con PyroWave. Passa a H.264, HEVC o AV1 per usare Stream DVR.</string>
+    <string name="stream_dvr_reason_disabled">Il replay istantaneo è disattivato sul PC host. Attiva “Instant replay &amp; clips” nelle impostazioni del PC host per salvare le clip.</string>
+    <string name="stream_dvr_reason_pyrowave">Non è possibile salvare clip durante lo streaming con PyroWave. Passa a H.264, HEVC o AV1 per usare “Instant replay &amp; clips”.</string>
     <string name="stream_dvr_reason_disk">Spazio libero su disco insufficiente sul PC host per salvare questa clip. Libera spazio o elimina le clip più vecchie.</string>
     <string name="stream_dvr_reason_no_keyframe">In attesa che lo stream acquisisca un fotogramma completo. Riprova a salvare tra un momento.</string>
     <string name="stream_dvr_reason_audio">Le clip richiedono l’audio Opus. Cambia il codec audio da passthrough a Opus per registrare clip.</string>
@@ -1118,7 +1118,15 @@
     <string name="low_latency_release_immediate">Immediato</string>
     <string name="tag_unused_fast_vsync_rate">Richiede FPS dello stream e schermo uguali</string>
     <string name="stream_ended_by_pc_error">Il PC ha terminato lo stream con un errore (%1$s). Controlla lo schermo del PC e la sua app di streaming, poi riconnettiti.</string>
-    <string name="library_unpaired">%1$s non riconosce più questo dispositivo. Associalo di nuovo per vedere i giochi.</string>
+    <string name="library_unpaired">%1$s non riconosce più questo dispositivo. Accoppialo di nuovo per vedere i giochi.</string>
+    <string name="backup_restore_not_saved">Non è stato possibile salvare alcune impostazioni su questo dispositivo, quindi il ripristino è incompleto. Libera spazio, poi ripristina di nuovo il backup.</string>
+    <string name="applist_quit_other_device_confirm">Un altro dispositivo ha questo gioco aperto.\nChiuderlo sul PC? I progressi non salvati vanno persi.</string>
     <string name="stream_bitrate_keep">D’ora in poi avvia con questo bitrate</string>
     <string name="stream_bitrate_kept">Il prossimo stream si avvia con %1$s</string>
+    <string name="pair_pc_says">Il PC dice: “%1$s”</string>
+    <string name="continue_here_explains_too">“Continua qui” sposta il gioco su questo dispositivo e termina lo stream su %1$s. “Trasmetti anche qui” lo mostra su entrambi i dispositivi.</string>
+    <string name="continue_here_explains_join">“Continua qui” sposta il gioco su questo dispositivo e termina lo stream su %1$s. Con “Unisciti” giochi insieme; potrebbe essere necessario farti entrare prima su %1$s.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s è in gioco su %2$s. Quello stream terminerà e i progressi non salvati andranno persi.</string>
+    <string name="title_av1_low_latency">Opzioni AV1 a bassa latenza</string>
+    <string name="summary_av1_low_latency">Controlla i flag a bassa latenza dei decoder AV1. Automatico li omette quando un decoder si è bloccato con essi; scegli Disattivato se AV1 ha l’audio ma non l’immagine.</string>
 </resources>

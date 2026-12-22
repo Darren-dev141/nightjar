@@ -1445,6 +1445,12 @@ type = "String"
 value = "checkbox_mute_on_focus_loss"
 
 [[android_const]]
+name = "DURING_CALLS_PREF_STRING"
+vis = "package"
+type = "String"
+value = "list_during_calls"
+
+[[android_const]]
 name = "DUAL_SCREEN_PREF_STRING"
 vis = "package"
 type = "String"
@@ -3546,6 +3552,16 @@ desktop_key = "mute_on_focus_loss"
 advice = "Enable to silence the stream while another app is in front: in split screen, in a freeform window or in picture-in-picture. The stream keeps running and the sound returns as soon as it is back in front; what plays meanwhile is not heard later. Applies to the next stream."
 
 [[android_setting]]
+key = "list_during_calls"
+category = "category_audio_settings"
+tier = "more"
+kind = "list"
+xml_default = "pause"
+scope = "global"
+picker = { array = "@array/during_calls_names", default_index = 0 }
+advice = "Pause keeps a private call away from the PC: while a call is on, this device plays no game sound and sends no microphone, and the stream says so with a Keep playing button for that call. Choose Keep playing for voice chat in an app on this device, such as Discord; Android may still give the microphone to that app alone. A phone call always pauses. Applies to the next stream."
+
+[[android_setting]]
 key = "checkbox_enable_audiofx"
 category = "category_audio_settings"
 tier = "more"
@@ -4056,7 +4072,16 @@ tier = "more"
 kind = "list"
 xml_default = "auto"
 scope = "global"
-advice = "Auto by default: every HEVC decoder gets the Android and vendor low-latency flags except non-Fire-TV Codec2 Amlogic decoders (`c2.amlogic`), where Auto omits those flags and disables HEVC reference-frame invalidation (notifying once on stream start) to avoid ~1 FPS display stalls; Fire TV and older `omx.amlogic` decoders keep the flags. On forces the flags on `c2.amlogic` decoders too (and restores HEVC RFI outside Fire TV), with a warning in the log. Off omits them on any device and disables HEVC reference-frame invalidation; choose Off if HEVC video shows artifacts, stutters, or freezes. H.264, AV1 and decoder performance hints keep their own settings. Off is stored in the older switch's key `checkbox_disable_hevc_low_latency` as true, so older saved values keep their meaning; this key only tells Auto from On. Applies to the next stream and decoder benchmark; changing it invalidates previous benchmark results."
+advice = "Auto by default: every HEVC decoder gets the Android and vendor low-latency flags except non-Fire-TV Codec2 Amlogic decoders (`c2.amlogic`), where Auto omits those flags and disables HEVC reference-frame invalidation (notifying once on stream start) to avoid ~1 FPS display stalls; Fire TV and older `omx.amlogic` decoders keep the flags. On forces the flags on `c2.amlogic` decoders too (and restores HEVC RFI outside Fire TV), with a warning in the log. Off omits them on any device and disables HEVC reference-frame invalidation; choose Off if HEVC video shows artifacts, stutters, or freezes. AV1 has its own setting; H.264 and decoder performance hints are not affected. Off is stored in the older switch's key `checkbox_disable_hevc_low_latency` as true, so older saved values keep their meaning; this key only tells Auto from On. Applies to the next stream and decoder benchmark; changing it invalidates previous benchmark results."
+
+[[android_setting]]
+key = "list_av1_low_latency_mode"
+category = "category_advanced_compatibility"
+tier = "more"
+kind = "list"
+xml_default = "auto"
+scope = "global"
+advice = "Shown only on devices with an AV1 decoder. Auto by default: AV1 decoders get the Android and vendor low-latency flags, and a decoder that hung with them goes without both from then on, also after an app update. On sends them again to such a decoder. Off never sends them; choose Off if AV1 has sound but no picture, stutters or freezes. A decoder may then hold frames back, which adds delay. Low-latency decoding switched off before 7.2.0 counts as Off where it is still stored. Applies to the next stream and decoder benchmark; changing it invalidates previous benchmark results."
 
 [[android_setting]]
 key = "checkbox_vulkan_render"
@@ -4100,7 +4125,7 @@ category = "category_advanced_compatibility"
 tier = "more"
 kind = "action"
 scope = "global"
-advice = "Shown only after a decoder stopped taking input with vendor low-latency keys and was switched off them automatically. Clears the saved list so the next stream tries those keys again."
+advice = "Shown only after a decoder hung with its low-latency keys and was switched off them automatically: the vendor's and Android's own. App updates keep the list, a system update clears it. This clears it now, so the next stream tries those keys again."
 
 [[android_setting]]
 key = "more_advanced"

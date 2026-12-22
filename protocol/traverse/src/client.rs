@@ -75,6 +75,16 @@ pub enum Status {
     Stopped,
 }
 
+/// Why no direct path came up, as [`Status::Failed`] says it. The apps read from these what the
+/// player can do about it.
+pub const UDP_BLOCKED: &str = "this device's network blocks UDP to the internet";
+pub const RECORD_NOT_FOUND: &str = "the PC's record was not found: the PC may be off or asleep, or Play over the internet is off on it";
+pub const BOTH_SYMMETRIC: &str = "both networks give each destination another port (symmetric NAT), so no direct path opens; forward the ports on the PC's router, or use IPv6";
+pub const RECORD_NOT_STORED: &str =
+    "this device's record could not be stored in the DHT, so the PC could not answer";
+pub const PC_SILENT: &str =
+    "the PC did not answer: it may be off or asleep, or its network blocks the path";
+
 /// How long an old path's sockets take to close: its threads wake at least twice a second.
 const REPLACE_WAIT: Millis = 2_000;
 /// Pause before the one-shot cold-start DHT retry when the initial lookup found no host record.
@@ -405,10 +415,9 @@ impl ClientTunnel {
                 }
                 let Some(record) = found else {
                     return Err(if answers.is_empty() {
-                        "this device's network blocks UDP to the internet".to_owned()
+                        UDP_BLOCKED.to_owned()
                     } else {
-                        "the PC's record was not found: the PC may be off or asleep, or Play over the internet is off on it"
-                            .to_owned()
+                        RECORD_NOT_FOUND.to_owned()
                     });
                 };
                 self.open_path_retrying(
@@ -479,16 +488,10 @@ impl ClientTunnel {
         Err(match closed_reason.as_deref() {
             Some(reason) if reason != "no punch got through" => reason.to_owned(),
             _ if nat == Nat::Symmetric && path.target.nat == Nat::Symmetric => {
-                "both networks give each destination another port (symmetric NAT), so no direct path opens; forward the ports on the PC's router, or use IPv6".to_owned()
+                BOTH_SYMMETRIC.to_owned()
             }
-            _ if publication.confirmed == Some(0) => {
-                "this device's record could not be stored in the DHT, so the PC could not answer"
-                    .to_owned()
-            }
-            _ => {
-                "the PC did not answer: it may be off or asleep, or its network blocks the path"
-                    .to_owned()
-            }
+            _ if publication.confirmed == Some(0) => RECORD_NOT_STORED.to_owned(),
+            _ => PC_SILENT.to_owned(),
         })
     }
 

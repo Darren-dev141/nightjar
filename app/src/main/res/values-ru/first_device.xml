@@ -65,4 +65,7 @@
     <string name="connection_test_step_jitter">Задержка постоянно меняется. Подключитесь кабелем или приостановите другие загрузки в этой сети.</string>
     <string name="connection_test_step_speed">Соединение медленнее, чем нужно для трансляции. Снизьте битрейт в «Настройках».</string>
     <string name="connection_test_good">Подходит для трансляции</string>
+    <string name="stream_device_hot">Это устройство нагрелось и замедляет себя. Более низкая частота кадров или разрешение дадут ему остыть.</string>
+    <string name="perf_overlay_battery">Батарея: %1$s Вт</string>
+    <string name="perf_overlay_battery_left">Батарея: %1$s Вт, осталось %2$s</string>
 </resources>

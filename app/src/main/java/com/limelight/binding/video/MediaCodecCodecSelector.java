@@ -1,5 +1,6 @@
 package com.limelight.binding.video;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import android.app.Activity;
@@ -74,6 +75,7 @@ final class MediaCodecCodecSelector {
               PerfOverlayListener perfListener, Display outputDisplay) {
         r.context = activity;
         r.telemetry.thermalMonitor = new ThermalMonitor(activity);
+        r.telemetry.powerMonitor = new PowerMonitor(activity);
         r.activity = activity;
         r.prefs = prefs;
         r.frameLatencyStats.setDisplayQueueWatch(r.framePresenter.displayQueue);
@@ -143,8 +145,9 @@ final class MediaCodecCodecSelector {
         boolean androidLowLatency = !MediaCodecHelper.hasLowLatencyCorruptingDecoder();
         int hevcLowLatencyMode = prefs.hevcLowLatency();
         if (r.hevcDecoder != null) {
+            boolean asked = asksHevcLowLatency(r.hevcDecoder);
             r.refFrameInvalidationHevc = MediaCodecHelper.decoderSupportsRefFrameInvalidationHevc(r.hevcDecoder,
-                    androidLowLatency, true, hevcLowLatencyMode);
+                    asked && androidLowLatency, asked, hevcLowLatencyMode);
             hevcOptimalSlicesPerFrame = MediaCodecHelper.getDecoderOptimalSlicesPerFrame(r.hevcDecoder.getName());
 
             if (r.refFrameInvalidationHevc) {
@@ -175,8 +178,9 @@ final class MediaCodecCodecSelector {
         r.refFrameInvalidationHevc10 = r.refFrameInvalidationHevc;
         optimalSlicesPerFrame10 = optimalSlicesPerFrame;
         if (r.hevcDecoder10 != null && r.hevcDecoder10 != r.hevcDecoder) {
+            boolean asked = asksHevcLowLatency(r.hevcDecoder10);
             r.refFrameInvalidationHevc10 = MediaCodecHelper.decoderSupportsRefFrameInvalidationHevc(r.hevcDecoder10,
-                    androidLowLatency, true, hevcLowLatencyMode);
+                    asked && androidLowLatency, asked, hevcLowLatencyMode);
             optimalSlicesPerFrame10 = (byte) Math.max(avcOptimalSlicesPerFrame,
                     MediaCodecHelper.getDecoderOptimalSlicesPerFrame(r.hevcDecoder10.getName()));
             if (!r.refFrameInvalidationHevc10 &&
@@ -208,6 +212,13 @@ final class MediaCodecCodecSelector {
         // Only that stream gives it up, in getCapabilities: the base codec's own decoder may have no flag.
         dolbyVisionCorrupts = runsCorruptingLowLatency(r.dolbyVisionDecoder, HdrFormatPolicy.MIME_DOLBY_VISION);
         dolbyVisionAv1Corrupts = runsCorruptingLowLatency(r.dolbyVisionAv1Decoder, HdrFormatPolicy.MIME_DOLBY_VISION);
+    }
+
+    // A decoder started without any low-latency key after a hang may hold several reference frames back, as
+    // with the HEVC setting on Off: only one known to take RFI without the keys keeps it.
+    private boolean asksHevcLowLatency(MediaCodecInfo decoder) {
+        List<String> hung = VendorKeyHangs.recorded(r.context, VendorKeyHangs.key(decoder.getName(), "video/hevc"));
+        return hung == null || !hung.contains(VendorKeyHangs.ANDROID_FLAG);
     }
 
     private MediaCodecInfo tenBitHevcDecoder() {

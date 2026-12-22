@@ -718,6 +718,38 @@ public class PcViewHostActionsTest {
         }
     }
 
+    /** The PC can change its route, port or state while the failure is on screen. */
+    @Test
+    public void tryAgainPairsWithThePcAsItIsNow() throws Exception {
+        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(1), 47989);
+        Thread worker = null;
+        try {
+            Library screen = controller.get();
+            com.limelight.computers.HostActions actions = screen.hostActions();
+            GridView grid = screen.findViewById(R.id.fragmentView);
+            ComputerDetails selected = new ComputerDetails(
+                    ((PcView.ComputerObject) grid.getItemAtPosition(0)).details);
+            showResult(actions, ReflectionHelpers.getField(actions, "pairingGeneration"), false, "PIN", selected);
+            AlertDialog failure = ReflectionHelpers.getField(actions, "errorDialog");
+            assertTrue(failure.isShowing());
+
+            support.saved.put(selected.uuid,
+                    pc(selected.uuid, "PC", ComputerDetails.State.OFFLINE, PairingManager.PairState.NOT_PAIRED));
+            failure.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            worker = ReflectionHelpers.getField(actions, "pairingThread");
+            assertFalse("paired with the PC as it was", actions.isPairing());
+            AlertDialog offline = ReflectionHelpers.getField(actions, "errorDialog");
+            assertNotSame(failure, offline);
+            assertTrue(offline.isShowing());
+            assertEquals(screen.getString(R.string.pair_pc_offline),
+                    ((android.widget.TextView) offline.findViewById(android.R.id.message)).getText().toString());
+        } finally {
+            controller.pause().stop().destroy();
+            if (worker != null) worker.join(5000);
+        }
+    }
+
     @Test
     public void destroyDismissesTrackedHostActionDialogsAndErrorDialog() {
         ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);

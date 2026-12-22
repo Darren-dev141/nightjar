@@ -59,7 +59,7 @@ fn codec_clip(codec: Codec) -> &'static [u8] {
 }
 
 /// The decoder for a clip's codec.
-fn decoder_codec(codec: mp4::Codec) -> media::Codec {
+pub(crate) fn decoder_codec(codec: mp4::Codec) -> media::Codec {
     match codec {
         mp4::Codec::H264 => media::Codec::H264,
         mp4::Codec::Hevc => media::Codec::Hevc,

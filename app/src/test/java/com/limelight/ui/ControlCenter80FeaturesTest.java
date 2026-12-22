@@ -11,6 +11,7 @@ import static com.limelight.ui.ControlCenterTest.layOut;
 import static com.limelight.ui.ControlCenterTest.open;
 import static com.limelight.ui.ControlCenterTest.quietDevice;
 import static com.limelight.ui.StreamMenu.Item.PRIVACY_CURTAIN;
+import static com.limelight.ui.StreamMenu.Item.KEEP_PLAYING;
 import static com.limelight.ui.StreamMenu.Item.SCREENSHOT;
 import static com.limelight.ui.StreamMenu.Item.STREAM_MUTE;
 import static com.limelight.ui.StreamMenu.Item.SWITCH_DISPLAY;
@@ -24,6 +25,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.app.Application;
 import android.view.KeyEvent;
+import android.view.View;
 
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
@@ -275,6 +277,43 @@ public class ControlCenter80FeaturesTest {
 
             row.performClick();
             assertEquals(Collections.singletonList(SWITCH_DISPLAY), chosen);
+            menu.sheet().dismiss();
+        }
+    }
+
+    /** What a call paused stands above the cards; the button never has the focus when the menu opens. */
+    @Test
+    public void quickSaysThatACallPausedTheStreamAndOffersKeepPlaying() throws Exception {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+            Activity activity = controller.get();
+            StreamMenu.Options state = options(NativeApiFixtures.classicHost("call-host", "PC"), NvApp.Role.STREAM);
+            state.screenshotAvailable = true;
+            List<StreamMenu.Item> chosen = new ArrayList<>();
+            StreamMenu menu = open(activity, state, chosen, null);
+            layOut(activity, menu);
+            assertNull(menu.reveal(KEEP_PLAYING));
+
+            // A call in an app starts while the menu is open.
+            state.callPaused = state.keepPlayingOffered = true;
+            menu.refresh();
+            MaterialButton keep = menu.reveal(KEEP_PLAYING);
+            assertNotNull(keep);
+            assertEquals(ControlCenterModel.QUICK, menu.module());
+            assertTrue(keep.getText().toString().startsWith(activity.getString(R.string.during_calls_keep)));
+            assertTrue(keep.getText().toString().endsWith(activity.getString(R.string.call_paused_stream)));
+            assertTrue("a controller reaches it", keep.isFocusable());
+            assertFalse("A pressed too often does not choose it", keep.isFocused());
+            keep.performClick();
+            assertEquals(Collections.singletonList(KEEP_PLAYING), chosen);
+
+            // A phone call: the line stays, without the button.
+            state.keepPlayingOffered = false;
+            menu.refresh();
+            assertNull(menu.row(KEEP_PLAYING));
+            java.util.ArrayList<View> lines = new java.util.ArrayList<>();
+            menu.sheet().getWindow().getDecorView().findViewsWithText(lines,
+                    activity.getString(R.string.call_paused_stream), View.FIND_VIEWS_WITH_TEXT);
+            assertEquals(1, lines.size());
             menu.sheet().dismiss();
         }
     }

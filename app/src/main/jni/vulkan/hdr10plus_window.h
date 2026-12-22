@@ -35,6 +35,13 @@ enum class Hdr10PlusResult {
     kFailed,       // perform returned an error (error()); said once, then never called
 };
 
+// What the problem report's swapchain line says about HDR10+ on an HDR10 output: a display can tone
+// map a picture with it quite differently from the same picture without it (nightjar#360).
+inline const char* hdr10PlusReport(bool hdr10Output, bool passed, bool refused) {
+    if (!hdr10Output) return "";
+    return refused ? ", HDR10+ refused by the window" : passed ? ", HDR10+ passed on" : ", no HDR10+";
+}
+
 // Only metadata changes are queued. A null change clears the metadata. Frames
 // can outlive the queue entry while the presenter holds them.
 class Hdr10PlusQueue {

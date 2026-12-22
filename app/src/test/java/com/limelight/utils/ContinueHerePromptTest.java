@@ -105,6 +105,19 @@ public class ContinueHerePromptTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
     }
 
+    /** The prompt says who plays, and names each button with what it does to the stream there. */
+    @Test
+    public void thePromptSaysWhatEachButtonDoesToTheOtherDevice() {
+        android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        for (boolean guests : new boolean[]{false, true}) {
+            String asked = ContinueHereGate.question(context, StreamMoveFixtures.playing("TV", 7), guests);
+            assertTrue(asked, asked.startsWith("Game is playing on TV"));
+            assertTrue(asked, asked.contains("ends the stream on TV"));
+            assertTrue(asked, asked.contains(context.getString(com.limelight.R.string.continue_here_action)));
+            assertTrue(asked, asked.contains(context.getString(ContinueHereGate.streamTooLabel(guests))));
+        }
+    }
+
     @Test
     public void streamHereTooNeutralButtonRequestsJoinRunningResume() {
         try (ActivityController<ToolbarIconTintTest.Screen> controller =

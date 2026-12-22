@@ -569,11 +569,21 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
         });
         this.webAuthnBridge = webAuthnBridge != null ? webAuthnBridge
-                : new WorkWebAuthnBridge(bridge,
-                        new WorkWebAuthnBridge.AndroidAuthenticator(context), host.hostName());
+                : new WorkWebAuthnBridge(bridge, new WorkWebAuthnBridge.Authenticator() {
+                    // Asked for each time: the session outlives an activity that is recreated.
+                    @Override public void perform(@NonNull WorkWebAuthnBridge.Request request,
+                                                  @NonNull Callback callback) {
+                        new WorkWebAuthnBridge.AndroidAuthenticator(host.context())
+                                .perform(request, callback);
+                    }
+
+                    @Override public void cancel() {
+                        WorkWebAuthnPlatformAuthenticator.cancel();
+                    }
+                }, host.hostName());
         this.state.setWebAuthnBridge(this.webAuthnBridge);
-        this.microphoneCapture = context == null ? null
-                : new WorkMicrophoneCapture(context, this::sendMicrophoneBlock);
+        this.microphoneCapture = appContext == null ? null
+                : new WorkMicrophoneCapture(appContext, this::sendMicrophoneBlock);
         this.state.setPresentationTransitionHandler(this::beginPresentationTransition);
         this.state.setFileTransferHandler(new WorkHostState.FileTransferHandler() {
             @Override public void startDownload(long shareId,
@@ -1694,6 +1704,14 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (presentation != null) {
             presentation.setBlanked(true);
             presentation.stop();
+        }
+    }
+
+    /** The activity {@link Host#context} named was recreated while this session was paused; {@link #onResume} follows. */
+    public void onHostRecreated() {
+        Context context = host.context();
+        if (presentation != null && context instanceof Activity) {
+            presentation.moveTo((Activity) context);
         }
     }
 
@@ -3352,6 +3370,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private void drainLiveMedia() {
         if (!bridge.isConnected() || released || paused) return;
         for (int i = 0; i < MAX_VIDEO_FRAMES_PER_POLL; i++) {
+            if (!videoHostStopped && !videoDecoder.acceptsFrame(System.nanoTime())) break;
             WorkVideoDecoder.Frame frame;
             try {
                 frame = bridge.pollVideoFrame();
@@ -3625,6 +3644,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
             if (nextEvent == null || "none".equals(nextEvent)) break;
             observePollEvent(nextEvent, events);
+            // A new video starts with a keyframe: a request for the one before it would restart it.
+            if ("video_bound".equals(nextEvent)) needKeyframe = false;
             if (bridge.lastRequestKeyframe()) needKeyframe = true;
             if ("connection_lost".equals(nextEvent) || !bridge.isConnected()) break;
         }
@@ -3887,7 +3908,10 @@ public final class WorkSessionController implements WorkHostState.Listener {
             host.onWorkError(action, error);
             return;
         }
-        if (error.isUnreachable() || error.getKind() == NativeApiException.Kind.TLS
+        // A request that got no answer on a weak network, or that this device gave up itself, says nothing about the
+        // session while its own connection is up. When that goes too, the transport loss keeps it for a resume.
+        if ((error.isUnreachable() && !bridge.isConnected())
+                || error.getKind() == NativeApiException.Kind.TLS
                 || error.getKind() == NativeApiException.Kind.CERTIFICATE_MISMATCH
                 || error.getHttpStatus() == 401 || error.getHttpStatus() == 403) {
             if (error.getHttpStatus() == 401 || error.getHttpStatus() == 403) {

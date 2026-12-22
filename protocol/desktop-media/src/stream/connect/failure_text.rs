@@ -14,9 +14,7 @@ pub(super) use nightjar_desktop_config::failure_text::{declined_text, refused_te
 /// A request to the PC that failed before the stream's own connections were made.
 pub(super) fn request_text(error: &HttpError) -> String {
     match error {
-        HttpError::CertificateMismatch => {
-            tr("The PC presented a different certificate. Pair it again.").to_owned()
-        }
+        HttpError::CertificateMismatch => tr(shared::ANOTHER_PC_ANSWERS).to_owned(),
         HttpError::NotPaired => not_paired_text(),
         HttpError::Status { code, message } => refused_text(*code, message),
         HttpError::Api { error, .. } => trf("The PC reported: {}", &[&error.message]),
@@ -143,7 +141,7 @@ mod tests {
         assert!(refused_text(500, "").contains("(error 500)"));
         assert_eq!(
             request_text(&HttpError::CertificateMismatch),
-            "The PC presented a different certificate. Pair it again."
+            shared::ANOTHER_PC_ANSWERS
         );
         let unanswered = HttpError::Io(IoError::other(LaunchUnanswered { seconds: 60 }));
         assert!(request_text(&unanswered).contains("within 60 seconds"));
@@ -167,7 +165,7 @@ mod tests {
             refused_text(503, "x"),
             refused_text(403, ""),
             declined_text(),
-            no_video_text(),
+            no_video_text(47989),
         ];
         set(Lang::En);
         for text in german {

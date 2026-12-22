@@ -39,7 +39,7 @@ public final class StreamMenu {
         BITRATE, RATE_CHANGE, AUTOMATIC_QUALITY, AUTOMATIC_BITRATE,
         HOST_MENU, SERVER_COMMANDS, CLIPBOARD_SEND, CLIPBOARD_RECEIVE, IMAGE_CLIPBOARD_SEND, IMAGE_CLIPBOARD_RECEIVE,
         USB_DEVICES, CONTROLLER_SETTINGS, GUESTS, FILES, HOST_WEB_UI, HOST_STATUS, UPDATE_HOST,
-        PRIVACY_CURTAIN, STREAM_MUTE, SWITCH_DISPLAY, SCREENSHOT,
+        PRIVACY_CURTAIN, STREAM_MUTE, SWITCH_DISPLAY, SCREENSHOT, KEEP_PLAYING,
         RECONNECT, DISCONNECT, CONFIRM_DISCONNECT, QUIT_GAME, END_SESSION, END_HOST_SESSION, CLOSE_GAME,
         NATIVE_PAGE, NATIVE_RESUME, SUSPEND_GAME, RESUME_GAME, SAVE_CLIP, RECORD, SHORTCUTS, CLOSE,
         OVERLAY_OFF, OVERLAY_MICRO, OVERLAY_COMPACT, OVERLAY_STATISTICS, OVERLAY_DEBUG,
@@ -179,6 +179,10 @@ public final class StreamMenu {
         public ConnectionInfo connection;
         /** What the stream said when it started (the launch notice), in its own words; null or empty for nothing. */
         public String launchNotice;
+        /** What this device and the PC say is wrong with the stream right now, in this app's words; null for nothing. */
+        public String problems;
+        /** A reconnect helps against {@link #problems}: the first page offers one beside them. */
+        public boolean problemsReconnect;
         /** The PC's video encoder load in percent as the statistics show it ({@code "12.5"}); null while it reports none. */
         public String encoderLoad;
         /** The later PC features this PC advertises, by the model's gate names; a card of theirs shows only when named. */
@@ -205,6 +209,8 @@ public final class StreamMenu {
         public com.limelight.nativeapi.NativeDisplays.Response monitorDisplays;
         /** Enables in-stream pure video surface screenshot card in the Quick tab (API 26+). */
         public boolean screenshotAvailable;
+        /** A call on this device paused the sound and the microphone; Keep playing turns them on again when offered. */
+        public boolean callPaused, keepPlayingOffered;
 
         public Options(NvApp.Role role, ComputerDetails host) {
             this.role = role;
@@ -437,7 +443,8 @@ public final class StreamMenu {
     // What only this client has, on every host: the shared model does not sort it.
     private static String localModuleOf(Item item) {
         switch (item) {
-            case SCREENSHOT: return ControlCenterModel.QUICK;
+            case SCREENSHOT:
+            case KEEP_PLAYING: return ControlCenterModel.QUICK;
             case SWITCH_DISPLAY: return ControlCenterModel.PICTURE;
             case STREAM_MUTE: return ControlCenterModel.AUDIO;
             case PRIVACY_CURTAIN: return ControlCenterModel.PC;
@@ -613,7 +620,7 @@ public final class StreamMenu {
         return modulePage.bitrateSlider();
     }
 
-    MaterialButton startBitrateRow() {
+    MenuRow startBitrateRow() {
         return modulePage.startBitrateRow();
     }
 
@@ -877,6 +884,11 @@ public final class StreamMenu {
     /** Quick's line with what the stream said when it started; null without one or on another page. */
     public TextView launchNotice() {
         return modulePage.launchNotice();
+    }
+
+    /** The line with what is wrong with the stream right now, or null when the page has none. */
+    public TextView problems() {
+        return modulePage.problems();
     }
 
     /** Picture's line with the PC's video encoder load; null while the PC reports none or on another page. */

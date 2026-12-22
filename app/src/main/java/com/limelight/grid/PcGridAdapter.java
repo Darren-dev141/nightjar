@@ -208,12 +208,16 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
 
     /**
      * Why an away PC is away, or {@code otherwise}. Another certificate at its address comes first: its fix (remove
-     * the PC and add it again, if it was set up again) is the user's to make. A PC that gave this device internet
-     * play details says which paths failed and why.
+     * the PC and add it again, if it was set up again) is the user's to make. From another network, what to do about
+     * it comes next; else a PC that gave this device internet play details says which paths failed and why.
      */
     public static String offlineReason(Context context, ComputerDetails details, String otherwise) {
         if (details.anotherCertificate) {
             return context.getString(R.string.pc_another_answers);
+        }
+        int advice = com.limelight.computers.Away.adviceText(details, 0);
+        if (advice != 0) {
+            return context.getString(advice);
         }
         return details.unreachable != null ? details.unreachable : otherwise;
     }

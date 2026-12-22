@@ -70,10 +70,14 @@ public final class GameAction {
                 ? R.string.host_launch_permission_denied : 0;
     }
 
+    /** The player still looks at the screen that asked. */
+    public static boolean inFront(Activity activity) {
+        return !activity.isFinishing() && !activity.isDestroyed() && (!(activity instanceof LifecycleOwner)
+                || ((LifecycleOwner) activity).getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED));
+    }
+
     public static boolean allowed(Activity activity, int problem) {
-        if (activity.isFinishing() || activity.isDestroyed()) return false;
-        if (activity instanceof LifecycleOwner && !((LifecycleOwner) activity).getLifecycle().getCurrentState()
-                .isAtLeast(Lifecycle.State.RESUMED)) return false;
+        if (!inFront(activity)) return false;
         if (problem == 0) return true;
         Toast.makeText(activity, problem, Toast.LENGTH_LONG).show();
         return false;

@@ -87,6 +87,9 @@ final class GameAdaptation {
             boolean bitrateFollowsHeat = isAdaptiveBitrateEnabled() || isRateChangeBitrateOn();
             game.decoderRenderer.setHeatEffects(heatHoldsBitrate(game.prefConfig.thermalProtection, bitrateFollowsHeat),
                     heatEasesLoad(game.prefConfig.thermalProtection, bitrateFollowsHeat, game.adaptiveQuality != null));
+            if (game.decoderRenderer.takeHeatNotice() && !game.prefConfig.disableWarnings) {
+                game.messages.alert(R.string.stream_device_hot, Toast.LENGTH_LONG);
+            }
             game.decoderRenderer.setStreamBitrateKbps(game.currentBitrate == 0 ? game.prefConfig.bitrate : game.currentBitrate);
             if (game.foreground && !game.hostActionInProgress) {
                 // A hanging decoder holds the locks this sample reads for seconds: never on the main thread.
@@ -129,7 +132,7 @@ final class GameAdaptation {
             com.limelight.nvstream.http.FoundationAbr abr = foundationAbr;
             if (!game.connected || abr == null) return;
             float[] rates = game.decoderRenderer.getFrameRates();
-            abr.add(game.decoderRenderer.getNetworkFrameLossPercent(), rates.length > 1 ? Math.max(0, rates[1]) : 0);
+            abr.add(game.decoderRenderer.getMeasuredFrameLossPercent(), rates.length > 1 ? Math.max(0, rates[1]) : 0);
             long rttInfo = MoonBridge.getEstimatedRttInfo();
             org.json.JSONObject feedback = abr.due(SystemClock.uptimeMillis(), rttInfo == -1 ? 0 : rttInfo >>> 32);
             if (feedback != null) {

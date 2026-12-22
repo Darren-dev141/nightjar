@@ -2,6 +2,7 @@
 
 use super::classic_and_links::{INFO, PEM};
 use super::*;
+use nightjar_policy::away::PathFailure;
 
 const TOKEN_A: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const TOKEN_B: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
@@ -130,13 +131,31 @@ fn the_engines_invite_errors_are_the_ones_translated() {
         nightjar_core::invite::INTERNET_OFF,
     ] {
         crate::strings::with_lang(crate::strings::Lang::De, || {
-            assert_ne!(invite_error(known), known, "{known} has a German text");
+            assert_ne!(
+                invite_error(known, PathFailure::Unknown),
+                known,
+                "{known} has a German text"
+            );
         });
     }
     assert_eq!(
-        invite_error("the PC did not answer"),
+        invite_error("the PC did not answer", PathFailure::Unknown),
         "the PC did not answer"
     );
+    // A friend whose invite did not reach the PC reads what to do, not every path that was tried.
+    for reason in [
+        nightjar_core::internet::path_failure(
+            "a direct internet path: the PC did not answer in time",
+        ),
+        PathFailure::NetworkBlocks,
+    ] {
+        assert_ne!(reason, PathFailure::Unknown);
+        let words = invite_error(
+            "The PC could not be reached. Tried IPv6: no answer.",
+            reason,
+        );
+        assert!(words.contains("It hasn’t been used up."), "{words}");
+    }
 }
 
 const OTHER_PEM: &str = "-----BEGIN CERTIFICATE-----
@@ -230,6 +249,44 @@ fn a_punched_invite_keeps_the_lan_address_and_supersedes_an_old_internet_read() 
             .load(std::sync::atomic::Ordering::Acquire),
         persist
     );
+}
+
+/// The library opens right after the invite, before the device's own tunnel is up.
+#[test]
+fn a_pc_reads_as_being_checked_right_after_a_punched_invite() {
+    // Takes the connection and never answers, so the real check stays out.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for listed in [false, true] {
+        let mut known = paired_record("HOST-1");
+        known.server_certificate = Some(PEM.into());
+        known.address = "127.0.0.1".into();
+        let records = if listed { vec![known] } else { Vec::new() };
+        let mut hosts = Hosts::without_discovery(records, Arc::new(|| {}));
+        hosts.identity = Some(Arc::new(ClientIdentity::generate().unwrap()));
+        let mut redeemed = redeemed_as("HOST-1", PEM);
+        redeemed.path = nightjar_core::internet::InternetPath::Punched;
+        redeemed.address = silent.local_addr().unwrap();
+        redeemed.https_port = redeemed.address.port();
+        let id = hosts.apply_invite(&redeemed).unwrap();
+        let host = hosts.get(id).unwrap();
+        assert_eq!(hosts.list.len(), 1);
+        assert_eq!(host.reach, Reach::Offline, "the first check may punch");
+        assert!(host.checking, "listed before: {listed}");
+        // Only this check's answer ends it.
+        let (seq, address) = (host.poll_seq, host.record.address.clone());
+        for (seq, checking) in [(seq - 1, true), (seq, false)] {
+            let event = Event::Info {
+                id,
+                seq,
+                address: address.clone(),
+                path: InfoPath::Plain,
+                result: Err("no answer".into()),
+            };
+            hosts.sender.send(event).unwrap();
+            hosts.drain(&egui::Context::default());
+            assert_eq!(hosts.get(id).unwrap().checking, checking);
+        }
+    }
 }
 
 #[test]
@@ -955,6 +1012,12 @@ fn another_certificate_at_the_address_keeps_the_pairing_and_the_unique_id() {
     info_lands(&mut hosts, id, native_info());
     let error = poll_error(&nightjar_core::http::Error::CertificateMismatch);
     assert_eq!(error, ANOTHER_PC_ANSWERS);
+    // The PC's own web console, whose 401 says nothing about the pairing either.
+    let console = nightjar_core::http::Error::Status {
+        code: 401,
+        message: "Unauthorized".into(),
+    };
+    assert_eq!(poll_error(&console), ANOTHER_PC_ANSWERS);
     let seq = hosts.list[0].info_seq + 1;
     send(
         &mut hosts,

@@ -514,6 +514,61 @@ public class GameTouchGesturesTest {
         }
     }
 
+    @Test public void zoomModeLeavesThreeAndFourFingerTapsToTheirShortcuts() {
+        for (int fingers : new int[] {3, 4}) {
+            for (int mode : new int[] {TouchMode.TRACKPAD, TouchMode.DIRECT, TouchMode.OFF, TouchMode.MULTI_TOUCH}) {
+                RecordingConnection connection = new RecordingConnection();
+                Game game = game(connection);
+                PreferenceConfiguration config = touchConfig(game, mode);
+                config.threeFingerTap = fingers == 3 ? "middle_click" : "none";
+                config.fourFingerTap = fingers == 4 ? "middle_click" : "none";
+                FrameLayout container = gestureContainer(game);
+                if (mode == TouchMode.MULTI_TOUCH) ReflectionHelpers.setField(game, "nativeTouchEnabled", true);
+                com.limelight.ui.DesktopGestures desktop = enableZoom(game);
+                float x = desktop.viewport().x(), y = desktop.viewport().y();
+                beginTap(container, fingers);
+                // Fingers never land perfectly still: the picture must not follow them.
+                int[] ids = new int[fingers];
+                float[][] moved = new float[fingers][];
+                for (int i = 0; i < fingers; i++) {
+                    ids[i] = i;
+                    moved[i] = new float[] {point(i)[0] + 6, point(i)[1] + 6};
+                }
+                dispatchAt(container, MotionEvent.ACTION_MOVE, 0, ids, 1025, 0, moved);
+                finishTap(container, fingers, 1050, 0);
+                Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+                // As without zoom mode: not with touch off, nor in multi-touch unless its setting is on.
+                boolean runs = mode != TouchMode.OFF && mode != TouchMode.MULTI_TOUCH;
+                assertEquals(runs ? java.util.Arrays.asList("down 2", "up 2") : Collections.emptyList(),
+                        connection.buttons);
+                if (runs) {
+                    assertEquals(x, desktop.viewport().x(), 0);
+                    assertEquals(y, desktop.viewport().y(), 0);
+                }
+                assertEquals(2f, desktop.viewport().scale(), 0);
+            }
+        }
+    }
+
+    @Test public void zoomModeStillPansWithThreeFingersThatMove() {
+        RecordingConnection connection = new RecordingConnection();
+        Game game = game(connection);
+        touchConfig(game, TouchMode.TRACKPAD).threeFingerTap = "middle_click";
+        FrameLayout container = gestureContainer(game);
+        com.limelight.ui.DesktopGestures desktop = enableZoom(game);
+        float x = desktop.viewport().x();
+        beginTap(container, 3);
+        for (int step = 1; step <= 4; step++) {
+            dispatchAt(container, MotionEvent.ACTION_MOVE, 0, new int[] {0, 1, 2}, 1020 + step * 10, 0,
+                    new float[] {200 + step * 50, 150}, new float[] {260 + step * 50, 150},
+                    new float[] {320 + step * 50, 150});
+        }
+        dispatchAt(container, MotionEvent.ACTION_CANCEL, 0, new int[] {0, 1, 2}, 1100, 0,
+                new float[] {400, 150}, new float[] {460, 150}, new float[] {520, 150});
+        assertTrue(desktop.viewport().x() > x);
+        assertTrue(connection.buttons.isEmpty());
+    }
+
     @Test public void multiTouchRunsFingerTapsOnlyWhenTheSettingIsOn() {
         for (int fingers : new int[] {3, 4}) {
             RecordingConnection connection = new RecordingConnection();

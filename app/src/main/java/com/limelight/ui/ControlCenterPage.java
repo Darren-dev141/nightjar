@@ -230,9 +230,14 @@ final class ControlCenterPage {
         return ControlCenterCards.notice(context, content, icon, text);
     }
 
+    /** A tile over the page that shows only at times, so never the one D-pad focus starts on. */
+    TileGrid.Tile addPassingTile(CharSequence label, CharSequence detail) {
+        return ControlCenterCards.updateTile(context, content, label, detail, windowHeightDp());
+    }
+
     /** The PC's update, one press away. */
     TileGrid.Tile addUpdateTile(CharSequence label, CharSequence detail) {
-        TileGrid.Tile tile = ControlCenterCards.updateTile(context, content, label, detail, windowHeightDp());
+        TileGrid.Tile tile = addPassingTile(label, detail);
         claim(tile);
         return tile;
     }

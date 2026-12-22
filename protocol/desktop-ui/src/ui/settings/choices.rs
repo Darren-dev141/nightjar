@@ -23,7 +23,7 @@ pub(in crate::ui) fn preset_value(preset: Preset) -> String {
     }
 }
 
-pub(super) fn preset_key(preset: Preset) -> &'static str {
+pub(in crate::ui) fn preset_key(preset: Preset) -> &'static str {
     match preset {
         Preset::Native => "preset-native",
         Preset::Enthusiast => "preset-enthusiast",

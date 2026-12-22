@@ -4,6 +4,7 @@
     <string name="addpc_scan_code">Escanear un código de emparejamiento</string>
     <string name="addpc_qr_hint">Muestra el código QR de emparejamiento en la página «Devices» del PC y escanéalo para añadir el PC y emparejarlo a la vez.</string>
     <string name="addpc_qr_invalid">Esto no es un código de emparejamiento válido. Muestra un código QR nuevo en el PC y vuelve a escanearlo.</string>
+    <string name="addpc_link_ended">Android reinició esta pantalla antes de terminar. Si el PC no está en tu lista, vuelve a abrir el enlace o escanea un código QR nuevo.</string>
     <string name="pair_link_address">Dirección: %1$s</string>
     <string name="addpc_qr_camera_denied">Escanear requiere la cámara. Permítela en los ajustes de Android para esta aplicación, o escribe la dirección del PC.</string>
     <string name="addpc_qr_paired">PC añadido y emparejado</string>

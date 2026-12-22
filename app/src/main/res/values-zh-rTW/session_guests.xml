@@ -16,4 +16,13 @@
     <string name="guests_kick">移出</string>
     <string name="guests_block">封鎖</string>
     <string name="guests_failed">無法變更訪客</string>
+    <string name="guest_denied">正在玩的人沒有讓你加入。請先問問對方，然後再試一次。</string>
+    <string name="guest_unanswered">沒有人回應你的加入要求。請讓正在玩的人在其裝置上選擇「允許加入」，然後再試一次。</string>
+    <string name="guest_full">此遊戲已沒有空位接納新的訪客。請在有人離開後再試一次。</string>
+    <string name="guest_game_ended">遊戲已結束。當有人在這部電腦上玩遊戲時，你可以再次加入。</string>
+    <string name="guest_blocked">正在玩的人已在此遊戲中封鎖這部裝置。對方啟動其他遊戲後，你可以再次要求加入。</string>
+    <string name="guest_removed">正在玩的人已將你移出遊戲。再次加入前請先問問對方。</string>
+    <string name="guest_time_ended">你的訪客時間已結束。請讓正在玩的人再次允許你加入。</string>
+    <string name="guest_nothing_to_join">你只能加入有人正在這部電腦上玩的遊戲。請讓對方啟動遊戲，然後在此處選取它。</string>
+    <string name="guest_waiting">正在等待正在玩的人允許你加入…</string>
 </resources>

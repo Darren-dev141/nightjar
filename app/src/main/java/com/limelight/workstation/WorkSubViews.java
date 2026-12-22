@@ -93,6 +93,8 @@ public final class WorkSubViews extends LinearLayout {
     private final TextView presentationHint;
     private final TextView microphoneHint;
     private boolean microphonePermissionDenied;
+    /** Android's question for the microphone is in front, and its answer comes back to this view. */
+    private boolean askingForPermission;
 
     private final EditText appSearch;
     private final LinearLayout appsList;
@@ -1271,6 +1273,7 @@ public final class WorkSubViews extends LinearLayout {
                         }
                         Activity activity = findActivity(getContext());
                         if (activity != null) {
+                            askingForPermission = true;
                             ActivityCompat.requestPermissions(activity,
                                     new String[]{Manifest.permission.RECORD_AUDIO},
                                     REQUEST_MICROPHONE_PERMISSION);
@@ -1319,10 +1322,16 @@ public final class WorkSubViews extends LinearLayout {
         }
     }
 
+    /** Whether the screen is only paused for a permission this view asked for. */
+    public boolean isAskingForPermission() {
+        return askingForPermission;
+    }
+
     /** Handles runtime permission results for Work controls (microphone capture). */
     public boolean onRequestPermissionsResult(int requestCode, @Nullable String[] permissions,
                                               @Nullable int[] grantResults) {
         if (requestCode != REQUEST_MICROPHONE_PERMISSION || disposed) return false;
+        askingForPermission = false;
         boolean granted = false;
         if (permissions != null && grantResults != null) {
             for (int i = 0; i < permissions.length && i < grantResults.length; i++) {

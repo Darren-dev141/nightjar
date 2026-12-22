@@ -486,6 +486,9 @@ impl App {
                 &settings,
                 wishes,
             );
+            if streaming.kms.is_some() {
+                streaming.send_display_caps(self.renderer);
+            }
         }
         self.loop_times = LoopTimes::default();
         self.streaming = Some((streaming, TimerResolution::begin()));
@@ -687,6 +690,7 @@ impl App {
         };
         // The stream doctor's report when it found something, unless the stream goes on.
         let health = streaming.health_summary().filter(|_| reconnect.is_none());
+        let http_port = streaming.http_port();
         let again = StreamAgain::of(&streaming).filter(|_| reconnect.is_none());
         eprintln!(
             "nightjar: stream ended ({})",
@@ -831,10 +835,10 @@ impl App {
                     None
                 }
                 Exit::User | Exit::Reconnect | Exit::Ended(None) => None,
-                Exit::Terminated(code) => stream::termination_text(code),
+                Exit::Terminated(code) => stream::termination_text(code, http_port),
                 // Not reconnecting after all (minimized since the network came back): the connection is lost.
                 Exit::NetworkReturned => {
-                    stream::termination_text(nightjar_core::session::error::FAILED)
+                    stream::termination_text(nightjar_core::session::error::FAILED, http_port)
                 }
                 Exit::RenderDeviceLost(message) | Exit::Ended(Some(message)) => Some(message),
             };
@@ -855,9 +859,9 @@ impl App {
         }
         // Gameplay can consume focus changes without sending them to egui.
         // SAFETY: the launcher owns the same live SDL window on the main thread.
-        let flags = unsafe { SDL_GetWindowFlags(self.window) };
+        let (flags, has_keyboard) = unsafe { (SDL_GetWindowFlags(self.window), SDL_HasKeyboard()) };
         self.gui
-            .set_launcher_focus(launcher::window_input_focused(flags));
+            .set_launcher_focus(launcher::launcher_focus_after_stream(flags, has_keyboard));
         self.launcher.refocus();
     }
 
@@ -866,6 +870,7 @@ impl App {
         // A second screen that fails during the stream says so on it; the launcher's frames
         // only run again once the stream has ended.
         self.second_screen_step();
+        self.follow_steam_overlay();
         let window = self.window;
         let renderer = self.renderer;
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
@@ -978,7 +983,7 @@ impl App {
         } else {
             unsafe { SDL_GetWindowFlags(window) }
         };
-        let focused = launcher::window_input_focused(win_flags);
+        let focused = launcher::controllers_focused(win_flags);
         let away = win_flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN) != 0;
         let local_overlay_open =
             self.overlay.pc_keyboard.visible || self.overlay.radial_wheel.is_overlay_visible();
@@ -1124,11 +1129,14 @@ impl App {
                 .disk_io
                 .request_problem_report(header, &self.waker);
         }
-        let pad_active = super::controllers_allowed_for(
-            streaming,
-            self.window,
-            self.launcher.settings.background_controllers,
-        );
+        // Under a Steam overlay they are still read, and dropped: what is pressed in it must not
+        // arrive together once it closes.
+        let pad_active = handheld::overlay::has_controllers()
+            || super::controllers_allowed_for(
+                streaming,
+                self.window,
+                self.launcher.settings.background_controllers,
+            );
         self.poll_mcp_bridge_streaming();
         let Some((streaming, _)) = self.streaming.as_mut() else {
             return;
@@ -1339,6 +1347,7 @@ impl App {
                 }
             }
         }
+        let deck_motion_off = self.claim_deck_motion_notice();
         let Some((streaming, _)) = self.streaming.as_mut() else {
             return;
         };
@@ -1371,6 +1380,41 @@ impl App {
             self.overlay.overlay_revision = self.overlay.overlay_revision.wrapping_add(1);
             if streaming.overlay_visible {
                 streaming.note_overlay_updated();
+            }
+        }
+        if let Some(kbps) = streaming.take_start_bitrate() {
+            let network = self
+                .launcher
+                .network
+                .kind(&self.launcher.profiles.home_wifi);
+            let app = streaming.app();
+            let saved = match config::keep_start_bitrate(
+                kbps,
+                (&app.uuid, app.id),
+                self.hosts
+                    .get_mut(streaming.host_id)
+                    .map(|host| &mut host.record),
+                self.launcher.profiles.profile_mut(network),
+                &mut self.launcher.settings,
+            ) {
+                config::StartBitrateLayer::Game | config::StartBitrateLayer::Pc => {
+                    save_hosts(&self.store, &self.hosts)
+                }
+                config::StartBitrateLayer::Profile => {
+                    self.store.save_profiles(&self.launcher.profiles)
+                }
+                config::StartBitrateLayer::Main => {
+                    self.overlay
+                        .disk_io
+                        .schedule_settings(Instant::now(), true, false);
+                    Ok(())
+                }
+            };
+            if let Err(e) = saved {
+                eprintln!("nightjar: keeping the bitrate failed: {e}");
+                if first_save_failure(&mut self.save_failed_told) {
+                    streaming.show_toast(save_failed_text(self.store.dir()));
+                }
             }
         }
         save_stream_settings(
@@ -1426,6 +1470,11 @@ impl App {
             streaming.pause_deck_imu(&mut self.pads);
         } else {
             streaming.sync_deck_imu(window, &mut self.pads);
+        }
+        if deck_motion_off {
+            streaming.add_toast(tr(
+                "The Steam Deck’s motion sensor is off, so the PC gets no motion. In Steam’s controller layout for Nightjar, choose a gyro behavior other than None and assign it to an unused back button.",
+            ));
         }
         let gui = &mut self.gui;
         // The input filter sends controller input while the present waits (direct_motion.rs).
@@ -1486,6 +1535,7 @@ impl App {
             overlay.agent_banner_visible(),
         );
         let before_present = Instant::now();
+        streaming.capture_wanted = screenshot || agent_capture;
         streaming.present(renderer, |s, renderer| {
             // The overlay draws into a display plane's own renderer while the planes show the
             // stream (`kms_scanout`): the gui's textures move to the renderer it draws with.
@@ -1648,6 +1698,23 @@ impl App {
         if let Some(exit) = streaming.exit.take() {
             self.finish_stream_exit(exit);
         }
+    }
+
+    /// Whether to say now that Steam Input switched the Steam Deck's motion sensor off: once for
+    /// each PC, the first time a game there asks for motion and gets none (nightjar#351).
+    fn claim_deck_motion_notice(&mut self) -> bool {
+        let Some((streaming, _)) = self.streaming.as_ref() else {
+            return false;
+        };
+        let first = self.pads.take_deck_motion_off()
+            && self.hosts.get_mut(streaming.host_id).is_some_and(|host| {
+                host.record
+                    .claim_notice(nightjar_policy::hosts::NOTICE_DECK_MOTION_OFF)
+            });
+        if first {
+            self.save_hosts();
+        }
+        first
     }
 
     pub(crate) fn poll_mcp_bridge_idle(&mut self) {
@@ -1900,6 +1967,7 @@ impl App {
         if self.take_pairing_url(event) {
             return;
         }
+        self.follow_steam_overlay();
         self.dispatch_stream_event_inner(event);
         // A click or wheel turn has gone out (or the menu took it): later motion may pass it.
         if let Some((s, _)) = self.streaming.as_ref() {
@@ -2061,13 +2129,7 @@ impl App {
         }
         if kind == SDL_EVENT_WINDOW_FOCUS_LOST {
             self.gui.clear_touch_state();
-            self.stick_nav.clear();
-            self.trigger_nav.clear();
-            self.nav_repeat.clear();
-            self.cancel_sc26_stream_pointer_buttons();
-            if self.overlay.radial_wheel.dismiss(true) {
-                self.sync_radial_overlay_isolation();
-            }
+            self.drop_stream_pad_holds();
         }
         if kind == SDL_EVENT_MOUSE_MOTION {
             // Consume SDL motion echoes generated by our own SC26 `SDL_WarpMouseInWindow` calls
@@ -3080,6 +3142,18 @@ impl App {
         }
     }
 
+    /// What the controllers hold in Nightjar's own stream UI is let go: they went to another
+    /// window or a Steam overlay.
+    pub(super) fn drop_stream_pad_holds(&mut self) {
+        self.stick_nav.clear();
+        self.trigger_nav.clear();
+        self.nav_repeat.clear();
+        self.cancel_sc26_stream_pointer_buttons();
+        if self.overlay.radial_wheel.dismiss(true) {
+            self.sync_radial_overlay_isolation();
+        }
+    }
+
     /// Cancels any SC26 trackpad mouse button currently held in `self.gui` (for example on focus
     /// loss, overlay exit, controller removal / USB arbitration, or stream exit) without
     /// activating hovered egui buttons or forwarding anything to the remote stream (`nightjar#418`).
@@ -3113,9 +3187,7 @@ impl App {
         let Some((streaming, _)) = self.streaming.as_ref() else {
             return;
         };
-        // SAFETY: SDL window focus query on the main thread.
-        let focused = !self.window.is_null()
-            && unsafe { SDL_GetWindowFlags(self.window) & SDL_WINDOW_INPUT_FOCUS != 0 };
+        let focused = self.controllers_focused();
         let route_local = Sc26StreamPointerGate {
             sc26_route_local,
             away,

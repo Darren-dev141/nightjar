@@ -60,6 +60,29 @@ public final class FramePacingPolicy {
                 0, requestedMode, vrr ? 1 : 0, hostFrameTimes ? 1 : 0, adaptive ? 1 : 0, 0f);
     }
 
+    /**
+     * {@code unlockedAboveRefresh}: the player unlocked a frame rate above any the screen reports, as on a TV that
+     * reports 60 Hz and shows 90 or 120. On the reported refreshes every other picture would be skipped there, so the
+     * paced modes use the PC's frame times, as MediaCodec does (nightjar#231). Lowest latency shows frames as they come.
+     */
+    static int pyroWaveMode(int requestedMode, boolean vrr, boolean hostFrameTimes, boolean adaptive,
+                            boolean unlockedAboveRefresh) {
+        return pacesOffReportedRefresh(requestedMode, vrr, unlockedAboveRefresh) ? PYROWAVE_HOST_TIMES
+                : pyroWaveMode(requestedMode, vrr, hostFrameTimes, adaptive);
+    }
+
+    /** Whether PyroWave leaves the reported refreshes alone for that reason; its display clock has no use then. */
+    static boolean pacesOffReportedRefresh(int requestedMode, boolean vrr, boolean unlockedAboveRefresh) {
+        return unlockedAboveRefresh && !vrr
+                && requestedMode != com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
+    }
+
+    /** The Vulkan renderer's mode: it paces on the reported refreshes only, so above them it shows frames as they come. */
+    static int vulkanMode(int requestedMode, boolean unlockedAboveRefresh) {
+        return unlockedAboveRefresh ? com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_MIN_LATENCY
+                : requestedMode;
+    }
+
     static boolean usesPyroWaveDisplayClock(int requestedMode, boolean vrr, boolean localDisplay) {
         return NightjarPolicyJni.framePacingBool(0, requestedMode, vrr, localDisplay, false, 0, 0, 0, 0);
     }

@@ -66,6 +66,8 @@ public class HostStreamSettings extends NightjarActivity {
     static final String EXTRA_MODE = "mode";
     static final String EXTRA_PROFILE_ID = "profile_id";
     static final String EXTRA_APP_UUID = "app_uuid";
+    /** The game's UUID when its settings may still be under the numeric ID alone (see {@link AppStreamSettings#raw}). */
+    static final String EXTRA_APP_STABLE_ID = "app_stable_id";
     static final String EXTRA_APP_ID = "app_id";
     static final String EXTRA_APP_NAME = "app_name";
     /** The row the list starts at. */
@@ -79,7 +81,7 @@ public class HostStreamSettings extends NightjarActivity {
     enum Mode { PC, PROFILE, GAME }
 
     Mode mode = Mode.PC;
-    private String profileId, appUuid, appName;
+    private String profileId, appUuid, appStableId, appName;
     int appId;
     StreamLayers.Result below;
     PreferenceConfiguration global;
@@ -161,6 +163,16 @@ public class HostStreamSettings extends NightjarActivity {
         activity.startActivity(intentForGame(activity, hostUuid, hostName, appUuid, appId, appName));
     }
 
+    /**
+     * As above for a game of a native library, whose entry has no UUID: {@code listedUuid} is the one the PC's app list
+     * gives it. Earlier versions saved such a game under its numeric ID alone, so that is read until the next Save.
+     */
+    public static void showLibraryGame(Activity activity, String hostUuid, String hostName, String listedUuid,
+                                       int appId, String appName) {
+        activity.startActivity(intentForGame(activity, hostUuid, hostName, null, appId, appName)
+                .putExtra(EXTRA_APP_STABLE_ID, listedUuid));
+    }
+
     static Intent intentForGame(android.content.Context context, String hostUuid, String hostName, String appUuid,
                                 int appId, String appName) {
         return new Intent(context, HostStreamSettings.class)
@@ -182,6 +194,7 @@ public class HostStreamSettings extends NightjarActivity {
         hostUuid = getIntent().getStringExtra("host_uuid");
         profileId = getIntent().getStringExtra(EXTRA_PROFILE_ID);
         appUuid = getIntent().getStringExtra(EXTRA_APP_UUID);
+        appStableId = getIntent().getStringExtra(EXTRA_APP_STABLE_ID);
         appId = getIntent().getIntExtra(EXTRA_APP_ID, 0);
         appName = getIntent().getStringExtra(EXTRA_APP_NAME);
         StreamProfiles.Snapshot profiles = StreamProfiles.load(this);
@@ -280,7 +293,7 @@ public class HostStreamSettings extends NightjarActivity {
 
     private HostStreamProfile loadOwn(StreamProfiles.Snapshot profiles) {
         String raw = mode == Mode.PROFILE ? profiles.rawValues(profileId) : mode == Mode.GAME ?
-                AppStreamSettings.raw(this, hostUuid, appUuid, appId) : HostStreamProfile.raw(this, hostUuid);
+                AppStreamSettings.raw(this, hostUuid, appUuid, appStableId, appId) : HostStreamProfile.raw(this, hostUuid);
         return raw == null ? new HostStreamProfile() : HostStreamProfile.deserializeLenient(raw);
     }
 
@@ -319,7 +332,10 @@ public class HostStreamSettings extends NightjarActivity {
     private void saveOwn() {
         switch (mode) {
             case PROFILE: StreamProfiles.saveValues(this, profileId, overrides); break;
-            case GAME: AppStreamSettings.save(this, hostUuid, appUuid, appId, overrides); break;
+            case GAME:
+                AppStreamSettings.save(this, hostUuid, appUuid == null || appUuid.isEmpty() ? appStableId : appUuid,
+                        appId, overrides);
+                break;
             default: overrides.save(this, hostUuid); break;
         }
     }

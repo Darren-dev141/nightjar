@@ -8,27 +8,38 @@ use nightjar_policy::connect_text::{
     classify_startup_failure, classify_termination, format_error_code,
 };
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
+use nightjar_policy::http::{GuestNotice, guest_notice};
 use nightjar_policy::recovery::transport_termination;
 
 use crate::strings::{en, tr, trf};
 
+/// Something with another certificate at the PC's address: the PC set up again, or a stranger. It
+/// never says to pair with whatever answers there.
+pub const ANOTHER_PC_ANSWERS: &str = en(
+    "Another PC or program answers at this PC’s address. If this PC was set up again, remove it and add it again.",
+);
+
 /// The ports of the stream's own connections, as moonlight-common-c names them for a stage
 /// (`LiGetPortFlagsFromStage`, without the UDP RTSP port only an old host uses), counted from the PC's HTTP port.
 fn stage_ports(stage: &str, http_port: u16) -> Vec<String> {
-    let port = |transport: &str, default: u16| {
-        let offset = i32::from(default) - i32::from(DEFAULT_HTTP_PORT);
-        u16::try_from(i32::from(http_port) + offset)
-            .ok()
-            .map(|port| format!("{transport} {port}"))
-    };
     match stage {
-        "RTSP handshake" => vec![port("TCP", 48010), port("UDP", 48000)],
-        "control stream establishment" => vec![port("UDP", 47999)],
+        "RTSP handshake" => ports(http_port, &[("TCP", 48010), ("UDP", 48000)]),
+        "control stream establishment" => ports(http_port, &[("UDP", 47999)]),
         _ => Vec::new(),
     }
-    .into_iter()
-    .flatten()
-    .collect()
+}
+
+/// `defaults` as a PC with this HTTP port has them: the stream's ports keep their distance to it.
+fn ports(http_port: u16, defaults: &[(&str, u16)]) -> Vec<String> {
+    defaults
+        .iter()
+        .filter_map(|(transport, default)| {
+            let offset = i32::from(*default) - i32::from(DEFAULT_HTTP_PORT);
+            u16::try_from(i32::from(http_port) + offset)
+                .ok()
+                .map(|port| format!("{transport} {port}"))
+        })
+        .collect()
 }
 
 /// `lead` with the ports a firewall has to let through, one per line.
@@ -45,12 +56,11 @@ fn with_ports(lead: &str, ports: &[String]) -> String {
     )
 }
 
-/// The stream started and no video packet ever came. The ports are the default ones: an ended
-/// stream's code says nothing about the PC it came from.
-pub fn no_video_text() -> String {
+/// The stream started and no video packet ever came.
+pub fn no_video_text(http_port: u16) -> String {
     with_ports(
         tr("The PC answered, but no video arrived. A firewall is probably blocking the stream."),
-        &["UDP 47998".to_owned(), "UDP 48000".to_owned()],
+        &ports(http_port, &[("UDP", 47998), ("UDP", 48000)]),
     )
 }
 
@@ -68,6 +78,20 @@ pub fn no_pc_there_text() -> &'static str {
     )
 }
 
+/// [`no_pc_there_text`] for the PC added on this device. An iPhone or iPad without Local Network
+/// access reaches no address on the network and is not told why, so as long as no PC `answered`
+/// it, the text names the permission too.
+pub fn added_pc_silent_text(ios: bool, answered: bool) -> String {
+    let silent = no_pc_there_text();
+    if !ios || answered {
+        return silent.to_owned();
+    }
+    let permission = tr(
+        "Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.",
+    );
+    format!("{silent}\n\n{permission}")
+}
+
 /// The app went to the background and took the stream with it.
 pub fn left_app_text() -> &'static str {
     tr("The stream stopped when you left Nightjar. The game is still running on the PC.")
@@ -82,9 +106,45 @@ pub fn declined_text() -> String {
     app_did_not_start_text().to_owned()
 }
 
+/// What the PC told a guest, or a device that asked to join, in the player's language; None when
+/// `message` is anything else.
+pub fn guest_text(message: &str) -> Option<&'static str> {
+    Some(match guest_notice(message)? {
+        GuestNotice::Denied => {
+            tr("The person playing did not let you in. Ask them, then try again.")
+        }
+        GuestNotice::Unanswered => tr(
+            "Nobody answered your request to join. Ask the person playing to choose Let in on their device, then try again.",
+        ),
+        GuestNotice::Full => {
+            tr("This game has no room for another guest. Try again when someone has left.")
+        }
+        GuestNotice::GameEnded => {
+            tr("The game has ended. You can join again when someone is playing on this PC.")
+        }
+        GuestNotice::Blocked => tr(
+            "The person playing blocked this device from this game. You can ask again when they start another one.",
+        ),
+        GuestNotice::Removed => {
+            tr("The person playing removed you from the game. Ask them before you join again.")
+        }
+        GuestNotice::TimeEnded => {
+            tr("Your time as a guest is over. Ask the person playing to let you in again.")
+        }
+        GuestNotice::NothingToJoin => tr(
+            "You can only join a game someone is playing on this PC. Ask them to start one, then select it here.",
+        ),
+    })
+}
+
 /// A launch or resume the PC refused with a status `code` and its own `message`.
 pub fn refused_text(code: i32, message: &str) -> String {
     let message = message.trim();
+    // A guest's refusal is a person's answer: no error number, and no settings of a PC that may
+    // be a friend's.
+    if let Some(text) = guest_text(message) {
+        return text.to_owned();
+    }
     match classify_launch_failure(false, code, message) {
         LaunchFailureKind::PermissionDenied { has_reason } => {
             let denied = tr(
@@ -160,8 +220,8 @@ pub fn stage_failed_text(
     with_host_reason(body, reason.as_deref())
 }
 
-/// Why a running stream ended, by the engine's code; `None` when it ended as asked.
-pub fn termination_text(code: i32) -> Option<String> {
+/// Why a running stream ended, by the engine's code; `None` when it ended as asked. `http_port`: the PC's.
+pub fn termination_text(code: i32, http_port: u16) -> Option<String> {
     // nightjar-core reports a lost connection with DISCONNECTED (-1, also passed as FAILED) or
     // this device's own socket error, while the shared classifier's Disconnected case is -105:
     // read those here, or a real disconnect is called an error of the PC's.
@@ -171,7 +231,7 @@ pub fn termination_text(code: i32) -> Option<String> {
     Some(match classify_termination(code) {
         TerminationTextKey::Graceful => return None,
         TerminationTextKey::NoVideoTraffic => {
-            no_video_text()
+            no_video_text(http_port)
         }
         TerminationTextKey::NoVideoFrame => {
             en("Video arrived, but no complete picture. Lower the bitrate or use a faster network, then try again.").into()
@@ -203,10 +263,55 @@ pub fn termination_text(code: i32) -> Option<String> {
     })
 }
 
-/// The end-of-stream text with the PC's own reason for the failure, when it gave one.
+/// The end-of-stream text with the PC's own reason for the failure, when it gave one. A guest
+/// whose place ended reads that alone: nothing failed.
 pub fn with_host_reason(body: String, reason: Option<&str>) -> String {
+    if let Some(text) = reason.and_then(guest_text) {
+        return text.to_owned();
+    }
     match reason {
         Some(reason) => format!("{body}\n\n{}", trf("The PC reported: {}", &[&reason])),
         None => body,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_guest_reads_what_a_person_decided_and_no_advice_about_the_pcs_settings() {
+        for (code, words, said) in [
+            (403, "The player did not let you join", "did not let you in"),
+            (408, "Nobody answered your request to join", "Let in"),
+            (409, "The game ended before you could join", "has ended"),
+            (
+                409,
+                "You can only join a game someone is playing on this PC",
+                "Ask them to start one",
+            ),
+        ] {
+            let text = refused_text(code, words);
+            assert!(text.contains(said), "{text}");
+            assert!(!text.contains("web UI"), "{text}");
+            assert!(!text.contains(&code.to_string()), "{text}");
+        }
+        let ended = with_host_reason(
+            "The PC ended the stream with an error (0x80004005).".into(),
+            Some("The player removed you from the game"),
+        );
+        assert!(
+            ended.starts_with("The person playing removed you"),
+            "{ended}"
+        );
+        assert!(!ended.contains("0x"), "{ended}");
+    }
+
+    #[test]
+    fn any_other_refusal_keeps_its_advice_and_the_pcs_words() {
+        let denied = refused_text(403, "Device disabled");
+        assert!(denied.contains("web UI") && denied.ends_with("Device disabled"));
+        let ended = with_host_reason("It ended.".into(), Some("Encoder failed"));
+        assert!(ended.starts_with("It ended.") && ended.contains("Encoder failed"));
     }
 }

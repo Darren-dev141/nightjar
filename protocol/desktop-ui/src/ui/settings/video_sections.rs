@@ -724,7 +724,7 @@ pub(super) fn draw_video_sections(
                     if button.clicked() {
                         ctx.open_color_lut = true;
                     }
-                    ctx.links.push(("color-lut-link", button.clone()));
+                    ctx.links.push((COLOR_LUT_LINK, button.clone()));
                     button
                 })
                 .inner

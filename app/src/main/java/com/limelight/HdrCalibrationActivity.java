@@ -536,6 +536,9 @@ public class HdrCalibrationActivity extends AppCompatActivity {
                 valueReadout.setText(getString(R.string.hdr_calibration_nits_int, volume.maxFallNits));
                 break;
         }
+        // TalkBack reads what the slider sets and its nits, not a share of its range.
+        valueSlider.setContentDescription(stepTitle.getText());
+        ViewCompat.setStateDescription(valueSlider, valueReadout.getText());
         pqReadout.setText(getString(R.string.hdr_calibration_pq_code, next.outerPatch.pq10));
         summaryReadout.setText(volume.summary());
 

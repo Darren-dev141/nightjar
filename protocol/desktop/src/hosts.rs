@@ -33,6 +33,7 @@ use rubylight_protocol::pairing_uri::PairingUri;
 use crate::config::{HostRecord, Store};
 use crate::strings::{en, tr, trf};
 
+mod away;
 mod covers;
 mod events;
 mod game_info;
@@ -56,7 +57,7 @@ pub(crate) use poll::poll_addresses_for;
 #[cfg(test)]
 use poll::punches_now;
 pub use poll::{Event, WorkstationEvent};
-use poll::{away_address, internet_reply, public_ipv4};
+use poll::{Stranger, away_address, internet_reply, public_ipv4};
 pub use power::*;
 
 pub use nightjar_desktop_config::hosts_types::{Waker, device_name, merge_native};
@@ -67,7 +68,7 @@ pub use nightjar_desktop_ui::hosts_model::{
     LINK_INVALID, Native, PAIR_DECLINED, PAIR_IN_GAME, PAIR_IN_PROGRESS, PAIR_LINK_MISMATCH,
     PAIR_NETWORK, PAIR_OFFLINE, PAIR_OTP_PIN_WRONG, PAIR_PIN_WRONG, PAIR_UNVERIFIED, PC_POWER_BUSY,
     QUIT_OTHER_DEVICE, Reach, SLEEP_BUSY, SLEEP_NOT_ALLOWED, SLEEP_UNSUPPORTED, UNPAIR_FAILED,
-    UNPAIR_NOT_PAIRED, invite_error, parse_entry, quit_failure,
+    UNPAIR_NOT_PAIRED, invite_error, pair_failure_text, parse_entry, quit_failure,
 };
 
 /// A request a PC's own worker runs; what it returns is queued for the UI thread.
@@ -106,6 +107,9 @@ const RECHECK_INTERVAL: Duration = Duration::from_secs(1);
 /// How often a PC's internet play reply is read again while it is reached on its network.
 const INTERNET_READ_INTERVAL: Duration =
     Duration::from_millis(nightjar_policy::hosts::INTERNET_PLAY_READ_INTERVAL_MS);
+/// A listed PC can be met elsewhere while another one still starts at the address that was
+/// announced, or answers slowly there. mDNS doesn't repeat itself, so that many more polls look.
+const ANNOUNCED_POLLS: u8 = 3;
 const RECHECK_WINDOW: Duration = Duration::from_secs(15);
 const RECHECK_LIBRARY_INTERVAL: Duration = Duration::from_secs(3);
 /// The native library and permissions are read this often; the session on every poll.
@@ -157,6 +161,9 @@ pub struct Hosts {
     /// Latest discovery generation for which the unicast fallback probe (`mdns-probe`) was spawned.
     #[cfg_attr(any(target_os = "ios", target_os = "tvos"), allow(dead_code))]
     mdns_probe_spawned_gen: Option<u64>,
+    /// When this network was last asked for its PCs without one answering yet
+    /// (`Hosts::keep_searching`).
+    searched_at: Option<Instant>,
     /// Whether this network is being searched for PCs: the first run's orbit runs on it.
     pub(crate) discovering: bool,
     /// Each PC's workers, one per [`Lane`]: a thread that lives as long as the PC is listed runs
@@ -235,12 +242,13 @@ pub fn client_for(
     .map_err(|e| e.to_string())
 }
 
-/// A poll's failure at one address. Another certificate there is another PC or program
-/// answering in this one's place (a new DHCP lease, a second streaming app on the same ports):
+/// A poll's failure at one address. Another certificate there, or a bare 401 (a web console with
+/// the PC's certificate, `HostClient::server_info_polled`), is another PC or program answering in this one's place (a new DHCP lease, a second streaming app on the same ports):
 /// the pairing is kept, and the PC reads as away until it answers again.
 fn poll_error(error: &nightjar_core::http::Error) -> String {
     match error {
-        nightjar_core::http::Error::CertificateMismatch => ANOTHER_PC_ANSWERS.into(),
+        nightjar_core::http::Error::CertificateMismatch
+        | nightjar_core::http::Error::Status { code: 401, .. } => ANOTHER_PC_ANSWERS.into(),
         other => describe(other),
     }
 }
@@ -279,9 +287,7 @@ pub(crate) fn describe(error: &nightjar_core::http::Error) -> String {
             en("The PC refused the connection. Is its streaming app running?").into()
         }
         Error::Status { code: 401, .. } | Error::NotPaired => en("This PC is not paired.").into(),
-        Error::CertificateMismatch => {
-            en("The PC presented a different certificate. Pair it again.").into()
-        }
+        Error::CertificateMismatch => ANOTHER_PC_ANSWERS.into(),
         other => {
             let text = other.to_string();
             let mut chars = text.chars();
@@ -338,6 +344,7 @@ impl Hosts {
             _mdns: None,
             mdns_discovery_gen: None,
             mdns_probe_spawned_gen: None,
+            searched_at: None,
             discovering: false,
             pc_workers: HashMap::new(),
             workstation_agent_action_tx: Mutex::new(None),
@@ -412,6 +419,7 @@ impl Hosts {
             action_seq: 0,
             session_seq: 0,
             error: None,
+            away_advice: None,
             checking: false,
             polling: false,
             last_poll: None,
@@ -421,6 +429,10 @@ impl Hosts {
             asked_poll: None,
             asked_again: false,
             announced: Vec::new(),
+            announced_left: 0,
+            passed_on: false,
+            strangers: Arc::default(),
+            instead_of: None,
             recheck_until: None,
             pinned_check: false,
             via_remote: None,
@@ -441,6 +453,9 @@ impl Hosts {
         let now = Instant::now();
         let due = self.due(now, shown, waking);
         let mut started = self.check_waking_lan(now, waking);
+        if shown {
+            self.keep_searching(now);
+        }
         for id in due {
             if self.get(id).is_some() {
                 self.start_poll(id, Lane::Background);
@@ -493,6 +508,7 @@ impl Hosts {
         self.list
             .iter()
             .filter(|h| h.record.manual || h.record.server_certificate.is_some())
+            .filter(|h| h.instead_of.is_none())
             .map(|h| h.record.clone())
             .collect()
     }
@@ -635,13 +651,48 @@ impl Hosts {
         {
             host.reach = Reach::Offline;
         }
-        self.poll_one(id);
+        // The library opens on this PC next: it is being checked, not found to be unreachable.
+        self.check_now(id);
         Ok(id)
     }
 
     /// Adds a host by address and checks it at once. Returns its ID. No port is the default one,
-    /// as a PC is an address and a port: a PC listed there under another port is another PC.
+    /// as a PC is an address and a port: a PC listed there under another port is another PC. A PC
+    /// that was not asked yet since Nightjar started is taken to be there.
     pub fn add_manual(&mut self, address: &str, port: Option<u16>) -> u64 {
+        self.add_at(address, port, |h, answers| {
+            answers || h.reach == Reach::Unknown
+        })
+    }
+
+    /// [`Self::add_manual`] for an address typed just now: only a PC that answers there claims it.
+    pub fn add_typed(&mut self, address: &str, port: Option<u16>) -> u64 {
+        self.add_at(address, port, |_, answers| answers)
+    }
+
+    /// [`Self::add_manual`] at the address of a pairing link, which names its PC's certificate and
+    /// ID. A PC listed there with others was set up again or has left, so the link's PC gets a card
+    /// of its own, unless the paired one has just answered there.
+    pub fn add_linked(&mut self, link: &PairingUri) -> u64 {
+        self.add_at(&link.host, Some(link.port), |h, answers| {
+            if h.record.server_certificate.is_some() {
+                answers
+                    || (h.reach == Reach::Unknown && !pins_another(&h.record, &link.cert_sha256))
+            } else {
+                (link.unique_id.is_empty() || h.record.server_id() == link.unique_id)
+                    && (answers || h.reach == Reach::Unknown)
+            }
+        })
+    }
+
+    /// `claims`: whether a listed PC of this address is the one that is added, by itself and by
+    /// whether it answered there last.
+    fn add_at(
+        &mut self,
+        address: &str,
+        port: Option<u16>,
+        claims: impl Fn(&Host, bool) -> bool,
+    ) -> u64 {
         let wanted = http_port(port.unwrap_or(DEFAULT_HTTP_PORT));
         let here = |h: &Host| {
             h.record.address.eq_ignore_ascii_case(address)
@@ -658,13 +709,23 @@ impl Hosts {
                     .as_deref()
                     .is_some_and(|a| a.eq_ignore_ascii_case(address))
         };
+        // A known PC may have left the address: the router gave it to another PC, or this is
+        // another network with the same addresses. Then the answer says which PC was added.
+        let there = |h: &Host| {
+            let answers =
+                h.reach == Reach::Online && h.connect_address().eq_ignore_ascii_case(address);
+            h.record.unique_id.is_empty() || claims(h, answers)
+        };
         let listed = self
             .list
             .iter()
-            .position(|h| here(h) && http_port(h.record.http_port) == wanted);
-        if let Some(host) = listed.map(|at| &mut self.list[at]) {
-            host.record.manual = true;
-            let id = host.id;
+            .filter(|h| here(h) && http_port(h.record.http_port) == wanted)
+            .min_by_key(|h| !there(h))
+            .map(|h| (h.id, there(h)));
+        if let Some((id, true)) = listed {
+            if let Some(host) = self.get_mut(id) {
+                host.record.manual = true;
+            }
             self.poll_one(id);
             return id;
         }
@@ -674,6 +735,9 @@ impl Hosts {
             manual: true,
             ..Default::default()
         });
+        if let Some(host) = self.get_mut(id) {
+            host.instead_of = listed.map(|(known, _)| known);
+        }
         // A PC added by its LAN address gets this network's WAN address too (Moonlight V+ PC).
         if address.parse::<Ipv4Addr>().is_ok_and(|a| a.is_private()) {
             self.find_remote_address(id);
@@ -783,6 +847,25 @@ impl Hosts {
             id = next;
         }
         id
+    }
+
+    /// The poll of a PC added by a listed one's address is over. One that answered is a PC of its
+    /// own by now, or was merged into its record. With no answer it can only mean the listed PC.
+    /// True when the saved hosts changed.
+    pub(super) fn settle_added(&mut self, id: u64, answered: bool) -> bool {
+        let Some(known) = self.get_mut(id).and_then(|h| h.instead_of.take()) else {
+            return false;
+        };
+        if answered || self.get(known).is_none() {
+            return true;
+        }
+        self.remove(id);
+        self.record_merge(id, known);
+        if let Some(host) = self.get_mut(known) {
+            host.record.manual = true;
+        }
+        self.poll_one(known);
+        true
     }
 
     /// Records that `gone` was merged into `keep`, updating any transitive chain.

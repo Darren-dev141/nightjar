@@ -315,7 +315,7 @@
     <string name="stream_android_max_refresh">ARR Android: недоступно в цій версії Android або на цьому екрані. Запитується найвища частота; кадри й далі чекають наступного оновлення.</string>
     <string name="stream_host_action_failed">Помилка дії на ПК: %1$s</string>
     <string name="stream_quit_on_leave_failed">Не вдалося закрити %1$s на ПК, тому гра досі працює. %2$s</string>
-    <string name="host_launch_permission_denied">Дозвольте цьому пристрою запускати застосунки у вебінтерфейсі ПК.</string>
+    <string name="host_launch_permission_denied">Цей пристрій може лише приєднатися до гри, яка вже працює на цьому ПК. Щоб запускати або закривати ігри звідси, дозвольте йому запускати застосунки у вебінтерфейсі ПК.</string>
     <string name="videoformat_pyrowave">PyroWave (потрібна підтримка ПК)</string>
     <string name="settings">Налаштування</string>
     <string name="settings_navigate_up">Перейти вгору</string>
@@ -529,8 +529,8 @@
     <string name="stream_dvr_saving">Збереження кліпу…</string>
     <string name="stream_dvr_clip_saved">Кліп збережено (%1$d с, %2$s)</string>
     <string name="stream_dvr_recording_saved">Запис збережено (%1$s, %2$s)</string>
-    <string name="stream_dvr_reason_disabled">Миттєвий повтор вимкнено на хост-ПК. Увімкніть Stream DVR у налаштуваннях хост-ПК, щоб зберігати кліпи.</string>
-    <string name="stream_dvr_reason_pyrowave">Під час стримінгу з PyroWave кліпи зберегти не можна. Перейдіть на H.264, HEVC або AV1, щоб користуватися Stream DVR.</string>
+    <string name="stream_dvr_reason_disabled">Миттєвий повтор вимкнено на хост-ПК. Увімкніть «Instant replay &amp; clips» у налаштуваннях хост-ПК, щоб зберігати кліпи.</string>
+    <string name="stream_dvr_reason_pyrowave">Під час стримінгу з PyroWave кліпи зберегти не можна. Перейдіть на H.264, HEVC або AV1, щоб користуватися «Instant replay &amp; clips».</string>
     <string name="stream_dvr_reason_disk">На диску хост-ПК недостатньо вільного місця, щоб зберегти цей кліп. Звільніть місце або видаліть старі кліпи.</string>
     <string name="stream_dvr_reason_no_keyframe">Очікування, поки потік захопить повний кадр. Спробуйте зберегти ще раз за мить.</string>
     <string name="stream_dvr_reason_audio">Для кліпів потрібен звук Opus. Перемкніть аудіокодек з passthrough на Opus, щоб записувати кліпи.</string>
@@ -1122,7 +1122,15 @@
     <string name="low_latency_release_immediate">Негайно</string>
     <string name="tag_unused_fast_vsync_rate">Потрібен збіг FPS потоку та частоти екрана</string>
     <string name="stream_ended_by_pc_error">ПК завершив трансляцію з помилкою (%1$s). Перевірте екран ПК і його застосунок для трансляції, потім підключіться знову.</string>
-    <string name="library_unpaired">%1$s більше не впізнає цей пристрій. Створіть пару знову, щоб побачити ігри.</string>
+    <string name="library_unpaired">%1$s більше не впізнає цей пристрій. Сполучіть знову, щоб побачити ігри.</string>
+    <string name="backup_restore_not_saved">Деякі налаштування не вдалося зберегти на цьому пристрої, тому відновлення неповне. Звільніть місце, а потім відновіть резервну копію ще раз.</string>
+    <string name="applist_quit_other_device_confirm">Ця гра відкрита на іншому пристрої.\nЗакрити її на ПК? Незбережений прогрес буде втрачено.</string>
     <string name="stream_bitrate_keep">Відтепер починати з цим бітрейтом</string>
     <string name="stream_bitrate_kept">Наступна трансляція почнеться з %1$s</string>
+    <string name="pair_pc_says">Повідомлення ПК: «%1$s»</string>
+    <string name="continue_here_explains_too">«Продовжити тут» переносить гру на цей пристрій і завершує трансляцію на %1$s. «Транслювати і тут» показує її на обох пристроях.</string>
+    <string name="continue_here_explains_join">«Продовжити тут» переносить гру на цей пристрій і завершує трансляцію на %1$s. «Приєднатися» дає змогу грати разом; можливо, спершу вас мають впустити на %1$s.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s запущено на %2$s. Та трансляція завершиться, а незбережений прогрес буде втрачено.</string>
+    <string name="title_av1_low_latency">Прапорці низької затримки AV1</string>
+    <string name="summary_av1_low_latency">Керує прапорцями низької затримки для декодерів AV1. Авто не використовує їх, якщо декодер із ними завис; виберіть Вимк., якщо в AV1 є звук, але немає зображення.</string>
 </resources>

@@ -31,6 +31,14 @@ public final class NightjarPolicyJni {
     public static native int abrCeilingKbps(long handle);
     public static native int abrFloorKbps(long handle);
 
+    // Battery and heat (nightjar_policy::power); -1 stands for unknown
+    public static native long powerCreate();
+    public static native void powerDestroy(long handle);
+    public static native void powerAdd(long handle, long nowMs, boolean onBattery, int drawMw, int leftMwh);
+    public static native int powerDrawMw(long handle);
+    public static native int powerMinutesLeft(long handle);
+    public static native boolean powerHeatNotice(long handle, long nowMs, int thermalLevel);
+
     // ClientHintBitrateController
     public static native int[] clientHintRange(int initialKbps);
     public static native long clientHintCreate(int initialKbps, int limitKbps, long nowMs);
@@ -62,6 +70,15 @@ public final class NightjarPolicyJni {
                                            int thermalLevel);
     public static native void pyroAbrApplied(long handle, int requestedKbps, int appliedKbps, long nowMs);
     public static native void pyroAbrSuspend(long handle);
+
+    // LossWindow and the overlay's mark
+    public static native long lossWindowCreate();
+    public static native void lossWindowDestroy(long handle);
+    public static native float lossWindowJudge(long handle, int sent, int lost, float percent);
+    public static native int overlayUnshownTicks(int before, float shownFps, float receivedFps);
+    public static native int overlayHealth(float shownFps, float receivedFps, float refreshHz,
+                                           float networkMs, float lossPercent, float decodeMs,
+                                           int unshownTicks);
 
     // AdaptiveQualityController
     public static native double qualityDecodeBudgetMs(int fps);
@@ -161,6 +178,11 @@ public final class NightjarPolicyJni {
             int stateOrdinal, boolean fromLink, boolean oneTime, boolean inGame);
     public static native int classifyPairingHttpRefusal(boolean fromLink, boolean oneTime);
     public static native int classifyInviteError(String msg);
+
+    // Playing away from home (nightjar-policy away.rs, protocol/android/src/internet.rs)
+    public static native int awayReadiness(boolean ownWay, boolean onHere, int hostVersion, boolean key);
+    public static native int awayAdvice(boolean away, boolean ownWay, boolean onHere, int hostVersion, boolean key,
+                                        String words);
     public static native boolean isTunnelAddress(String ip);
 
     // Recovery, Exit, ContinueHere, InputOnly, Roaming (`protocol/android/src/policy_recovery.rs`)
@@ -201,6 +223,7 @@ public final class NightjarPolicyJni {
     public static native boolean recoveryTransientTermination(int code);
     public static native boolean recoveryTransportTermination(int code);
     public static native boolean recoveryTransientStartup(String stage, int portFlags, int error);
+    public static native boolean recoveryHostStillClosing(int code, String message);
     public static native boolean recoveryReconnectsAtOnce(boolean cannotContinue, boolean metered, boolean mobileAllowed,
                                                           boolean autoReconnect, int networkGraceMs);
     public static native String recoveryGaveUpCause(String lastFailure, String unreachable);
@@ -271,7 +294,7 @@ public final class NightjarPolicyJni {
 
     public static native long refreshSlotsOp(int op, long handle, long a, long b);
     public static native boolean refreshSlotsPlan(long handle, long releaseNs, long vsyncNs, long intervalNs,
-                                                  long leadNs, int framePacing, long[] out);
+                                                  long leadNs, long[] out);
     public static native boolean refreshSlotsEarliestClaimed(long handle, long releaseNs, long vsyncNs,
                                                              long intervalNs, long leadNs);
 
@@ -481,4 +504,11 @@ public final class NightjarPolicyJni {
      * {@code {"error": "invalid", "detail"}}.
      */
     public static native String doctorDiagnose(String request);
+
+    /**
+     * What the PC says is wrong with the stream right now ({@code nightjar_policy::stream_problems}), of the parts this
+     * device uses: {@code snapshot} is the PC's {@code GET /stream/doctor} answer, and the answer is
+     * {@code {"problems": ["sound_stopped", ...], "reconnect": true}} in the order to show them.
+     */
+    public static native String streamProblems(String snapshot, boolean picture, boolean sound, boolean input, boolean controller);
 }

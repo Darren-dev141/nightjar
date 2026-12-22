@@ -80,6 +80,7 @@ fn host(stage: HostStage, late: u64, step_down: bool) -> DoctorSnapshot {
             reason: None,
             message: None,
         }],
+        problems: Vec::new(),
     }
 }
 

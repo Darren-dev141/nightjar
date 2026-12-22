@@ -546,7 +546,8 @@ public class StreamMenuTest {
         // and asks before Disconnect run from a controller button.
         reachable.addAll(EnumSet.of(SHORTCUTS, CLOSE, StreamMenu.Item.CONFIRM_DISCONNECT,
                 StreamMenu.Item.UPDATE_HOST, StreamMenu.Item.PRIVACY_CURTAIN,
-                StreamMenu.Item.STREAM_MUTE, StreamMenu.Item.SWITCH_DISPLAY, StreamMenu.Item.SCREENSHOT));
+                StreamMenu.Item.STREAM_MUTE, StreamMenu.Item.SWITCH_DISPLAY, StreamMenu.Item.SCREENSHOT,
+                StreamMenu.Item.KEEP_PLAYING));
         assertEquals(EnumSet.allOf(StreamMenu.Item.class), reachable);
     }
 

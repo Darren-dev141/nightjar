@@ -56,6 +56,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
     private static final long DEBOUNCE_MS = 250;
     private static final String SHELF = "all-games";
     private static final String STATE_QUERY = "query";
+    private static final String STATE_FOCUSED = "focused";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
@@ -174,6 +175,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         super.onCreate(state);
         String requested = state != null ? state.getString(EXTRA_FILTER) : getIntent().getStringExtra(EXTRA_FILTER);
         if (requested != null) filter = requested;
+        if (state != null) focusedKey = state.getString(STATE_FOCUSED);
         setContentView(R.layout.activity_all_games);
         UiHelper.notifyNewRootView(this);
         view = HomeView.read(PreferenceManager.getDefaultSharedPreferences(this), isTelevision());
@@ -423,6 +425,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
     protected void onSaveInstanceState(@NonNull Bundle out) {
         super.onSaveInstanceState(out);
         out.putString(EXTRA_FILTER, filter);
+        out.putString(STATE_FOCUSED, focusedKey);
         if (isSearching()) out.putString(STATE_QUERY, search.query());
     }
 
@@ -644,7 +647,8 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         if (focusPending && !list.isInTouchMode()) {
             if (!none) {
                 focusPending = false;
-                focusCard(0, 0);
+                // The first game, or the one that had focus before Android made this screen again.
+                focusCard(Math.max(0, adapter.positionOfKey(focusedKey)), 0);
             } else if (loaded) {
                 focusPending = false;
                 platformTrigger.requestFocus();

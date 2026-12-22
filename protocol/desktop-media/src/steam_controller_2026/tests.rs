@@ -38,6 +38,7 @@ struct MockState {
     close_count: usize,
     in_reports: VecDeque<Vec<u8>>,
     written_outputs: Vec<Vec<u8>>,
+    written_at: Vec<Instant>,
     sent_features: Vec<Vec<u8>>,
     next_feature_reply: Option<[u8; FEATURE_REPORT_SIZE]>,
     fw_build_time: u32,
@@ -60,11 +61,9 @@ impl HidDevice for MockHidDevice {
     }
 
     fn write_output(&mut self, report: &[u8]) -> Result<usize, String> {
-        self.state
-            .lock()
-            .unwrap()
-            .written_outputs
-            .push(report.to_vec());
+        let mut st = self.state.lock().unwrap();
+        st.written_outputs.push(report.to_vec());
+        st.written_at.push(Instant::now());
         Ok(report.len())
     }
 
@@ -461,6 +460,67 @@ fn linux_usage_page_zero_deduplicates_and_unannounced_vanish_emits_no_removal() 
 }
 
 #[test]
+fn puck_opens_one_handle_per_paired_controller_and_yields_them_together() {
+    let node = |path: &str, usage_page: u16, interface_number: i32| HidDeviceInfo {
+        path: path.into(),
+        vid: VALVE_VENDOR_ID,
+        pid: SC26_PUCK_PRODUCT_ID,
+        usage_page,
+        interface_number,
+        busid: Some("1-6".into()),
+    };
+    let interfaces = |devices: &[HidDeviceInfo]| -> Vec<i32> {
+        select_sc26_interfaces(devices.to_vec())
+            .iter()
+            .map(|d| d.interface_number)
+            .collect()
+    };
+    // Linux: hidraw nodes without a usage page; interface 6 belongs to the puck, not a controller.
+    let linux = [
+        node("/dev/hidraw9", 0, 6),
+        node("/dev/hidraw4", 0, 2),
+        node("/dev/hidraw5", 0, 3),
+        node("/dev/hidraw6", 0, 4),
+        node("/dev/hidraw7", 0, 5),
+    ];
+    assert_eq!(interfaces(&linux), [2, 3, 4, 5]);
+    // Windows: one interface can list its vendor collection twice.
+    let windows = [
+        node("mi_02&col03", HID_VENDOR_USAGE_PAGE, 2),
+        node("mi_02&col04", HID_VENDOR_USAGE_PAGE, 2),
+        node("mi_03&col03", HID_VENDOR_USAGE_PAGE, 3),
+    ];
+    assert_eq!(interfaces(&windows), [2, 3]);
+    // Without interface numbers the entries cannot be told apart, so one stays open as before.
+    let unnumbered = [
+        node("a", HID_VENDOR_USAGE_PAGE, -1),
+        node("b", HID_VENDOR_USAGE_PAGE, -1),
+    ];
+    assert_eq!(interfaces(&unnumbered).len(), 1);
+
+    let state = Arc::new(Mutex::new(MockState {
+        devices: linux.to_vec(),
+        ..Default::default()
+    }));
+    let registry = Registry::new();
+    let mut mgr = Sc26Manager::with_backend(Arc::new(MockBackend(Arc::clone(&state))));
+    assert!(mgr.scan(&registry, &[], false, 16, true).is_empty());
+    assert_eq!((mgr.open_count(), mgr.count()), (4, 0));
+
+    // Forwarding the puck to the PC needs every one of its interfaces.
+    let claim = registry.claim(
+        registry.owner(),
+        usb_arbitration::Forwarded::new(VALVE_VENDOR_ID, SC26_PUCK_PRODUCT_ID, "1-6"),
+    );
+    let _ = mgr.arbitrate(&registry, &[], false, 16, None);
+    assert_eq!((mgr.open_count(), mgr.paused_count()), (0, 4));
+    assert_eq!(state.lock().unwrap().close_count, 4);
+    drop(claim);
+    let _ = mgr.arbitrate(&registry, &[], false, 16, None);
+    assert_eq!((mgr.open_count(), mgr.paused_count()), (4, 0));
+}
+
+#[test]
 fn skips_empty_attributes_probe_and_paces_motion_below_250hz() {
     struct EmptyProbeBackend(Arc<Mutex<MockState>>);
     struct EmptyProbeDev(Arc<Mutex<MockState>>);
@@ -830,6 +890,75 @@ fn enumerate_filters_non_sc26_valve_and_lizard_before_busid_lookup() {
     assert_eq!(found[1].busid.as_deref(), Some("bus:sc26-usb-0"));
     assert_eq!(found[2].path, "sc26-puck-0");
     assert_eq!(found[2].busid.as_deref(), Some("bus:sc26-puck-0"));
+}
+
+#[test]
+fn worker_repeats_standard_rumble_until_zero_and_drops_it_for_steam_haptics() {
+    // nightjar#298: a host that emulates another controller sends standard rumble, and only when
+    // it changes. The firmware stops by itself, so the worker has to repeat the report.
+    let state = Arc::new(Mutex::new(MockState {
+        devices: vec![sc26_info(SC26_USB_PRODUCT_ID, "1-8")],
+        ..Default::default()
+    }));
+    let registry = Registry::new();
+    let mut mgr = Sc26Manager::with_worker_backend_intervals(
+        Arc::new(MockBackend(Arc::clone(&state))),
+        Duration::from_millis(20),
+        Duration::from_millis(1000),
+    );
+    let wait_for = |what: &str, done: &mut dyn FnMut() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out: {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_for("open", &mut || {
+        let _ = mgr.scan(&registry, &[], false, 16, false);
+        mgr.count() == 1
+    });
+    let written = |report: &[u8]| {
+        let st = state.lock().unwrap();
+        st.written_outputs.iter().filter(|w| *w == report).count()
+    };
+    let on = [0x80, 0, 0xFF, 0xFF, 0x34, 0x12, 0, 0xCD, 0xAB, 0];
+    let off = [0x80, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0];
+
+    mgr.rumble(Some(1), 0x1234, 0xABCD);
+    mgr.rumble(Some(0), 0x1234, 0xABCD);
+    wait_for("repeated rumble", &mut || written(&on) >= 12);
+    // The controller stops by itself after about 50 ms. The median leaves out a busy machine's gaps.
+    assert!(super::worker::RUMBLE_REFRESH < Duration::from_millis(50));
+    let mut gaps: Vec<Duration> = {
+        let st = state.lock().unwrap();
+        st.written_at.windows(2).map(|w| w[1] - w[0]).collect()
+    };
+    gaps.sort_unstable();
+    let median = gaps[gaps.len() / 2];
+    assert!(median < Duration::from_millis(80), "{median:?}");
+
+    mgr.rumble(None, 0, 0);
+    wait_for("stop", &mut || written(&off) == 1);
+    let after_stop = written(&on);
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!((written(&on), written(&off)), (after_stop, 1));
+
+    // Controller Studio's test ends by itself and reaches only the controller asked for.
+    let studio = Duration::from_millis(150);
+    assert!(!mgr.rumble_pulse(Some("usb:045e:028e"), 0x5555, 0x6666, studio));
+    let key = mgr.pad_entries()[0].key.clone();
+    assert!(mgr.rumble_pulse(Some(&key), 0x5555, 0x6666, studio));
+    wait_for("pulse end", &mut || written(&off) == 2);
+    assert!(written(&[0x80, 0, 0xFF, 0xFF, 0x55, 0x55, 0, 0x66, 0x66, 0]) >= 1);
+
+    // Steam haptics replace standard rumble, which would otherwise play a second time.
+    let haptic = [0x82, 0, 2, 0xFA];
+    assert!(mgr.handle_haptic(&SteamHaptic::new(0, &haptic).unwrap()));
+    mgr.rumble(Some(0), 0x1234, 0xABCD);
+    wait_for("haptic", &mut || written(&haptic) == 1);
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(written(&on), after_stop);
+    mgr.shutdown();
 }
 
 #[test]

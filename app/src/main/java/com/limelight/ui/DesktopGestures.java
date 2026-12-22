@@ -23,7 +23,7 @@ public final class DesktopGestures {
     private final float density;
     private final View.OnLayoutChangeListener parentLayoutListener = (v, l, t, r, b, ol, ot, or, ob) -> syncBounds();
     private View observedParent;
-    private boolean enabled, consuming, tapAllowed, hasBaseline;
+    private boolean enabled, consuming, tapAllowed, hasBaseline, pictureHeld;
     private int pointerIdA = MotionEvent.INVALID_POINTER_ID;
     private int pointerIdB = MotionEvent.INVALID_POINTER_ID;
     private float anchorSpan, anchorFocusX, anchorFocusY;
@@ -95,6 +95,9 @@ public final class DesktopGestures {
         this.enabled = enabled;
         if (!enabled) reset();
     }
+
+    /** While true the picture stays put: the fingers of the next event may be a three- or four-finger tap. */
+    public void holdPicture(boolean held) { pictureHeld = held; }
 
     /** Invalidate a pending tap on focus loss, mode changes, or an overlay taking input. */
     public void cancelTouch() {
@@ -237,7 +240,7 @@ public final class DesktopGestures {
                         }
                     }
                 }
-                if (consuming && !twoFingerTap.isPossible()) {
+                if (consuming && !twoFingerTap.isPossible() && !pictureHeld) {
                     float factor = (prevSpan > MIN_SPAN_PX && span > MIN_SPAN_PX) ? span / prevSpan : 1.0f;
                     float minScale = enabled ? DesktopViewport.MIN_SCALE : 1.0f;
                     viewport.zoomAndPan(factor, prevFocusX, prevFocusY, focusX - prevFocusX, focusY - prevFocusY,

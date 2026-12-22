@@ -86,6 +86,7 @@ public final class NightjarHostsJni {
     public static native String hostManagerNextEvent(long handle, long timeoutMs);
     public static native String hostManagerGetSnapshot(long handle, String uuid);
     public static native String hostManagerAddComputerBlocking(long handle, String dtoJson);
+    /** An empty {@code linkCertSha256} adds an address somebody typed. */
     public static native String hostManagerAddComputerForLink(
             long handle, String dtoJson, byte[] linkCertSha256);
     public static native boolean hostManagerAddInvitedComputer(

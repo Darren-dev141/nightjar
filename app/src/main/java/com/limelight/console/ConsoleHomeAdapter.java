@@ -52,6 +52,10 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         default void onHeroPlay(HomeModel.GameCard card) {
         }
 
+        /** The hero's Wake up, on a game whose only PC is away: wakes the PC, then starts the game. */
+        default void onHeroWake(HomeModel.GameCard card) {
+        }
+
         /** Whether Play brings back a game this device left running, as the game's own page has it. */
         default boolean resumes(HomeModel.GameCard card) {
             return false;

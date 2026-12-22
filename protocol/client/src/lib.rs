@@ -13,6 +13,7 @@ pub mod fec_gf16;
 pub mod frame_warp;
 pub mod frame_warp_v2;
 pub use nightjar_policy::full_chroma;
+pub mod hang;
 pub mod host_loss;
 pub mod hosts;
 pub mod http;

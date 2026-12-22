@@ -359,8 +359,11 @@ final class GameDetailView {
                 || activity.isFinishing() || activity.isDestroyed()) return;
         ComputerDetails current = activity.currentHost();
         if (current != null && !HostFeed.samePc(shownComputer, current)) return;
-        HostStreamSettings.showGame(activity, m.hostUuid, m.hostName,
-                m.source != null ? m.source.appUuid : null, m.appId, m.title);
+        if (m.source != null && !android.text.TextUtils.isEmpty(m.source.appUuid)) {
+            HostStreamSettings.showGame(activity, m.hostUuid, m.hostName, m.source.appUuid, m.appId, m.title);
+        } else {
+            HostStreamSettings.showLibraryGame(activity, m.hostUuid, m.hostName, activity.listedUuid, m.appId, m.title);
+        }
     }
 
     HeroStageView heroStage() {
@@ -528,7 +531,8 @@ final class GameDetailView {
         quitOnLeaveGame = offered ? m : null;
         quitOnLeaveComputer = offered ? computer : null;
         if (!offered) return;
-        boolean enabled = com.limelight.preferences.AppQuitOnLeave.isEnabled(activity, activity.hostUuid, m.source.appUuid, m.appId);
+        boolean enabled = com.limelight.preferences.AppQuitOnLeave.isEnabled(activity, activity.hostUuid,
+                m.source.appUuid, activity.listedUuid, m.appId);
         quitOnLeaveSwitch.setChecked(enabled);
         quitOnLeaveNote.setText(enabled ? R.string.library_quit_on_leave_on : R.string.library_quit_on_leave_off);
         quitOnLeave.setContentDescription(activity.getString(R.string.settings_joined,
@@ -550,7 +554,9 @@ final class GameDetailView {
         GameDetailModel m = quitOnLeaveGame;
         if (m == null) return;
         boolean enabled = !quitOnLeaveSwitch.isChecked();
-        com.limelight.preferences.AppQuitOnLeave.setEnabled(activity, activity.hostUuid, m.source.appUuid, m.appId, enabled);
+        // Under the UUID too, which a start from the PC's own list looks at.
+        com.limelight.preferences.AppQuitOnLeave.setEnabled(activity, activity.hostUuid,
+                android.text.TextUtils.isEmpty(m.source.appUuid) ? activity.listedUuid : m.source.appUuid, m.appId, enabled);
         renderQuitOnLeave(m, quitOnLeaveComputer);
         quitOnLeave.announceForAccessibility(quitOnLeaveNote.getText());
     }
@@ -637,14 +643,21 @@ final class GameDetailView {
         return spoken.length() == 0 ? null : spoken.toString();
     }
 
+    /** The PC is away, can be woken from here and may then start the game: Play is Wake up the PC and play. */
+    boolean offersWake(GameDetailModel m) {
+        ComputerDetails pc = shownComputer;
+        return !m.hostOnline && OfflineLook.isAway(pc) && !activity.checking()
+                && pc.serverCert != null && m.blocked() == GameDetailModel.Blocked.NONE
+                && pc.hasPermission(ComputerDetails.PERMISSION_LAUNCH) && activity.wakeable(m);
+    }
+
     /** A saved game always offers a check. Only a separate, explicit wake can queue a launch. */
     void renderPlay(GameDetailModel m) {
         ComputerDetails pc = shownComputer;
         boolean offline = !m.hostOnline && OfflineLook.isAway(pc) && !activity.checking();
         boolean checking = !m.hostOnline && (!offline || activity.rechecking());
         boolean waking = activity.isWakeWaiting();
-        boolean wake = offline && pc.serverCert != null && m.blocked() == GameDetailModel.Blocked.NONE
-                && pc.hasPermission(ComputerDetails.PERMISSION_LAUNCH) && activity.wakeable(m);
+        boolean wake = offersWake(m);
         boolean check = !m.hostOnline && !wake;
         int checkLabel = checking ? R.string.pc_checking : R.string.files_refresh;
         if (check) {

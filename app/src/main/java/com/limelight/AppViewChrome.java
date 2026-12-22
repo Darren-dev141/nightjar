@@ -436,6 +436,7 @@ final class AppViewChrome {
             if (visibility == View.VISIBLE) com.limelight.ui.Motion.arrive(panel);
         }
         String pc = ((TextView) view.findViewById(R.id.page_title)).getText().toString();
+        recovery.setOfflineHint(com.limelight.computers.Away.adviceText(view.computer, R.string.console_pc_off_body));
         recovery.bind(pc, inline ? 0 : message, !inline && offered ? action : 0, retry,
                 localFilter ? null : v -> openPcList(), null);
         if (!inline && offered && action == R.string.console_empty_wake_pc) {

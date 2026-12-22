@@ -6,8 +6,6 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.preference.PreferenceManager;
 
-import com.limelight.BuildConfig;
-
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -20,7 +18,7 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-/** The record of decoders that took no input with their vendor keys: per decoder and format, per app and system build. */
+/** The record of decoders that hung with their low-latency keys: per decoder and format, per system build. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, application = Application.class)
 public class VendorKeyHangsTest {
@@ -47,7 +45,7 @@ public class VendorKeyHangsTest {
     }
 
     @Test
-    public void anAppOrSystemUpdateDropsEveryRecord() {
+    public void aSystemUpdateDropsEveryRecord() {
         VendorKeyHangs.record(context, VendorKeyHangs.key("c2.mtk.hevc.decoder", "video/hevc"), KEYS);
         VendorKeyHangs.record(context, VendorKeyHangs.key("c2.mtk.av1.decoder", "video/av01"), KEYS);
         records().edit().putString(VendorKeyHangs.STAMP, "1|an older build").commit();
@@ -58,9 +56,21 @@ public class VendorKeyHangsTest {
         assertEquals(VendorKeyHangs.stamp(), records().getString(VendorKeyHangs.STAMP, null));
     }
 
+    // Up to 8.0.1 the stamp started with the app's version code, so every app update brought the hang back.
     @Test
-    public void theRecordsHoldForThisAppVersionOnThisSystemBuild() {
-        assertEquals(BuildConfig.VERSION_CODE + "|" + Build.FINGERPRINT, VendorKeyHangs.stamp());
+    public void anAppUpdateKeepsTheRecordsAlsoThoseOfAnOlderVersion() {
+        String key = VendorKeyHangs.key("c2.mtk.hevc.decoder", "video/hevc");
+        records().edit().putString(key, String.join(", ", KEYS))
+                .putString(VendorKeyHangs.STAMP, "801|" + Build.FINGERPRINT).commit();
+
+        assertEquals(KEYS, VendorKeyHangs.recorded(context, key));
+        assertEquals(Build.FINGERPRINT, records().getString(VendorKeyHangs.STAMP, null));
+        assertEquals(KEYS, VendorKeyHangs.recorded(context, key));
+    }
+
+    @Test
+    public void theRecordsHoldForThisSystemBuild() {
+        assertEquals(Build.FINGERPRINT, VendorKeyHangs.stamp());
     }
 
     @Test

@@ -293,7 +293,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_refresh
     vsync_ns: jlong,
     interval_ns: jlong,
     lead_ns: jlong,
-    frame_pacing: jint,
     out: JLongArray,
 ) -> jboolean {
     let Some(len) = crate::bridge::array_len(&env, &out) else {
@@ -302,9 +301,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_refresh
     if len < 3 {
         return JNI_FALSE;
     }
-    let longest_hold_ns = video_pacing::longest_hold_ns(frame_pacing);
     let Some(v) = REFRESH_SLOTS_SLAB.with(handle, |slots| {
-        let s = slots.plan(release_ns, vsync_ns, interval_ns, lead_ns, longest_hold_ns);
+        let s = slots.plan(release_ns, vsync_ns, interval_ns, lead_ns);
         [s.vsync_ns, s.target_ns, i64::from(s.shared), s.hold_ns]
     }) else {
         return JNI_FALSE;
