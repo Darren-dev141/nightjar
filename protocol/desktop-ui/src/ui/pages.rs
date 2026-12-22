@@ -8,9 +8,7 @@ impl Launcher {
     pub(super) fn shortcuts_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
         button_line(ui, |ui| {
             let button = primary_button(ui, "New shortcut");
-            if std::mem::take(&mut self.focus_screen) {
-                button.request_focus();
-            }
+            self.focus_item(&button, "new-shortcut", true);
             if button.clicked() {
                 self.dialog = Dialog::Shortcut {
                     id: None,
@@ -32,6 +30,8 @@ impl Launcher {
         ui.add_space(16.0);
         column(ui, SETTINGS_W, |ui| {
             let mut moved = None;
+            // What opens a dialog, for the focus to come back to.
+            let mut openers: Vec<(String, Response)> = Vec::new();
             let last = self.shortcuts.data.len().saturating_sub(1);
             for (index, shortcut) in self.shortcuts.data.iter().enumerate() {
                 row(ui, &shortcut.name, &shortcut.keys.join(" + "), |ui| {
@@ -50,7 +50,9 @@ impl Launcher {
                         {
                             moved = Some((shortcut.id.clone(), index + 1));
                         }
-                        if quiet_button(ui, "Edit").clicked() {
+                        let edit = quiet_button(ui, "Edit");
+                        openers.push((format!("shortcut-edit:{}", shortcut.id), edit.clone()));
+                        if edit.clicked() {
                             self.dialog = Dialog::Shortcut {
                                 id: Some(shortcut.id.clone()),
                                 name: shortcut.name.clone(),
@@ -60,6 +62,7 @@ impl Launcher {
                             self.focus_dialog = true;
                         }
                         let button = quiet_button(ui, "Delete");
+                        openers.push((format!("shortcut-delete:{}", shortcut.id), button.clone()));
                         if button.clicked() {
                             self.dialog = Dialog::DeleteShortcut {
                                 id: shortcut.id.clone(),
@@ -71,6 +74,9 @@ impl Launcher {
                     })
                     .inner
                 });
+            }
+            for (key, response) in openers {
+                self.focus_item(&response, &key, false);
             }
             if let Some((id, to)) = moved {
                 match self.shortcuts.move_to(&id, to) {
@@ -85,9 +91,8 @@ impl Launcher {
     /// changed, turned off or reset here. A change applies at once, in a running stream too.
     pub(super) fn stream_hotkeys_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
         use crate::shortcuts::{self, Action, Chord};
-        let mut focus = std::mem::take(&mut self.focus_screen);
         column(ui, SETTINGS_W, |ui| {
-            for bound in shortcuts::hotkeys() {
+            for (n, bound) in shortcuts::hotkeys().into_iter().enumerate() {
                 let Some(action) = Action::from_hotkey(bound.id) else {
                     continue;
                 };
@@ -103,9 +108,7 @@ impl Launcher {
                 row(ui, action.label(), &keys, |ui| {
                     button_line(ui, |ui| {
                         let change = quiet_button(ui, "Change");
-                        if std::mem::take(&mut focus) {
-                            change.request_focus();
-                        }
+                        self.focus_item(&change, &format!("hotkey:{}", bound.id), n == 0);
                         if change.clicked() {
                             self.dialog = Dialog::StreamHotkey {
                                 id: bound.id,

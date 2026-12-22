@@ -529,8 +529,8 @@ impl Launcher {
         }
     }
 
-    /// Closes the dialog. Those opened from a PC's card give focus back to it, the rest to the
-    /// screen's first item.
+    /// Closes the dialog. Those opened from a PC's card or a page's row give focus back to it, the
+    /// rest to the screen's first item.
     pub(super) fn close_dialog(&mut self) {
         if matches!(self.dialog, Dialog::HostOptions { .. })
             && let Some(opener) = self.host_menu_page.opener()
@@ -539,14 +539,34 @@ impl Launcher {
             self.focus_dialog = true;
             return;
         }
-        if matches!(self.dialog, Dialog::ConfirmStreamReset) && self.screen == Screen::Settings {
+        let settings_row = match self.dialog {
+            Dialog::ConfirmStreamReset => Some(settings::STREAM_RESET_LINK),
+            Dialog::ConfirmPreset(preset) => Some(settings::preset_key(preset)),
+            Dialog::ColorLut => Some(settings::COLOR_LUT_LINK),
+            Dialog::NetworkTest { calibrate, .. } => Some(if calibrate {
+                settings::PACE_TEST_LINK
+            } else {
+                settings::CONNECTION_TEST_LINK
+            }),
+            Dialog::ConnectionTest { .. } => Some(settings::CONNECTION_TEST_LINK),
+            _ => None,
+        };
+        if let Some(key) = settings_row
+            && matches!(
+                self.screen,
+                Screen::Settings
+                    | Screen::HostSettings(_)
+                    | Screen::AppSettings(_)
+                    | Screen::ProfileSettings(_)
+            )
+        {
             // Treat returning from this prompt like a settings subpage. Initial screen focus
             // would clear the search, collapse previews and jump to the first row.
             self.dialog = Dialog::None;
-            self.restore_key = Some(settings::STREAM_RESET_LINK.to_owned());
+            self.restore_key = Some(key.to_owned());
             return;
         }
-        let from_card = matches!(
+        let from_item = matches!(
             self.dialog,
             Dialog::HostOptions { .. }
                 | Dialog::PcSheet { .. }
@@ -569,11 +589,18 @@ impl Launcher {
                 | Dialog::ConfirmExit
                 | Dialog::ConfirmPower(_)
                 | Dialog::HubConflict { .. }
+                | Dialog::WakeAddresses { .. }
+                | Dialog::Shortcut { .. }
+                | Dialog::DeleteShortcut { .. }
+                | Dialog::StreamHotkey { .. }
+                | Dialog::ProfileName { .. }
+                | Dialog::DeleteProfile { .. }
         );
         self.dialog = Dialog::None;
-        match self.focused_key.clone().filter(|_| from_card) {
-            Some(key) => self.restore_key = Some(key),
-            None => self.focus_screen = true,
+        // The first item takes the focus where the one it came from has gone (a deleted profile).
+        self.focus_screen = true;
+        if let Some(key) = self.focused_key.clone().filter(|_| from_item) {
+            self.restore_key = Some(key);
         }
     }
 

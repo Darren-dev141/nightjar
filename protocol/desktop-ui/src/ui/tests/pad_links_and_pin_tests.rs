@@ -462,6 +462,60 @@ fn a_refused_profile_name_keeps_the_keyboard_in_its_field() {
     });
     f.settle();
     f.press(Key::Enter);
-    assert!(matches!(&f.l.dialog, Dialog::ProfileName { error: Some(_), .. }));
+    assert!(matches!(
+        &f.l.dialog,
+        Dialog::ProfileName { error: Some(_), .. }
+    ));
     assert!(f.ctx.text_edit_focused(), "typing goes on");
+}
+
+// --- Focus after a dialog ------------------------------------------------------------------------
+
+#[test]
+fn a_changed_hotkey_gives_the_focus_back_to_its_own_row() {
+    let mut f = Frames::new(record("Studio", true, false), Reach::Online);
+    f.l.go(Screen::StreamHotkeys);
+    f.settle();
+    let first = f.ctx.memory(|m| m.focused()).expect("the first Change");
+    f.press(Key::ArrowDown);
+    f.press(Key::ArrowDown);
+    let third = f.ctx.memory(|m| m.focused()).expect("the third Change");
+    assert_ne!(first, third);
+    f.press(Key::Enter);
+    assert!(matches!(f.l.dialog, Dialog::StreamHotkey { .. }));
+    pad_press(&mut f, Key::Escape);
+    assert!(f.no_dialog());
+    assert_eq!(f.ctx.memory(|m| m.focused()), Some(third));
+}
+
+#[test]
+fn a_kept_shortcut_gives_the_focus_back_and_a_deleted_one_passes_it_on() {
+    let mut f = Frames::new(record("Studio", true, false), Reach::Online);
+    for name in ["One", "Two"] {
+        crate::shortcuts::save(&mut f.l.shortcuts, None, name, "CTRL + A").expect("it is valid");
+    }
+    let id = f.l.shortcuts.data[1].id.clone();
+    f.l.go(Screen::Shortcuts);
+    f.settle();
+    let new = f.ctx.memory(|m| m.focused()).expect("New shortcut");
+    let key = format!("shortcut-delete:{id}");
+    f.l.restore_key = Some(key.clone());
+    f.settle();
+    let delete = f.ctx.memory(|m| m.focused()).expect("Delete");
+    assert_eq!(f.l.focused_key.as_deref(), Some(key.as_str()));
+    f.press(Key::Enter);
+    assert!(matches!(f.l.dialog, Dialog::DeleteShortcut { .. }));
+    // Cancel has the focus.
+    f.press(Key::Enter);
+    assert!(f.no_dialog() && f.l.shortcuts.data.len() == 2);
+    assert_eq!(f.ctx.memory(|m| m.focused()), Some(delete));
+    f.press(Key::Enter);
+    click_in_dialog(&mut f, "Delete");
+    f.settle();
+    assert!(f.no_dialog() && f.l.shortcuts.data.len() == 1);
+    assert_eq!(
+        f.ctx.memory(|m| m.focused()),
+        Some(new),
+        "the row has gone: the page's first button"
+    );
 }

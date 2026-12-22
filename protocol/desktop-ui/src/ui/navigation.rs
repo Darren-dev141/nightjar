@@ -567,7 +567,7 @@ impl Launcher {
             },
             Dialog::NetworkTest { .. } => {
                 commands.push(Command::CancelNetworkTest);
-                self.dialog = Dialog::None;
+                self.close_dialog();
             }
             Dialog::Pairing { .. } => {
                 commands.push(Command::CancelPair);

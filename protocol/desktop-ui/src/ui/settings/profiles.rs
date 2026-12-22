@@ -342,6 +342,7 @@ impl Launcher {
         let mut forget = None;
         let mut dialog = None;
         let mut return_focus = None;
+        let mut openers = Vec::new();
         for profile in &self.profiles.entries {
             let id = profile.id;
             let current = selected == Some(id);
@@ -413,11 +414,16 @@ impl Launcher {
                             node.set_description(state.as_str());
                         });
                     }
+                    openers.push((format!("profile-more:{id}"), more));
                     if returning == Some(id) {
                         return_focus = Some(edit);
                     }
                 });
             });
+        }
+        // Rename, Duplicate and Delete give the focus back to the menu they were chosen from.
+        for (key, more) in openers {
+            self.focus_item(&more, &key, false);
         }
         if let Some(edit) = return_focus {
             self.focus_screen = false;
