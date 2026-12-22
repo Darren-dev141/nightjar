@@ -620,7 +620,7 @@ android {
         unitTests.includeAndroidResources = true
         unitTests.all {
             // Robolectric resolves Android images itself, outside Gradle's repositories.
-            if (System.getenv('NIGHTJAR_CENTRAL_MIRROR') == '1') {
+            if (System.getenv('NIGHTJAR_CENTRAL_MIRROR') == '1' || System.getenv('NIGHTJAR_ROBOLECTRIC_MIRROR') == '1') {
                 systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
             }
             // -PunitTestForks=N for more 2 GB test JVMs; on CI's four cores four took 490 s, two 376 s.
