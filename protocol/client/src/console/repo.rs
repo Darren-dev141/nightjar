@@ -94,6 +94,9 @@ struct RepoState {
     cached_features: HashMap<String, Vec<String>>,
     features_retry_at: HashMap<String, Instant>,
     libraries: HashMap<String, Arc<NativeLibrary>>,
+    /// The library and features each PC's file holds, as loaded or last written: a read that
+    /// brings the same is not written again.
+    saved: HashMap<String, (Arc<NativeLibrary>, Vec<String>)>,
     fetched_at_ms: HashMap<String, u64>,
     errors: HashMap<String, String>,
     live: HashMap<String, bool>,
@@ -290,13 +293,27 @@ impl ConsoleRepository {
                     }
                     match result.library {
                         Ok(l) => {
-                            let _ = self.libraries.save_entry(
-                                &uuid,
-                                &l,
-                                now_unix_ms,
-                                &result.features,
-                            );
-                            guard.libraries.insert(uuid.clone(), Arc::new(l));
+                            let library = Arc::new(l);
+                            let same = guard.saved.get(&uuid).is_some_and(|(saved, features)| {
+                                *saved == library && *features == result.features
+                            });
+                            // The file is looked for as well: forgetting the PC elsewhere in the
+                            // app removes it.
+                            if !(same && self.libraries.has_host(&uuid)) {
+                                let written = self.libraries.save_entry(
+                                    &uuid,
+                                    &library,
+                                    now_unix_ms,
+                                    &result.features,
+                                );
+                                if written.is_ok() {
+                                    let entry = (library.clone(), result.features);
+                                    guard.saved.insert(uuid.clone(), entry);
+                                } else {
+                                    guard.saved.remove(&uuid);
+                                }
+                            }
+                            guard.libraries.insert(uuid.clone(), library);
                             guard.fetched_at_ms.insert(uuid.clone(), now_unix_ms);
                             guard.errors.remove(&uuid);
                             guard.live.insert(uuid.clone(), true);
@@ -360,6 +377,7 @@ impl ConsoleRepository {
             guard.cached_features.remove(host_id);
             guard.features_retry_at.remove(host_id);
             guard.libraries.remove(host_id);
+            guard.saved.remove(host_id);
             guard.fetched_at_ms.remove(host_id);
             guard.errors.remove(host_id);
             guard.live.remove(host_id);
@@ -407,7 +425,9 @@ impl ConsoleRepository {
                 continue;
             }
             if let Some((library, fetched_ms, features)) = self.libraries.load_entry(id) {
-                state.libraries.insert(id.clone(), Arc::new(library));
+                let library = Arc::new(library);
+                state.saved.insert(id.clone(), (library.clone(), features.clone()));
+                state.libraries.insert(id.clone(), library);
                 if fetched_ms > 0 {
                     state.fetched_at_ms.entry(id.clone()).or_insert(fetched_ms);
                 }
