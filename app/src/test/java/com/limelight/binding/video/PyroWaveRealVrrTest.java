@@ -67,9 +67,9 @@ public class PyroWaveRealVrrTest {
         // The ARR screen counts as adaptive unless Fixed timing on adaptive screens says otherwise (adaptiveInUse).
         int adaptive = decoder.indexOf("adaptive = adaptiveInUse();");
         int mode = decoder.indexOf("int pyroWavePacing = FramePacingPolicy.pyroWaveMode(prefs.framePacing, prefs.vrr, "
-                + "prefs.vrr, adaptive);");
-        int top = decoder.indexOf("float topRefreshRate = pyroWavePacing == FramePacingPolicy.PYROWAVE_HOST_TIMES ? "
-                + "maxDisplayRefreshRate() : 0;");
+                + "prefs.vrr, adaptive, unlocked);");
+        int top = decoder.indexOf("float topRefreshRate = pyroWavePacing != FramePacingPolicy.PYROWAVE_HOST_TIMES ? 0 :\n"
+                + "                pyroWaveOffRefresh ? Math.max(maxDisplayRefreshRate(), fps) : maxDisplayRefreshRate();");
         int setup = decoder.indexOf("pyroWaveRenderer.setup(renderTarget, candidate, width, height, fps, displayRefreshRate,\n"
                 + "                    topRefreshRate, pyroWavePacing, prefs.fullRange, prefs.stretchVideo,");
         assertTrue(adaptive > 0 && mode > adaptive && top > mode && setup > top);

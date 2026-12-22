@@ -690,6 +690,7 @@ pub(super) fn launching() -> (Frames, ConnectingView) {
         host_id: f.hosts.list[0].id,
         app_id: 7,
         notice: None,
+        hint: None,
     };
     f.connecting = Some(launch.clone());
     f.settle();

@@ -1,6 +1,7 @@
 // VulkanRenderer frame draw/present submission, VK_GOOGLE_display_timing collection,
 // and capture/present latency reporting.
 // Adapted from MoreOrLessSoftware/moonlight-android (see SOURCE).
+// Modified 2026-12-21 for RamazanKara/Rubylight to share HDR10+ metadata.
 
 #include "vulkan_renderer_internal.h"
 #include "../shared_present.h"
@@ -133,7 +134,8 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
             }
             return false;
         }
-        result = acquireImage();
+        // Setting up the linear front buffer presents the shared image itself
+        result = sharedImagePresented_ ? VK_SUCCESS : acquireImage();
     }
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
         // A timeout is the compositor not taking frames (the screen is off, say), not a failure
@@ -151,7 +153,12 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
 
     const int64_t acquiredNs = nowNs();
     const auto draw = SwapchainDraw::plan(sharedImage_ != VK_NULL_HANDLE, sharedImagePresented_, decoderWait);
-    const VkResult imageStatus = result;
+    // The linear front buffer above the shared image, once there is one
+    const bool linear = draw.inPlace && linear_.ready;
+    // The black present below it may have been the first to learn of a rotation or resize since the
+    // swapchain was made, so ask the surface once. Later ones go unseen, as for any front buffer:
+    // Android tells the window only when a buffer is queued.
+    const VkResult imageStatus = linear && !linear_.shown ? VK_SUBOPTIMAL_KHR : result;
 
     // Evaluate LUT eligibility and pipeline readiness AFTER image acquisition (and any out-of-date
     // swapchain/render-pass rebuild that may have destroyed pipelines or changed outputHdr_).
@@ -269,6 +276,9 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
     if (draw.transitionToShared) {
         beginSharedPresent(vk_.vkCmdPipelineBarrier, cmd, sharedImage_);
     }
+    if (linear) {
+        linearBarrier(cmd, VK_IMAGE_LAYOUT_GENERAL, false);
+    }
 
     // Take the decoder's buffer from the foreign (non-Vulkan) queue family
     VkImageMemoryBarrier acquire {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -292,11 +302,8 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
         pc.warp[2] = warpCode >= 0 && warpCode == held ? 1.0f : 0.0f;
     }
 
-    VkRenderPassBeginInfo rpBegin {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    rpBegin.renderPass = renderPass_;
-    rpBegin.framebuffer = framebuffers_[imageIndex];
-    rpBegin.renderArea = {{0, 0}, extent_};
-    vk_.vkCmdBeginRenderPass(cmd, &rpBegin, VK_SUBPASS_CONTENTS_INLINE);
+    beginWholePass(cmd, linear ? linear_.renderPass : renderPass_,
+                   linear ? linear_.framebuffer : framebuffers_[imageIndex]);
 
     VkViewport viewport {0.0f, 0.0f, static_cast<float>(extent_.width), static_cast<float>(extent_.height), 0.0f, 1.0f};
     VkRect2D scissor {{0, 0}, extent_};
@@ -320,6 +327,9 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
                            0, sizeof(pc), &pc);
     vk_.vkCmdDraw(cmd, 3, 1, 0, 0);
     vk_.vkCmdEndRenderPass(cmd);
+    if (linear) {
+        linearBarrier(cmd, VK_IMAGE_LAYOUT_GENERAL, true);
+    }
     if (timed) {
         vk_.vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, kTimestampsPerFrame * slot + 2);
     }
@@ -365,8 +375,8 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
     submit.pWaitDstStageMask = waitStages + draw.firstWait;
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &cmd;
-    submit.signalSemaphoreCount = draw.signalCount;
-    submit.pSignalSemaphores = &renderDone_[imageIndex];
+    submit.signalSemaphoreCount = linear ? 1 : draw.signalCount;
+    submit.pSignalSemaphores = linear ? &linear_.drawn : &renderDone_[imageIndex];
 
     vk_.vkResetFences(device_, 1, &fences_[slot]);
     decodeSemGuard.active = false;
@@ -457,6 +467,10 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
         // vkQueueSubmit is the handoff. Keep the surface status for the
         // rotation/resize check below, and report no invented scanout time.
         result = imageStatus;
+        if (linear && !showLinearLayer()) {
+            linearLayerFailed_ = true;
+            swapchainDirty_ = true;
+        }
     } else {
         passHdr10Plus(*frame, useLut);
         std::lock_guard<std::mutex> lock(queueMutex_);
@@ -683,22 +697,13 @@ void VulkanRenderer::noteReceived(int64_t hostPtsNs, int64_t receiveNs, int64_t 
 void VulkanRenderer::noteHdr10Plus(int64_t hostPtsNs, const uint8_t* data, size_t size) {
     auto blob = size != 0 ? std::make_shared<const std::vector<uint8_t>>(data, data + size) : nullptr;
     std::lock_guard<std::mutex> lock(latencyMutex_);
-    hdr10PlusQueued_[hostPtsNs] = std::move(blob);
-    // Only changes are noted, but a decoder that drops its input never decodes them
-    while (hdr10PlusQueued_.size() > 64) {
-        hdr10PlusQueued_.erase(hdr10PlusQueued_.begin());
-    }
+    hdr10PlusQueue_.note(hostPtsNs, blob);
 }
 
 void VulkanRenderer::noteDecoded(VideoFrame& frame) {
     std::lock_guard<std::mutex> lock(latencyMutex_);
     // The metadata noted last at or before this frame, which frames keep until it changes
-    auto hdr10PlusEnd = hdr10PlusQueued_.upper_bound(frame.timing.hostPtsNs);
-    if (hdr10PlusEnd != hdr10PlusQueued_.begin()) {
-        hdr10PlusDecoded_ = std::prev(hdr10PlusEnd)->second;
-        hdr10PlusQueued_.erase(hdr10PlusQueued_.begin(), hdr10PlusEnd);
-    }
-    frame.hdr10Plus = hdr10PlusDecoded_;
+    frame.hdr10Plus = hdr10PlusQueue_.decoded(frame.timing.hostPtsNs);
 
     FrameOrigin found {};
     if (!origins_.popThrough(frame.timing.hostPtsNs, &found)) {

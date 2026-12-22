@@ -71,7 +71,6 @@ const HIDDEN: &[&str] = &[
     "audio_passthrough",
     // Streaming
     "overlay_position",
-    "auto_reconnect",
     "connection_test",
     "client_roaming",
     "network_grace_ms",

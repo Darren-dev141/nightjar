@@ -45,7 +45,32 @@ pub(crate) struct PendingEnd {
     pub(crate) seq: u64,
     pub(super) ended: Option<String>,
     pub(crate) health: Option<String>,
+    pub(super) again: Option<StreamAgain>,
     pub(crate) until: Instant,
+}
+
+/// The start that goes back to a stream that ended with an error, as its card offers it.
+pub(crate) struct StreamAgain {
+    launch: (u64, i32, bool, LaunchKind),
+    app: String,
+    kept: StreamKept,
+}
+
+impl StreamAgain {
+    /// None for the second screen, whose stream the first one starts, and where nothing runs to
+    /// go back to.
+    pub(super) fn of(streaming: &Streaming) -> Option<Self> {
+        if second_screen::this_process() {
+            return None;
+        }
+        let plan = streaming.reconnect_plan(false, false)?;
+        let kind = LaunchKind::of_plan(plan.joined, plan.small_stream_input_only, plan.mic_only);
+        Some(Self {
+            launch: (plan.host_id, plan.app.id, plan.resume, kind),
+            app: streaming.facts.app_name.clone(),
+            kept: StreamKept::of(&plan),
+        })
+    }
 }
 
 impl App {
@@ -104,19 +129,55 @@ impl App {
         let Some(pending) = &self.pending_end else {
             return;
         };
-        let answered = self.hosts.failure_after(pending.host, pending.seq);
+        let host = self.hosts.canonical_id(pending.host);
+        let answered = self.hosts.failure_after(host, pending.seq);
         if answered.is_none() && Instant::now() < pending.until {
             return;
         }
         let Some(pending) = self.pending_end.take() else {
             return;
         };
-        if let Some((title, body)) = stream::doctor::after_stream(pending.ended, pending.health) {
+        self.show_stream_end(
+            pending.ended,
+            pending.health,
+            answered.flatten().as_deref(),
+            pending.again,
+        );
+    }
+
+    /// The report of a stream that is over. One that ended with an error gets the card of a failed
+    /// start, whose buttons reconnect, open the stream's settings and test the network.
+    pub(super) fn show_stream_end(
+        &mut self,
+        ended: Option<String>,
+        health: Option<String>,
+        reason: Option<&str>,
+        again: Option<StreamAgain>,
+    ) {
+        let failed = ended.is_some();
+        let Some((title, body)) = stream::doctor::after_stream(ended, health) else {
+            return;
+        };
+        let body = stream::doctor::with_host_reason(body, reason);
+        // The card's button starts what `failed_launch` holds: never beside another start or
+        // under another prompt, whose answer may start something else.
+        let alone = matches!(self.launcher.dialog, Dialog::None) && !self.start_waits();
+        match again.filter(|_| failed && alone) {
+            Some(again) => {
+                self.kept = again.kept;
+                self.show_failure(
+                    again.launch,
+                    Some(again.app),
+                    None,
+                    body,
+                    ui::Failure::Stream,
+                );
+            }
             // "Now playing on" may have come first; this stream's report waits for it.
-            self.launcher.ask_after(Dialog::Message {
+            None => self.launcher.ask_after(Dialog::Message {
                 title: title.into(),
-                body: stream::doctor::with_host_reason(body, answered.flatten().as_deref()),
-            });
+                body,
+            }),
         }
     }
 
@@ -408,7 +469,7 @@ impl App {
     }
 }
 
-/// Persists overlay, bitrate-keep and automatic-USB toggles changed inside the stream menu
+/// Persists the overlay, bitrate-keep, touch, scaling and automatic-USB changes made in the stream menu
 /// without blocking the video-present thread: discrete toggles queue immediately to the async
 /// writer, while overlay opacity slider drags debounce until release (or 250 ms idle).
 pub(super) fn save_stream_settings(
@@ -416,7 +477,7 @@ pub(super) fn save_stream_settings(
     store: &Store,
     disk_io: &mut StreamDiskIo,
     streaming: &mut Streaming,
-    pointer_dragging: bool,
+    pointer_dragging: impl FnOnce() -> bool,
     osc_editor_active: bool,
     waker: &hosts::Waker,
 ) {
@@ -428,10 +489,13 @@ pub(super) fn save_stream_settings(
         settings.overlay_position = corner.unwrap_or(settings.overlay_position);
         discrete_changed = true;
     }
-    if let Some(opacity) = streaming.take_overlay_opacity_change() {
-        settings.overlay_opacity = opacity;
-        disk_io.schedule_settings(now, false, pointer_dragging);
+    discrete_changed |= streaming.keep_menu_changes(settings);
+    // Opened once, by whatever way: the connecting screen stops saying how.
+    if streaming.menu_visible && !settings.control_center_opened {
+        settings.control_center_opened = true;
+        disk_io.note_control_center_opened(store, waker);
     }
+    let opacity = streaming.take_overlay_opacity_change();
     // Keep my bitrate turned on or off in the stream menu: Lower bitrate's choice in the main
     // settings, stored as Settings stores Never or The PC decides.
     if let Some(keep) = streaming.take_keep_change() {
@@ -454,6 +518,14 @@ pub(super) fn save_stream_settings(
     {
         settings.usb_ignored = ignored;
         discrete_changed = true;
+    }
+    if !discrete_changed && opacity.is_none() && !disk_io.has_pending_saves() {
+        return;
+    }
+    let pointer_dragging = pointer_dragging();
+    if let Some(opacity) = opacity {
+        settings.overlay_opacity = opacity;
+        disk_io.schedule_settings(now, false, pointer_dragging);
     }
     if discrete_changed {
         disk_io.schedule_settings(now, true, pointer_dragging);
@@ -512,8 +584,16 @@ type OscLayouts = (
 #[derive(Default)]
 struct DiskWorkerQueue {
     settings: Option<(PathBuf, Box<config::Settings>)>,
+    /// The settings folder in which to note that the Control Center was opened.
+    opened: Option<PathBuf>,
     osc: Option<OscLayouts>,
     stop: bool,
+}
+
+impl DiskWorkerQueue {
+    fn is_empty(&self) -> bool {
+        self.settings.is_none() && self.opened.is_none() && self.osc.is_none()
+    }
 }
 
 struct DiskIoWorker {
@@ -536,21 +616,27 @@ impl DiskIoWorker {
             .spawn(move || {
                 let (lock, cvar) = &*worker_shared;
                 loop {
-                    let (settings_job, osc_job) = {
+                    let (settings_job, opened_job, osc_job) = {
                         let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
-                        while queue.settings.is_none() && queue.osc.is_none() && !queue.stop {
+                        while queue.is_empty() && !queue.stop {
                             queue = cvar.wait(queue).unwrap_or_else(|e| e.into_inner());
                         }
-                        if queue.stop && queue.settings.is_none() && queue.osc.is_none() {
+                        if queue.is_empty() {
                             return;
                         }
-                        (queue.settings.take(), queue.osc.take())
+                        (queue.settings.take(), queue.opened.take(), queue.osc.take())
                     };
                     if let Some((dir, settings)) = settings_job
                         && let Err(e) = write_stream_settings_file(&dir, &settings)
                     {
                         let _ = error_tx.send(e);
                         waker();
+                    }
+                    if let Some(dir) = opened_job
+                        && let Err(e) =
+                            Store::at(dir).and_then(|store| store.note_control_center_opened())
+                    {
+                        eprintln!("nightjar: that the Control Center was opened is not saved: {e}");
                     }
                     if let Some((dir, landscape, portrait)) = osc_job {
                         write_osc_layouts(&dir, &landscape, &portrait);
@@ -568,6 +654,12 @@ impl DiskIoWorker {
         let (lock, cvar) = &*self.shared;
         let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
         queue.settings = Some((dir, Box::new(settings)));
+        cvar.notify_one();
+    }
+
+    fn enqueue_opened(&self, dir: PathBuf) {
+        let (lock, cvar) = &*self.shared;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).opened = Some(dir);
         cvar.notify_one();
     }
 
@@ -719,6 +811,18 @@ impl StreamDiskIo {
         ));
     }
 
+    /// Only that, not all the settings: in a stream started from the command line they are as old as
+    /// its start, and the launcher beside it may have saved others since.
+    fn note_control_center_opened(&mut self, store: &Store, waker: &hosts::Waker) {
+        if store.is_read_only() {
+            return;
+        }
+        match self.ensure_worker(waker) {
+            Ok(worker) => worker.enqueue_opened(store.dir().to_path_buf()),
+            Err(e) => self.pending_errors.push_back(e),
+        }
+    }
+
     pub(crate) fn schedule_osc(&mut self, now: Instant, immediate: bool, pointer_dragging: bool) {
         self.osc_pending = Some(PendingSave::schedule(
             self.osc_pending,
@@ -737,6 +841,10 @@ impl StreamDiskIo {
                 p.saw_drag = true;
             }
         }
+    }
+
+    pub(crate) fn has_pending_saves(&self) -> bool {
+        self.settings_pending.is_some() || self.osc_pending.is_some()
     }
 
     pub(crate) fn next_flush_in(&self, now: Instant, pointer_dragging: bool) -> Option<Duration> {
@@ -887,6 +995,20 @@ mod disk_io_tests {
     }
 
     #[test]
+    fn idle_disk_io_needs_no_drag_state_until_a_save_is_scheduled() {
+        let mut io = StreamDiskIo::default();
+        let now = Instant::now();
+        assert!(!io.has_pending_saves());
+        io.schedule_settings(now, false, false);
+        assert!(io.has_pending_saves());
+        io.settings_pending = None;
+        io.schedule_osc(now, false, true);
+        assert!(io.has_pending_saves());
+        assert_eq!(io.next_flush_in(now, true), None);
+        assert_eq!(io.next_flush_in(now, false), Some(Duration::ZERO));
+    }
+
+    #[test]
     fn disk_io_worker_writes_settings_and_osc_layouts_and_coalesces_on_join() {
         let dir = std::env::temp_dir().join(format!(
             "nightjar-stream-disk-io-{}-{}",
@@ -924,6 +1046,34 @@ mod disk_io_tests {
             serde_json::from_slice(&std::fs::read(dir.join("osc_layout_portrait.json")).unwrap())
                 .unwrap();
         assert_eq!(saved_port, port);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A stream from the command line beside the open launcher, which saved another frame rate
+    /// since: opening the Control Center for the first time must not bring the old one back.
+    #[test]
+    fn opening_the_control_center_leaves_what_another_window_saved() {
+        let dir = std::env::temp_dir().join(format!(
+            "nightjar-stream-opened-{}-{}",
+            std::process::id(),
+            crate::startup::session_now_ns()
+        ));
+        let store = Store::at(dir.clone()).unwrap();
+        let ours = store.settings();
+        assert!(ours.fps != 90 && !ours.control_center_opened);
+        let theirs = config::Settings {
+            fps: 90,
+            ..ours.clone()
+        };
+        store.save_settings(&theirs).unwrap();
+
+        let waker: hosts::Waker = std::sync::Arc::new(|| {});
+        let mut io = StreamDiskIo::default();
+        io.note_control_center_opened(&store, &waker);
+        io.flush_and_join(&ours, &store, None, &waker);
+        let saved = store.settings();
+        assert!(saved.control_center_opened);
+        assert_eq!(saved.fps, 90);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

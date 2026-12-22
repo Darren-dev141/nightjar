@@ -2,7 +2,7 @@
 <resources>
     <string name="title_checkbox_audio_passthrough">Ses geçişi</string>
     <string name="summary_checkbox_audio_passthrough">Yerel Dolby veya çok kanallı PCM sesini uyumlu TV, soundbar veya alıcılara doğrudan gönderir. Dolby en fazla ~30 ms gecikme ekler; bilgisayar desteği gerekir.</string>
-    <string name="title_list_audio_passthrough_format">Doğrudan aktarım biçimi</string>
+    <string name="title_list_audio_passthrough_format">Ses geçişi biçimi</string>
     <string name="summary_list_audio_passthrough_format">Otomatik mod PCM’ye öncelik verir. Sonraki yayında stereo veya 5.1 için Dolby’yi seçebilirsiniz. Kullanılamıyorsa Opus kullanılır.</string>
     <string name="audio_passthrough_auto">Otomatik</string>
     <string name="audio_passthrough_ac3">Yalnızca Dolby Digital (AC3)</string>

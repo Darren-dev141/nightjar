@@ -78,7 +78,12 @@ pub(crate) fn wake_step_at(ctx: &mut WakeContext<'_>, now: Instant) {
                 body.push_str(&hint);
             }
             // Stays a dialog: the body is firmware advice the player must act on, not a transient.
-            ctx.launcher.notify(tr("The PC did not wake up"), body);
+            // A slow PC often answers the second time, so it offers Retry.
+            ctx.launcher.ask_after(Dialog::WakeFailed {
+                host: id,
+                title: tr("The PC did not wake up").to_owned(),
+                body,
+            });
         }
     }
 }

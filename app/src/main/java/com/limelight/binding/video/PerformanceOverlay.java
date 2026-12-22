@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat;
 import com.limelight.R;
 import com.limelight.nvstream.http.HardwareMetrics;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.nvstream.jni.NightjarPolicyJni;
 
 import java.util.ArrayList;
 import java.util.Locale;
@@ -51,7 +52,7 @@ public final class PerformanceOverlay {
     /** Every measurement and decoder diagnostic, scrollable. */
     public static final String MODE_DEBUG = "debug";
 
-    /** The stream's health as the compact overlay's dot shows it. */
+    /** The stream's health as the compact overlay's dot shows it, in the order of nightjar_policy::overlay::Health. */
     public enum Health { UNKNOWN, GOOD, FAIR, POOR }
 
     public static String normalizeMode(String value) {
@@ -262,6 +263,11 @@ public final class PerformanceOverlay {
         return TextUtils.concat(statistics, "\n", context.getString(R.string.perf_overlay_decoder_drops, decoderDrops));
     }
 
+    /** The statistics with what this device has to say ({@code null}: nothing) on a last line of its own. */
+    static CharSequence withLine(CharSequence statistics, String line) {
+        return line == null ? statistics : TextUtils.concat(statistics, "\n", line);
+    }
+
     /**
      * Formats clock-synced end-to-end capture-to-display (or capture-to-submit) latency with a
      * conservative upward-rounded uncertainty bound matching desktop's {@code CaptureLatencyStats::format_hud}.
@@ -307,29 +313,24 @@ public final class PerformanceOverlay {
         return health(shownFps, receivedFps, -1, networkMs, frameLossPercent, decodeMs);
     }
 
+    public static Health health(float shownFps, float receivedFps, float refreshHz, float networkMs,
+                                float frameLossPercent, float decodeMs) {
+        return health(shownFps, receivedFps, refreshHz, networkMs, frameLossPercent, decodeMs, 0);
+    }
+
     /**
      * The dot is red for loss of 5% or more, a round trip of 80 ms or more, or a quarter of the frames the
      * screen can show not shown; amber from 1% loss, 40 ms, a tenth of those frames not shown, or decoding
      * slower than a received frame; green otherwise. Grey until there is a measurement. The frames the screen
      * can show are the received ones, but at most the panel's refresh rate (refreshHz, -1 when unknown): a
-     * stream faster than the screen is not a fault. As nightjar_policy::overlay::health.
+     * stream faster than the screen is not a fault. While the picture stands still the PC may send only two
+     * frames a second: then a low shown rate is no fault, unless none was shown for three updates in a row
+     * (unshownTicks). nightjar_policy::overlay::health decides, as on the desktop.
      */
-    public static Health health(float shownFps, float receivedFps, float refreshHz, float networkMs,
-                                float frameLossPercent, float decodeMs) {
-        float showable = available(receivedFps) && available(refreshHz) && refreshHz > 0 ?
-                Math.min(receivedFps, refreshHz) : receivedFps;
-        boolean frames = available(shownFps) && available(showable) && showable > 0;
-        if (!available(shownFps) && !available(networkMs) && !available(frameLossPercent)) return Health.UNKNOWN;
-        if ((available(frameLossPercent) && frameLossPercent >= 5) || (available(networkMs) && networkMs >= 80) ||
-                (frames && shownFps < showable * 0.75f)) {
-            return Health.POOR;
-        }
-        if ((available(frameLossPercent) && frameLossPercent >= 1) || (available(networkMs) && networkMs >= 40) ||
-                (frames && shownFps < showable * 0.9f) ||
-                (available(decodeMs) && available(receivedFps) && receivedFps > 0 && decodeMs > 1000f / receivedFps)) {
-            return Health.FAIR;
-        }
-        return Health.GOOD;
+    static Health health(float shownFps, float receivedFps, float refreshHz, float networkMs,
+                         float frameLossPercent, float decodeMs, int unshownTicks) {
+        return Health.values()[NightjarPolicyJni.overlayHealth(shownFps, receivedFps, refreshHz, networkMs,
+                frameLossPercent, decodeMs, unshownTicks)];
     }
 
     // The overlay is always over video, so it takes the night (media) tones of the shared status tokens,
@@ -392,9 +393,16 @@ public final class PerformanceOverlay {
      * faster than the screen gets "60 Hz screen" after the FPS, so the rate below the stream's reads as
      * the screen's limit, not a fault.
      */
-    @SuppressWarnings("deprecation")
     public static CharSequence compactText(Context context, float shownFps, float healthFps, float receivedFps,
                                            float refreshHz, float networkMs, float frameLossPercent, float decodeMs) {
+        return compactText(context, shownFps, receivedFps, refreshHz, networkMs, frameLossPercent,
+                health(healthFps, receivedFps, refreshHz, networkMs, frameLossPercent, decodeMs));
+    }
+
+    /** As above, behind a mark decided apart: the text says every loss, also one of too few frames to judge. */
+    @SuppressWarnings("deprecation")
+    static CharSequence compactText(Context context, float shownFps, float receivedFps, float refreshHz,
+                                    float networkMs, float frameLossPercent, Health health) {
         Locale locale = context.getResources().getConfiguration().locale;
         ArrayList<String> values = new ArrayList<>();
         if (available(shownFps)) {
@@ -410,7 +418,6 @@ public final class PerformanceOverlay {
             values.add(context.getString(R.string.overlay_compact_loss, measurement(locale, frameLossPercent, "%.1f")));
         }
         if (values.isEmpty()) return "";
-        Health health = health(healthFps, receivedFps, refreshHz, networkMs, frameLossPercent, decodeMs);
         SpannableString text = new SpannableString(healthGlyph(health) + " " + android.text.TextUtils.join(" · ", values));
         text.setSpan(new HealthSpan(context, health), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return text;
@@ -421,9 +428,16 @@ public final class PerformanceOverlay {
      * {@code overlay::micro}. Whole FPS and milliseconds; loss in whole percent, but with one decimal
      * below 1%, so a little loss never reads as none.
      */
-    @SuppressWarnings("deprecation")
     public static CharSequence microText(Context context, float shownFps, float healthFps, float receivedFps,
                                          float refreshHz, float networkMs, float frameLossPercent, float decodeMs) {
+        return microText(context, shownFps, networkMs, frameLossPercent,
+                health(healthFps, receivedFps, refreshHz, networkMs, frameLossPercent, decodeMs));
+    }
+
+    /** As above, behind a mark decided apart. */
+    @SuppressWarnings("deprecation")
+    static CharSequence microText(Context context, float shownFps, float networkMs, float frameLossPercent,
+                                  Health health) {
         Locale locale = context.getResources().getConfiguration().locale;
         ArrayList<String> values = new ArrayList<>();
         if (available(shownFps)) values.add(measurement(locale, shownFps, "%.0f"));
@@ -435,7 +449,6 @@ public final class PerformanceOverlay {
             values.add(context.getString(R.string.overlay_micro_loss, measurement(locale, frameLossPercent, format)));
         }
         if (values.isEmpty()) return "";
-        Health health = health(healthFps, receivedFps, refreshHz, networkMs, frameLossPercent, decodeMs);
         SpannableString text = new SpannableString(healthGlyph(health) + " " + TextUtils.join(" · ", values));
         text.setSpan(new HealthSpan(context, health), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return text;

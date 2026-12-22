@@ -20,6 +20,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowActivityManager;
 import org.robolectric.shadows.ShadowBuild;
 
@@ -315,6 +317,34 @@ public class VulkanRendererBridgeCustomDriverTest {
         // Re-selecting the driver clears the failure marker so the user can retry after an update.
         GpuDriverStore.select(context, driver);
         assertFalse(GpuDriverStore.videoImportFailed(context, driver));
+    }
+
+    @Implements(value = VulkanRendererBridge.class, isInAndroidSdk = false)
+    public static class FailedRenderer {
+        static String fatalReason;
+
+        @Implementation protected static String nativeFatalReason(long handle) { return fatalReason; }
+    }
+
+    /** nightjar#234: Turnip cannot import Qualcomm's decoded frames. Only that failure sets the driver aside for video. */
+    @Test
+    @Config(shadows = {GpuDriverStoreTest.MaliOnlyGpu.class, FailedRenderer.class})
+    public void onlyARendererThatCannotImportFramesSetsItsCustomDriverAsideForVideo() throws Exception {
+        GpuDriverStore.Driver driver = installPanvk();
+        GpuDriverStore.select(context, driver);
+        VulkanRendererBridge bridge = createBridge();
+        try {
+            FailedRenderer.fatalReason = "submitting a frame to the GPU failed 10 times in a row (-4)";
+            assertEquals(FailedRenderer.fatalReason, bridge.getFatalReason());
+            assertFalse(GpuDriverStore.videoImportFailed(context, driver));
+
+            FailedRenderer.fatalReason = "importing a decoded frame failed 10 times in a row (-3)";
+            assertEquals(FailedRenderer.fatalReason, bridge.getFatalReason());
+            assertTrue(GpuDriverStore.videoImportFailed(context, driver));
+        } finally {
+            FailedRenderer.fatalReason = null;
+            bridge.destroy();
+        }
     }
 
     @Test

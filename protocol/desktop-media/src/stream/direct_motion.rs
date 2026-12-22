@@ -1255,6 +1255,12 @@ impl Drop for Poller {
         let (state, wake) = &*self.state;
         lock(state).quit = true;
         wake.notify_one();
+        // Waited for without a limit: stuck in SDL it holds the lock every later controller call
+        // needs, and its events must not reach a filter that is gone. The log names it.
+        let _watch = nightjar_core::hang::HangWatch::start(
+            "the controller thread (nightjar-controllers)",
+            |line| eprintln!("nightjar: {line}"),
+        );
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
         {

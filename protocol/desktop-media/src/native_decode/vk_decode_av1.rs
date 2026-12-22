@@ -93,7 +93,9 @@ use vk::native::{
     StdVideoDecodeAV1ReferenceInfo, StdVideoDecodeAV1ReferenceInfoFlags,
 };
 
-use super::types::{Av1FrameInfo, Av1FrameType, Av1PictureInfo, Av1SeqParams};
+use super::types::{
+    Av1FrameInfo, Av1FrameType, Av1LoopRestorationInfo, Av1PictureInfo, Av1SeqParams,
+};
 use super::vk_common::{
     self, OpenedSource, OpenedVideoDevice, OwnedOpenGuard, SessionCore, SessionOpenCoreSpec,
     SubmitScratch,
@@ -293,14 +295,11 @@ fn open_params(params: &Av1SeqParams) -> Result<(vk::Extent2D, u32)> {
 
 /// The session coded extent for one probed device: the sequence maximum
 /// extent rounded UP to the device's `pictureAccessGranularity` (the session
-/// extent, the picture-image extents and every picture-resource
-/// `codedExtent` use the rounded value; the render crop is unchanged),
-/// mirroring `vk_decode::align_coded_extent` and the HEVC session's
+/// extent and the picture-image extents use the rounded value; a picture's
+/// resources name its own size, see [`frame_extent`]), mirroring
+/// `vk_decode::align_coded_extent` and the HEVC session's
 /// `hevc_session_extent`. `None` refuses the device when the rounded extent
-/// falls outside probed `[min, max]`. Without the rounding a sequence
-/// maximum like 1920x1080 need not be a multiple of the granularity, and a
-/// picture resource bound at that extent need not be one the driver decodes
-/// into.
+/// falls outside probed `[min, max]`.
 fn av1_session_extent(
     coded: vk::Extent2D,
     min_coded: vk::Extent2D,
@@ -321,6 +320,38 @@ fn av1_session_extent(
         return None;
     }
     Some(vk::Extent2D { width, height })
+}
+
+/// The `codedExtent` of a frame's picture resources: its own size. Drivers take the size of the
+/// frame, and of a reference they scale, from there (RADV); the sequence only has the largest.
+fn frame_extent(
+    frame: &Av1FrameInfo,
+    min: vk::Extent2D,
+    session: vk::Extent2D,
+) -> Result<vk::Extent2D> {
+    let (width, height) = (frame.upscaled_width, frame.frame_height);
+    if width > session.width || height > session.height {
+        return bad("AV1 frame larger than its sequence allows");
+    }
+    if width < min.width || height < min.height {
+        return bad("AV1 frame smaller than the device decodes");
+    }
+    Ok(vk::Extent2D { width, height })
+}
+
+/// `LoopRestorationSize`: the exponent of each plane's unit over 32 samples (FFmpeg's
+/// `1 + lr_unit_shift`), where the parser has the unit itself.
+fn restoration_sizes(info: &Av1LoopRestorationInfo) -> Result<[u16; 3]> {
+    let mut sizes = [1; 3];
+    if info.uses_lr {
+        for (size, &unit) in sizes.iter_mut().zip(&info.loop_restoration_size) {
+            if !unit.is_power_of_two() || !(32..=256).contains(&unit) {
+                return bad("AV1 loop restoration unit is not 32, 64, 128 or 256 samples");
+            }
+            *size = unit.trailing_zeros() as u16 - 5;
+        }
+    }
+    Ok(sizes)
 }
 
 /// Narrowing conversions into the std structs' field widths; values the
@@ -539,19 +570,18 @@ impl OwnedStdAv1Params {
     }
 }
 
-/// One picture's std decode structs, owned behind a `Box` for the submit:
-/// the tile-info arrays live in heap vectors, the sub-structs inline, and
-/// [`OwnedStdAv1Picture::fixup`] wires the pointers once boxed. The three
+/// One picture's std decode structs. All arrays and sub-structs live inline.
+/// [`OwnedStdAv1Picture::fixup`] connects their pointers after pinning. The three
 /// `link_*` bools record which optional pointers the picture wants (CDEF and
 /// loop restoration follow their sequence enables; film grain follows
 /// `apply_grain || update_grain`).
 struct OwnedStdAv1Picture {
     picture: StdVideoDecodeAV1PictureInfo,
     tile_info: StdVideoAV1TileInfo,
-    mi_col_starts: Vec<u16>,
-    mi_row_starts: Vec<u16>,
-    width_in_sbs_minus_1: Vec<u16>,
-    height_in_sbs_minus_1: Vec<u16>,
+    mi_col_starts: [u16; 65],
+    mi_row_starts: [u16; 65],
+    width_in_sbs_minus_1: [u16; 64],
+    height_in_sbs_minus_1: [u16; 64],
     quantization: StdVideoAV1Quantization,
     segmentation: StdVideoAV1Segmentation,
     loop_filter: StdVideoAV1LoopFilter,
@@ -567,21 +597,44 @@ struct OwnedStdAv1Picture {
 impl OwnedStdAv1Picture {
     /// Mirrors `info` into the std structs (module header audit). Refusals
     /// name the exact field that cannot be represented.
-    fn build(info: &Av1PictureInfo) -> Result<Box<Self>> {
+    fn build(info: &Av1PictureInfo) -> Result<Self> {
         let frame = &info.frame;
         let params = &info.params;
         let tile = &frame.tile_info;
-        let u16_array = |values: &[u32], why: &'static str| -> Result<Vec<u16>> {
-            values.iter().map(|&value| u16_of(value, why)).collect()
-        };
-        let mi_col_starts = u16_array(&tile.mi_col_starts, "AV1 tile mi_col_starts exceed u16")?;
-        let mi_row_starts = u16_array(&tile.mi_row_starts, "AV1 tile mi_row_starts exceed u16")?;
+        fn u16_array<const N: usize>(
+            values: &[u32; N],
+            count: usize,
+            why: &'static str,
+        ) -> Result<[u16; N]> {
+            let input = values
+                .get(..count)
+                .ok_or(VkAv1DecodeError::BadParams("AV1 tile grid exceeds 64x64"))?;
+            let mut array = [0; N];
+            for (dest, &value) in array.iter_mut().zip(input) {
+                *dest = u16_of(value, why)?;
+            }
+            Ok(array)
+        }
+        let cols = tile.tile_cols as usize;
+        let rows = tile.tile_rows as usize;
+        let mi_col_starts = u16_array(
+            &tile.mi_col_starts,
+            cols.saturating_add(1),
+            "AV1 tile mi_col_starts exceed u16",
+        )?;
+        let mi_row_starts = u16_array(
+            &tile.mi_row_starts,
+            rows.saturating_add(1),
+            "AV1 tile mi_row_starts exceed u16",
+        )?;
         let width_in_sbs_minus_1 = u16_array(
             &tile.width_in_sbs_minus_1,
+            cols,
             "AV1 tile width_in_sbs_minus_1 exceeds u16",
         )?;
         let height_in_sbs_minus_1 = u16_array(
             &tile.height_in_sbs_minus_1,
+            rows,
             "AV1 tile height_in_sbs_minus_1 exceeds u16",
         )?;
         let mut tile_flags = unsafe { std::mem::zeroed::<StdVideoAV1TileInfoFlags>() };
@@ -733,7 +786,7 @@ impl OwnedStdAv1Picture {
         let link_restoration = params.enable_restoration;
         let loop_restoration = StdVideoAV1LoopRestoration {
             FrameRestorationType: frame.loop_restoration.frame_restoration_type,
-            LoopRestorationSize: frame.loop_restoration.loop_restoration_size,
+            LoopRestorationSize: restoration_sizes(&frame.loop_restoration)?,
         };
         let mut gm_type = [0u8; 8];
         for (slot, &value) in gm_type.iter_mut().zip(frame.global_motion.gm_type.iter()) {
@@ -921,35 +974,35 @@ impl OwnedStdAv1Picture {
             link_restoration,
             link_film_grain,
         };
-        let mut boxed = Box::new(owned);
-        boxed.fixup();
-        Ok(boxed)
+        Ok(owned)
     }
 
-    /// Wires the picture-info pointers at this struct's own fields (tile
-    /// arrays at their heap vectors). Call once boxed.
-    fn fixup(&mut self) {
-        self.tile_info.pMiColStarts = self.mi_col_starts.as_ptr();
-        self.tile_info.pMiRowStarts = self.mi_row_starts.as_ptr();
-        self.tile_info.pWidthInSbsMinus1 = self.width_in_sbs_minus_1.as_ptr();
-        self.tile_info.pHeightInSbsMinus1 = self.height_in_sbs_minus_1.as_ptr();
-        self.picture.pTileInfo = ptr::from_ref(&self.tile_info);
-        self.picture.pQuantization = ptr::from_ref(&self.quantization);
-        self.picture.pSegmentation = ptr::from_ref(&self.segmentation);
-        self.picture.pLoopFilter = ptr::from_ref(&self.loop_filter);
-        self.picture.pCDEF = if self.link_cdef {
-            ptr::from_ref(&self.cdef)
+    /// The pointers are read synchronously by command recording. Keep this
+    /// value pinned from fixup until the call to vkCmdDecodeVideoKHR.
+    fn fixup(self: std::pin::Pin<&mut Self>) {
+        // Borrow once before forming pointers into disjoint fields.
+        let this = self.get_mut();
+        this.tile_info.pMiColStarts = this.mi_col_starts.as_ptr();
+        this.tile_info.pMiRowStarts = this.mi_row_starts.as_ptr();
+        this.tile_info.pWidthInSbsMinus1 = this.width_in_sbs_minus_1.as_ptr();
+        this.tile_info.pHeightInSbsMinus1 = this.height_in_sbs_minus_1.as_ptr();
+        this.picture.pTileInfo = ptr::from_ref(&this.tile_info);
+        this.picture.pQuantization = ptr::from_ref(&this.quantization);
+        this.picture.pSegmentation = ptr::from_ref(&this.segmentation);
+        this.picture.pLoopFilter = ptr::from_ref(&this.loop_filter);
+        this.picture.pCDEF = if this.link_cdef {
+            ptr::from_ref(&this.cdef)
         } else {
             ptr::null()
         };
-        self.picture.pLoopRestoration = if self.link_restoration {
-            ptr::from_ref(&self.loop_restoration)
+        this.picture.pLoopRestoration = if this.link_restoration {
+            ptr::from_ref(&this.loop_restoration)
         } else {
             ptr::null()
         };
-        self.picture.pGlobalMotion = ptr::from_ref(&self.global_motion);
-        self.picture.pFilmGrain = if self.link_film_grain {
-            ptr::from_ref(&self.film_grain)
+        this.picture.pGlobalMotion = ptr::from_ref(&this.global_motion);
+        this.picture.pFilmGrain = if this.link_film_grain {
+            ptr::from_ref(&this.film_grain)
         } else {
             ptr::null()
         };
@@ -1119,154 +1172,77 @@ fn check_picture_submittable(info: &Av1PictureInfo, au_len: usize) -> Result<()>
     Ok(())
 }
 
-/// The packed bitstream for one submit: header OBU first (offset 0), then
-/// tile-group OBUs verbatim in AU order (a frame OBU is packed once, whole),
-/// with per-tile data offsets/sizes in raster order.
+/// Reused across command recordings. No pointer to these arrays is retained by
+/// the GPU after vkCmdDecodeVideoKHR. Staging bytes still live in the decode ring.
+#[derive(Default)]
 struct PackedAv1 {
     tile_offsets: Vec<u32>,
     tile_sizes: Vec<u32>,
-    frame_header_offset: u32,
+    embedded: bool,
 }
 
-/// Total byte length `pack_av1_bitstream` will append while bounds-checking OBU ranges.
-fn av1_packed_len(au: &[u8], info: &Av1PictureInfo) -> Option<usize> {
-    let header_range = &info.frame.header_obu_range;
-    let mut total = au.get(header_range.clone())?.len();
-    let embedded = info.tile_groups.len() == 1
-        && info.tile_groups[0].obu_range.start >= header_range.start
-        && info.tile_groups[0].obu_range.end <= header_range.end;
-    if !embedded {
+impl PackedAv1 {
+    /// Resolve offsets and check every range before releasing a retained output
+    /// or touching a staging slot. A frame OBU already contains its tile data.
+    fn plan(&mut self, au: &[u8], info: &Av1PictureInfo) -> Result<usize> {
+        self.tile_offsets.clear();
+        self.tile_sizes.clear();
+        let header = &info.frame.header_obu_range;
+        let mut total = au
+            .get(header.clone())
+            .ok_or(VkAv1DecodeError::Overflow)?
+            .len();
+        self.embedded = info.tile_groups.len() == 1
+            && info.tile_groups[0].obu_range.start >= header.start
+            && info.tile_groups[0].obu_range.end <= header.end;
         for group in &info.tile_groups {
-            total = total.checked_add(au.get(group.obu_range.clone())?.len())?;
-        }
-    }
-    Some(total)
-}
-
-/// Validates every fallible precondition of [`pack_av1_bitstream`] (AU ranges, tile raster
-/// ordering, offset/size bounds, and staging-buffer capacity) without mutating any session state
-/// or copying bitstream bytes, so malformed pictures fail before `retained_dst[setup_dpb]` is
-/// released.
-pub(super) fn validate_av1_bitstream_pack(
-    au: &[u8],
-    info: &Av1PictureInfo,
-    bitstream_capacity: usize,
-) -> Result<()> {
-    let header_range = info.frame.header_obu_range.clone();
-    let header_bytes = au
-        .get(header_range.clone())
-        .ok_or(VkAv1DecodeError::Overflow)?;
-    let mut out_len = header_bytes.len();
-    if out_len > bitstream_capacity {
-        return Err(VkAv1DecodeError::Overflow);
-    }
-    let embedded = info.tile_groups.len() == 1
-        && info.tile_groups[0].obu_range.start >= header_range.start
-        && info.tile_groups[0].obu_range.end <= header_range.end;
-    let mut expect_index: u32 = 0;
-    for group in &info.tile_groups {
-        let (packed_base, au_base) = if embedded {
-            (0usize, header_range.start)
-        } else {
-            let base = out_len;
-            let group_bytes = au
-                .get(group.obu_range.clone())
-                .ok_or(VkAv1DecodeError::Overflow)?;
-            out_len = out_len
-                .checked_add(group_bytes.len())
-                .ok_or(VkAv1DecodeError::Overflow)?;
-            if out_len > bitstream_capacity {
-                return Err(VkAv1DecodeError::Overflow);
+            let range = &group.obu_range;
+            let (packed_base, au_base) = if self.embedded {
+                (0usize, header.start)
+            } else {
+                let base = total;
+                let len = au
+                    .get(range.clone())
+                    .ok_or(VkAv1DecodeError::Overflow)?
+                    .len();
+                total = total.checked_add(len).ok_or(VkAv1DecodeError::Overflow)?;
+                (base, range.start)
+            };
+            for tile in &group.tiles {
+                if tile.tile_index as usize != self.tile_offsets.len() {
+                    return bad("AV1 tile groups are not in raster order");
+                }
+                if tile.range.start < range.start
+                    || tile.range.end > range.end
+                    || tile.range.start > tile.range.end
+                {
+                    return bad("AV1 tile range outside its group");
+                }
+                let offset = packed_base
+                    .checked_add(tile.range.start - au_base)
+                    .ok_or(VkAv1DecodeError::Overflow)?;
+                self.tile_offsets
+                    .push(u32::try_from(offset).map_err(|_| VkAv1DecodeError::Overflow)?);
+                self.tile_sizes
+                    .push(u32::try_from(tile.range.len()).map_err(|_| VkAv1DecodeError::Overflow)?);
             }
-            (base, group.obu_range.start)
-        };
-        for tile in &group.tiles {
-            if tile.tile_index != expect_index {
-                return bad("AV1 tile groups are not in raster order \
-                     (tile_offsets would not address tiles sequentially)");
-            }
-            expect_index += 1;
-            let within = tile
-                .range
-                .start
-                .checked_sub(au_base)
-                .ok_or(VkAv1DecodeError::Overflow)?;
-            let offset = packed_base
-                .checked_add(within)
-                .ok_or(VkAv1DecodeError::Overflow)?;
-            let _ = u32::try_from(offset).map_err(|_| VkAv1DecodeError::Overflow)?;
-            let size = tile
-                .range
-                .end
-                .checked_sub(tile.range.start)
-                .ok_or(VkAv1DecodeError::Overflow)?;
-            let _ = u32::try_from(size).map_err(|_| VkAv1DecodeError::Overflow)?;
         }
+        Ok(total)
     }
-    Ok(())
-}
 
-fn pack_av1_bitstream(
-    au: &[u8],
-    info: &Av1PictureInfo,
-    out: &mut impl BitstreamSink,
-) -> Result<PackedAv1> {
-    let header_range = info.frame.header_obu_range.clone();
-    let header_bytes = au
-        .get(header_range.clone())
-        .ok_or(VkAv1DecodeError::Overflow)?;
-    let frame_header_offset =
-        u32::try_from(out.byte_len()).map_err(|_| VkAv1DecodeError::Overflow)?;
-    out.append(header_bytes).ok_or(VkAv1DecodeError::Overflow)?;
-    // Frame-OBU form: the single tile group's range sits inside the header
-    // OBU, so nothing more is packed â€” tile offsets address the OBU itself.
-    let embedded = info.tile_groups.len() == 1
-        && info.tile_groups[0].obu_range.start >= header_range.start
-        && info.tile_groups[0].obu_range.end <= header_range.end;
-    let tile_count: usize = info.tile_groups.iter().map(|group| group.tiles.len()).sum();
-    let mut tile_offsets = Vec::with_capacity(tile_count);
-    let mut tile_sizes = Vec::with_capacity(tile_count);
-    let mut expect_index: u32 = 0;
-    for group in &info.tile_groups {
-        // Where this group's bytes sit in the packed buffer and in the AU:
-        // for the embedded frame-OBU form the group is inside the already
-        // packed header OBU; otherwise the group OBU is appended whole here.
-        let (packed_base, au_base) = if embedded {
-            (frame_header_offset as usize, header_range.start)
-        } else {
-            let base = out.byte_len();
-            out.append(
-                au.get(group.obu_range.clone())
-                    .ok_or(VkAv1DecodeError::Overflow)?,
-            )
+    /// Copy the same validated picture to the start of an unused staging slot.
+    fn write(&self, au: &[u8], info: &Av1PictureInfo, out: &mut impl BitstreamSink) -> Result<()> {
+        debug_assert_eq!(out.byte_len(), 0);
+        out.append(&au[info.frame.header_obu_range.clone()])
             .ok_or(VkAv1DecodeError::Overflow)?;
-            (base, group.obu_range.start)
-        };
-        for tile in &group.tiles {
-            if tile.tile_index != expect_index {
-                return bad("AV1 tile groups are not in raster order \
-                     (tile_offsets would not address tiles sequentially)");
+        if !self.embedded {
+            for group in &info.tile_groups {
+                out.append(&au[group.obu_range.clone()])
+                    .ok_or(VkAv1DecodeError::Overflow)?;
             }
-            expect_index += 1;
-            let within = tile
-                .range
-                .start
-                .checked_sub(au_base)
-                .ok_or(VkAv1DecodeError::Overflow)?;
-            let offset =
-                u32::try_from(packed_base + within).map_err(|_| VkAv1DecodeError::Overflow)?;
-            tile_offsets.push(offset);
-            tile_sizes.push(
-                u32::try_from(tile.range.end - tile.range.start)
-                    .map_err(|_| VkAv1DecodeError::Overflow)?,
-            );
         }
+        Ok(())
     }
-    Ok(PackedAv1 {
-        tile_offsets,
-        tile_sizes,
-        frame_header_offset,
-    })
 }
 
 /// One AV1 reference slot's tracked state (the session-side mirror of the
@@ -1275,6 +1251,8 @@ fn pack_av1_bitstream(
 #[derive(Clone, Copy, Debug)]
 struct Av1SlotEntry {
     dpb: usize,
+    /// The picture's own size ([`frame_extent`]).
+    size: (u32, u32),
     order_hint: u32,
     frame_type: u8,
     saved_order_hints: [u8; 8],
@@ -1367,14 +1345,8 @@ impl Av1SlotMirror {
 
     /// Distinct DPB images the frame's reference names resolve to, in name
     /// order (the `reference_slots` a submit chains reference infos onto).
-    pub fn reference_dpbs(&self, frame: &Av1FrameInfo) -> Vec<usize> {
-        let mut dpbs: Vec<usize> = Vec::new();
-        for dpb in self.resolve_ref_names(frame) {
-            if dpb >= 0 && !dpbs.contains(&(dpb as usize)) {
-                dpbs.push(dpb as usize);
-            }
-        }
-        dpbs
+    pub fn reference_dpbs(&self, frame: &Av1FrameInfo) -> Av1References {
+        distinct_references(self.resolve_ref_names(frame))
     }
 
     /// The DPB image the current picture should be set up into: the lowest
@@ -1387,32 +1359,28 @@ impl Av1SlotMirror {
     /// exists). `Err(DpbExhausted)` when every image is still a live
     /// reference. Read-only.
     pub fn allocate(&self, frame: &Av1FrameInfo, refs: &[usize]) -> Result<usize> {
-        let holders = |dpb: usize| -> Vec<usize> {
-            self.slots
-                .iter()
-                .enumerate()
-                .filter_map(|(slot, entry)| {
-                    entry
-                        .as_ref()
-                        .is_some_and(|held| held.dpb == dpb)
-                        .then_some(slot)
-                })
-                .collect()
-        };
-        if frame.refresh_frame_flags == 0 {
-            return (0..self.capacity)
-                .find(|&dpb| holders(dpb).is_empty())
-                .ok_or(VkAv1DecodeError::DpbExhausted);
+        // Prefer an unheld image, even over a lower-numbered one that
+        // would become reusable on this refresh. A shared image is reusable
+        // only if *all* its holders refresh and it is not an input.
+        let mut reusable = None;
+        for dpb in 0..self.capacity {
+            if refs.contains(&dpb) {
+                continue;
+            }
+            let mut holders = 0u32;
+            for (slot, entry) in self.slots.iter().enumerate() {
+                if entry.as_ref().is_some_and(|held| held.dpb == dpb) {
+                    holders |= 1 << slot;
+                }
+            }
+            if holders == 0 {
+                return Ok(dpb);
+            }
+            if holders & !frame.refresh_frame_flags == 0 {
+                reusable.get_or_insert(dpb);
+            }
         }
-        let refresh = frame.refresh_frame_flags;
-        let free = (0..self.capacity).find(|&dpb| !refs.contains(&dpb) && holders(dpb).is_empty());
-        let refreshed_only = (0..self.capacity).find(|&dpb| {
-            !refs.contains(&dpb)
-                && !holders(dpb).is_empty()
-                && holders(dpb).iter().all(|&slot| (refresh >> slot) & 1 == 1)
-        });
-        free.or(refreshed_only)
-            .ok_or(VkAv1DecodeError::DpbExhausted)
+        reusable.ok_or(VkAv1DecodeError::DpbExhausted)
     }
 
     /// Applies `frame`'s refresh to the mirror with the picture now living in
@@ -1425,6 +1393,7 @@ impl Av1SlotMirror {
             if (frame.refresh_frame_flags >> slot) & 1 == 1 {
                 self.slots[slot] = Some(Av1SlotEntry {
                     dpb,
+                    size: (frame.upscaled_width, frame.frame_height),
                     order_hint: frame.order_hint,
                     frame_type: frame_type_raw(frame.frame_type),
                     saved_order_hints: saved,
@@ -1455,6 +1424,19 @@ impl Av1SlotMirror {
     }
 }
 
+/// At most one distinct image per AV1 reference name, in name order.
+pub type Av1References = smallvec::SmallVec<[usize; 7]>;
+
+fn distinct_references(names: [i32; 7]) -> Av1References {
+    let mut refs = Av1References::new();
+    for index in names {
+        if index >= 0 && !refs.contains(&(index as usize)) {
+            refs.push(index as usize);
+        }
+    }
+    refs
+}
+
 /// The single allocation authority for one coded picture's submit: the
 /// reference-name mapping, the distinct reference DPB images, and the setup
 /// DPB image the decode reconstructs into. `Session::decode_picture` builds
@@ -1466,13 +1448,13 @@ impl Av1SlotMirror {
 /// session's recorded submitted index equals this plan on the laptop.
 /// Read-only on the mirror.
 #[derive(Clone, Debug)]
-struct Av1SetupPlan {
+pub(super) struct Av1SetupPlan {
     ref_names: [i32; 7],
-    ref_dpbs: Vec<usize>,
-    setup_dpb: usize,
+    pub(super) ref_dpbs: Av1References,
+    pub(super) setup_dpb: usize,
 }
 
-fn plan_av1_setup(mirror: &Av1SlotMirror, frame: &Av1FrameInfo) -> Result<Av1SetupPlan> {
+pub(super) fn plan_av1_setup(mirror: &Av1SlotMirror, frame: &Av1FrameInfo) -> Result<Av1SetupPlan> {
     let ref_names = mirror.resolve_ref_names(frame);
     // An inter/switch frame referencing an unpopulated slot cannot be decoded validly;
     // surface `MissingReference` before allocation/submit so the pipeline can recover via IDR.
@@ -1483,7 +1465,7 @@ fn plan_av1_setup(mirror: &Av1SlotMirror, frame: &Av1FrameInfo) -> Result<Av1Set
     {
         return Err(VkAv1DecodeError::MissingReference);
     }
-    let ref_dpbs = mirror.reference_dpbs(frame);
+    let ref_dpbs = distinct_references(ref_names);
     let setup_dpb = mirror.allocate(frame, &ref_dpbs)?;
     Ok(Av1SetupPlan {
         ref_names,
@@ -1518,6 +1500,9 @@ pub struct Session {
     std_params: Box<OwnedStdAv1Params>,
     /// The sequence this session was opened for (change = new session).
     seq_params: Av1SeqParams,
+    /// The smallest frame the device decodes.
+    min_coded: vk::Extent2D,
+    packed: PackedAv1,
 }
 
 /// Releases `retained_dst[setup_dpb]` before `output_pool.take()` when this session holds
@@ -1590,6 +1575,7 @@ impl Session {
                 video_family_hint,
                 copy_family_hint,
                 queue_lock,
+                held,
                 instance_fns,
                 validation,
             } = vk_common::open_vulkan_source(source)?;
@@ -1679,10 +1665,10 @@ impl Session {
             )?;
             // Round the coded extent up to this device's picture-access
             // granularity (verified within its coded-extent range): every
-            // picture image and every picture resource use the rounded extent
-            // from here on (`Session::coded`), while the session itself is
-            // created at the caps maxima below; the render crop is unchanged
-            // (see `vk_decode::Session::open_inner`).
+            // picture image has the rounded extent (`SessionCore::coded`), while
+            // the session itself is created at the caps maxima below and a
+            // picture's resources name its own size (`frame_extent`).
+            let min_coded = probe.min_coded;
             let coded =
                 av1_session_extent(coded, probe.min_coded, probe.max_coded, probe.granularity)
                     .ok_or_else(|| {
@@ -1828,6 +1814,7 @@ impl Session {
                     // sequence maximum stands in and `decode_picture` updates it.
                     display: (params.max_frame_width, params.max_frame_height),
                     slots,
+                    held,
                     submit_scratch_len: (probe.max_active_reference_pictures as usize).max(1) + 2,
                     bitstream_capacity,
                     log_prefix: "nightjar vk_decode_av1",
@@ -1866,6 +1853,8 @@ impl Session {
                 last_output_image: vk::Image::default(),
                 std_params,
                 seq_params: params.clone(),
+                min_coded,
+                packed: PackedAv1::default(),
             })
         }
     }
@@ -1943,10 +1932,12 @@ impl Session {
             return self.decode_show_existing(info);
         }
         check_picture_submittable(info, au.len())?;
-        let std_picture = OwnedStdAv1Picture::build(info)?;
+        let extent = frame_extent(&info.frame, self.min_coded, self.core.coded)?;
+        let mut std_picture = std::pin::pin!(OwnedStdAv1Picture::build(info)?);
+        std_picture.as_mut().fixup();
         // Validate packed + aligned bitstream size before claiming a ring slot, then pack
         // directly into host-visible staging memory with no intermediate heap allocation.
-        let packed_len = av1_packed_len(au, info).ok_or(VkAv1DecodeError::Overflow)?;
+        let packed_len = self.packed.plan(au, info)?;
         let padded = match padded_bitstream_size(
             packed_len,
             self.core.min_bitstream_size_alignment,
@@ -1976,7 +1967,7 @@ impl Session {
         // returns never waste a memcpy/zero-pad on retry.
         let plan = plan_av1_setup(&self.slot_mirror, &info.frame)?;
         let ref_names = plan.ref_names;
-        let ref_dpbs = &plan.ref_dpbs;
+        let ref_dpbs: &[usize] = &plan.ref_dpbs;
         if distinct_refs_over_limit(ref_dpbs.len(), self.core.active_reference_pictures) {
             return unsupported(format!(
                 "picture names {} distinct active references, over this session's {} \
@@ -1985,9 +1976,6 @@ impl Session {
                 self.core.active_reference_pictures
             ));
         }
-        // Validate tile ordering and all packing bounds BEFORE releasing any prior retained output
-        // slot, so a malformed picture cannot break the retained-output invariant on a tight DPB.
-        validate_av1_bitstream_pack(au, info, self.core.bitstream_capacity)?;
         let setup_dpb = plan.setup_dpb;
         // If `retained_dst[setup_dpb]` is uniquely held by this session, release it BEFORE
         // `output_pool.take()` so overwriting `setup_dpb` immediately returns its DST slot
@@ -2008,7 +1996,8 @@ impl Session {
             self.core.generation,
             Arc::clone(&self.core.output_pool),
         ));
-        let packed_pic = {
+        let packed_pic = &self.packed;
+        {
             // SAFETY: the staging buffer is `self.core.bitstream_capacity` bytes of host-visible,
             // coherent memory; `begin_decode_submit` above proved no GPU work reads this slot.
             let mut mapped = unsafe {
@@ -2017,10 +2006,9 @@ impl Session {
                     self.core.bitstream_capacity,
                 )
             };
-            let pic = pack_av1_bitstream(au, info, &mut mapped)?;
+            packed_pic.write(au, info, &mut mapped)?;
             mapped.zero_pad(padded);
-            pic
-        };
+        }
         // Reference infos, one per distinct DPB image, in name order, each
         // from the reference picture's tracked entry — including its whole
         // stored sign-bias mask (see `build_reference_info`).
@@ -2039,14 +2027,6 @@ impl Session {
         } = &mut self.core.submit_scratch;
         let layered = vk_common::is_layered(self.core.layered_dpb, self.core.mode);
         for &dpb in ref_dpbs {
-            resources.push(vk_common::dpb_picture_resource(
-                &self.core.dpb_images,
-                layered,
-                self.core.coded,
-                dpb,
-            ));
-        }
-        for &dpb in ref_dpbs {
             let name = ref_names
                 .iter()
                 .position(|&mapped| mapped == dpb as i32)
@@ -2056,6 +2036,13 @@ impl Session {
                 .slot_mirror
                 .entry(av1_slot)
                 .expect("a resolved reference slot is tracked");
+            let (width, height) = entry.size;
+            resources.push(vk_common::dpb_picture_resource(
+                &self.core.dpb_images,
+                layered,
+                vk::Extent2D { width, height },
+                dpb,
+            ));
             std_references.push(build_reference_info(entry));
         }
         for index in 0..ref_dpbs.len() {
@@ -2086,12 +2073,8 @@ impl Session {
         // `maxDpbSlots > 0`; the setup DPB image above is always allocated (a
         // transient one for pictures that refresh nothing). The slot is activated
         // only if the frame's refresh flags request reference picture setup.
-        let setup_resource = vk_common::dpb_picture_resource(
-            &self.core.dpb_images,
-            layered,
-            self.core.coded,
-            setup_dpb,
-        );
+        let setup_resource =
+            vk_common::dpb_picture_resource(&self.core.dpb_images, layered, extent, setup_dpb);
         let setup_reference = build_setup_reference_info(&info.frame);
         let setup_dpb_slot_info =
             vk::VideoDecodeAV1DpbSlotInfoKHR::default().std_reference_info(&setup_reference);
@@ -2115,14 +2098,14 @@ impl Session {
             reference_slots.as_slice(),
             setup_slot,
         );
-        let output_resource = vk_common::picture_resource(self.core.coded, &output_slot);
+        let output_resource = vk_common::picture_resource(extent, &output_slot);
         let output_image = lease.image();
         let tile_count =
             u32::try_from(packed_pic.tile_offsets.len()).map_err(|_| VkAv1DecodeError::Overflow)?;
         let mut av1_picture = vk::VideoDecodeAV1PictureInfoKHR::default()
             .std_picture_info(&std_picture.picture)
             .reference_name_slot_indices(ref_names)
-            .frame_header_offset(packed_pic.frame_header_offset)
+            .frame_header_offset(0)
             .tile_offsets(&packed_pic.tile_offsets)
             .tile_sizes(&packed_pic.tile_sizes);
         av1_picture.tile_count = tile_count;
@@ -2259,7 +2242,7 @@ impl Session {
         signal: Option<u64>,
     ) -> Result<()> {
         // SAFETY: plain Vulkan calls on this session's handles; see
-        // `copy_plane0_to_host`'s identical run shape.
+        // `copy_plane_to_host`'s identical run shape.
         unsafe {
             let device = &self.core.device;
             device.reset_command_buffer(commands, vk::CommandBufferResetFlags::empty())?;
@@ -2327,8 +2310,13 @@ impl Session {
     /// Verification-only readback: copies plane 0 of `image` (a just-decoded output) into a
     /// host-visible linear image and returns its display rows tightly packed.
     pub fn copy_plane0_to_host(&mut self, image: vk::Image) -> Result<Vec<u8>> {
+        self.copy_plane_to_host(image, 0)
+    }
+
+    /// The same for either plane of a 4:2:0 picture.
+    pub fn copy_plane_to_host(&mut self, image: vk::Image, plane: usize) -> Result<Vec<u8>> {
         self.core.drain_ring()?;
-        Ok(self.core.copy_plane0_to_host(image)?)
+        Ok(self.core.copy_plane_to_host(image, plane)?)
     }
 }
 

@@ -122,6 +122,88 @@ public class GameStreamMenuHintTest {
         assertEquals(View.VISIBLE, hint(next).getVisibility());
     }
 
+    private static TextView connectingHint(Game game) {
+        game.spinner = game.streamConnection.showConnecting("Connecting");
+        game.streamConnection.showMenuHint(game.spinner);
+        return game.spinner.dialog().findViewById(R.id.conn_menu_hint);
+    }
+
+    @Test
+    public void theConnectingScreenSaysHowToOpenTheMenuUntilItWasOpenedOnce() {
+        // The in-stream hint being off, as it is by default, keeps nothing from the connecting screen.
+        Game game = streamingGame(true);
+        TextView line = connectingHint(game);
+        assertEquals(View.VISIBLE, line.getVisibility());
+        assertTrue(line.getText().toString().startsWith("In the game: To open the Control Center, "));
+        // It steps aside while the launch curtain asks the player something.
+        game.spinner.showCurtain(null, "Windows is asking something on the PC", null, null);
+        assertEquals(View.GONE, line.getVisibility());
+        game.spinner.showCurtain(null, null, null, null);
+        assertEquals(View.VISIBLE, line.getVisibility());
+        assertFalse("shown is not opened", StreamMenuHint.seen(game));
+
+        Game reconnected = streamingGame(true);
+        reconnected.setIntent(new android.content.Intent().putExtra("Reconnect", true));
+        assertEquals("not on a reconnect", View.GONE, connectingHint(reconnected).getVisibility());
+        Game retried = streamingGame(true);
+        retried.setIntent(new android.content.Intent().putExtra("RecoveryAttempts", 1));
+        assertEquals("nor on an automatic attempt", View.GONE, connectingHint(retried).getVisibility());
+
+        game.spinner.dismiss();
+        game.showStreamMenu();
+        ReflectionHelpers.<android.app.Dialog>getField(game, "streamMenu").dismiss();
+        assertEquals("never again once opened", View.GONE, connectingHint(streamingGame(true)).getVisibility());
+    }
+
+    @Test
+    @Config(qualifiers = "television")
+    public void aTvSaysWhileConnectingThatNoControllerIsConnected() {
+        String missing = "No controller is connected.";
+        Game game = streamingGame(true);
+        game.prefConfig.sendControllers = true;
+        ReflectionHelpers.setField(game, "connected", false);
+        ReflectionHelpers.setField(game, "connecting", true);
+        TextView line = connectingHint(game);
+        assertTrue(line.getText().toString(), line.getText().toString().startsWith(missing));
+        assertTrue("the way to the menu follows", line.getText().toString().contains("\nIn the game: "));
+
+        // Every start says it, also once the Control Center is known.
+        StreamMenuHint.markSeen(game);
+        game.setPhysicalControllerConnected(false);
+        assertEquals(View.VISIBLE, line.getVisibility());
+        assertFalse(line.getText().toString().contains("In the game: "));
+
+        game.prefConfig.sendControllers = false;
+        game.setPhysicalControllerConnected(false);
+        assertEquals("Controllers is Off on purpose", View.GONE, line.getVisibility());
+        game.spinner.dismiss();
+    }
+
+    @Test
+    @Config(qualifiers = "television")
+    public void aTvSaysThatTheLastControllerWentInTheGame() {
+        Game game = streamingGame(true);
+        game.prefConfig.sendControllers = true;
+        String lost = game.getString(R.string.stream_controller_lost);
+        // Away for a moment while the USB driver takes it over.
+        game.setPhysicalControllerConnected(false);
+        game.setPhysicalControllerConnected(true);
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertNotEquals(lost, org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+
+        game.setPhysicalControllerConnected(false);
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertEquals(lost, org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+    }
+
+    @Test
+    public void aPhoneSaysNothingOfAMissingController() {
+        Game game = streamingGame(true);
+        game.prefConfig.sendControllers = true;
+        assertTrue(connectingHint(game).getText().toString().startsWith("In the game: "));
+        game.spinner.dismiss();
+    }
+
     private static int topMargin(TextView hint) {
         return ((android.widget.FrameLayout.LayoutParams) hint.getLayoutParams()).topMargin;
     }

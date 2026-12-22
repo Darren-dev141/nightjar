@@ -217,9 +217,16 @@ impl App {
                 }
             }
             Command::Pair(host) => {
-                let Some(pc) = self.hosts.get(host).filter(|pc| !pc.paired()) else {
+                let Some(pc) = self.hosts.get(host) else {
                     return;
                 };
+                if pc.paired() {
+                    // A start was refused as not paired before the next poll could notice: the PC is
+                    // asked again, and its answer opens the pairing (`pair_added_step`).
+                    self.pair_when_answered(host);
+                    self.hosts.poll_one(host);
+                    return;
+                }
                 if let Some(why) = pc.pairing_blocked() {
                     self.launcher.pair_failed(host, why, false);
                     return;
@@ -868,7 +875,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 }
                 _ => self
                     .launcher
-                    .message(tr("No pairing link to paste"), tr(hosts::CLIPBOARD_NO_LINK)),
+                    .no_link_pasted(tr("No pairing link to paste"), tr(hosts::CLIPBOARD_NO_LINK)),
             },
             Command::Unpair(host) => {
                 // The library and the certificate go when the PC has answered (see the event).
@@ -964,6 +971,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
             }
             Command::RetryLaunch => {
                 if let Some((host, app, resume, kind)) = self.failed_launch.take() {
+                    let host = self.hosts.canonical_id(host);
                     self.launch(host, app, resume, kind, LaunchFrom::Retry);
                 }
             }

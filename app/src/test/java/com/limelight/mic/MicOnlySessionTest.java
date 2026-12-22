@@ -106,6 +106,13 @@ public class MicOnlySessionTest {
         assertTrue(MicOnlySession.isCall(AudioManager.MODE_CALL_SCREENING));
         assertFalse(MicOnlySession.isCall(AudioManager.MODE_RINGTONE));
         assertFalse(MicOnlySession.isCall(AudioManager.MODE_NORMAL));
+        for (int phone : new int[] {AudioManager.MODE_IN_CALL, AudioManager.MODE_CALL_SCREENING, AudioManager.MODE_CALL_REDIRECT}) {
+            assertTrue(MicOnlySession.isPhoneCall(phone));
+        }
+        for (int other : new int[] {AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_COMMUNICATION_REDIRECT,
+                AudioManager.MODE_RINGTONE, AudioManager.MODE_NORMAL}) {
+            assertFalse(MicOnlySession.isPhoneCall(other));
+        }
     }
 
     @Test

@@ -5,10 +5,12 @@
 //! Cameron Gutman and contributors). The field polynomial is 0x11d and the parity matrix is the
 //! Cauchy matrix `p[j][i] = 1 / ((parity + i) ^ j)`; Moonlight audio replaces it with a fixed
 //! OpenFEC matrix ([`ReedSolomon::with_parity_matrix`]).
+//! Strip borrowing adapted on 2026-12-21 by RamazanKara's Rubylight
+//! (<https://github.com/RamazanKara/Rubylight>).
 
 mod simd;
 
-use std::fmt;
+pub use rubylight_wire::fec::FecError;
 use std::mem::MaybeUninit;
 
 use simd::{Kernel, axpy, axpy_n, scal};
@@ -205,25 +207,6 @@ fn strip_n_len<const N: usize, S: AsMut<[u8]> + AsRef<[u8]>>(
     Ok((outs, src))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FecError {
-    /// Fewer shards or a shorter shard than the code needs.
-    BadShards,
-    /// More shards are missing than parity shards were received.
-    TooFewShards,
-}
-
-impl fmt::Display for FecError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            FecError::BadShards => "invalid shard set",
-            FecError::TooFewShards => "too few shards to recover the data",
-        })
-    }
-}
-
-impl std::error::Error for FecError {}
-
 /// A code with fixed data and parity shard counts.
 #[derive(Clone)]
 pub struct ReedSolomon {
@@ -317,7 +300,12 @@ impl ReedSolomon {
             let (p1, rest) = rest.split_first_mut().unwrap();
             let (p2, rest) = rest.split_first_mut().unwrap();
             let p3 = &mut rest[0];
-            let mut outs = [&mut p0[..len], &mut p1[..len], &mut p2[..len], &mut p3[..len]];
+            let mut outs = [
+                &mut p0[..len],
+                &mut p1[..len],
+                &mut p2[..len],
+                &mut p3[..len],
+            ];
             for (col, input) in data.iter().enumerate() {
                 axpy_n(
                     kernel,
@@ -493,6 +481,35 @@ impl ReedSolomon {
                     len,
                     &coeffs[..known.len()],
                 );
+            }
+            return Ok(());
+        }
+        // AVX2 video strips can amortize the disjoint output borrows across
+        // all known columns. Short strips and jumbo shards favor the direct loop.
+        #[cfg(target_arch = "x86_64")]
+        if matches!(kernel, Kernel::Avx2) && N > 1 && known.len() >= 16 && len <= 2048 {
+            let mut outs: [Option<&mut [u8]>; N] = [const { None }; N];
+            let mut inputs: [Option<&S>; MAX_SHARDS] = [None; MAX_SHARDS];
+            for (index, shard) in dst.iter_mut().take(MAX_SHARDS).enumerate() {
+                if let Some(r) = to.iter().position(|&i| i == index) {
+                    outs[r] = Some(shard.as_mut().get_mut(..len).ok_or(FecError::BadShards)?);
+                } else {
+                    inputs[index] = Some(shard);
+                }
+            }
+            if outs.iter().any(Option::is_none) {
+                return Err(FecError::BadShards);
+            }
+            let mut outs = outs.map(Option::unwrap);
+            for &col in known {
+                let col = col as usize;
+                let from = inputs[col]
+                    .ok_or(FecError::BadShards)?
+                    .as_ref()
+                    .get(..len)
+                    .ok_or(FecError::BadShards)?;
+                let coeffs: [u8; N] = std::array::from_fn(|r| src[drs[r] + col]);
+                axpy_n(kernel, &mut outs, from, coeffs);
             }
             return Ok(());
         }
@@ -857,7 +874,9 @@ mod tests {
     fn tiled_axpy_matches_scalar_for_all_kernels_and_widths() {
         let set = shards(5, 1392 + 5, 41);
         for kernel in simd_kernels() {
-            for len in [0, 1, 7, 8, 9, 15, 16, 17, 23, 24, 31, 32, 33, 48, 63, 64, 1392] {
+            for len in [
+                0, 1, 7, 8, 9, 15, 16, 17, 23, 24, 31, 32, 33, 48, 63, 64, 1392,
+            ] {
                 let src = &set[4][1..1 + len];
                 for coeffs in [
                     [0u8, 1, 2, 255],

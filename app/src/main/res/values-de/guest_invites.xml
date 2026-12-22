@@ -21,4 +21,6 @@
     <string name="invite_share">Einladung teilen</string>
     <string name="invite_this_pc">dem PC</string>
     <string name="invite_make_failed_generic">Die Einladung konnte nicht erstellt werden. Prüfe, ob der PC eingeschaltet und online ist, und versuche es dann erneut.</string>
+    <string name="invite_pc_silent">Der PC, zu dem diese Einladung gehört, hat nicht geantwortet. Bitte deinen Freund zu prüfen, ob er eingeschaltet, wach und online ist, und öffne die Einladung dann erneut. Sie ist noch nicht verbraucht.</string>
+    <string name="invite_network_blocks">Von diesem Netzwerk aus ist keine direkte Verbindung zum PC deines Freundes möglich. Versuche es mit einem anderen Netzwerk oder dem Hotspot eines Handys und öffne die Einladung dann erneut. Sie ist noch nicht verbraucht.</string>
 </resources>

@@ -16,7 +16,10 @@ fn a_notice_joins_the_one_still_showing_once_and_replaces_one_that_went() {
     );
     assert_eq!(
         joined_toast(
-            Some((start, TOAST_SHOWN + Duration::from_millis(1))),
+            Some((
+                start,
+                crate::strings::notice_shown(start) + Duration::from_millis(1)
+            )),
             planes
         ),
         planes,
@@ -49,6 +52,31 @@ fn the_latency_csv_has_the_statistics_header_and_rows() {
     );
     assert_eq!(lines.next(), None);
     assert_eq!(LATENCY_CSV, "nightjar-latency.csv");
+}
+
+#[test]
+fn a_stream_menu_change_is_kept_without_the_games_own_values() {
+    use crate::config::{Settings, VideoScaling};
+    use nightjar_policy::touch_modes::TouchMode;
+    // This game shows on-screen controls and fills the screen; the main settings do neither.
+    let main = Settings::default();
+    let mut game = main.clone();
+    game.show_onscreen_controls = !main.show_onscreen_controls;
+    game.video_scaling = VideoScaling::Fill;
+    let kept = MenuSettings::of(&game);
+    game.touch_mode = main.touch_mode.next();
+    game.audio_haptics = !main.audio_haptics;
+    let mut stored = main.clone();
+    MenuSettings::of(&game).store_changes(kept, &mut stored);
+    assert_eq!(stored.touch_mode, game.touch_mode);
+    assert_ne!(stored.touch_mode, TouchMode::default());
+    assert_eq!(stored.audio_haptics, game.audio_haptics);
+    assert_eq!(stored.show_onscreen_controls, main.show_onscreen_controls);
+    assert_eq!(stored.video_scaling, main.video_scaling);
+    // A reconnect starts from the launch's settings and takes over all four.
+    let mut plan = main.clone();
+    MenuSettings::of(&game).apply(&mut plan);
+    assert_eq!(MenuSettings::of(&plan), MenuSettings::of(&game));
 }
 
 #[test]
@@ -1089,6 +1117,43 @@ fn unfocused_local_stream_actions_are_blocked_even_with_background_controllers()
     assert!(!local_guide_menu_allowed(false, true));
 }
 
+/// In Game Mode, Steam's sidebar and on-screen keyboard take the controllers while the stream's
+/// window keeps the input focus.
+#[test]
+fn a_steam_overlay_takes_the_controllers_from_a_focused_stream_until_it_closes() {
+    use crate::gamepad::Action;
+    use crate::handheld::overlay;
+
+    for open in [false, true, false] {
+        overlay::set_for_test(open);
+        assert_eq!(overlay::take_opened(), open, "told once");
+        assert!(!overlay::take_opened());
+        let gate = controller_gate(true, true, false);
+        assert_eq!((gate.stream, gate.focused), (!open, !open));
+        // "Background controller input" still plays on under it...
+        let gate = controller_gate(true, true, true);
+        assert!(gate.stream);
+        assert!(sc26_live_forwarding_allowed(
+            false,
+            false,
+            false,
+            gate.focused,
+            true
+        ));
+        // ...but nothing pressed in the overlay reaches Nightjar's own menus.
+        assert_eq!(
+            local_controller_action(Some(Action::Menu), gate.focused).is_some(),
+            !open
+        );
+        assert_eq!(local_guide_menu_allowed(true, gate.focused), !open);
+        // An unfocused window never has them, overlay or not, and a stream without controllers
+        // sends none.
+        assert!(!controller_gate(false, true, false).stream);
+        assert!(!controller_gate(false, true, true).focused);
+        assert!(!controller_gate(true, false, true).stream);
+    }
+}
+
 #[test]
 fn capture_after_menu_close_stays_off_when_virtual_keyboard_is_visible() {
     assert!(capture_after_menu_close(false, false, Some(true)));
@@ -1212,4 +1277,18 @@ fn passive_overlay_updates_ride_incoming_pictures_with_idle_fallback() {
     // Input-only / mic-only sessions have no video pictures, so updates redraw immediately.
     assert!(schedule_overlay_redraw(true, true, start, &mut pending));
     assert_eq!(pending, None);
+}
+
+/// nightjar#346: input that waited for a busy window is told by its kind and age.
+#[test]
+fn an_event_that_waited_for_the_window_is_late_input() {
+    use nightjar_core::input::queue::InputKind;
+    let ms = |ms: u64| ms * 1_000_000;
+    assert_eq!(
+        late_event(SDL_EVENT_GAMEPAD_BUTTON_DOWN, ms(100), ms(190)),
+        Some((InputKind::Controller, Duration::from_millis(90)))
+    );
+    assert_eq!(late_event(SDL_EVENT_KEY_DOWN, ms(100), ms(116)), None);
+    assert_eq!(late_event(SDL_EVENT_KEY_DOWN, 0, ms(5000)), None);
+    assert_eq!(late_event(SDL_EVENT_WINDOW_EXPOSED, ms(1), ms(900)), None);
 }

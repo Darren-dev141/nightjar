@@ -20,7 +20,78 @@ impl Hosts {
         let mut drained_any = false;
         while let Ok(event) = self.events.try_recv() {
             drained_any = true;
+            let mut resolved = None;
+            let event = match event {
+                Event::Checked(mut selection, event) => {
+                    let strangers = std::mem::take(&mut selection.strangers);
+                    if let Some(from) = selection.source.as_ref().filter(|_| !strangers.is_empty())
+                    {
+                        let port = from.entry.shared.http_port;
+                        changed |= self.pass_on_sighting(from.id, port, strangers);
+                    }
+                    if selection.current(self, &event) {
+                        resolved = selection.key.map(|key| (key, selection.migrate));
+                        *event
+                    } else {
+                        match *event {
+                            Event::Info { id, seq, .. } | Event::LanMiss { id, seq } => {
+                                // Two sightings may have started before either knew
+                                // the server ID. Retry against the new owner, never
+                                // against a replacement for a forgotten record.
+                                let again = self.poll_landed(id, seq);
+                                let forgotten =
+                                    selection.peers.iter().any(|p| self.get(p.id).is_none());
+                                if let Some(host) = self.get_mut(id).filter(|h| seq >= h.poll_seq) {
+                                    host.polling = false;
+                                    host.checking = false;
+                                    if !forgotten && host.record.unique_id.is_empty() {
+                                        self.poll_one(id);
+                                    } else {
+                                        self.fail_pending_pair(id, PAIR_UNVERIFIED);
+                                    }
+                                }
+                                if again {
+                                    self.start_poll(id, Lane::Asked);
+                                }
+                                continue;
+                            }
+                            // What went wrong by itself says more than the change meanwhile.
+                            Event::Paired {
+                                id,
+                                request,
+                                result,
+                            } => Event::Paired {
+                                id,
+                                request,
+                                result: result.and(Err(PAIR_UNVERIFIED.into())),
+                            },
+                            Event::Unpaired { id, .. } => Event::Unpaired {
+                                id,
+                                result: Err(UNPAIR_FAILED.into()),
+                            },
+                            Event::Invited { result, .. } => {
+                                let gone = selection
+                                    .peers
+                                    .iter()
+                                    .any(|p| self.get(self.canonical_id(p.id)).is_none());
+                                let why = if gone {
+                                    tr("This PC is no longer in your list.")
+                                } else {
+                                    tr(INVITE_KNOWN_PC)
+                                };
+                                Event::Invited {
+                                    id: None,
+                                    result: result.and(Err(why.into())),
+                                }
+                            }
+                            _ => continue,
+                        }
+                    }
+                }
+                event => event,
+            };
             match event {
+                Event::Checked(..) => unreachable!("worker envelopes are never nested"),
                 Event::LanMiss { id, seq } => {
                     // A miss must not supersede a slower full poll's answer.
                     if self.poll_landed(id, seq) {
@@ -50,7 +121,27 @@ impl Hosts {
                     };
                     let mut check = false;
                     if let Some(newest) = newest {
-                        changed |= self.apply_info(id, address, path, result);
+                        let answered = result.is_ok();
+                        let wrong_link_id = matches!(&self.pending_pair, Some((target, Secret::Link(link)))
+                            if target.id == id && !link.unique_id.is_empty() && result.as_ref().is_ok_and(|info| link.unique_id != info.unique_id));
+                        if (wrong_link_id
+                            || result.as_deref().is_err_and(|e| e == ANOTHER_PC_ANSWERS))
+                            && self.link_claims.contains_key(&id)
+                            && self.get(id).is_some_and(|h| h.record.unique_id.is_empty())
+                        {
+                            self.drop_link_claiming_known_pc(id);
+                            changed = true;
+                            continue;
+                        }
+                        changed |= self.apply_selected_info(id, address, path, result, resolved);
+                        if answered {
+                            self.resume_pairing(id);
+                        } else if !again {
+                            self.fail_pending_pair(id, PAIR_NETWORK);
+                        }
+                        if answered || !again {
+                            changed |= self.settle_added(id, answered);
+                        }
                         // Taken in for its address only: the pinned check that follows ends Checking….
                         check = self
                             .get_mut(id)
@@ -72,6 +163,7 @@ impl Hosts {
                 }
                 Event::InternetPlay {
                     id,
+                    epoch,
                     unique_id,
                     result,
                 } => {
@@ -80,7 +172,9 @@ impl Hosts {
                     };
                     match result {
                         // Another PC answers at this address by now: the reply is not its.
-                        Ok(text) if host.record.unique_id == unique_id => {
+                        Ok(text)
+                            if host.native_epoch == epoch && host.record.unique_id == unique_id =>
+                        {
                             if host.record.internet_play.as_deref() != Some(text.as_str()) {
                                 host.record.internet_play = Some(text);
                                 crate::logfile::add_secrets(&host.record);
@@ -95,13 +189,14 @@ impl Hosts {
                 }
                 Event::FoundationProbe {
                     id,
+                    epoch,
                     unique_id,
                     found,
                 } => {
                     if let Some(host) = self.get_mut(id) {
                         host.probing_foundation = false;
                         // Another PC answers at this address by now: the answer is not its.
-                        if host.record.unique_id == unique_id {
+                        if host.native_epoch == epoch && host.record.unique_id == unique_id {
                             host.foundation_probe = found;
                         }
                     }
@@ -140,8 +235,10 @@ impl Hosts {
                     }
                     let id = self.canonical_id(id);
                     self.pairing = None;
+                    self.link_claims.remove(&id);
                     if let (Ok(pem), Some(host)) = (&result, self.get_mut(id)) {
                         host.record.server_certificate = Some(pem.clone());
+                        host.invalidate_identity();
                         host.apps = Apps::NotLoaded;
                         changed = true;
                         self.poll_one(id);
@@ -786,6 +883,7 @@ impl Hosts {
         }
         host.internet_read = Some(Instant::now());
         let capabilities = info.capabilities.clone();
+        let epoch = host.native_epoch;
         let record = host.connect_record();
         self.spawn("internet-play", move || {
             let result = client_for(&identity, &record, &record.address).and_then(|c| {
@@ -795,6 +893,7 @@ impl Hosts {
             });
             Some(Event::InternetPlay {
                 id,
+                epoch,
                 unique_id: record.unique_id.clone(),
                 result,
             })
@@ -818,6 +917,7 @@ impl Hosts {
             return;
         }
         host.probing_foundation = true;
+        let epoch = host.native_epoch;
         let record = host.connect_record();
         self.spawn("network-capabilities", move || {
             let found = match client_for(&identity, &record, &record.address)
@@ -847,18 +947,31 @@ impl Hosts {
             };
             Some(Event::FoundationProbe {
                 id,
+                epoch,
                 unique_id: record.unique_id,
                 found,
             })
         });
     }
 
+    #[cfg(test)]
     pub(super) fn apply_info(
         &mut self,
         id: u64,
         address: String,
         path: InfoPath,
         result: Result<Box<ServerInfo>, String>,
+    ) -> bool {
+        self.apply_selected_info(id, address, path, result, None)
+    }
+
+    fn apply_selected_info(
+        &mut self,
+        id: u64,
+        address: String,
+        path: InfoPath,
+        result: Result<Box<ServerInfo>, String>,
+        resolved: Option<(String, bool)>,
     ) -> bool {
         let mut changed = false;
         let Some(index) = self.list.iter().position(|h| h.id == id) else {
@@ -877,11 +990,26 @@ impl Hosts {
         }
         // A newly found address may belong to a host already listed under another one.
         if let Ok(info) = &result {
+            let record = &self.list[index].record;
+            let key = resolved
+                .as_ref()
+                .map_or_else(
+                    || {
+                        if record.server_id() == info.unique_id {
+                            &record.unique_id
+                        } else {
+                            &info.unique_id
+                        }
+                    },
+                    |(key, _)| key,
+                )
+                .clone();
             if let Some(certificate) = self.link_claims.get(&id)
                 && !info.unique_id.is_empty()
                 && self.list.iter().any(|h| {
                     h.id != id
-                        && h.record.unique_id == info.unique_id
+                        && h.record.unique_id == key
+                        && h.record.server_id() == info.unique_id
                         && pins_another(&h.record, certificate)
                 })
             {
@@ -897,7 +1025,8 @@ impl Hosts {
             if let Some(other) = self.list.iter().position(|h| {
                 h.id != id
                     && !h.record.unique_id.is_empty()
-                    && h.record.unique_id == info.unique_id
+                    && h.record.unique_id == key
+                    && h.record.server_id() == info.unique_id
                     && !colliding_certs(h, &self.list[index])
             }) {
                 let (keep, drop) = if self.list[other].record.server_certificate.is_some()
@@ -913,8 +1042,17 @@ impl Hosts {
                 if kept.server_certificate.is_none() {
                     kept.server_certificate = dropped.server_certificate;
                 }
-                // The PC keeps the port it is listed under. It answered on the dropped one's too,
-                // so a sighting there is that PC from now on, also after Nightjar restarts.
+                // Keep a live alias on its listed port. A verified migration
+                // updates the primary and remembers the former port.
+                if resolved.as_ref().is_some_and(|(_, migrate)| *migrate) {
+                    let old = http_port(kept.http_port);
+                    kept.http_port = http_port(dropped.http_port);
+                    kept.other_http_ports.retain(|p| *p != kept.http_port);
+                    if !kept.other_http_ports.contains(&old) {
+                        kept.other_http_ports.push(old);
+                    }
+                    kept.set_primary_endpoint(&address, kept.http_port);
+                }
                 let own = http_port(kept.http_port);
                 for port in std::iter::once(dropped.http_port)
                     .chain(dropped.other_http_ports.iter().copied())
@@ -984,6 +1122,15 @@ impl Hosts {
                 changed = true;
                 let index = self.list.iter().position(|h| h.id == keep_id).unwrap_or(0);
                 if accepts(&self.list[index]) {
+                    if keep_id != id {
+                        // This answer is newer than a check of the kept PC that is still out: its
+                        // failure must not take the PC offline again.
+                        let kept = &mut self.list[index];
+                        kept.poll_seq += 1;
+                        kept.info_seq = kept.poll_seq;
+                        kept.polling = false;
+                        kept.checking = false;
+                    }
                     changed |= self.store_info(index, address, path, result);
                 }
                 // The sighting's poll is over with it: the kept PC is asked over pinned HTTPS now.
@@ -995,6 +1142,10 @@ impl Hosts {
                     self.poll_one(keep_id);
                 }
                 return changed;
+            }
+            if self.list[index].record.unique_id.is_empty() && key != info.unique_id {
+                self.list[index].record.set_host_key(key, &info.unique_id);
+                changed = true;
             }
         }
         changed |= self.store_info(index, address, path, result);
@@ -1028,6 +1179,7 @@ impl Hosts {
             Ok(info) => {
                 host.reach = Reach::Online;
                 host.error = None;
+                host.away_advice = None;
                 // The remote address answers only when none of the PC's own did: requests go
                 // there for now, but the PC stays under its own, so the next poll at home finds
                 // it on the LAN again rather than through the router.
@@ -1037,10 +1189,16 @@ impl Hosts {
                     && host.record.pinned_address.is_none())
                 .then(|| address.clone());
                 if !remote {
-                    host.announced.clear();
+                    // Met where it was announced, the PC announced itself. Met elsewhere, another
+                    // PC may have.
+                    if host.announced_left == 0 || host.announced.contains(&address) {
+                        host.announced.clear();
+                    } else {
+                        host.announced_left -= 1;
+                    }
                     changed |= move_to(&mut host.record, &address);
                 }
-                if host.record.unique_id != info.unique_id {
+                if host.record.server_id() != info.unique_id {
                     // Another PC answers at this address: what the old one said and allowed is not its.
                     if !host.record.unique_id.is_empty() {
                         forget_uid = Some(host.record.unique_id.clone());
@@ -1057,11 +1215,14 @@ impl Hosts {
                     host.reset_hub_state();
                     host.apps = Apps::NotLoaded;
                     host.set_classic_apps(None);
-                    host.native_epoch += 1;
+                    host.invalidate_identity();
                     host.foundation_probe = None;
                 }
-                if host.record.unique_id != info.unique_id || host.record.name != info.hostname {
-                    host.record.unique_id = info.unique_id.clone();
+                if host.record.server_id() != info.unique_id || host.record.name != info.hostname {
+                    if host.record.server_id() != info.unique_id {
+                        host.record
+                            .set_host_key(info.unique_id.clone(), &info.unique_id);
+                    }
                     host.record.name = info.hostname.clone();
                     changed = true;
                 }
@@ -1097,12 +1258,13 @@ impl Hosts {
                         clear_hub_id = Some(host.record.unique_id.clone());
                     }
                     host.record.server_certificate = None;
+                    host.record.internet_play = None;
                     host.apps = Apps::NotLoaded;
                     // Its grants (folders, files, USB, co-op) went with the pairing; a read in flight is dropped.
                     host.native = Native::default();
                     host.reset_hub_state();
                     host.set_classic_apps(None);
-                    host.native_epoch += 1;
+                    host.invalidate_identity();
                     changed = true;
                 }
                 host.record.sync_slots_from_shared();
@@ -1113,6 +1275,15 @@ impl Hosts {
                 host.info = Some(info);
             }
             Err(e) => {
+                // Read again only with news: this runs for every poll of a PC that is off.
+                if host.reach != Reach::Offline || host.error.as_deref() != Some(e.as_str()) {
+                    host.away_advice = super::away::advice(
+                        &host.record,
+                        host.info.as_ref(),
+                        &e,
+                        &super::wake_relay::own_subnets(),
+                    );
+                }
                 host.reach = Reach::Offline;
                 host.error = Some(e);
             }
@@ -1164,10 +1335,57 @@ impl Hosts {
         addresses: Vec<IpAddr>,
         port: u16,
     ) -> bool {
-        let Some(first) = addresses.first() else {
+        let texts = addresses.iter().map(IpAddr::to_string).collect();
+        self.sighted(name, texts, port, None)
+    }
+
+    /// A PC announced itself where a listed PC was, and that one's check found the other there: the
+    /// router gave the address to it, or this is another network with the same addresses. The
+    /// sighting goes to the PC that answered.
+    fn pass_on_sighting(&mut self, from: u64, port: u16, strangers: Vec<Stranger>) -> bool {
+        let Some(Stranger { server, name, .. }) = strangers.first().cloned() else {
             return false;
         };
-        let texts: Vec<String> = addresses.iter().map(IpAddr::to_string).collect();
+        let texts: Vec<String> = strangers
+            .into_iter()
+            .filter(|s| s.server == server)
+            .map(|s| s.address)
+            .collect();
+        if let Some(host) = self.get_mut(from) {
+            // An IPv6 address stays its PC's own. An announcement that names one of this PC's is
+            // its own, and another PC still answers at the address the router has just given it.
+            let own = |a: &String| {
+                a.parse::<std::net::Ipv6Addr>().is_ok()
+                    && !texts.contains(a)
+                    && (host.record.address == *a || host.record.other_addresses.contains(a))
+            };
+            if host.announced.iter().any(own) {
+                return false;
+            }
+            // All of one announcement is one PC's.
+            if host.announced.iter().any(|a| texts.contains(a)) {
+                host.announced.clear();
+            }
+            // A device that gives each check another ID would keep both PCs busy without a pause.
+            if host.passed_on {
+                return false;
+            }
+        }
+        self.sighted(name, texts, port, Some((from, &server)))
+    }
+
+    /// `answered`: the PC the sighting is not, and the server ID that answered there instead.
+    fn sighted(
+        &mut self,
+        name: String,
+        texts: Vec<String>,
+        port: u16,
+        answered: Option<(u64, &str)>,
+    ) -> bool {
+        let Some(first) = texts.first() else {
+            return false;
+        };
+        self.searched_at = None;
         // A PC is an address and a port: another port on the same address is another PC (a
         // second host on that machine, or one added by hand with its own port), until it
         // answers with a listed PC's unique ID.
@@ -1175,16 +1393,33 @@ impl Hosts {
         let at_address = |h: &Host| {
             texts.contains(&h.record.address)
                 || h.record.other_addresses.iter().any(|a| texts.contains(a))
+                || (h.record.unique_id.is_empty() && h.announced.iter().any(|a| texts.contains(a)))
         };
         let listed = self
             .list
             .iter()
-            .position(|h| http_port(h.record.http_port) == port && at_address(h))
-            .or_else(|| {
-                self.list
-                    .iter()
-                    .position(|h| h.record.other_http_ports.contains(&port) && at_address(h))
-            });
+            .enumerate()
+            .filter(|(_, h)| http_port(h.record.http_port) == port)
+            .filter(|(_, h)| match answered {
+                None => at_address(h),
+                Some((not, server)) => {
+                    h.id != not
+                        && (h.record.server_id() == server
+                            || (h.record.unique_id.is_empty() && at_address(h)))
+                }
+            })
+            // Several PCs can be saved under one address, after the router moved them around. The one
+            // that is there now comes first, then one that never said who it is.
+            .min_by_key(|(_, h)| {
+                let current = texts.contains(&h.record.address);
+                match h.reach {
+                    Reach::Online if current && h.via_remote.is_none() => 0,
+                    _ if h.record.unique_id.is_empty() => 1,
+                    _ if current => 2,
+                    _ => 3,
+                }
+            })
+            .map(|(at, _)| at);
         if let Some(host) = listed.map(|at| &mut self.list[at]) {
             if host.record.name.is_empty() {
                 host.record.name = name;
@@ -1208,17 +1443,44 @@ impl Hosts {
             // A stable IPv6 address can identify an existing card while DHCP
             // has changed its IPv4 address. Try the announcement before the
             // stale addresses, but only a verified reply can change the card.
-            if record.pinned_address.is_none()
-                && http_port(record.http_port) == port
-                && (host.reach != Reach::Online
-                    || host.via_remote.is_some()
-                    || !texts.contains(&record.address))
+            // A pinned PC keeps its address, but another one may be there by now.
+            let hint = record
+                .pinned_address
+                .as_ref()
+                .is_none_or(|pinned| texts.contains(pinned))
+                && http_port(record.http_port) == port;
+            if hint
+                && host.reach == Reach::Online
+                && host.via_remote.is_none()
+                && texts.contains(&record.address)
             {
+                // It answered there, so this is nearly always its own announcement. On another
+                // network it can be another PC's, before this one reads as away: the next poll
+                // looks who is there.
+                if answered.is_none() && !record.unique_id.is_empty() && host.announced.is_empty() {
+                    let address = record.address.clone();
+                    host.announce(vec![address], false);
+                }
+            } else if hint {
                 for address in &texts {
                     nightjar_core::report::redact::add_secret(address);
                 }
-                let fresh = host.announced != texts;
-                host.announced = texts;
+                let fresh = if record.unique_id.is_empty() {
+                    // Hold the union until identification so partial answers
+                    // cannot repeatedly displace each other and restart probes.
+                    let before = host.announced.len();
+                    for address in texts {
+                        if address != record.address
+                            && !record.other_addresses.contains(&address)
+                            && !host.announced.contains(&address)
+                        {
+                            host.announced.push(address);
+                        }
+                    }
+                    before != host.announced.len()
+                } else {
+                    host.announce(texts, answered.is_some())
+                };
                 let id = host.id;
                 if host.asked_poll.is_none()
                     && (fresh || host.last_poll.is_none_or(|t| t.elapsed() >= POLL_INTERVAL))
@@ -1228,14 +1490,15 @@ impl Hosts {
             }
             return false;
         }
+        let ipv4 = first.parse::<Ipv4Addr>().is_ok();
         let id = self.insert(HostRecord {
             name,
-            address: first.to_string(),
+            address: first.clone(),
             other_addresses: texts[1..].to_vec(),
             http_port: port,
             ..Default::default()
         });
-        if first.is_ipv4() {
+        if ipv4 {
             self.find_remote_address(id);
         }
         self.poll_one(id);
@@ -1418,6 +1681,7 @@ mod drain_tracked_tests {
             .sender
             .send(Event::FoundationProbe {
                 id,
+                epoch: hosts.list[0].native_epoch,
                 unique_id: "uid-1".into(),
                 found: Some(true),
             })

@@ -7,9 +7,14 @@
 //! of this device; the caller then talks to that address exactly as to the host, so streams,
 //! pairing pins and Moonlight's engine stay as they are.
 
+use crate::hosts::poll::PollCancel;
 use crate::http::InternetPlay;
+use nightjar_policy::away::PathFailure;
 use rubylight_traverse::{
-    client::{CONNECT_WAIT, ClientConfig, ClientTunnel, Status},
+    client::{
+        BOTH_SYMMETRIC, CONNECT_WAIT, ClientConfig, ClientTunnel, PC_SILENT, RECORD_NOT_FOUND,
+        RECORD_NOT_STORED, Status, UDP_BLOCKED,
+    },
     path::{self, Path},
 };
 use std::{
@@ -36,6 +41,7 @@ pub const RETRY_AFTER: Duration = Duration::from_secs(60);
 struct Entry {
     tunnel: ClientTunnel,
     started: Instant,
+    retired: bool,
 }
 
 static TUNNELS: LazyLock<Mutex<HashMap<String, Entry>>> =
@@ -82,17 +88,28 @@ pub(crate) fn test_lock_enabled(on: bool) -> TestEnabledGuard {
     TestEnabledGuard { prev, _lock: lock }
 }
 
+const NOT_IN_TIME: &str = "the PC did not answer in time";
+const SILENT_ON_THE_PATH: &str = "the PC did not answer over the direct path";
 const INTERNET_PLAY_OFF: &str = "Play over the internet is off in Nightjar's settings";
 
 /// The tunnel to `host_id`, started from `info` unless one is already up or on its way.
 pub fn tunnel(host_id: &str, info: &InternetPlay) -> Result<ClientTunnel, String> {
-    tunnel_with(host_id, info, ClientTunnel::start)
+    tunnel_with(host_id, info, std::convert::identity)
 }
 
 fn tunnel_with(
     host_id: &str,
     info: &InternetPlay,
-    start: impl FnOnce(ClientConfig) -> ClientTunnel,
+    configure: impl FnOnce(ClientConfig) -> ClientConfig,
+) -> Result<ClientTunnel, String> {
+    reserve_tunnel(host_id, info, None, configure)
+}
+
+fn reserve_tunnel(
+    host_id: &str,
+    info: &InternetPlay,
+    poll: Option<&PollCancel>,
+    configure: impl FnOnce(ClientConfig) -> ClientConfig,
 ) -> Result<ClientTunnel, String> {
     let secret = info.secret.ok_or_else(|| {
         "connect once on the PC's network with Play over the internet on".to_owned()
@@ -100,9 +117,20 @@ fn tunnel_with(
     if !enabled() {
         return Err(INTERNET_PLAY_OFF.into());
     }
-    let expired = {
+    // Publish before a worker can bind ports. A simultaneous renewal can
+    // then retire this attempt even if its caller is delayed during launch.
+    let (tunnel, launch, expired) = {
         let mut tunnels = TUNNELS.lock().unwrap();
-        if let Some(entry) = tunnels.get(host_id) {
+        // A poll may still have been trying direct addresses when the PC
+        // renewed its credentials. Check before both reuse and reservation,
+        // under the same lock as retire_for_invite, even for an empty slot.
+        if poll.is_some_and(PollCancel::is_cancelled) {
+            return Err("cancelled".into());
+        }
+        if !enabled() {
+            return Err(INTERNET_PLAY_OFF.into());
+        }
+        if let Some(entry) = tunnels.get(host_id).filter(|entry| !entry.retired) {
             if entry.tunnel.is_active() {
                 return Ok(entry.tunnel.clone());
             }
@@ -114,12 +142,30 @@ fn tunnel_with(
                 });
             }
         }
-        tunnels.remove(host_id)
+        let (tunnel, launch) = ClientTunnel::prepare();
+        let expired = tunnels.insert(
+            host_id.to_owned(),
+            Entry {
+                tunnel: tunnel.clone(),
+                started: Instant::now(),
+                retired: false,
+            },
+        );
+        (tunnel, launch, expired)
     };
     if let Some(entry) = expired {
         entry.tunnel.stop();
     }
-    let tunnel = start(ClientConfig {
+    launch(configure(config(host_id, info, secret)));
+    if !enabled() {
+        tunnel.stop();
+        return Err(INTERNET_PLAY_OFF.into());
+    }
+    Ok(tunnel)
+}
+
+fn config(host_id: &str, info: &InternetPlay, secret: [u8; 32]) -> ClientConfig {
+    ClientConfig {
         host_id: host_id.to_owned(),
         secret,
         known: Some(info.host_info()),
@@ -131,29 +177,17 @@ fn tunnel_with(
             .iter()
             .map(|node| (*node).to_owned())
             .collect(),
-    });
+    }
+}
+
+/// A verified renewal invalidates the old connection and its retry cooldown,
+/// even on LAN. Only the next poll that needs a tunnel starts one. The caller
+/// can stop this exact handle off the UI thread, never a later replacement.
+pub fn retire_for_invite(host_id: &str) -> Option<ClientTunnel> {
     let mut tunnels = TUNNELS.lock().unwrap();
-    if !enabled() {
-        drop(tunnels);
-        tunnel.stop();
-        return Err(INTERNET_PLAY_OFF.into());
-    }
-    if let Some(entry) = tunnels.get(host_id)
-        && entry.tunnel.is_active()
-    {
-        let existing = entry.tunnel.clone();
-        drop(tunnels);
-        tunnel.stop();
-        return Ok(existing);
-    }
-    tunnels.insert(
-        host_id.to_owned(),
-        Entry {
-            tunnel: tunnel.clone(),
-            started: Instant::now(),
-        },
-    );
-    Ok(tunnel)
+    let entry = tunnels.get_mut(host_id)?;
+    entry.retired = true;
+    Some(entry.tunnel.clone())
 }
 
 /// Whether a tunnel to `host_id` is up or on its way: [`tunnel`] hands that one out instead of
@@ -163,7 +197,7 @@ pub fn active(host_id: &str) -> bool {
         .lock()
         .unwrap()
         .get(host_id)
-        .is_some_and(|entry| entry.tunnel.is_active())
+        .is_some_and(|entry| !entry.retired && entry.tunnel.is_active())
 }
 
 /// Waits up to `wait` for `tunnel` to come through: the loopback address that reaches the host.
@@ -189,7 +223,7 @@ pub fn wait_while(
             Status::LookingUp | Status::Punching => {}
         }
         if Instant::now() >= deadline {
-            return Err("the PC did not answer in time".into());
+            return Err(NOT_IN_TIME.into());
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -197,7 +231,14 @@ pub fn wait_while(
 
 /// The loopback address of `host_id`'s tunnel while it is through.
 pub fn connected(host_id: &str) -> Option<IpAddr> {
-    match TUNNELS.lock().unwrap().get(host_id)?.tunnel.status() {
+    match TUNNELS
+        .lock()
+        .unwrap()
+        .get(host_id)
+        .filter(|e| !e.retired)?
+        .tunnel
+        .status()
+    {
         Status::Connected { address, .. } => Some(address),
         _ => None,
     }
@@ -221,6 +262,19 @@ pub fn is_tunnel(address: IpAddr) -> bool {
 /// after releasing locks without racing a newly inserted tunnel.
 pub(crate) fn take(host_id: &str) -> Option<ClientTunnel> {
     TUNNELS.lock().unwrap().remove(host_id).map(|e| e.tunnel)
+}
+
+/// A delayed cancellation can only detach the attempt it was waiting on.
+fn stop_attempt(host_id: &str, attempt: &ClientTunnel) {
+    let mut tunnels = TUNNELS.lock().unwrap();
+    if tunnels
+        .get(host_id)
+        .is_some_and(|e| e.tunnel.same_attempt(attempt))
+    {
+        let old = tunnels.remove(host_id);
+        drop(tunnels);
+        stop_taken(old.map(|e| e.tunnel));
+    }
 }
 
 /// Stops a tunnel previously detached via [`take`]. Call with no manager locks held.
@@ -258,6 +312,41 @@ pub fn path_of(address: IpAddr, lan: &[IpAddr], info: Option<&InternetPlay>) -> 
     }
 }
 
+/// The attempt ends on the worker, before its result is queued. A stale
+/// completion therefore cannot replace or stop a newer device tunnel.
+pub(crate) fn with_invite_slot<T>(device: &str, redeem: impl FnOnce(&str) -> T) -> T {
+    let local = |name: &str| {
+        rubylight_traverse::tunnel::bindable_loopback(ClientConfig::loopback_for(name))
+    };
+    invite_slot_on(device, local, redeem)
+}
+
+fn invite_slot_on<T>(
+    device: &str,
+    local: impl Fn(&str) -> IpAddr,
+    redeem: impl FnOnce(&str) -> T,
+) -> T {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // ':' is not legal in a serverinfo ID.
+    // The local address is derived from only two bytes of the name.
+    // Avoid a hash collision. Where only localhost binds, the actual
+    // socket bind decides whether the requested ports are available.
+    let slot = loop {
+        let slot = format!(":invite:{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        if ClientConfig::loopback_for(&slot) != ClientConfig::loopback_for(device) {
+            break slot;
+        }
+    };
+    // Apple systems bind 127.0.0.1 only, where this PC's own tunnel already has its ports and
+    // polls keep it up. The invite goes through that one, which an accepted invite then replaces.
+    if active(device) && local(&slot) == local(device) {
+        return redeem(device);
+    }
+    let result = redeem(&slot);
+    stop(&slot);
+    result
+}
+
 /// Tries the paths to a host in order. `probe` asks the host at an address (its HTTP port) and
 /// says whether it answered; the punched path starts or reuses the tunnel and probes its
 /// loopback end. Returns the path and the address that answered, or the words for every path
@@ -267,7 +356,27 @@ pub fn reach(
     lan: &[IpAddr],
     info: Option<&InternetPlay>,
     punch: bool,
+    probe: impl FnMut(SocketAddr) -> bool,
+) -> Result<(Path, SocketAddr), String> {
+    reach_with(
+        host_id,
+        lan,
+        info,
+        punch,
+        probe,
+        std::convert::identity,
+        PUNCH_WAIT,
+    )
+}
+
+fn reach_with(
+    slot: &str,
+    lan: &[IpAddr],
+    info: Option<&InternetPlay>,
+    punch: bool,
     mut probe: impl FnMut(SocketAddr) -> bool,
+    mut configure: impl FnMut(ClientConfig) -> ClientConfig,
+    timeout: Duration,
 ) -> Result<(Path, SocketAddr), String> {
     let known = match info {
         Some(info) => info.known(lan, punch),
@@ -280,16 +389,14 @@ pub fn reach(
     path::first_working(&known, |path, address| match (path, address) {
         (Path::Punched, _) => {
             let info = info.ok_or(Outcome::Unknown)?;
-            let tunnel = tunnel(host_id, info).map_err(Outcome::Failed)?;
-            let ip = wait(&tunnel, PUNCH_WAIT).map_err(Outcome::Failed)?;
+            let tunnel = tunnel_with(slot, info, &mut configure).map_err(Outcome::Failed)?;
+            let ip = wait(&tunnel, timeout).map_err(Outcome::Failed)?;
             let at = SocketAddr::new(ip, info.ports.http);
             if probe(at) {
                 Ok(at)
             } else {
-                stop_taken(take(host_id));
-                Err(Outcome::Failed(
-                    "the PC did not answer over the direct path".into(),
-                ))
+                stop_attempt(slot, &tunnel);
+                Err(Outcome::Failed(SILENT_ON_THE_PATH.into()))
             }
         }
         (_, Some(at)) => {
@@ -341,6 +448,19 @@ pub fn unreachable(reply: &InternetPlay, tried: Tried, punched: Option<String>) 
     ])
 }
 
+/// What the words for a PC that was not reached (from [`unreachable`], [`punch`] or [`reach`])
+/// say about the direct path, for the advice each app gives in the player's language.
+pub fn path_failure(words: &str) -> PathFailure {
+    let says = |reasons: &[&str]| reasons.iter().any(|reason| words.contains(reason));
+    if says(&[UDP_BLOCKED, BOTH_SYMMETRIC, RECORD_NOT_STORED]) {
+        PathFailure::NetworkBlocks
+    } else if says(&[RECORD_NOT_FOUND, PC_SILENT, NOT_IN_TIME, SILENT_ON_THE_PATH]) {
+        PathFailure::PcSilent
+    } else {
+        PathFailure::Unknown
+    }
+}
+
 /// The punched path to `host_id` as one blocking step: the tunnel, then its loopback address,
 /// or the words for every path when it does not come through.
 pub fn punch(host_id: &str, reply: &InternetPlay, tried: Tried) -> Result<SocketAddr, String> {
@@ -352,6 +472,28 @@ pub fn punch_cancellable(
     host_id: &str,
     reply: &InternetPlay,
     tried: Tried,
+    cancelled: impl FnMut() -> bool,
+) -> Result<SocketAddr, String> {
+    punch_with(host_id, reply, tried, None, cancelled)
+}
+
+/// A host poll must still own its credentials when it reserves a tunnel.
+pub fn punch_for_poll(
+    host_id: &str,
+    reply: &InternetPlay,
+    tried: Tried,
+    poll: Option<&PollCancel>,
+) -> Result<SocketAddr, String> {
+    punch_with(host_id, reply, tried, poll, || {
+        poll.is_some_and(PollCancel::is_cancelled)
+    })
+}
+
+fn punch_with(
+    host_id: &str,
+    reply: &InternetPlay,
+    tried: Tried,
+    poll: Option<&PollCancel>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<SocketAddr, String> {
     if cancelled() {
@@ -361,11 +503,17 @@ pub fn punch_cancellable(
         return Err(unreachable(reply, tried, None));
     }
     let tunnel =
-        tunnel(host_id, reply).map_err(|reason| unreachable(reply, tried, Some(reason)))?;
+        reserve_tunnel(host_id, reply, poll, std::convert::identity).map_err(|reason| {
+            if reason == "cancelled" {
+                reason
+            } else {
+                unreachable(reply, tried, Some(reason))
+            }
+        })?;
     match wait_while(&tunnel, PUNCH_WAIT, &mut cancelled) {
         Ok(ip) => Ok(SocketAddr::new(ip, reply.ports.http)),
         Err(reason) if reason == "cancelled" || cancelled() => {
-            stop_taken(take(host_id));
+            stop_attempt(host_id, &tunnel);
             Err("cancelled".into())
         }
         Err(reason) => Err(unreachable(reply, tried, Some(reason))),
@@ -564,6 +712,32 @@ mod tests {
     }
 
     #[test]
+    fn the_words_for_a_failed_path_say_what_the_player_can_do() {
+        let info = InternetPlay::parse(REPLY).unwrap();
+        let of = |reason: &str| {
+            path_failure(&unreachable(
+                &info,
+                Tried::default(),
+                Some(reason.to_owned()),
+            ))
+        };
+        for reason in [RECORD_NOT_FOUND, PC_SILENT, NOT_IN_TIME, SILENT_ON_THE_PATH] {
+            assert_eq!(of(reason), PathFailure::PcSilent, "{reason}");
+        }
+        for reason in [UDP_BLOCKED, BOTH_SYMMETRIC, RECORD_NOT_STORED] {
+            assert_eq!(of(reason), PathFailure::NetworkBlocks, "{reason}");
+        }
+        // Not tried, or stopped here: nothing the PC or the network did.
+        assert_eq!(of(INTERNET_PLAY_OFF), PathFailure::Unknown);
+        assert_eq!(of("stopped"), PathFailure::Unknown);
+        assert_eq!(
+            path_failure(&unreachable(&info, Tried::default(), None)),
+            PathFailure::Unknown
+        );
+        assert_eq!(path_failure("connection refused"), PathFailure::Unknown);
+    }
+
+    #[test]
     fn when_nothing_answers_the_error_names_every_path() {
         let info = InternetPlay::parse(REPLY).unwrap();
         // No secret in the reply: the punched path is not tried and says how to get one.
@@ -642,7 +816,7 @@ mod tests {
         let mut started_calls = 0usize;
         let err = tunnel_with("disabled-before-start", &info, |cfg| {
             started_calls += 1;
-            ClientTunnel::start(cfg)
+            cfg
         })
         .err()
         .expect("disabled tunnel must error");
@@ -650,17 +824,16 @@ mod tests {
         assert_eq!(started_calls, 0);
         assert!(!active("disabled-before-start"));
 
-        // Disabled concurrently while `ClientTunnel::start` runs (TOCTOU): the newly started
-        // tunnel must be stopped and never inserted into `TUNNELS`.
+        // Disabling after registration but before the worker starts must
+        // stop the reserved handle and prevent it from being installed again.
         set_enabled(true);
         let mut leaked_check: Option<ClientTunnel> = None;
         let err = tunnel_with("disabled-mid-start", &info, |mut cfg| {
             cfg.stun_servers.clear();
             cfg.bootstrap.clear();
-            let started = ClientTunnel::start(cfg);
-            leaked_check = Some(started.clone());
+            leaked_check = Some(TUNNELS.lock().unwrap()["disabled-mid-start"].tunnel.clone());
             set_enabled(false);
-            started
+            cfg
         })
         .err()
         .expect("mid-start disable must error");
@@ -674,6 +847,200 @@ mod tests {
         );
     }
 
+    fn offline(mut cfg: ClientConfig) -> ClientConfig {
+        cfg.stun_servers.clear();
+        cfg.bootstrap.clear();
+        cfg
+    }
+
+    fn loopback_info(id: &str, peer: &std::net::UdpSocket) -> InternetPlay {
+        let local = rubylight_traverse::tunnel::bindable_loopback(ClientConfig::loopback_for(id));
+        let http = std::net::TcpListener::bind((local, 0)).unwrap();
+        let https = std::net::TcpListener::bind((local, 0)).unwrap();
+        let mut info = InternetPlay {
+            enabled: true,
+            secret: Some([0x77; 32]),
+            session: Some([1; 16]),
+            endpoints: vec![peer.local_addr().unwrap()],
+            ..Default::default()
+        };
+        info.ports.http = http.local_addr().unwrap().port();
+        info.ports.https = https.local_addr().unwrap().port();
+        info
+    }
+
+    fn assert_bound(tunnel: &ClientTunnel) {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while tunnel.status() == Status::LookingUp && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(tunnel.status(), Status::Punching);
+    }
+
+    #[test]
+    fn pending_invite_cleanup_leaves_the_readded_device_tunnel_alone() {
+        let _restore = test_lock_enabled(true);
+        let id = "pending-readded";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let info = loopback_info(id, &peer);
+        let start = offline;
+        let (attempt, device) = with_invite_slot(id, |slot| {
+            let local = |name| {
+                rubylight_traverse::tunnel::bindable_loopback(ClientConfig::loopback_for(name))
+            };
+            assert_ne!(
+                ClientConfig::loopback_for(slot),
+                ClientConfig::loopback_for(id)
+            );
+            let attempt = (local(slot) != local(id)).then(|| {
+                let pending = tunnel_with(slot, &info, start).unwrap();
+                assert_bound(&pending);
+                pending
+            });
+            let device = tunnel_with(id, &info, start).unwrap();
+            assert_bound(&device);
+            (attempt, device)
+        });
+        assert!(attempt.is_none_or(|t| !t.is_active()));
+        // Force another PC's invite onto the same real address even on platforms
+        // with multiple loopback addresses. Pairing must never be reached.
+        with_invite_slot("pending-other", |slot| {
+            let err = reach_with(
+                slot,
+                &[],
+                Some(&info),
+                true,
+                |_| panic!("a failed bind must not probe or spend the invite"),
+                |mut cfg| {
+                    cfg.host_id = id.into();
+                    start(cfg)
+                },
+                Duration::from_secs(5),
+            )
+            .unwrap_err();
+            assert!(err.contains("same local address and ports"), "{err}");
+        });
+        assert_eq!(device.status(), Status::Punching);
+        assert!(active(id));
+        stop(id);
+    }
+
+    #[test]
+    fn an_invite_uses_the_pcs_own_tunnel_where_both_would_bind_one_address() {
+        let _restore = test_lock_enabled(true);
+        let id = "invite-one-loopback";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let info = loopback_info(id, &peer);
+        let one = |_: &str| IpAddr::from([127, 0, 0, 1]);
+        let own = |name: &str| ClientConfig::loopback_for(name);
+        let is_pending = |slot: &str| slot.starts_with(":invite:");
+        assert!(invite_slot_on(id, one, is_pending), "no tunnel yet");
+        let device = tunnel_with(id, &info, offline).unwrap();
+        assert_bound(&device);
+        assert!(invite_slot_on(id, own, is_pending), "ports of its own");
+        assert!(invite_slot_on("invite-other-pc", one, is_pending));
+        invite_slot_on(id, one, |slot| {
+            assert_eq!(slot, id);
+            let used = tunnel_with(slot, &info, |_| panic!("started another tunnel")).unwrap();
+            assert!(used.same_attempt(&device));
+        });
+        assert!(active(id), "a failed invite leaves the tunnel up");
+        stop(id);
+        assert!(invite_slot_on(id, one, is_pending));
+    }
+
+    #[test]
+    fn accepted_invite_supersedes_a_device_tunnel_and_its_cooldown() {
+        let _restore = test_lock_enabled(true);
+        let id = "accepted-invite";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut info = loopback_info(id, &peer);
+        let mut current = tunnel_with(id, &info, offline).unwrap();
+        assert_bound(&current);
+        for cooldown in [false, true] {
+            if cooldown {
+                current.stop();
+                assert!(tunnel_with(id, &info, |_| panic!("expected cooldown")).is_err());
+            }
+            info.secret = Some([if cooldown { 2 } else { 1 }; 32]);
+            let old = retire_for_invite(id).unwrap();
+            assert!(!active(id));
+            // A LAN renewal alone must not start another network connection.
+            let next = tunnel_with(id, &info, |cfg| {
+                assert!(Some(cfg.secret) == info.secret);
+                assert_eq!(cfg.known, Some(info.host_info()));
+                offline(cfg)
+            })
+            .unwrap();
+            old.stop();
+            assert_bound(&next);
+            assert_eq!(current.status(), Status::Stopped);
+            current = next;
+        }
+        stop(id);
+    }
+
+    #[test]
+    fn a_poll_still_trying_direct_addresses_cannot_reserve_or_reuse_after_renewal() {
+        let _restore = test_lock_enabled(true);
+        let id = "delayed-direct-probe";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let old_reply = loopback_info(id, &peer);
+        let previous = PollCancel::new();
+        let worker = previous.clone();
+        // The old poll has a reply but has not reached the tunnel registry.
+        previous.cancel();
+        assert!(retire_for_invite(id).is_none());
+        let stale = || {
+            reserve_tunnel(id, &old_reply, Some(&worker), |_| {
+                panic!("a stale poll started a tunnel")
+            })
+        };
+        assert_eq!(stale().err().as_deref(), Some("cancelled"));
+        assert!(!active(id));
+        let mut reply = old_reply.clone();
+        reply.secret = Some([5; 32]);
+        let current = PollCancel::new();
+        let renewed = reserve_tunnel(id, &reply, Some(&current), offline).unwrap();
+        assert_bound(&renewed);
+        assert_eq!(stale().err().as_deref(), Some("cancelled"));
+        assert!(active(id));
+        stop(id);
+    }
+
+    #[test]
+    fn a_poll_delayed_at_launch_cannot_overwrite_a_renewed_tunnel_or_its_failure() {
+        let _restore = test_lock_enabled(true);
+        let id = "delayed-start";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut info = loopback_info(id, &peer);
+        for failed in [false, true] {
+            let old = tunnel_with(id, &info.clone(), |cfg| {
+                let retired = retire_for_invite(id).unwrap();
+                info.secret = Some([5; 32]);
+                let renewed = tunnel_with(id, &info, offline).unwrap();
+                assert_bound(&renewed);
+                if failed {
+                    renewed.stop();
+                }
+                retired.stop();
+                offline(cfg)
+            })
+            .unwrap();
+            assert_eq!(old.status(), Status::Stopped);
+            // Delayed cancellation must not detach the new attempt or cooldown.
+            stop_attempt(id, &old);
+            assert_eq!(active(id), !failed);
+            let current = tunnel_with(id, &info, |_| panic!("lost the newer attempt"));
+            if failed {
+                assert_eq!(current.err().as_deref(), Some("stopped"));
+            } else {
+                assert_eq!(current.unwrap().status(), Status::Punching);
+            }
+            stop(id);
+        }
+    }
+
     #[test]
     fn deferred_stop_taken_does_not_kill_newly_inserted_tunnel() {
         let _restore = test_lock_enabled(true);
@@ -683,11 +1050,7 @@ mod tests {
         let mut info = InternetPlay::parse(REPLY).unwrap();
         info.secret = Some([0x77; 32]);
 
-        let start_offline = |mut cfg: ClientConfig| {
-            cfg.stun_servers.clear();
-            cfg.bootstrap.clear();
-            ClientTunnel::start(cfg)
-        };
+        let start_offline = offline;
 
         // Start tunnel 1 and detach it under lock via `take()`, without stopping yet.
         let t1 = tunnel_with(host_id, &info, start_offline).expect("tunnel 1 started");
@@ -728,11 +1091,7 @@ mod tests {
         stop(host_id);
         let mut info = InternetPlay::parse(REPLY).unwrap();
         info.secret = Some([0x33; 32]);
-        let start_offline = |mut cfg: ClientConfig| {
-            cfg.stun_servers.clear();
-            cfg.bootstrap.clear();
-            ClientTunnel::start(cfg)
-        };
+        let start_offline = offline;
         let t = tunnel_with(host_id, &info, start_offline).expect("tunnel started");
         assert!(active(host_id));
         let mut checks = 0;

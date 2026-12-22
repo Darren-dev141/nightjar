@@ -1,2 +1,2 @@
 ## en
-- HDR10 only now blocks HDR10+ metadata when using Vulkan or Frame Warp, even if the PC still sends it.
+- On Android, **HDR10 only** also blocks HDR10+ data when Vulkan or Frame Warp is on, even if the PC still sends it.

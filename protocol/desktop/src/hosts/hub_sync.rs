@@ -183,9 +183,19 @@ impl Hosts {
     /// Loads cached `hub/<unique_id>/{snapshot,outbox,cover_etags}.json` for offline startup.
     pub fn load_cached_hubs(&mut self, store: &Store) {
         self.store_dir = Some(store.dir().to_path_buf());
+        hub_cache::migrate_host_caches(store, self.list.iter_mut().map(|host| &mut host.record));
         for host in &mut self.list {
             if host.record.server_certificate.is_some() && !host.record.unique_id.is_empty() {
                 let cached = hub_cache::load_host_cache(store.dir(), &host.record.unique_id);
+                // Older clients folded punctuation into underscores. Never replay another
+                // PC's pending profile changes from a colliding directory.
+                if cached
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|s| s.host_unique_id != host.record.server_id())
+                {
+                    continue;
+                }
                 let mut engine = SyncEngine::from_cached(cached.snapshot, cached.outbox);
                 if engine.snapshot.is_none() && engine.outbox.is_empty() {
                     engine.status = SyncStatus::Unsupported;
@@ -225,7 +235,6 @@ impl Hosts {
         let expected_epoch = persist_epoch.load(Ordering::Acquire);
         let record = host.connect_record();
         let addr = host.connect_address().to_owned();
-        let unique_id = host.record.unique_id.clone();
         let mut engine = host.hub_engine.clone();
         let mut etags = host.hub_cover_etags.clone();
         let cover_versions = host.app_cover_versions();
@@ -247,7 +256,7 @@ impl Hosts {
                 &mut engine,
                 &mut etags,
                 store_dir.as_deref(),
-                &unique_id,
+                &record,
                 &cover_versions,
                 now_unix_ms(),
                 &persist_epoch,
@@ -425,14 +434,21 @@ pub(crate) fn sync_hub_cycle(
     engine: &mut SyncEngine,
     cover_etags: &mut BTreeMap<u32, String>,
     store_dir: Option<&Path>,
-    unique_id: &str,
+    record: &HostRecord,
     _cover_versions: &HashMap<u32, String>,
     _now_ms: u64,
     persist_epoch: &AtomicU64,
     expected_epoch: u64,
 ) -> Vec<u32> {
     let updated_covers = Vec::new();
-    match client.hub_snapshot(engine.snapshot_etag.as_deref(), false) {
+    let unique_id = &record.unique_id;
+    // A revision alone cannot identify the respondent before replaying local writes.
+    let etag = if engine.outbox.is_empty() {
+        engine.snapshot_etag.as_deref()
+    } else {
+        None
+    };
+    match checked_snapshot(client, record.server_id(), etag) {
         Ok(HubSnapshotResult::Modified { snapshot, etag }) => {
             engine.apply_snapshot_200(snapshot, etag);
         }
@@ -513,8 +529,29 @@ pub(crate) fn sync_hub_cycle(
     Vec::new()
 }
 
+fn checked_snapshot(
+    client: &HostClient,
+    id: &str,
+    etag: Option<&str>,
+) -> Result<HubSnapshotResult, HttpError> {
+    let result = client.hub_snapshot(etag, false)?;
+    match &result {
+        HubSnapshotResult::Modified { snapshot, .. } => {
+            crate::config::verify_server_id(id, &snapshot.host_unique_id)?;
+        }
+        HubSnapshotResult::NotModified if etag.is_none() => {
+            return Err(HttpError::Malformed("Missing Hub snapshot".into()));
+        }
+        HubSnapshotResult::NotModified => {}
+    }
+    Ok(result)
+}
+
 fn refresh_snapshot_for_conflict(client: &HostClient, engine: &mut SyncEngine) -> bool {
-    match client.hub_snapshot(None, false) {
+    let Some(previous) = &engine.snapshot else {
+        return false;
+    };
+    match checked_snapshot(client, &previous.host_unique_id, None) {
         Ok(HubSnapshotResult::Modified { snapshot, etag }) => {
             engine.apply_snapshot_200(snapshot, etag);
             true

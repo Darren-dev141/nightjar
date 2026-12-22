@@ -23,6 +23,10 @@ use super::hid::{
 use super::mapping::{init_and_probe, restore_lizard_mode};
 use super::{MAX_QUEUED_HAPTIC_CMDS, MAX_QUEUED_INPUT_EVENTS, MAX_REPORTS_PER_TICK};
 
+/// How often a lasting standard rumble is written again, as on Android. The controller stops it by
+/// itself after about 50 ms, over every connection.
+pub(super) const RUMBLE_REFRESH: Duration = Duration::from_millis(40);
+
 pub(super) enum WorkerCmd {
     EnsureScanning {
         arbitration: Registry,
@@ -42,6 +46,13 @@ pub(super) enum WorkerCmd {
         path: String,
         data: [u8; FEATURE_REPORT_SIZE],
         len: usize,
+    },
+    Rumble {
+        path: String,
+        low: u16,
+        high: u16,
+        /// Ends by itself after this long, or lasts until zero when `None`.
+        lasts: Option<Duration>,
     },
     SendSettings {
         path: String,
@@ -207,6 +218,13 @@ fn invoke_waker(shared: &WorkerShared) {
     }
 }
 
+struct Rumble {
+    low: u16,
+    high: u16,
+    written_at: Instant,
+    ends_at: Option<Instant>,
+}
+
 struct WorkerDevice {
     info: HidDeviceInfo,
     device: Box<dyn HidDevice>,
@@ -214,9 +232,52 @@ struct WorkerDevice {
     linked: bool,
     last_keepalive_at: Instant,
     imu_enabled: bool,
+    /// The standard rumble that is on.
+    rumble: Option<Rumble>,
+    /// The host sends `0x5504` haptics, so its standard rumble would be a second copy of them.
+    steam_haptic_active: bool,
 }
 
 impl WorkerDevice {
+    /// The host sends standard rumble only when it changes: keep it until zero arrives.
+    fn set_rumble(&mut self, low: u16, high: u16, lasts: Option<Duration>) {
+        if !self.linked || self.steam_haptic_active {
+            return;
+        }
+        if (low, high) != (0, 0) {
+            let now = Instant::now();
+            self.rumble = Some(Rumble {
+                low,
+                high,
+                written_at: now,
+                ends_at: lasts.map(|lasts| now + lasts),
+            });
+        } else if self.rumble.take().is_none() {
+            return;
+        }
+        self.write_rumble(low, high);
+    }
+
+    /// Writes a lasting rumble again before the firmware stops it by itself.
+    fn refresh_rumble(&mut self, now: Instant) {
+        let Some(rumble) = &mut self.rumble else {
+            return;
+        };
+        if rumble.ends_at.is_some_and(|end| now >= end) {
+            self.set_rumble(0, 0, None);
+        } else if now.saturating_duration_since(rumble.written_at) >= RUMBLE_REFRESH {
+            rumble.written_at = now;
+            let (low, high) = (rumble.low, rumble.high);
+            self.write_rumble(low, high);
+        }
+    }
+
+    fn write_rumble(&mut self, low: u16, high: u16) {
+        let _ = self
+            .device
+            .write_output(&sc26_hid::build_rumble_report(low, high));
+    }
+
     fn is_ble(&self) -> bool {
         sc26_hid::is_sc26_ble(self.info.vid, self.info.pid)
     }
@@ -307,6 +368,11 @@ impl Sc26Worker {
             }
             inbox.haptic_count += 1;
         }
+        if let WorkerCmd::Rumble { path, .. } = &cmd {
+            inbox
+                .cmds
+                .retain(|c| !matches!(c, WorkerCmd::Rumble { path: old, .. } if old == path));
+        }
         inbox.cmds.push_back(cmd);
         self.shared.inbox_wake.notify_one();
     }
@@ -320,15 +386,26 @@ impl Sc26Worker {
             return;
         }
         let mut outbox = self.shared.outbox.lock().unwrap_or_else(|p| p.into_inner());
-        while let Some(ev) = outbox.events.pop_front() {
-            if matches!(ev, WorkerEvent::Input { .. }) {
-                outbox.input_count = outbox.input_count.saturating_sub(1);
-            }
-            if ev.epoch() == epoch {
-                into.push_back(ev);
-            }
+        let swap = into.is_empty();
+        if swap {
+            // In the steady state hand off the whole batch and return the
+            // consumer's empty buffer. Filter stale epochs after unlocking.
+            std::mem::swap(into, &mut outbox.events);
+        } else {
+            // A scan can defer a prefix. Preserve it and append in FIFO order.
+            into.extend(
+                outbox
+                    .events
+                    .drain(..)
+                    .filter(|event| event.epoch() == epoch),
+            );
         }
+        outbox.input_count = 0;
         self.shared.has_events.store(false, Ordering::Release);
+        drop(outbox);
+        if swap {
+            into.retain(|event| event.epoch() == epoch);
+        }
     }
 
     pub(super) fn shutdown(&mut self) {
@@ -435,6 +512,11 @@ enum ActorCmd {
         data: [u8; FEATURE_REPORT_SIZE],
         len: usize,
     },
+    Rumble {
+        low: u16,
+        high: u16,
+        lasts: Option<Duration>,
+    },
     SendSettings {
         report: [u8; FEATURE_REPORT_SIZE],
         reapply_ble_link: bool,
@@ -539,8 +621,19 @@ impl DeviceActor {
             }
             mb.haptic_count += 1;
         }
+        if matches!(cmd, ActorCmd::Rumble { .. }) {
+            mb.cmds.retain(|c| !matches!(c, ActorCmd::Rumble { .. }));
+        }
         mb.cmds.push_back(cmd);
         self.actor.wake.notify_one();
+    }
+
+    /// Stops every actor before joining the first, so that a puck's idle interfaces end together.
+    fn stop_all(actors: &mut Vec<Self>) {
+        for actor in actors.iter() {
+            actor.send(ActorCmd::Stop);
+        }
+        actors.clear();
     }
 
     fn stop_and_join(&mut self) -> bool {
@@ -570,6 +663,8 @@ fn run_device_actor(
     let read_slice =
         (ble_keepalive_interval / 4).clamp(Duration::from_millis(2), Duration::from_millis(8));
     let blocking_ms = i32::try_from(read_slice.as_millis()).unwrap_or(8);
+    // An idle puck has no commands to wait for, only a report, which ends the read at once.
+    let idle_blocking_ms = blocking_ms * 4;
 
     loop {
         let (stopped, cmds) = {
@@ -583,8 +678,11 @@ fn run_device_actor(
         for cmd in cmds {
             match cmd {
                 ActorCmd::WriteOutput { data, len } => {
+                    dev.steam_haptic_active = true;
+                    dev.rumble = None;
                     let _ = dev.device.write_output(&data[..len]);
                 }
+                ActorCmd::Rumble { low, high, lasts } => dev.set_rumble(low, high, lasts),
                 ActorCmd::SendSettings {
                     report,
                     reapply_ble_link,
@@ -601,6 +699,8 @@ fn run_device_actor(
                 ActorCmd::SetImu(enabled) => dev.sync_imu(enabled),
                 ActorCmd::Reset { reset_epoch } => {
                     if reset_epoch == epoch && dev.linked {
+                        dev.steam_haptic_active = false;
+                        dev.set_rumble(0, 0, None);
                         dev.sync_imu(false);
                         let attributes = init_and_probe(dev.device.as_mut(), dev.info.pid);
                         push_worker_event(
@@ -618,6 +718,7 @@ fn run_device_actor(
         }
 
         let now = Instant::now();
+        dev.refresh_rumble(now);
         if dev.linked
             && now.saturating_duration_since(dev.last_keepalive_at) >= ble_keepalive_interval
         {
@@ -643,7 +744,11 @@ fn run_device_actor(
         let mut timed_out_fast = false;
         let mut disconnected = false;
         for iter in 0..MAX_REPORTS_PER_TICK {
-            let timeout_ms = if iter == 0 { blocking_ms } else { 0 };
+            let timeout_ms = match iter {
+                0 if dev.linked => blocking_ms,
+                0 => idle_blocking_ms,
+                _ => 0,
+            };
             let len = match dev.device.read_timeout(&mut buf, timeout_ms) {
                 Ok(0) => {
                     if iter == 0 && read_started.elapsed() < Duration::from_millis(1) {
@@ -664,6 +769,8 @@ fn run_device_actor(
                         if dev.linked {
                             dev.linked = false;
                             dev.imu_enabled = false;
+                            dev.rumble = None;
+                            dev.steam_haptic_active = false;
                             push_worker_event(
                                 &shared,
                                 WorkerEvent::Unlinked {
@@ -790,12 +897,12 @@ fn run_sc26_worker(
         for cmd in pending_cmds {
             match cmd {
                 WorkerCmd::Shutdown => {
-                    actors.clear();
+                    DeviceActor::stop_all(&mut actors);
                     return;
                 }
                 WorkerCmd::CloseAll { epoch: new_epoch } => {
                     epoch = new_epoch;
-                    actors.clear();
+                    DeviceActor::stop_all(&mut actors);
                     paused.clear();
                     open_failures.clear();
                     scanning = false;
@@ -916,6 +1023,16 @@ fn run_sc26_worker(
                 WorkerCmd::WriteOutput { path, data, len } => {
                     if let Some(actor) = actors.iter().find(|a| a.info.path == path) {
                         actor.send(ActorCmd::WriteOutput { data, len });
+                    }
+                }
+                WorkerCmd::Rumble {
+                    path,
+                    low,
+                    high,
+                    lasts,
+                } => {
+                    if let Some(actor) = actors.iter().find(|a| a.info.path == path) {
+                        actor.send(ActorCmd::Rumble { low, high, lasts });
                     }
                 }
                 WorkerCmd::SendSettings {
@@ -1080,6 +1197,8 @@ fn run_sc26_worker(
                     linked: initial.linked,
                     last_keepalive_at: Instant::now(),
                     imu_enabled: false,
+                    rumble: None,
+                    steam_haptic_active: false,
                 };
                 let Some(actor) = DeviceActor::spawn(
                     worker_dev,
@@ -1123,5 +1242,44 @@ fn run_sc26_worker(
                 drop(shared.inbox_wake.wait_timeout(inbox, wait));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod outbox_tests {
+    use super::*;
+
+    #[test]
+    fn batch_handoff_preserves_staged_prefix_and_filters_only_new_epochs() {
+        let worker = Sc26Worker {
+            shared: Arc::new(WorkerShared::default()),
+            thread: None,
+        };
+        let input = |epoch, path: &str| WorkerEvent::Input {
+            epoch,
+            path: Arc::from(path),
+            decoded: InputReport::default(),
+            at: Instant::now(),
+        };
+        let mut staged = VecDeque::new();
+        push_worker_event(&worker.shared, input(1, "old"));
+        push_worker_event(&worker.shared, input(2, "first"));
+        worker.drain_events(2, &mut staged);
+        assert_eq!(staged.len(), 1);
+        assert!(!worker.has_events());
+        assert_eq!(worker.shared.outbox.lock().unwrap().input_count, 0);
+
+        push_worker_event(&worker.shared, input(2, "stale"));
+        push_worker_event(&worker.shared, input(3, "next"));
+        worker.drain_events(3, &mut staged);
+        let paths: Vec<_> = staged
+            .iter()
+            .map(|event| match event {
+                WorkerEvent::Input { path, .. } => &**path,
+                _ => panic!("unexpected event"),
+            })
+            .collect();
+        assert_eq!(paths, ["first", "next"]);
+        assert!(!worker.has_events());
     }
 }

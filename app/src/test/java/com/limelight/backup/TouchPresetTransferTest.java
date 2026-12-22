@@ -11,6 +11,7 @@ import com.limelight.binding.input.pad.PadCustomButton;
 import com.limelight.binding.input.pad.PadLayout;
 import com.limelight.binding.input.pad.PadLayoutKeys;
 import com.limelight.binding.input.pad.PadNamedPresets;
+import com.limelight.binding.input.pad.PadTouchZone;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -198,6 +199,31 @@ public class TouchPresetTransferTest {
     }
 
     @Test
+    public void smallestZoneExportsAlthoughItsPrintedEdgesAreNarrowerThanTheMinimum() throws Exception {
+        PadLayout layout = new PadLayout();
+        assertTrue(layout.addTouchZone(new PadTouchZone("wide", PadTouchZone.Kind.LOOK_MOUSE,
+                .01125f, .2f, .11125f, .8f)));
+        assertTrue(layout.addTouchZone(new PadTouchZone("tall", PadTouchZone.Kind.MOVE_WASD,
+                .2f, .01125f, .8f, .11125f)));
+        String wire = layout.serialize();
+        assertTrue(wire.contains("0.0113,0.2000,0.1112,0.8000"));
+        assertTrue(wire.contains("0.2000,0.0113,0.8000,0.1112"));
+        PadNamedPresets.create(store, "Small", true, layout);
+        String exported = TouchPresetTransfer.export(store, password);
+        TouchPresetTransfer.prepare(store, exported, password).apply(store);
+        PadNamedPresets.Entry copy = PadNamedPresets.findByName(store, "Small (2)");
+        assertEquals(PadLayout.parse(wire).serialize(), PadNamedPresets.read(store, copy.id, true));
+        TouchPresetTransfer.prepare(store, document(row("raw", wire)), password);
+        for (String invalid : new String[]{
+                wire.replace("0.1112,0.8000", "0.1100,0.8000"), wire.replace("0.1112,0.8000", "0.1111,0.8000"),
+                wire.replace("0.8000,0.1112", "0.8000,0.1100"), wire.replace("0.1112,0.8000", "bad,0.8000")}) {
+            assertNotEquals(wire, invalid);
+            assertThrows(IOException.class, () -> TouchPresetTransfer.prepare(store,
+                    document(row("bad", invalid)), password));
+        }
+    }
+
+    @Test
     public void collisionsReserveLiveAndUndoNamesWithoutChangingEitherLayout() throws Exception {
         PadNamedPresets.Entry live = PadNamedPresets.create(store, "NAME", true, new PadLayout());
         PadNamedPresets.Entry trash = PadNamedPresets.create(store, "Name (2)", false, new PadLayout());
@@ -272,7 +298,13 @@ public class TouchPresetTransferTest {
         PadNamedPresets.Entry a = PadNamedPresets.create(store, "Alpha", true, layout);
         store.edit().putString(PadNamedPresets.layoutKey(a.id, true),
                 "v1" + "|".repeat(TouchPresetTransfer.MAX_LAYOUT)).commit();
-        assertThrows(IOException.class, () -> TouchPresetTransfer.export(store, password));
+        assertEquals("Alpha", assertThrows(TouchPresetTransfer.InvalidPreset.class,
+                () -> TouchPresetTransfer.export(store, password)).getMessage());
+        store.edit().putString(PadNamedPresets.layoutKey(a.id, true), layout.serialize())
+                .putString(PadNamedPresets.metaKey(a.id), "007|Alpha").commit();
+        assertEquals("A fault in the preset's details names it too", "Alpha",
+                assertThrows(TouchPresetTransfer.InvalidPreset.class,
+                        () -> TouchPresetTransfer.export(store, password)).getMessage());
     }
 
     @Test

@@ -32,6 +32,7 @@ The [quick start](quick-start.md) walks you through adding a PC, pairing and sta
 | Keep the PC's desktop hidden while a game starts | [The launch curtain](console.md#the-launch-curtain) |
 | Switch captured PC monitors live during a stream (`Ctrl+Alt+Shift+F1`–`F12`) | [Features](features.md#picture) · [Host feature support](PARITY-MATRIX.md) |
 | Start games from Beacon, ES-DE, Daijisho, Pegasus or the TV's home screen | [Launcher integrations](FRONTENDS.md) |
+| Use my PCs, games and stream from my own launcher or script | [JSON for other programs](json-interface.md) |
 | Share the clipboard, files, folders or USB devices with the PC | [Clipboard, files, folders and USB devices](sharing.md) |
 | Change how a setting, a profile or one game behaves | [Settings reference](settings.md) |
 | Run Nightjar on macOS (Own Space, VideoToolbox, MetalFX, native Metal PyroWave) | [Nightjar on macOS](../protocol/desktop/README.md#macos) · [MetalFX on macOS](macos-metalfx.md) |

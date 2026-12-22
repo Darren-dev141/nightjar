@@ -1502,7 +1502,7 @@ mod linux {
         /// Reclaims every finished OUTPUT buffer without blocking (`EAGAIN` ends the sweep).
         fn reclaim_outputs(&self, state: &mut State) -> Result<()> {
             loop {
-                let mut planes = vec![Plane::default(); self.outputs_planes_len()];
+                let mut planes = [Plane::default()];
                 let mut buffer = Buffer {
                     buf_type: BUF_TYPE_OUTPUT_MPLANE,
                     memory: MEMORY_MMAP,
@@ -1529,10 +1529,6 @@ mod linux {
                     Err(error) => return Err(error),
                 }
             }
-        }
-
-        fn outputs_planes_len(&self) -> usize {
-            1
         }
 
         /// Lease-drop path: frees the buffer in the ledger and hands it back to the driver,
@@ -2155,7 +2151,9 @@ mod linux {
                 std::time::Instant::now()
                     + std::time::Duration::from_millis(u64::from(timeout_ms as u32))
             });
-            let mut planes = vec![Plane::default(); self.inner.num_planes];
+            // Capture negotiation accepts only one or two memory planes.
+            let mut storage = [Plane::default(); 2];
+            let planes = &mut storage[..self.inner.num_planes];
 
             loop {
                 {
@@ -2320,7 +2318,7 @@ mod linux {
                     .export_fds
                     .iter()
                     .zip(&self.inner.captures[index as usize].layouts)
-                    .zip(&planes)
+                    .zip(planes.iter())
                 {
                     let Some(layout) = lease_plane_layout(*base_layout, dq_plane.data_offset)
                     else {

@@ -12,7 +12,8 @@ import sys
 import unittest
 from pathlib import Path
 
-PY_MODULES = str(Path(__file__).resolve().parents[1] / "py_modules")
+DECKY_DIR = str(Path(__file__).resolve().parents[1])
+PY_MODULES = str(Path(DECKY_DIR) / "py_modules")
 
 SCRIPT = r"""
 import sys
@@ -76,6 +77,12 @@ spec = launcher.prepare_steam_launch(
 assert spec["ok"], spec
 assert "stream 'My PC' 'Hollow Knight'" in spec["launch_options"], spec
 
+# Decky loads main.py, so nothing it pulls in may need the blocked modules either.
+sys.path.insert(0, __DECKY_DIR__)
+import main
+
+assert main.Plugin is not None
+
 print("compat-ok")
 """
 
@@ -83,7 +90,11 @@ print("compat-ok")
 class CompatTests(unittest.TestCase):
     def test_plugin_imports_and_parses_without_xml_etree_or_shlex(self) -> None:
         res = subprocess.run(
-            [sys.executable, "-c", SCRIPT.replace("__PY_MODULES__", repr(PY_MODULES))],
+            [
+                sys.executable,
+                "-c",
+                SCRIPT.replace("__PY_MODULES__", repr(PY_MODULES)).replace("__DECKY_DIR__", repr(DECKY_DIR)),
+            ],
             capture_output=True,
             text=True,
             timeout=60,

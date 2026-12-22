@@ -2,13 +2,16 @@
 //! `never_replace` race guards unified between Desktop and Android.
 
 use nightjar_policy::continue_here::{self, ResumeRefusal};
-use nightjar_policy::http::{App, AppControl, AppRole, Feature, HostCapabilities, ServerInfo};
+use nightjar_policy::http::{
+    App, AppControl, AppRole, Feature, HostCapabilities, MovedTo, ServerInfo,
+};
 
 use super::{ConnectError, LocalLaunchFailure, http_cause_key};
 use crate::http::{
     self, HostClient, LaunchRequest, Launched, StreamMove, asks_to_confirm_replace,
     asks_to_confirm_terminate, is_role_completed, is_terminate_completed,
 };
+use crate::session::Interrupt;
 
 /// Outcome of the user confirmation prompt for 410 replace/terminate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +81,8 @@ pub struct HostClientLaunch<'a> {
     pub client: &'a HostClient,
     pub request: LaunchRequest,
     pub info: &'a ServerInfo,
+    /// The player's Cancel, asked before each request that follows another.
+    pub interrupt: &'a Interrupt,
 }
 
 impl LaunchTransport for HostClientLaunch<'_> {
@@ -118,6 +123,10 @@ impl LaunchTransport for HostClientLaunch<'_> {
     fn quit_app(&self) -> Result<bool, http::Error> {
         self.client.quit_app()
     }
+
+    fn is_stopped(&self) -> bool {
+        self.interrupt.is_interrupted()
+    }
 }
 
 impl HostClient {
@@ -155,6 +164,26 @@ pub fn resume_moved_to(
             })
         }
     }
+}
+
+/// Names who plays the game to resume (`same_app`, by id and install id) for [`resume_moved_to`]
+/// where the PC wrote no `moved_to`: it keeps that note for two minutes, and writes none for a
+/// device whose stream and display were already gone when the other one took the game.
+pub fn name_new_player(
+    mut read: StreamMove,
+    same_app: impl FnOnce(i32, Option<&str>) -> bool,
+) -> StreamMove {
+    if read.moved_to.is_none()
+        && !read.owns_game
+        && let Some(playing) = &read.playing_on
+        && same_app(playing.app.app_id as i32, Some(&playing.app.install_id))
+    {
+        read.moved_to = Some(MovedTo {
+            device: playing.device.clone(),
+            since_unix_ms: 0,
+        });
+    }
+    read
 }
 
 /// Checks resume ownership/state before sending `/resume` to the host.
@@ -312,6 +341,10 @@ pub fn launch_confirming(
                         return Err(LaunchFlowError::Local(LocalLaunchFailure::ConfirmCancelled));
                     }
                 }
+                // Cancelled while the PC answered: the confirmation must not start the game.
+                if transport.is_stopped() {
+                    return Err(LaunchFlowError::Local(LocalLaunchFailure::ConfirmCancelled));
+                }
                 confirm_replace = target.control != AppControl::Terminate;
                 retried = true;
             }
@@ -445,6 +478,9 @@ mod tests {
         results: RefCell<Vec<Result<Option<Launched>, http::Error>>>,
         quit_result: Result<bool, http::Error>,
         ended: bool,
+        interrupt: Interrupt,
+        /// The request the player cancels in: "quit" or "launch".
+        cancel_during: &'static str,
     }
 
     impl LaunchTransport for FakeTransport {
@@ -470,9 +506,18 @@ mod tests {
             self.calls
                 .borrow_mut()
                 .push((verb.to_owned(), confirm_replace));
+            if self.cancel_during == "launch" {
+                self.interrupt.interrupt();
+            }
             self.results.borrow_mut().remove(0)
         }
+        fn is_stopped(&self) -> bool {
+            self.interrupt.is_interrupted()
+        }
         fn quit_app(&self) -> Result<bool, http::Error> {
+            if self.cancel_during == "quit" {
+                self.interrupt.interrupt();
+            }
             match &self.quit_result {
                 Ok(b) => Ok(*b),
                 Err(_) => Err(http::Error::Status {
@@ -522,6 +567,8 @@ mod tests {
             results: RefCell::new(Vec::new()),
             quit_result: Ok(true),
             ended: false,
+            interrupt: Interrupt::default(),
+            cancel_during: "",
         };
         let info = parse_info(99);
         let opts = LaunchFlowOptions {
@@ -544,6 +591,67 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_while_the_pc_closes_the_old_game_starts_no_new_one() {
+        let opts = LaunchFlowOptions {
+            join_running: false,
+            resume_only: false,
+            allow_idle_session_end: false,
+            never_replace: false,
+            hdr: false,
+        };
+        let start = |transport: &FakeTransport, running| {
+            execute_launch_or_resume(
+                transport,
+                &parse_info(running),
+                &sample_target(),
+                opts,
+                &StubConfirm(ConfirmChoice::Confirmed),
+            )
+        };
+
+        // The PC takes its time over closing the running game.
+        let closing = FakeTransport {
+            calls: RefCell::new(Vec::new()),
+            results: RefCell::new(Vec::new()),
+            quit_result: Ok(true),
+            ended: false,
+            interrupt: Interrupt::default(),
+            cancel_during: "quit",
+        };
+        assert!(start(&closing, 99).is_err());
+        assert!(closing.calls.borrow().is_empty(), "no launch may follow");
+
+        // A PC that asks for a second request to confirm gets none.
+        let confirming = FakeTransport {
+            calls: RefCell::new(Vec::new()),
+            results: RefCell::new(vec![Err(http::Error::Status {
+                code: 410,
+                message: "An app is already running. Launch this app again within 60 seconds to confirm that you want to close it.".into(),
+            })]),
+            quit_result: Ok(true),
+            ended: false,
+            interrupt: Interrupt::default(),
+            cancel_during: "launch",
+        };
+        assert!(start(&confirming, 0).is_err());
+        assert_eq!(*confirming.calls.borrow(), [("launch".to_owned(), false)]);
+
+        // The TV's own transport hears the player's Cancel.
+        let interrupt = Interrupt::default();
+        let client = HostClient::new_unauthenticated("127.0.0.1", 47989, "uid").unwrap();
+        let info = parse_info(0);
+        let transport = HostClientLaunch {
+            client: &client,
+            request: LaunchRequest::default(),
+            info: &info,
+            interrupt: &interrupt,
+        };
+        assert!(!transport.is_stopped());
+        interrupt.interrupt();
+        assert!(transport.is_stopped());
+    }
+
+    #[test]
     fn confirm_replace_410_retries_once_with_confirm_flag() {
         let replace_prompt = "An app is already running. Launch this app again within 60 seconds to confirm that you want to close it.";
         let transport = FakeTransport {
@@ -560,6 +668,8 @@ mod tests {
             ]),
             quit_result: Ok(true),
             ended: false,
+            interrupt: Interrupt::default(),
+            cancel_during: "",
         };
         let info = parse_info(0);
         let opts = LaunchFlowOptions {
@@ -595,6 +705,8 @@ mod tests {
             })]),
             quit_result: Ok(true),
             ended: false,
+            interrupt: Interrupt::default(),
+            cancel_during: "",
         };
         let info = parse_info(0);
         let opts = LaunchFlowOptions {
@@ -625,5 +737,45 @@ mod tests {
             "temporarily unavailable",
         ));
         assert!(is_retryable_http_error(&err));
+    }
+
+    #[test]
+    fn a_resume_names_who_plays_the_game_when_the_pc_wrote_no_note() {
+        let target = |id: i32, uuid: &str| LaunchTarget {
+            app_id: id,
+            app_uuid: uuid.into(),
+            app_name: "Game".into(),
+            control: AppControl::None,
+            role: AppRole::Stream,
+            monitor_resume: false,
+            small_stream_input_only: false,
+            mic_only: false,
+        };
+        let read = |json: &str| serde_json::from_str::<StreamMove>(json).unwrap();
+        let named = |read: StreamMove, target: &LaunchTarget| {
+            resume_moved_to(true, false, true, || {
+                Ok(name_new_player(read, |id, uuid| {
+                    target.matches_running_app(id, uuid)
+                }))
+            })
+            .unwrap_or_else(|e| panic!("{}", e.message))
+        };
+        let phone = r#""playing_on":{"device":"Phone","app":{"install_id":"game-uuid","app_id":7,"title":"Game"}}"#;
+        let plays = read(&format!("{{{phone}}}"));
+        assert_eq!(
+            named(plays.clone(), &target(7, "game-uuid")).as_deref(),
+            Some("Phone")
+        );
+        // Another game, whose id the wanted one had before.
+        assert_eq!(named(plays, &target(7, "other-uuid")), None);
+        // The game is this device's.
+        let owned = read(&format!(r#"{{{phone},"owns_game":true}}"#));
+        assert_eq!(named(owned, &target(7, "game-uuid")), None);
+        // The note says where the stream went.
+        let noted = read(&format!(
+            r#"{{{phone},"moved_to":{{"device":"TV","since_unix_ms":1}}}}"#
+        ));
+        assert_eq!(named(noted, &target(7, "game-uuid")).as_deref(), Some("TV"));
+        assert_eq!(named(StreamMove::default(), &target(7, "game-uuid")), None);
     }
 }

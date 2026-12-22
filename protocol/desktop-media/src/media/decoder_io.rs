@@ -25,7 +25,7 @@ pub(super) fn packet_buffer_size(needed: usize) -> usize {
 
 unsafe extern "C" {
     /// libavutil/buffer.h (FFmpeg 5 and newer take the size as `size_t`); not in the bindings.
-    fn av_buffer_create(
+    pub(super) fn av_buffer_create(
         data: *mut u8,
         size: usize,
         free: Option<unsafe extern "C" fn(*mut c_void, *mut u8)>,
@@ -35,7 +35,7 @@ unsafe extern "C" {
 }
 
 /// `AV_BUFFER_FLAG_READONLY`: FFmpeg copies a packet of such a buffer before it would write to it.
-const BUFFER_READ_ONLY: c_int = 1;
+pub(super) const BUFFER_READ_ONLY: c_int = 1;
 
 // A frame's own padding covers what FFmpeg may read past a packet.
 const _: () = assert!(FRAME_PADDING >= AV_INPUT_BUFFER_PADDING_SIZE as usize);
@@ -54,15 +54,7 @@ unsafe extern "C" fn release_lent(opaque: *mut c_void, _data: *mut u8) {
 /// is copied instead.
 pub(super) fn lend_packet(bytes: &FrameBytes, data: &[u8], padding: usize) -> Option<*mut AVBufferRef> {
     let padded = bytes.padded();
-    if data.is_empty() {
-        return None;
-    }
-    let start = (data.as_ptr() as usize).checked_sub(padded.as_ptr() as usize)?;
-    let end = start.checked_add(data.len())?;
-    let zeros = padded.get(end..end.checked_add(padding)?)?;
-    if zeros.iter().any(|&byte| byte != 0) {
-        return None;
-    }
+    packet_in(bytes, data, padding)?;
     let raw = bytes.clone().into_raw();
     // SAFETY: the buffer spans the frame's bytes and padding, which the reference given as its
     // opaque pointer keeps alive and unwritten until `release_lent` lets it go. FFmpeg calls that
@@ -76,6 +68,25 @@ pub(super) fn lend_packet(bytes: &FrameBytes, data: &[u8], padding: usize) -> Op
         return None;
     }
     Some(buffer)
+}
+
+/// Reborrow the packet from its immutable owner after checking the range and decoder padding.
+pub(super) fn packet_in<'a>(
+    bytes: &'a FrameBytes,
+    data: &[u8],
+    padding: usize,
+) -> Option<&'a [u8]> {
+    let padded = bytes.padded();
+    if data.is_empty() {
+        return None;
+    }
+    let start = (data.as_ptr() as usize).checked_sub(padded.as_ptr() as usize)?;
+    let end = start.checked_add(data.len())?;
+    let zeros = padded.get(end..end.checked_add(padding)?)?;
+    if zeros.iter().any(|&byte| byte != 0) {
+        return None;
+    }
+    padded.get(start..end)
 }
 
 /// An Annex B access unit without the zero bytes after its last NAL unit (trailing_zero_8bits,
@@ -353,7 +364,7 @@ impl VideoDecoder {
     fn send_packet(&mut self, data: &[u8], pts: i64) -> i32 {
         // The rav1d floor (AV1 software rung, no FFmpeg decoder): the same seam, its own send.
         if let Some(sw) = &mut self.sw {
-            return sw.send(data, pts);
+            return sw.send(data, pts, self.lent.as_ref());
         }
         let data = if self.trims_padding { access_unit(data) } else { data };
         let Ok(length) = i32::try_from(data.len()) else {

@@ -46,6 +46,8 @@ pub struct Decoded {
 pub enum Notice {
     Reconnecting(usize),
     Stage(Stage),
+    /// The PC waits for the person playing to let this device in.
+    JoinWaits,
     Started,
     Terminated(i32),
     Control(ControlEvent),
@@ -136,6 +138,8 @@ pub struct Counters {
     pub audio_underruns: AtomicU64,
     /// Packets' time filled with Opus concealment: lost, or late for the device.
     pub audio_concealed: AtomicU64,
+    /// The stream's sound has no output here: none could be opened, or the one it had is gone.
+    pub audio_no_output: std::sync::atomic::AtomicBool,
     /// Output channels, 0 without an audio device.
     pub audio_channels: AtomicU64,
     /// Active audio codec (`rubylight_protocol::audio_ext::CODEC_*`, 0 while unknown).
@@ -184,6 +188,8 @@ pub struct Shared {
     /// Why the last failed attempt of an automatic recovery failed, for the message when the
     /// recovery gives up (`connect::recovery_gave_up`).
     pub last_failure: Mutex<Option<String>>,
+    /// The game another device plays, which this start would close: named in the question.
+    pub replaces: Mutex<Option<nightjar_core::http::PlayingOn>>,
     /// The connect attempt whose listener may still end the stream; changed only with
     /// `notices` locked, so a late termination of an earlier attempt is dropped, not queued.
     attempt: AtomicU32,
@@ -261,6 +267,7 @@ impl Shared {
             pacer_backlog: Default::default(),
             notices: Mutex::new(Vec::new()),
             last_failure: Mutex::new(None),
+            replaces: Mutex::new(None),
             attempt: AtomicU32::new(0),
             decoder_name: Mutex::new(String::new()),
             packed_from_memory: Mutex::new(None),
@@ -298,12 +305,14 @@ impl Shared {
     /// frame being decoded is not queued yet, so it is never the one dropped. True if a picture
     /// was dropped.
     pub fn evict_oldest(&self) -> bool {
-        let dropped = lock(&self.pacer_backlog).pop_front().is_some()
-            || lock(&self.frames).pop_front().is_some();
-        if dropped {
+        let pending = lock(&self.pacer_backlog).pop_front();
+        let dropped = pending
+            .map(|p| p.decoded)
+            .or_else(|| lock(&self.frames).pop_front());
+        if dropped.is_some() {
             self.counters.replaced.fetch_add(1, Ordering::Relaxed);
         }
-        dropped
+        dropped.is_some()
     }
 
     /// Counts how the frame's blocks were decoded (see `Decoded::early`); returns the `early` code.
@@ -372,28 +381,7 @@ impl Shared {
     /// instead of the decoder failing the next frame. With every pacer picture due already, the
     /// pacer's oldest goes; with none in the pacer, the oldest queued one.
     pub(super) fn queue_pooled(&self, decoded: Decoded, limit: usize) {
-        {
-            // Both locks, so a picture moving from one queue to the other is counted once.
-            let mut frames = lock(&self.frames);
-            let mut pacer = lock(&self.pacer_backlog);
-            if frames.len() + pacer.len() >= limit {
-                if pacer.is_empty() {
-                    frames.pop_front();
-                    self.counters.replaced.fetch_add(1, Ordering::Relaxed);
-                } else if let Some(held) =
-                    pacer.iter_mut().find(|p| p.present_us > p.decoded.ready_us)
-                {
-                    held.present_us = held.decoded.ready_us;
-                    held.hold_us = 0;
-                } else {
-                    // Every pacer picture is due already and the presenter has not caught up:
-                    // making one due frees nothing, so the oldest goes.
-                    pacer.pop_front();
-                    self.counters.replaced.fetch_add(1, Ordering::Relaxed);
-                }
-            }
-        }
-        self.queue(decoded);
+        self.enqueue(decoded, Some(limit));
     }
 
     /// The pictures waiting for the presenter, in its queue and in the pacer.
@@ -410,14 +398,48 @@ impl Shared {
     /// picture is in it, so it takes this one too. A wake that comes after the presenter already
     /// took the picture only finds a queue to pump that is empty.
     pub(super) fn queue(&self, decoded: Decoded) {
+        self.enqueue(decoded, None);
+    }
+
+    fn enqueue(&self, decoded: Decoded, pool_limit: Option<usize>) {
+        // Count and insert under one frames lock. Release pictures outside both
+        // locks, since freeing a hardware surface can call into the driver.
         let mut frames = lock(&self.frames);
+        let from_pool = pool_limit.and_then(|limit| {
+            let mut pacer = lock(&self.pacer_backlog);
+            if frames.len() + pacer.len() < limit {
+                return None;
+            }
+            if pacer.is_empty() {
+                return frames.pop_front();
+            }
+            if let Some(held) = pacer.iter_mut().find(|p| p.present_us > p.decoded.ready_us) {
+                held.present_us = held.decoded.ready_us;
+                held.hold_us = 0;
+                return None;
+            }
+            // With every pacer picture due, making one due frees nothing.
+            pacer.pop_front().map(|p| p.decoded)
+        });
         let was_empty = frames.is_empty();
+        // This is the only producer. The presenter swaps in an empty queue, so
+        // adding one picture can only exceed the fixed limit by one.
+        debug_assert!(frames.len() <= self.queue_limit);
         frames.push_back(decoded);
-        while frames.len() > self.queue_limit {
-            frames.pop_front();
-            self.counters.replaced.fetch_add(1, Ordering::Relaxed);
-        }
+        let from_queue = if frames.len() > self.queue_limit {
+            frames.pop_front()
+        } else {
+            None
+        };
         drop(frames);
+        let replaced = u64::from(from_pool.is_some()) + u64::from(from_queue.is_some());
+        if replaced != 0 {
+            self.counters
+                .replaced
+                .fetch_add(replaced, Ordering::Relaxed);
+            drop(from_pool);
+            drop(from_queue);
+        }
         if was_empty {
             self.wake();
         }

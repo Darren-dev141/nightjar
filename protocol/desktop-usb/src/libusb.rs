@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use nightjar_core::usb::{wire, Completion, Direction, IsoPacket, Reply, Transfer, UsbDevice};
 use rusb::constants::{
     LIBUSB_ERROR_INTERRUPTED, LIBUSB_ERROR_NO_DEVICE, LIBUSB_ERROR_NOT_SUPPORTED,
-    LIBUSB_ERROR_OVERFLOW, LIBUSB_ERROR_PIPE, LIBUSB_ERROR_TIMEOUT, LIBUSB_SUCCESS,
+    LIBUSB_ERROR_OVERFLOW, LIBUSB_ERROR_PIPE, LIBUSB_ERROR_TIMEOUT,
     LIBUSB_TRANSFER_COMPLETED, LIBUSB_TRANSFER_TYPE_BULK, LIBUSB_TRANSFER_TYPE_INTERRUPT,
     LIBUSB_TRANSFER_TYPE_ISOCHRONOUS,
 };
@@ -222,46 +222,6 @@ pub fn rusb_errno(e: rusb::Error) -> i32 {
         rusb::Error::Timeout => wire::ETIMEDOUT,
         _ => wire::EPROTO,
     }
-}
-
-/// Reads up to `length` bytes in slices until the transfer ends or is cancelled. A slice
-/// that runs out has only read whole packets (a short one would have ended it), so the next
-/// slice goes on where it stopped.
-pub fn read_sliced(length: usize, cancelled: &AtomicBool, mut call: impl FnMut(&mut [u8]) -> (i32, usize)) -> Reply {
-    let mut buffer = vec![0; length];
-    let mut at = 0;
-    loop {
-        if cancelled.load(Ordering::SeqCst) { return Reply::failed(wire::ECONNRESET); }
-        let (code, n) = call(&mut buffer[at..]);
-        at = (at + n).min(length);
-        match code {
-            LIBUSB_SUCCESS => break,
-            LIBUSB_ERROR_TIMEOUT if at < length => {}
-            LIBUSB_ERROR_TIMEOUT => break,
-            code => return Reply::failed(errno(code)),
-        }
-    }
-    buffer.truncate(at);
-    Reply::read(buffer)
-}
-
-/// Sends `data` in slices, then a zero-length packet when `zero_packet` asks for one. An
-/// empty transfer is a zero-length packet itself.
-pub fn write_sliced(data: &[u8], zero_packet: bool, cancelled: &AtomicBool, mut call: impl FnMut(&[u8]) -> (i32, usize)) -> Reply {
-    let mut at = 0;
-    let mut zero = zero_packet || data.is_empty();
-    while at < data.len() || zero {
-        if cancelled.load(Ordering::SeqCst) { return Reply::failed(wire::ECONNRESET); }
-        let (code, n) = call(&data[at..]);
-        at = (at + n).min(data.len());
-        match code {
-            LIBUSB_SUCCESS if at >= data.len() && zero && n == 0 => zero = false,
-            LIBUSB_SUCCESS if n == 0 => return Reply::failed(wire::EPROTO),
-            LIBUSB_SUCCESS | LIBUSB_ERROR_TIMEOUT => {}
-            code => return Reply::failed(errno(code)),
-        }
-    }
-    Reply::sent(at as u32)
 }
 
 /// One of the device's configurations: its interfaces and endpoints.
@@ -1900,25 +1860,6 @@ mod unit_tests {
         fn set_auto_detach_kernel_driver(&self, _on: bool) -> rusb::Result<()> { Ok(()) }
         fn set_active_configuration(&self, _value: u8) -> rusb::Result<()> { Ok(()) }
         fn reset(&self) -> rusb::Result<()> { Ok(()) }
-    }
-
-    #[test]
-    fn write_sliced_errors_instead_of_looping_on_zero_byte_success_with_remaining_data() {
-        let mut calls = 0;
-        let reply = write_sliced(&[1, 2, 3, 4], false, &AtomicBool::new(false), |_| {
-            calls += 1;
-            (LIBUSB_SUCCESS, 0)
-        });
-        assert_eq!(reply.status, wire::EPROTO);
-        assert_eq!(calls, 1);
-
-        let mut zlp_calls = 0;
-        let zlp_reply = write_sliced(&[1, 2, 3, 4], true, &AtomicBool::new(false), |_| {
-            zlp_calls += 1;
-            (LIBUSB_SUCCESS, 0)
-        });
-        assert_eq!(zlp_reply.status, wire::EPROTO);
-        assert_eq!(zlp_calls, 1);
     }
 
     #[test]

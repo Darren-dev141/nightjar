@@ -1,7 +1,7 @@
 //! Cross-platform unit tests for the native VA-API decoder (`native_decode/vaapi_decode.rs`).
 
-use super::*;
 use super::super::hevc::{HEVC_DEFAULT_SCALING_LIST_INTER, HEVC_DEFAULT_SCALING_LIST_INTRA};
+use super::*;
 use crate::latency_bench::{H264_CLIP, HEVC_CLIP};
 
 /// Regression (NUC, Debian libva 2.22): the probe enumerated
@@ -112,27 +112,6 @@ fn va_profiles_map_from_sps_ids() {
     assert_eq!(hevc_va_profile(1), Some(VA_PROFILE_HEVC_MAIN));
     assert_eq!(hevc_va_profile(2), Some(VA_PROFILE_HEVC_MAIN10));
     assert_eq!(hevc_va_profile(4), None);
-}
-
-#[test]
-fn probe_offer_needs_vld_and_a_profile_for_the_codec() {
-    assert!(probe_offers(
-        &[VA_PROFILE_H264_HIGH],
-        &[VA_ENTRYPOINT_VLD],
-        Codec::H264
-    ));
-    assert!(
-        !probe_offers(&[VA_PROFILE_H264_HIGH], &[2], Codec::H264),
-        "no VLD entrypoint"
-    );
-    assert!(
-        !probe_offers(&[VA_PROFILE_H264_HIGH], &[VA_ENTRYPOINT_VLD], Codec::Hevc),
-        "H.264 profile does not offer HEVC"
-    );
-    assert!(
-        !probe_offers(&[VA_PROFILE_HEVC_MAIN], &[VA_ENTRYPOINT_VLD], Codec::Av1),
-        "AV1 refuses this wave"
-    );
 }
 
 /// Regression (NUC, Intel iHD): the queried mem-type mask read as 0x0 and
@@ -305,29 +284,6 @@ fn config_create_attribs_mask_offered_rt_format_to_yuv420() {
     );
 }
 
-/// Regression (NUC, Intel iHD): `vaCreateContext` returned 0x2
-/// (`VA_STATUS_ERROR_ALLOCATION_FAILED`) from arguments identical to a
-/// plain-C reproducer's, while every earlier call (display, initialize,
-/// queries, `vaCreateSurfaces`) succeeded. The one divergence left was
-/// the fd mode: Rust opened the render node with `File::open`
-/// (read-only), C with `O_RDWR` — GEM allocation inside context creation
-/// needs the writable fd. A session therefore tries read+write only;
-/// the probe (initialize + queries + terminate, no allocation) may fall
-/// back to read-only.
-#[test]
-fn render_node_open_modes_require_read_write_for_sessions() {
-    assert_eq!(
-        render_node_open_modes(true),
-        &[RenderNodeOpenMode::ReadWrite],
-        "session fd is O_RDWR like the proven C reproducer, never read-only"
-    );
-    assert_eq!(
-        render_node_open_modes(false),
-        &[RenderNodeOpenMode::ReadWrite, RenderNodeOpenMode::ReadOnly],
-        "probe tries O_RDWR first and may fall back to read-only listing"
-    );
-}
-
 /// Regression (NUC, Intel iHD): `vaCreateContext` returned 0x2 from
 /// arguments that looked identical to a plain C reproducer's, while the
 /// C array — `[{type=1, flags=0, value.type=1, value.i=VA_FOURCC_NV12}]`
@@ -362,8 +318,7 @@ fn va_create_attribs_carry_the_proven_c_words() {
             ],
             "VASurfaceAttrib pixel-format words as the proven C array carries them"
         );
-        let mem_type: [u32; 6] =
-            unsafe { std::mem::transmute(surface_create_attribs(false)[1]) };
+        let mem_type: [u32; 6] = unsafe { std::mem::transmute(surface_create_attribs(false)[1]) };
         assert_eq!(
             mem_type,
             [
@@ -409,10 +364,22 @@ fn va_create_attribs_carry_the_proven_c_words() {
 }
 
 #[test]
-fn surface_pool_count_matches_the_v4l2_ring_formula() {
-    assert_eq!(surface_pool_count(0), 4);
-    assert_eq!(surface_pool_count(4), 6);
-    assert_eq!(surface_pool_count(32), 16);
+fn surfaces_cover_the_references_the_target_and_the_pictures_outside() {
+    let params = |references| VaSessionParams {
+        codec: Codec::Hevc,
+        profile: VA_PROFILE_HEVC_MAIN,
+        coded_width: 1920,
+        coded_height: 1088,
+        max_num_ref_frames: references,
+        log2_max_frame_num_minus4: 0,
+    };
+    assert_eq!(params(4).surface_count(6), 4 + 1 + 6);
+    assert_eq!(
+        params(0).surface_count(6),
+        2 + 1 + 6,
+        "at least two references"
+    );
+    assert_eq!(params(32).surface_count(24), 16 + 1 + 24, "a DPB holds 16");
 }
 
 fn entry(slot: usize, poc: i32, pinned: bool) -> PoolEntry {
@@ -495,7 +462,7 @@ fn h264_surface_reuse_obeys_both_dpb_marking_and_presenter_leases() {
     let mut params = VaSessionParams::h264(&first.params).unwrap();
     assert_eq!(params.max_num_ref_frames, 1);
     let mut dpb = H264Dpb::new(&params);
-    let mut pool = SurfacePool::new(params.surface_count());
+    let mut pool = SurfacePool::new(params.surface_count(1));
     let surfaces = [11, 12, 13, 14];
     let idr = dpb.prepare(&pool, &surfaces, &first).unwrap();
     assert!(idr.refs.is_empty() && idr.list0.is_empty());
@@ -505,8 +472,8 @@ fn h264_surface_reuse_obeys_both_dpb_marking_and_presenter_leases() {
     for sample in &clip.samples[1..] {
         let info = parser.parse_access_unit(Codec::H264, sample).unwrap();
         let next = dpb.prepare(&pool, &surfaces, &info).unwrap();
-        assert_eq!(next.refs, [previous]);
-        assert_eq!(next.list0, [previous]);
+        assert_eq!(next.refs.as_slice(), [previous]);
+        assert_eq!(next.list0.as_slice(), [previous]);
         assert_ne!(next.target, idr.target);
         assert_ne!(next.curr.surface, previous.surface);
         assert_eq!(next.curr.frame_idx, info.frame_num);
@@ -523,7 +490,7 @@ fn h264_surface_reuse_obeys_both_dpb_marking_and_presenter_leases() {
 
     params.max_num_ref_frames = 16;
     assert_eq!(
-        params.surface_count(),
+        params.surface_count(1),
         18,
         "references + target + presenter"
     );
@@ -578,9 +545,12 @@ fn h264_builders_pin_fields_from_the_bundled_clip() {
     let iq = build_h264_iq_matrix(&info).unwrap();
     assert_eq!(iq.scaling_list_4x4, h264.pps_scaling_lists_4x4);
     assert_eq!(iq.scaling_list_8x8[0], h264.pps_scaling_lists_8x8[0]);
-    let slice = build_h264_slice_params(&info, 0, &[], &[], 4, 100).unwrap();
-    assert_eq!(slice.slice_data_offset, 4);
-    assert_eq!(slice.slice_data_size, 100);
+    let slice = build_h264_slice_params(&info, 0, &[], &[]).unwrap();
+    let range = info.slices[0].nal_range.clone();
+    assert_eq!(slice.slice_data_offset, 0);
+    assert_eq!(slice.slice_data_size as usize, range.len());
+    let data = slice_data(&clip.samples[0], range).unwrap();
+    assert_eq!(data[0] & 0x1f, 5, "an IDR slice's NAL header comes first");
     assert_eq!(slice.slice_data_flag, VA_SLICE_DATA_FLAG_ALL);
     assert_eq!(
         slice.slice_data_bit_offset, info.slices[0].header_bit_size as u16,
@@ -639,11 +609,19 @@ fn hevc_builders_pin_fields_from_the_bundled_clip() {
         default_lists = hevc_default_scaling_lists();
         &default_lists
     };
-    assert_eq!(iq.scaling_list_4x4, lists.scaling_list_4x4);
-    assert_eq!(iq.scaling_list_16x16, lists.scaling_list_16x16);
-    let slice = build_hevc_slice_params(&info, 0, &[], &[], 3, 100).unwrap();
-    assert_eq!(slice.slice_data_offset, 3);
-    assert_eq!(slice.slice_data_size, 100);
+    assert_eq!(
+        iq.scaling_list_16x16[5],
+        raster(&lists.scaling_list_16x16[5], &DIAGONAL_8X8)
+    );
+    let slice = build_hevc_slice_params(&info, 0, &[]).unwrap();
+    let range = info.slices[0].nal_range.clone();
+    assert_eq!(slice.slice_data_offset, 0);
+    assert_eq!(slice.slice_data_size as usize, range.len());
+    let data = slice_data(&clip.samples[0], range).unwrap();
+    assert!(
+        (16..=23).contains(&(data[0] >> 1 & 0x3f)),
+        "an IRAP slice's NAL header comes first"
+    );
     assert_eq!(slice.slice_segment_address, 0);
     assert_eq!(
         info.slices[0].header_bit_size % 8,
@@ -670,9 +648,44 @@ fn hevc_builders_pin_fields_from_the_bundled_clip() {
     );
     assert_eq!(
         (slice.long_slice_flags >> 2) & 0b11,
-        hevc_slice_type_raw(info.slice_type),
+        hevc_slice_type_raw(info.slices[0].header.slice_type),
         "HEVC raw slice_type"
     );
+}
+
+/// va.h and va_dec_hevc.h: scaling lists in raster order, the stream's are in scan order.
+#[test]
+fn scaling_lists_reach_the_driver_in_raster_order() {
+    assert_eq!(
+        ZIGZAG_4X4,
+        [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15]
+    );
+    assert_eq!(
+        ZIGZAG_8X8[..16],
+        [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5]
+    );
+    assert_eq!(
+        DIAGONAL_4X4,
+        [0, 4, 1, 8, 5, 2, 12, 9, 6, 3, 13, 10, 7, 14, 11, 15]
+    );
+    // H.265 table 7-6's intra matrix, whose rows are also its columns.
+    let intra = raster(
+        &hevc_default_scaling_lists().scaling_list_8x8[0],
+        &DIAGONAL_8X8,
+    );
+    assert_eq!(intra[..8], [16, 16, 16, 16, 17, 18, 21, 24]);
+    assert_eq!(intra[56..], [24, 25, 29, 36, 47, 65, 88, 115]);
+
+    let clip = crate::mp4::read(H264_CLIP).expect("bundled H.264 clip");
+    let mut info = crate::native_decode::Parser::new()
+        .parse_access_unit(Codec::H264, &clip.samples[0])
+        .expect("first AU parses");
+    let h264 = info.params.h264.as_mut().unwrap();
+    h264.pps_scaling_lists_4x4[2] = std::array::from_fn(|index| index as u8);
+    h264.pps_scaling_lists_8x8[1] = std::array::from_fn(|index| index as u8);
+    let iq = build_h264_iq_matrix(&info).unwrap();
+    assert_eq!(iq.scaling_list_4x4[2][..8], [0, 1, 5, 6, 2, 4, 7, 12]);
+    assert_eq!(iq.scaling_list_8x8[1][..8], [0, 1, 5, 6, 14, 15, 27, 28]);
 }
 
 /// Regression: the parser stores the two signalled 32x32 scaling lists in
@@ -695,11 +708,7 @@ fn hevc_iq_matrix_takes_32x32_slots_0_and_3() {
     info.params.scaling_lists.scaling_list_dc_coef_minus8_32x32 = [0, 5, 0, 8, 0, 0];
     let iq = build_hevc_iq_matrix(&info).unwrap();
     assert_eq!(
-        iq.scaling_list_32x32[0],
-        info.params.scaling_lists.scaling_list_32x32[0]
-    );
-    assert_eq!(
-        iq.scaling_list_32x32[1], info.params.scaling_lists.scaling_list_32x32[3],
+        iq.scaling_list_32x32[1], [9; 64],
         "second 32x32 list is slot 3, not the never-written slot 1"
     );
     assert_eq!(
@@ -722,14 +731,10 @@ fn hevc_tiled_clip_slice_params_carry_entry_point_subsets() {
         .parse_access_unit(&clip.samples[0])
         .expect("first AU parses");
     assert!(
-        info.num_entry_point_offsets > 0,
+        !info.slices[0].entry_point_offset_minus1.is_empty(),
         "the clip AU is the entry-point stream the gate refused"
     );
-    let slice = build_hevc_slice_params(&info, 0, &[], &[], 3, 100).unwrap();
-    assert_eq!(
-        slice.num_entry_point_offsets as u32, info.num_entry_point_offsets,
-        "slice count mirrors the signalled count"
-    );
+    let slice = build_hevc_slice_params(&info, 0, &[]).unwrap();
     assert_eq!(
         slice.entry_offset_to_subset_array, 0,
         "first segment starts the array"
@@ -752,7 +757,7 @@ fn hevc_tiled_clip_slice_params_carry_entry_point_subsets() {
     second.entry_point_offset_minus1 = vec![10, 20];
     second.entry_point_offsets = vec![11, 31];
     two.slices.push(second);
-    let second_params = build_hevc_slice_params(&two, 1, &[], &[], 3, 100).unwrap();
+    let second_params = build_hevc_slice_params(&two, 1, &[]).unwrap();
     assert_eq!(second_params.num_entry_point_offsets, 2);
     assert_eq!(
         second_params.entry_offset_to_subset_array, slice.num_entry_point_offsets,
@@ -776,7 +781,6 @@ fn hevc_entry_point_overflow_refuses_with_the_capacity_named() {
     let over = HEVC_SUBSET_MAX_ENTRY_POINTS + 1;
     info.slices[0].entry_point_offset_minus1 = vec![0; over];
     info.slices[0].entry_point_offsets = (1..=over as u32).collect();
-    info.num_entry_point_offsets = over as u32;
     let named_capacity = |error: &VaapiDecodeError| {
         matches!(error, VaapiDecodeError::BadParams(message)
             if message.contains("440"))
@@ -786,7 +790,7 @@ fn hevc_entry_point_overflow_refuses_with_the_capacity_named() {
         "subsets builder refuses over-capacity counts"
     );
     assert!(
-        named_capacity(&build_hevc_slice_params(&info, 0, &[], &[], 3, 100).unwrap_err()),
+        named_capacity(&build_hevc_slice_params(&info, 0, &[]).unwrap_err()),
         "slice builder refuses over-capacity counts"
     );
     // Exactly at capacity still builds (the boundary is inclusive).
@@ -797,7 +801,7 @@ fn hevc_entry_point_overflow_refuses_with_the_capacity_named() {
         HEVC_SUBSET_MAX_ENTRY_POINTS
     );
     assert_eq!(
-        build_hevc_slice_params(&info, 0, &[], &[], 3, 100)
+        build_hevc_slice_params(&info, 0, &[])
             .unwrap()
             .num_entry_point_offsets as usize,
         HEVC_SUBSET_MAX_ENTRY_POINTS
@@ -805,12 +809,10 @@ fn hevc_entry_point_overflow_refuses_with_the_capacity_named() {
 }
 
 #[test]
-fn slice_span_finds_the_start_code_before_the_nal_header() {
+fn a_slice_outside_the_access_unit_is_refused() {
     let au = [0u8, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x41, 3];
-    assert_eq!(slice_data_span_in(&au, 4, 7), Some((0, 4)));
-    assert_eq!(slice_data_span_in(&au, 10, 12), Some((7, 3)));
-    assert_eq!(slice_data_span_in(&au, 0, 2), Some((0, 0)), "raw head NAL");
-    assert_eq!(slice_data_span_in(&au, 4, 99), None, "range past the AU");
+    assert_eq!(slice_data(&au, 10..12).unwrap(), [0x41, 3]);
+    assert!(slice_data(&au, 4..99).is_err());
 }
 
 #[test]
@@ -822,7 +824,7 @@ fn hevc_long_term_lists_resolve_aliases_without_reusing_a_leased_surface() {
     info.params.log2_max_pic_order_cnt_lsb_minus4 = 4;
     info.poc = 257;
     info.pic_order_cnt_lsb = 1;
-    info.num_ref_idx_l0_active_minus1 = 0;
+    info.edit_slice(|header| header.num_ref_idx_l0_active_minus1 = 0);
     info.short_term_ref_pic_set = Default::default();
     info.short_term_ref_pic_set.delta_poc_s0 = vec![-1];
     info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![false];
@@ -850,7 +852,7 @@ fn hevc_long_term_lists_resolve_aliases_without_reusing_a_leased_surface() {
     info.delta_poc_msb_present_flag[0] = true;
     let picture = pool.prepare_hevc(&surfaces, &info).unwrap();
     assert_eq!(picture.refs[0].flags, 0, "retained for future use");
-    assert_eq!(picture.refs[usize::from(picture.list0[0])].poc, 0);
+    assert_eq!(picture.refs[usize::from(picture.used[0])].poc, 0);
 
     // 256 drops out of the reference set while the presenter still holds
     // it. It can neither alias the IDR nor be used as a decode target.
@@ -862,9 +864,57 @@ fn hevc_long_term_lists_resolve_aliases_without_reusing_a_leased_surface() {
     info.delta_poc_msb_present_flag[0] = false;
     let picture = pool.prepare_hevc(&surfaces, &info).unwrap();
     assert_ne!(picture.target, 0);
-    assert_eq!(picture.refs[usize::from(picture.list0[0])].poc, 0);
+    assert_eq!(picture.refs[usize::from(picture.used[0])].poc, 0);
     pool.release_lease(0);
     assert_eq!(pool.alloc(&[]), Some(0));
+}
+
+#[test]
+fn a_lost_hevc_reference_stops_only_the_pictures_that_use_it() {
+    let clip = crate::mp4::read(HEVC_CLIP).unwrap();
+    let mut parser = crate::native_decode::HevcParser::new();
+    let idr = parser.parse_access_unit(&clip.samples[0]).unwrap();
+    let mut info = parser.parse_access_unit(&clip.samples[1]).unwrap();
+    let surfaces = [11, 12, 13, 14];
+    let mut pool = SurfacePool::new(surfaces.len());
+    pool.prepare_hevc(&surfaces, &idr).unwrap();
+
+    // Picture 3 predicts from picture 2, which never came.
+    info.poc = 3;
+    info.pic_order_cnt_lsb = 3;
+    info.edit_slice(|header| header.num_ref_idx_l0_active_minus1 = 0);
+    info.num_long_term_sps = 0;
+    info.num_long_term_pics = 0;
+    info.short_term_ref_pic_set = Default::default();
+    info.short_term_ref_pic_set.delta_poc_s0 = vec![-1, -3];
+    info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true, false];
+    let before = pool.occupied();
+    assert!(matches!(
+        pool.prepare_hevc(&surfaces, &info),
+        Err(VaapiDecodeError::MissingReference(2))
+    ));
+    assert_eq!(pool.occupied(), before, "nothing changed");
+
+    // After an invalidation the host predicts from picture 0, and may still list picture 2.
+    info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![false, true];
+    let picture = pool.clone().prepare_hevc(&surfaces, &info).unwrap();
+    assert_eq!(picture.refs.len(), 1);
+    assert_eq!(picture.refs[usize::from(picture.used[0])].poc, 0);
+
+    // Even as usable, as long as no slice uses it.
+    info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true, true];
+    info.edit_slice(|header| {
+        let lists = &mut header.ref_pic_list_modification;
+        lists.ref_pic_list_modification_flag_l0 = true;
+        lists.list_entry_l0 = vec![1];
+    });
+    let picture = pool.prepare_hevc(&surfaces, &info).unwrap();
+    assert_eq!(
+        (picture.refs.len(), picture.used.as_slice()),
+        (1, &[0xff, 0][..])
+    );
+    let slice = build_hevc_slice_params(&info, 0, &picture.used).unwrap();
+    assert_eq!(slice.ref_pic_list[0][..2], [0, 0xff]);
 }
 
 #[test]
@@ -874,7 +924,7 @@ fn hevc_rotating_long_term_references_survive_poc_wrap_without_surface_exhaustio
     let idr = parser.parse_access_unit(&clip.samples[0]).unwrap();
     let mut info = parser.parse_access_unit(&clip.samples[1]).unwrap();
     info.params.log2_max_pic_order_cnt_lsb_minus4 = 4;
-    info.num_ref_idx_l0_active_minus1 = 0;
+    info.edit_slice(|header| header.num_ref_idx_l0_active_minus1 = 0);
     info.short_term_ref_pic_set = Default::default();
     info.num_long_term_sps = 0;
 
@@ -917,7 +967,7 @@ fn hevc_rotating_long_term_references_survive_poc_wrap_without_surface_exhaustio
             Ok(picture) => {
                 assert_ne!(picture.target, held);
                 assert_eq!(picture.refs.len(), active.len() + usize::from(short));
-                assert_eq!(picture.refs[usize::from(picture.list0[0])].poc, poc - 1);
+                assert_eq!(picture.refs[usize::from(picture.used[0])].poc, poc - 1);
                 pool.release_lease(held);
                 held = picture.target;
                 pool.acquire_lease(held);
@@ -933,27 +983,98 @@ fn hevc_rotating_long_term_references_survive_poc_wrap_without_surface_exhaustio
 }
 
 #[test]
-fn hevc_ref_list_indices_resolve_by_poc() {
+fn hevc_slice_lists_name_the_pictures_by_their_place_in_the_picture_parameters() {
     let clip = crate::mp4::read(HEVC_CLIP).expect("bundled HEVC clip");
     let mut parser = crate::native_decode::HevcParser::new();
-    let mut infos = Vec::new();
-    for au in &clip.samples[..4.min(clip.samples.len())] {
-        infos.push(parser.parse_access_unit(au).expect("clip AU parses"));
+    let surfaces = [11, 12, 13, 14, 15, 16];
+    let mut pool = SurfacePool::new(surfaces.len());
+    for (index, au) in clip.samples.iter().enumerate() {
+        let info = parser.parse_access_unit(au).expect("clip AU parses");
+        let picture = pool.prepare_hevc(&surfaces, &info).unwrap();
+        let slice = build_hevc_slice_params(&info, 0, &picture.used).unwrap();
+        // x265 numbers each group of pictures from 0 and predicts from the last picture.
+        assert_eq!(slice.ref_pic_list[1], [0xff; 15]);
+        match picture.refs.get(usize::from(slice.ref_pic_list[0][0])) {
+            Some(reference) => assert_eq!(reference.poc, info.poc - 1),
+            None => assert!(info.is_idr, "AU {index}"),
+        }
     }
-    // Pretend the first three pictures occupy reference slots 0..2 at their POCs;
-    // the fourth picture's lists must name them by index where used.
-    let refs: Vec<_> = infos[..3].iter().map(|info| info.poc).collect();
-    let info = &infos[3.min(infos.len() - 1)];
-    let (list0, n0, list1, n1) = hevc_ref_list_indices(info, &refs, &[]);
-    for (index, entry) in list0[..n0].iter().enumerate() {
-        assert_ne!(*entry, 0xff, "list0 entry {index} resolves");
-        assert!((*entry as usize) < refs.len());
-    }
-    for (index, entry) in list1[..n1].iter().enumerate() {
-        assert_ne!(*entry, 0xff, "list1 entry {index} resolves");
-        assert!((*entry as usize) < refs.len());
-    }
-    assert!(n0 <= 15 && n1 <= 15);
+}
+
+/// Encoders with several slices change the quantiser between them, and may change more.
+#[test]
+fn hevc_slices_keep_their_own_headers() {
+    let clip = crate::mp4::read(HEVC_CLIP).expect("bundled HEVC clip");
+    let mut parser = crate::native_decode::HevcParser::new();
+    parser.parse_access_unit(&clip.samples[0]).unwrap();
+    let mut info = parser.parse_access_unit(&clip.samples[1]).unwrap();
+    info.read_every_reference();
+    let second = info.slices[0].clone();
+    info.edit_slice(|header| {
+        header.slice_type = SliceKind::I;
+        header.slice_qp_delta = -3;
+        header.sao_luma_flag = true;
+        header.deblocking_filter_disabled_flag = true;
+    });
+    info.temporal_mvp_enabled_flag = false;
+    info.slices.push(second);
+    info.edit_slice(|header| header.tc_offset_div2 = 2);
+    let used = [4];
+    let slice = |index| build_hevc_slice_params(&info, index, &used).unwrap();
+    let (first, second) = (slice(0), slice(1));
+    assert_eq!((first.long_slice_flags >> 2) & 0b11, 2, "I");
+    assert_eq!((second.long_slice_flags >> 2) & 0b11, 1, "P");
+    assert_eq!((first.slice_qp_delta, first.slice_tc_offset_div2), (-3, 2));
+    assert_ne!(
+        (second.slice_qp_delta, second.slice_tc_offset_div2),
+        (-3, 2)
+    );
+    assert_eq!(first.long_slice_flags >> 11 & 1, 1);
+    assert_eq!(second.long_slice_flags >> 11 & 1, 0);
+    assert_eq!(first.ref_pic_list[0], [0xff; 15]);
+    assert_eq!(second.ref_pic_list[0], [4; 15], "one picture, 15 entries");
+    assert_eq!(first.collocated_ref_idx, 0xff, "no temporal motion vectors");
+    let pic = build_hevc_picture_params(&info, 7, &[]).unwrap();
+    assert_eq!(
+        pic.slice_parsing_fields >> 13 & 1,
+        0,
+        "not an intra picture"
+    );
+}
+
+#[test]
+fn hevc_picture_params_take_the_streams_bounds_and_the_override_flag() {
+    let clip = crate::mp4::read(HEVC_CLIP).expect("bundled HEVC clip");
+    let mut info = crate::native_decode::HevcParser::new()
+        .parse_access_unit(&clip.samples[0])
+        .unwrap();
+    info.params.max_sub_layers_minus1 = 2;
+    info.params.max_dec_pic_buffering_minus1[..3].copy_from_slice(&[1, 2, 4]);
+    // x265 --deblock 1:1 signals offsets a slice cannot override.
+    info.params.deblocking_filter_control_present_flag = true;
+    info.params.deblocking_filter_override_enabled_flag = false;
+    let pic = build_hevc_picture_params(&info, 7, &[]).unwrap();
+    assert_eq!(pic.sps_max_dec_pic_buffering_minus1, 4);
+    assert_eq!(pic.slice_parsing_fields >> 8 & 1, 0);
+    info.params.deblocking_filter_override_enabled_flag = true;
+    let pic = build_hevc_picture_params(&info, 7, &[]).unwrap();
+    assert_eq!(pic.slice_parsing_fields >> 8 & 1, 1);
+}
+
+/// va_dec_hevc.h: `ChromaOffsetL0` is the variable of H.265 equation 7-56, which the slice
+/// signals as a difference.
+#[test]
+fn hevc_chroma_offsets_are_the_derived_ones() {
+    let mut weights = [[0; 2]; 15];
+    let mut offsets = [[0; 2]; 15];
+    weights[1] = [10, -10];
+    offsets[1] = [5, 0];
+    offsets[2] = [-3, 400];
+    let derived = hevc_chroma_offsets(6, &weights, &offsets);
+    assert_eq!(derived[0], [0, 0], "no weight, no offset");
+    // 128 + 5 - (128 * 74 >> 6), and 128 - (128 * 54 >> 6).
+    assert_eq!(derived[1], [-15, 20]);
+    assert_eq!(derived[2], [-3, 127], "clipped");
 }
 
 #[test]
@@ -967,7 +1088,7 @@ fn h264_dpb_prepare_applies_rplm_and_slot_based_ltr_frame_idx() {
     let mut params = VaSessionParams::h264(&first.params).unwrap();
     params.max_num_ref_frames = 4;
     let mut dpb = H264Dpb::new(&params);
-    let mut pool = SurfacePool::new(params.surface_count());
+    let mut pool = SurfacePool::new(params.surface_count(1));
     let surfaces = [10, 11, 12, 13, 14, 15];
 
     // Frame 0: IDR with long_term_reference_flag = true -> LT0, frame_idx = 0 (not info.frame_num!).
@@ -1032,7 +1153,7 @@ fn h264_dpb_prepare_applies_rplm_and_slot_based_ltr_frame_idx() {
     );
     assert_eq!(p3.list0[0].frame_idx, 0);
     assert_eq!(p3.list0[0].flags, VA_PICTURE_H264_LONG_TERM_REFERENCE);
-    let slice_params = build_h264_slice_params(&rfi, 0, &p3.list0, &p3.list1, 4, 100).unwrap();
+    let slice_params = build_h264_slice_params(&rfi, 0, &p3.list0, &p3.list1).unwrap();
     assert_eq!(slice_params.ref_pic_list0[0].picture_id, p0.curr.surface);
     assert_eq!(slice_params.ref_pic_list0[0].frame_idx, 0);
     assert_eq!(
@@ -1092,86 +1213,15 @@ fn hevc_iq_matrix_uses_table_defaults_when_scaling_lists_absent() {
     info.params.pps_scaling_lists = Default::default();
 
     let iq = build_hevc_iq_matrix(&info).unwrap();
+    let intra = raster(&HEVC_DEFAULT_SCALING_LIST_INTRA, &DIAGONAL_8X8);
+    let inter = raster(&HEVC_DEFAULT_SCALING_LIST_INTER, &DIAGONAL_8X8);
     assert_eq!(iq.scaling_list_4x4, [[16; 16]; 6]);
-    assert_eq!(iq.scaling_list_8x8[0], HEVC_DEFAULT_SCALING_LIST_INTRA);
-    assert_eq!(iq.scaling_list_8x8[3], HEVC_DEFAULT_SCALING_LIST_INTER);
-    assert_eq!(iq.scaling_list_16x16[0], HEVC_DEFAULT_SCALING_LIST_INTRA);
-    assert_eq!(iq.scaling_list_16x16[5], HEVC_DEFAULT_SCALING_LIST_INTER);
-    assert_eq!(iq.scaling_list_32x32[0], HEVC_DEFAULT_SCALING_LIST_INTRA);
-    assert_eq!(iq.scaling_list_32x32[1], HEVC_DEFAULT_SCALING_LIST_INTER);
+    assert_eq!(iq.scaling_list_8x8[0], intra);
+    assert_eq!(iq.scaling_list_8x8[3], inter);
+    assert_eq!(iq.scaling_list_16x16[0], intra);
+    assert_eq!(iq.scaling_list_16x16[5], inter);
+    assert_eq!(iq.scaling_list_32x32[0], intra);
+    assert_eq!(iq.scaling_list_32x32[1], inter);
     assert_eq!(iq.scaling_list_dc_16x16, [16; 6]);
     assert_eq!(iq.scaling_list_dc_32x32, [16; 2]);
-}
-
-#[test]
-fn hevc_ref_list_indices_build_gpb_l1_bidirectional_and_modified_lists() {
-    let clip = crate::mp4::read(HEVC_CLIP).expect("bundled HEVC clip");
-    let mut parser = crate::native_decode::HevcParser::new();
-    let _ = parser
-        .parse_access_unit(&clip.samples[0])
-        .expect("first AU parses");
-    let mut info = parser
-        .parse_access_unit(&clip.samples[1])
-        .expect("second AU parses");
-
-    // 1) GPB / low-delay B frame: StCurrAfter empty, StCurrBefore has [8, 6], LtCurr has [0].
-    // Refs in slot order: [0 (POC 0), 1 (POC 6), 2 (POC 8)].
-    info.slice_type = SliceKind::B;
-    info.poc = 10;
-    info.num_ref_idx_l0_active_minus1 = 2;
-    info.num_ref_idx_l1_active_minus1 = 2;
-    info.short_term_ref_pic_set = Default::default();
-    info.short_term_ref_pic_set.delta_poc_s0 = vec![-2, -4];
-    info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true, true];
-    info.short_term_ref_poc_deltas = vec![-2, -4];
-    info.num_long_term_sps = 0;
-    info.num_long_term_pics = 1;
-    info.used_by_curr_pic_lt = vec![true];
-    info.ref_pic_list_modification = Default::default();
-    let refs = [0, 6, 8];
-    let lt = [Some(0)];
-    let (l0, n0, l1, n1) = hevc_ref_list_indices(&info, &refs, &lt);
-    assert_eq!(
-        &l0[..n0],
-        &[2, 1, 0],
-        "L0: StCurrBefore, StCurrAfter, LtCurr"
-    );
-    assert_eq!(
-        &l1[..n1],
-        &[2, 1, 0],
-        "GPB L1 must include StCurrBefore and LtCurr (not all-0xFF)"
-    );
-
-    // 2) Bidirectional B frame with both StCurrBefore [8] and StCurrAfter [12] and LtCurr [0]:
-    // L0 = [8 (2), 12 (3), 0 (0)], L1 = [12 (3), 8 (2), 0 (0)].
-    let refs_bi = [0, 6, 8, 12];
-    info.short_term_ref_pic_set.delta_poc_s0 = vec![-2];
-    info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true];
-    info.short_term_ref_pic_set.delta_poc_s1 = vec![2];
-    info.short_term_ref_pic_set.used_by_curr_pic_s1 = vec![true];
-    info.short_term_ref_poc_deltas = vec![-2, 2];
-    let (l0, n0, l1, n1) = hevc_ref_list_indices(&info, &refs_bi, &lt);
-    assert_eq!(&l0[..n0], &[2, 3, 0]);
-    assert_eq!(&l1[..n1], &[3, 2, 0]);
-
-    // 3) HEVC ref_pic_list_modification reordering L0=[LtCurr(2), StCurrAfter(1)] and L1=[StCurrBefore(1), LtCurr(2)].
-    info.num_ref_idx_l0_active_minus1 = 1;
-    info.num_ref_idx_l1_active_minus1 = 1;
-    info.ref_pic_list_modification
-        .ref_pic_list_modification_flag_l0 = true;
-    info.ref_pic_list_modification.list_entry_l0 = vec![2, 1];
-    info.ref_pic_list_modification
-        .ref_pic_list_modification_flag_l1 = true;
-    info.ref_pic_list_modification.list_entry_l1 = vec![1, 2];
-    let (l0, n0, l1, n1) = hevc_ref_list_indices(&info, &refs_bi, &lt);
-    assert_eq!(&l0[..n0], &[0, 3]);
-    assert_eq!(&l1[..n1], &[2, 0]);
-
-    // 4) P-slice includes StCurrAfter in L0 if used and leaves L1 empty even when l1_active > 0.
-    info.slice_type = SliceKind::P;
-    info.ref_pic_list_modification = Default::default();
-    info.num_ref_idx_l0_active_minus1 = 2;
-    let (l0, n0, _l1, n1) = hevc_ref_list_indices(&info, &refs_bi, &lt);
-    assert_eq!(&l0[..n0], &[2, 3, 0]);
-    assert_eq!(n1, 0);
 }

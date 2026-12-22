@@ -43,13 +43,21 @@
 //! `st_ref_pic_set` — and refuses the access unit only when the slice's own
 //! total exceeds 16, or the count cannot be determined before cros would
 //! index past its arrays (fail closed). Streams at or under 16 entries parse
-//! and mirror their long-term entries normally. Arbitrary adversarial streams are outside
+//! and mirror their long-term entries normally. A scaling list predicted from a matrix
+//! before the first one, and a chain of predicted short-term reference sets that grows
+//! past 16 pictures, index past cros's arrays too, so SPS and PPS NALs are walked up to
+//! those lists and refused. Arbitrary adversarial streams are outside
 //! the proven envelope beyond these guards; the bundled clips and
 //! Rubylight's own encodes are inside it.
 //!
+//! Entry points are the one limit an ordinary stream reaches: cros's slice header holds
+//! 32, and wavefronts have one for every row of coding tree blocks but the first (x265 at
+//! 1080p with 32x32 blocks: 33). It fills the array without a bounds check, so a PPS that
+//! allows more is refused before cros reads a slice ([`max_entry_points`]).
+//!
 //! Malformed-stream abort risk: this parser runs only when a native rung that uses
-//! it is enabled by the environment (`NIGHTJAR_NATIVE_DECODER=1`, opt-in; the
-//! default FFmpeg path never reaches cros HEVC parsing). The workspace builds with
+//! it is enabled in settings or with `NIGHTJAR_NATIVE_DECODER=1`. The default FFmpeg
+//! path never reaches cros HEVC parsing. The workspace builds with
 //! `panic = "abort"`, so any residual cros panic not covered by the guards above
 //! would abort the client process instead of falling back to FFmpeg. That
 //! abort-on-crafted-stream behaviour is the stated residual risk of enabling
@@ -60,16 +68,17 @@
 //! # What Vulkan needs that cros-codecs does not expose (Phase 2 gaps)
 //!
 //! Mirrored here: the full `ProfileTierLevel`, SPS/PPS scalars, scaling lists, SPS
-//! short-term/long-term sets, slice-header fields (RPS indices, long-term entries,
-//! collocated picture, QP deltas, deblocking, entry points, pred-weight table),
-//! per-slice `segment_address` + header extent accounting, and the resolved
+//! short-term/long-term sets, slice-header fields (RPS indices and long-term entries for
+//! the picture; collocated picture, QP deltas, deblocking, entry points and pred-weight
+//! table for each slice), `segment_address` + header extent accounting, and the resolved
 //! sub-layer `max_dec_pic_buffering_minus1` for the picture's temporal id.
 //! Not exposed by cros (or deliberately not mirrored), so a `vk_decode` builder must
 //! construct or refuse them:
 //!
 //! - Resolved reference picture lists (RefPicList0/1 entries as DPB slots/POCs):
 //!   cros gives RPS deltas + used-by flags, list-modification entries, active counts
-//!   and the collocated index; list construction is the DPB's job (as for H.264).
+//!   and the collocated index; [`active_references`] says which entries of the set each
+//!   list names, and the DPB finds the pictures.
 //! - The full POC MSB: derived in `poc.rs` from `slice_pic_order_cnt_lsb` with the
 //!   simplified `PrevTid0Pic` handling documented there.
 //! - `num_padding_bytes` and the exact slice-data feed offset: not exposed; the
@@ -91,6 +100,9 @@
 //!   counts at or under 16 mirror normally (see the residual-risk note).
 
 use std::borrow::Cow;
+use std::sync::Arc;
+
+use smallvec::SmallVec;
 
 use cros_codecs::codec::h265::parser::{
     Nalu, NaluHeader, NaluType, Parser as CrosParser, Pps as CrosPps,
@@ -103,12 +115,16 @@ use super::poc::HevcPocState;
 use super::types::{
     Codec, HevcParams, HevcPictureInfo, HevcPpsRangeExtension, HevcPpsSccExtension,
     HevcPredWeightTable, HevcProfileTierLevel, HevcRefPicListModification, HevcScalingLists,
-    HevcShortTermRefPicSet, HevcSliceInfo, HevcSpsRangeExtension, HevcSpsSccExtension,
-    HevcVpsParams, HevcVuiParams, ParseError, SliceKind,
+    HevcShortTermRefPicSet, HevcSliceHeader, HevcSliceInfo, HevcSpsRangeExtension,
+    HevcSpsSccExtension, HevcVpsParams, HevcVuiParams, ParseError, SliceKind,
 };
 
 /// Upper bound on slice segments per picture accepted in one access unit (as `h264.rs`).
 const MAX_SLICES_PER_PICTURE: usize = 4096;
+
+/// Largest VPS to parse. A real one takes some 30 bytes. cros keeps more than 7 KB for each
+/// timing entry a VPS lists in as little as 4 bits, so 1 MB of them asks for 16 GB.
+const MAX_VPS_BYTES: usize = 4096;
 
 /// HEVC Table 7-5 default 4x4 scaling list.
 pub(crate) const HEVC_DEFAULT_SCALING_LIST_4X4: [u8; 16] = [16; 16];
@@ -183,6 +199,84 @@ pub(super) fn long_term_used(info: &HevcPictureInfo, index: usize) -> bool {
         .unwrap_or(false)
 }
 
+/// What each reference list of a slice names (H.265 §8.3.4), as positions among the pictures
+/// the reference picture set lets this one predict from, counted in the set's order: used
+/// short-term pictures before this one, those after it, long-term ones.
+pub(super) fn active_references(
+    info: &HevcPictureInfo,
+    header: &HevcSliceHeader,
+) -> [SmallVec<[u8; 16]>; 2] {
+    let set = &info.short_term_ref_pic_set;
+    let count = |used: &[bool]| used.iter().filter(|&&used| used).count() as u8;
+    let before = count(&set.used_by_curr_pic_s0);
+    let later = before + count(&set.used_by_curr_pic_s1);
+    let long_term = usize::from(info.num_long_term_sps) + usize::from(info.num_long_term_pics);
+    let long_term = (0..long_term).filter(|&index| long_term_used(info, index));
+    let total = later + long_term.count() as u8;
+    let mut lists = <[SmallVec<[u8; 16]>; 2]>::default();
+    let used_lists = match header.slice_type {
+        SliceKind::B => 2,
+        SliceKind::P => 1,
+        _ => 0,
+    };
+    if total == 0 {
+        return lists;
+    }
+    let modification = &header.ref_pic_list_modification;
+    for (index, list) in lists[..used_lists].iter_mut().enumerate() {
+        // The set as this list first has it: list 1 starts with the later pictures.
+        let (first, second, active_minus1, entries) = if index == 0 {
+            (
+                0..before,
+                before..later,
+                header.num_ref_idx_l0_active_minus1,
+                modification
+                    .ref_pic_list_modification_flag_l0
+                    .then_some(&modification.list_entry_l0),
+            )
+        } else {
+            (
+                before..later,
+                0..before,
+                header.num_ref_idx_l1_active_minus1,
+                modification
+                    .ref_pic_list_modification_flag_l1
+                    .then_some(&modification.list_entry_l1),
+            )
+        };
+        let initial: SmallVec<[u8; 16]> = first.chain(second).chain(later..total).collect();
+        for entry in 0..=usize::from(active_minus1) {
+            let entry = entries.map_or(entry, |entries| {
+                entries.get(entry).map_or(0, |&entry| entry as usize)
+            });
+            // A list longer than the set starts over.
+            list.push(initial[entry % initial.len()]);
+        }
+    }
+    lists
+}
+
+/// Bit `n` is set when a slice predicts from picture `n` of the reference picture set, counted
+/// as in [`active_references`]. An encoder may list pictures as usable that no slice reads, so
+/// one of those may have been lost.
+pub(super) fn needed_references(info: &HevcPictureInfo) -> u64 {
+    if info
+        .params
+        .pps_scc_extension
+        .as_ref()
+        .is_some_and(|scc| scc.curr_pic_ref_enabled_flag)
+    {
+        // The lists also name the picture itself, which `active_references` leaves out.
+        return u64::MAX;
+    }
+    info.slices
+        .iter()
+        .filter(|slice| !slice.dependent_slice_segment_flag)
+        .flat_map(|slice| active_references(info, &slice.header))
+        .flatten()
+        .fold(0, |needed, position| needed | 1 << position)
+}
+
 /// Derive the full POC when the picture identifies the long-term reference's
 /// MSB cycle. The parser has already accumulated the deltas (H.265 7-52).
 /// Without a cycle, match the LSB against retained pictures in the DPB.
@@ -198,6 +292,23 @@ pub(super) fn long_term_poc(info: &HevcPictureInfo, index: usize) -> Option<i32>
     let cycle = i64::from(*info.delta_poc_msb_cycle_lt.get(index)?);
     let msb = i64::from(info.poc) - i64::from(info.pic_order_cnt_lsb);
     i32::try_from(msb - (cycle << bits) + i64::from(long_term_lsb_lt(info, index))).ok()
+}
+
+/// The entry points cros's slice header holds (`h265/parser.rs`, `entry_point_offset_minus1`).
+const CROS_ENTRY_POINTS: u32 = 32;
+
+/// The most entry points a slice header may signal under `pps` (H.265 §7.4.7.1).
+fn max_entry_points(pps: &CrosPps) -> u32 {
+    let rows = pps.sps.pic_height_in_ctbs_y;
+    let tile_columns = u32::from(pps.num_tile_columns_minus1) + 1;
+    let tile_rows = u32::from(pps.num_tile_rows_minus1) + 1;
+    let subsets = match (pps.tiles_enabled_flag, pps.entropy_coding_sync_enabled_flag) {
+        (false, false) => 1,
+        (false, true) => rows,
+        (true, false) => tile_columns * tile_rows,
+        (true, true) => tile_columns.saturating_mul(rows),
+    };
+    subsets.saturating_sub(1)
 }
 
 /// Stateful HEVC parser: parameter sets register as their NAL units are seen and stay
@@ -348,6 +459,13 @@ impl HevcParser {
                     // drives both guards below: the long-term refusal before
                     // cros, and first-segment selection after it.
                     let slice_head = slice_first_and_pps_id(&au[nal_range.clone()], is_irap);
+                    if slice_head
+                        .and_then(|(_, pps_id)| u8::try_from(pps_id).ok())
+                        .and_then(|pps_id| self.cros.get_pps(pps_id))
+                        .is_some_and(|pps| max_entry_points(pps) > CROS_ENTRY_POINTS)
+                    {
+                        return Err(ParseError::Unsupported("HEVC with over 32 entry points"));
+                    }
                     // Slice long-term panic guard (module header): never hand
                     // cros a slice signalling more long-term entries than its
                     // [16] slice arrays hold (panic=abort) — a header walk
@@ -402,7 +520,14 @@ impl HevcParser {
                         .collect();
                     let entry_point_offsets =
                         cumulative_entry_point_offsets(&entry_point_offset_minus1);
+                    let slice_header = match slices.last() {
+                        Some(continued) if header.dependent_slice_segment_flag => {
+                            Arc::clone(&continued.header)
+                        }
+                        _ => Arc::new(self.slice_header(header)),
+                    };
                     slices.push(HevcSliceInfo {
+                        header: slice_header,
                         nal_range,
                         segment_address: header.segment_address,
                         first_slice_segment_in_pic_flag: header.first_slice_segment_in_pic_flag,
@@ -447,12 +572,6 @@ impl HevcParser {
         };
         let params = self.active_params(first.pic_parameter_set_id)?;
         let temporal_id = first.temporal_id_plus1.saturating_sub(1);
-        let slice_type_raw = first.header.type_ as u8;
-        let slice_type = match first.header.type_ {
-            CrosSliceType::B => SliceKind::B,
-            CrosSliceType::P => SliceKind::P,
-            CrosSliceType::I => SliceKind::I,
-        };
         let poc = self.poc.compute(
             params.log2_max_pic_order_cnt_lsb_minus4,
             if first.is_idr {
@@ -460,7 +579,8 @@ impl HevcParser {
             } else {
                 Some(u32::from(first.header.pic_order_cnt_lsb))
             },
-            temporal_id,
+            // Leading pictures (RADL and RASL) are NAL types 6 to 9.
+            temporal_id == 0 && first.is_reference && !(6..=9).contains(&first.nal_unit_type),
             first.is_idr,
         );
         // The current picture's RPS: the SPS set it names, or the set signalled
@@ -547,18 +667,9 @@ impl HevcParser {
         } else {
             Some(0)
         };
-        let pred_weight = pred_weight_table(&params, slice_type, &first.header.pred_weight_table);
         let max_dec_pic_buffering_minus1 = u32::from(params.max_dec_pic_buffering_minus1[sublayer]);
         let max_num_reorder_pics = u32::from(params.max_num_reorder_pics[sublayer]);
         let max_latency_increase_plus1 = u32::from(params.max_latency_increase_plus1[sublayer]);
-        let num_entry_point_offsets = first.header.num_entry_point_offsets;
-        let entry_point_offset_minus1: Vec<u32> = first
-            .header
-            .entry_point_offset_minus1
-            .iter()
-            .take(usize::try_from(num_entry_point_offsets).unwrap_or(usize::MAX))
-            .copied()
-            .collect();
         Ok(HevcPictureInfo {
             codec: Codec::Hevc,
             params,
@@ -568,8 +679,6 @@ impl HevcParser {
             nal_unit_type: first.nal_unit_type,
             nuh_layer_id: first.nuh_layer_id,
             temporal_id_plus1: first.temporal_id_plus1,
-            slice_type,
-            slice_type_raw,
             is_idr: first.is_idr,
             is_irap: first.is_irap,
             is_reference: first.is_reference,
@@ -626,53 +735,56 @@ impl HevcParser {
                 .copied()
                 .collect(),
             temporal_mvp_enabled_flag: first.header.temporal_mvp_enabled_flag,
-            sao_luma_flag: first.header.sao_luma_flag,
-            sao_chroma_flag: first.header.sao_chroma_flag,
-            num_ref_idx_active_override_flag: first.header.num_ref_idx_active_override_flag,
-            num_ref_idx_l0_active_minus1: first.header.num_ref_idx_l0_active_minus1,
-            num_ref_idx_l1_active_minus1: first.header.num_ref_idx_l1_active_minus1,
-            ref_pic_list_modification: HevcRefPicListModification {
-                ref_pic_list_modification_flag_l0: first
-                    .header
-                    .ref_pic_list_modification
-                    .ref_pic_list_modification_flag_l0,
-                list_entry_l0: first.header.ref_pic_list_modification.list_entry_l0,
-                ref_pic_list_modification_flag_l1: first
-                    .header
-                    .ref_pic_list_modification
-                    .ref_pic_list_modification_flag_l1,
-                list_entry_l1: first.header.ref_pic_list_modification.list_entry_l1,
-            },
-            mvd_l1_zero_flag: first.header.mvd_l1_zero_flag,
-            cabac_init_flag: first.header.cabac_init_flag,
-            collocated_from_l0_flag: first.header.collocated_from_l0_flag,
-            collocated_ref_idx: first.header.collocated_ref_idx,
-            pred_weight_table: pred_weight,
-            five_minus_max_num_merge_cand: first.header.five_minus_max_num_merge_cand,
-            use_integer_mv_flag: first.header.use_integer_mv_flag,
-            slice_qp_delta: first.header.qp_delta,
-            slice_cb_qp_offset: first.header.cb_qp_offset,
-            slice_cr_qp_offset: first.header.cr_qp_offset,
-            slice_act_y_qp_offset: first.header.slice_act_y_qp_offset,
-            slice_act_cb_qp_offset: first.header.slice_act_cb_qp_offset,
-            slice_act_cr_qp_offset: first.header.slice_act_cr_qp_offset,
-            cu_chroma_qp_offset_enabled_flag: first.header.cu_chroma_qp_offset_enabled_flag,
-            deblocking_filter_override_flag: first.header.deblocking_filter_override_flag,
-            deblocking_filter_disabled_flag: first.header.deblocking_filter_disabled_flag,
-            beta_offset_div2: first.header.beta_offset_div2,
-            tc_offset_div2: first.header.tc_offset_div2,
-            loop_filter_across_slices_enabled_flag: first
-                .header
-                .loop_filter_across_slices_enabled_flag,
-            num_entry_point_offsets,
-            offset_len_minus1: first.header.offset_len_minus1,
-            entry_point_offset_minus1,
             max_dec_pic_buffering_minus1,
             max_num_reorder_pics,
             max_latency_increase_plus1,
             slices,
             sei,
         })
+    }
+
+    fn slice_header(&self, header: &CrosSliceHeader) -> HevcSliceHeader {
+        let pps = self.cros.get_pps(header.pic_parameter_set_id);
+        let (slice_type, weighted) = match header.type_ {
+            CrosSliceType::B => (
+                SliceKind::B,
+                pps.is_some_and(|pps| pps.weighted_bipred_flag),
+            ),
+            CrosSliceType::P => (SliceKind::P, pps.is_some_and(|pps| pps.weighted_pred_flag)),
+            CrosSliceType::I => (SliceKind::I, false),
+        };
+        let lists = &header.ref_pic_list_modification;
+        HevcSliceHeader {
+            slice_type,
+            sao_luma_flag: header.sao_luma_flag,
+            sao_chroma_flag: header.sao_chroma_flag,
+            num_ref_idx_l0_active_minus1: header.num_ref_idx_l0_active_minus1,
+            // Cros gives a P slice the PPS default.
+            num_ref_idx_l1_active_minus1: if slice_type == SliceKind::B {
+                header.num_ref_idx_l1_active_minus1
+            } else {
+                0
+            },
+            ref_pic_list_modification: HevcRefPicListModification {
+                ref_pic_list_modification_flag_l0: lists.ref_pic_list_modification_flag_l0,
+                list_entry_l0: lists.list_entry_l0.clone(),
+                ref_pic_list_modification_flag_l1: lists.ref_pic_list_modification_flag_l1,
+                list_entry_l1: lists.list_entry_l1.clone(),
+            },
+            mvd_l1_zero_flag: header.mvd_l1_zero_flag,
+            cabac_init_flag: header.cabac_init_flag,
+            collocated_from_l0_flag: header.collocated_from_l0_flag,
+            collocated_ref_idx: header.collocated_ref_idx,
+            pred_weight_table: weighted.then(|| pred_weight_table(&header.pred_weight_table)),
+            five_minus_max_num_merge_cand: header.five_minus_max_num_merge_cand,
+            slice_qp_delta: header.qp_delta,
+            slice_cb_qp_offset: header.cb_qp_offset,
+            slice_cr_qp_offset: header.cr_qp_offset,
+            deblocking_filter_disabled_flag: header.deblocking_filter_disabled_flag,
+            beta_offset_div2: header.beta_offset_div2,
+            tc_offset_div2: header.tc_offset_div2,
+            loop_filter_across_slices_enabled_flag: header.loop_filter_across_slices_enabled_flag,
+        }
     }
 
     /// The cached session parameters for `pps_id`, rebuilding from the registered
@@ -735,8 +847,14 @@ fn prevalidate_into(
         }
         spans.push((start_code_offset, nalu_offset, end));
         sei.observe_hevc(payload);
+        if framing::hevc_nal_type(payload) == Some(32) && payload.len() > MAX_VPS_BYTES {
+            return Err(ParseError::Malformed(
+                "HEVC VPS is larger than any stream needs".into(),
+            ));
+        }
         validate_sub_layer_count(payload)?;
         validate_pps_tile_counts(payload)?;
+        validate_predicted_lists(payload)?;
     }
     Ok(sei)
 }
@@ -887,6 +1005,18 @@ impl<'a> RbspBits<'a> {
 /// not enable tiles or the RBSP ends first — both pass through to cros's own handling.
 fn pps_tile_counts(payload: &[u8]) -> Option<(u32, u32)> {
     let mut r = RbspBits::new(payload);
+    walk_pps_to_tiles(&mut r)?;
+    if r.bit()? == 0 {
+        return None; // tiles_enabled_flag clear: no tile fields follow
+    }
+    r.bit()?; // entropy_coding_sync_enabled_flag
+    let columns = r.ue()?;
+    let rows = r.ue()?;
+    Some((columns, rows))
+}
+
+/// The PPS fields before `tiles_enabled_flag`.
+fn walk_pps_to_tiles(r: &mut RbspBits<'_>) -> Option<()> {
     r.ue()?; // pic_parameter_set_id
     r.ue()?; // seq_parameter_set_id
     r.bit()?; // dependent_slice_segments_enabled_flag
@@ -908,13 +1038,7 @@ fn pps_tile_counts(payload: &[u8]) -> Option<(u32, u32)> {
     r.bit()?; // weighted_pred_flag
     r.bit()?; // weighted_bipred_flag
     r.bit()?; // transquant_bypass_enabled_flag
-    if r.bit()? == 0 {
-        return None; // tiles_enabled_flag clear: no tile fields follow
-    }
-    r.bit()?; // entropy_coding_sync_enabled_flag
-    let columns = r.ue()?;
-    let rows = r.ue()?;
-    Some((columns, rows))
+    Some(())
 }
 
 /// cros indexes `column_width_minus1[num_tile_columns_minus1]` (19 entries) and
@@ -936,6 +1060,189 @@ fn validate_pps_tile_counts(payload: &[u8]) -> Result<(), ParseError> {
         )));
     }
     Ok(())
+}
+
+/// Refuses an SPS or PPS whose scaling lists or reference sets are predicted from entries
+/// that do not exist: cros indexes its arrays with them unchecked. As for the tile counts,
+/// a NAL that ends before those fields passes through to the parser's own error.
+fn validate_predicted_lists(payload: &[u8]) -> Result<(), ParseError> {
+    let fit = match framing::hevc_nal_type(payload) {
+        Some(33) => sps_lists_fit(payload),
+        Some(34) => pps_scaling_lists_fit(payload),
+        _ => return Ok(()),
+    };
+    if fit == Some(false) {
+        return Err(ParseError::Malformed(
+            "HEVC scaling list or reference set is predicted from outside the parser's arrays"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Walks an SPS to its scaling lists and short-term reference sets, in cros's `parse_sps`
+/// order. `max_sub_layers_minus1` was checked before.
+fn sps_lists_fit(payload: &[u8]) -> Option<bool> {
+    /// Profile space, tier, profile, compatibility and constraint flags of one layer.
+    const PROFILE_BITS: usize = 88;
+    const LEVEL_BITS: usize = 8;
+    let mut r = RbspBits::new(payload);
+    r.bits(4)?; // sps_video_parameter_set_id
+    let sub_layers = r.bits(3)?; // sps_max_sub_layers_minus1
+    r.bit()?; // sps_temporal_id_nesting_flag
+    r.bits(PROFILE_BITS + LEVEL_BITS)?;
+    let mut present = 0;
+    for _ in 0..sub_layers {
+        r.bit()?; // sub_layer_profile_present_flag
+        present += r.bit()?; // sub_layer_level_present_flag, which cros reads both fields by
+    }
+    if sub_layers > 0 {
+        r.bits(2 * (8 - sub_layers as usize))?; // reserved_zero_2bits
+    }
+    for _ in 0..present {
+        r.bits(PROFILE_BITS + LEVEL_BITS)?;
+    }
+    r.ue()?; // sps_seq_parameter_set_id
+    if r.ue()? == 3 {
+        r.bit()?; // separate_colour_plane_flag
+    }
+    r.ue()?; // pic_width_in_luma_samples
+    r.ue()?; // pic_height_in_luma_samples
+    if r.bit()? == 1 {
+        for _ in 0..4 {
+            r.ue()?; // conf_win_*_offset
+        }
+    }
+    for _ in 0..3 {
+        r.ue()?; // bit depths, log2_max_pic_order_cnt_lsb_minus4
+    }
+    let ordering_infos = if r.bit()? == 1 { sub_layers + 1 } else { 1 };
+    for _ in 0..3 * ordering_infos {
+        r.ue()?; // sps_max_dec_pic_buffering_minus1 and the two after it
+    }
+    for _ in 0..6 {
+        r.ue()?; // coding and transform block sizes, transform hierarchy depths
+    }
+    // scaling_list_enabled_flag, sps_scaling_list_data_present_flag
+    if r.bit()? == 1 && r.bit()? == 1 && !scaling_lists_fit(&mut r)? {
+        return Some(false);
+    }
+    r.bits(2)?; // amp_enabled_flag, sample_adaptive_offset_enabled_flag
+    if r.bit()? == 1 {
+        r.bits(8)?; // pcm_sample_bit_depth_*_minus1
+        r.ue()?; // log2_min_pcm_luma_coding_block_size_minus3
+        r.ue()?; // log2_diff_max_min_pcm_luma_coding_block_size
+        r.bit()?; // pcm_loop_filter_disabled_flag
+    }
+    short_term_sets_fit(&mut r)
+}
+
+/// Walks a PPS to its scaling lists. [`validate_pps_tile_counts`] bounded the tile counts.
+fn pps_scaling_lists_fit(payload: &[u8]) -> Option<bool> {
+    let mut r = RbspBits::new(payload);
+    walk_pps_to_tiles(&mut r)?;
+    let tiles = r.bit()? == 1;
+    r.bit()?; // entropy_coding_sync_enabled_flag
+    if tiles {
+        let sizes = r.ue()?.saturating_add(r.ue()?);
+        if r.bit()? == 0 {
+            for _ in 0..sizes {
+                r.ue()?; // column_width_minus1[], row_height_minus1[]
+            }
+        }
+        r.bit()?; // loop_filter_across_tiles_enabled_flag
+    }
+    r.bit()?; // pps_loop_filter_across_slices_enabled_flag
+    if r.bit()? == 1 {
+        r.bit()?; // deblocking_filter_override_enabled_flag
+        if r.bit()? == 0 {
+            r.se()?; // pps_beta_offset_div2
+            r.se()?; // pps_tc_offset_div2
+        }
+    }
+    if r.bit()? == 0 {
+        return Some(true); // pps_scaling_list_data_present_flag
+    }
+    scaling_lists_fit(&mut r)
+}
+
+/// `scaling_list_data()`: cros copies a predicted matrix from `matrixId - delta` without
+/// checking that it exists.
+fn scaling_lists_fit(r: &mut RbspBits<'_>) -> Option<bool> {
+    for size_id in 0..4 {
+        let step = if size_id == 3 { 3 } else { 1 };
+        for matrix_id in (0..6).step_by(step) {
+            if r.bit()? == 0 {
+                let delta = r.ue()? as usize; // scaling_list_pred_matrix_id_delta
+                if delta > matrix_id / step {
+                    return Some(false);
+                }
+            } else {
+                let coefficients = (16_i32 << (2 * size_id)).min(64);
+                let dc = i32::from(size_id > 1);
+                for _ in 0..coefficients + dc {
+                    r.se()?;
+                }
+            }
+        }
+    }
+    Some(true)
+}
+
+/// The SPS's `st_ref_pic_set()`s: each may be predicted from the one before and be one picture
+/// longer, and cros reads a predicted set's flags into 64 entries. HEVC allows 16 pictures.
+fn short_term_sets_fit(r: &mut RbspBits<'_>) -> Option<bool> {
+    const MAX_PICTURES: usize = 16;
+    let sets = r.ue()?; // num_short_term_ref_pic_sets
+    let mut negative: Vec<i32> = Vec::new();
+    let mut positive: Vec<i32> = Vec::new();
+    for index in 0..sets.min(64) {
+        // inter_ref_pic_set_prediction_flag
+        if index > 0 && r.bit()? == 1 {
+            let backwards = r.bit()? == 1; // delta_rps_sign
+            let distance = r.ue()?.min(32_767) as i32 + 1; // abs_delta_rps_minus1
+            let delta = if backwards { -distance } else { distance };
+            let mut kept = |pocs: &[i32]| {
+                let mut moved = Vec::with_capacity(pocs.len());
+                for poc in pocs {
+                    // used_by_curr_pic_flag, else use_delta_flag
+                    if r.bit()? == 1 || r.bit()? == 1 {
+                        moved.push(poc + delta);
+                    }
+                }
+                Some(moved)
+            };
+            let from_negative = kept(&negative)?;
+            let from_positive = kept(&positive)?;
+            let own = kept(&[0])?;
+            // HEVC (7-61) and (7-62): in order of distance from the picture.
+            let backward = from_positive.iter().rev().chain(&own).chain(&from_negative);
+            let forward = from_negative.iter().rev().chain(&own).chain(&from_positive);
+            negative = backward.copied().filter(|&poc| poc < 0).collect();
+            positive = forward.copied().filter(|&poc| poc > 0).collect();
+        } else {
+            let counts = [r.ue()?, r.ue()?]; // num_negative_pics, num_positive_pics
+            if counts[0].saturating_add(counts[1]) as usize > MAX_PICTURES {
+                return Some(false);
+            }
+            for (pocs, count, sign) in [
+                (&mut negative, counts[0], -1),
+                (&mut positive, counts[1], 1),
+            ] {
+                pocs.clear();
+                let mut poc = 0;
+                for _ in 0..count {
+                    poc += sign * (r.ue()?.min(32_767) as i32 + 1); // delta_poc_s*_minus1
+                    r.bit()?; // used_by_curr_pic_s*_flag
+                    pocs.push(poc);
+                }
+            }
+        }
+        if negative.len() + positive.len() > MAX_PICTURES {
+            return Some(false);
+        }
+    }
+    Some(true)
 }
 
 /// The `(first_slice_segment_in_pic_flag, pic_parameter_set_id)` a slice
@@ -1154,13 +1461,9 @@ fn sublayer_index(params: &HevcParams, temporal_id: u8) -> usize {
 /// The pred-weight table, present only when weighted prediction applies to this
 /// slice type (the same condition cros uses to parse it).
 fn pred_weight_table(
-    params: &HevcParams,
-    slice_type: SliceKind,
     table: &cros_codecs::codec::h265::parser::PredWeightTable,
-) -> Option<HevcPredWeightTable> {
-    let applies = (params.weighted_pred_flag && slice_type == SliceKind::P)
-        || (params.weighted_bipred_flag && slice_type == SliceKind::B);
-    applies.then_some(HevcPredWeightTable {
+) -> HevcPredWeightTable {
+    HevcPredWeightTable {
         luma_log2_weight_denom: table.luma_log2_weight_denom,
         delta_chroma_log2_weight_denom: table.delta_chroma_log2_weight_denom,
         chroma_log2_weight_denom: table.chroma_log2_weight_denom,
@@ -1176,7 +1479,7 @@ fn pred_weight_table(
         luma_offset_l1: table.luma_offset_l1,
         delta_chroma_weight_l1: table.delta_chroma_weight_l1,
         delta_chroma_offset_l1: table.delta_chroma_offset_l1,
-    })
+    }
 }
 
 /// Cumulative entry-point positions from the signalled
@@ -1502,7 +1805,7 @@ fn build_params(sps: &CrosSps, pps: &CrosPps) -> Result<HevcParams, ParseError> 
             palette_predictor_initializer: ext.palette_predictor_initializer,
         }
     });
-    Ok(HevcParams {
+    Ok(HevcParams::new(crate::native_decode::types::HevcParamSet {
         vps,
         video_parameter_set_id: sps.video_parameter_set_id,
         sps_id: sps.seq_parameter_set_id,
@@ -1700,7 +2003,7 @@ fn build_params(sps: &CrosSps, pps: &CrosPps) -> Result<HevcParams, ParseError> 
         pps_range_extension,
         pps_scc_extension_flag: pps.scc_extension_flag,
         pps_scc_extension,
-    })
+    }))
 }
 
 fn map_vps(vps: &CrosVps) -> HevcVpsParams {

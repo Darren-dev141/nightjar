@@ -41,6 +41,7 @@ public final class HdrBitstream {
     public static int queuedLength(boolean dolbyVision, ByteBuffer data, int length) {
         if (!dolbyVision) return length;
         int end = length;
+        while (end >= 8 && data.getLong(end - 8) == 0) end -= 8;
         while (end > 0 && data.get(end - 1) == 0) {
             end--;
         }
@@ -80,8 +81,19 @@ public final class HdrBitstream {
     /** {@link #rpuQueuedLength(byte[], int)} for a frame handed over in place. */
     public static int rpuQueuedLength(ByteBuffer data, int length) {
         int end = queuedLength(true, data, length);
-        for (int i = end - 4; i >= Math.max(0, end - RPU_SEARCH_BYTES); i--) {
-            if (data.get(i) == 0 && data.get(i + 1) == 0 && data.get(i + 2) == 1) return isRpu(data.get(i + 3)) ? end : -1;
+        int first = Math.max(0, end - RPU_SEARCH_BYTES);
+        int i = end - 4;
+        while (i >= first) {
+            if (i - first >= 7 && !containsZero(data.getLong(i - 7))) {
+                i -= 8;
+                continue;
+            }
+            int stop = Math.max(i - 7, first);
+            for (; i >= stop; i--) {
+                if (data.get(i) == 0 && data.get(i + 1) == 0 && data.get(i + 2) == 1) {
+                    return isRpu(data.get(i + 3)) ? end : -1;
+                }
+            }
         }
         return -1;
     }
@@ -267,9 +279,30 @@ public final class HdrBitstream {
         return -1;
     }
 
+    // Subtraction sets a high bit in a previously low byte iff the word has a
+    // zero byte, in either byte order. Check candidate start positions in groups
+    // of eight, allowing the rest of the start code to cross the word boundary.
+    private static boolean containsZero(long word) {
+        return ((word - 0x0101010101010101L) & ~word & 0x8080808080808080L) != 0;
+    }
+
     static int startCode(ByteBuffer data, int from, int length) {
-        for (int i = from; i + 2 < length; i++) {
-            if (data.get(i) == 0 && data.get(i + 1) == 0 && data.get(i + 2) == 1) return i;
+        // The common case is a three- or four-byte start code at the buffer head.
+        int i = from;
+        int end = length - 2;
+        if (i < end && data.get(i) == 0 && data.get(i + 1) == 0) {
+            if (data.get(i + 2) == 1) return i;
+            if (i + 1 < end && data.get(i + 2) == 0 && data.get(i + 3) == 1) return i + 1;
+        }
+        while (i < end) {
+            if (end - i >= 8 && !containsZero(data.getLong(i))) {
+                i += 8;
+                continue;
+            }
+            int stop = i + Math.min(8, end - i);
+            for (; i < stop; i++) {
+                if (data.get(i) == 0 && data.get(i + 1) == 0 && data.get(i + 2) == 1) return i;
+            }
         }
         return -1;
     }

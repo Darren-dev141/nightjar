@@ -1863,8 +1863,10 @@ mod device_loss_tests {
                 monitor_resume: false,
             },
             resume: false,
+            reconnecting: false,
             negotiated_packet_size: 0,
             join: false,
+            joined: false,
             small_stream_input_only: false,
             mic_only: false,
             settings,
@@ -1913,6 +1915,7 @@ mod device_loss_tests {
         let mut dialog = Dialog::ConfirmReplace {
             app: "Elden Ring".into(),
             running: "Desktop".into(),
+            played_on: None,
         };
         let mut lost = Vec::new();
 

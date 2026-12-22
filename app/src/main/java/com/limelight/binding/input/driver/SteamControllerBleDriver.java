@@ -1627,10 +1627,17 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
             if (!announced) {
                 announced = true;
                 announceNow = true;
+                // A level read before the pad was announced reached nobody: read it again.
+                if (handler != null && batteryChar != null) {
+                    handler.removeCallbacks(batteryRead);
+                    handler.postDelayed(batteryRead, BATTERY_READ_DELAY_MS);
+                }
             }
         }
         if (announceNow) {
             forgetTouches();
+            // The host made a new pad, so it needs the level even when it has not changed.
+            resetBatteryState();
             LimeLog.info("SteamControllerBle: ready, reporting as LI_CTYPE_STEAM");
             notifyDeviceAdded();
         }
@@ -2072,6 +2079,13 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
             if (stopped || gatt == null || writeChar == null) {
                 continue;
             }
+            if (activeRumbleReport != null && rumbleDeadlineMs == Long.MAX_VALUE) {
+                // Steam haptics take over from an ordinary rumble. Its zero would be ignored from
+                // here on, so nothing else would stop it.
+                handler.removeCallbacks(rumbleRefresh);
+                activeRumbleReport = null;
+                enqueueOutput(SteamController2026Driver.buildRumbleReport((short) 0, (short) 0));
+            }
             if (copy[0] == SteamController2026Driver.HAPTIC_RUMBLE_ID) {
                 handler.removeCallbacks(rumbleRefresh);
                 if (stopKey(copy, true) >= 0) {
@@ -2146,7 +2160,8 @@ public class SteamControllerBleDriver extends AbstractSteamController2026Driver 
                 return;
             }
             activeRumbleReport = SteamController2026Driver.buildRumbleReport(lowFreqMotor, highFreqMotor);
-            rumbleDeadlineMs = SystemClock.uptimeMillis() + RUMBLE_HOLD_MS;
+            // Hosts send ordinary rumble only when it changes, so it lasts until they send zero.
+            rumbleDeadlineMs = Long.MAX_VALUE;
             rumbleRefresh.run();
         });
     }

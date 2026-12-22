@@ -4,6 +4,7 @@
     <string name="addpc_scan_code">Scan a pairing code</string>
     <string name="addpc_qr_hint">Show the pairing QR code on the PC’s Devices page and scan it to add and pair the PC at once.</string>
     <string name="addpc_qr_invalid">This is not a valid pairing code. Show a new QR code on the PC and scan it again.</string>
+    <string name="addpc_link_ended">Android restarted this screen before it was done. If the PC is not on your list, open the link again or scan a new QR code.</string>
     <string name="pair_link_address">Address: %1$s</string>
     <string name="addpc_qr_camera_denied">Scanning needs the camera. Allow it in Android’s settings for this app, or type the PC’s address.</string>
     <string name="addpc_qr_paired">PC added and paired</string>

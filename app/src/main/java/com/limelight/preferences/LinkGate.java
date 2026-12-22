@@ -76,6 +76,10 @@ public final class LinkGate {
         confirmed = link;
     }
 
+    static synchronized boolean hasConfirmed() {
+        return confirmed != null;
+    }
+
     static synchronized String takeConfirmed() {
         String link = confirmed;
         confirmed = null;

@@ -24,6 +24,14 @@ public class ThermalMonitorTest {
     }
 
     @Test
+    public void thePhoneCountsAsSlowedDownOnlyOnceItIs() {
+        assertEquals(false, ThermalMonitor.throttles(0.95f, PowerManager.THERMAL_STATUS_MODERATE));
+        assertEquals(false, ThermalMonitor.throttles(Float.NaN, PowerManager.THERMAL_STATUS_MODERATE));
+        assertEquals(true, ThermalMonitor.throttles(1f, PowerManager.THERMAL_STATUS_MODERATE));
+        assertEquals(true, ThermalMonitor.throttles(Float.NaN, PowerManager.THERMAL_STATUS_SEVERE));
+    }
+
+    @Test
     public void statusAloneWorksWithoutHeadroom() {
         assertEquals(ThermalMonitor.NORMAL, ThermalMonitor.levelFor(Float.NaN, PowerManager.THERMAL_STATUS_LIGHT));
         assertEquals(ThermalMonitor.WARM, ThermalMonitor.levelFor(Float.NaN, PowerManager.THERMAL_STATUS_MODERATE));

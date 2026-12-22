@@ -1,11 +1,11 @@
-//! Unit tests for USB forwarding device selection, libusb state transitions, sliced transfers, and labels.
+//! Unit tests for USB forwarding device selection, libusb state transitions and labels.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use nightjar_core::usb::wire;
 use rusb::TransferType;
-use rusb::constants::{LIBUSB_ERROR_NO_DEVICE, LIBUSB_ERROR_PIPE, LIBUSB_ERROR_TIMEOUT, LIBUSB_SUCCESS};
+use rusb::constants::{LIBUSB_ERROR_NO_DEVICE, LIBUSB_ERROR_PIPE};
 
 use super::libusb::*;
 use super::*;
@@ -292,54 +292,6 @@ fn libusb_errors_become_usbip_ones() {
     assert_eq!(errno(rusb::constants::LIBUSB_ERROR_IO), wire::EPROTO);
     assert_eq!(rusb_errno(rusb::Error::Pipe), wire::EPIPE);
     assert_eq!(rusb_errno(rusb::Error::Timeout), wire::ETIMEDOUT);
-}
-
-#[test]
-fn a_read_keeps_what_each_slice_brought() {
-    // 64-byte packets: two slices run out after one packet each, the third ends short.
-    let mut slices = vec![(LIBUSB_ERROR_TIMEOUT, 64), (LIBUSB_ERROR_TIMEOUT, 64), (LIBUSB_SUCCESS, 10)].into_iter();
-    let mut offered = Vec::new();
-    let reply = read_sliced(512, &AtomicBool::new(false), |buffer| {
-        offered.push(buffer.len());
-        let (code, n) = slices.next().unwrap();
-        buffer[..n].fill(offered.len() as u8);
-        (code, n)
-    });
-    assert_eq!(offered, [512, 448, 384]);
-    assert_eq!(reply.status, 0);
-    assert_eq!(reply.data.len(), 138);
-    assert_eq!((reply.data[0], reply.data[64], reply.data[137]), (1, 2, 3));
-}
-
-#[test]
-fn a_waiting_read_ends_when_cancelled_or_failed() {
-    let cancelled = AtomicBool::new(false);
-    let mut calls = 0;
-    let reply = read_sliced(8, &cancelled, |_| {
-        calls += 1;
-        if calls == 3 { cancelled.store(true, Ordering::SeqCst); }
-        (LIBUSB_ERROR_TIMEOUT, 0)
-    });
-    assert_eq!((reply.status, calls), (wire::ECONNRESET, 3));
-    assert_eq!(read_sliced(8, &AtomicBool::new(false), |_| (LIBUSB_ERROR_PIPE, 0)).status, wire::EPIPE);
-}
-
-#[test]
-fn a_write_goes_on_after_a_slice_and_ends_with_the_zero_packet_asked_for() {
-    let mut sent = Vec::new();
-    let mut slices = vec![(LIBUSB_ERROR_TIMEOUT, 64), (LIBUSB_SUCCESS, 64), (LIBUSB_SUCCESS, 0)].into_iter();
-    let reply = write_sliced(&[7; 128], true, &AtomicBool::new(false), |rest| {
-        sent.push(rest.len());
-        slices.next().unwrap()
-    });
-    assert_eq!((reply.status, reply.sent), (0, 128));
-    assert_eq!(sent, [128, 64, 0]);
-    let mut calls = 0;
-    let reply = write_sliced(&[7; 10], false, &AtomicBool::new(false), |rest| { calls += 1; (LIBUSB_SUCCESS, rest.len()) });
-    assert_eq!((reply.sent, calls), (10, 1));
-    let mut calls = 0;
-    let reply = write_sliced(&[], false, &AtomicBool::new(false), |rest| { calls += 1; (LIBUSB_SUCCESS, rest.len()) });
-    assert_eq!((reply.sent, calls), (0, 1));
 }
 
 #[test]

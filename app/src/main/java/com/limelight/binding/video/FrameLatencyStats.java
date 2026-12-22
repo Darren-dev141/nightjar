@@ -412,7 +412,8 @@ class FrameLatencyStats {
         metrics.addSample(0, frame.enqueueNs, frame.inputNs);
     }
 
-    synchronized void onDecoderOutput(int index, long ptsUs, long outputNs) {
+    /** Records the output and returns its input-to-output time for the keyframe safety net. */
+    synchronized long onDecoderOutput(int index, long ptsUs, long outputNs) {
         metrics.onArtemisOutput(ptsUs, outputNs);
         Frame frame = pending.get(ptsUs);
         if (frame != null) {
@@ -424,8 +425,10 @@ class FrameLatencyStats {
             outputTable.put(index, frame);
             if (frame.inputNs > 0 && outputNs >= frame.inputNs) {
                 metrics.recordDecodedFrame(frame.inputNs, outputNs, frame.receiveNs);
+                return outputNs - frame.inputNs;
             }
         }
+        return 0;
     }
 
     void onOutputReleased(int index, long releaseNs, boolean render, boolean hasRenderCallback) {

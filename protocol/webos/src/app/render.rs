@@ -4,8 +4,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use nightjar_desktop_config::strings::notice_shown;
 use nightjar_desktop_ui::hosts_model::Art;
-use nightjar_desktop_ui::ui::{Dialog, View};
+use nightjar_desktop_ui::ui::{Dialog, View, WakingView};
 
 use super::{App, MAX_COVER_TEXTURES};
 
@@ -16,7 +17,11 @@ impl<'a> App<'a> {
             has_input: !self.input.is_empty(),
             has_waker: crate::sdl::has_waker(),
             repaint_at: self.repaint_at,
-            toast_at: self.overlay.toast.as_ref().map(|(_, at)| *at),
+            toast_until: self
+                .overlay
+                .toast
+                .as_ref()
+                .map(|(text, at)| *at + notice_shown(text)),
             shortcut_at: self.overlay.shortcut_held.as_ref().map(|(_, at)| *at),
             streaming: self.streaming(),
             launcher_awake_until: self.launcher_awake_until,
@@ -25,6 +30,8 @@ impl<'a> App<'a> {
             streaming_input: self.streaming_input(),
             mouse_active: self.pads.mouse_active(),
             guide_check_until: self.guide_check_until,
+            nav_repeat_in: self.nav_repeat.next(Instant::now()),
+            hold_ok_until: self.held_ok.until(),
             overlay_sampling: self.launcher.settings.overlay || self.overlay.open,
             overlay_sample_at: self.overlay.sample.map(|(at, ..)| at),
         }
@@ -72,8 +79,9 @@ impl<'a> App<'a> {
             hosts: &self.model,
             pads: &self.pads_view,
             connecting: self.connecting.as_ref().map(|c| c.view.clone()),
-            waking: None,
+            waking: self.waking.host().map(|id| WakingView::new(self.host_name(id))),
         };
+        self.launcher.reconnecting = self.connecting.as_ref().is_some_and(|c| c.recovering);
         let commands = self.launcher.ui(ui, view);
         self.commands.extend(commands);
     }
@@ -161,7 +169,7 @@ pub(super) struct WaitSchedule {
     pub(super) has_input: bool,
     pub(super) has_waker: bool,
     pub(super) repaint_at: Option<Instant>,
-    pub(super) toast_at: Option<Instant>,
+    pub(super) toast_until: Option<Instant>,
     pub(super) shortcut_at: Option<Instant>,
     pub(super) streaming: bool,
     pub(super) launcher_awake_until: Option<Instant>,
@@ -170,6 +178,9 @@ pub(super) struct WaitSchedule {
     pub(super) streaming_input: bool,
     pub(super) mouse_active: bool,
     pub(super) guide_check_until: Option<Instant>,
+    /// Until a held direction steps again.
+    pub(super) nav_repeat_in: Option<Duration>,
+    pub(super) hold_ok_until: Option<Instant>,
     pub(super) overlay_sampling: bool,
     pub(super) overlay_sample_at: Option<Instant>,
 }
@@ -188,8 +199,11 @@ impl WaitSchedule {
         if let Some(at) = self.repaint_at {
             cap(at.saturating_duration_since(now));
         }
-        if let Some(at) = self.toast_at {
-            cap(Duration::from_secs(4).saturating_sub(now.saturating_duration_since(at)));
+        if let Some(until) = self.toast_until {
+            cap(until.saturating_duration_since(now));
+        }
+        if let Some(until) = self.hold_ok_until {
+            cap(until.saturating_duration_since(now));
         }
         if let Some(at) = self.shortcut_at {
             cap(Duration::from_millis(80).saturating_sub(now.saturating_duration_since(at)));
@@ -198,6 +212,9 @@ impl WaitSchedule {
             && let Some(until) = self.launcher_awake_until
         {
             cap(until.saturating_duration_since(now));
+        }
+        if let Some(next) = self.nav_repeat_in {
+            cap(next);
         }
         if self.in_controller_test {
             cap(Duration::from_millis(16));

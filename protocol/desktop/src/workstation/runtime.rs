@@ -7,12 +7,12 @@
 //! teardown on focus loss, `ReleaseInput` (`Ctrl+Alt+Shift+R`), disconnect,
 //! handoff, connection loss, host end, or revocation.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File as FsFile;
 use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nightjar_core::http::native_api::workstation::{
     AttachmentTicket, FileEntrySummary, PreparedUpload, WORK_ALPN, WorkRole as WireRole,
@@ -84,6 +84,26 @@ use super::windows::{
 /// Maximum automatic retries for transient `work_video` negotiation failures (`Denied`/`Conflict`/`Unavailable`)
 /// before surfacing an explicit terminal video negotiation error without starving other channels (B1).
 const MAX_VIDEO_NEGOTIATION_RETRIES: u8 = 2;
+/// Shortest and longest wait between two keyframe requests after decode failures.
+const KEYFRAME_REQUEST_MIN: Duration = Duration::from_secs(1);
+const KEYFRAME_REQUEST_MAX: Duration = Duration::from_secs(30);
+
+/// How long to wait after a keyframe request sent `now`, or `None` while the last one
+/// still has to wait. A request briefly releases input in every window, so a window that
+/// fails again right after its fresh keyframe is asked for less and less often.
+fn next_keyframe_wait(last: Option<(Instant, Duration)>, now: Instant) -> Option<Duration> {
+    let Some((at, wait)) = last else {
+        return Some(KEYFRAME_REQUEST_MIN);
+    };
+    let elapsed = now.saturating_duration_since(at);
+    if elapsed < wait {
+        None
+    } else if elapsed < wait * 4 {
+        Some((wait * 2).min(KEYFRAME_REQUEST_MAX))
+    } else {
+        Some(KEYFRAME_REQUEST_MIN)
+    }
+}
 
 /// Bounded queue of authenticated stream ids whose RWFC cancellation could
 /// not yet be delivered on the current connection. Survives detach/reattach
@@ -496,6 +516,10 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     /// H2: Set when video packets/frames were dropped while `soft_suspended`, so refocus
     /// triggers a fresh keyframe / video renegotiation cleanly.
     video_keyframe_needed_on_resume: bool,
+    /// Windows that lost a picture and can't show another one before a keyframe.
+    lost_pictures: BTreeSet<SurfaceKey>,
+    /// Time of the last keyframe request for them and the wait after it.
+    keyframe_request: Option<(Instant, Duration)>,
     has_presented_frame: bool,
     confirmed_clipboard_access: Option<ClipboardAccess>,
     pending_clipboard_bind: Option<(ClipboardAccess, bool)>,
@@ -622,6 +646,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             desired: DesiredChannels::default(),
             soft_suspended: false,
             video_keyframe_needed_on_resume: false,
+            lost_pictures: BTreeSet::new(),
+            keyframe_request: None,
             has_presented_frame: false,
             confirmed_clipboard_access: None,
             pending_clipboard_bind: None,
@@ -1468,6 +1494,37 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.reconcile_channels();
     }
 
+    fn note_lost_picture(&mut self, surface: SurfaceKey) {
+        self.media_video.mark_idr_needed(surface);
+        self.lost_pictures.insert(surface);
+    }
+
+    /// The host sends keyframes only on request. After a lost picture, ask for one or the
+    /// window stays frozen until the next focus or layout change.
+    fn request_lost_keyframes(&mut self, now: Instant) {
+        let media_video = &self.media_video;
+        self.lost_pictures
+            .retain(|&surface| media_video.needs_idr(surface));
+        // A hidden window can't show a picture. Its keyframe can wait until it is back.
+        let visible = self.lost_pictures.iter().any(|&surface| {
+            self.windows
+                .descriptor(surface)
+                .is_some_and(|window| window.visible && !window.minimized)
+        });
+        if !visible
+            || self.soft_suspended
+            || self.desired.video
+            || self.video_terminal_error.is_some()
+            || self.has_in_flight_rwbn()
+        {
+            return;
+        }
+        if let Some(wait) = next_keyframe_wait(self.keyframe_request, now) {
+            self.keyframe_request = Some((now, wait));
+            self.request_video_renegotiation();
+        }
+    }
+
     /// Consumes a host `RWBN` kind 5/6 video reply, installs the authenticated
     /// tracks into `WindowController`, reconciles native windows (releasing overlay GUI
     /// textures BEFORE any renderer destruction, H1, and clearing all surfaces if empty),
@@ -1498,6 +1555,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 self.video_terminal_error = None;
                 self.pending_video_error_notice = None;
                 self.video_keyframe_needed_on_resume = false;
+                // The host starts every new subscription with a keyframe.
+                self.lost_pictures.clear();
                 if pending.request_gen >= self.video_request_gen {
                     self.desired.video = false;
                 }
@@ -2023,13 +2082,17 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             Err(_) => return false,
         };
         if received.request_keyframe {
-            self.media_video.mark_idr_needed(surface);
+            self.note_lost_picture(surface);
         }
         if let Some(picture) = received.picture {
             if sink.supports_async_decode() {
                 return self.enqueue_video_picture_async(picture, sink);
             }
-            return self.present_video_picture(picture, sink).is_ok();
+            let presented = self.present_video_picture(picture, sink).is_ok();
+            if !presented {
+                self.note_lost_picture(surface);
+            }
+            return presented;
         }
         true
     }
@@ -2052,7 +2115,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         };
         let Ok((track, frame, ticket)) = video.begin_present(&self.controller, picture, needs_idr)
         else {
-            self.media_video.mark_idr_needed(surface);
+            self.note_lost_picture(surface);
             return false;
         };
         let job_id = self.next_decode_job_id;
@@ -2074,7 +2137,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             true
         } else {
             video.abort_present(ticket, frame.number);
-            self.media_video.mark_idr_needed(surface);
+            self.note_lost_picture(surface);
             false
         }
     }
@@ -2114,7 +2177,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         if let Some(video) = self.video.as_mut() {
                             video.abort_present(ticket.picture, ticket.frame_number);
                         }
-                        self.media_video.mark_idr_needed(ticket.surface);
+                        self.note_lost_picture(ticket.surface);
                         if !failed_surfaces.contains(&ticket.surface) {
                             failed_surfaces.push(ticket.surface);
                         }
@@ -2130,7 +2193,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         if let Some(video) = self.video.as_mut() {
                             video.abort_present(ticket.picture, ticket.frame_number);
                         }
-                        self.media_video.mark_idr_needed(ticket.surface);
+                        self.note_lost_picture(ticket.surface);
                         continue;
                     }
                     let Some(video) = self.video.as_mut() else {
@@ -2166,7 +2229,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         self.reconcile_channels();
                         presented_any += 1;
                     } else {
-                        self.media_video.mark_idr_needed(ticket.surface);
+                        self.note_lost_picture(ticket.surface);
                         if !failed_surfaces.contains(&ticket.surface) {
                             failed_surfaces.push(ticket.surface);
                         }
@@ -2402,6 +2465,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         Ok(event)
     }
 
+    pub(super) fn recycle_video(&mut self, record: Vec<u8>) {
+        if let Some(channels) = self.channels.as_mut() {
+            channels.transport().recycle_video(record);
+        }
+    }
+
     /// Polls the live TLS `Channels` non-blockingly, routing `RWVD` video datagrams,
     /// `RWBN` video and file negotiation replies, and `RWFT` bidirectional file transfer
     /// records, and immediately triggers [`Self::handle_connection_lost_with_hook`] if the peer
@@ -2443,6 +2512,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 }
                 let _ = self.drain_decoded_video(sink);
                 self.flush_pending_file_cancels();
+                self.request_lost_keyframes(Instant::now());
                 self.reconcile_channels();
                 self.pump_file_transfers();
                 if self.transport_failed {

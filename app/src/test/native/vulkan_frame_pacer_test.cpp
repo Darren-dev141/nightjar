@@ -321,6 +321,35 @@ void testPeriodFitFollowsTheVsyncsWithGatedRefits() {
     assert(std::llabs(pacer.vsyncPeriodNs() - trueNs) < 2'000);
 }
 
+// Crossing the exact 2% limit after a long stable run (including a missed callback)
+// must still infer a change as soon as the complete detector has enough evidence.
+void testSteadyVsyncWindowKeepsTransitionHistory() {
+    constexpr int64_t mode = 10'000'000;
+    for (int direction : {-1, 1}) {
+        FramePacer pacer(PacingMode::Balanced, 60, mode, JitterBuffer::Balanced);
+        int64_t now = kStartNs;
+        pacer.trackVsync(now);
+        std::deque<int64_t> deltas;
+        bool inferred = false;
+        for (int i = 0; i < 400; ++i) {
+            int64_t delta = mode + direction * (mode / 50 + (i >= 240 ? 1 : 0));
+            if (i == 110) delta *= 2;
+            deltas.push_back(delta);
+            if (deltas.size() > 60) deltas.pop_front();
+            const auto detected = FramePacer::detectCorroboratedPeriod(deltas, mode);
+            now += delta;
+            const bool changed = pacer.trackVsync(now);
+            assert(changed == (detected > 0));
+            if (changed) {
+                assert(i >= 240);
+                inferred = true;
+                break;
+            }
+        }
+        assert(inferred);
+    }
+}
+
 // Balanced shows waiting frames in order at each stream-rate turn, jumping to the newest
 // only once three are waiting, so a burst or a stream outpacing the display sheds its
 // backlog instead of playing it stale, without discarding at matched rates (nightjar#334).
@@ -888,6 +917,7 @@ int main() {
     testJitterSkipsNothing();
     testScratchStopsGrowingAfterWarmUp();
     testPeriodFitFollowsTheVsyncsWithGatedRefits();
+    testSteadyVsyncWindowKeepsTransitionHistory();
     testBalancedShowsNewestFrameOnBurstAndHighFps();
     testBalancedSkipsNothingAtMatchedRate();
     testSmoothnessRecoversFromBurstOnOneToOneAndNonMultiple();

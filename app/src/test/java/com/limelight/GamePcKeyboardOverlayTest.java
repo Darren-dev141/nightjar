@@ -68,6 +68,16 @@ public class GamePcKeyboardOverlayTest {
         assertFalse(pcKeyboardVisible(game));
     }
 
+    /** nightjar#352: the PC keyboard is one of the three- and four-finger tap actions. */
+    @Test
+    public void aFingerTapOpensThePcKeyboard() {
+        Game game = pcKeyboardGame(new RecordingConnection());
+        Object fingers = ReflectionHelpers.getField(game.touchInput, "fingerTouch");
+        ReflectionHelpers.callInstanceMethod(fingers, "onFingerTap",
+                ReflectionHelpers.ClassParameter.from(String.class, "pc_keyboard"));
+        assertTrue(pcKeyboardVisible(game));
+    }
+
     @Test
     public void closingThePcKeyboardLetsGoOfEveryHeldAndStickyKey() {
         RecordingConnection connection = new RecordingConnection();

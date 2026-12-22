@@ -54,7 +54,12 @@ public class ConnectingPreviewTest {
             ConnectingScreen screen = ConnectingScreen.show(activity, "Racing Game", "Living room PC",
                     activity.getString(R.string.conn_establishing_title), null, () -> { });
             screen.showCover(cover);
-            if (form.equals("phone")) capture(activity, screen, form + "-starting");
+            // The longest line on the Control Center: every way at once. A reconnect, below, has none.
+            screen.showMenuHint(StreamMenuHint.text(activity,
+                    form.startsWith("tv") ? StreamMenuHint.Back.REMOTE : StreamMenuHint.Back.GESTURE, true,
+                    "Ctrl + Alt + Shift + Tab"));
+            capture(activity, screen, form + "-starting");
+            screen.showMenuHint(null);
             screen.setWord(activity.getString(R.string.lost_connection));
             screen.setDetail(activity.getString(R.string.stream_recovery_attempt, 2, 5));
             if (form.equals("phone")) capture(activity, screen, form + "-dropped");
@@ -80,6 +85,19 @@ public class ConnectingPreviewTest {
             failed.showFailure();
             capture(activity, failed, form + "-ended");
             failed.dismiss();
+            // The longest body: a stream a firewall blocks, with the ports to allow.
+            ConnectingScreen blocked = ConnectingScreen.failure(activity, "Racing Game", "Living room PC", cover,
+                    activity.getString(R.string.conn_error_title),
+                    activity.getString(R.string.startup_stream_blocked) + "\n\n"
+                            + activity.getString(R.string.check_ports_msg) + "\nTCP 48010\nUDP 47998\nUDP 47999\nUDP 48000",
+                    new ConnectingScreen.Failure() {
+                        @Override public void onTryAgain() { }
+                        @Override public void onBack() { }
+                        @Override public CharSequence testNetwork() { return null; }
+                    });
+            blocked.showFailure();
+            capture(activity, blocked, form + "-blocked");
+            blocked.dismiss();
         }
     }
 

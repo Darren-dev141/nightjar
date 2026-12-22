@@ -7,7 +7,7 @@
     <string name="pair_otp_invalid_pin">Введіть чотиризначний PIN-код із ПК.</string>
     <string name="pair_otp_invalid_passphrase">Введіть парольну фразу ПК (щонайменше чотири символи).</string>
     <string name="guide_title">Підключення до ПК</string>
-    <string name="guide_text">Запустіть застосунок для трансляції на ПК. Виберіть ПК у Nightjar і введіть PIN-код у застосунку на ПК.</string>
+    <string name="guide_text">Установіть і запустіть на ПК застосунок для трансляції, сумісний із Moonlight. Виберіть ПК у Nightjar і введіть PIN-код у застосунку на ПК.</string>
     <string name="guide_done">Зрозуміло</string>
     <string name="guide_troubleshooting">Довідка</string>
     <string name="pair_guide_devices">На ПК відкрийте консоль застосунку для трансляції та виберіть «Devices».</string>

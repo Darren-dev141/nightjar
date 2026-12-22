@@ -57,7 +57,7 @@ public class PerformanceHudConfigTest {
     private PerformanceHudConfig.Snapshot sampleSnapshot() {
         return new PerformanceHudConfig.Snapshot(
                 "2560×1440 · HEVC · HDR10 · Rust",
-                119.8f, 119.8f, 120.0f, 120.0f,
+                119.8f, PerformanceOverlay.Health.GOOD, 120.0f, 120.0f,
                 42.5f, 45.1f, 0.2f,
                 9.0f, 1.0f, 3.2f, 4.1f, 2.4f, 1.1f, false,
                 "Capture to display: 14.5 ms (±0.8 ms)",

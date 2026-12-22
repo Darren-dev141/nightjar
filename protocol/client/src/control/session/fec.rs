@@ -54,6 +54,10 @@ impl FecStatuses {
 const CONN_IMMEDIATE_POOR_LOSS_RATE: u32 = 30;
 const CONN_CONSECUTIVE_POOR_LOSS_RATE: u32 = 15;
 const CONN_OKAY_LOSS_RATE: u32 = 5;
+/// The least number of lost frames for a poor interval. A host may send a picture that stands
+/// still only twice a second, where two lost frames are a third of an interval but say little
+/// about the network. From 30 frames an interval on, 15 % is always at least this many.
+const CONN_POOR_MIN_LOST_FRAMES: u32 = 5;
 const CONN_STATUS_SAMPLE_PERIOD: Duration = Duration::from_millis(3000);
 const FEC_SUMMARY_INTERVAL: Duration = Duration::from_millis(1000);
 
@@ -158,9 +162,8 @@ impl ControlSession {
             None => true,
         };
         if interval_over {
-            if self.interval_total_frames != 0 {
-                let good = self.interval_good_frames.min(self.interval_total_frames);
-                let loss = 100 - good * 100 / self.interval_total_frames;
+            let loss = self.interval_loss();
+            if let Some(loss) = loss {
                 if self.connection_status != ConnectionStatus::Poor
                     && (loss >= CONN_IMMEDIATE_POOR_LOSS_RATE
                         || (loss >= CONN_CONSECUTIVE_POOR_LOSS_RATE
@@ -179,13 +182,32 @@ impl ControlSession {
                 self.last_interval_loss = loss;
             }
             self.interval_start = Some(now);
-            self.interval_good_frames = 0;
-            self.interval_total_frames = 0;
+            // Lost frames too few to judge add up with those of the next interval, so loss that
+            // goes on is not missed. Once the status is poor each interval stands alone again: the
+            // first clean one ends it.
+            let adds_up = loss.is_none()
+                && self.interval_total_frames > 0
+                && self.connection_status != ConnectionStatus::Poor;
+            if !adds_up {
+                self.interval_good_frames = 0;
+                self.interval_total_frames = 0;
+            }
         }
         self.interval_total_frames = self
             .interval_total_frames
             .wrapping_add(frame.wrapping_sub(self.last_seen_frame));
         self.last_seen_frame = frame;
+    }
+
+    /// The share of the interval's frames that did not complete, in percent. `None` without a frame,
+    /// and for a poor share of fewer than [`CONN_POOR_MIN_LOST_FRAMES`] lost ones, which neither
+    /// changes the status nor counts as one of two poor intervals in a row.
+    pub(super) fn interval_loss(&self) -> Option<u32> {
+        let total = self.interval_total_frames;
+        let good = self.interval_good_frames.min(total);
+        let loss = 100 - (good * 100).checked_div(total)?;
+        (loss < CONN_CONSECUTIVE_POOR_LOSS_RATE || total - good >= CONN_POOR_MIN_LOST_FRAMES)
+            .then_some(loss)
     }
 
     /// Queues a per-block FEC status (Sunshine only, best effort). The independent

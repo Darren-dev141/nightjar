@@ -11,6 +11,11 @@ use crate::media;
 use nightjar_core::session::{self, AudioRenderer, AudioSetup};
 use sdl3_sys::everything::*;
 
+/// Said when the stream's sound has no output here.
+pub(crate) const NO_OUTPUT: &str = crate::strings::en(
+    "No audio output device: this stream plays without sound. Connect an output device or choose one in Settings › Audio.",
+);
+
 /// Computes the effective linear playback gain in `0.0..=1.0` from atomic `f32` bits and mute flag.
 /// Non-finite values fall back to unity (`1.0`).
 pub(crate) fn effective_stream_gain(gain_bits: u32, muted: bool) -> f32 {
@@ -145,6 +150,45 @@ fn apply_external_route_transition(
     }
 }
 
+/// Unpack four signed little-endian 24-bit samples from three words. Keep
+/// their sign bit in bit 31 and compensate for the shift in the scale, so
+/// even the largest magnitude still has at most 24 significant bits.
+fn unpack_pcm24(bytes: &[u8], pcm: &mut [f32]) {
+    const SCALE: f32 = 1.0 / 2_147_483_648.0;
+    let (blocks, tail) = bytes.as_chunks::<12>();
+    let (frames, remaining) = pcm.as_chunks_mut::<4>();
+    for (block, dst) in blocks.iter().zip(frames) {
+        let word = |at| u32::from_le_bytes(block[at..at + 4].try_into().unwrap());
+        let (a, b, c) = (word(0), word(4), word(8));
+        *dst = [
+            a << 8,
+            ((a >> 24) | (b << 8)) << 8,
+            ((b >> 16) | (c << 16)) << 8,
+            c & !0xff,
+        ]
+        .map(|v| v as i32 as f32 * SCALE);
+    }
+    for (dst, &[a, b, c]) in remaining.iter_mut().zip(tail.as_chunks::<3>().0) {
+        *dst = i32::from_le_bytes([0, a, b, c]) as f32 * SCALE;
+    }
+}
+
+#[cfg(any(windows, test))]
+fn interpolate_pcm(out: &mut [f32], a: &[f32], b: &[f32], frac: f32) {
+    // The Windows 7.1.4 sink uses twelve channels. A fixed-size frame lets
+    // LLVM vectorize the mix without changing the order of its arithmetic.
+    const N: usize = rubylight_protocol::audio_ext::CHANNELS_714 as usize;
+    if let Ok(frame) = <&mut [f32; N]>::try_from(&mut *out) {
+        let a = &a[..N];
+        let b = &b[..N];
+        *frame = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * frac);
+    } else {
+        for c in 0..out.len() {
+            out[c] = a[c] + (b[c] - a[c]) * frac;
+        }
+    }
+}
+
 /// What decodes each packet into interleaved `f32` frames at the sink sample rate.
 pub(in crate::stream) enum AudioDecoder {
     Opus(media::OpusDecoder),
@@ -210,18 +254,7 @@ impl AudioDecoder {
                 };
                 let frame_bytes = ch * 3;
                 let frames = (bytes.len() / frame_bytes).min(max_frames);
-                const INV_S24: f32 = 1.0 / 8_388_608.0;
-                for (dst, &chunk) in pcm
-                    .iter_mut()
-                    .zip(bytes[..frames * frame_bytes].as_chunks::<3>().0)
-                {
-                    let raw = (i32::from(chunk[0])
-                        | (i32::from(chunk[1]) << 8)
-                        | (i32::from(chunk[2]) << 16))
-                        << 8
-                        >> 8;
-                    *dst = (raw as f32) * INV_S24;
-                }
+                unpack_pcm24(&bytes[..frames * frame_bytes], &mut pcm[..frames * ch]);
                 frames as i32
             }
             Self::Pcm { channels } => {
@@ -266,9 +299,7 @@ impl AudioDecoder {
                         let frac = (*phase + 1.0) as f32;
                         let first = &scratch[..ch];
                         if *has_prev {
-                            for c in 0..ch {
-                                dst[c] = prev_frame[c] + (first[c] - prev_frame[c]) * frac;
-                            }
+                            interpolate_pcm(dst, prev_frame, first, frac);
                         } else {
                             dst.copy_from_slice(first);
                         }
@@ -277,9 +308,7 @@ impl AudioDecoder {
                         let frac = (*phase - i0 as f64) as f32;
                         let a = &scratch[i0 * ch..(i0 + 1) * ch];
                         let b = &scratch[(i0 + 1) * ch..(i0 + 2) * ch];
-                        for c in 0..ch {
-                            dst[c] = a[c] + (b[c] - a[c]) * frac;
-                        }
+                        interpolate_pcm(dst, a, b, frac);
                     }
                     out_frame += 1;
                     *phase += step;
@@ -596,12 +625,25 @@ impl Audio {
     /// left users with a silent stream and no reason.
     fn note_no_output(&mut self) {
         eprintln!("nightjar: no audio output ({})", crate::sdl::error());
+        self.say_no_output();
+    }
+
+    fn say_no_output(&mut self) {
+        self.output_open(false);
         if !self.no_output_noted {
             self.no_output_noted = true;
             self.shared.notify(Notice::EchoCancelOff(
-                crate::strings::tr("No audio output device: this stream plays without sound. Connect an output device or choose one in Settings › Audio.").to_owned(),
+                crate::strings::tr(NO_OUTPUT).to_owned(),
             ));
         }
+    }
+
+    /// Whether the sound has an output, for the Control Center's first page.
+    fn output_open(&self, open: bool) {
+        self.shared
+            .counters
+            .audio_no_output
+            .store(!open, Ordering::Relaxed);
     }
 
     /// Opens (or reopens after audio device hotplug) SDL's playback stream for `self.playout`.
@@ -637,6 +679,7 @@ impl Audio {
                 return;
             }
             self.opened_device_id = device_id;
+            self.output_open(true);
             log_sdl_audio_device(self.stream, self.channels, self.sample_rate);
             let device_frames = sdl_device_frames(self.stream, self.sample_rate);
             {
@@ -782,9 +825,11 @@ impl Audio {
                 );
                 self.playout = Some(playout);
                 self.wasapi = Some(output);
+                self.output_open(true);
             }
             Err(e) => {
                 eprintln!("nightjar: no 7.1.4 audio output ({e})");
+                self.say_no_output();
                 self.playout = Some(Arc::new(Mutex::new(Playout::with_sample_rate(
                     decoder,
                     WASAPI_RATE,
@@ -1198,6 +1243,7 @@ impl AudioRenderer for Audio {
                 return Ok(());
             }
             self.opened_device_id = device_id;
+            self.output_open(true);
             log_sdl_audio_device(self.stream, channels, sample_rate);
             // How much the device takes at once: the cushion led with must cover it.
             let playout = Arc::new(Mutex::new(Playout::with_sample_rate(
@@ -1253,6 +1299,11 @@ impl AudioRenderer for Audio {
         }
         self.play_locked(packet, &playout);
         self.controller_sinks.clear();
+    }
+
+    fn can_be_left_behind(&self) -> bool {
+        // The output, its queue and its callback's state are this stream's own.
+        true
     }
 
     fn cleanup(&mut self) {
@@ -1332,6 +1383,30 @@ mod drop_tests {
         audio.cleanup();
         drop(audio);
         assert_eq!(weak.strong_count(), 0);
+    }
+
+    #[test]
+    fn packed_pcm24_matches_signed_scalar_and_leaves_partial_frames_alone() {
+        let bytes: Vec<u8> = (0..256).map(|i| (i * 193) as u8).collect();
+        for channels in [1, 2, 6, 8, 12] {
+            let mut decoder = AudioDecoder::Pcm24 { channels };
+            for len in 0..=bytes.len() {
+                let mut actual = [2.0; 79];
+                let frames = (len / (channels * 3)).min(actual.len() / channels);
+                assert_eq!(
+                    decoder.decode(Some(&bytes[..len]), &mut actual),
+                    frames as i32
+                );
+                for (value, chunk) in actual[..frames * channels]
+                    .iter()
+                    .zip(bytes.as_chunks::<3>().0)
+                {
+                    let signed = i32::from_le_bytes([0, chunk[0], chunk[1], chunk[2]]) >> 8;
+                    assert_eq!(*value, signed as f32 / 8_388_608.0);
+                }
+                assert!(actual[frames * channels..].iter().all(|v| *v == 2.0));
+            }
+        }
     }
 
     #[test]
@@ -1636,7 +1711,10 @@ mod drop_tests {
                         std::ptr::null_mut(),
                     )
                 };
-                assert!(!raw_stream.is_null(), "failed to open {channels}ch SDL stream");
+                assert!(
+                    !raw_stream.is_null(),
+                    "failed to open {channels}ch SDL stream"
+                );
                 let devid = unsafe { SDL_GetAudioStreamDevice(raw_stream) };
                 let stream_guard = PostmixStreamGuard {
                     stream: raw_stream,

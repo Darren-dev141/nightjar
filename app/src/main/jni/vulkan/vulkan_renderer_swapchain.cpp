@@ -16,7 +16,14 @@ bool VulkanRenderer::ensureSwapchain() {
         return false;
     }
     bool triedShared = false;
-    if (!createSwapchain(triedShared)) {
+    bool created = createSwapchain(triedShared);
+    if (!created && linearNeedsNewSwapchain_ && !wedged_ && !deviceLost_ && !quit_) {
+        // Only the linear layer failed: the shared image alone, as without it
+        linearNeedsNewSwapchain_ = false;
+        triedShared = false;
+        created = createSwapchain(triedShared);
+    }
+    if (!created) {
         // A driver can advertise the mode but reject the swapchain, its image,
         // the render pass or views. Retry once with ordinary presentation.
         if (!triedShared || wedged_ || deviceLost_ || quit_) {
@@ -185,16 +192,6 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
         }
         sharedImage_ = images.front();
         compressionReport = compression.report(vk_.vkGetImageSubresourceLayout2EXT, device_, sharedImage_);
-        ALOGI("Front buffer compression request: %s, driver reports: %s", request, compressionReport.label);
-        if (compression.enabled && compressionReport.state == FrontBufferCompression::State::ConfirmedActive) {
-            ALOGW("Driver kept framebuffer compression active (%s) on the shared front buffer despite disable request; "
-                  "compressed-tile tear artifacts (e.g. UBWC blocks) may occur on this driver unless Vulkan front "
-                  "buffer is turned off", compressionReport.label);
-        } else if (compression.enabled && compressionReport.state == FrontBufferCompression::State::DefaultOrUnknown) {
-            ALOGW("Driver did not confirm disabled framebuffer compression on the shared front buffer (reported %s); "
-                  "compression may still be active and compressed-tile tear artifacts (e.g. UBWC blocks) may occur "
-                  "unless Vulkan front buffer is turned off", compressionReport.label);
-        }
     }
     surfaceFormat_ = chosen;
     presentMode_ = presentMode;
@@ -218,9 +215,6 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
     outputBits_ = chosen.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 ? 10 : 8;
     frontBuffer_ = shared;
     frontBufferUnavailable_ = frontBufferRequested_ && !shared;
-    frontBufferCompressionUnconfirmed_.store(
-            compression.compressionUnconfirmed(shared, compressionReport),
-            std::memory_order_release);
     frontBufferPaced_ = shared && frontBufferAligned_ && presentAhead_;
     presentOnArrival_ = presentMode == VK_PRESENT_MODE_MAILBOX_KHR || (shared && !frontBufferPaced_);
     presentScheduler_.onSwapchainCreated();
@@ -238,45 +232,8 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
         renderPass_ = VK_NULL_HANDLE;
     }
     if (!renderPass_) {
-        VkAttachmentDescription color {};
-        color.format = chosen.format;
-        color.samples = VK_SAMPLE_COUNT_1_BIT;
-        color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;  // Every pixel is drawn
-        color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        // The first draw transitions the shared image explicitly. From then on
-        // even the subpass must leave it in SHARED_PRESENT while it is displayed.
-        color.initialLayout = shared ? VK_IMAGE_LAYOUT_SHARED_PRESENT_KHR : VK_IMAGE_LAYOUT_UNDEFINED;
-        color.finalLayout = finalLayout;
-
-        VkAttachmentReference ref {0, shared ? VK_IMAGE_LAYOUT_SHARED_PRESENT_KHR :
-                                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-        VkSubpassDescription subpass {};
-        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        subpass.colorAttachmentCount = 1;
-        subpass.pColorAttachments = &ref;
-
-        // Wait for the presentation engine to be done with the image before writing it
-        VkSubpassDependency dependency {};
-        dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
-        dependency.dstSubpass = 0;
-        dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        // A shared image is acquired with nothing to wait for, so it also waits for the last
-        // frame drawn into it
-        dependency.srcAccessMask = shared ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT : 0;
-        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-
-        VkRenderPassCreateInfo rpInfo {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-        rpInfo.attachmentCount = 1;
-        rpInfo.pAttachments = &color;
-        rpInfo.subpassCount = 1;
-        rpInfo.pSubpasses = &subpass;
-        rpInfo.dependencyCount = 1;
-        rpInfo.pDependencies = &dependency;
-        if (vk_.vkCreateRenderPass(device_, &rpInfo, nullptr, &renderPass_) != VK_SUCCESS) {
-            ALOGE("vkCreateRenderPass failed");
+        renderPass_ = createRenderPass(chosen.format, shared ? finalLayout : VK_IMAGE_LAYOUT_UNDEFINED);
+        if (!renderPass_) {
             return false;
         }
         renderPassFormat_ = chosen.format;
@@ -321,6 +278,30 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
         renderDone_.push_back(semaphore);
     }
 
+    bool linear = false;
+    if (shared) {
+        const bool confirmed = compressionReport.state == FrontBufferCompression::State::ConfirmedDisabled;
+        const char* refusal = setUpLinearLayer(confirmed);
+        if (linearNeedsNewSwapchain_ || wedged_ || deviceLost_) {
+            return false;
+        }
+        linear = refusal == nullptr;
+        ALOGI("Front buffer compression request: %s, driver reports: %s, linear layer: %s%s", request,
+              compressionReport.label, linear ? "in use, memory checked" : "none, ", linear ? "" : refusal);
+        if (!linear && compression.enabled && compressionReport.state == FrontBufferCompression::State::ConfirmedActive) {
+            ALOGW("Driver kept framebuffer compression active (%s) on the shared front buffer despite disable request; "
+                  "compressed-tile tear artifacts (e.g. UBWC blocks) may occur on this driver unless Vulkan front "
+                  "buffer is turned off", compressionReport.label);
+        } else if (!linear && compression.enabled && !confirmed) {
+            ALOGW("Driver did not confirm disabled framebuffer compression on the shared front buffer (reported %s); "
+                  "compression may still be active and compressed-tile tear artifacts (e.g. UBWC blocks) may occur "
+                  "unless Vulkan front buffer is turned off", compressionReport.label);
+        }
+    }
+    frontBufferCompressionUnconfirmed_.store(
+            !linear && compression.compressionUnconfirmed(shared, compressionReport),
+            std::memory_order_release);
+
     // HLG carries no static metadata (and HDR10's would make the compositor map it as PQ)
     if (outputHdr_ && !hlg) {
         applyHdrMetadata();
@@ -361,8 +342,8 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
             if (refused.empty()) refused = "the surface took no HDR output";
         }
         const std::string state = refused.empty() ? description : description + std::string(" (") + refused + ")";
-        const char* compressionTag = "";
-        if (shared && compression.enabled) {
+        const char* compressionTag = linear ? " (linear layer)" : "";
+        if (shared && !linear && compression.enabled) {
             if (compressionReport.state == FrontBufferCompression::State::ConfirmedActive) {
                 compressionTag = " (compression active)";
             } else if (compressionReport.state == FrontBufferCompression::State::DefaultOrUnknown) {
@@ -383,7 +364,54 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
     return true;
 }
 
+VkRenderPass VulkanRenderer::createRenderPass(VkFormat format, VkImageLayout inPlace) {
+    const bool stays = inPlace != VK_IMAGE_LAYOUT_UNDEFINED;
+    VkAttachmentDescription color {};
+    color.format = format;
+    color.samples = VK_SAMPLE_COUNT_1_BIT;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;  // Every pixel is drawn
+    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    // The first draw transitions the shared image explicitly. From then on
+    // even the subpass must leave it in SHARED_PRESENT while it is displayed.
+    color.initialLayout = inPlace;
+    color.finalLayout = stays ? inPlace : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+
+    VkAttachmentReference ref {0, stays ? inPlace : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass {};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &ref;
+
+    // Wait for the presentation engine to be done with the image before writing it
+    VkSubpassDependency dependency {};
+    dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependency.dstSubpass = 0;
+    dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    // A front buffer is acquired with nothing to wait for, so it also waits for the last
+    // frame drawn into it
+    dependency.srcAccessMask = stays ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT : 0;
+    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    VkRenderPassCreateInfo rpInfo {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    rpInfo.attachmentCount = 1;
+    rpInfo.pAttachments = &color;
+    rpInfo.subpassCount = 1;
+    rpInfo.pSubpasses = &subpass;
+    rpInfo.dependencyCount = 1;
+    rpInfo.pDependencies = &dependency;
+    VkRenderPass renderPass = VK_NULL_HANDLE;
+    if (vk_.vkCreateRenderPass(device_, &rpInfo, nullptr, &renderPass) != VK_SUCCESS) {
+        ALOGE("vkCreateRenderPass failed");
+        return VK_NULL_HANDLE;
+    }
+    return renderPass;
+}
+
 void VulkanRenderer::destroySwapchain() {
+    destroyLinearLayer();
     sharedImage_ = VK_NULL_HANDLE;
     sharedImagePresented_ = false;
     for (VkFramebuffer fb : framebuffers_) {

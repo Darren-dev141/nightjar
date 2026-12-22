@@ -146,4 +146,7 @@
     <string name="dvr_clips_downloading_progress">%1$s wird heruntergeladen… %2$d%% (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">Wird abgebrochen…</string>
     <string name="dvr_clips_download_cancelled">Download abgebrochen</string>
+    <string name="stream_menu_hint_connecting">Im Spiel: %1$s</string>
+    <string name="stream_no_controller">Kein Controller verbunden. Die meisten Spiele brauchen einen: Schließe ihn an oder kopple ihn in den Bluetooth-Einstellungen des Fernsehers.</string>
+    <string name="stream_controller_lost">Der Controller wurde getrennt. Prüfe seinen Akku und schalte ihn wieder ein oder verbinde einen anderen.</string>
 </resources>

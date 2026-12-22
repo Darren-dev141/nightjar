@@ -21,7 +21,7 @@ use super::vk_decode::{
     destroy_instance_with_validation, dpb_format_features_ok, find_memory_type,
     format_optimal_features, layered_dpb_required, make_bitstream_buffer, make_decode_ring,
     next_session_generation, output_format_features_ok, output_image_count,
-    output_usage_with_storage, plane0_bytes_per_sample, plane0_staging_format,
+    output_usage_with_storage, plane_staging_format, plane0_bytes_per_sample,
     query_output_sharing_families, readback_post_copy_barrier, readback_pre_copy_barrier,
     unsupported, vk_validation_extension_listed,
 };
@@ -274,6 +274,7 @@ unsafe fn make_picture_image(
             }
         };
         Ok(PictureSlot {
+            extent: coded,
             image,
             memory,
             view,
@@ -312,7 +313,7 @@ pub(super) unsafe fn destroy_pending_staging(
     }
 }
 
-/// Shared Vulkan Video decode plumbing: `copy_plane0_to_host` host-read barrier.
+/// Shared Vulkan Video decode plumbing: `copy_plane_to_host` host-read barrier.
 pub(super) fn staging_host_read_barrier() -> vk::MemoryBarrier2<'static> {
     vk::MemoryBarrier2::default()
         .src_stage_mask(vk::PipelineStageFlags2::COPY)
@@ -342,6 +343,7 @@ pub(super) struct PicturePoolParams<'a> {
     pub(super) output_component_mapping: vk::ComponentMapping,
     pub(super) coded: vk::Extent2D,
     pub(super) slots: u32,
+    pub(super) held: u32,
     pub(super) log_prefix: &'a str,
     pub(super) extra_log: &'a str,
 }
@@ -415,7 +417,7 @@ impl<S, D> SubmitScratch<S, D> {
     }
 }
 
-/// Session handles and extents needed for [`QueueSubmitCtx::copy_plane0_to_host`].
+/// Session handles and extents needed for [`QueueSubmitCtx::copy_plane_to_host`].
 pub(super) struct ReadbackParams<'a> {
     pub(super) instance: &'a ash::Instance,
     pub(super) physical_device: vk::PhysicalDevice,
@@ -731,12 +733,11 @@ impl QueueSubmitCtx<'_> {
                     params.copy_family,
                 );
                 let output_families: Arc<[u32]> = Arc::from(output_families_vec);
-                // Slots + 2: the presenter holds the shown frame while the
-                // next decodes, so the output ring must outnumber the DPB
-                // (which stays session-owned). Output slots enter the shared
+                // The presenter holds pictures while the next decodes, and the DPB
+                // stays session-owned. Output slots enter the shared
                 // pool owning their image and the session semaphore guard; a
                 // slot leaves the pool only by being leased.
-                let outputs = output_image_count(params.slots);
+                let outputs = output_image_count(params.slots, params.held);
                 let mut output_slots: Vec<Arc<PictureSlot>> = Vec::new();
                 for _ in 0..outputs {
                     output_slots.push(Arc::new(make_picture_image(
@@ -996,7 +997,7 @@ impl QueueSubmitCtx<'_> {
         }
     }
 
-    /// Verification-only readback: copies plane 0 of `image` (a just-decoded
+    /// Verification-only readback: copies `plane` of `image` (a just-decoded
     /// output, after the caller has drained the decode ring) into a
     /// host-visible linear image and returns its display rows tightly packed.
     /// The image is returned to the decode-destination layout before returning.
@@ -1004,10 +1005,11 @@ impl QueueSubmitCtx<'_> {
     /// # Safety
     /// Every handle in `params` and `image` must belong to `self.device`, and
     /// all prior decode work writing `image` must have completed on the host.
-    pub(super) unsafe fn copy_plane0_to_host(
+    pub(super) unsafe fn copy_plane_to_host(
         &self,
         params: &ReadbackParams<'_>,
         image: vk::Image,
+        plane: usize,
         pending_staging: &mut Vec<PendingStaging>,
     ) -> Result<Vec<u8>> {
         // Never reset `copy_commands` while a previous auxiliary/copy submit is
@@ -1027,9 +1029,16 @@ impl QueueSubmitCtx<'_> {
                 params.display.0, params.display.1, width, height
             ));
         }
-        let (display_width, display_height) =
-            (params.display.0 as usize, params.display.1 as usize);
-        let sample_bytes = plane0_bytes_per_sample(params.output_format);
+        // The chroma plane of a 4:2:0 picture: half the size, two samples for each place.
+        let (halve, samples, aspect_mask) = if plane == 0 {
+            (1, 1, vk::ImageAspectFlags::PLANE_0)
+        } else {
+            (2, 2, vk::ImageAspectFlags::PLANE_1)
+        };
+        let (width, height) = (width.div_ceil(halve), height.div_ceil(halve));
+        let display_width = params.display.0.div_ceil(halve) as usize;
+        let display_height = params.display.1.div_ceil(halve) as usize;
+        let sample_bytes = samples * plane0_bytes_per_sample(params.output_format);
         let row_bytes = display_width
             .checked_mul(sample_bytes)
             .ok_or(VkDecodeError::Overflow)?;
@@ -1073,7 +1082,7 @@ impl QueueSubmitCtx<'_> {
             let staging = self.device.create_image(
                 &vk::ImageCreateInfo::default()
                     .image_type(vk::ImageType::TYPE_2D)
-                    .format(plane0_staging_format(params.output_format))
+                    .format(plane_staging_format(params.output_format, plane))
                     .extent(vk::Extent3D {
                         width,
                         height,
@@ -1125,7 +1134,7 @@ impl QueueSubmitCtx<'_> {
             let ignored = vk::QUEUE_FAMILY_IGNORED;
             let copy = vk::ImageCopy {
                 src_subresource: vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::PLANE_0,
+                    aspect_mask,
                     mip_level: 0,
                     base_array_layer: 0,
                     layer_count: 1,
@@ -1254,17 +1263,17 @@ impl QueueSubmitCtx<'_> {
                         .size(vk::WHOLE_SIZE)])?;
             }
             let base = mapped.cast::<u8>();
-            let mut plane = Vec::with_capacity(total_bytes);
+            let mut rows = Vec::with_capacity(total_bytes);
             for y in 0..display_height {
                 let start = layout_offset + y * row_pitch;
                 // SAFETY: The copy fence completed, non-coherent memory was
                 // explicitly invalidated above, and `last_row_end <= alloc_size`
                 // guarantees `start + row_bytes` stays within the mapped memory.
                 let row = std::slice::from_raw_parts(base.add(start), row_bytes);
-                plane.extend_from_slice(row);
+                rows.extend_from_slice(row);
             }
             drop(guard);
-            Ok(plane)
+            Ok(rows)
         }
     }
 }
@@ -1433,6 +1442,7 @@ pub(super) struct OpenedSource {
     pub(super) video_family_hint: Option<u32>,
     pub(super) copy_family_hint: Option<u32>,
     pub(super) queue_lock: *mut std::ffi::c_void,
+    pub(super) held: u32,
     pub(super) instance_fns: ash::khr::video_queue::InstanceFn,
     pub(super) validation: Option<ValidationDiagnostic>,
 }
@@ -1457,6 +1467,7 @@ pub(super) unsafe fn open_vulkan_source(source: OpenSource) -> Result<OpenedSour
             video_family_hint,
             copy_family_hint,
             queue_lock,
+            held,
             shared_get_instance_proc_addr,
             validation,
         ) = match source {
@@ -1511,6 +1522,7 @@ pub(super) unsafe fn open_vulkan_source(source: OpenSource) -> Result<OpenedSour
                     None,
                     None,
                     ptr::null_mut(),
+                    0,
                     None,
                     validation,
                 )
@@ -1523,6 +1535,7 @@ pub(super) unsafe fn open_vulkan_source(source: OpenSource) -> Result<OpenedSour
                 shared.video_queue_family,
                 shared.copy_queue_family,
                 shared.queue_lock,
+                shared.held,
                 Some(shared.get_instance_proc_addr),
                 None,
             ),
@@ -1543,6 +1556,7 @@ pub(super) unsafe fn open_vulkan_source(source: OpenSource) -> Result<OpenedSour
             video_family_hint,
             copy_family_hint,
             queue_lock,
+            held,
             instance_fns,
             validation,
         })
@@ -2412,6 +2426,8 @@ pub(super) struct SessionOpenCoreSpec<'a> {
     pub(super) coded: vk::Extent2D,
     pub(super) display: (u32, u32),
     pub(super) slots: u32,
+    /// Pictures that may be outside the decoder at once.
+    pub(super) held: u32,
     pub(super) submit_scratch_len: usize,
     pub(super) bitstream_capacity: usize,
     pub(super) log_prefix: &'a str,
@@ -2667,6 +2683,7 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
             core.reset_video_session()?;
             core.make_picture_pools(
                 spec.slots,
+                spec.held,
                 spec.mem_props,
                 spec.probe,
                 spec.profile,
@@ -2686,9 +2703,11 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn make_picture_pools(
         &mut self,
         slots: u32,
+        held: u32,
         mem_props: &vk::PhysicalDeviceMemoryProperties,
         probe: &Probe,
         profile: &vk::VideoProfileInfoKHR<'_>,
@@ -2720,6 +2739,7 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
                     output_component_mapping: self.output_component_mapping,
                     coded: self.coded,
                     slots,
+                    held,
                     log_prefix,
                     extra_log,
                 },
@@ -2812,12 +2832,12 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
         self.submit_ctx().wait_timeline(self.semaphore, value)
     }
 
-    pub(super) fn copy_plane0_to_host(&mut self, image: vk::Image) -> Result<Vec<u8>> {
+    pub(super) fn copy_plane_to_host(&mut self, image: vk::Image, plane: usize) -> Result<Vec<u8>> {
         // SAFETY: callers drain the decode ring before calling readback, and
         // every handle below belongs to this session's live device.
         let mut pending = std::mem::take(&mut self.pending_staging);
         let res = unsafe {
-            self.submit_ctx().copy_plane0_to_host(
+            self.submit_ctx().copy_plane_to_host(
                 &ReadbackParams {
                     instance: &self.instance,
                     physical_device: self.physical_device,
@@ -2830,6 +2850,7 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
                     output_format: self.output_format,
                 },
                 image,
+                plane,
                 &mut pending,
             )
         };

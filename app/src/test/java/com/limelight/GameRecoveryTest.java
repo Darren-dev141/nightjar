@@ -89,6 +89,16 @@ public class GameRecoveryTest {
         assertEquals(0, info.flags & ActivityInfo.FLAG_NO_HISTORY);
     }
 
+    /** A recreated stream screen ends its stream: another TV, monitor or panel must not recreate it for its colours. */
+    @Test public void aScreenWithOtherColoursKeepsTheStreamScreen() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        for (Class<?> stream : new Class<?>[] {Game.class, GameSecondary.class}) {
+            ActivityInfo info = app.getPackageManager().getActivityInfo(new ComponentName(app, stream), 0);
+            assertEquals(stream.getSimpleName(), ActivityInfo.CONFIG_COLOR_MODE,
+                    info.configChanges & ActivityInfo.CONFIG_COLOR_MODE);
+        }
+    }
+
     @Test public void settingsAfterAShortcutsFailedStartHaveTheLibraryUnderThem() {
         Application app = org.robolectric.RuntimeEnvironment.getApplication();
         Intent start = new Intent(app, Game.class).putExtra(Game.EXTRA_PC_UUID, "pc-1").putExtra(Game.EXTRA_PC_NAME, "Desk");
@@ -152,6 +162,35 @@ public class GameRecoveryTest {
                 Intent retry = awaitRecoveryLaunch(game, 1);
                 assertRestoredMute(retry, true);
             } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** The next stream watches the call itself: a call's mute carried over would stay after it. */
+    @Test public void aCallsMuteEndsWithTheCallWhileTheUsersReachesTheNextStream() throws Exception {
+        for (String mutedBy : new String[] {"call", "user", "controller", "controller in the call",
+                "controller that left in the call"}) {
+            Game game = recoveryGame();
+            MuteConnection connection = new MuteConnection();
+            ReflectionHelpers.setField(game, "conn", connection);
+            if (mutedBy.equals("user")) connection.setMicrophoneMuted(true);
+            if (mutedBy.equals("controller")) connection.controllerMicrophoneState(new Object(), false, false, true);
+            ReflectionHelpers.callInstanceMethod(game.lifecycle, "onCallMode",
+                    ReflectionHelpers.ClassParameter.from(int.class, android.media.AudioManager.MODE_IN_CALL));
+            assertTrue(mutedBy, connection.isMicrophoneMuted());
+            if (mutedBy.endsWith("in the call")) {
+                Object pad = new Object();
+                connection.controllerMicrophoneState(pad, false, false, true);
+                if (mutedBy.contains("left")) connection.releaseControllerMicrophone(pad);
+            }
+            try {
+                assertTrue(ReflectionHelpers.callInstanceMethod(game.streamRecovery, "tryAutomaticRecovery"));
+                assertRestoredMute(awaitRecoveryLaunch(game, 1), !mutedBy.equals("call"));
+            } finally {
+                // The call also silenced the sound, for the whole process.
+                ReflectionHelpers.callInstanceMethod(game.lifecycle, "onCallMode",
+                        ReflectionHelpers.ClassParameter.from(int.class, android.media.AudioManager.MODE_NORMAL));
                 cleanupRecovery(game);
             }
         }
@@ -236,6 +275,61 @@ public class GameRecoveryTest {
         }
     }
 
+    /** Only an automatic recovery tries again while the PC closes the old stream; other refusals and the user's own start show. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aRecoveryRetriesWhileThePcClosesTheOldStreamAndAFreshStartShowsIt() {
+        for (boolean recovering : new boolean[] {true, false}) {
+            for (boolean closing : new boolean[] {true, false}) {
+                String condition = "recovering " + recovering + ", closing " + closing;
+                Game game = recoveryGame();
+                long started = SystemClock.elapsedRealtime();
+                if (recovering) {
+                    game.setIntent(new Intent().putExtra("RecoveryAttempts", 1).putExtra("RecoveryStarted", started));
+                    setBudget(game, 1, started);
+                }
+                game.conn = new MuteConnection() {
+                    @Override public boolean wasRefusedWhileClosing() { return closing; }
+                };
+                game.connected = false;
+                game.connecting = true;
+                try {
+                    game.stageFailed("Game", 0, 503);
+                    boolean retries = recovering && closing;
+                    assertEquals(condition, retries, game.pendingRecovery != null);
+                    assertEquals(condition, recovering ? (closing ? 2 : 1) : 0, game.recoveryAttempts);
+                    assertEquals(condition, retries, game.streamMenu == null);
+                } finally {
+                    cleanupRecovery(game);
+                }
+            }
+        }
+    }
+
+    /** A PC that never finishes closing ends the recovery with its budget, and the dialog offers Reconnect. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aPcThatNeverFinishesClosingEndsTheRecovery() {
+        Game game = recoveryGame();
+        long started = SystemClock.elapsedRealtime();
+        game.setIntent(new Intent().putExtra("RecoveryAttempts", 5).putExtra("RecoveryStarted", started));
+        setBudget(game, 5, started);
+        game.conn = new MuteConnection() {
+            @Override public boolean wasRefusedWhileClosing() { return true; }
+        };
+        game.connected = false;
+        game.connecting = true;
+        try {
+            game.stageFailed("Game", 0, 503);
+            assertNull(game.pendingRecovery);
+            assertNotNull(game.streamMenu);
+            assertTrue(game.streamMenu.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString()
+                    .contains(game.getString(R.string.stream_recovery_stopped)));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void nativeStartupTimeoutQueuesNextRecoveryWithoutAConnectivityProbe() {
@@ -257,12 +351,35 @@ public class GameRecoveryTest {
         }
     }
 
+    /** Video that could not start on this device may start with other settings, or with another try. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aVideoStartFailureOffersAnotherTryAndTheSettings() {
+        Game game = recoveryGame();
+        game.connected = false;
+        game.connecting = true;
+        try {
+            game.stageFailed("video stream establishment", 0, -1);
+            android.app.Dialog dialog = game.streamMenu;
+            assertNotNull(dialog);
+            assertEquals(game.getString(R.string.video_decoder_init_failed),
+                    dialog.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString());
+            for (int button : new int[]{R.id.conn_retry, R.id.conn_settings}) {
+                assertEquals(android.view.View.VISIBLE, dialog.findViewById(button).getVisibility());
+            }
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void aMissingGameOrPairingRequiresANewChoiceAndAnUnsupportedFormatOffersSettings() {
-        for (int reason : new int[]{R.string.startup_not_paired, R.string.stream_recovery_session_changed,
-                R.string.startup_app_missing, R.string.startup_resume_missing, R.string.startup_device_resolution_unsupported,
-                R.string.startup_launch_cancelled, R.string.input_only_other_game, R.string.startup_permission_denied}) {
+        for (int reason : new int[]{R.string.startup_not_paired, R.string.pc_another_answers,
+                R.string.stream_recovery_session_changed, R.string.startup_app_missing,
+                R.string.startup_resume_missing, R.string.startup_device_resolution_unsupported,
+                R.string.startup_launch_cancelled, R.string.input_only_other_game, R.string.startup_permission_denied,
+                R.string.guest_denied, R.string.guest_blocked}) {
             Game game = recoveryGame();
             game.conn = new MuteConnection() {
                 @Override public int getStartupFailureMessage() { return reason; }
@@ -272,13 +389,19 @@ public class GameRecoveryTest {
             game.getIntent().putExtra(Game.EXTRA_PC_NAME, "Desk");
             try {
                 game.displayMessage(game.getString(reason));
-                game.stageFailed("Game", 0, 0);
+                // Another PC at the address comes with the HTTP ports for a recovery's sake; none is in question.
+                RecoveryBridge.connectivityTests = 0;
+                game.stageFailed("Game", reason == R.string.pc_another_answers
+                        ? com.limelight.nvstream.jni.MoonBridge.ML_PORT_FLAG_TCP_47984
+                                | com.limelight.nvstream.jni.MoonBridge.ML_PORT_FLAG_TCP_47989 : 0, 0);
+                assertEquals(0, RecoveryBridge.connectivityTests);
                 android.app.Dialog dialog = game.streamMenu;
                 assertNotNull(dialog);
                 assertEquals(game.getString(reason),
                         dialog.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString());
                 assertEquals("Desk", dialog.<android.widget.TextView>findViewById(R.id.conn_error_what).getText().toString());
-                assertEquals(reason == R.string.startup_permission_denied ? android.view.View.VISIBLE : android.view.View.GONE,
+                assertEquals(reason == R.string.startup_permission_denied || reason == R.string.guest_denied
+                                ? android.view.View.VISIBLE : android.view.View.GONE,
                         dialog.findViewById(R.id.conn_retry).getVisibility());
                 assertEquals(android.view.View.GONE, dialog.findViewById(R.id.conn_test).getVisibility());
                 assertEquals(reason == R.string.startup_device_resolution_unsupported
@@ -288,6 +411,50 @@ public class GameRecoveryTest {
                 assertTrue(game.isFinishing());
                 assertNull(game.pendingRecovery);
                 assertNull(org.robolectric.Shadows.shadowOf(game).getNextStartedActivity());
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** A router may forward another port to the PC, whose stream still uses the ports beside its own. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void theNamedPortsAreCountedFromThePcsOwnPort() {
+        for (int own : new int[] {47989, 0}) {
+            com.limelight.nvstream.http.ComputerDetails pc = new com.limelight.nvstream.http.ComputerDetails();
+            pc.externalPort = own;
+            Game game = recoveryGame();
+            game.conn = new MuteConnection() {
+                @Override public com.limelight.nvstream.http.ComputerDetails getHostDetails() { return pc; }
+            };
+            game.connected = false;
+            game.connecting = true;
+            game.getIntent().putExtra(Game.EXTRA_PORT, 50000);
+            RecoveryBridge.portsNamedFrom = 0;
+            try {
+                game.stageFailed("RTSP handshake", com.limelight.nvstream.jni.MoonBridge.ML_PORT_FLAG_TCP_48010, 110);
+                assertEquals("until the PC named its port, the one dialled", own == 0 ? 50000 : own,
+                        RecoveryBridge.portsNamedFrom);
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** The device may have been on another network for a while: Reconnect stays once automatic reconnecting stopped. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReconnectThatOnlyMetAnotherPcCanBeTriedAgain() {
+        for (boolean exhausted : new boolean[] {true, false}) {
+            Game game = recoveryGame();
+            game.conn = new MuteConnection() {
+                @Override public int getStartupFailureMessage() { return R.string.pc_another_answers; }
+            };
+            try {
+                game.streamRecovery.showStartupFailure("Another PC", false, exhausted);
+                assertEquals(exhausted ? android.view.View.VISIBLE : android.view.View.GONE,
+                        game.streamMenu.findViewById(R.id.conn_retry).getVisibility());
             } finally {
                 cleanupRecovery(game);
             }
@@ -313,7 +480,7 @@ public class GameRecoveryTest {
             ReflectionHelpers.setField(ReflectionHelpers.getField(attempt, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
             attempt.setIntent(new Intent().putExtra("RecoveryVideoShown", chainHadVideo));
             ReflectionHelpers.setField(attempt, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             try {
                 attempt.connectionTerminated(MoonBridge.ML_ERROR_NO_VIDEO_TRAFFIC);
@@ -350,7 +517,7 @@ public class GameRecoveryTest {
             prefs.autoReconnect = recoveryEnabled;
             AtomicInteger probes = new AtomicInteger();
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { probes.incrementAndGet(); return true; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { probes.incrementAndGet(); return true; }
             });
             RecoveryBridge.connectivityTests = 0;
             try {
@@ -367,6 +534,66 @@ public class GameRecoveryTest {
         }
     }
 
+    /** Only a stream that reconnects on its own may stop waiting early: with recovery off or spent, nothing asks the PC again. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void onlyADropThatReconnectsAsksThePcBriefly() {
+        for (String recovery : new String[] {"on", "off", "spent"}) {
+            Game game = establishedGame();
+            game.prefConfig.autoReconnect = !recovery.equals("off");
+            if (recovery.equals("spent")) setBudget(game, NightjarPolicyJni.RECOVERY_MAX_ATTEMPTS, SystemClock.elapsedRealtime());
+            java.util.List<Boolean> asked = new java.util.ArrayList<>();
+            ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+                @Override public boolean hasEndedSession(boolean recoveryFollows) {
+                    asked.add(recoveryFollows);
+                    return true;
+                }
+            });
+            try {
+                game.connectionTerminated(-1);
+                assertEquals(recovery, java.util.List.of(recovery.equals("on")), asked);
+                assertTrue("the session is over: it closes quietly", game.isFinishing());
+                assertNull(recovery, game.streamMenu);
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /**
+     * The PC ended the session but its answer came too late for the drop: the player sees the first
+     * reconnect begin, then the stream closes as it does after an answer in time. It never comes back.
+     */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aSessionWhoseEndIsHeardLateClosesDuringTheReconnect() throws Exception {
+        Game dropped = establishedGame();
+        ReflectionHelpers.setField(dropped, "conn", new MuteConnection() {
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+        });
+        Game resumed = establishedGame();
+        try {
+            dropped.connectionTerminated(-1);
+            assertNotNull(dropped.pendingRecovery);
+            assertNotNull("the reconnect shows", dropped.spinner);
+            startStream(resumed, awaitRecoveryLaunch(dropped, 0));
+            assertTrue("it never launches a game", resumed.streamRecovery.isResumeOnlyStream());
+            ReflectionHelpers.setField(resumed, "conn", new MuteConnection());
+            resumed.connected = false;
+            resumed.connecting = true;
+            // What a resume reports once the PC says that the session is over.
+            resumed.connectionTerminated(MoonBridge.ML_ERROR_GRACEFUL_TERMINATION);
+            assertTrue(resumed.isFinishing());
+            assertNull(resumed.pendingRecovery);
+            assertNull("no error over it", resumed.streamMenu);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertNull(org.robolectric.Shadows.shadowOf(resumed).getNextStartedActivity());
+        } finally {
+            cleanupRecovery(dropped);
+            cleanupRecovery(resumed);
+        }
+    }
+
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void unconfirmedDisconnectStillRetriesOrShowsTheOriginalErrorAndKeepsItsReason() {
@@ -375,7 +602,7 @@ public class GameRecoveryTest {
             PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
             prefs.autoReconnect = recoveryEnabled;
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             try {
                 game.connectionTerminated(-1);
@@ -385,7 +612,7 @@ public class GameRecoveryTest {
                 assertNull(ReflectionHelpers.getField(game, "streamMenu"));
                 if (!recoveryEnabled) {
                     String toast = org.robolectric.shadows.ShadowToast.getTextOfLatestToast();
-                    assertEquals(game.getString(R.string.lost_connection) + "\nError code: -1", toast);
+                    assertEquals(game.getString(R.string.lost_connection), toast);
                 }
                 assertTrue(LimeLog.getRedactedLog().contains("Connection terminated: -1"));
             } finally {
@@ -411,7 +638,7 @@ public class GameRecoveryTest {
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                 }
                 // The game is still exiting, so the host does not look idle yet.
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             RecoveryBridge.connectivityTests = 0;
             try {
@@ -442,7 +669,7 @@ public class GameRecoveryTest {
                 refused.countDown();
                 throw new java.io.IOException("The host did not quit the app.");
             }
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             ReflectionHelpers.callInstanceMethod(game.menuActions, "quitStreamApp");
@@ -454,7 +681,7 @@ public class GameRecoveryTest {
             // Not a graceful exit: the reason shows in a message that outlives the stream.
             assertTrue(game.isFinishing());
             String toast = org.robolectric.shadows.ShadowToast.getTextOfLatestToast();
-            assertEquals(game.getString(R.string.lost_connection) + "\nError code: -1", toast);
+            assertEquals(game.getString(R.string.lost_connection), toast);
         } finally {
             cleanupRecovery(game);
         }
@@ -480,7 +707,7 @@ public class GameRecoveryTest {
                         throw new java.net.SocketException("Connection reset");
                     }
                     // The game is still exiting, so the host does not look idle yet.
-                    @Override public boolean hasEndedSession() { return false; }
+                    @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
                 });
                 RecoveryBridge.connectivityTests = 0;
                 try {
@@ -535,7 +762,7 @@ public class GameRecoveryTest {
         for (int error : new int[] {MoonBridge.ML_ERROR_PROTECTED_CONTENT, MoonBridge.ML_ERROR_FRAME_CONVERSION}) {
             Game game = establishedGame();
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { throw new AssertionError("Explicit failure probed the host"); }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { throw new AssertionError("Explicit failure probed the host"); }
             });
             try {
                 game.connectionTerminated(error);
@@ -553,14 +780,14 @@ public class GameRecoveryTest {
     public void aReasonOnlyTheHostKnowsIsNotProbedAndStillReturnsToTheList() {
         Game game = establishedGame();
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { throw new AssertionError("Explicit failure probed the host"); }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { throw new AssertionError("Explicit failure probed the host"); }
         });
         try {
             game.connectionTerminated(503);
             assertTrue(game.isFinishing());
             assertNull(ReflectionHelpers.getField(game, "streamMenu"));
             assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
-            assertEquals(game.getString(R.string.conn_terminated_title) + "\nError code: 503",
+            assertEquals(game.getString(R.string.stream_ended_by_pc_error, "503"),
                     org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
         } finally {
             cleanupRecovery(game);
@@ -570,27 +797,66 @@ public class GameRecoveryTest {
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void aHostShutdownOrLostConnectionReturnsToTheListWithAMessageInsteadOfADialog() {
-        // -1 is an ENet disconnect, 110 a connection timeout, 503 and 0x80030020 reasons from the PC.
-        for (int error : new int[] {-1, 110, 10054, 503, 0x80030020}) {
+        // -1 is an ENet disconnect, 110 and 10054 the socket's own errors, 503 a reason from the PC.
+        for (int error : new int[] {-1, 110, 10054, 503}) {
             Game game = establishedGame();
             PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
             prefs.autoReconnect = false;
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             try {
                 game.connectionTerminated(error);
                 assertTrue("code " + error, game.isFinishing());
                 assertNull(ReflectionHelpers.getField(game, "streamMenu"));
                 assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
-                // Android 12+ shows two lines of a text toast: the title and the code.
-                String code = Math.abs(error) > 1000 ? Integer.toHexString(error) : Integer.toString(error);
-                String cause = game.getString(error == -1 ? R.string.lost_connection : R.string.conn_terminated_title);
-                assertEquals("code " + error, cause + "\nError code: " + code,
+                String cause = error == 503 ? game.getString(R.string.stream_ended_by_pc_error, "503")
+                        : game.getString(R.string.lost_connection);
+                assertEquals("code " + error, cause,
                         org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
             } finally {
                 cleanupRecovery(game);
             }
+        }
+    }
+
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void anErrorThePcEndedTheStreamWithKeepsTheDialog() {
+        Game game = establishedGame();
+        PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
+        prefs.autoReconnect = false;
+        ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+        });
+        try {
+            game.connectionTerminated(0x80030020);
+            assertFalse(game.isFinishing());
+            assertNotNull(ReflectionHelpers.getField(game, "streamMenu"));
+            assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** A blocked network test is a hint of its own. It used to replace the reason the stream ended. */
+    @Test
+    @Config(shadows = BlockedPortsBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aBlockedNetworkTestKeepsTheReasonTheStreamEnded() {
+        Game game = establishedGame();
+        PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
+        prefs.autoReconnect = false;
+        ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+        });
+        try {
+            game.connectionTerminated(-1);
+            assertFalse(game.isFinishing());
+            String cause = game.streamRecovery.lastFailureCause;
+            assertTrue(cause, cause.startsWith(game.getString(R.string.lost_connection)));
+            assertTrue(cause, cause.contains(game.getString(R.string.nettest_text_blocked)));
+        } finally {
+            cleanupRecovery(game);
         }
     }
 
@@ -601,7 +867,7 @@ public class GameRecoveryTest {
         PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
         prefs.autoReconnect = true;
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         long now = SystemClock.elapsedRealtime();
         setBudget(game, NightjarPolicyJni.RECOVERY_MAX_ATTEMPTS, now);
@@ -633,7 +899,7 @@ public class GameRecoveryTest {
         prefs.autoReconnect = false;
         prefs.networkGraceSeconds = 30;
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             game.connectionTerminated(-1);
@@ -653,7 +919,7 @@ public class GameRecoveryTest {
                 MoonBridge.ML_ERROR_UNEXPECTED_EARLY_TERMINATION}) {
             Game game = establishedGame();
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { throw new AssertionError("Media failure probed the host"); }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { throw new AssertionError("Media failure probed the host"); }
             });
             try {
                 game.connectionTerminated(error);

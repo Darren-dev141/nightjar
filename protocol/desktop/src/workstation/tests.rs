@@ -715,6 +715,72 @@ fn coordinator_incoming_handoff_ticket_attaches_fresh_controller() {
 }
 
 #[test]
+fn work_windows_take_the_key_settings_of_their_pc() {
+    use nightjar_desktop_config::config::WorkShortcutMode as ConfigMode;
+    use nightjar_desktop_media::workstation::input::WorkShortcutMode as MediaMode;
+
+    const KEYS: [&str; 2] = ["swap_macos_modifiers", "work_shortcut_mode"];
+    let own = |swap_macos_modifiers, work_shortcut_mode| {
+        let mut own = crate::config::Overrides::default();
+        own.capture(
+            &crate::config::Settings {
+                swap_macos_modifiers,
+                work_shortcut_mode,
+                ..Default::default()
+            },
+            &KEYS,
+        );
+        Some(own)
+    };
+    let (mut hosts, id, identity) = setup_host(true);
+    let mut coord = WorkCoordinator::new();
+    let mut launcher = test_launcher();
+    assert!(!launcher.settings.swap_macos_modifiers);
+    assert!(!work_input_settings(&launcher, &hosts, id).swap_macos_modifiers);
+    hosts.get_mut(id).unwrap().record.settings = own(true, ConfigMode::Remote);
+    assert!(work_input_settings(&launcher, &hosts, id).swap_macos_modifiers);
+
+    push_status(
+        &mut coord,
+        &mut launcher,
+        &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
+    );
+    let mut server = PassiveLoopbackServer::spawn(&identity, "own_keys_tok", 7);
+    let ticket = control_ticket("own_keys_tok", 7, "apps", server.port());
+    deliver_ticket(
+        &mut coord,
+        &mut launcher,
+        &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
+    );
+    server.wait_accepted();
+    assert!(coord.has_active_session());
+    assert_eq!(coord.shortcut_mode, MediaMode::Remote);
+
+    // The PC's own value counts over the main one, on every turn and not only at the start.
+    launcher.settings.swap_macos_modifiers = true;
+    hosts.get_mut(id).unwrap().record.settings = own(false, ConfigMode::Local);
+    let client_display = ClientDisplay {
+        width: 1920,
+        height: 1080,
+        refresh_millihz: 60_000,
+        hdr: false,
+    };
+    let _ = coord.drain_intents(&mut launcher, &mut hosts, client_display);
+    let _ = coord.poll_runtime_with_launcher(&mut launcher);
+    assert_eq!(coord.shortcut_mode, MediaMode::Local);
+    assert!(!work_input_settings(&launcher, &hosts, id).swap_macos_modifiers);
+
+    server.close();
+}
+
+#[test]
 fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_release_and_disconnect()
  {
     use std::sync::Mutex;
@@ -2052,7 +2118,6 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
 fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_viewer_sync() {
     use nightjar_core::http::native_api::workstation::{ViewerEntry, Viewers};
     use nightjar_desktop_ui::ui::work::WorkMember;
-    use std::time::Duration;
 
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
@@ -2067,19 +2132,10 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
         &mut hosts,
     );
 
-    let server = bind_loopback(&identity);
-    let port = server.port();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let server_thread = std::thread::spawn(move || {
-        let mut tr = server
-            .accept_transport("b5_sync_tok", 7, Duration::from_secs(5))
-            .unwrap();
-        let _ = done_rx.recv();
-        tr.close();
-    });
+    let mut server = PassiveLoopbackServer::spawn(&identity, "b5_sync_tok", 7);
 
     // Initial `"apps"` attachment initializes BOTH WorkHostState and Runtime windows to AppWindows!
-    let ticket = control_ticket("b5_sync_tok", 7, "apps", port);
+    let ticket = control_ticket("b5_sync_tok", 7, "apps", server.port());
     deliver_ticket(
         &mut coord,
         &mut launcher,
@@ -2089,6 +2145,7 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
         SessionAction::Start {},
         ticket,
     );
+    server.wait_accepted();
     assert_eq!(
         hosts
             .get(id)
@@ -2264,9 +2321,8 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
     assert!(work_after.viewers.is_empty());
     assert_eq!(work_after.presentation, PresentationMode::Desktop);
 
-    let _ = done_tx.send(());
     coord.shutdown();
-    server_thread.join().unwrap();
+    server.close();
 }
 
 #[test]

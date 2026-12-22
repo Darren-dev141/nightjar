@@ -219,6 +219,108 @@ public class PadEditorStudioTest extends ModernControllerHarness {
         controller.finishEditing(false);
     }
 
+    /** The sliders of a zone and of a custom button say what they set, and its value. */
+    @Test public void talkBackReadsWhatASliderSets() {
+        open();
+        editor.addTouchZone();
+        editor.addCustomButton();
+        java.util.List<android.widget.SeekBar> bars = new java.util.ArrayList<>();
+        collect(editor.panel(), bars);
+        assertTrue(bars.size() >= 5);
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (android.widget.SeekBar bar : bars) {
+            assertTrue("a slider without a name", bar.getContentDescription() != null);
+            names.add(bar.getContentDescription().toString());
+        }
+        assertTrue(names.contains(frame.getContext().getString(com.limelight.R.string.pad_zone_sensitivity)));
+        editor.selectZone(editor.draft().touchZones().get(0).id);
+        editor.selectedZone().setSensitivityPercent(150);
+        editor.changed();
+        boolean read = false;
+        for (android.widget.SeekBar bar : bars) {
+            read |= "150%".contentEquals(String.valueOf(androidx.core.view.ViewCompat.getStateDescription(bar)));
+        }
+        assertTrue("the value as shown", read);
+        controller.finishEditing(false);
+    }
+
+    /** Held upright with large text, "Nur für dieses Spiel" takes two lines: the switch grows with them. */
+    @Test
+    @Config(qualifiers = "de-w360dp-h740dp-port-xhdpi", fontScale = 2f)
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void theGameSwitchShowsItsWholeText() {
+        open();
+        assertTrue(editor.findViewById(com.limelight.R.id.pad_studio_more).performClick());
+        settle();
+        android.widget.TextView game = editor.findViewById(com.limelight.R.id.pad_editor_this_game);
+        assertTrue(game.isShown());
+        assertTrue(game.getLayout().getHeight() + " in " + game.getHeight(),
+                game.getLayout().getHeight() <= game.getHeight());
+        controller.finishEditing(false);
+    }
+
+    /** Side by side "Umsehen (Maus)" and "Umsehen (Stick)" were both cut to "Umsehen (…". */
+    @Test
+    @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void aZonesKindsCanBeToldApart() {
+        open();
+        editor.addTouchZone();
+        settle();
+        for (int name : new int[] {com.limelight.R.string.pad_edit_zone_look_mouse,
+                com.limelight.R.string.pad_edit_zone_look_stick}) {
+            java.util.ArrayList<View> found = new java.util.ArrayList<>();
+            editor.panel().findViewsWithText(found, frame.getContext().getString(name), View.FIND_VIEWS_WITH_TEXT);
+            boolean chip = false;
+            for (View view : found) {
+                if (!view.isClickable()) continue;
+                android.text.Layout text = ((android.widget.TextView) view).getLayout();
+                chip = true;
+                for (int line = 0; line < text.getLineCount(); line++) assertEquals(0, text.getEllipsisCount(line));
+            }
+            assertTrue(chip);
+        }
+        controller.finishEditing(false);
+    }
+
+    private static void collect(View view, java.util.List<android.widget.SeekBar> bars) {
+        if (view instanceof android.widget.SeekBar) bars.add((android.widget.SeekBar) view);
+        if (!(view instanceof android.view.ViewGroup)) return;
+        android.view.ViewGroup group = (android.view.ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) collect(group.getChildAt(i), bars);
+    }
+
+    /** Undo keeps the last steps only: taking all of those back does not bring the saved layout back. */
+    @Test public void changesOlderThanUndoRemembersAreStillUnsaved() {
+        open();
+        editor.select(PadLayout.Control.LB);
+        editor.scaleBy(PadEditor.SCALE_STEP);
+        editor.select(PadLayout.Control.RB);
+        for (int i = 0; i < PadEditor.UNDO_STEPS; i++) editor.toggleHidden();
+        while (editor.canUndo()) editor.undo();
+        assertEquals(1.1f, editor.draft().spec(PadLayout.Control.LB).scale(), 1e-3);
+        assertTrue(editor.hasUnsavedChanges());
+        controller.finishEditing(false);
+    }
+
+    /** Plus after an opacity drag on a touch zone: Undo takes back the size alone, then the opacity. */
+    @Test public void aZonesSizeAndOpacityAreStepsOfTheirOwn() {
+        open();
+        editor.addTouchZone();
+        int opacity = editor.selectedZone().opacity;
+        float width = editor.selectedZone().right - editor.selectedZone().left;
+        editor.setOpacity(opacity + 10);
+        editor.setOpacity(opacity + 20);
+        editor.scaleBy(-PadEditor.SCALE_STEP);
+        assertTrue(editor.selectedZone().right - editor.selectedZone().left < width);
+        editor.undo();
+        assertEquals(width, editor.selectedZone().right - editor.selectedZone().left, 1e-4);
+        assertEquals(opacity + 20, editor.selectedZone().opacity);
+        editor.undo();
+        assertEquals(opacity, editor.selectedZone().opacity);
+        controller.finishEditing(false);
+    }
+
     @Test public void takingHoldOfALineIsOneLightTick() throws Exception {
         // Whatever ticked before in this process is forgotten: the interface's limiter is the process's.
         Method forget = Haptics.class.getDeclaredMethod("resetForTests");

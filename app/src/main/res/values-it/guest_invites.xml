@@ -21,4 +21,6 @@
     <string name="invite_share">Condividi invito</string>
     <string name="invite_this_pc">il PC</string>
     <string name="invite_make_failed_generic">Non è stato possibile creare un invito. Controlla che il PC sia acceso e online, poi riprova.</string>
+    <string name="invite_pc_silent">Il PC di questo invito non ha risposto. Chiedi al tuo amico di controllare che sia acceso, attivo e online, poi apri di nuovo l’invito. Non è stato consumato.</string>
+    <string name="invite_network_blocks">Da questa rete non è possibile una connessione diretta al PC del tuo amico. Prova un’altra rete o l’hotspot di un telefono, poi apri di nuovo l’invito. Non è stato consumato.</string>
 </resources>

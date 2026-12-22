@@ -576,7 +576,7 @@ fn receive_thread(
                     break;
                 }
                 session.log(&format!("Audio receive failed: {e}"));
-                session.terminate(e.raw_os_error().unwrap_or(-1));
+                session.terminate(super::shared::lost_code(&e));
                 break;
             }
         };

@@ -405,6 +405,59 @@ public class ControlCenterTest {
     }
 
     @Test
+    public void whatThePcSaysIsWrongStandsOnQuickWithReconnectUntilThePcReportsItGone() throws Exception {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+            Activity activity = controller.get();
+            StreamMenu.Options state = everything(NvApp.Role.STREAM);
+            List<StreamMenu.Item> chosen = new ArrayList<>();
+            StreamMenu menu = open(activity, state, chosen, null);
+            assertEquals(ControlCenterModel.QUICK, menu.module());
+            assertNull("nothing wrong", menu.problems());
+            View firstCard = menu.grid().getChildAt(0);
+            assertNotNull(firstCard);
+            int cards = menu.grid().getChildCount();
+
+            // The PC answers a moment after the menu opened.
+            state.problems = activity.getString(R.string.pc_problem_sound_stopped);
+            state.problemsReconnect = true;
+            menu.refresh();
+            TextView problem = menu.problems();
+            assertNotNull(problem);
+            assertEquals(state.problems, problem.getText().toString());
+            assertTrue("above the cards", inWindow(problem)[1] <= inWindow(menu.grid())[1]);
+            assertEquals("Reconnect joins them", cards + 1, menu.grid().getChildCount());
+            TileGrid.Tile reconnect = (TileGrid.Tile) menu.grid().getChildAt(0);
+            assertTrue(reconnect.getText().toString(),
+                    reconnect.getText().toString().contains(activity.getString(R.string.stream_reconnect)));
+            menu.refresh();
+            assertSame("the same answer rebuilds nothing", problem, menu.problems());
+
+            menu.select(ControlCenterModel.PICTURE);
+            assertNull("Quick's alone", menu.problems());
+            menu.select(ControlCenterModel.QUICK);
+
+            // A locked PC: a new stream would meet the same screen.
+            state.problems = activity.getString(R.string.pc_problem_input_blocked);
+            state.problemsReconnect = false;
+            menu.refresh();
+            assertEquals(state.problems, menu.problems().getText().toString());
+            assertEquals(cards, menu.grid().getChildCount());
+
+            state.problems = null;
+            menu.refresh();
+            assertNull("gone with its cause", menu.problems());
+            assertEquals(cards, menu.grid().getChildCount());
+            assertTrue(chosen.isEmpty());
+
+            state.problems = activity.getString(R.string.pc_problem_sound_stopped);
+            state.problemsReconnect = true;
+            menu.refresh();
+            menu.grid().getChildAt(0).performClick();
+            assertEquals(List.of(StreamMenu.Item.RECONNECT), chosen);
+        }
+    }
+
+    @Test
     public void theStreamsNoticeHeadsQuickAndThePcsEncoderLoadStandsOnPicture() throws Exception {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();

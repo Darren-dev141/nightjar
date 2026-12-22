@@ -135,6 +135,12 @@ impl NativeCapabilities {
             .any(|f| f == FEATURE_GUEST_INVITES)
     }
 
+    /// Whether the guests of a game, and the joins that wait for an answer, are read from this PC:
+    /// it has guests, or friends that an invite brings.
+    pub fn has_guests_to_read(&self) -> bool {
+        self.offers_session_guests() || self.offers_guest_invites()
+    }
+
     /// Whether this PC can approve new devices at all, for this device or another.
     pub fn offers_pairing_approve(&self) -> bool {
         self.capabilities

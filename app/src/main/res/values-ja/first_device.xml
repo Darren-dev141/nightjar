@@ -65,4 +65,7 @@
     <string name="connection_test_step_jitter">遅延が変動し続けています。有線で接続するか、このネットワークでの他のダウンロードを一時停止してください。</string>
     <string name="connection_test_step_speed">接続速度がストリームに必要な速度を下回っています。「設定」でビットレートを下げてください。</string>
     <string name="connection_test_good">ストリーミングに適しています</string>
+    <string name="stream_device_hot">このデバイスは高温のため、動作速度を落としています。フレームレートか解像度を下げると冷えます。</string>
+    <string name="perf_overlay_battery">バッテリー: %1$s W</string>
+    <string name="perf_overlay_battery_left">バッテリー: %1$s W、残り %2$s</string>
 </resources>

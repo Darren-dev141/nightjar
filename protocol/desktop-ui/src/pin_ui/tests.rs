@@ -235,13 +235,15 @@ fn pad_ui_schedules_repaint_during_lockout_and_auto_unlocks_when_expired() {
         "long lockout must schedule <=500ms repaint tick, got {delay:?}"
     );
 
-    lock.pad.as_mut().unwrap().locked_until = Some(Instant::now() + Duration::from_millis(30));
+    // Shorter than the 500 ms tick, and long enough to still be running when the frame looks.
+    let left = Duration::from_millis(300);
+    lock.pad.as_mut().unwrap().locked_until = Some(Instant::now() + left);
     let short_delay = run_frame(&mut lock);
     assert!(
-        short_delay <= Duration::from_millis(35),
+        short_delay <= left,
         "short remaining lockout should request prompt repaint near expiry, got {short_delay:?}"
     );
-    std::thread::sleep(Duration::from_millis(45));
+    std::thread::sleep(left + Duration::from_millis(15));
     let _ = run_frame(&mut lock);
     assert!(
         lock.pad.as_ref().unwrap().locked_until.is_none(),

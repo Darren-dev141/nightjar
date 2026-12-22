@@ -82,6 +82,9 @@ public interface MoonBridgeConstants {
     // This device's own code, never sent by a PC: the streaming engine cannot start this stream (a PC older than
     // GFE 3.22, a PC that reports no codec, or libnightjar_core.so did not load); StreamEngine says which
     int CLIENT_ERROR_ENGINE_UNAVAILABLE = -109;
+    // The engine's start code (nightjar-core error::UNUSABLE_ANSWER), never sent by a PC: the PC answered the handshake
+    // with something the engine cannot use
+    int CLIENT_ERROR_UNUSABLE_ANSWER = -110;
 
     int ML_PORT_FLAG_ALL = 0xFFFFFFFF;
     int ML_PORT_FLAG_TCP_47984 = 0x0001;

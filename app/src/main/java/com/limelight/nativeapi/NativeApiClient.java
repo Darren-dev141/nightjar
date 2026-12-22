@@ -1,5 +1,6 @@
 package com.limelight.nativeapi;
 
+import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.nvstream.jni.NightjarConsoleJni;
 
@@ -53,6 +54,15 @@ public final class NativeApiClient {
      * through /cancel, which needs no such permission.
      */
     public boolean closeGameIfAllowed() throws NativeApiException {
+        return closeGameIfAllowed(null);
+    }
+
+    /**
+     * As above, for a player who confirmed quitting {@code named}. Close game refuses another device's session and
+     * /cancel does not, so this returns false for that too, but only while the host's library still marks
+     * {@code named} as the running game: neither request names one.
+     */
+    public boolean closeGameIfAllowed(NvApp named) throws NativeApiException {
         if (!capabilities().hostControl) {
             return false;
         }
@@ -61,10 +71,27 @@ public final class NativeApiClient {
             return true;
         } catch (NativeApiException e) {
             // The permission changed since the capabilities were read.
-            if ("host_control_required".equals(e.getCode())) {
+            if ("host_control_required".equals(e.getCode())
+                    || named != null && "not_session_owner".equals(e.getCode()) && runs(named)) {
                 return false;
             }
             throw e;
+        }
+    }
+
+    private boolean runs(NvApp game) throws NativeApiException {
+        try {
+            Json.Arr games = library().getArray("games");
+            for (int i = 0; i < games.length(); i++) {
+                Json.Obj entry = games.getObject(i);
+                if (entry.optBoolean("running") && entry.optInt("app_id", 0) == game.getAppId()) {
+                    return game.getStableId().isEmpty()
+                            || game.getStableId().equalsIgnoreCase(entry.optString("install_id"));
+                }
+            }
+            return false;
+        } catch (Json.SyntaxException e) {
+            throw malformed("library", e);
         }
     }
 

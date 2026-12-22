@@ -7,7 +7,7 @@ use super::super::vk_common::test_helpers::{
 };
 use super::super::vk_decode::{
     DeviceGuard, DeviceOwnership, SemaphoreGuard, color_range, find_memory_type,
-    plane0_bytes_per_sample, plane0_staging_format, readback_post_copy_barrier,
+    plane_staging_format, plane0_bytes_per_sample, readback_post_copy_barrier,
     readback_pre_copy_barrier,
 };
 use super::*;
@@ -363,6 +363,7 @@ fn take_output_releases_uniquely_retained_dst_before_pool_take() {
     ));
     let slot = Arc::new(PictureSlot {
         image: vk::Image::null(),
+        extent: vk::Extent2D::default(),
         memory: vk::DeviceMemory::null(),
         view: vk::ImageView::null(),
         semaphore_guard: Some(Arc::new(SemaphoreGuard::new(
@@ -803,7 +804,8 @@ fn std_params_mirror_the_clip_sequence_header() {
 #[test]
 fn std_picture_mirrors_the_clip_frame_header() {
     let (_au, info) = first_picture();
-    let owned = OwnedStdAv1Picture::build(&info).unwrap();
+    let mut owned = std::pin::pin!(OwnedStdAv1Picture::build(&info).unwrap());
+    owned.as_mut().fixup();
     let frame = &info.frame;
     eprintln!(
         "vk_decode_av1 AU0 std pic: type={} order_hint={} refresh={:#x} primary={} \
@@ -838,11 +840,15 @@ fn std_picture_mirrors_the_clip_frame_header() {
     );
     assert_eq!(owned.tile_info.TileCols, 1);
     assert_eq!(owned.tile_info.TileRows, 1);
-    assert_eq!(owned.mi_col_starts.len(), 2, "cols + sentinel");
-    assert_eq!(owned.mi_row_starts.len(), 2, "rows + sentinel");
-    assert!(
-        !owned.tile_info.pMiColStarts.is_null(),
-        "tile arrays fixed up"
+    assert_eq!(owned.tile_info.pMiColStarts, owned.mi_col_starts.as_ptr());
+    assert_eq!(owned.tile_info.pMiRowStarts, owned.mi_row_starts.as_ptr());
+    assert_eq!(
+        u32::from(owned.mi_col_starts[1]),
+        frame.tile_info.mi_col_starts[1]
+    );
+    assert_eq!(
+        u32::from(owned.mi_row_starts[1]),
+        frame.tile_info.mi_row_starts[1]
     );
     assert_eq!(
         owned.quantization.base_q_idx,
@@ -872,8 +878,10 @@ fn std_picture_mirrors_the_clip_frame_header() {
 fn tile_packing_addresses_tile_data_in_the_packed_buffer() {
     let (au, info) = first_picture();
     let mut packed = Vec::new();
-    let result = pack_av1_bitstream(&au, &info, &mut packed).unwrap();
-    assert_eq!(result.frame_header_offset, 0, "header OBU packed first");
+    let mut result = PackedAv1::default();
+    let len = result.plan(&au, &info).unwrap();
+    result.write(&au, &info, &mut packed).unwrap();
+    assert_eq!(len, packed.len());
     assert_eq!(
         packed.len(),
         info.frame.header_obu_range.end - info.frame.header_obu_range.start,
@@ -897,12 +905,17 @@ fn tile_packing_addresses_tile_data_in_the_packed_buffer() {
     // AU1 (inter) packs the same way.
     let (au1, info1) = picture_at(1);
     let mut packed1 = Vec::new();
-    let result1 = pack_av1_bitstream(&au1, &info1, &mut packed1).unwrap();
-    assert_eq!(result1.tile_offsets.len(), 1);
+    let offsets = result.tile_offsets.as_ptr();
+    let sizes = result.tile_sizes.as_ptr();
+    result.plan(&au1, &info1).unwrap();
+    result.write(&au1, &info1, &mut packed1).unwrap();
+    assert_eq!(offsets, result.tile_offsets.as_ptr());
+    assert_eq!(sizes, result.tile_sizes.as_ptr());
+    assert_eq!(result.tile_offsets.len(), 1);
     let tile1 = &info1.tile_groups[0].tiles[0];
-    let at1 = result1.tile_offsets[0] as usize;
+    let at1 = result.tile_offsets[0] as usize;
     assert_eq!(
-        &packed1[at1..at1 + result1.tile_sizes[0] as usize],
+        &packed1[at1..at1 + result.tile_sizes[0] as usize],
         &au1[tile1.range.clone()]
     );
 }
@@ -936,7 +949,7 @@ fn slot_mirror_refresh_and_resolution_follow_the_parser_snapshots() {
     // only that slot moves, with the pre-refresh snapshot saved.
     inter.frame.refresh_frame_flags = 0b1;
     inter.frame.order_hint = 1;
-    assert_eq!(mirror.reference_dpbs(&inter.frame), vec![dpb0]);
+    assert_eq!(&*mirror.reference_dpbs(&inter.frame), &[dpb0]);
     let dpb1 = mirror
         .allocate(&inter.frame, &mirror.reference_dpbs(&inter.frame))
         .expect("slot-0 refresh allocates");
@@ -961,6 +974,24 @@ fn slot_mirror_refresh_and_resolution_follow_the_parser_snapshots() {
 }
 
 #[test]
+fn shared_slots_respect_every_refresh_mask_and_input_exclusion() {
+    let (_, mut picture) = first_picture();
+    let mut mirror = Av1SlotMirror::new(4);
+    let groups = [0b0000_0011, 0b0100_0100, 0b0001_1000, 0b1010_0000];
+    for (dpb, mask) in groups.into_iter().enumerate() {
+        picture.frame.refresh_frame_flags = mask;
+        mirror.apply_refresh(&picture.frame, dpb);
+    }
+    for mask in 0..=255 {
+        picture.frame.refresh_frame_flags = mask;
+        for refs in [&[][..], &[0][..], &[0, 1, 3][..], &[0, 1, 2, 3][..]] {
+            let expected = (0..4).find(|i| !refs.contains(i) && (mask & groups[*i]) == groups[*i]);
+            assert_eq!(mirror.allocate(&picture.frame, refs).ok(), expected);
+        }
+    }
+}
+
+#[test]
 fn slot_mirror_allocation_reuses_refreshed_only_then_exhausts() {
     let (_au0, key) = first_picture();
     let (_au1, mut inter) = picture_at(1);
@@ -972,7 +1003,7 @@ fn slot_mirror_allocation_reuses_refreshed_only_then_exhausts() {
     mirror.apply_refresh(&key.frame, dpb0);
     inter.frame.refresh_frame_flags = 0b1;
     let refs = mirror.reference_dpbs(&inter.frame);
-    assert_eq!(refs, vec![dpb0]);
+    assert_eq!(&*refs, &[dpb0]);
     assert_eq!(
         mirror.allocate(&inter.frame, &refs),
         Err(VkAv1DecodeError::DpbExhausted)
@@ -1010,9 +1041,32 @@ fn slot_mirror_allocation_reuses_refreshed_only_then_exhausts() {
     // Names now resolve via slot 1 (dpb0) for LAST if we point it there.
     inter.frame.ref_frame_indices = [1; 7];
     let refs = mirror.reference_dpbs(&inter.frame);
-    assert_eq!(refs, vec![dpb0]);
+    assert_eq!(&*refs, &[dpb0]);
     let reused = mirror.allocate(&inter.frame, &refs).unwrap();
     assert_eq!(reused, dpb1, "refreshed-only image is reused");
+}
+
+#[test]
+fn av1_setup_requires_every_inter_reference_before_submitting_to_either_api() {
+    let (_, mut key) = first_picture();
+    let (_, mut inter) = picture_at(1);
+    let mut mirror = Av1SlotMirror::new(9);
+    key.frame.refresh_frame_flags = 1;
+    let key_plan = plan_av1_setup(&mirror, &key.frame).unwrap();
+    mirror.apply_refresh(&key.frame, key_plan.setup_dpb);
+    inter.frame.ref_frame_indices = [0; 7];
+    inter.frame.ref_frame_indices[6] = 1;
+    for kind in [Av1FrameType::InterFrame, Av1FrameType::SwitchFrame] {
+        inter.frame.frame_type = kind;
+        assert!(matches!(
+            plan_av1_setup(&mirror, &inter.frame),
+            Err(VkAv1DecodeError::MissingReference)
+        ));
+    }
+    inter.frame.ref_frame_indices[6] = 0;
+    let plan = plan_av1_setup(&mirror, &inter.frame).unwrap();
+    assert_eq!(plan.ref_dpbs.as_slice(), &[key_plan.setup_dpb]);
+    assert_ne!(plan.setup_dpb, key_plan.setup_dpb);
 }
 
 #[test]
@@ -2127,7 +2181,7 @@ fn probe_plane0_from_dpb_to_host(session: &mut Session, dpb: usize) -> Result<Pr
         pool_initial_layout(true),
         read_write,
         vk::ImageAspectFlags::PLANE_0,
-        plane0_staging_format(session.core.output_format),
+        plane_staging_format(session.core.output_format, 0),
         false,
         coded,
         coded,
@@ -2157,7 +2211,7 @@ fn probe_plane0_from_output_to_host(
         pool_initial_layout(false),
         vk::AccessFlags2::VIDEO_DECODE_WRITE_KHR,
         vk::ImageAspectFlags::PLANE_0,
-        plane0_staging_format(session.core.output_format),
+        plane_staging_format(session.core.output_format, 0),
         false,
         coded,
         coded,
@@ -3916,8 +3970,9 @@ fn gpu_bench_av1_vk_decode_latency() {
 fn mapped_slice_packs_av1_bitstream_with_tail_padding() {
     let (au, info) = first_picture();
     let mut expected = Vec::new();
-    let expected_pic = pack_av1_bitstream(&au, &info, &mut expected).unwrap();
-    let packed_len = av1_packed_len(&au, &info).expect("av1_packed_len succeeds");
+    let mut pic = PackedAv1::default();
+    let packed_len = pic.plan(&au, &info).unwrap();
+    pic.write(&au, &info, &mut expected).unwrap();
     assert_eq!(packed_len, expected.len());
     let padded = padded_bitstream_size(packed_len, 256, packed_len + 512)
         .unwrap()
@@ -3925,11 +3980,8 @@ fn mapped_slice_packs_av1_bitstream_with_tail_padding() {
     let mut staging = vec![0xCCu8; padded + 12];
     // SAFETY: `staging` owns writable bytes covering `padded + 12`.
     let mut mapped = unsafe { MappedSlice::new(staging.as_mut_ptr(), padded) };
-    let pic = pack_av1_bitstream(&au, &info, &mut mapped).unwrap();
+    pic.write(&au, &info, &mut mapped).unwrap();
     mapped.zero_pad(padded);
-    assert_eq!(pic.frame_header_offset, expected_pic.frame_header_offset);
-    assert_eq!(pic.tile_offsets, expected_pic.tile_offsets);
-    assert_eq!(pic.tile_sizes, expected_pic.tile_sizes);
     assert_eq!(&staging[..expected.len()], &expected[..]);
     assert!(staging[expected.len()..padded].iter().all(|&b| b == 0));
     assert!(staging[padded..].iter().all(|&b| b == 0xCC));
@@ -3938,19 +3990,65 @@ fn mapped_slice_packs_av1_bitstream_with_tail_padding() {
 #[test]
 fn validate_av1_bitstream_pack_rejects_out_of_order_tiles_and_overflow() {
     let (au, mut info) = first_picture();
-    let packed_len = av1_packed_len(&au, &info).expect("valid fixture packed len");
-    validate_av1_bitstream_pack(&au, &info, packed_len).expect("valid picture passes pre-check");
-
-    // Capacity smaller than packed bytes must fail with Overflow before releasing retained output.
+    let mut pic = PackedAv1::default();
+    let packed_len = pic
+        .plan(&au, &info)
+        .expect("valid picture passes pre-check");
+    assert_eq!(
+        padded_bitstream_size(packed_len, 1, packed_len - 1),
+        Some(Err(packed_len))
+    );
+    let end = info.tile_groups[0].tiles[0].range.end;
+    info.tile_groups[0].tiles[0].range.end = end + 1;
     assert!(matches!(
-        validate_av1_bitstream_pack(&au, &info, packed_len - 1),
-        Err(VkAv1DecodeError::Overflow)
+        pic.plan(&au, &info),
+        Err(VkAv1DecodeError::BadParams(_))
     ));
+    info.tile_groups[0].tiles[0].range.end = end;
 
     // Malformed tile raster order must fail with BadParams before releasing retained output.
     info.tile_groups[0].tiles[0].tile_index = 1;
     assert!(matches!(
-        validate_av1_bitstream_pack(&au, &info, packed_len),
+        pic.plan(&au, &info),
         Err(VkAv1DecodeError::BadParams(_))
     ));
+}
+
+#[test]
+fn restoration_units_become_exponents() {
+    let sizes = |uses_lr, units| {
+        restoration_sizes(&Av1LoopRestorationInfo {
+            uses_lr,
+            loop_restoration_size: units,
+            ..Default::default()
+        })
+    };
+    assert_eq!(sizes(true, [64, 32, 32]).unwrap(), [1, 0, 0]);
+    assert_eq!(sizes(true, [256, 128, 128]).unwrap(), [3, 2, 2]);
+    assert_eq!(sizes(false, [0; 3]).unwrap(), [1; 3], "as FFmpeg has them");
+    assert!(sizes(true, [96, 48, 48]).is_err());
+}
+
+#[test]
+fn a_frame_and_a_reference_have_their_own_size() {
+    let (_, mut info) = first_picture();
+    let session = vk::Extent2D {
+        width: 1920,
+        height: 1088,
+    };
+    let min = vk::Extent2D {
+        width: 64,
+        height: 64,
+    };
+    let extent = frame_extent(&info.frame, min, session).unwrap();
+    assert_eq!((extent.width, extent.height), (1920, 1080));
+    let mut mirror = Av1SlotMirror::new(9);
+    (info.frame.upscaled_width, info.frame.frame_height) = (1280, 720);
+    info.frame.refresh_frame_flags = 1;
+    mirror.apply_refresh(&info.frame, 2);
+    assert_eq!(mirror.entry(0).unwrap().size, (1280, 720));
+    for width in [1922, 63] {
+        info.frame.upscaled_width = width;
+        assert!(frame_extent(&info.frame, min, session).is_err());
+    }
 }

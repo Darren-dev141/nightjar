@@ -6,6 +6,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -454,6 +455,13 @@ public class WorkWebAuthnBridgeTest {
             makeFailed = true;
         }
         assertTrue("MakeCredential without raw clientDataJSON must fail closed", makeFailed);
+
+        // JSON too deep for org.json would end the app with a stack overflow.
+        String deepData = "{\"challenge\":\"c\",\"x\":" + "[".repeat(300) + "]".repeat(300) + "}";
+        Map<Object, Object> deepParams = WorkWebAuthnPlatformAuthenticator.Cbor.decodeMap(
+                getAssertionCbor("login.example.com", deepData), 1);
+        assertThrows(org.json.JSONException.class, () -> WorkWebAuthnPlatformAuthenticator.buildWebAuthnRequestJson(
+                0x02, deepParams, "login.example.com", 30_000));
 
         // When raw clientDataJSON IS provided, its raw challenge is used (never clientDataHash).
         String clientData = "{\"type\":\"webauthn.get\",\"challenge\":\"raw-b64url-challenge\",\"origin\":\"https://login.example.com\"}";

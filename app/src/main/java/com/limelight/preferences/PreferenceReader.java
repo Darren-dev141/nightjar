@@ -161,6 +161,7 @@ final class PreferenceReader {
         PreferenceMigrations.retireOscStyle(context, prefs);
         PreferenceMigrations.migratePacked444ToYuv444(prefs);
         PreferenceMigrations.migrateLowLatencyReleaseMode(prefs);
+        PreferenceMigrations.migrateAv1LowLatencyOff(prefs);
         if (prefs.contains(LEGACY_ENABLE_51_SURROUND_PREF_STRING)) {
             if (prefs.getBoolean(LEGACY_ENABLE_51_SURROUND_PREF_STRING, false)) {
                 prefs.edit()
@@ -463,6 +464,8 @@ final class PreferenceReader {
                 prefs.getString(AUDIO_PASSTHROUGH_FORMAT_PREF_STRING, "auto"));
         config.muteAudio = prefs.getBoolean(MUTE_AUDIO_PREF_STRING, false);
         config.muteOnFocusLoss = prefs.getBoolean(MUTE_ON_FOCUS_LOSS_PREF_STRING, false);
+        // Anything but the chosen value pauses: nobody's private call reaches the PC by accident.
+        config.keepPlayingDuringCalls = "keep".equals(prefs.getString(DURING_CALLS_PREF_STRING, "pause"));
         config.dualScreen = prefs.getBoolean(DUAL_SCREEN_PREF_STRING, false);
         config.secondScreenResolution = prefs.getString(SECOND_SCREEN_RESOLUTION_PREF_STRING, SECOND_SCREEN_NATIVE);
         config.reduceRefreshRate = prefs.getBoolean(REDUCE_REFRESH_RATE_PREF_STRING, DEFAULT_REDUCE_REFRESH_RATE);
@@ -476,6 +479,7 @@ final class PreferenceReader {
         config.reportDeviceBattery = prefs.getBoolean(REPORT_DEVICE_BATTERY_PREF_STRING, DEFAULT_REPORT_DEVICE_BATTERY);
         config.hevcLowLatencyMode = PreferenceConfiguration.readHevcLowLatencyMode(prefs);
         config.disableHevcLowLatency = config.hevcLowLatencyMode == HEVC_LOW_LATENCY_OFF;
+        config.av1LowLatencyMode = PreferenceConfiguration.readAv1LowLatencyMode(prefs);
         config.mtkLowLatencyMode = PreferenceConfiguration.readMtkLowLatencyMode(prefs);
         config.lowLatencyReleaseMode = PreferenceConfiguration.readLowLatencyReleaseMode(prefs);
         config.phonePerformanceHints = prefs.getBoolean(PHONE_PERFORMANCE_HINTS_PREF_STRING, false);

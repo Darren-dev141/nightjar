@@ -32,6 +32,8 @@ public final class UpdateFlow {
     private static final AtomicBoolean updating = new AtomicBoolean();
     private static final Object manualWaitLock = new Object();
     private static java.lang.ref.WeakReference<Activity> waitingManualActivity;
+    /** The offer waits behind Android's install permission settings. Ends with the app. */
+    private static boolean offerWaits;
 
     private UpdateFlow() {
     }
@@ -47,7 +49,7 @@ public final class UpdateFlow {
             if (offer != null) {
                 showOffer(activity, offer);
             } else if (message != 0) {
-                Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
+                Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -68,7 +70,9 @@ public final class UpdateFlow {
         }
         UpdatePrefs prefs = new UpdatePrefs(app);
         long now = System.currentTimeMillis();
-        if (!UpdatePolicy.isCheckDue(prefs.isAutoCheck(), prefs.lastCheck(), now) || !checking.compareAndSet(false, true)) {
+        boolean resumed = resumesUpdate(app, prefs);
+        if (!(resumed || UpdatePolicy.isCheckDue(prefs.isAutoCheck(), prefs.lastCheck(), now)) ||
+                !checking.compareAndSet(false, true)) {
             return;
         }
         new Thread(() -> {
@@ -79,7 +83,8 @@ public final class UpdateFlow {
                 UpdateDownloader.cleanUp(app);
                 ReleaseInfo release = UpdateChecker.fetchLatest();
                 prefs.recordRelease(release, now);
-                if (UpdatePolicy.shouldOffer(release, BuildConfig.VERSION_NAME, prefs.skippedVersion())) {
+                if (resumed ? release.isUpdateFor(BuildConfig.VERSION_NAME)
+                        : UpdatePolicy.shouldOffer(release, BuildConfig.VERSION_NAME, prefs.skippedVersion())) {
                     activity.runOnUiThread(() -> {
                         if (canShow.getAsBoolean() && !activity.isFinishing() && !activity.isDestroyed()) {
                             showOffer(activity, release);
@@ -93,6 +98,7 @@ public final class UpdateFlow {
                 }
             } catch (UpdateException.RateLimited e) {
                 // Asking again soon would only repeat it.
+                LimeLog.info("Update check failed: " + e);
                 prefs.markChecked(now);
                 manualMessage = R.string.update_check_failed;
             } catch (Exception e) {
@@ -109,6 +115,14 @@ public final class UpdateFlow {
                 deliverResult(manual, offer, manualMessage);
             }
         }, "nightjar-update-check").start();
+    }
+
+    /**
+     * Whether the user left for Android's install permission and gave it, but the offer that waited behind the settings
+     * is gone: Android 11 and later can end the app for that permission. Answers yes once.
+     */
+    static boolean resumesUpdate(Context app, UpdatePrefs prefs) {
+        return prefs.takeAwaitedPermission() && !offerWaits && !UpdateInstaller.needsInstallPermission(app);
     }
 
     /** The Settings action: always asks, shows every newer release (even a skipped one) and says what happened. */
@@ -231,8 +245,13 @@ public final class UpdateFlow {
                             activity.startActivity(UpdateInstaller.installPermissionSettings(app));
                         } catch (android.content.ActivityNotFoundException | SecurityException e) {
                             LimeLog.warning("Install permission settings unavailable: " + e);
-                            showError(activity, R.string.update_error_install_blocked);
+                            showError(activity, R.string.update_error_install_blocked, null);
+                            return;
                         }
+                        // The offer waits behind Android's settings: going back finds the Update button again.
+                        offerWaits = true;
+                        new UpdatePrefs(app).awaitInstallPermission();
+                        showOffer(activity, release);
                     })
                     .setNegativeButton(android.R.string.cancel, null)
                     .create());
@@ -276,12 +295,12 @@ public final class UpdateFlow {
                 dismissProgressSafely(activity, progress);
                 if (e.reason != UpdateException.Reason.CANCELLED) {
                     LimeLog.warning("Update failed: " + e);
-                    activity.runOnUiThread(() -> showError(activity, errorMessage(e.reason)));
+                    activity.runOnUiThread(() -> showError(activity, errorMessage(e.reason), retryable(e.reason) ? release : null));
                 }
             } catch (Exception e) {
                 LimeLog.warning("Update failed: " + e);
                 dismissProgressSafely(activity, progress);
-                activity.runOnUiThread(() -> showError(activity, R.string.update_error_install_start));
+                activity.runOnUiThread(() -> showError(activity, R.string.update_error_install_start, release));
             } finally {
                 updating.set(false);
             }
@@ -348,15 +367,25 @@ public final class UpdateFlow {
         }
     }
 
-    private static void showError(Activity activity, int message) {
+    /** A new download can fix these. The others need another release. */
+    static boolean retryable(UpdateException.Reason reason) {
+        return reason == UpdateException.Reason.DOWNLOAD_FAILED || reason == UpdateException.Reason.CHECKSUM_MISMATCH;
+    }
+
+    /** Says why the update stopped. With a release to retry, the dialog starts it again. */
+    static void showError(Activity activity, int message, ReleaseInfo retry) {
         if (activity.isFinishing() || activity.isDestroyed()) {
             Toast.makeText(activity.getApplicationContext(), message, Toast.LENGTH_LONG).show();
             return;
         }
-        UiHelper.showDialog(activity, new NavigationDialogBuilder(activity)
-                .setTitle(R.string.update_error_title)
-                .setMessage(message)
-                .setPositiveButton(android.R.string.ok, null)
-                .create());
+        NavigationDialogBuilder builder = new NavigationDialogBuilder(activity);
+        builder.setTitle(R.string.update_error_title).setMessage(message);
+        if (retry == null) {
+            builder.setPositiveButton(android.R.string.ok, null);
+        } else {
+            builder.setPositiveButton(R.string.pair_try_again, (dialog, which) -> startUpdate(activity, retry))
+                    .setNegativeButton(android.R.string.cancel, null);
+        }
+        UiHelper.showDialog(activity, builder.create());
     }
 }

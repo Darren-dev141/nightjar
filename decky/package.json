@@ -5,11 +5,15 @@
   "type": "module",
   "license": "GPL-3.0-only",
   "author": "RamazanKara",
+  "repository": "https://github.com/RamazanKara/nightjar",
+  "homepage": "https://github.com/RamazanKara/nightjar/blob/main/docs/steam-deck.md",
+  "bugs": "https://github.com/RamazanKara/nightjar/issues",
   "engines": {
     "node": "^22.18.0 || >=23.6.0"
   },
   "scripts": {
     "build": "rollup -c",
+    "package": "npm run build && python3 package_plugin.py",
     "watch": "rollup -c -w",
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && python3 -m unittest discover -s tests -v && node --test tests/steam.test.mjs"

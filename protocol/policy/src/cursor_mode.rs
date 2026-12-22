@@ -469,6 +469,10 @@ impl AutomaticMouse {
         }
     }
 
+    pub fn picture(&self) -> (u32, u32) {
+        self.picture
+    }
+
     pub fn set_picture(&mut self, picture: (u32, u32)) {
         self.picture = picture;
         self.echoes.clear();

@@ -91,7 +91,7 @@ fn desktop_release_offer_and_asset_mapping_smoke() {
 #[ignore = "asks GitHub over the network"]
 fn asks_github() {
     let net = Native::new("Nightjar/test".into());
-    let json = check(&net, &CopyKind::Installed, "0.0.1", || true)
+    let json = check(&net, &CopyKind::Installed, "0.0.1", || true, None)
         .unwrap()
         .unwrap();
     assert!(
@@ -106,7 +106,7 @@ fn asks_github() {
         "{json:?}"
     );
     assert_eq!(
-        check(&net, &CopyKind::Installed, "999.0.0", || true).unwrap(),
+        check(&net, &CopyKind::Installed, "999.0.0", || true, None).unwrap(),
         None
     );
 }
@@ -117,7 +117,7 @@ fn asks_github() {
 #[ignore = "downloads from GitHub over the network"]
 fn downloads_the_real_setup() {
     let net = Native::new("Nightjar/test".into());
-    let asset = check(&net, &CopyKind::Installed, "0.0.1", || true)
+    let asset = check(&net, &CopyKind::Installed, "0.0.1", || true, None)
         .unwrap()
         .unwrap()
         .asset
@@ -136,6 +136,7 @@ fn downloads_the_real_setup() {
 #[test]
 fn off_is_off_and_no_request_is_made() {
     let updates = Updates::start(
+        false,
         false,
         Arc::new(|| {}),
         folder("start").join("update-skipped.txt"),
@@ -239,11 +240,14 @@ fn check_now_asks_once_when_chosen_with_the_setting_off() {
         !updates.checking()
     });
     assert_eq!(updates.answer(), Some(Answer::Failed));
-    assert_eq!(Answer::Failed.toast(), Some("Couldn’t check for updates"));
+    assert_eq!(
+        Answer::Failed.toast(),
+        Some("Couldn’t check for updates. Check your internet connection, or try again later.")
+    );
     assert_eq!(Answer::Found.toast(), None, "the notice says it");
     assert!(matches!(
         updates.ui_status(),
-        crate::ui::UpdateCheckStatus::Failed(_)
+        crate::ui::UpdateCheckStatus::Failed
     ));
 }
 
@@ -1077,6 +1081,86 @@ fn a_setup_that_did_not_install_says_so_on_the_next_launch() {
 }
 
 #[test]
+fn a_failed_setup_is_reported_with_the_check_off_but_only_where_the_launcher_shows_it() {
+    let installer = Installer::new("failed-setup-off");
+    let attempt = Attempt {
+        version: "4.1.0".into(),
+        url: "https://github.com/RamazanKara/nightjar/releases/tag/v4.1.0".into(),
+    };
+    self_update::write_attempt(&installer.marker(), &attempt).unwrap();
+    let count = Arc::new(Counting::default());
+    let launch = |launcher| {
+        let net: Arc<dyn Transport> = count.clone();
+        Updates::begin_inner(
+            false,
+            launcher,
+            CopyKind::Installed,
+            net.clone(),
+            Some(installer.steps(net, local)),
+            "4.0.0",
+            || true,
+            Arc::new(|| {}),
+            None,
+        )
+    };
+    let streaming = launch(false);
+    assert!(streaming.failure.is_none() && installer.marker().exists());
+    let shown = launch(true);
+    assert_eq!(shown.failure, Some(Failure::NotInstalled));
+    assert_eq!(shown.found.unwrap().version, "4.1.0");
+    assert!(!installer.marker().exists(), "it says so once");
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(count.gets.load(Ordering::Relaxed), 0, "no request");
+}
+
+/// The launch's check is up to 12 hours away after the one that found the update.
+#[test]
+fn update_now_after_a_failed_setup_asks_again_instead_of_repeating_the_failure() {
+    let installer = Installer::new("retry-setup");
+    let attempt = Attempt {
+        version: "4.1.0".into(),
+        url: "https://github.com/RamazanKara/nightjar/releases/tag/v4.1.0".into(),
+    };
+    self_update::write_attempt(&installer.marker(), &attempt).unwrap();
+    let file = installer.dir.join("update-last-check.txt");
+    write_last_check(&file, now_ms());
+    let count = Arc::new(Counting::default());
+    let digest = format!(r#","digest":"{DIGEST}""#);
+    *count.answer.lock().unwrap() =
+        answer("v4.1.0", false, false, &setup_asset(&github_url(), &digest));
+    let net: Arc<dyn Transport> = count.clone();
+    let mut updates = Updates::begin_inner(
+        true,
+        true,
+        CopyKind::Installed,
+        net.clone(),
+        Some(installer.steps(net, local)),
+        "4.0.0",
+        || true,
+        Arc::new(|| {}),
+        Some(file),
+    );
+    assert_eq!(updates.failure, Some(Failure::NotInstalled));
+    // Its thread has ended: a click in the same millisecond would record a time after the launch's.
+    wait_until("the launch's check did not end", || {
+        let launch = updates.pending.as_ref().unwrap();
+        matches!(launch.try_recv(), Err(TryRecvError::Disconnected))
+    });
+    assert_eq!(count.gets.load(Ordering::Relaxed), 0, "checked recently");
+    updates.update_now();
+    wait_until("the click asked nothing", || {
+        updates.step();
+        !updates.checking()
+    });
+    assert_eq!(count.gets.load(Ordering::Relaxed), 1);
+    assert_eq!(updates.failure, None);
+    assert!(
+        updates.found.as_ref().unwrap().asset.is_ok(),
+        "Update now has a download again"
+    );
+}
+
+#[test]
 fn a_setup_that_did_install_says_nothing() {
     for running in ["4.1.0", "4.2.0"] {
         let installer = Installer::new("good-setup");
@@ -1325,6 +1409,7 @@ fn an_automatic_check_inside_twelve_hours_asks_nothing_and_a_due_one_records_its
     let net: Arc<dyn Transport> = count.clone();
     let mut updates = Updates::begin_inner(
         true,
+        true,
         CopyKind::Portable,
         net.clone(),
         None,
@@ -1347,6 +1432,7 @@ fn an_automatic_check_inside_twelve_hours_asks_nothing_and_a_due_one_records_its
     std::fs::write(&file, old.to_string()).unwrap();
     let mut due = Updates::begin_inner(
         true,
+        true,
         CopyKind::Portable,
         net,
         None,
@@ -1364,6 +1450,43 @@ fn an_automatic_check_inside_twelve_hours_asks_nothing_and_a_due_one_records_its
         read_last_check(&file) > old,
         "the due check recorded its time"
     );
+}
+
+#[test]
+fn a_check_that_never_reached_github_does_not_count_for_the_next_launch() {
+    struct Status(u16);
+    impl Transport for Status {
+        fn get(&self, _: &Url, _: bool) -> Result<Response, String> {
+            if self.0 == 0 {
+                return Err("no route".into());
+            }
+            Ok(Response {
+                status: self.0,
+                location: None,
+                length: None,
+                body: Box::new(std::io::Cursor::new(
+                    answer("v4.0.0", false, false, "").into_bytes(),
+                )),
+            })
+        }
+    }
+    let file = folder("unreached-check").join("update-last-check.txt");
+    let run = |status, online: fn() -> bool| {
+        let net = Status(status);
+        let copy = CopyKind::Portable;
+        check(&net, &copy, "4.0.0", online, Some(&file)).is_ok()
+    };
+    // Offline, GitHub out of reach, and GitHub itself down.
+    assert!(!run(200, || false));
+    assert!(!run(0, || true));
+    assert!(!run(503, || true));
+    assert_eq!(read_last_check(&file), 0, "nothing was checked");
+    // Asking too often: another launch soon after would only repeat it.
+    assert!(!run(403, || true));
+    assert!(read_last_check(&file) > 0);
+    std::fs::remove_file(&file).unwrap();
+    assert!(run(200, || true));
+    assert!(read_last_check(&file) > 0);
 }
 
 #[test]

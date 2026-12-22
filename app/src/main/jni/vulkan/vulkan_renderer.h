@@ -1,4 +1,5 @@
 #pragma once
+// Moonlight-X (see SOURCE), modified 2026-12-21 for RamazanKara/Rubylight to share HDR10+ metadata.
 
 #include <android/native_window.h>
 #include <android/hardware_buffer.h>
@@ -7,11 +8,11 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
-#include <map>
 #include <unordered_map>
 #include <vector>
 
@@ -28,6 +29,7 @@
 #include "present_scheduler.h"
 #include "vk_api.h"
 #include "front_buffer_compression.h"
+#include "linear_front_buffer.h"
 
 namespace vkr {
 
@@ -172,7 +174,8 @@ public:
     // The swapchain is a front buffer
     bool frontBufferActive() const { return frontBuffer_; }
     // The swapchain is a front buffer, compression disable was requested, and the driver did not
-    // confirm framebuffer compression is disabled (e.g. Adreno UBWC stayed active).
+    // confirm framebuffer compression is disabled (e.g. Adreno UBWC stayed active), nor is there a
+    // linear layer to draw into instead.
     bool frontBufferCompressionUnconfirmed() const {
         return frontBufferCompressionUnconfirmed_.load(std::memory_order_acquire);
     }
@@ -358,6 +361,24 @@ private:
     void reportPresent(int64_t hostPtsNs, int64_t queuedNs, int64_t presentNs);
     bool ensureSwapchain();
     bool createSwapchain(bool& triedShared);
+    // A render pass over the whole image, left in the layout to present from, or for a front buffer
+    // staying in inPlace throughout
+    VkRenderPass createRenderPass(VkFormat format, VkImageLayout inPlace);
+    // The linear front buffer (vulkan_renderer_linear.cpp), at the end of creating a shared
+    // swapchain. Returns why there is none, or nullptr with linear_ ready to draw into.
+    const char* setUpLinearLayer(bool confirmedUncompressed);
+    const char* createLinearBuffer();
+    bool linearBufferIsLinear();
+    bool presentBlack();
+    bool showLinearLayer();
+    void detachLinearLayer();
+    void destroyLinearLayer();
+    // Takes the buffer from the display for a draw, or gives it back (toDisplay)
+    void linearBarrier(VkCommandBuffer cmd, VkImageLayout from, bool toDisplay);
+    void clearRect(VkCommandBuffer cmd, const VkClearColorValue& color, VkRect2D area);
+    void beginWholePass(VkCommandBuffer cmd, VkRenderPass renderPass, VkFramebuffer framebuffer);
+    void noteLinearSetupLost();
+    bool submitAndWait(const std::function<void(VkCommandBuffer)>& record, VkSemaphore wait, VkSemaphore signal);
     // Draws nothing while the output window has no size (during a rotation or a window change)
     bool outputWindowEmpty_ = false;
     void destroySwapchain();
@@ -385,7 +406,7 @@ private:
     // Replaces only decodeDone_[slot] when an imported temporary sync-FD payload was never
     // consumed by a vkQueueSubmit (e.g. acquireImage timed out or swapchain rebuild returned false).
     void resetDecodeSemaphore(int slot);
-    bool syncFdImportable(VkPhysicalDevice device) const;
+    VkExternalSemaphoreFeatureFlags syncFdFeatures(VkPhysicalDevice device) const;
     // The wait for the frame's decoder before its draw: on the GPU through decodeDone_[slot]
     // (true in gpuWait), or here. False when the decoder never finished the frame.
     bool waitForDecoder(VideoFrame& frame, int slot, bool* gpuWait);
@@ -436,6 +457,7 @@ private:
     // VK_KHR_external_semaphore_fd with sync fd import, used unless debug.nightjar.vk_sync_fd is 0:
     // presenting on arrival, the GPU waits for the decoder instead of the image reader thread
     bool hasSyncFdImport_ = false;
+    bool hasSyncFdExport_ = false;  // For the linear front buffer's draws
     std::atomic<bool> gpuDecodeWait_ {false};
     std::atomic<bool> frontBuffer_ {false};
     std::atomic<bool> frontBufferUnavailable_ {false};
@@ -443,6 +465,23 @@ private:
     // The continuous-refresh image stays acquired until the swapchain is retired.
     VkImage sharedImage_ = VK_NULL_HANDLE;
     bool sharedImagePresented_ = false;
+    // Drawn into instead of sharedImage_ when it is ready
+    struct LinearLayer {
+        ASurfaceControl* control = nullptr;
+        AHardwareBuffer* buffer = nullptr;
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkRenderPass renderPass = VK_NULL_HANDLE;
+        VkFramebuffer framebuffer = VK_NULL_HANDLE;
+        VkSemaphore drawn = VK_NULL_HANDLE;
+        VkSemaphore acquired = VK_NULL_HANDLE;  // Of the shared image, presented in black
+        bool ready = false;
+        bool shown = false;
+        bool busy = false;  // Its setup failed with work unfinished: freed with the swapchain
+    } linear_;
+    bool linearLayerFailed_ = false;        // Not tried again in this stream
+    bool linearNeedsNewSwapchain_ = false;  // Its failure left the shared swapchain unusable
     VkImageLayout renderPassFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
     // VK_KHR_global_priority or VK_EXT_global_priority if the device has either, and whether
     // our queues got high priority with it (createDevice())
@@ -629,7 +668,8 @@ private:
         VkDeviceMemory memory = VK_NULL_HANDLE;
     };
     PendingColorLut pendingLut_;  // Under mutex_
-    std::vector<AbandonedLutUpload> abandonedLutUploads_;  // Under renderMutex_
+    // Under renderMutex_. Also the linear front buffer's setup work, a fence and command buffer only
+    std::vector<AbandonedLutUpload> abandonedLutUploads_;
     VkSampler lutSampler_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout lutSetLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool lutPool_ = VK_NULL_HANDLE;
@@ -784,8 +824,7 @@ private:
     std::atomic<int> hdr10PlusState_ {kHdr10PlusNone};
     // Decoder side, under latencyMutex_: metadata by the timestamp it starts at, and the latest
     // a decoded frame took
-    std::map<int64_t, std::shared_ptr<const std::vector<uint8_t>>> hdr10PlusQueued_;
-    std::shared_ptr<const std::vector<uint8_t>> hdr10PlusDecoded_;
+    Hdr10PlusQueue hdr10PlusQueue_;
 
     std::atomic<uint32_t> presentedFrames_ {0};
     struct PresentReport {

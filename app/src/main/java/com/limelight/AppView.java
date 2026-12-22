@@ -138,6 +138,8 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
 
     volatile ComputerManagerService.ComputerManagerBinder managerBinder;
     private boolean managerServiceBound;
+    /** This PC was just paired: a TV asks once whether its channel may go on the home screen. */
+    private boolean newPair;
     private volatile Thread serviceWaitThread;
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, IBinder binder) {
@@ -169,7 +171,7 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
 
                     // Add a launcher shortcut for this PC (forced, since this is user interaction)
                     if (localBinder.isPersistent()) {
-                        shortcutHelper.createAppViewShortcut(pc, true, getIntent().getBooleanExtra(NEW_PAIR_EXTRA, false));
+                        shortcutHelper.createAppViewShortcut(pc, true, takeNewPair());
                         shortcutHelper.reportComputerShortcutUsed(pc);
                     }
 
@@ -378,7 +380,8 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
                                 getResources().getString(R.string.scut_not_paired));
 
                         // Display a toast to the user and quit the activity
-                        Toast.makeText(AppView.this, getResources().getText(R.string.scut_not_paired), Toast.LENGTH_SHORT).show();
+                        Toast.makeText(AppView.this, getString(R.string.library_unpaired, details.displayName()),
+                                Toast.LENGTH_LONG).show();
                         finish();
                         return;
                     }
@@ -506,6 +509,8 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
             controlsGame = savedInstanceState.getString("controlsGame");
             viewChrome.restoreSearchState(savedInstanceState);
         }
+        newPair = savedInstanceState == null ? getIntent().getBooleanExtra(NEW_PAIR_EXTRA, false)
+                : savedInstanceState.getBoolean(NEW_PAIR_EXTRA);
         uuidString = getIntent().getStringExtra(UUID_EXTRA);
         if (uuidString == null || uuidString.isEmpty()) {
             finish();
@@ -520,6 +525,14 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
         setTitle(computerName);
 
         bindManager();
+    }
+
+    /** Whether to ask for the channel now. The PC service connects again after it was lost, and so does a new screen. */
+    @androidx.annotation.VisibleForTesting
+    synchronized boolean takeNewPair() {
+        boolean ask = newPair;
+        newPair = false;
+        return ask;
     }
 
     private void bindManager() {
@@ -660,6 +673,7 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putBoolean(NEW_PAIR_EXTRA, newPair);
         state.putString("libraryQuery", searchQuery);
         state.putString("controlsProfile", controlsProfile);
         state.putString("controlsGame", controlsGame);

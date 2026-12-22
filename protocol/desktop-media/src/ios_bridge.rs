@@ -36,16 +36,6 @@ pub struct NetworkInfo {
     pub constrained: bool,
 }
 
-/// Device thermal pressure (`NSProcessInfoThermalState`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ThermalState {
-    #[default]
-    Nominal,
-    Fair,
-    Serious,
-    Critical,
-}
-
 #[cfg(any(target_os = "ios", target_os = "tvos"))]
 mod ffi {
     use super::{DisplayInfo, NetworkInfo};
@@ -59,9 +49,11 @@ mod ffi {
         pub fn nj_ios_match_screen_scale(ui_window: *mut c_void) -> bool;
         pub fn nj_ios_touch_radius(touch: *mut c_void) -> f32;
         pub fn nj_ios_hold_full_rate(hold: bool);
+        pub fn nj_ios_rest_display(callback_link: *mut c_void, rest: bool);
         pub fn nj_ios_fold_division(ui_window: *mut c_void, out_rect: *mut f32) -> bool;
         pub fn nj_ios_orientations_changed(ui_window: *mut c_void, stay_sideways: bool);
         pub fn nj_ios_window_turned(ui_window: *mut c_void);
+        pub fn nj_ios_text_field_editing(ui_window: *mut c_void) -> bool;
     }
 
     unsafe extern "C" {
@@ -85,6 +77,7 @@ mod ffi {
             ax: *mut f32,
             ay: *mut f32,
             az: *mut f32,
+            rotation: *mut i32,
         ) -> bool;
         pub fn nj_ios_network_start();
         pub fn nj_ios_network_read(out: *mut NetworkInfo) -> bool;
@@ -112,7 +105,7 @@ mod ffi {
             png_len: usize,
         ) -> bool;
         pub fn nj_ios_battery_percent() -> i32;
-        pub fn nj_ios_thermal_state() -> i32;
+        pub fn nj_ios_on_battery() -> bool;
         pub fn nj_ios_keyboard_height() -> f32;
         pub fn nj_ios_share_file(ui_window: *mut c_void, path: *const c_char) -> bool;
         pub fn nj_ios_install_pencil_interaction(ui_window: *mut c_void);
@@ -247,12 +240,19 @@ unsafe fn delivered_finger(event: *const sdl3_sys::everything::SDL_Event) -> Opt
     (finger.touchID == SDL_TouchID(1) && finger.fingerID.0 != 0).then_some(finger.fingerID.0)
 }
 
-/// Records contact sizes while UIKit still owns the touch. Always lets the event through.
+/// Wakes a resting screen as soon as somebody uses the app, and records contact sizes while UIKit
+/// still owns the touch. Always lets the event through.
 ///
 /// # Safety
 /// Register only as an SDL event watch on iOS. The pinned UIKit backend pushes direct
 /// touches synchronously on the main thread with a live UITouch pointer as the finger ID.
-pub unsafe extern "C" fn watch_finger(_: *mut c_void, event: *mut sdl3_sys::everything::SDL_Event) -> bool {
+pub unsafe extern "C" fn watch_events(_: *mut c_void, event: *mut sdl3_sys::everything::SDL_Event) -> bool {
+    #[cfg(target_os = "ios")]
+    // SAFETY: a live event; the display link is touched on the main thread only.
+    if is_use(unsafe { (*event).r#type }) && unsafe { sdl3_sys::everything::SDL_IsMainThread() } {
+        LAST_INPUT.set(Some(std::time::Instant::now()));
+        rest_display(false);
+    }
     // SAFETY: SDL supplies the live event and the watch runs on the thread pushing it.
     if let Some(id) = unsafe { delivered_finger(event) }
         && unsafe { sdl3_sys::everything::SDL_IsMainThread() }
@@ -289,7 +289,7 @@ unsafe fn note_finger(id: u64) {
     let _ = id;
 }
 
-/// The last radius [`watch_finger`] kept for a finger, in points.
+/// The last radius [`watch_events`] kept for a finger, in points.
 pub fn finger_radius(id: u64) -> Option<f32> {
     let fingers = FINGERS.lock().ok()?;
     fingers.iter().find(|(known, _)| *known == id).map(|(_, radius)| *radius)
@@ -305,6 +305,40 @@ pub fn hold_full_rate(hold: bool) {
     }
     #[cfg(not(target_os = "ios"))]
     let _ = hold;
+}
+
+/// Lets a ProMotion screen rest while the home screen stands still
+/// ([`nightjar_policy::power::HomeScreen`]). An input event wakes it by itself. Main thread only.
+#[cfg(target_os = "ios")]
+pub fn rest_display(rest: bool) {
+    // SAFETY: SDL keeps its display link as long as the app lives; null without the SDL patch.
+    unsafe {
+        let link = sdl3_sys::everything::SDL_GetPointerProperty(
+            sdl3_sys::everything::SDL_GetGlobalProperties(),
+            c"SDL.ios.main_callbacks.display_link".as_ptr(),
+            std::ptr::null_mut(),
+        );
+        ffi::nj_ios_rest_display(link, rest);
+    }
+}
+
+#[cfg(target_os = "ios")]
+thread_local! {
+    /// The last touch, key or pointer event, on the main thread.
+    static LAST_INPUT: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// When the last touch, key or pointer event came. Main thread only.
+#[cfg(target_os = "ios")]
+pub fn last_input() -> Option<std::time::Instant> {
+    LAST_INPUT.get()
+}
+
+/// Whether an event of this type says that somebody uses the app: SDL numbers its windows' events
+/// from 0x200, keys from 0x300, the pointer's from 0x400, fingers from 0x700 and pens from 0x1300.
+#[cfg(any(target_os = "ios", test))]
+fn is_use(kind: u32) -> bool {
+    matches!(kind >> 8, 0x02..=0x04 | 0x07 | 0x13)
 }
 
 /// iPhone Duo: the active fold across the window (the division reserved region, active only while
@@ -513,16 +547,38 @@ pub fn set_device_motion_enabled(enabled: bool) {
     }
 }
 
-/// Reads the latest device gyro `(rad/s)` and accelerometer `(m/s^2)` sample when active.
-pub fn read_device_motion() -> Option<([f32; 3], [f32; 3])> {
+/// The device's own motion: its gyro (rad/s), its accelerometer (m/s², what holds it up counted as
+/// up) and how many quarter turns the picture stands from the device's axes, as Android counts them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DeviceMotion {
+    pub gyro: [f32; 3],
+    pub accel: [f32; 3],
+    pub rotation: i32,
+}
+
+/// Reads the latest device motion sample when active.
+pub fn read_device_motion() -> Option<DeviceMotion> {
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     {
         let (mut gx, mut gy, mut gz, mut ax, mut ay, mut az) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        let mut rotation = 0;
         // SAFETY: All out pointers are valid stack locals.
         let ok = unsafe {
-            ffi::nj_ios_motion_read(&mut gx, &mut gy, &mut gz, &mut ax, &mut ay, &mut az)
+            ffi::nj_ios_motion_read(
+                &mut gx,
+                &mut gy,
+                &mut gz,
+                &mut ax,
+                &mut ay,
+                &mut az,
+                &mut rotation,
+            )
         };
-        ok.then_some(([gx, gy, gz], [ax, ay, az]))
+        ok.then_some(DeviceMotion {
+            gyro: [gx, gy, gz],
+            accel: [ax, ay, az],
+            rotation,
+        })
     }
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
     {
@@ -720,36 +776,14 @@ pub fn pasteboard_write_text_and_png(text: &str, png: &[u8]) -> bool {
     }
 }
 
-/// Reads device battery percentage (`0..=100`), or `None` when unavailable (e.g. Simulator).
-pub fn battery_percent() -> Option<u8> {
-    #[cfg(any(target_os = "ios", target_os = "tvos"))]
-    {
-        // SAFETY: `UIDevice.batteryLevel` query.
-        let pct = unsafe { ffi::nj_ios_battery_percent() };
-        (0..=100).contains(&pct).then_some(pct as u8)
-    }
-    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
-    {
-        None
-    }
-}
-
-/// Reads device thermal state (`NSProcessInfo.thermalState`).
-pub fn thermal_state() -> ThermalState {
-    #[cfg(any(target_os = "ios", target_os = "tvos"))]
-    {
-        // SAFETY: Thread-safe NSProcessInfo query.
-        match unsafe { ffi::nj_ios_thermal_state() } {
-            1 => ThermalState::Fair,
-            2 => ThermalState::Serious,
-            3 => ThermalState::Critical,
-            _ => ThermalState::Nominal,
-        }
-    }
-    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
-    {
-        ThermalState::Nominal
-    }
+/// The battery's charge in percent, `None` when unavailable (the Simulator, an Apple TV), and
+/// whether the device runs from it. Main thread only.
+#[cfg(any(target_os = "ios", target_os = "tvos"))]
+pub fn battery() -> (Option<u8>, bool) {
+    // SAFETY: `UIDevice` queries on the main thread.
+    let (percent, unplugged) = unsafe { (ffi::nj_ios_battery_percent(), ffi::nj_ios_on_battery()) };
+    let percent = u8::try_from(percent).ok().filter(|percent| *percent <= 100);
+    (percent, unplugged && percent.is_some())
 }
 
 /// Current on-screen keyboard occlusion height in logical points (`0.0` when hidden).
@@ -762,6 +796,20 @@ pub fn keyboard_height() -> f32 {
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
     {
         0.0
+    }
+}
+
+/// Whether SDL's text field has the keyboard, also while iOS says that one hid. Main thread only.
+pub fn text_field_editing(ui_window: *mut c_void) -> bool {
+    #[cfg(target_os = "ios")]
+    {
+        // SAFETY: the app's live window, or null, on the main thread.
+        unsafe { ffi::nj_ios_text_field_editing(ui_window) }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = ui_window;
+        false
     }
 }
 
@@ -942,6 +990,32 @@ pub fn parse_bonjour_poll_lines(raw: &str) -> Vec<(String, Vec<std::net::IpAddr>
 mod tests {
     use super::*;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn a_touch_a_key_and_a_pointer_wake_the_screen_and_a_sensor_does_not() {
+        use sdl3_sys::everything::*;
+        for kind in [
+            SDL_EVENT_WINDOW_RESIZED,
+            SDL_EVENT_WINDOW_FOCUS_GAINED,
+            SDL_EVENT_KEY_DOWN,
+            SDL_EVENT_TEXT_INPUT,
+            SDL_EVENT_MOUSE_MOTION,
+            SDL_EVENT_MOUSE_WHEEL,
+            SDL_EVENT_FINGER_DOWN,
+            SDL_EVENT_FINGER_MOTION,
+            SDL_EVENT_PEN_DOWN,
+        ] {
+            assert!(is_use(kind.0), "{:#x}", kind.0);
+        }
+        for kind in [
+            SDL_EVENT_SENSOR_UPDATE,
+            SDL_EVENT_JOYSTICK_BATTERY_UPDATED,
+            SDL_EVENT_POLL_SENTINEL,
+            SDL_EVENT_USER,
+        ] {
+            assert!(!is_use(kind.0), "{:#x}", kind.0);
+        }
+    }
 
     #[test]
     fn only_direct_uikit_finger_events_supply_a_live_touch() {

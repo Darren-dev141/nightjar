@@ -164,4 +164,7 @@
     <string name="dvr_clips_downloading_progress">Downloading %1$s… %2$d%% (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">Cancelling…</string>
     <string name="dvr_clips_download_cancelled">Download cancelled</string>
+    <string name="stream_menu_hint_connecting">In the game: %1$s</string>
+    <string name="stream_no_controller">No controller is connected. Most games need one: plug it in, or pair it in the TV’s Bluetooth settings.</string>
+    <string name="stream_controller_lost">The controller disconnected. Check its battery and switch it on again, or connect another one.</string>
 </resources>

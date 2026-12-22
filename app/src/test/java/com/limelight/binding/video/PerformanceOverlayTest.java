@@ -467,6 +467,22 @@ public class PerformanceOverlayTest {
                 40, 40, 60, PerformanceOverlay.panelHz(0, 60), 8, 0, 4).toString());
     }
 
+    // A PC may send a picture that stands still only twice a second.
+    @Test
+    public void aStillPicturesDotLeavesOutItsLowRateButNotFramesThatAreNeverShown() {
+        assertEquals(PerformanceOverlay.Health.GOOD, PerformanceOverlay.health(1, 2, 60, 8, 0, 4));
+        assertEquals(PerformanceOverlay.Health.GOOD, PerformanceOverlay.health(0, 2, 60, 8, 0, 4, 2));
+        assertEquals(PerformanceOverlay.Health.POOR, PerformanceOverlay.health(0, 2, 60, 8, 0, 4, 3));
+        // A loss of too few frames to judge stands in the text, and the dot stays green.
+        PerformanceOverlay.Health unjudged = PerformanceOverlay.health(1, 1, 60, 8, -1, 4);
+        CharSequence compact = PerformanceOverlay.compactText(context(Locale.US), 1, 1, 60, 8, 66.7f, unjudged);
+        assertEquals("● 1.0 FPS · 8 ms RTT · 66.7% loss", compact.toString());
+        assertEquals(PerformanceOverlay.Health.GOOD, healthOf(compact));
+        CharSequence micro = PerformanceOverlay.microText(context(Locale.US), 1, 8, 66.7f, unjudged);
+        assertEquals("● 1 · 8ms · 67%", micro.toString());
+        assertEquals(PerformanceOverlay.Health.GOOD, healthOf(micro));
+    }
+
     @Test
     public void theStatisticsStreamLineEndsWithTheReceivedFrameRate() {
         String text = PerformanceOverlay.statisticsText(context(Locale.US), "1920×1080 · HEVC · SDR",

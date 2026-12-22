@@ -147,6 +147,11 @@ final class GameMenuActions {
         if (streamMenuSheet != null) streamMenuSheet.showBitrate(kbps, usable);
     }
 
+    /** The player's bitrate was applied: an open menu offers to keep it. */
+    void showStartBitrate() {
+        if (streamMenuSheet != null) streamMenuSheet.showStartBitrate();
+    }
+
     /** Toggles host microphone mute when triggered from the radial quick wheel. */
     void toggleMicrophoneMuteFromWheel() {
         hostActions.toggleMicrophoneMute();
@@ -259,6 +264,7 @@ final class GameMenuActions {
         hostActions.resetPrivacyCurtain();
         hostActions.resetSessionDisplays();
         hostActions.quickSuspend.forget();
+        doctor.forgetProblems();
         streamMenuSheet = new com.limelight.ui.StreamMenu(game, this::streamMenuOptions, this::onStreamMenuItem,
                 hostActions.nativeMenuController(), menuShortcuts, menuSession);
         streamMenuSheet.sheet().setMenuCombo(com.limelight.nvstream.jni.NightjarInputJni.menuComboMask(
@@ -269,6 +275,11 @@ final class GameMenuActions {
         hostActions.refreshPrivacyCurtain();
         hostActions.refreshSessionDisplays();
         hostActions.quickSuspend.refresh();
+        doctor.watchProblems();
+    }
+
+    boolean streamMenuOpen() {
+        return streamMenuSheet != null;
     }
 
     // The stream's size or rate changed: a menu left open names the new ones in its header. UI thread.
@@ -321,6 +332,8 @@ final class GameMenuActions {
         options.bitratePyroWave = game.decoderRenderer != null
                 && (game.decoderRenderer.getActiveVideoFormat() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
         options.bitrateChange = game.adaptation::applyBitrateFromMenu;
+        options.startBitrateText = game.adaptation::startBitrateText;
+        options.startBitrateKeep = game.adaptation::keepStartBitrate;
         options.bitrateWaiting = game.adaptation.bitrateWaiting();
         options.canSendInput = game.conn.canSendInput();
         options.nativeHostControl = game.conn.hasNativeHostControl();
@@ -401,8 +414,12 @@ final class GameMenuActions {
                 game.conn.getLaunchWarningCode(), game.conn.getLaunchWarningMessage(),
                 game.getString(R.string.launch_warning_virtual_display_unavailable),
                 game.getString(R.string.launch_warning_virtual_display_disabled_by_client));
+        options.problems = doctor.problemsText();
+        options.problemsReconnect = doctor.reconnectHelps();
         options.encoderLoad = game.overlays.encoderLoad();
         options.dvr = game.streamDvr;
+        options.callPaused = game.callNotice.paused();
+        options.keepPlayingOffered = game.callNotice.canKeep();
         options.hostUpdateVersion = com.limelight.computers.HostMenu.streamUpdateOffer(game.conn.getHostDetails());
         options.privacyCurtainOffered = hostActions.offersPrivacyCurtain();
         options.privacyCurtainStatus = hostActions.privacyCurtainStatus();
@@ -501,6 +518,7 @@ final class GameMenuActions {
             case UPDATE_HOST: action = this::confirmUpdateHost; break;
             case SWITCH_DISPLAY: action = hostActions::showSwitchDisplayPicker; break;
             case SCREENSHOT: action = this::captureStreamScreenshot; break;
+            case KEEP_PLAYING: action = game.lifecycle::keepPlayingDuringCall; break;
             case SUSPEND_GAME:
             case RESUME_GAME: action = () -> hostActions.quickSuspend.choose(item); break;
             case SAVE_CLIP:
@@ -768,7 +786,7 @@ final class GameMenuActions {
 
     private boolean quitsOnLeave() {
         boolean chosen = AppQuitOnLeave.isEnabled(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
-                game.app.getAppUuid(), game.app.getAppId());
+                game.app.getAppUuid(), game.app.getStableId(), game.app.getAppId());
         return com.limelight.nvstream.jni.NightjarPolicyJni.exitQuitsOnLeave(chosen, game.app.getRole().ordinal(),
                 game.connected, DualScreen.isSecond(game.getIntent()));
     }

@@ -429,6 +429,7 @@ impl Launcher {
                         )
                         .labelled_by(title.id);
                     if keys_on_screen {
+                        pad_field(ui, &edit);
                         ui.add_space(space::S);
                         let first = text_pad(ui, text, Some(crate::config::ALIAS_MAX_CHARS));
                         if focus_first {
@@ -475,6 +476,7 @@ impl Launcher {
                         )
                         .labelled_by(title.id);
                     if keys_on_screen {
+                        pad_field(ui, &edit);
                         ui.add_space(space::S);
                         let first = text_pad(ui, text, None);
                         if focus_first {

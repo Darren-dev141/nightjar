@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::{audio, error, net, roam, video, AudioRenderer, Listener, VideoDecoder};
 use crate::control::driver::{self, ControlHandle};
+use crate::hang::HangWatch;
 use crate::input::microphone;
 use crate::priority;
 use crate::rtsp::{RtspError, RtspOutcome};
@@ -206,8 +207,51 @@ pub(super) fn first_outcome(seen: &Mutex<Vec<String>>, outcome: String) -> bool 
 /// past it the thread is abandoned instead of blocking `stop` forever. It stays under the
 /// Android app's 10 s stuck-stop report, so a Rust-side abandon is logged here long before
 /// Java reports the stop as stuck; a stop wedged inside a decoder's own `stop`/`cleanup`
-/// call (not a join) is Java's to report.
+/// call (not a join) is named in the log here and Java's to report.
 pub(super) const TEARDOWN_JOIN_BUDGET: Duration = Duration::from_secs(5);
+
+/// What the video threads and the pings get to end even when sound that hung used up
+/// [`TEARDOWN_JOIN_BUDGET`]: a video thread given no time counts as wedged, and that keeps the
+/// app from starting another stream.
+const TEARDOWN_VIDEO_GRACE: Duration = Duration::from_secs(2);
+
+/// Stops and cleans up the audio renderer, naming it in the log while it hangs. One that
+/// [can be left behind](AudioRenderer::can_be_left_behind) does it on a thread of its own until
+/// `deadline`: an audio service that never answers then keeps no next stream from starting.
+fn release_audio(renderer: Box<dyn AudioRenderer>, deadline: Instant, shared: &Arc<Shared>) {
+    let release_here = |mut renderer: Box<dyn AudioRenderer>| {
+        let warn = shared.clone();
+        let watch = HangWatch::start("closing the sound output", move |line| warn.warn(line));
+        renderer.stop();
+        renderer.cleanup();
+        drop(renderer);
+        drop(watch);
+    };
+    if !renderer.can_be_left_behind() {
+        return release_here(renderer);
+    }
+    let slot = Arc::new(Mutex::new(Some(renderer)));
+    let taken = slot.clone();
+    let release = move || {
+        let renderer = taken.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(mut renderer) = renderer {
+            renderer.stop();
+            renderer.cleanup();
+        }
+    };
+    match std::thread::Builder::new().name("AudioRelease".into()).spawn(release) {
+        Ok(thread) => {
+            let _ = join_bounded(thread, "AudioRelease", deadline, &|line| shared.warn(line));
+        }
+        Err(e) => {
+            shared.warn(&format!("No thread to end the sound on, so it ends here: {e}"));
+            let renderer = slot.lock().unwrap_or_else(|p| p.into_inner()).take();
+            if let Some(renderer) = renderer {
+                release_here(renderer);
+            }
+        }
+    }
+}
 
 /// Outcome of [`join_bounded_outcome`], distinguishing a thread that actually ended (normally
 /// or by panic) from one abandoned past the teardown deadline that is still running.
@@ -425,10 +469,10 @@ impl Parts {
         {
             self.audio_renderer = Some(renderer);
         }
-        if let Some(mut renderer) = self.audio_renderer.take() {
-            renderer.stop();
-            renderer.cleanup();
+        if let Some(renderer) = self.audio_renderer.take() {
+            release_audio(renderer, deadline, &shared);
         }
+        let deadline = deadline.max(Instant::now() + TEARDOWN_VIDEO_GRACE);
         if let Some(stream) = self.video.take() {
             let shutdown = stream.stop_until(deadline);
             if shutdown.abandoned {
@@ -438,20 +482,26 @@ impl Parts {
                 self.video_decoder = Some(decoder);
             }
         }
-        if let Some(mut pinger) = self.video_pinger.take() {
-            pinger.stop();
+        if let Some(thread) = self.video_pinger.take().and_then(net::Pinger::signal_stop) {
+            let _ = join_bounded(thread, "VideoPing", deadline, &log);
         }
-        if let Some(mut decoder) = self.video_decoder.take() {
-            decoder.stop();
-            decoder.cleanup();
+        if let Some(thread) = self.audio_pinger.take().and_then(net::Pinger::signal_stop) {
+            let _ = join_bounded(thread, "AudioPing", deadline, &log);
         }
         if let Some(thread) = self.control_thread.take() {
             let _ = join_bounded(thread, "ControlRecv", deadline, &log);
         }
-        if let Some(mut pinger) = self.audio_pinger.take() {
-            pinger.stop();
-        }
         self.audio_socket = None;
+        // Last: a driver that never gives the decoder back holds up nothing but itself. It cannot
+        // be left behind, as it still uses the GPU device, so the log names it while it hangs.
+        if let Some(mut decoder) = self.video_decoder.take() {
+            let warn = self.shared.clone();
+            let watch = HangWatch::start("closing the video decoder", move |line| warn.warn(line));
+            decoder.stop();
+            decoder.cleanup();
+            drop(decoder);
+            drop(watch);
+        }
         !self.shared.video_abandoned.load(Ordering::Acquire)
     }
 }
@@ -461,7 +511,11 @@ pub(super) fn rtsp_error_code(error: &RtspError) -> i32 {
         RtspError::Status { code, .. } => *code,
         RtspError::Io(e) => e.raw_os_error().unwrap_or(error::FAILED),
         RtspError::PackedRefused(_) => error::PACKED_444_REFUSED,
-        _ => error::FAILED,
+        RtspError::Interrupted => error::FAILED,
+        RtspError::Malformed(_)
+        | RtspError::Encryption(_)
+        | RtspError::Unsupported(_)
+        | RtspError::InvalidConfig(_) => error::UNUSABLE_ANSWER,
     }
 }
 
@@ -469,9 +523,32 @@ pub(super) fn io_code(e: &io::Error) -> i32 {
     e.raw_os_error().unwrap_or(error::FAILED)
 }
 
+/// The code a running session ends with after this device's own socket failed. An error that names no
+/// lost connection (an address gone while roaming, say) would read as the PC's: it is a lost connection
+/// too, and the log has the error itself.
+pub(super) fn lost_code(e: &io::Error) -> i32 {
+    let code = io_code(e);
+    if nightjar_policy::recovery::transport_termination(code) {
+        code
+    } else {
+        error::DISCONNECTED
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_socket_of_this_device_never_ends_the_stream_as_the_pcs_error() {
+        // An address that is gone: Linux and Android, Windows, Apple.
+        for code in [99, 10049, 49, 22] {
+            let gone = io::Error::from_raw_os_error(code);
+            assert_eq!(lost_code(&gone), error::DISCONNECTED, "{code}");
+        }
+        assert_eq!(lost_code(&io::Error::from_raw_os_error(104)), 104);
+        assert_eq!(lost_code(&io::Error::other("closed")), error::DISCONNECTED);
+    }
 
     #[test]
     fn a_thread_that_ends_returns_its_value() {

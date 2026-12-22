@@ -134,9 +134,9 @@ pub(super) enum SwDecoder {
 }
 
 impl SwDecoder {
-    pub(super) fn send(&mut self, data: &[u8], pts: i64) -> i32 {
+    pub(super) fn send(&mut self, data: &[u8], pts: i64, owner: Option<&FrameBytes>) -> i32 {
         match self {
-            Self::Av1(sw) => sw.send(data, pts),
+            Self::Av1(sw) => sw.send(data, pts, owner),
             Self::Hevc(sw) => sw.send(data, pts),
             Self::H264(sw) => sw.send(data, pts),
         }

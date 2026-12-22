@@ -27,4 +27,5 @@
     <string name="pc_accessibility_actions">Acciones del PC</string>
     <string name="app_details">Nombre: %1$s\nAdmite HDR: %2$s\nID de la aplicación: %3$d</string>
     <string name="app_hdr_unknown">Desconocido</string>
+    <string name="startup_stream_blocked">El PC ha respondido, pero la transmisión no ha podido conectarse. Probablemente la bloquea un cortafuegos.</string>
 </resources>

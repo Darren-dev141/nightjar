@@ -57,4 +57,5 @@
     <string name="desktop_controls_modifier_action">%1$s。輕點可與面板按鍵組合；長按可單獨傳送此鍵。</string>
     <string name="desktop_controls_choose_mode">切換模式：%1$s</string>
     <string name="desktop_controls_choose_bank">切換按鍵組：%1$s</string>
+    <string name="system_keyboard_hidden_by_android">連接實體鍵盤時，Android 會隱藏自己的鍵盤。請在 Android 設定的「實體鍵盤」中開啟「使用螢幕小鍵盤」。</string>
 </resources>

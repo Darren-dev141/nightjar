@@ -88,7 +88,9 @@ impl Answer {
         match self {
             Self::Found => None,
             Self::UpToDate => Some(tr("You have the latest version")),
-            Self::Failed => Some(tr("Couldn’t check for updates")),
+            Self::Failed => Some(tr(
+                "Couldn’t check for updates. Check your internet connection, or try again later.",
+            )),
         }
     }
 }
@@ -132,8 +134,15 @@ pub struct Updates {
 impl Updates {
     /// Starts the check on its own thread; `wake` redraws the launcher when it has an answer. With
     /// the setting off the thread only clears what an earlier update left.
+    /// `launcher` is false for a launch that goes straight into a stream: an update that didn't
+    /// install is reported by the next one that shows the launcher.
     /// `skip_file` keeps the version the user skipped.
-    pub fn start(enabled: bool, wake: crate::hosts::Waker, skip_file: PathBuf) -> Self {
+    pub fn start(
+        enabled: bool,
+        launcher: bool,
+        wake: crate::hosts::Waker,
+        skip_file: PathBuf,
+    ) -> Self {
         let copy = self_update::current();
         if !copy.checks() {
             return Self::default();
@@ -145,6 +154,7 @@ impl Updates {
         let last_check_file = skip_file.with_file_name("update-last-check.txt");
         Self::begin_inner(
             enabled,
+            launcher,
             copy.clone(),
             net,
             steps,
@@ -197,14 +207,15 @@ impl Updates {
         online: fn() -> bool,
         wake: crate::hosts::Waker,
     ) -> Self {
-        Self::begin_inner(enabled, copy, net, steps, current, online, wake, None)
+        Self::begin_inner(enabled, true, copy, net, steps, current, online, wake, None)
     }
 
-    // Eight arguments mirror the Asker fields plus enabled/steps/wake; bundling them would
+    // Nine arguments mirror the Asker fields plus enabled/launcher/steps/wake; bundling them would
     // churn the test call sites for no gain at this single production caller.
     #[allow(clippy::too_many_arguments)]
     fn begin_inner(
         enabled: bool,
+        launcher: bool,
         copy: CopyKind,
         net: Arc<dyn Transport>,
         steps: Option<Steps>,
@@ -214,9 +225,10 @@ impl Updates {
         last_check_file: Option<PathBuf>,
     ) -> Self {
         let (mut found, mut failure) = (None, None);
+        // Also with the check off: the user chose that update, from Check for updates now.
         if let Some(attempt) = steps
             .as_ref()
-            .filter(|_| enabled)
+            .filter(|_| launcher)
             .and_then(|s| s.marker.as_deref())
             .and_then(|marker| failed_attempt(marker, current))
         {
@@ -261,11 +273,10 @@ impl Updates {
                     eprintln!("nightjar: update check: checked recently, the next due launch checks again");
                     return;
                 }
-                write_last_check(file, now);
             }
-            // One attempt: offline fails fast in `check`, and the next due launch tries again
+            // One attempt: offline fails fast in `check`, and the next launch tries again
             // (no waiting here for a network that is not up yet).
-            match check(&*net, &copy, current, online) {
+            match check(&*net, &copy, current, online, last_check_file.as_deref()) {
                 Ok(Some(release)) => {
                     eprintln!("nightjar: update check: Nightjar {} is available", release.version);
                     if let Err(refused) = &release.asset { eprintln!("nightjar: update check: no Update now: {refused:?}"); }
@@ -283,8 +294,10 @@ impl Updates {
         if !enabled {
             return Self {
                 asker: Some(asker),
+                found,
                 steps,
                 wake: Some(wake),
+                failure,
                 ..Self::default()
             };
         }
@@ -320,10 +333,13 @@ impl Updates {
         let spawned = std::thread::Builder::new()
             .name("update-check-now".into())
             .spawn(move || {
-                if let Some(file) = &last_check_file {
-                    write_last_check(file, now_ms());
-                }
-                let _ = send.send(check(&*net, &copy, current, online));
+                let _ = send.send(check(
+                    &*net,
+                    &copy,
+                    current,
+                    online,
+                    last_check_file.as_deref(),
+                ));
                 if let Some(wake) = wake {
                     wake();
                 }
@@ -336,7 +352,7 @@ impl Updates {
             Err(e) => {
                 eprintln!("nightjar: update check: no thread: {e}");
                 self.answer = Some(Answer::Failed);
-                self.last_check_status = crate::ui::UpdateCheckStatus::Failed(e.to_string());
+                self.last_check_status = crate::ui::UpdateCheckStatus::Failed;
             }
         }
         true
@@ -385,6 +401,18 @@ impl Updates {
     /// Update now was clicked.
     fn update_now(&mut self) {
         if self.held || self.job.is_some() {
+            return;
+        }
+        // The last setup failed, and this launch hasn't asked GitHub what to download: ask now. The
+        // answer replaces this notice with the release.
+        if matches!(
+            &self.found,
+            Some(Release {
+                asset: Err(Failure::NotInstalled),
+                ..
+            })
+        ) {
+            self.check_now();
             return;
         }
         let (Some(steps), Some(release)) = (&self.steps, &self.found) else {
@@ -503,7 +531,7 @@ impl Updates {
                 }
                 Err(e) => {
                     eprintln!("nightjar: update check now: {e}");
-                    self.last_check_status = crate::ui::UpdateCheckStatus::Failed(e);
+                    self.last_check_status = crate::ui::UpdateCheckStatus::Failed;
                     Answer::Failed
                 }
             });
@@ -655,11 +683,15 @@ fn failed_attempt(marker: &Path, current: &str) -> Option<Attempt> {
     self_update::take_attempt(marker).filter(|attempt| newer_stable(&attempt.version, current))
 }
 
+/// Asks GitHub once. Its answer counts as a check in `last_check_file`, also a refusal for asking
+/// too often. Offline, or with GitHub out of reach, nothing was checked: the next launch asks
+/// again, as on Android.
 fn check(
     net: &dyn Transport,
     copy: &CopyKind,
     current: &str,
     online: fn() -> bool,
+    last_check_file: Option<&Path>,
 ) -> Result<Option<Release>, String> {
     if !online() {
         return Err("skipped, offline".into());
@@ -673,6 +705,9 @@ fn check(
         .take(4 << 20)
         .read_to_end(&mut body)
         .map_err(|e| format!("read: {e}"))?;
+    if let (Some(file), 200 | 403 | 429) = (last_check_file, status) {
+        write_last_check(file, now_ms());
+    }
     match status {
         200 => offer(
             std::str::from_utf8(&body).map_err(|_| "the answer is not UTF-8")?,

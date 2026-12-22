@@ -451,6 +451,45 @@ public class HomeShellNavigationTest extends HomeShellCase {
         }
     }
 
+    /** Turning a phone makes Home again in another form: the open search and its words go along, a closed one does not. */
+    @Test
+    public void anOpenSearchSurvivesTheScreenBeingMadeAgain() {
+        android.os.Bundle open = new android.os.Bundle();
+        ActivityController<HomeShellTest.Home> controller = home();
+        try {
+            HomeShellTest.Home home = controller.get();
+            layOut(home);
+            home.findViewById(R.id.home_search).performClick();
+            ((TextView) home.findViewById(R.id.home_search_field)).setText("port");
+            ShadowLooper.idleMainLooper();
+            controller.saveInstanceState(open);
+        } finally {
+            controller.pause().stop().destroy();
+        }
+        android.os.Bundle closed = new android.os.Bundle();
+        controller = org.robolectric.Robolectric.buildActivity(HomeShellTest.Home.class).setup(open).visible();
+        try {
+            HomeShellTest.Home home = controller.get();
+            layOut(home);
+            ShadowLooper.idleMainLooper();
+            assertEquals(View.VISIBLE, home.findViewById(R.id.home_search_bar).getVisibility());
+            assertEquals("port", ((TextView) home.findViewById(R.id.home_search_field)).getText().toString());
+            home.getOnBackPressedDispatcher().onBackPressed();
+            assertEquals(View.VISIBLE, home.findViewById(R.id.home_top_row).getVisibility());
+            controller.saveInstanceState(closed);
+        } finally {
+            controller.pause().stop().destroy();
+        }
+        controller = org.robolectric.Robolectric.buildActivity(HomeShellTest.Home.class).setup(closed).visible();
+        try {
+            layOut(controller.get());
+            ShadowLooper.idleMainLooper();
+            assertEquals(View.GONE, controller.get().findViewById(R.id.home_search_bar).getVisibility());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
     /** Right along the top of a TV: tabs, PC, View, search, then a wall. The remote has no other way up there. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")

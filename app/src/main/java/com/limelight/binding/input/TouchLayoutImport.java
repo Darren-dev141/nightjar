@@ -1,6 +1,7 @@
 package com.limelight.binding.input;
 
 import android.view.KeyEvent;
+import com.limelight.utils.ImportedJson;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -116,7 +117,7 @@ public final class TouchLayoutImport {
 
     private static JSONObject object(String text) {
         try {
-            Object value = new JSONTokener(text).nextValue();
+            Object value = new JSONTokener(ImportedJson.checked(text)).nextValue();
             if (value instanceof JSONObject) return (JSONObject) value;
         } catch (JSONException ignored) {
             // Reported below as not a layout.
@@ -132,7 +133,7 @@ public final class TouchLayoutImport {
     private static JSONObject element(Object value) {
         if (!(value instanceof String)) return null;
         try {
-            Object parsed = new JSONTokener((String) value).nextValue();
+            Object parsed = new JSONTokener(ImportedJson.checked((String) value)).nextValue();
             if (!(parsed instanceof JSONObject)) return null;
             JSONObject element = (JSONObject) parsed;
             return element.has("LEFT") && element.has("TOP") && element.has("WIDTH") && element.has("HEIGHT") ? element : null;

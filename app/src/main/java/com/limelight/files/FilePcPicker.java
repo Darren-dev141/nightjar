@@ -35,6 +35,8 @@ public final class FilePcPicker implements ServiceConnection {
     private final Map<String, ComputerDetails> computers = new LinkedHashMap<>();
     private ComputerManagerService.ComputerManagerBinder manager;
     private boolean bound;
+    private boolean polling;
+    private boolean paused;
     private AlertDialog dialog;
     private Consumer<ComputerDetails> pick;
 
@@ -75,12 +77,30 @@ public final class FilePcPicker implements ServiceConnection {
                 views.status.setText(ready ? R.string.files_no_pc : R.string.error_manager_not_running);
                 if (!ready) return;
                 manager = candidate;
-                manager.startPolling(details -> {
-                    ComputerDetails copy = new ComputerDetails(details);
-                    activity.runOnUiThread(() -> update(copy));
-                });
+                poll();
             });
         });
+    }
+
+    private void poll() {
+        if (manager == null || polling || paused) return;
+        polling = true;
+        manager.startPolling(details -> {
+            ComputerDetails copy = new ComputerDetails(details);
+            activity.runOnUiThread(() -> update(copy));
+        });
+    }
+
+    /** Nobody sees the list: the PCs already found stay, and what was picked can still be read. */
+    public void pause() {
+        paused = true;
+        if (polling && manager != null) manager.stopPolling();
+        polling = false;
+    }
+
+    public void resume() {
+        paused = false;
+        poll();
     }
 
     private void update(ComputerDetails pc) {
@@ -117,7 +137,7 @@ public final class FilePcPicker implements ServiceConnection {
     public void close() {
         pick = null;
         if (dialog != null) dialog.dismiss();
-        if (manager != null) manager.stopPolling();
+        pause();
         manager = null;
         if (bound) activity.unbindService(this);
         bound = false;

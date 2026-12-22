@@ -1,0 +1,147 @@
+//! Playing a PC from outside its home network: what is known of a saved PC for
+//! `nightjar_policy::away`, which decides whether it is set up for that and what to do when it
+//! cannot be reached from the network this device is on.
+
+use nightjar_core::http::ServerInfo;
+use nightjar_policy::away::{self, Advice, Readiness, Setup};
+
+use super::ANOTHER_PC_ANSWERS;
+use super::poll::{internet_enabled_for, internet_reply};
+use super::wake_relay::{Subnet, on_pc_network_in, pc_local_addresses};
+use crate::config::HostRecord;
+
+/// How far Play over the internet is set up for the PC, `info` being its last answer.
+fn setup(record: &HostRecord, info: Option<&ServerInfo>) -> Setup {
+    Setup {
+        on_here: internet_enabled_for(record),
+        // Only a paired device is told.
+        host_version: info
+            .filter(|info| info.paired)
+            .and_then(|info| info.capabilities.internet_play_version()),
+        key: internet_reply(record).is_some_and(|reply| reply.enabled && reply.secret.is_some()),
+    }
+}
+
+/// Whether the PC is set up for playing away from home, `info` being its last answer.
+pub(super) fn readiness(record: &HostRecord, info: Option<&ServerInfo>) -> Option<Readiness> {
+    away::readiness(has_own_way(record), setup(record, info))
+}
+
+fn has_own_way(record: &HostRecord) -> bool {
+    let typed = record.manual_endpoint.as_ref().map(|e| e.address.as_str());
+    away::has_own_way(
+        typed.or(record.manual.then_some(record.address.as_str())),
+        &record.other_addresses,
+    )
+}
+
+/// Whether a device on the subnets `own` is on another network than the PC's home network. False
+/// when that cannot be told: without a network here, or a PC whose address at home is not known.
+fn is_away(record: &HostRecord, own: &[Subnet]) -> bool {
+    let addresses = pc_local_addresses(record);
+    let known = !record.wake_broadcasts.is_empty()
+        || addresses.iter().any(|address| {
+            address
+                .parse::<std::net::Ipv4Addr>()
+                .is_ok_and(nightjar_policy::hosts::is_site_local_ipv4)
+        });
+    known && !own.is_empty() && !on_pc_network_in(own, &addresses, &record.wake_broadcasts)
+}
+
+/// What to do about a paired PC that no address reached, `error` being the poll's words for it.
+pub(super) fn advice(
+    record: &HostRecord,
+    info: Option<&ServerInfo>,
+    error: &str,
+    own: &[Subnet],
+) -> Option<Advice> {
+    // A pinned address is the only one tried, wherever this device is.
+    if record.server_certificate.is_none()
+        || record.pinned_address.is_some()
+        || error == ANOTHER_PC_ANSWERS
+    {
+        return None;
+    }
+    away::advice(
+        is_away(record, own),
+        has_own_way(record),
+        setup(record, info),
+        nightjar_core::internet::path_failure(error),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    fn on(address: [u8; 4]) -> Vec<Subnet> {
+        vec![Subnet {
+            address: u32::from(Ipv4Addr::from(address)),
+            prefix: 24,
+        }]
+    }
+
+    fn paired() -> HostRecord {
+        HostRecord {
+            address: "192.168.50.20".into(),
+            server_certificate: Some("pinned".into()),
+            ..HostRecord::default()
+        }
+    }
+
+    #[test]
+    fn only_another_network_than_the_pcs_gives_advice() {
+        let pc = paired();
+        let of = |record: &HostRecord, own: &[Subnet]| advice(record, None, "timed out", own);
+        assert_eq!(of(&pc, &on([10, 20, 30, 5])), Some(Advice::SetUpAtHome));
+        assert_eq!(of(&pc, &on([192, 168, 50, 37])), None, "at home");
+        assert_eq!(of(&pc, &[]), None, "no network at all");
+
+        let mut named = paired();
+        named.address = "pc.example".into();
+        assert_eq!(of(&named, &on([10, 20, 30, 5])), None, "home not known");
+        let mut pinned = paired();
+        pinned.pinned_address = Some(pinned.address.clone());
+        assert_eq!(of(&pinned, &on([10, 20, 30, 5])), None);
+        let mut unpaired = paired();
+        unpaired.server_certificate = None;
+        assert_eq!(of(&unpaired, &on([10, 20, 30, 5])), None);
+        assert_eq!(
+            advice(&pc, None, ANOTHER_PC_ANSWERS, &on([10, 20, 30, 5])),
+            None
+        );
+    }
+
+    #[test]
+    fn a_vpn_address_leads_to_the_vpn() {
+        let mut pc = paired();
+        pc.other_addresses = vec!["100.101.102.103".into()];
+        assert_eq!(
+            advice(&pc, None, "timed out", &on([10, 20, 30, 5])),
+            Some(Advice::CheckVpn)
+        );
+    }
+
+    #[test]
+    fn a_kept_key_makes_a_pc_ready_until_it_says_play_over_the_internet_is_off() {
+        let mut pc = paired();
+        assert_eq!(readiness(&pc, None), None);
+        pc.internet_play = Some(format!(
+            r#"{{"version":1,"enabled":true,"secret":"{}","ports":{{"http":47989,"https":47984,"rtsp":48010,"video":47998,"audio":48000,"control":47999,"mic":48002}}}}"#,
+            "ab".repeat(32)
+        ));
+        assert!(setup(&pc, None).key);
+        let says = |version: u8| {
+            ServerInfo::parse(
+                &format!(
+                    r#"<root status_code="200"><hostname>PC</hostname><uniqueid>uid</uniqueid><PairStatus>1</PairStatus><state>SUNSHINE_SERVER_FREE</state><RustHostInternetPlayVersion>{version}</RustHostInternetPlayVersion></root>"#
+                ),
+                47989,
+            )
+            .unwrap()
+        };
+        assert_eq!(setup(&pc, Some(&says(1))).host_version, Some(1));
+        assert_eq!(readiness(&pc, Some(&says(0))), Some(Readiness::TurnOnPc));
+    }
+}

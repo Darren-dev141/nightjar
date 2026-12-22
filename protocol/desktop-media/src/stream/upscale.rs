@@ -13,6 +13,7 @@ pub(super) struct Pass {
     device: *mut SDL_GPUDevice,
     shader: *mut SDL_GPUShader,
     state: *mut SDL_GPURenderState,
+    last_uniforms: std::cell::Cell<Option<[u32; 8]>>,
 }
 
 impl Pass {
@@ -28,6 +29,7 @@ impl Pass {
             device: ptr::null_mut(),
             shader: ptr::null_mut(),
             state: ptr::null_mut(),
+            last_uniforms: std::cell::Cell::new(None),
         };
         // SAFETY: caller guarantees `renderer`, `_input`, and `_output` are live on this thread.
         unsafe {
@@ -201,12 +203,20 @@ impl Pass {
                 h: height as f32,
             });
             let area = area.as_ref().map_or(ptr::null(), |area| area as *const _);
-            let mut ok = SDL_SetGPURenderStateFragmentUniforms(
-                self.state,
-                0,
-                parameters.as_ptr().cast(),
-                32,
-            ) && SDL_SetGPURenderState(renderer, self.state)
+            // SDL retains the uniform bytes on the render state. Only cache
+            // successful uploads. Immutable reconstruction states are separate.
+            let ready = self.last_uniforms.get() == Some(*parameters)
+                || SDL_SetGPURenderStateFragmentUniforms(
+                    self.state,
+                    0,
+                    parameters.as_ptr().cast(),
+                    32,
+                );
+            if ready {
+                self.last_uniforms.set(Some(*parameters));
+            }
+            let mut ok = ready
+                && SDL_SetGPURenderState(renderer, self.state)
                 && SDL_RenderTexture(renderer, input, ptr::null(), area);
             if ok && flush {
                 ok = SDL_FlushRenderer(renderer);

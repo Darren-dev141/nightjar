@@ -585,8 +585,9 @@ public class MoonBridge implements MoonBridgeConstants {
         return PortFlags.fromTerminationErrorCode(errorCode);
     }
 
-    public static String stringifyPortFlags(int portFlags, String separator) {
-        return PortFlags.stringify(portFlags, separator);
+    /** The ports as a PC with this HTTP port has them. */
+    public static String stringifyPortFlags(int portFlags, String separator, int httpPort) {
+        return PortFlags.stringify(portFlags, separator, httpPort);
     }
 
     // The RTT is in the top 32 bits, and the RTT variance is in the bottom 32 bits
@@ -977,6 +978,10 @@ public class MoonBridge implements MoonBridgeConstants {
         return NightjarJni.isAvailable()
                 ? NightjarJni.sendControllerBatteryEvent(controllerNumber, batteryState, batteryPercentage)
                 : LI_ERR_UNSUPPORTED;
+    }
+
+    public static void noteInputArrival(byte kind, int ageMs) {
+        if (NightjarJni.isAvailable()) NightjarJni.noteInputArrival(kind, ageMs);
     }
 
     public static void sendKeyboardInput(short keyMap, byte keyDirection, byte modifier, byte flags) {

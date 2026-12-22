@@ -313,10 +313,12 @@ fn waker_interrupts_sub_ms_and_rebound_waits_immediately() {
             waker.wake();
         })
     };
+    // Far enough that returning before it can only be the waker's doing.
+    let long = Duration::from_secs(30);
     let start = Instant::now();
-    control.wait(Duration::from_secs(2));
+    control.wait(long);
     assert!(
-        start.elapsed() < Duration::from_millis(500),
+        start.elapsed() < long,
         "waker did not interrupt wait: {:?}",
         start.elapsed()
     );
@@ -337,9 +339,9 @@ fn waker_interrupts_sub_ms_and_rebound_waits_immediately() {
         })
     };
     let start = Instant::now();
-    control.wait(Duration::from_secs(2));
+    control.wait(long);
     assert!(
-        start.elapsed() < Duration::from_millis(500),
+        start.elapsed() < long,
         "waker did not interrupt wait after socket replace: {:?}",
         start.elapsed()
     );

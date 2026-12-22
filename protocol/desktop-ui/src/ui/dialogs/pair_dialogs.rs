@@ -513,21 +513,27 @@ impl Launcher {
                     ui.label(RichText::new(tr("Use letters, digits, F1–F24, CTRL, SHIFT, ALT, WIN, TAB, ENTER, ESC, arrows or other key names.")).font(regular(text::CAPTION)).color(ON_SURFACE_VARIANT));
                     let pad_target_id = Id::unique("shortcut-pad-target");
                     let mut target = ui.data(|d| d.get_temp::<u8>(pad_target_id)).unwrap_or(0);
-                    if edit.gained_focus() || edit.clicked() {
+                    // Not `gained_focus`, which egui never reports for a move of the D-pad. A dialog
+                    // opened anew starts at the name, not where the last one was left.
+                    if focus_first || edit.has_focus() || edit.clicked() {
                         target = 0;
-                    }
-                    if chord_edit.gained_focus() || chord_edit.clicked() {
+                    } else if chord_edit.has_focus() || chord_edit.clicked() {
                         target = 1;
                     }
                     ui.data_mut(|d| d.insert_temp(pad_target_id, target));
                     if keys_on_screen {
+                        let field = if target == 0 { &edit } else { &chord_edit };
+                        pad_field(ui, field);
                         ui.add_space(space::S);
                         let first = if target == 0 {
                             text_pad(ui, name, None)
                         } else {
                             text_pad(ui, chord, None)
                         };
-                        if focus_first {
+                        // A on a field goes on to the keys that type into it.
+                        if focus_first
+                            || (field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
+                        {
                             first.request_focus();
                             focused = true;
                         }
@@ -618,6 +624,14 @@ impl Launcher {
                             for entry in &entries.data {
                                 ui.label(format!("{} · {}", entry.name, entry.keys.join(" + ")));
                             }
+                            // Nothing in the list takes the focus: Up and Down read on in it.
+                            let direction = ui.input(|i| {
+                                f32::from(u8::from(i.key_pressed(Key::ArrowUp)))
+                                    - f32::from(u8::from(i.key_pressed(Key::ArrowDown)))
+                            });
+                            if direction != 0.0 {
+                                ui.scroll_with_delta(vec2(0.0, direction * 120.0));
+                            }
                         });
                     dialog_buttons(ui, |ui| {
                         if primary_button(ui, "Import").clicked() {
@@ -659,6 +673,7 @@ impl Launcher {
                             .hint_text(hint(tr("Profile name"), regular(text::BODY))),
                     );
                     if keys_on_screen {
+                        pad_field(ui, &edit);
                         ui.add_space(space::S);
                         let first = text_pad(ui, name, None);
                         if focus_first {
@@ -695,7 +710,13 @@ impl Launcher {
                                     }
                                     close = true;
                                 }
-                                Err(message) => *error = Some(tr(message).into()),
+                                Err(message) => {
+                                    *error = Some(tr(message).into());
+                                    // Enter took the focus from the name that has to change.
+                                    if submitted {
+                                        edit.request_focus();
+                                    }
+                                }
                             }
                         }
                         if quiet_button(ui, "Cancel").clicked() {

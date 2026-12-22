@@ -9,11 +9,14 @@ import android.content.DialogInterface;
 import android.os.Build;
 import android.widget.Button;
 
+import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.view.ContextThemeWrapper;
 
+import com.limelight.nativeapi.KnownCapabilities;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
+import com.limelight.nativeapi.NativeCapabilities;
 import com.limelight.nativeapi.StreamMove;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.http.LaunchConfirmation;
@@ -230,16 +233,19 @@ final class GameMoveFlow {
     }
 
     private static void showWhoPlaysPrompt(Game game, StreamMove move, NativeApiClient client) {
+        String pcUuid = game.getIntent().getStringExtra(Game.EXTRA_PC_UUID);
+        boolean guests = NativeCapabilities.offersSessionGuests(KnownCapabilities.of(pcUuid));
+        // A locked PC offers no Continue here, so nothing explains it.
+        boolean mayMove = !PinGate.streamLocked(game, pcUuid);
         NavigationDialogBuilder builder = new NavigationDialogBuilder(game);
-        builder.setMessage(
-                        game.getString(
-                                R.string.continue_here_playing_on, move.playingTitle, move.playingOn))
+        builder.setMessage(mayMove ? ContinueHereGate.question(game, move, guests)
+                        : game.getString(R.string.continue_here_playing_on, move.playingTitle, move.playingOn))
                 .setCancelable(false)
                 .setNeutralButton(
-                        R.string.continue_here_stream_too,
+                        ContinueHereGate.streamTooLabel(guests),
                         (dialog, which) -> joinTheGame(game, move))
                 .setNegativeButton(android.R.string.cancel, (dialog, which) -> game.finish());
-        if (!PinGate.streamLocked(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID))) {
+        if (mayMove) {
             builder.setPositiveButton(
                     R.string.continue_here_action, (dialog, which) -> takeStreamBack(game, client));
         }
@@ -298,6 +304,7 @@ final class GameMoveFlow {
 
     static void launchConfirmationRequired(
             Game game, GameConnection conn, LaunchConfirmation confirmation) {
+        StreamMove played = confirmation.isTerminate() ? null : playedElsewhere(game);
         game.runOnUiThread(
                 () -> {
                     if (!game.foreground
@@ -316,7 +323,7 @@ final class GameMoveFlow {
                             new NavigationDialogBuilder(
                                             new ContextThemeWrapper(game, R.style.StreamTheme))
                                     .setTitle(R.string.launch_confirm_title)
-                                    .setMessage(launchConfirmationMessage(game, confirmation))
+                                    .setMessage(launchConfirmationMessage(game, confirmation, played))
                                     .setPositiveButton(
                                             R.string.launch_confirm,
                                             (d, which) -> {
@@ -325,6 +332,7 @@ final class GameMoveFlow {
                                                         conn.showConnecting(
                                                                 game.getString(
                                                                         R.string.conn_establishing_msg));
+                                                conn.showMenuHint(game.spinner);
                                             })
                                     .setNegativeButton(
                                             android.R.string.cancel,
@@ -349,13 +357,32 @@ final class GameMoveFlow {
                 });
     }
 
-    private static String launchConfirmationMessage(Game game, LaunchConfirmation confirmation) {
+    /**
+     * The game this start would close, when another device plays it; null when none does or the PC cannot say so in
+     * time. On the connection's thread, which waits for the player's answer anyway.
+     */
+    private static StreamMove playedElsewhere(Game game) {
+        NvConnection connection = game.conn;
+        if (connection == null || !connection.offersContinueHere()) return null;
+        NativeApiClient client = connection.nativeApiClient();
+        if (client == null) return null;
+        StreamMove move = ContinueHereGate.readWithin(client::streamMove, ContinueHereGate.SELECT_READ_WAIT_MS);
+        return move == null || move.playingOn == null || move.playingTitle == null ? null : move;
+    }
+
+    /** What the start would close, and on which device it plays when {@code played} names another one. */
+    @VisibleForTesting
+    static String launchConfirmationMessage(Game game, LaunchConfirmation confirmation, StreamMove played) {
         if (confirmation.isTerminate()) {
             return game.getString(R.string.launch_confirm_terminate);
         }
-        String replaced = game.getIntent().getStringExtra(Game.EXTRA_REPLACED_APP_NAME);
-        return replaced != null && game.appName != null
+        String replaced = played != null ? played.playingTitle
+                : game.getIntent().getStringExtra(Game.EXTRA_REPLACED_APP_NAME);
+        String asked = replaced != null && game.appName != null
                 ? game.getString(R.string.launch_confirm_replace_named, replaced, game.appName)
                 : game.getString(R.string.launch_confirm_replace);
+        return played == null ? asked
+                : game.getString(R.string.launch_confirm_played_elsewhere, played.playingTitle, played.playingOn)
+                        + "\n\n" + asked;
     }
 }

@@ -505,6 +505,8 @@ pub enum Dialog {
     ConfirmReplace {
         app: String,
         running: String,
+        /// The device `running` plays on, when that is another one.
+        played_on: Option<String>,
     },
     /// `name` runs on `device`: move it here, stream it here too, or neither. `join`: the PC makes
     /// the second stream a guest of `device`, which lets it in first, so the button says Join.
@@ -660,11 +662,11 @@ pub enum Dialog {
     ConfirmExit,
     /// Shut down, restart or sleep this PC? Asked once more from `ConfirmExit`.
     ConfirmPower(crate::power_types::Offer),
-    /// A start that failed before its first frame: the launch scene's card, with the start's
-    /// stream settings in a line and the network test it offers (`launch_scene`).
+    /// A stream that could not start, or ended with an error: the launch scene's card, with the
+    /// stream's settings in a line and the network test it offers (`launch_scene`).
     ConnectFailed {
         launch: ConnectingView,
-        interrupted: bool,
+        failure: launch_scene::Failure,
         body: String,
         settings: Option<String>,
         test: launch_scene::CardTest,
@@ -697,6 +699,8 @@ pub struct ConnectingView {
     pub app_id: i32,
     /// Optional non-blocking pre-launch warning (such as Steam Performance Overlay off with VRR).
     pub notice: Option<String>,
+    /// How to open the Control Center, until it was opened once on this device.
+    pub hint: Option<String>,
 }
 
 /// The launcher's local Wake action needs both a usable address and permission
@@ -762,7 +766,8 @@ pub enum UpdateCheckStatus {
     Checking,
     UpToDate,
     Available(String),
-    Failed(String),
+    /// Why is in the log: GitHub's and the network's own words mean nothing to the player.
+    Failed,
 }
 
 /// What the launcher shows, borrowed from the app each frame.

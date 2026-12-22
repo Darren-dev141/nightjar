@@ -99,12 +99,36 @@ public class DecoderSetupFailureTest {
         assertFalse(decoderText, decoderText.contains(host));
         assertTrue(Game.isDecoderStageFailure(failure, "video stream"));
 
-        assertEquals("no recorded failure: the host text", host, Game.startupFailureText(context, null, "video stream", null, -5));
+        assertEquals("no recorded failure: this device's video, never the PC's error",
+                context.getString(R.string.video_decoder_init_failed),
+                Game.startupFailureText(context, null, "video stream establishment", null, -5));
         assertFalse(Game.isDecoderStageFailure(null, "video stream"));
-        assertEquals("a recorded failure at an audio stage is not the decoder's", host,
-                Game.startupFailureText(context, failure, "audio stream", null, -5));
+        assertEquals("a recorded failure at an audio stage is not the decoder's",
+                context.getString(R.string.startup_audio_failed),
+                Game.startupFailureText(context, failure, "audio stream establishment", null, -5));
         assertFalse(Game.isDecoderStageFailure(failure, "audio stream"));
         assertEquals("a connection error still wins over the host text", "refused",
                 Game.startupFailureText(context, null, "control stream", "refused", -5));
+    }
+
+    @Test
+    public void aTimeoutAtAStageOfTheStreamBlamesTheFirewallAndOnlyThePcsOwnCodesThePc() {
+        Context context = Robolectric.buildActivity(Activity.class).get();
+        for (int code : new int[] {-1, 110, 111}) {
+            for (String stage : new String[] {"RTSP handshake", "control stream establishment"}) {
+                assertEquals(stage + " " + code, context.getString(R.string.startup_stream_blocked),
+                        Game.startupFailureText(context, null, stage, null, code));
+            }
+            assertEquals(context.getString(R.string.startup_connection_failed),
+                    Game.startupFailureText(context, null, "name resolution", null, code));
+        }
+        assertEquals(context.getString(R.string.startup_host_error, 503),
+                Game.startupFailureText(context, null, "RTSP handshake", null, 503));
+        assertEquals("the PC answered: no firewall is in the way", context.getString(R.string.startup_not_started, "-110"),
+                Game.startupFailureText(context, null, "RTSP handshake", null,
+                        com.limelight.nvstream.jni.MoonBridge.CLIENT_ERROR_UNUSABLE_ANSWER));
+        assertEquals(context.getString(R.string.sharp_color_unavailable_pc),
+                Game.startupFailureText(context, null, "RTSP handshake", null,
+                        com.limelight.nvstream.jni.MoonBridge.CLIENT_ERROR_PACKED_444_REFUSED));
     }
 }

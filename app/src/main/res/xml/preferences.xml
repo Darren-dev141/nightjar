@@ -941,6 +941,13 @@
             android:title="@string/title_checkbox_mute_on_focus_loss"
             android:dialogMessage="@string/summary_checkbox_mute_on_focus_loss"
             android:defaultValue="false" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_during_calls"
+            android:title="@string/title_list_during_calls"
+            android:dialogMessage="@string/summary_list_during_calls"
+            android:entries="@array/during_calls_names"
+            android:entryValues="@array/during_calls_values"
+            android:defaultValue="pause" />
         <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_enable_audiofx"
             android:title="@string/title_checkbox_enable_audiofx"
@@ -1247,6 +1254,14 @@
             android:key="list_hevc_low_latency_mode"
             android:title="@string/title_disable_hevc_low_latency"
             android:dialogMessage="@string/summary_disable_hevc_low_latency"
+            android:entries="@array/hevc_low_latency_mode_names"
+            android:entryValues="@array/hevc_low_latency_mode_values"
+            android:defaultValue="auto" />
+        <!-- Shown on devices with an AV1 decoder only. -->
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_av1_low_latency_mode"
+            android:title="@string/title_av1_low_latency"
+            android:dialogMessage="@string/summary_av1_low_latency"
             android:entries="@array/hevc_low_latency_mode_names"
             android:entryValues="@array/hevc_low_latency_mode_values"
             android:defaultValue="auto" />

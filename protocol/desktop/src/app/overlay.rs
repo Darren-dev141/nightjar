@@ -1625,7 +1625,7 @@ pub(crate) fn draw_overlay(
         && !s.overlay.compact.text.is_empty())
     .then(|| {
         (
-            stream::overlay::battery_percent(),
+            s.battery_percent(),
             crate::startup::local_clock_hh_mm().map(|(_, bytes)| bytes),
         )
     });

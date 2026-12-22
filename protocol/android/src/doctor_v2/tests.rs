@@ -210,3 +210,28 @@ fn wireless_bursts_prioritize_wifi_keepawake_over_bitrate_stepdown() {
     assert_eq!(ok["remedies"].as_array().unwrap().len(), 1);
     assert_eq!(ok["remedies"][0]["remedy"], "bitrate_stepdown");
 }
+
+#[test]
+fn the_pcs_problems_keep_to_the_parts_this_device_uses() {
+    let snapshot = include_str!("../../../native-api/tests/fixtures/stream_doctor.json").to_owned();
+    let uses = stream_problems::Uses {
+        picture: true,
+        sound: true,
+        input: true,
+        controller: true,
+    };
+    let answer = |snapshot: &str, uses| -> Value {
+        serde_json::from_str(&problems(snapshot, uses)).unwrap()
+    };
+    assert_eq!(
+        answer(&snapshot, uses),
+        json!({"problems": ["sound_unavailable"], "reconnect": true})
+    );
+    let none = json!({"problems": [], "reconnect": false});
+    let muted = stream_problems::Uses {
+        sound: false,
+        ..uses
+    };
+    assert_eq!(answer(&snapshot, muted), none);
+    assert_eq!(answer("", uses), none, "no answer from the PC");
+}

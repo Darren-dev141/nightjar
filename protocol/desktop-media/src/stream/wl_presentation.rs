@@ -61,18 +61,26 @@ impl Shown {
 
 /// The kind bits by name, `|`-separated, for the timing CSV.
 pub fn flag_names(flags: u32) -> String {
+    let mut out = String::new();
+    write_flag_names(&mut out, flags);
+    out
+}
+
+pub(crate) fn write_flag_names(out: &mut String, flags: u32) {
     let names = [
         (VSYNC, "vsync"),
         (HW_CLOCK, "hw_clock"),
         (HW_COMPLETION, "hw_completion"),
         (ZERO_COPY, "zero_copy"),
     ];
-    names
-        .iter()
-        .filter(|(bit, _)| flags & bit != 0)
-        .map(|(_, name)| *name)
-        .collect::<Vec<_>>()
-        .join("|")
+    let mut separator = "";
+    for (bit, name) in names {
+        if flags & bit != 0 {
+            out.push_str(separator);
+            out.push_str(name);
+            separator = "|";
+        }
+    }
 }
 
 /// Present to glass from the feedback's timestamp and the request's, both in the compositor's

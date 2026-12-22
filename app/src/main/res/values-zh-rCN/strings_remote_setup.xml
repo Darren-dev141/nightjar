@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="remote_setup_title">在外面玩</string>
-    <string name="remote_step">第 %1$d 步，共 3 步</string>
+    <string name="remote_step">第 %1$d 步，共 %2$d 步</string>
     <string name="remote_prepare">在家中准备\n\n在家庭网络中将此设备与你的电脑配对，并确认可以正常串流。让电脑保持唤醒状态，并让其串流应用保持运行。\n\n远程 Wake-on-LAN 需要兼容的路由器或家中一台始终开启的设备；手机无法独自唤醒无法访问的电脑。</string>
     <string name="remote_vpn">连接你的设备\n\nTailscale 等私人 VPN 可以连接你的手机和电脑，而不会将电脑的网页界面暴露在互联网上。请在两台设备上安装它，登录你自己的帐号并启用两者的连接。也可以使用现有的 VPN 设置。\n\n该链接会打开官方下载指南。此应用不会安装软件、创建帐号、更改路由器设置或启用端口转发。</string>
     <string name="remote_verify">从其他网络验证\n\n使用“添加地址”添加电脑的 VPN 地址，如果自定义了串流 HTTP 端口，请一并填写。当身份匹配时，这会更新已保存的电脑。完成后返回此处。\n\n断开家庭 Wi-Fi，使用移动数据或其他网络。“测试”会检查已配对电脑的身份并发送五个小型 HTTPS 请求；它不会启动串流，也不会下载测速文件。仅在家中测试并不能证明可以通过互联网访问。</string>
@@ -22,4 +22,5 @@
     <string name="remote_peer_relay">Tailscale 报告使用对等中继。性能取决于该中继和两端的网络路径；请以实际串流进行比较。</string>
     <string name="remote_unknown">直连或中继路径：不可用。此电脑、VPN 或连接未提供当前的路由分类。请检查 VPN 的状态；仅凭低延迟并不能证明是直连路径。</string>
     <string name="remote_measurements">HTTPS 请求平均耗时：%1$.1f ms\n失败请求：%2$.0f %%\n这些是应用请求的测量结果，并非视频丢包或输入延迟。</string>
+    <string name="remote_verify_ready">从其他网络试一试\n\n将此设备连接到家庭网络以外的网络，例如手机热点或移动数据，然后选择“测试此电脑”。测试只检查电脑是否响应，不会开始串流。</string>
 </resources>

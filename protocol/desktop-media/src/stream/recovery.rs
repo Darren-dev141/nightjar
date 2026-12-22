@@ -24,7 +24,9 @@ pub const RETRYABLE_START_STAGES: [Stage; 5] = [
 ];
 
 pub fn transient_start(stage: Stage, code: i32) -> bool {
-    RETRYABLE_START_STAGES.contains(&stage) && transient_termination(code)
+    // A PC that is restarting can close the handshake without an answer.
+    RETRYABLE_START_STAGES.contains(&stage)
+        && (transient_termination(code) || code == session::error::UNUSABLE_ANSWER)
 }
 
 pub fn transient_http(error: &nightjar_core::http::Error) -> bool {
@@ -50,10 +52,13 @@ mod tests {
         for stage in RETRYABLE_START_STAGES {
             assert!(transient_start(stage, 110), "{stage:?}");
             assert!(!transient_start(stage, 403), "{stage:?}");
-            assert!(
-                nightjar_policy::recovery::transient_startup(Some(stage.name()), 0, 110),
-                "{stage:?}"
-            );
+            for code in [110, session::error::UNUSABLE_ANSWER] {
+                assert!(transient_start(stage, code), "{stage:?} {code}");
+                assert!(
+                    nightjar_policy::recovery::transient_startup(Some(stage.name()), 0, code),
+                    "{stage:?} {code}"
+                );
+            }
         }
         for stage in [
             Stage::VideoStreamInit,
@@ -117,7 +122,7 @@ mod tests {
     fn retries_are_bounded_across_short_connections() {
         let mut recovery = Backoff::default();
         let mut now = 5_000;
-        for (attempt, seconds) in [1, 2, 4, 8, 12].into_iter().enumerate() {
+        for (attempt, seconds) in [0, 2, 4, 8, 13].into_iter().enumerate() {
             assert_eq!(recovery.next_delay(now), Some(seconds * 1000));
             assert_eq!(recovery.attempts() as usize, attempt + 1);
             now += (seconds + 1) * 1000;
@@ -125,7 +130,7 @@ mod tests {
         }
         assert_eq!(recovery.next_delay(now), None);
         recovery.reset_after(STABLE_MS);
-        assert_eq!(recovery.next_delay(now), Some(1000));
+        assert_eq!(recovery.next_delay(now), Some(0));
         assert_eq!(recovery.next_delay(now + WINDOW_MS), None);
         // The window starts at the drop, before the first attempt.
         let mut dropped = Backoff::default();

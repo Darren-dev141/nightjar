@@ -65,4 +65,7 @@
     <string name="connection_test_step_jitter">지연 시간이 계속 바뀝니다. 유선으로 연결하거나 이 네트워크의 다른 다운로드를 일시 중지하세요.</string>
     <string name="connection_test_step_speed">연결 속도가 스트림에 필요한 속도보다 느립니다. ‘설정’에서 비트레이트를 낮추세요.</string>
     <string name="connection_test_good">스트리밍하기에 좋습니다</string>
+    <string name="stream_device_hot">이 기기가 뜨거워져 스스로 속도를 낮추고 있습니다. 프레임 속도나 해상도를 낮추면 식습니다.</string>
+    <string name="perf_overlay_battery">배터리: %1$s W</string>
+    <string name="perf_overlay_battery_left">배터리: %1$s W, %2$s 남음</string>
 </resources>

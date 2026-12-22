@@ -9,7 +9,7 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JIntArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use nightjar_policy::cursor_mode::{
-    AutomaticMouse, Decision, HostState, Mode, Source, echo_tolerance,
+    AutomaticMouse, Decision, HostState, Mode, Source, controller_follow_tolerance, echo_tolerance,
 };
 
 use super::{jbool, write_ints};
@@ -21,6 +21,9 @@ static CURSOR_MODE_SLAB: MutexSlab<AutomaticMouse> = MutexSlab::new();
 const VISIBLE: jint = 1;
 const CLIPPED: jint = 2;
 const COMPOSITED: jint = 4;
+/// Java's own: a finger or a controller moves the host cursor, so the state is one of
+/// [`AutomaticMouse::on_controller_mouse_state`].
+const OTHER_POINTER: jint = 8;
 
 /// Decision bits: the mode (0 fallback, 1 absolute, 2 relative), the source shifted by 2
 /// (0 fallback, 1 automatic, 2 locked), then whether the local cursor and the sprite are drawn.
@@ -162,7 +165,13 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_cursorMo
     );
     CURSOR_MODE_SLAB
         .with(handle, |m| {
-            pack_point(m.on_state(now(now_ms), state, local, tolerance))
+            let now = now(now_ms);
+            pack_point(if flags & OTHER_POINTER != 0 {
+                let follow = controller_follow_tolerance(m.picture());
+                m.on_controller_mouse_state(now, state, local, tolerance, follow)
+            } else {
+                m.on_state(now, state, local, tolerance)
+            })
         })
         .unwrap_or(-1)
 }

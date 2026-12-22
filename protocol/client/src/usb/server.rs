@@ -6,7 +6,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use rubylight_protocol::usbip::{self as wire, Base, Header, IsoPacket};
 
-use super::{read_whole, Tunnel};
+use super::{Tunnel, read_whole};
 
 /// Which way a transfer's data goes, from the host's side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -167,6 +167,11 @@ struct Pending {
     bytes: u64,
 }
 
+// Coalesce only answers already queued, without waiting to fill a batch.
+// A larger individual transfer is always written by itself.
+const MAX_WRITE_BYTES: usize = 16 * 1024;
+const MAX_WRITE_REPLIES: usize = 16;
+
 enum OutMessage {
     Header([u8; wire::HEADER_BYTES]),
     Submit {
@@ -186,8 +191,7 @@ impl OutMessage {
         }
     }
 
-    fn encode_into(&self, out: &mut Vec<u8>) {
-        out.clear();
+    fn append_to(&self, out: &mut Vec<u8>) {
         match self {
             Self::Header(header) => out.extend_from_slice(header),
             Self::Submit { header, data, iso } => {
@@ -276,13 +280,16 @@ impl Shared {
         }
         state.out_bytes += message.byte_len() as u64;
         state.out.push_back(message);
-        self.queued.notify_one();
+        if state.out.len() == 1 {
+            self.queued.notify_one();
+        }
     }
 
     /// The writer thread: writes the queued answers in order until serving ends or fails. A
     /// failed write clears the queue, records the failure and closes the tunnel.
     fn write_out(&self) {
         let mut scratch = Vec::new();
+        let mut extra = Vec::new();
         let mut state = self.state();
         loop {
             if state.closed || state.failure.is_some() {
@@ -297,10 +304,26 @@ impl Shared {
             };
             // Out of the count as it leaves the queue: once written, the PC may answer before
             // this thread takes the lock again.
-            state.out_bytes -= message.byte_len() as u64;
-            self.drained.notify_all();
+            let was_full = state.out.len() + 1 >= MAX_IN_FLIGHT;
+            let mut bytes = message.byte_len();
+            while extra.len() + 1 < MAX_WRITE_REPLIES
+                && let Some(next) = state.out.front()
+                && bytes + next.byte_len() <= MAX_WRITE_BYTES
+            {
+                bytes += next.byte_len();
+                extra.push(state.out.pop_front().expect("front existed"));
+            }
+            state.out_bytes -= bytes as u64;
+            if was_full && state.out.len() < MAX_IN_FLIGHT {
+                self.drained.notify_one();
+            }
             drop(state);
-            message.encode_into(&mut scratch);
+            scratch.clear();
+            scratch.reserve(bytes);
+            message.append_to(&mut scratch);
+            for next in extra.drain(..) {
+                next.append_to(&mut scratch);
+            }
             let written = self.tunnel.write_all(&scratch);
             state = self.state();
             if let Err(e) = written {
@@ -320,7 +343,10 @@ impl Shared {
             {
                 state.waiting_for_room = true;
             }
-            state = self.drained.wait(state).unwrap_or_else(PoisonError::into_inner);
+            state = self
+                .drained
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
         #[cfg(test)]
         {
@@ -504,9 +530,12 @@ fn relay(tunnel: &Arc<dyn Tunnel>, peer: Arc<dyn Tunnel>) -> Result<(), ServeErr
     let forth = pump(tunnel.as_ref(), peer.as_ref());
     let forth_first = !first.swap(true, std::sync::atomic::Ordering::SeqCst);
     peer.close();
-    let (back, back_first) = back
-        .join()
-        .unwrap_or_else(|_| (Err(std::io::Error::other("the relay thread panicked")), true));
+    let (back, back_first) = back.join().unwrap_or_else(|_| {
+        (
+            Err(std::io::Error::other("the relay thread panicked")),
+            true,
+        )
+    });
     match (forth_first, back_first) {
         (true, _) => forth.map_err(ServeError::Io),
         _ => back.map_err(ServeError::Io),
@@ -603,7 +632,7 @@ fn run(
                         return Err(ServeError::Protocol(format!(
                             "a submit to endpoint {} direction {}",
                             base.ep, base.direction
-                        )))
+                        )));
                     }
                 };
                 let payload =

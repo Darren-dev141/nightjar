@@ -558,6 +558,7 @@ impl Launcher {
             commands.push(Command::LoadApps(host.id));
         }
         let away = host.reach == Reach::Offline || (host.reach == Reach::Online && !host.paired());
+        let mut wakes = false;
         let (label, icon, enabled, working, away_action) = if away {
             let action = self.pc_action(host);
             let icon = match action {
@@ -568,7 +569,9 @@ impl Launcher {
             let words = if checking {
                 tr("Checking…")
             } else {
-                action.words()
+                let (words, plays) = self.away_words(ui, action, host, state, inner.width());
+                wakes = plays;
+                words
             };
             (words, icon, !checking, checking, Some(action))
         } else {
@@ -600,7 +603,9 @@ impl Launcher {
         let spare = inner.width() - second_w - BUTTON_GAP;
         let normal = play_width(ui, label);
         let play_w = if !beside && spare >= normal {
-            spare.min(if inner.width() < 500.0 { 350.0 } else { 246.0 })
+            spare
+                .min(if inner.width() < 500.0 { 350.0 } else { 246.0 })
+                .max(normal)
         } else {
             normal.min(inner.width())
         };
@@ -638,6 +643,7 @@ impl Launcher {
         self.focus_item(&play, "hero-play", play_first);
         if game_action_clicked(&play, host, game, label, working) {
             match away_action {
+                Some(_) if wakes => self.wake_and_play(ui.ctx(), host, game, commands),
                 Some(action) => commands.push(action.command(host.id)),
                 None => self.press_play(host, game, state, commands),
             }

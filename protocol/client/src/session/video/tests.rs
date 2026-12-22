@@ -25,6 +25,63 @@ fn an_unrecoverable_status_wakes_control_even_without_a_keyframe_request() {
     assert!(!wakes_control(&signal(2)));
 }
 
+/// The host's Wi-Fi keep-awakes come every 2 to 10 ms, so with them the socket is never silent.
+#[test]
+fn a_lost_repair_is_asked_for_again_within_600_ms_of_keep_awakes_alone() {
+    use nightjar_policy::reanchor_gate::ReanchorGate;
+    for every_ms in 2..=10 {
+        for last_video_ms in 0..200 {
+            let mut gate = ReanchorGate::new(0);
+            assert!(gate.poll(1, 0), "the loss itself asks at once");
+            let mut idle = IdleTimer::default();
+            idle.video();
+            let mut runs = 0;
+            let asked_ms = (1..)
+                .map(|n| last_video_ms + n * every_ms)
+                .find(|&now_ms| {
+                    let due = idle.due(false, || now_ms * 1000);
+                    runs += u32::from(due);
+                    due && gate.poll(1, now_ms)
+                })
+                .expect("a request");
+            let waited_ms = asked_ms - last_video_ms;
+            assert!(
+                waited_ms <= 600,
+                "{waited_ms} ms at {every_ms}, {last_video_ms}"
+            );
+            assert!(
+                runs <= 6,
+                "the work ran {runs} times, not once per keep-awake"
+            );
+        }
+    }
+}
+
+#[test]
+fn idle_work_waits_100_ms_between_keep_awakes_and_never_runs_between_frames() {
+    let mut idle = IdleTimer::default();
+    // Frames every 16 ms with keep-awakes between them, then keep-awakes alone.
+    let due: Vec<u64> = (0..1_000)
+        .step_by(2)
+        .filter(|&ms| {
+            if ms < 500 && ms % 16 == 0 {
+                idle.video();
+                return false;
+            }
+            idle.due(false, || ms * 1000)
+        })
+        .collect();
+    assert_eq!(due, [598, 698, 798, 898, 998]);
+    // A silent receive has waited by itself and reads no clock.
+    for _ in 0..3 {
+        assert!(idle.due(true, || unreachable!()));
+    }
+    assert!(
+        !idle.due(false, || 5_000_000),
+        "keep-awakes start their own wait"
+    );
+}
+
 /// How long a test waits for something it caused before calling it a hang. Only a hang
 /// runs into it: no test passes or fails on how fast a thread gets scheduled.
 const HANG_GUARD: Duration = Duration::from_secs(60);
@@ -285,34 +342,6 @@ fn a_batched_pop_takes_the_same_items_and_behind_counts_as_one_at_a_time() {
     );
     assert_eq!(one_waits, 4 * 4 + 7, "one wait an item, frames included");
     assert_eq!(many_waits, 4 + 4 + 1, "one wait a run, one a frame");
-}
-
-#[test]
-fn pop_batch_takes_the_queued_chunk_runs_and_stops_at_a_frame() {
-    let queue = FrameQueue::default();
-    for _ in 0..3 {
-        assert!(queue.offer_chunk(false, 0, &[1]));
-    }
-    queue.offer(Frame::default()).unwrap();
-    for _ in 0..2 {
-        assert!(queue.offer_chunk(false, 0, &[2]));
-    }
-    let mut returned = Vec::new();
-    let mut out = Vec::new();
-    assert_eq!(queue.pop_batch(&mut returned, &mut out), Some(1));
-    assert_eq!(out.len(), 3, "the run before the frame, never past it");
-    out.clear();
-    assert_eq!(
-        queue.pop_batch(&mut returned, &mut out),
-        None,
-        "a frame stays queued"
-    );
-    assert!(matches!(
-        queue.wait_one(&mut returned, &mut Vec::new()),
-        Waited::Frame(..)
-    ));
-    assert_eq!(queue.pop_batch(&mut returned, &mut out), Some(0));
-    assert_eq!(out.len(), 2, "the run behind the frame");
 }
 
 #[test]

@@ -415,7 +415,7 @@ fn detach_waits_for_serving_device_close_before_returning() {
 fn on_message_detach_runs_blocking_cleanup_off_caller_and_end_waits_for_it() {
     struct SlowTunnel {
         inner: Arc<dyn Tunnel>,
-        close_delay: Duration,
+        release: Mutex<mpsc::Receiver<()>>,
         closed: Arc<std::sync::atomic::AtomicBool>,
     }
     impl Tunnel for SlowTunnel {
@@ -426,7 +426,11 @@ fn on_message_detach_runs_blocking_cleanup_off_caller_and_end_waits_for_it() {
             self.inner.write_all(bytes)
         }
         fn close(&self) {
-            std::thread::sleep(self.close_delay);
+            let _ = self
+                .release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(30));
             self.closed.store(true, std::sync::atomic::Ordering::Release);
             self.inner.close();
         }
@@ -436,7 +440,8 @@ fn on_message_detach_runs_blocking_cleanup_off_caller_and_end_waits_for_it() {
     let to_test = Mutex::new(to_test);
     let tunnel_closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let tunnel_closed_open = Arc::clone(&tunnel_closed);
-    let delay = Duration::from_millis(250);
+    let (release, released) = mpsc::channel();
+    let released = Mutex::new(Some(released));
     let forwarder = Forwarder::new(
         |_| Ok(()),
         move |_| {
@@ -444,7 +449,7 @@ fn on_message_detach_runs_blocking_cleanup_off_caller_and_end_waits_for_it() {
             to_test.lock().unwrap().send(driver).unwrap();
             Ok(Arc::new(SlowTunnel {
                 inner: tunnel,
-                close_delay: delay,
+                release: Mutex::new(released.lock().unwrap().take().unwrap()),
                 closed: Arc::clone(&tunnel_closed_open),
             }) as Arc<dyn Tunnel>)
         },
@@ -466,13 +471,11 @@ fn on_message_detach_runs_blocking_cleanup_off_caller_and_end_waits_for_it() {
         reason: UsbReason::None,
     });
 
-    // Host-initiated detach must return promptly without stalling the control thread for `delay`.
-    let start = Instant::now();
+    // Host-initiated detach must return while the tunnel is still closing.
     forwarder.on_message(UsbMessage::Detach { request_id: id });
-    let elapsed = start.elapsed();
     assert!(
-        elapsed < Duration::from_millis(100),
-        "on_message stalled caller for {elapsed:?}"
+        !tunnel_closed.load(std::sync::atomic::Ordering::Acquire),
+        "on_message waited for the tunnel to close"
     );
     assert!(matches!(
         forwarder.list()[0].phase,
@@ -482,11 +485,17 @@ fn on_message_detach_runs_blocking_cleanup_off_caller_and_end_waits_for_it() {
         }
     ));
 
-    // Teardown (`end`) must wait until the background cleanup completes safely.
+    // Teardown (`end`) must wait until the background cleanup completes safely: the close
+    // ends only a moment into it.
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(250));
+        let _ = release.send(());
+    });
     forwarder.end();
     assert!(
         tunnel_closed.load(std::sync::atomic::Ordering::Acquire),
         "end() returned before background cleanup closed the tunnel"
     );
     wait_closed(&device);
+    releaser.join().unwrap();
 }

@@ -705,6 +705,12 @@ pub(super) fn text_pad(ui: &mut Ui, text: &mut String, limit: Option<usize>) -> 
     first.expect("the pad has keys")
 }
 
+/// A field a [`text_pad`] types into, just drawn: the arrows pass over it as over any button. egui
+/// keeps them for a text field's caret, so a D-pad that came up from the pad never got out again.
+pub(super) fn pad_field(ui: &Ui, field: &Response) {
+    ui.memory_mut(|m| m.set_focus_lock_filter(field.id, egui::EventFilter::default()));
+}
+
 /// A round icon button in a corner of a surface (a sheet's close): `rect` is its place.
 pub(crate) fn round_button(ui: &mut Ui, rect: Rect, icon: Icon, said: &str) -> Response {
     round_button_working(ui, rect, icon, said, false)
@@ -781,18 +787,23 @@ pub(super) fn how_to_connect(ui: &mut Ui, commands: &mut Vec<Command>) -> Respon
     help
 }
 
+/// The angle a spinner has turned to, `time` seconds after the app started. Taken within one turn
+/// before it is narrowed: an `f32` of the whole time moves in visible steps after some days.
+pub(crate) fn spinner_turn(time: f64) -> f32 {
+    (time * 4.0).rem_euclid(std::f64::consts::TAU) as f32
+}
+
 /// A spinning arc. With reduced motion (egui's animation time is 0) the arc stands still and
 /// nothing asks for the next frame.
 pub(super) fn spinner(ui: &mut Ui, radius: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(radius * 2.0), Sense::hover());
     let still = ui.style().animation_time <= 0.0;
-    let t = if still {
+    let start = if still {
         0.0
     } else {
-        ui.input(|i| i.time) as f32
+        spinner_turn(ui.input(|i| i.time))
     };
     let center = rect.center();
-    let start = t * 4.0;
     let points: Vec<Pos2> = (0..=24)
         .map(|i| {
             let a = start + i as f32 / 24.0 * std::f32::consts::PI * 1.4;
@@ -1515,6 +1526,19 @@ pub(crate) fn name_for_readers(ui: &Ui, response: &Response, label: &str, descri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spinner_turns_as_evenly_after_a_month_as_at_the_start() {
+        let frame = 1.0 / 144.0;
+        for started in [0.0, 30.0 * 86_400.0] {
+            for i in 0..1_000 {
+                let time = started + f64::from(i) * frame;
+                let step = spinner_turn(time + frame) - spinner_turn(time);
+                let step = step.rem_euclid(std::f32::consts::TAU);
+                assert!((step - 4.0 / 144.0).abs() < 1e-4, "{step} at {time}");
+            }
+        }
+    }
 
     #[test]
     fn group_row_builds_background_and_tint_once_per_contiguous_run() {

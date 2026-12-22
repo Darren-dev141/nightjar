@@ -13,6 +13,8 @@ fn a_recovery_that_gives_up_says_why_the_last_attempt_failed() {
         RECOVERY_UNREACHABLE,
         nightjar_policy::recovery::RECOVERY_UNREACHABLE
     );
+    // The translated reason is the sentence the PC is recognised by.
+    assert_eq!(STILL_CLOSING, nightjar_policy::recovery::HOST_STILL_CLOSING);
     let text = recovery_gave_up(Some("Could not start the stream: connection refused"));
     assert!(
         text.starts_with("Could not start the stream: connection refused\n\n"),

@@ -779,24 +779,6 @@ pub fn has_library(base_dir: &Path, host_id: &str) -> bool {
     LibraryCacheStore::new(base_dir).has_host(host_id)
 }
 
-/// Whether `app_list_dir` has a cached classic app list XML/JSON file for `host_id` (not empty).
-pub fn has_classic_app_list(app_list_dir: &Path, host_id: &str) -> bool {
-    if host_id.is_empty() {
-        return false;
-    }
-    let sanitized = sanitize_host_id(host_id);
-    for ext in ["json", "xml"] {
-        let p = app_list_dir.join(format!("{sanitized}.{ext}"));
-        if let Ok(meta) = fs::metadata(&p)
-            && meta.len() > 2
-        {
-            return true;
-        }
-    }
-    let bare = app_list_dir.join(format!("applist_{sanitized}"));
-    fs::metadata(bare).is_ok_and(|m| m.len() > 2)
-}
-
 /// Cover-art lookup result from a host's cached native library (`nightjar#130`).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct CachedLibraryCover {

@@ -17,7 +17,7 @@ use nightjar_policy::console::{
     HomeFilterKey, HomeOrder, HomeSort, LibraryFilter, Sort, Source, detail,
 };
 use nightjar_policy::http::native_api::session::Session;
-use nightjar_policy::http::{CoopProblem, guest_ended, parse_added};
+use nightjar_policy::http::{CoopProblem, GuestNotice, guest_ended, guest_notice, parse_added};
 use serde_json::{Value, json};
 
 use crate::http::{jbool, new_jstring, ok_json};
@@ -610,4 +610,27 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarConsoleJni_guests
         return JNI_FALSE;
     };
     jbool(guest_ended(&r))
+}
+
+/// Android's `NativeGuests.noticeText` reads the number.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarConsoleJni_guestNotice(
+    mut env: JNIEnv,
+    _: JClass,
+    message: JString,
+) -> jint {
+    let Some(message) = jstr(&mut env, &message) else {
+        return -1;
+    };
+    match guest_notice(&message) {
+        None => -1,
+        Some(GuestNotice::Denied) => 0,
+        Some(GuestNotice::Unanswered) => 1,
+        Some(GuestNotice::Full) => 2,
+        Some(GuestNotice::GameEnded) => 3,
+        Some(GuestNotice::Blocked) => 4,
+        Some(GuestNotice::Removed) => 5,
+        Some(GuestNotice::TimeEnded) => 6,
+        Some(GuestNotice::NothingToJoin) => 7,
+    }
 }

@@ -10,6 +10,11 @@ public final class WorkspaceBindings {
     private WorkspaceBindings() {
     }
 
+    /** A session bridge that attaches to nothing, for a {@link WorkSessionController} in another package's test. */
+    public static WorkSessionBridge sessionBridge() {
+        return new WorkTestBridge();
+    }
+
     public static WorkspaceBinding fake(Context context, long handle, Function<String, String> handler) {
         return new WorkspaceBinding(context, handle, (boundHandle, action) -> handler.apply(action));
     }

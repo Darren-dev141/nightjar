@@ -18,6 +18,7 @@ use nightjar_desktop_config::gamepad_types::{
     host_buttons, quit_mask,
 };
 use nightjar_desktop_config::pads_view::{PadBrand, PadEntry, PadsView};
+use nightjar_desktop_ui::nav_repeat;
 use nightjar_policy::controllers::Controllers;
 use nightjar_policy::rumble::{self, RumbleFeel};
 
@@ -261,6 +262,31 @@ struct Pad {
     /// For menu navigation with the stick: independent X/Y latched directions (-1, 0, +1)
     /// with engage/release hysteresis so diagonal tilts do not oscillate between axes.
     stick_nav: [i8; 2],
+    motors: Motors,
+}
+
+/// What a controller's motors were last told. The PC says once that they run and once that they
+/// stop, while SDL lets them run only for [`crate::sdl::RUMBLE_MS`] after each request.
+#[derive(Clone, Copy, Debug, Default)]
+struct Motors(Option<(u16, u16, Instant)>);
+
+impl Motors {
+    /// Well inside `RUMBLE_MS`, so a slow frame leaves no gap.
+    const AGAIN: Duration = Duration::from_secs(2);
+
+    fn set(&mut self, low: u16, high: u16, now: Instant) {
+        self.0 = (low != 0 || high != 0).then_some((low, high, now));
+    }
+
+    /// The levels to ask for again, once the last request is [`Self::AGAIN`] old.
+    fn due(&mut self, now: Instant) -> Option<(u16, u16)> {
+        let (low, high, at) = self.0.as_mut()?;
+        if now.saturating_duration_since(*at) < Self::AGAIN {
+            return None;
+        }
+        *at = now;
+        Some((*low, *high))
+    }
 }
 
 impl Pad {
@@ -462,6 +488,7 @@ impl Pads {
                 touchpad: Touchpad::default(),
                 contacts: Vec::new(),
                 stick_nav: [0, 0],
+                motors: Motors::default(),
             },
         );
         Some((name, instance_id))
@@ -510,6 +537,11 @@ impl Pads {
         self.controllers != Controllers::Off
     }
 
+    /// Whether the player has only the remote, and most games need more ([`Controllers::misses_one`]).
+    pub fn misses_one(&self) -> bool {
+        self.controllers.misses_one(self.pads.len())
+    }
+
     pub fn count(&self) -> usize {
         self.pads.len()
     }
@@ -550,10 +582,21 @@ impl Pads {
         }
     }
 
+    /// Forgets the buttons held in the Control Center as it closes: the press that closed it, still
+    /// down when a stick moves next, is not one for the game.
+    pub fn forget_buttons(&mut self) {
+        for pad in self.pads.values_mut() {
+            pad.raw_buttons = 0;
+            pad.clickpad_swallowed = 0;
+            pad.update(self.settings);
+        }
+    }
+
     /// Stops rumble on every connected controller (when opening the Control Center or ending a
     /// stream).
-    pub fn stop_rumble(&self, sdl: &Sdl) {
-        for pad in self.pads.values().filter(|p| p.controller.rumble) {
+    pub fn stop_rumble(&mut self, sdl: &Sdl) {
+        for pad in self.pads.values_mut().filter(|p| p.controller.rumble) {
+            pad.motors = Motors::default();
             pad.controller.rumble(sdl, 0, 0);
         }
     }
@@ -976,18 +1019,39 @@ impl Pads {
         }
     }
 
+    /// Whether a D-pad button or the stick direction `stick_nav` last gave is still held.
+    pub fn nav_held(&self, instance_id: i32, input: nav_repeat::Input) -> bool {
+        self.pads.get(&instance_id).is_some_and(|pad| match input {
+            nav_repeat::Input::Button(b) => b < 21 && pad.raw_buttons & (1 << b) != 0,
+            nav_repeat::Input::Axis(axis, positive) => {
+                let slot = usize::from(axis == pad::AXIS_LEFTY);
+                pad.stick_nav[slot] == if positive { 1 } else { -1 }
+            }
+        })
+    }
+
     /// Rumble the host asked for on gamepad `number`, shaped by the Vibration setting.
-    pub fn rumble(&self, sdl: &Sdl, number: u16, low: u16, high: u16) {
+    pub fn rumble(&mut self, sdl: &Sdl, number: u16, low: u16, high: u16) {
         if !rumble::allows(self.disable_rumble) {
             return;
         }
         let (low, high) = (rumble::shape(low, self.rumble_feel), rumble::shape(high, self.rumble_feel));
         for pad in self
             .pads
-            .values()
+            .values_mut()
             .filter(|p| u16::from(p.sent_as) == number && p.controller.rumble)
         {
+            pad.motors.set(low, high, Instant::now());
             pad.controller.rumble(sdl, low, high);
+        }
+    }
+
+    /// Keeps a rumble going that the PC has not ended yet.
+    pub fn keep_rumbling(&mut self, sdl: &Sdl, now: Instant) {
+        for pad in self.pads.values_mut() {
+            if let Some((low, high)) = pad.motors.due(now) {
+                pad.controller.rumble(sdl, low, high);
+            }
         }
     }
 }
@@ -1032,6 +1096,7 @@ mod tests {
             touchpad: Touchpad::default(),
             contacts: Vec::new(),
             stick_nav: [0, 0],
+            motors: Motors::default(),
         }
     }
 
@@ -1047,6 +1112,71 @@ mod tests {
                 (number, mask, buttons)
             })
             .collect()
+    }
+
+    #[test]
+    fn a_rumble_runs_until_the_pc_ends_it() {
+        let limit = Duration::from_millis(u64::from(crate::sdl::RUMBLE_MS));
+        let mut motors = Motors::default();
+        let mut now = Instant::now();
+        assert_eq!(motors.due(now), None);
+        motors.set(9_000, 0, now);
+        // The main loop looks at least every 200 ms; the motors never run out in 20 seconds.
+        let mut asked = now;
+        for _ in 0..100 {
+            now += Duration::from_millis(200);
+            if let Some(levels) = motors.due(now) {
+                assert_eq!(levels, (9_000, 0));
+                asked = now;
+            }
+            assert!(now - asked < limit / 2);
+        }
+        motors.set(0, 0, now);
+        assert_eq!(motors.due(now + limit), None);
+    }
+
+    #[test]
+    fn the_button_that_closed_the_control_center_never_reaches_the_game() {
+        let mut pads = Pads::default();
+        pads.pads.insert(2, test_pad(2, 0, 0));
+        let mut queue = InputQueue::new(&HostCapabilities {
+            app_version: [7, 1, 431, -1],
+            feature_flags: 0x03,
+            ..Default::default()
+        });
+        // B closes the menu on its press; the stick moves before B comes up.
+        pads.observe_button(2, pad::B, true);
+        pads.forget_buttons();
+        pads.axis(&mut queue, 2, pad::AXIS_LEFTX, 20_000);
+        pads.button(&mut queue, 2, pad::B, false);
+        let reports = drain_controller_reports(&mut queue);
+        assert!(!reports.is_empty());
+        assert!(reports.iter().all(|&(_, _, buttons)| buttons == 0), "{reports:?}");
+
+        // The next press is the game's again.
+        pads.button(&mut queue, 2, pad::B, true);
+        let reports = drain_controller_reports(&mut queue);
+        assert_eq!(reports.last().map(|r| r.2), Some(button::B as u16));
+    }
+
+    #[test]
+    fn a_menu_direction_counts_as_held_until_it_is_let_go() {
+        use nav_repeat::Input;
+        let mut pads = Pads::default();
+        pads.pads.insert(1, test_pad(1, 0, 0));
+        assert!(!pads.nav_held(1, Input::Button(pad::DPAD_DOWN)));
+        pads.observe_button(1, pad::DPAD_DOWN, true);
+        assert!(pads.nav_held(1, Input::Button(pad::DPAD_DOWN)));
+        pads.observe_button(1, pad::DPAD_DOWN, false);
+        assert!(!pads.nav_held(1, Input::Button(pad::DPAD_DOWN)));
+
+        assert!(pads.stick_nav(1, pad::AXIS_LEFTY, 30_000).is_some());
+        assert!(pads.nav_held(1, Input::Axis(pad::AXIS_LEFTY, true)));
+        assert!(!pads.nav_held(1, Input::Axis(pad::AXIS_LEFTY, false)));
+        assert!(!pads.nav_held(1, Input::Axis(pad::AXIS_LEFTX, true)));
+        pads.stick_nav(1, pad::AXIS_LEFTY, 0);
+        assert!(!pads.nav_held(1, Input::Axis(pad::AXIS_LEFTY, true)));
+        assert!(!pads.nav_held(2, Input::Button(pad::DPAD_DOWN)));
     }
 
     #[test]

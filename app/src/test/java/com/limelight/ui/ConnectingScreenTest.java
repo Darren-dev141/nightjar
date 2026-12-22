@@ -244,6 +244,26 @@ public class ConnectingScreenTest {
         }
     }
 
+    /** The connection drops while B is held in the game: Android sends this new window the repeats and the release. */
+    @Test
+    public void releasingAButtonHeldInTheGameDoesNotCancel() {
+        for (int key : new int[]{android.view.KeyEvent.KEYCODE_ESCAPE, android.view.KeyEvent.KEYCODE_BUTTON_B}) {
+            try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
+                AtomicInteger cancelled = new AtomicInteger();
+                ConnectingScreen screen = ConnectingScreen.show(controller.get(), "Game", "Desk",
+                        "Reconnecting", null, cancelled::incrementAndGet);
+                screen.dialog().dispatchKeyEvent(new android.view.KeyEvent(0, 500, android.view.KeyEvent.ACTION_DOWN, key, 3));
+                screen.dialog().dispatchKeyEvent(new android.view.KeyEvent(0, 600, android.view.KeyEvent.ACTION_UP, key, 0));
+                assertFalse(screen.isDismissed());
+                assertEquals(0, cancelled.get());
+                screen.dialog().dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key));
+                screen.dialog().dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key));
+                assertTrue(screen.isDismissed());
+                assertEquals(1, cancelled.get());
+            }
+        }
+    }
+
     /** The panel lets a failed start change what it asked for; a row that opens nothing is not offered. */
     @Test
     public void aFailureOffersTheStreamsSettingsWithTheirValues() {

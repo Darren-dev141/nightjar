@@ -5,22 +5,28 @@
 use std::sync::Arc;
 
 use super::super::*;
+use super::failure_text;
 use super::{
     ConnectError, JumboPreflight, JumboSkip, Location, asks_replace, audio_configuration,
     check_resume, frame_warp_for, hint_env, http_cause, input_only_small_refused_text,
     jumbo_fallback_text, jumbo_preflight, keep_roam_watch, link_hints, location_for_route,
     location_override, not_paired_text, plays_714, preflight_then_launch, pyrowave_link_text,
     pyrowave_start_line, reset_packet_size, resume_packet_size, resume_refused, roam_watch,
-    route_line, session_config, start_cause, start_failure_text, tells_host_wireless,
+    route_line, session_config, start_cause, tells_host_wireless,
 };
 use super::{EARLY_NO_RECORDS, EarlyState, early_decode, early_state, video_capabilities};
-use nightjar_core::connect::preflight as core_preflight;
+use nightjar_core::connect::{launch as core_launch, preflight as core_preflight};
 
 pub(crate) fn connect(
     plan: &mut LaunchPlan,
     shared: Arc<Shared>,
     interrupt: &Interrupt,
 ) -> Result<(Session, Facts), ConnectError> {
+    plan.record.check_server_id(&plan.info.unique_id)?;
+    if let Some(native) = &plan.native {
+        plan.record
+            .check_server_id(&native.capabilities.host.unique_id)?;
+    }
     let settings = &plan.settings;
     let role = if plan.mic_only {
         AppRole::InputOnly
@@ -92,6 +98,7 @@ pub(crate) fn connect(
         party_audio: role == AppRole::Stream && plan.info.capabilities.party_audio_control(),
         ..Default::default()
     };
+    let http_port = plan.http_port();
     if plan.record.server_certificate.is_none() {
         return Err(not_paired_text().into());
     }
@@ -103,16 +110,24 @@ pub(crate) fn connect(
         client.cancel_pending_requests();
         return Err("Cancelled.".into());
     }
-    if plan.resume {
-        plan.info = client.server_info_https().map_err(|e| ConnectError {
+    // Input-only and monitor recovery can reconnect without resuming an app.
+    if plan.resume || plan.reconnecting {
+        let info = client.server_info_https().map_err(|e| ConnectError {
             retryable: recovery::transient_http(&e),
             cause: http_cause(&e),
-            message: format!("Checking the running app failed: {e}"),
+            message: {
+                eprintln!("nightjar: the request to the PC failed: {e}");
+                failure_text::request_text(&e)
+            },
             asks_replace: false,
             moved_to: None,
             packed_refused: false,
         })?;
+        plan.record.check_server_id(&info.unique_id)?;
+        plan.info = info;
         crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
+    }
+    if plan.resume {
         let running = plan.app.matches_running_app(
             plan.info.current_game,
             plan.info.current_game_uuid.as_deref(),
@@ -120,7 +135,11 @@ pub(crate) fn connect(
         let offered =
             plan.info.capabilities.availability(Feature::ContinueHere) == Availability::Supported;
         check_resume(plan.join, plan.info.paired, running, offered, || {
-            client.stream_move()
+            client.stream_move().map(|read| {
+                core_launch::name_new_player(read, |id, uuid| {
+                    plan.app.matches_running_app(id, uuid)
+                })
+            })
         })?;
         let (rl_gamepad, _) = nightjar_policy::controller::resolve_emulated_controller(
             &settings.emulated_controller,
@@ -262,11 +281,19 @@ pub(crate) fn connect(
             if interrupt.is_interrupted() {
                 return Err(HttpError::Cancelled);
             }
-            if plan.resume {
-                client.resume(&request, &plan.info)
-            } else {
-                client.launch(&request, &plan.info)
-            }
+            let told = shared.clone();
+            nightjar_core::connect::join_wait::saying_a_join_wait(
+                &client,
+                &plan.info.capabilities,
+                move || told.notify(Notice::JoinWaits),
+                || {
+                    if plan.resume {
+                        client.resume(&request, &plan.info)
+                    } else {
+                        client.launch(&request, &plan.info)
+                    }
+                },
+            )
         },
     );
     if interrupt.is_interrupted() {
@@ -281,6 +308,12 @@ pub(crate) fn connect(
     };
     let launched = match launched {
         Err(e) if asks_replace(plan, role, &e) => {
+            if plan.info.capabilities.availability(Feature::ContinueHere) == Availability::Supported
+            {
+                // The question goes without the name when the PC cannot say who plays.
+                *lock(&shared.replaces) =
+                    client.stream_move().ok().and_then(|read| read.playing_on);
+            }
             return Err(ConnectError {
                 message: e.to_string(),
                 retryable: false,
@@ -290,6 +323,13 @@ pub(crate) fn connect(
                 cause: None,
             });
         }
+        Err(HttpError::Status { code, message })
+            if nightjar_policy::recovery::host_still_closing(code, &message) =>
+        {
+            eprintln!("nightjar: the PC still has a stream open ({code}): {message}");
+            let refusal = refused(failure_text::refused_text(code, &message));
+            return Err(super::retried_refusal(refusal, code, &message));
+        }
         Ok(Some(mut launched)) => {
             // Shown once the stream runs; an automatic reconnect does not show it again.
             if let Some(warning) = launched.warning.take().filter(|_| !auto_reconnect) {
@@ -297,7 +337,7 @@ pub(crate) fn connect(
             }
             launched
         }
-        Ok(None) => return Err(refused("The PC declined to start the app.".into())),
+        Ok(None) => return Err(refused(failure_text::declined_text())),
         Err(nightjar_core::http::Error::Status { code, message }) => {
             if let Some(why) = plan
                 .resume
@@ -306,15 +346,17 @@ pub(crate) fn connect(
             {
                 return Err(why.into());
             }
-            return Err(refused(format!(
-                "The PC could not start the app ({code}: {message})."
-            )));
+            eprintln!("nightjar: the PC refused the start ({code}): {message}");
+            return Err(refused(failure_text::refused_text(code, &message)));
         }
         Err(e) => {
             return Err(ConnectError {
                 retryable: recovery::transient_http(&e),
                 cause: http_cause(&e),
-                message: format!("Starting the app failed: {e}"),
+                message: {
+                    eprintln!("nightjar: the request to the PC failed: {e}");
+                    failure_text::request_text(&e)
+                },
                 asks_replace: false,
                 moved_to: None,
                 packed_refused: false,
@@ -480,19 +522,19 @@ pub(crate) fn connect(
             client
                 .server_info(false)
                 .ok()
+                .filter(|info| info.unique_id == plan.record.server_id())
                 .and_then(|info| info.last_failure)
         })
         .flatten();
+        eprintln!("nightjar: could not start the stream: {e}");
         let packed_refused = nightjar_core::full_chroma::restarts_without(packed444, e.code)
             || packed_refused_by_host_failure(packed444, e.stage, e.code, host_failure.as_deref());
         ConnectError {
             retryable: !e.video_abandoned && recovery::transient_start(e.stage, e.code),
             cause: start_cause(e.stage),
-            message: start_failure_text(
-                format!("Could not start the stream: {e}"),
-                e.stage,
-                || plan.recovery.is_none().then_some(host_failure).flatten(),
-            ),
+            message: failure_text::stage_failed_text(e.stage, e.code, http_port, || {
+                plan.recovery.is_none().then_some(host_failure).flatten()
+            }),
             asks_replace: false,
             moved_to: None,
             packed_refused,

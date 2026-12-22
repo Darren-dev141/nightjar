@@ -58,8 +58,15 @@ final class Packed444 {
         VERIFY_CACHE.putIfAbsent(verifyKey(decoder, codec, tenBit), Boolean.FALSE);
     }
 
-    // The four assets are one lossless 128x128 frame: Y=(x+13y)&max,
-    // U=(7x+19y+17)&max, V=max-U. Check every code, including the low two bits.
+    /**
+     * The clips' width and height. NVIDIA's HEVC decoders take nothing below 144x144, so a smaller clip failed there
+     * and full chroma was called unsupported (nightjar#325).
+     */
+    static final int PROBE_SIZE = 256;
+
+    // The four assets are the desktop's clips (protocol/desktop-media/src/stream/packed444): one frame each, ordinary
+    // Level 2.1 HEVC or Main profile AV1, that decodes exactly to flat blocks, with every value of a 10-bit sample's
+    // low two bits among them. packed444_probe.frag compares every pixel.
     static boolean verifySampling(Context context, String decoder, String codec, boolean tenBit) {
         String key = verifyKey(decoder, codec, tenBit);
         Boolean cached = VERIFY_CACHE.get(key);
@@ -90,7 +97,7 @@ final class Packed444 {
             eglContext = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT,
                     new int[] {EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE}, 0);
             pbuffer = EGL14.eglCreatePbufferSurface(display, configs[0],
-                    new int[] {EGL14.EGL_WIDTH, 128, EGL14.EGL_HEIGHT, 128, EGL14.EGL_NONE}, 0);
+                    new int[] {EGL14.EGL_WIDTH, PROBE_SIZE, EGL14.EGL_HEIGHT, PROBE_SIZE, EGL14.EGL_NONE}, 0);
             require(EGL14.eglMakeCurrent(display, pbuffer, pbuffer, eglContext), "EGL context");
             String extensions = GLES30.glGetString(GLES30.GL_EXTENSIONS);
             require(extensions != null && extensions.contains("GL_EXT_YUV_target"), "GL_EXT_YUV_target");
@@ -101,12 +108,13 @@ final class Packed444 {
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, size[0]);
             GlesUpscaler.textureParameters(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_NEAREST);
             texture = new SurfaceTexture(size[0]);
-            texture.setDefaultBufferSize(128, 128);
+            texture.setDefaultBufferSize(PROBE_SIZE, PROBE_SIZE);
             CountDownLatch available = new CountDownLatch(1);
             texture.setOnFrameAvailableListener(ignored -> available.countDown(), new Handler(callbacks.getLooper()));
             surface = new Surface(texture);
             mediaCodec = MediaCodec.createByCodecName(decoder);
-            MediaFormat format = MediaFormat.createVideoFormat(codec.equals("hevc") ? "video/hevc" : "video/av01", 128, 128);
+            MediaFormat format = MediaFormat.createVideoFormat(codec.equals("hevc") ? "video/hevc" : "video/av01",
+                    PROBE_SIZE, PROBE_SIZE);
             sampleDataFormat(format);
             mediaCodec.configure(format, surface, null, 0);
             mediaCodec.start();
@@ -139,10 +147,10 @@ final class Packed444 {
             GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "source"), 0);
             GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "maximum"), tenBit ? 1023 : 255);
             GLES30.glDisable(GLES30.GL_DITHER);
-            GLES30.glViewport(0, 0, 128, 128);
+            GLES30.glViewport(0, 0, PROBE_SIZE, PROBE_SIZE);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
-            ByteBuffer pixels = ByteBuffer.allocateDirect(128 * 128 * 4);
-            GLES30.glReadPixels(0, 0, 128, 128, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels);
+            ByteBuffer pixels = ByteBuffer.allocateDirect(PROBE_SIZE * PROBE_SIZE * 4);
+            GLES30.glReadPixels(0, 0, PROBE_SIZE, PROBE_SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels);
             require(GLES30.glGetError() == GLES30.GL_NO_ERROR, "raw YUV shader");
             for (int i = 0; i < pixels.capacity(); i++) require((pixels.get(i) & 255) == 255, "raw sample precision");
             return true;

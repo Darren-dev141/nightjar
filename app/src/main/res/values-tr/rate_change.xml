@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Bit hızını / kare hızını değiştir</string>
-    <string name="stream_rate_change_help">Bilgisayar çalışan yayını değiştirir. Olduğu gibi bırakılan değer korunur.</string>
+    <string name="stream_rate_change_help">Bit hızı ve kare hızı yalnızca bu oturum için geçerlidir. Olduğu gibi bırakılan değer korunur.</string>
     <string name="stream_rate_change_fps">Kare hızı (fps)</string>
     <string name="stream_rate_change_fps_invalid">10 ile 500 fps arasında bir kare hızı girin</string>
     <string name="stream_rate_change_nothing">Önce bit hızını veya kare hızını değiştirin</string>

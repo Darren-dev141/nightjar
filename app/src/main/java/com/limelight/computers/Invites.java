@@ -50,6 +50,8 @@ public final class Invites {
             case 2: return context.getString(R.string.invite_refused);
             case 3: return context.getString(R.string.invite_internet_off);
             case 4: return context.getString(R.string.invite_known_pc);
+            case 6: return context.getString(R.string.invite_pc_silent);
+            case 7: return context.getString(R.string.invite_network_blocks);
             default: return english;
         }
     }

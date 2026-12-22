@@ -40,8 +40,10 @@ public class HomeHeroTest {
 
     @Test
     public void playSaysResumeForARunningGame() {
-        assertEquals(R.string.library_play, HomeHero.playLabel(card("A", HomeModel.Badge.NONE, null)));
-        assertEquals(R.string.applist_menu_resume, HomeHero.playLabel(card("A", HomeModel.Badge.RUNNING, null)));
+        assertEquals(R.string.library_play, HomeHero.playLabel(card("A", HomeModel.Badge.NONE, null), false));
+        assertEquals(R.string.applist_menu_resume, HomeHero.playLabel(card("A", HomeModel.Badge.RUNNING, null), false));
+        assertEquals("another device's game", R.string.library_play,
+                HomeHero.playLabel(card("A", HomeModel.Badge.RUNNING, null), true));
     }
 
     @Test

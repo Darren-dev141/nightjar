@@ -5,6 +5,7 @@
 
 use nightjar_core::http::{HardwareMetrics, Readings};
 use nightjar_policy::overlay::{Health, faster_than_screen, health};
+use nightjar_policy::power::Heat;
 use rubylight_protocol::capture_latency::CaptureLatencyStats;
 
 /// One overlay window's measurements; `None` where nothing was measured.
@@ -20,7 +21,14 @@ pub struct Measures {
     /// Every video and audio datagram received, FEC parity included, in Mbit/s: the stream's
     /// bandwidth on the wire.
     pub wire_mbps: Option<f32>,
+    /// Video frames lost on the way, as measured: what the text says.
     pub loss_percent: Option<f32>,
+    /// The loss the mark goes by, `None` while too few frames came to judge it
+    /// ([`nightjar_policy::stats::LossWindow`]).
+    pub judged_loss_percent: Option<f32>,
+    /// Seconds in a row that brought frames and showed none
+    /// ([`nightjar_policy::overlay::unshown_ticks`]).
+    pub unshown_ticks: u32,
     pub network_ms: Option<f32>,
     pub variance_ms: Option<f32>,
     /// The video header's processing time, the number Artemis and Moonlight show.
@@ -73,79 +81,6 @@ impl Compact {
     }
 }
 
-/// Device battery percentage sampled at most once every 15 seconds for the compact overlay.
-pub fn battery_percent() -> Option<u8> {
-    use std::sync::{Mutex, OnceLock};
-    use std::time::{Duration, Instant};
-
-    type CachedBattery = Option<(Instant, Option<u8>)>;
-
-    static CACHE: OnceLock<Mutex<CachedBattery>> = OnceLock::new();
-    const REFRESH_INTERVAL: Duration = Duration::from_secs(15);
-
-    let now = Instant::now();
-    let cache = CACHE.get_or_init(|| Mutex::new(None));
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    let stale = guard.is_none_or(|(at, _)| now.duration_since(at) >= REFRESH_INTERVAL);
-    if stale {
-        let sampled = sample_battery_percent();
-        *guard = Some((now, sampled));
-        return sampled;
-    }
-    guard.expect("populated above").1
-}
-
-fn sample_battery_percent() -> Option<u8> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-        let mut status = SYSTEM_POWER_STATUS::default();
-        if unsafe { GetSystemPowerStatus(&mut status) }.is_ok()
-            && (status.BatteryFlag & 128) == 0
-            && status.BatteryFlag != 255
-            && status.BatteryLifePercent <= 100
-        {
-            return Some(status.BatteryLifePercent);
-        }
-        None
-    }
-    #[cfg(target_os = "linux")]
-    {
-        read_linux_battery_sysfs(std::path::Path::new("/sys/class/power_supply"))
-    }
-    #[cfg(any(target_os = "ios", target_os = "tvos"))]
-    {
-        crate::ios_bridge::battery_percent()
-    }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "ios", target_os = "tvos")))]
-    {
-        None
-    }
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn read_linux_battery_sysfs(root: &std::path::Path) -> Option<u8> {
-    let entries = std::fs::read_dir(root).ok()?;
-    for entry in entries.flatten() {
-        let dir = entry.path();
-        let Ok(kind) = std::fs::read_to_string(dir.join("type")) else {
-            continue;
-        };
-        if kind.trim() != "Battery" {
-            continue;
-        }
-        let Ok(capacity) = std::fs::read_to_string(dir.join("capacity")) else {
-            continue;
-        };
-        if let Ok(pct) = capacity.trim().parse::<u8>()
-            && pct <= 100
-        {
-            return Some(pct);
-        }
-    }
-    None
-}
-
 impl Default for Compact {
     fn default() -> Self {
         Self {
@@ -179,8 +114,9 @@ pub fn compact(m: &Measures) -> Compact {
             m.received_fps,
             m.refresh_hz,
             m.network_ms,
-            m.loss_percent,
+            m.judged_loss_percent,
             m.decode_ms,
+            m.unshown_ticks,
         ),
         text: values.join(" · "),
     }
@@ -210,8 +146,9 @@ pub fn micro(m: &Measures) -> Compact {
             m.received_fps,
             m.refresh_hz,
             m.network_ms,
-            m.loss_percent,
+            m.judged_loss_percent,
             m.decode_ms,
+            m.unshown_ticks,
         ),
         text: values.join(" · "),
     }
@@ -311,6 +248,22 @@ pub fn statistics(stream: &str, m: &Measures) -> Vec<(String, String)> {
         lines.push(("Decoder drops".into(), decoder_drops_line(drops)));
     }
     lines
+}
+
+/// "9.8 W from the battery · 2 h 40 min left · 71% · hot, slowing itself down": what the stream
+/// costs this device ([`nightjar_policy::power::Meter::text`]) and what heat does to it. `None`
+/// for a PC without a battery that is not hot.
+pub(super) fn device_line(battery: Option<String>, heat: Heat) -> Option<String> {
+    let heat = match heat {
+        Heat::Normal => None,
+        Heat::Warm => Some("warm"),
+        Heat::Hot => Some("hot, slowing itself down"),
+    };
+    match (battery, heat) {
+        (Some(battery), Some(heat)) => Some(format!("{battery} · {heat}")),
+        (Some(battery), None) => Some(battery),
+        (None, heat) => heat.map(str::to_owned),
+    }
 }
 
 /// Keep the capture interval, clock uncertainty and p95 together in Debug and copied diagnostics.
@@ -493,14 +446,18 @@ mod tests {
             text: String::new(),
         };
         assert_eq!(waiting.with_device_info(Some(84), Some("20:15")).text, "");
+    }
 
-        let dir = std::env::temp_dir().join(format!("nightjar_bat_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("BAT0")).unwrap();
-        std::fs::write(dir.join("BAT0/type"), "Battery\n").unwrap();
-        std::fs::write(dir.join("BAT0/capacity"), "73\n").unwrap();
-        assert_eq!(read_linux_battery_sysfs(&dir), Some(73));
-        let _ = std::fs::remove_dir_all(&dir);
+    #[test]
+    fn this_devices_line_has_what_is_known() {
+        let battery = || Some("9.8 W from the battery · 71%".to_owned());
+        assert_eq!(device_line(None, Heat::Normal), None);
+        assert_eq!(device_line(battery(), Heat::Normal), battery());
+        assert_eq!(device_line(None, Heat::Warm).unwrap(), "warm");
+        assert_eq!(
+            device_line(battery(), Heat::Hot).unwrap(),
+            "9.8 W from the battery · 71% · hot, slowing itself down"
+        );
     }
 
     fn measured() -> Measures {
@@ -511,6 +468,8 @@ mod tests {
             video_mbps: Some(48.24),
             wire_mbps: None,
             loss_percent: Some(0.12),
+            judged_loss_percent: Some(0.12),
+            unshown_ticks: 0,
             network_ms: Some(7.6),
             variance_ms: Some(1.2),
             host_ms: Some(3.24),
@@ -633,6 +592,7 @@ mod tests {
             received_fps: Some(120.0),
             network_ms: Some(8.0),
             loss_percent: Some(0.0),
+            judged_loss_percent: Some(0.0),
             decode_ms: Some(4.6),
             ..Measures::default()
         };
@@ -645,6 +605,7 @@ mod tests {
         );
         let little = Measures {
             loss_percent: Some(0.4),
+            judged_loss_percent: Some(0.4),
             ..m
         };
         assert_eq!(
@@ -654,6 +615,7 @@ mod tests {
         );
         let lossy = Measures {
             loss_percent: Some(2.4),
+            judged_loss_percent: Some(2.4),
             ..m
         };
         assert_eq!(
@@ -661,6 +623,39 @@ mod tests {
             ("120 · 8ms · 2%", Health::Fair)
         );
         assert_eq!(micro(&Measures::default()), Compact::default());
+    }
+
+    #[test]
+    fn a_loss_of_too_few_frames_to_judge_shows_but_does_not_mark() {
+        // A still picture, two frames a second, one of them lost.
+        let still = Measures {
+            rendered_fps: Some(1.0),
+            received_fps: Some(1.0),
+            loss_percent: Some(66.7),
+            judged_loss_percent: None,
+            ..measured()
+        };
+        assert_eq!(
+            compact(&still),
+            Compact {
+                health: Health::Good,
+                text: "1.0 FPS · 8 ms RTT · 66.7% loss".into()
+            }
+        );
+        assert_eq!(micro(&still).health, Health::Good);
+        let judged = Measures {
+            judged_loss_percent: Some(66.7),
+            ..still
+        };
+        assert_eq!(compact(&judged).health, Health::Poor);
+        // Frames that come and are not shown, second after second.
+        let stuck = Measures {
+            rendered_fps: Some(0.0),
+            unshown_ticks: 3,
+            ..still
+        };
+        assert_eq!(compact(&stuck).health, Health::Poor);
+        assert_eq!(micro(&stuck).health, Health::Poor);
     }
 
     #[test]
@@ -688,6 +683,7 @@ mod tests {
         );
         let lossy = compact(&Measures {
             loss_percent: Some(6.0),
+            judged_loss_percent: Some(6.0),
             ..measured()
         });
         assert_eq!(lossy.health, Health::Poor);

@@ -1139,13 +1139,12 @@ fn update_check_status_shows_live_feedback_in_settings_and_about() {
     f.settle();
     assert!(shows(&f, "Nightjar 7.5.0 is available."));
 
-    f.l.update_status = UpdateCheckStatus::Failed("rate limit".into());
+    f.l.update_status = UpdateCheckStatus::Failed;
     f.settle();
-    assert!(
-        f.drawn
-            .iter()
-            .any(|t| t.contains("Couldn’t check for updates") && t.contains("rate limit"))
-    );
+    assert!(shows(
+        &f,
+        "Couldn’t check for updates. Check your internet connection, or try again later."
+    ));
 
     // About page also surfaces manual update check button + live status feedback.
     f.l.go(Screen::About);

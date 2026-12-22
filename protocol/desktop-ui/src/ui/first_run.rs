@@ -273,7 +273,13 @@ impl Launcher {
             view.hosts.list.is_empty(),
             search_elapsed,
         ) {
-            (tr("Connect to your PC"), false)
+            // iOS doesn't say that Local Network was refused either: the search only stays empty.
+            // Adding a PC by its address needs the same permission.
+            if cfg!(target_os = "ios") {
+                (tr(help::LOCAL_NETWORK_IOS), false)
+            } else {
+                (tr("Connect to your PC"), false)
+            }
         } else if view.hosts.discovering {
             (tr("Searching for PCs…"), true)
         } else {
@@ -331,6 +337,14 @@ impl Launcher {
             );
             self.focus_item(&r, "first-run-search-again", false);
             if r.clicked() {
+                // The page searches again too, from its first second.
+                ui.data_mut(|d| {
+                    d.remove_temp::<Option<std::time::Instant>>(Id::unique(
+                        "first-run-search-since",
+                    ))
+                });
+                // This button goes while it searches: the focus moves to the page's first.
+                self.focus_screen = true;
                 commands.push(Command::SearchAgain);
             }
         }
@@ -402,9 +416,11 @@ impl Launcher {
         job.halign = Align::Center;
         let head = ui.painter().layout_job(job);
         let head_h = head.size().y;
-        // A live browse can keep running indefinitely. Keep Add PC and local
-        // help available, but reserve Search again for a stopped browse.
-        let hint = (self.identity_ready && self.identity_error.is_none()).then(|| {
+        // On iOS the heading of an empty search says it all.
+        let hint = (self.identity_ready
+            && self.identity_error.is_none()
+            && (searching || !cfg!(target_os = "ios")))
+        .then(|| {
             let mut job = egui::text::LayoutJob::simple(
                 if searching {
                     tr(PAIRING_STEPS[0].1)
@@ -423,11 +439,13 @@ impl Launcher {
         let hint_h = hint
             .as_ref()
             .map_or(0.0, |galley| HEAD_TO_HINT + galley.size().y);
-        // The search could not start (no network yet, or its port held): it can be tried again.
+        // A search that could not start (no network yet, or its port held) or found nothing can
+        // start over: after allowing Nightjar on the network, as the words above ask on Apple's
+        // systems, or after starting the PC's streaming app.
         let actions = SearchActions::new(
             ui,
             true,
-            !view.hosts.discovering && self.identity_ready && self.identity_error.is_none(),
+            !searching && self.identity_ready && self.identity_error.is_none(),
         );
         let under = head_h + hint_h + WORDS_TO_ADD + actions.height() + LINK_GAP + LINK_H;
         let (center, radius) = pulse_place(content_room(&ctx), under);

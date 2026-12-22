@@ -143,4 +143,7 @@
     <string name="dvr_clips_downloading_progress">Baixando %1$s… %2$d%% (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">Cancelando…</string>
     <string name="dvr_clips_download_cancelled">Download cancelado</string>
+    <string name="stream_menu_hint_connecting">No jogo: %1$s</string>
+    <string name="stream_no_controller">Nenhum controle conectado. A maioria dos jogos precisa de um: conecte-o por cabo ou pareie-o nas configurações de Bluetooth da TV.</string>
+    <string name="stream_controller_lost">O controle se desconectou. Verifique a bateria e ligue-o de novo ou conecte outro.</string>
 </resources>

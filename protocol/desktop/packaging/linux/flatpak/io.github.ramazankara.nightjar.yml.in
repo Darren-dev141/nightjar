@@ -13,7 +13,7 @@ runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 command: nightjar
 # The SDK has appstreamcli, not the appstream-compose that flatpak-builder 1.2 (Ubuntu
-# 22.04, the release runner) runs; the metainfo file still ships in /app/share/metainfo.
+# 22.04, the release runner) runs, so the last build command below runs appstreamcli itself.
 appstream-compose: false
 finish-args:
   # Hosts, mDNS discovery and Wake-on-LAN.
@@ -77,6 +77,13 @@ modules:
           rm -rf /app/lib/nightjar/flatpak
           ln -s /app/lib/nightjar/nightjar /app/bin/nightjar
         fi
+      # Software centers read a Flatpak's texts, pictures and versions from app-info, which the
+      # repository's own list is made from too. --no-net keeps the screenshots' web addresses; the
+      # build has no network, and without it they would be left out. The 26.08 SDK has no appstreamcli.
+      - >-
+        appstreamcli compose --no-net --prefix=/ --origin=io.github.ramazankara.nightjar
+        --result-root=/app --data-dir=/app/share/app-info/xmls --icons-dir=/app/share/app-info/icons/flatpak
+        --components=io.github.ramazankara.nightjar /app
     sources:
       - type: archive
         url: https://github.com/RamazanKara/nightjar/releases/download/v@VERSION@/nightjar-desktop-@VERSION@-linux-@ARCH@.tar.gz

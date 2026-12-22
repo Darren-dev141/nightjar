@@ -1,0 +1,32 @@
+--- a/src/main/ios/SDL_sysmain_callbacks.m
++++ b/src/main/ios/SDL_sysmain_callbacks.m
+@@ -55,6 +55,9 @@ static SDLIosMainCallbacksDisplayLink *globalDisplayLink;
+             }
+         }
+         [self.displayLink addToRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
++        /* Nightjar: the app lowers this link's rate while its home screen stands still, so a
++           ProMotion screen can rest. It lives as long as the app. */
++        SDL_SetPointerProperty(SDL_GetGlobalProperties(), "SDL.ios.main_callbacks.display_link", (__bridge void *)self.displayLink);
+     }
+     return self;
+ }
+--- a/src/video/uikit/SDL_uikitviewcontroller.m
++++ b/src/video/uikit/SDL_uikitviewcontroller.m
+@@ -32,6 +32,7 @@
+ #include "SDL_uikitmodes.h"
+ #include "SDL_uikitwindow.h"
+ #include "SDL_uikitopengles.h"
++#include "../../main/SDL_main_callbacks.h"
+ 
+ #ifdef SDL_PLATFORM_TVOS
+ static void SDLCALL SDL_AppleTVControllerUIHintChanged(void *userdata, const char *name, const char *oldValue, const char *hint)
+@@ -111,7 +112,8 @@ static void SDLCALL SDL_HideHomeIndicatorHintChanged(void *userdata, const char
+         // <key>CADisableMinimumFrameDurationOnPhone</key> <true/>
+         if (@available(iOS 15.0, tvOS 15.0, *)) {
+             const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+-            if (mode && mode->refresh_rate > 60.0f) {
++            /* Nightjar: with main callbacks this link calls nothing and only keeps the screen at 80 Hz or more. */
++            if (mode && mode->refresh_rate > 60.0f && !SDL_HasMainCallbacks()) {
+                 int frame_rate = (int)mode->refresh_rate;
+                 displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(doLoop:)];
+                 displayLink.preferredFrameRateRange = CAFrameRateRangeMake((frame_rate * 2) / 3, frame_rate, frame_rate);

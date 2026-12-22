@@ -6,7 +6,11 @@ uniform highp __samplerExternal2DY2YEXT source;
 uniform mat4 textureTransform;
 uniform ivec4 picture; // logical width/height, padded width/height
 uniform ivec4 colorimetry; // ten bit, full range, matrix, HDR
-uniform int packingVersion;
+#ifdef PACKED_V2
+const bool residualPacking = true;
+#else
+const bool residualPacking = false;
+#endif
 uniform int nativeResolution;
 #ifdef LUT3D
 uniform highp sampler3D colorLut;
@@ -43,7 +47,7 @@ vec3 reconstructRgb(ivec2 pixel) {
     float maximum = colorimetry.x != 0 ? 1023.0 : 255.0;
     float y = raw(vec2(pixel) + 0.5).x * maximum;
     vec2 chroma;
-    if (packingVersion == 2) {
+    if (residualPacking) {
         vec2 base = raw(vec2((pixel / 2) * 2 + 1)).yz * maximum;
         if ((pixel.x & 1) != 0) {
             chroma = vec2(raw(vec2(pixel.x / 2, picture.w + pixel.y) + 0.5).x,

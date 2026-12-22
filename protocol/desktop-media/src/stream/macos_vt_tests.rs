@@ -7,7 +7,7 @@ use crate::stream::macos_vt::{
     VtCodec, VtColorInfo, VtDolbyVision, VtFrameMeta, VtPixelFormat, VtPresentRoute,
     ZeroReorderQueue, annex_b_to_length_prefixed, direct_eligible, extract_av1c_config,
     extract_dynamic_metadata, extract_h264_parameter_sets, extract_hevc_parameter_sets,
-    parameter_set_key, prepare_sample, select_pixel_format, split_annex_b,
+    parameter_set_key, prepare_sample, select_pixel_format, split_annex_b, tells_av1_color,
     vt_actual_format_matches, vt_direct_wanted, vt_present_route, vt_rung_admits,
     vt444_kernel_parameters,
 };
@@ -199,6 +199,11 @@ fn av1_obu_extracts_sequence_header_into_av1c_record() {
         [9, 16, 9],
         "BT.2020, PQ, BT.2020 for the format description"
     );
+    // VideoToolbox marks an AV1 picture as SDR unless told, so every device tells an HDR stream's.
+    assert!(tells_av1_color(av1c_hdr10.color, false), "PQ");
+    assert!(tells_av1_color([9, 18, 9], false), "HLG");
+    assert!(!tells_av1_color([1, 1, 1], false), "SDR as before");
+    assert!(tells_av1_color([1, 1, 1], true), "iPhone Duo tells both");
     assert_eq!(&av1c_hdr10.bytes[..4], &[0x81, 0x0D, 0x4E, 0x00]);
     assert_eq!(&av1c_hdr10.bytes[4..], &hdr10_obu[2..]);
 

@@ -351,7 +351,14 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
                 }
             }
         });
-        destinations.setSessionFactory(this::createWorkSessionController);
+        destinations.setSessionFactory(new HomeDestinations.SessionFactory() {
+            @Override public WorkSessionController create(Activity activity, ComputerDetails pc, WorkSessionController.Host host) {
+                return createWorkSessionController(activity, pc, host);
+            }
+            @Override public void moved(WorkSessionController session, ComputerDetails pc) {
+                followWorkspace(session.bridge(), pc.uuid);
+            }
+        });
         chrome = new HomeChrome(this, list, view.layout == HomeView.Layout.ROWS, destinations);
         capsule = new HostCapsule(this, findViewById(R.id.glass_host), findViewById(R.id.home_pc), new HostCapsule.Screen() {
             @Override public HomeModel model() { return model; }
@@ -370,7 +377,21 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         focus.setUpAmbience();
         HomeViewSheet.setUpButton(this, () -> viewSheet.show(() -> view, next -> view = next, model, isTelevision()));
         setUpSearch(listener);
+        if (search != null && HomeSearch.saved(state)) {
+            // Its covers take their width from the list, which is laid out first.
+            list.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                destinations.searchGames();
+                search.restore(state, findViewById(R.id.home_search));
+            });
+        }
         feed.bind();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle out) {
+        super.onSaveInstanceState(out);
+        if (search != null) search.save(out);
     }
 
     private int countKnownHosts() {
@@ -421,7 +442,12 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
                         .putExtra(AllGamesActivity.EXTRA_FILTER, filter));
             }
             @Override public void onHeroPlay(HomeModel.GameCard card) { playHero(card); }
+            @Override public void onHeroWake(HomeModel.GameCard card) { GameOpener.wakeAndPlay(opener, card); }
             @Override public boolean checking(String uuid) { return feed.checking(uuid) || feed.rechecking(uuid); }
+            @Override public boolean runsForOtherDevice(HomeModel.GameCard card) {
+                ComputerDetails pc = feed.host(card.hostUuid);
+                return pc != null && HomeHero.modelOf(card, pc, shownSnapshot).runsForOtherDevice;
+            }
             @Override public void onCheckAgain(ComputerDetails pc) {
                 if (!shown || destinations.showingWork()) return;
                 String filter = HomeHostFilter.chosen(ConsoleHomeActivity.this);
@@ -650,7 +676,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         hostActions.destroy();
         feed.unbind();
         worker.shutdownNow();
-        starWorker.shutdownNow();
+        RunningGameRead.dropped(starWorker.shutdownNow());
         if (chrome != null) chrome.destroy();
         if (ambience != null) ambience.destroy();
         if (covers != null) covers.release();
@@ -917,6 +943,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             message = R.string.library_no_apps;
             action = R.string.library_refresh;
         }
+        recovery.setOfflineHint(com.limelight.computers.Away.adviceText(pc, R.string.console_pc_off_body));
         recovery.bind(pc.displayName(), message, action, v -> recoverLibrary(pc, action), pcs, null);
         if (action == R.string.console_empty_wake_pc) {
             recovery.offerCheck(v -> recoverLibrary(pc, R.string.files_refresh));
@@ -1035,16 +1062,18 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
         NativeApiClient client = new NativeApiClient(new JniNativeApiTransport(), endpoint);
         WorkSessionBridge sessionBridge = createWorkSessionBridge(pc, endpoint);
+        followWorkspace(sessionBridge, pc.uuid);
+        return new WorkSessionController(client, sessionBridge, certDer, host);
+    }
+
+    private void followWorkspace(WorkSessionBridge sessionBridge, String uuid) {
         if (sessionBridge instanceof JniWorkSessionBridge) {
-            JniWorkSessionBridge jniBridge = (JniWorkSessionBridge) sessionBridge;
-            String uuid = pc.uuid;
-            jniBridge.setWorkspaceListener(handle -> handler.post(() -> {
+            ((JniWorkSessionBridge) sessionBridge).setWorkspaceListener(handle -> handler.post(() -> {
                 if (destinations != null && uuid != null) {
                     destinations.workspaceChanged(uuid, handle);
                 }
             }));
         }
-        return new WorkSessionController(client, sessionBridge, certDer, host);
     }
 
     /**

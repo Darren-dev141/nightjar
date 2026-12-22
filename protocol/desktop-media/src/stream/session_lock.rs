@@ -495,21 +495,22 @@ mod tests {
             let sync = sync.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(10));
+                let stopped = std::time::Instant::now();
                 sync.0.lock().unwrap().stop = true;
                 sync.1.notify_all();
+                stopped
             })
         };
-        let started = std::time::Instant::now();
         assert!(sleep_unless_stopped(
             &sync,
             std::time::Duration::from_secs(30)
         ));
+        let woke = std::time::Instant::now();
+        let waited = woke.saturating_duration_since(setter.join().unwrap());
         assert!(
-            started.elapsed() < std::time::Duration::from_millis(200),
-            "Condvar wait must wake promptly on stop, took {:?}",
-            started.elapsed()
+            waited < std::time::Duration::from_millis(200),
+            "Condvar wait must wake promptly on stop, took {waited:?}"
         );
-        setter.join().unwrap();
     }
 
     #[cfg(target_os = "linux")]
@@ -536,14 +537,11 @@ mod tests {
         let in_flight = std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(200));
         });
+        let deadline = std::time::Duration::from_secs(30);
         let started = std::time::Instant::now();
-        assert!(!join_with_timeout(
-            in_flight,
-            &busy_sync,
-            std::time::Duration::from_secs(2)
-        ));
+        assert!(!join_with_timeout(in_flight, &busy_sync, deadline));
         assert!(
-            started.elapsed() < std::time::Duration::from_millis(50),
+            started.elapsed() < deadline,
             "in-flight D-Bus call must detach immediately, took {:?}",
             started.elapsed()
         );
@@ -567,19 +565,19 @@ mod tests {
     fn bounded_join_wakes_immediately_when_dbus_call_begins_mid_wait() {
         let sync = Arc::new((Mutex::new(LockControl::default()), Condvar::new()));
         let worker_sync = sync.clone();
+        let deadline = std::time::Duration::from_secs(30);
+        // The call lasts until the join is over, however late the join starts waiting.
+        let (release, released) = std::sync::mpsc::channel::<()>();
         let worker = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(15));
             let _guard = DbusCallGuard::enter(&worker_sync);
-            std::thread::sleep(std::time::Duration::from_millis(200));
+            let _ = released.recv_timeout(deadline);
         });
         let started = std::time::Instant::now();
-        assert!(!join_with_timeout(
-            worker,
-            &sync,
-            std::time::Duration::from_secs(2)
-        ));
+        assert!(!join_with_timeout(worker, &sync, deadline));
+        drop(release);
         assert!(
-            started.elapsed() < std::time::Duration::from_millis(500),
+            started.elapsed() < deadline,
             "DbusCallGuard::enter must wake join_with_timeout immediately, took {:?}",
             started.elapsed()
         );

@@ -72,8 +72,18 @@ struct Running {
 }
 
 #[derive(Default)]
+struct LaneQueue {
+    jobs: VecDeque<Job>,
+    /// Only this endpoint's dispatcher waits here. The ISO pool has its
+    /// own wakeup because workers in that pool can run any endpoint.
+    wake: Arc<Condvar>,
+}
+
+#[derive(Default)]
 struct Lanes {
-    queues: HashMap<(u8, Direction), VecDeque<Job>>,
+    queues: HashMap<(u8, Direction), LaneQueue>,
+    #[cfg(test)]
+    on_iso_drain: Option<std::sync::mpsc::Sender<()>>,
     iso: HashMap<(u8, Direction), IsoLane>,
     iso_queue: VecDeque<((u8, Direction), u64, Job)>,
     iso_idle: usize,
@@ -90,7 +100,6 @@ struct Lanes {
 struct Inner<D> {
     device: D,
     lanes: Mutex<Lanes>,
-    wake: Condvar,
     iso_wake: Condvar,
     /// A lane finished a transfer; an unlink waits on it.
     stopped: Condvar,
@@ -113,7 +122,6 @@ impl<D: BlockingDevice> Blocking<D> {
             inner: Arc::new(Inner {
                 device,
                 lanes: Mutex::new(Lanes::default()),
-                wake: Condvar::new(),
                 iso_wake: Condvar::new(),
                 stopped: Condvar::new(),
             }),
@@ -122,6 +130,14 @@ impl<D: BlockingDevice> Blocking<D> {
 
     pub fn device(&self) -> &D {
         &self.inner.device
+    }
+
+    /// Synchronize a test with the dispatcher parking behind an ISO transfer.
+    #[cfg(test)]
+    pub(super) fn on_iso_drain(&self) -> std::sync::mpsc::Receiver<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.inner.lanes().on_iso_drain = Some(tx);
+        rx
     }
 }
 
@@ -135,10 +151,11 @@ fn lane_of(transfer: &Transfer) -> (u8, Direction) {
 }
 
 /// Drops `seqnum` from `running`, letting its lane go if an unlink had abandoned it.
-fn remove_running(lanes: &mut Lanes, seqnum: u32) {
-    if let Some(running) = lanes.running.remove(&seqnum)
-        && running.abandoned
-    {
+fn remove_running(lanes: &mut Lanes, seqnum: u32) -> bool {
+    let Some(running) = lanes.running.remove(&seqnum) else {
+        return false;
+    };
+    if running.abandoned {
         let emptied = match lanes.abandoned.get_mut(&running.lane) {
             Some(count) => {
                 *count = count.saturating_sub(1);
@@ -150,6 +167,9 @@ fn remove_running(lanes: &mut Lanes, seqnum: u32) {
             lanes.abandoned.remove(&running.lane);
         }
     }
+    // Only an unlink can wait on stopped, and it sets cancelled under
+    // this same mutex before waiting. Close also wakes all waiters.
+    running.cancelled.load(Ordering::SeqCst)
 }
 
 /// Cleans up `running` if `device.transfer` unwinds so later `unlink` calls cannot hang.
@@ -162,18 +182,18 @@ struct SerialGuard<'a, D: BlockingDevice> {
 impl<D: BlockingDevice> SerialGuard<'_, D> {
     fn finish(&mut self) {
         self.armed = false;
-        remove_running(&mut self.inner.lanes(), self.seqnum);
-        self.inner.stopped.notify_all();
-        self.inner.wake.notify_all();
+        // This thread is itself the serial dispatcher and will check
+        // its queue again before sleeping.
+        if remove_running(&mut self.inner.lanes(), self.seqnum) {
+            self.inner.stopped.notify_all();
+        }
     }
 }
 
 impl<D: BlockingDevice> Drop for SerialGuard<'_, D> {
     fn drop(&mut self) {
         if self.armed {
-            remove_running(&mut self.inner.lanes(), self.seqnum);
-            self.inner.stopped.notify_all();
-            self.inner.wake.notify_all();
+            self.finish();
         }
     }
 }
@@ -217,19 +237,22 @@ fn complete_iso<D: BlockingDevice>(
     reply: Reply,
 ) {
     let mut lanes = inner.lanes();
-    remove_running(&mut lanes, seqnum);
+    if remove_running(&mut lanes, seqnum) {
+        inner.stopped.notify_all();
+    }
     if let Some(iso) = lanes.iso.get_mut(&lane) {
         iso.in_flight = iso.in_flight.saturating_sub(1);
         iso.ready.insert(ticket, (done, reply));
     } else {
         drop(lanes);
-        inner.stopped.notify_all();
-        inner.wake.notify_all();
         done.complete(reply);
         return;
     }
-    inner.stopped.notify_all();
-    inner.wake.notify_all();
+    if let Some(queue) = lanes.queues.get(&lane)
+        && !queue.jobs.is_empty()
+    {
+        queue.wake.notify_one();
+    }
 
     let can_drain = lanes
         .iso
@@ -251,7 +274,11 @@ fn complete_iso<D: BlockingDevice>(
             if let Some(iso) = lanes.iso.get_mut(&lane) {
                 iso.completing = false;
             }
-            inner.wake.notify_all();
+            if let Some(queue) = lanes.queues.get(&lane)
+                && !queue.jobs.is_empty()
+            {
+                queue.wake.notify_one();
+            }
             break;
         };
         drop(lanes);
@@ -292,7 +319,7 @@ fn run_iso_worker<D: BlockingDevice>(inner: Arc<Inner<D>>) {
     }
 }
 
-fn run_lane<D: BlockingDevice>(inner: Arc<Inner<D>>, lane: (u8, Direction)) {
+fn run_lane<D: BlockingDevice>(inner: Arc<Inner<D>>, lane: (u8, Direction), wake: Arc<Condvar>) {
     loop {
         enum Next {
             Serial(Job),
@@ -308,19 +335,13 @@ fn run_lane<D: BlockingDevice>(inner: Arc<Inner<D>>, lane: (u8, Direction)) {
                     // An unlink abandoned a transfer still inside the device on this lane:
                     // take no new transfer on the endpoint until that thread actually exits
                     // (its guard clears the count and wakes us).
-                    lanes = inner
-                        .wake
-                        .wait(lanes)
-                        .unwrap_or_else(PoisonError::into_inner);
+                    lanes = wake.wait(lanes).unwrap_or_else(PoisonError::into_inner);
                     continue;
                 }
-                let is_iso = match lanes.queues.get(&lane).and_then(VecDeque::front) {
+                let is_iso = match lanes.queues.get(&lane).and_then(|queue| queue.jobs.front()) {
                     Some(job) => job.transfer.is_isochronous(),
                     None => {
-                        lanes = inner
-                            .wake
-                            .wait(lanes)
-                            .unwrap_or_else(PoisonError::into_inner);
+                        lanes = wake.wait(lanes).unwrap_or_else(PoisonError::into_inner);
                         continue;
                     }
                 };
@@ -330,16 +351,13 @@ fn run_lane<D: BlockingDevice>(inner: Arc<Inner<D>>, lane: (u8, Direction)) {
                         .get(&lane)
                         .is_some_and(|iso| iso.in_flight >= MAX_ISO_IN_FLIGHT);
                     if busy {
-                        lanes = inner
-                            .wake
-                            .wait(lanes)
-                            .unwrap_or_else(PoisonError::into_inner);
+                        lanes = wake.wait(lanes).unwrap_or_else(PoisonError::into_inner);
                         continue;
                     }
                     let job = lanes
                         .queues
                         .get_mut(&lane)
-                        .and_then(VecDeque::pop_front)
+                        .and_then(|queue| queue.jobs.pop_front())
                         .expect("front existed");
                     lanes.running.insert(
                         job.transfer.seqnum,
@@ -387,16 +405,17 @@ fn run_lane<D: BlockingDevice>(inner: Arc<Inner<D>>, lane: (u8, Direction)) {
                     iso.in_flight > 0 || iso.completing || !iso.ready.is_empty()
                 });
                 if iso_draining {
-                    lanes = inner
-                        .wake
-                        .wait(lanes)
-                        .unwrap_or_else(PoisonError::into_inner);
+                    #[cfg(test)]
+                    if let Some(tx) = lanes.on_iso_drain.take() {
+                        let _ = tx.send(());
+                    }
+                    lanes = wake.wait(lanes).unwrap_or_else(PoisonError::into_inner);
                     continue;
                 }
                 let job = lanes
                     .queues
                     .get_mut(&lane)
-                    .and_then(VecDeque::pop_front)
+                    .and_then(|queue| queue.jobs.pop_front())
                     .expect("front existed");
                 lanes.running.insert(
                     job.transfer.seqnum,
@@ -441,26 +460,33 @@ impl<D: BlockingDevice> UsbDevice for Blocking<D> {
             drop(lanes);
             return done.complete(Reply::failed(wire::ESHUTDOWN));
         }
-        if !lanes.queues.contains_key(&lane) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = lanes.queues.entry(lane) {
             let inner = self.inner.clone();
+            let queue = LaneQueue::default();
+            let wake = queue.wake.clone();
             let spawned = std::thread::Builder::new()
                 .name(format!("usb-ep{}-{:?}", lane.0, lane.1))
-                .spawn(move || run_lane(inner, lane));
+                .spawn(move || run_lane(inner, lane, wake));
             match spawned {
-                Ok(thread) => lanes.threads.push(thread),
+                Ok(thread) => {
+                    slot.insert(queue);
+                    lanes.threads.push(thread);
+                }
                 Err(_) => {
                     drop(lanes);
                     return done.complete(Reply::failed(wire::EPROTO));
                 }
             }
         }
-        lanes.queues.entry(lane).or_default().push_back(Job {
+        let queue = lanes.queues.get_mut(&lane).expect("dispatcher started");
+        queue.jobs.push_back(Job {
             transfer,
             done,
             cancelled: Arc::new(AtomicBool::new(false)),
         });
-        drop(lanes);
-        self.inner.wake.notify_all();
+        if queue.jobs.len() == 1 {
+            queue.wake.notify_one();
+        }
     }
 
     fn unlink(&self, seqnum: u32) {
@@ -508,7 +534,16 @@ impl<D: BlockingDevice> UsbDevice for Blocking<D> {
         // Not started: it never runs. The server already dropped it, so its completion
         // writes nothing.
         for queue in lanes.queues.values_mut() {
-            queue.retain(|job| job.transfer.seqnum != seqnum);
+            let removed_front = queue
+                .jobs
+                .front()
+                .is_some_and(|job| job.transfer.seqnum == seqnum);
+            queue.jobs.retain(|job| job.transfer.seqnum != seqnum);
+            // Removing a serial transfer waiting for ISO to drain can expose
+            // another ISO transfer that is runnable immediately.
+            if removed_front && !queue.jobs.is_empty() {
+                queue.wake.notify_one();
+            }
         }
     }
 
@@ -522,7 +557,10 @@ impl<D: BlockingDevice> UsbDevice for Blocking<D> {
             let mut queued: Vec<Job> = lanes
                 .queues
                 .values_mut()
-                .flat_map(|q| q.drain(..))
+                .flat_map(|q| {
+                    q.wake.notify_one();
+                    q.jobs.drain(..)
+                })
                 .collect();
             let iso_queue = std::mem::take(&mut lanes.iso_queue);
             for (lane, _ticket, job) in iso_queue {
@@ -539,7 +577,6 @@ impl<D: BlockingDevice> UsbDevice for Blocking<D> {
                 queued,
             )
         };
-        self.inner.wake.notify_all();
         self.inner.iso_wake.notify_all();
         self.inner.stopped.notify_all();
         drop(queued);
@@ -558,10 +595,7 @@ impl<D: BlockingDevice> UsbDevice for Blocking<D> {
             // ended: closing it here after the bounded wait would release the
             // device's interfaces/handles under a transfer still inside it. The
             // waiter holds an `Inner`, so the device outlives this `close` until then.
-            let done = Arc::new((
-                Mutex::new(false),
-                Condvar::new(),
-            ));
+            let done = Arc::new((Mutex::new(false), Condvar::new()));
             let waiter_done = done.clone();
             let waiter_inner = self.inner.clone();
             let close_device = !was_closed;
@@ -605,7 +639,9 @@ impl<D: BlockingDevice> UsbDevice for Blocking<D> {
                 Err(error) => {
                     // The handles drop with this frame: detached, not joined. With no
                     // waiter to defer to, the device is closed here as before.
-                    eprintln!("nightjar: usb close could not start its waiter thread ({error}); lane threads detached");
+                    eprintln!(
+                        "nightjar: usb close could not start its waiter thread ({error}); lane threads detached"
+                    );
                 }
             }
         }

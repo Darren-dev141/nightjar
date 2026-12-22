@@ -307,9 +307,10 @@ pub fn try_poll_ip_with_client(
                     message: Some("Host uniqueid mismatch".into()),
                 });
             }
+            // After a refusal the reply came over HTTP, whose PairStatus proves nothing.
             let should_clear_cert = has_pinned_cert
                 && should_clear_cert_on_unpair(
-                    info.paired,
+                    info.paired && path == InfoPath::Pinned,
                     matches!(path, InfoPath::Plain),
                     !matches!(path, InfoPath::CertificateMismatch),
                 );
@@ -325,6 +326,19 @@ pub fn try_poll_ip_with_client(
             kind: classify_http_error(&err),
             message: Some(err.to_string()),
         }),
+    }
+}
+
+/// Like [`HostClient::server_info_polled`]. A single probe keeps the bare 401 for the service
+/// resolver, which accepts it with a matching pairing link.
+fn poll_answer(answer: Result<PollIpSuccess, PollIpError>) -> Result<PollIpSuccess, PollIpError> {
+    match answer {
+        Ok(win) if win.path == InfoPath::Unauthorized => Err(PollIpError {
+            candidate: win.candidate,
+            kind: PollErrorKind::Http(401),
+            message: Some("Unauthorized".into()),
+        }),
+        answer => answer,
     }
 }
 
@@ -405,7 +419,14 @@ pub fn parallel_poll_direct_cancellable(
     }
     if candidates.len() == 1 {
         let cand = &candidates[0];
-        match try_poll_ip_cancellable(pool, cand, expected_uuid, cert_der, likely_online, cancel) {
+        match poll_answer(try_poll_ip_cancellable(
+            pool,
+            cand,
+            expected_uuid,
+            cert_der,
+            likely_online,
+            cancel,
+        )) {
             Ok(win) => outcome.winner = Some(win),
             Err(err) => {
                 outcome.another_certificate =
@@ -472,13 +493,13 @@ pub fn parallel_poll_direct_cancellable(
                     .spawn(move || {
                         let _cancel_guard = guard;
                         let _slot_guard = slot_guard;
-                        let res = try_poll_ip_with_client(
+                        let res = poll_answer(try_poll_ip_with_client(
                             &client,
                             &cand_bg,
                             expected.as_deref(),
                             cert.is_some(),
                             likely_online,
-                        );
+                        ));
                         drop(_slot_guard);
                         drop(_cancel_guard);
                         pool.give_back(
@@ -719,27 +740,26 @@ pub fn poll_over_the_internet_cancellable(
         });
     }
 
-    let addr =
-        internet::punch_cancellable(uuid, &reply, tried, is_cancelled).map_err(|reason| {
-            InternetPollFailure {
-                reason,
-                another_certificate,
-            }
-        })?;
+    let addr = internet::punch_for_poll(uuid, &reply, tried, cancel).map_err(|reason| {
+        InternetPollFailure {
+            reason,
+            another_certificate,
+        }
+    })?;
     let candidate = ProbeCandidate {
         slot: CandidateSlot::Remote,
         address: addr.ip().to_string(),
         port: addr.port(),
         https_port: reply.ports.https,
     };
-    match try_poll_ip_cancellable(
+    match poll_answer(try_poll_ip_cancellable(
         pool,
         &candidate,
         expected_uuid,
         cert_der,
         likely_online,
         cancel,
-    ) {
+    )) {
         Ok(win) => Ok((addr, win)),
         Err(err) => {
             if matches!(err.kind, PollErrorKind::CertificateMismatch) {

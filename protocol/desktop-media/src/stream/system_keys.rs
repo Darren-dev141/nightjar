@@ -1082,7 +1082,12 @@ impl Drop for ShellKeyHook {
         match self.try_post(WM_QUIT) {
             Ok(()) => {
                 if let Some(thread) = self.thread.take() {
-                    let _ = thread.join();
+                    nightjar_core::hang::join_within(
+                        thread,
+                        "the keyboard hook thread (nightjar-system-keys)",
+                        nightjar_core::hang::SLOW_PART,
+                        |line| eprintln!("nightjar: {line}"),
+                    );
                 }
             }
             Err(error) => {

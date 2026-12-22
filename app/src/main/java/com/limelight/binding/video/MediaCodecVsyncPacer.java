@@ -244,7 +244,8 @@ final class MediaCodecVsyncPacer {
         if (cache != null && cache.framePacing == pacing && cache.vrr == vrr && cache.local == local) {
             return cache.uses;
         }
-        boolean uses = FramePacingPolicy.usesPyroWaveDisplayClock(pacing, vrr, local);
+        // The presenter's mode is set before the first call and stays for the stream.
+        boolean uses = r.usesPyroWaveDisplayClock();
         pyroClockCache = new PyroClockCache(pacing, vrr, local, uses);
         return uses;
     }
@@ -920,27 +921,26 @@ final class MediaCodecVsyncPacer {
     private long holdStampNs(long releaseNs, int refreshes, boolean everyFrame) {
         long vsyncNs, intervalNs, deadlineNs;
         int gen;
+        boolean canHold;
         synchronized (r.vsyncMonitor) {
             vsyncNs = r.vsyncTimeNs;
             intervalNs = r.vsyncIntervalNs;
             deadlineNs = r.vsyncPresentationDeadlineNs;
             gen = displayTimingGen;
+            canHold = refreshes > 1 && vsyncNs != 0 && intervalNs > 0 && r.outputVsyncAvailable;
+            if (!canHold && !holdStampActive) {
+                heldAnchorNs = 0;
+                r.heldAnchorRefreshes = 1;
+                heldAnchorGen = gen;
+                return 0;
+            }
         }
         if (holdStampActive && holdStampGen != gen) {
             // Reset native HoldStamp on its owning decoder thread after a display timing change.
             holdStamp.step(releaseNs, 0, 0, 0, 1, false, false);
             holdStampActive = false;
-        }
-        boolean canHold = refreshes > 1 && vsyncNs != 0 && intervalNs > 0 && r.outputVsyncAvailable;
-        if (!canHold && !holdStampActive) {
-            synchronized (r.vsyncMonitor) {
-                if (displayTimingGen == gen) {
-                    heldAnchorNs = 0;
-                    r.heldAnchorRefreshes = 1;
-                    heldAnchorGen = gen;
-                }
-            }
-            return 0;
+            // invalidateHeldTimingLocked already cleared the anchor for this generation.
+            if (!canHold) return 0;
         }
         if (everyFrame && canHold && refreshes != smoothHoldLogged) {
             smoothHoldLogged = refreshes;

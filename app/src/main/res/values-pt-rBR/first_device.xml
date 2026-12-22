@@ -65,4 +65,7 @@
     <string name="connection_test_step_jitter">O atraso varia o tempo todo. Conecte por cabo ou pause outros downloads nesta rede.</string>
     <string name="connection_test_step_speed">A conexão é mais lenta do que a transmissão precisa. Reduza a taxa de bits em Configurações.</string>
     <string name="connection_test_good">Boa para transmitir</string>
+    <string name="stream_device_hot">Este dispositivo está quente e reduz a própria velocidade. Uma taxa de quadros ou resolução menor o deixa esfriar.</string>
+    <string name="perf_overlay_battery">Bateria: %1$s W</string>
+    <string name="perf_overlay_battery_left">Bateria: %1$s W, restam %2$s</string>
 </resources>

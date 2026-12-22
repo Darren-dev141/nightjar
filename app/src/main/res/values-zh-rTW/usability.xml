@@ -27,4 +27,5 @@
     <string name="pc_accessibility_actions">電腦動作</string>
     <string name="app_details">名稱：%1$s\n支援 HDR：%2$s\n應用程式 ID：%3$d</string>
     <string name="app_hdr_unknown">不明</string>
+    <string name="startup_stream_blocked">電腦已回應，但串流無法連線。可能是防火牆封鎖了串流。</string>
 </resources>

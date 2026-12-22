@@ -7,8 +7,11 @@ use super::*;
 /// How often the open card reads the host's doctor.
 pub const POLL_EVERY: Duration = Duration::from_secs(1);
 
-/// When to read the host's doctor: while its card is open on a host that offers it, one read at
-/// a time, [`POLL_EVERY`] apart.
+/// How often the Control Center's first page reads it for the PC's problems.
+pub const PROBLEMS_EVERY: Duration = Duration::from_millis(stream_problems::READ_EVERY_MS);
+
+/// When to read the host's doctor: while its card or the Control Center's first page is open on a
+/// host that offers it, one read at a time, [`POLL_EVERY`] or [`PROBLEMS_EVERY`] apart.
 #[derive(Default)]
 pub struct Poll {
     asked: Option<Instant>,
@@ -19,9 +22,20 @@ impl Poll {
     /// Starts a read through `fetch` when one is due at `now`, and says whether it did. The card
     /// calls this only while it is drawn; `offered` is whether the host offers the doctor.
     pub fn read(&mut self, offered: bool, now: Instant, fetch: impl FnOnce()) -> bool {
+        self.read_every(POLL_EVERY, offered, now, fetch)
+    }
+
+    /// [`Self::read`] for a page that asks only `every` so often.
+    pub fn read_every(
+        &mut self,
+        every: Duration,
+        offered: bool,
+        now: Instant,
+        fetch: impl FnOnce(),
+    ) -> bool {
         let recent = self
             .asked
-            .is_some_and(|at| now.saturating_duration_since(at) < POLL_EVERY);
+            .is_some_and(|at| now.saturating_duration_since(at) < every);
         if !offered || self.in_flight || recent {
             return false;
         }
@@ -65,6 +79,8 @@ pub struct DoctorV2 {
     pub poll: Poll,
     /// The host's last answer, kept between reads.
     pub snapshot: Option<DoctorSnapshot>,
+    /// When it came.
+    pub(super) heard: Option<Instant>,
     /// The host's step-down or its undo is on its way.
     pub applying: bool,
     /// The mode before the doctor's first resolution step-down, and the mode it last asked for.
@@ -76,6 +92,23 @@ pub struct DoctorV2 {
 }
 
 impl DoctorV2 {
+    /// The host answered with `snapshot` at `now`.
+    pub fn hear(&mut self, snapshot: DoctorSnapshot, now: Instant) {
+        self.snapshot = Some(snapshot);
+        self.heard = Some(now);
+    }
+
+    /// The problems of the host's last answer that this device shows, none once it is old.
+    pub fn problems(&self, uses: Uses, now: Instant) -> Vec<HostProblem> {
+        let fresh = self.heard.is_some_and(|at| {
+            now.saturating_duration_since(at) < Duration::from_millis(stream_problems::FRESH_MS)
+        });
+        match &self.snapshot {
+            Some(snapshot) if fresh => stream_problems::shown(&snapshot.problems, uses),
+            _ => Vec::new(),
+        }
+    }
+
     /// Returns the cached SteamOS VRR overlay warning for `vrr_active`, probing at most once per
     /// [`POLL_EVERY`] so open Doctor draws do not read config files on every frame.
     pub fn cached_vrr_overlay_warning(

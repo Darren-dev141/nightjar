@@ -27,4 +27,5 @@
     <string name="pc_accessibility_actions">Azioni del PC</string>
     <string name="app_details">Nome: %1$s\nHDR supportato: %2$s\nID app: %3$d</string>
     <string name="app_hdr_unknown">Sconosciuto</string>
+    <string name="startup_stream_blocked">Il PC ha risposto, ma lo stream non è riuscito a connettersi. Probabilmente un firewall lo blocca.</string>
 </resources>

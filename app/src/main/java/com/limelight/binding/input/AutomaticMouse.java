@@ -19,6 +19,8 @@ public final class AutomaticMouse implements AutoCloseable {
     public static final int VISIBLE = 1;
     public static final int CLIPPED = 2;
     public static final int COMPOSITED = 4;
+    /** Added on this device: a finger or a controller moves the PC's cursor, so its steps are followed pixel by pixel. */
+    public static final int OTHER_POINTER = 8;
 
     /** {@link #mode} of a decision. Fallback is the player's own mode: Captured. */
     public static final int MODE_FALLBACK = 0;

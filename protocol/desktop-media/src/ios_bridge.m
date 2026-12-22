@@ -1,6 +1,6 @@
 // Native iOS / iPadOS and tvOS platform bridge for Nightjar:
 // display/ProMotion/EDR/safe-area, orientation, AVAudioSession, CoreHaptics, CoreMotion,
-// NWPathMonitor, UIPasteboard (changeCount + PNG), battery/thermal, keyboard inset,
+// NWPathMonitor, UIPasteboard (changeCount + PNG), battery, keyboard inset,
 // Apple Pencil interaction, UIActivityViewController share sheet, and QR scanner.
 // Compiled with `-fobjc-arc -Wall -Werror -miphoneos-version-min=16.0` (or the simulator's, or
 // tvOS's `-mtvos-version-min`). What tvOS doesn't have (device motion, screen brightness,
@@ -66,11 +66,9 @@ typedef struct {
 static UIScreen *nj_ios_screen_for_window(void *ui_window) {
     if (ui_window) {
         UIWindow *win = (__bridge UIWindow *)ui_window;
-        if (win.windowScene && win.windowScene.screen) {
-            return win.windowScene.screen;
-        }
-        if (win.screen) {
-            return win.screen;
+        UIScreen *screen = win.windowScene.screen ?: win.screen;
+        if (screen) {
+            return screen;
         }
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
@@ -277,6 +275,26 @@ void nj_ios_hold_full_rate(bool hold) {
         holder.link.preferredFrameRateRange = CAFrameRateRangeMake(full, full, full);
     }
     holder.link.paused = !hold;
+}
+
+// Lets the screen rest while the home screen stands still, and wakes it. `callback_link` is SDL's display
+// link for the app's callbacks (patches/ios-display-rest.patch), which asks for 80 Hz at least on a
+// ProMotion screen, whether a pixel changes or not. Main thread only; cheap when nothing changes.
+void nj_ios_rest_display(void *callback_link, bool rest) {
+    static bool resting = false;
+    static CAFrameRateRange awake;
+    CADisplayLink *link = (__bridge CADisplayLink *)callback_link;
+    if (!link || rest == resting) {
+        return;
+    }
+    if (rest) {
+        awake = link.preferredFrameRateRange;
+        // 30 callbacks a second still show a PC that comes online at once.
+        link.preferredFrameRateRange = CAFrameRateRangeMake(10.0f, 30.0f, 30.0f);
+    } else {
+        link.preferredFrameRateRange = awake;
+    }
+    resting = rest;
 }
 
 // iPhone Duo: the window takes the keyboard focus again when a fold left the app in front without it.
@@ -546,6 +564,35 @@ void nj_ios_request_orientation(void *ui_window, int32_t mode) {
 static _Atomic uint64_t g_audio_route_gen = 1;
 static _Atomic bool g_audio_interrupted = false;
 static _Atomic bool g_audio_session_wanted = false;
+// Counts every configuration, the end of the session and its return after an interruption, so an
+// older retry stops.
+static _Atomic unsigned g_audio_session_gen = 0;
+
+// A call that goes on refuses the session when the app returns, and its end tells nothing to a
+// session that was never active. Asks again every two seconds until the sound is ours or no longer
+// wanted. Only activates: setting the category again would reroute sound that plays.
+static void nj_ios_audio_ask_again(unsigned gen) {
+    dispatch_after(
+        dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)),
+        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+        ^{
+            if (gen != atomic_load(&g_audio_session_gen)) {
+                return;
+            }
+            AVAudioSession *session = [AVAudioSession sharedInstance];
+            if (![session setActive:YES error:nil]) {
+                nj_ios_audio_ask_again(gen);
+            } else if (!atomic_load(&g_audio_session_wanted)) {
+                // The stream ended while iOS decided.
+                [session setActive:NO
+                       withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+                             error:nil];
+            } else {
+                atomic_store(&g_audio_interrupted, false);
+                atomic_fetch_add(&g_audio_route_gen, 1);
+            }
+        });
+}
 
 static void nj_ios_install_audio_observers(void) {
     static dispatch_once_t onceToken;
@@ -565,7 +612,10 @@ static void nj_ios_install_audio_observers(void) {
                 atomic_store(&g_audio_interrupted, false);
                 if (atomic_load(&g_audio_session_wanted)) {
                     NSError *err = nil;
-                    [[AVAudioSession sharedInstance] setActive:YES error:&err];
+                    if ([[AVAudioSession sharedInstance] setActive:YES error:&err]) {
+                        // The sound is back: a retry that still waits would open it a second time.
+                        atomic_fetch_add(&g_audio_session_gen, 1);
+                    }
                     atomic_fetch_add(&g_audio_route_gen, 1);
                 }
             }
@@ -617,12 +667,16 @@ bool nj_ios_audio_configure(bool with_mic, bool allow_bluetooth) {
         }
         [session setPreferredSampleRate:48000.0 error:nil];
         [session setPreferredIOBufferDuration:0.005 error:nil];
+        // Wanted even while a call or Siri still holds the sound: the end of the interruption can
+        // follow the app's return, and then activates the session and has the output reopened.
+        atomic_store(&g_audio_session_wanted, true);
+        unsigned gen = atomic_fetch_add(&g_audio_session_gen, 1) + 1;
         if (![session setActive:YES error:&err]) {
             NSLog(@"Nightjar AVAudioSession setActive failed: %@", err);
+            nj_ios_audio_ask_again(gen);
             return false;
         }
         atomic_store(&g_audio_interrupted, false);
-        atomic_store(&g_audio_session_wanted, true);
         return true;
     }
 }
@@ -630,6 +684,7 @@ bool nj_ios_audio_configure(bool with_mic, bool allow_bluetooth) {
 void nj_ios_audio_deactivate(void) {
     @autoreleasepool {
         atomic_store(&g_audio_session_wanted, false);
+        atomic_fetch_add(&g_audio_session_gen, 1);
         NSError *err = nil;
         [[AVAudioSession sharedInstance]
             setActive:NO
@@ -926,9 +981,39 @@ void nj_ios_motion_set_enabled(bool enabled) {
     }
 }
 
+// How far the picture is turned from the axes CoreMotion reports in, in quarter turns as Android's
+// Surface.ROTATION_* counts them. An iPhone or iPad held sideways with its top to the left shows
+// UIInterfaceOrientationLandscapeRight. iPhone Duo's inner screen is built in a quarter turn from
+// the outer one (nj_ios_is_turned_around).
+static int32_t nj_ios_picture_rotation(void) {
+    UIWindow *window = nj_ios_active_window(NULL);
+    int32_t turns = 0;
+    switch (window.windowScene.interfaceOrientation) {
+    case UIInterfaceOrientationLandscapeRight:
+        turns = 1;
+        break;
+    case UIInterfaceOrientationPortraitUpsideDown:
+        turns = 2;
+        break;
+    case UIInterfaceOrientationLandscapeLeft:
+        turns = 3;
+        break;
+    default:
+        break;
+    }
+    if (nj_ios_known_foldable()) {
+        CGSize size = window.bounds.size;
+        if (MIN(size.width, size.height) >= 600.0) {
+            turns = (turns + 1) % 4;
+        }
+    }
+    return turns;
+}
+
 bool nj_ios_motion_read(
     float *gx, float *gy, float *gz,
-    float *ax, float *ay, float *az
+    float *ax, float *ay, float *az,
+    int32_t *rotation
 ) {
     @autoreleasepool {
         if (!g_motion || !g_motion.isDeviceMotionActive) {
@@ -938,14 +1023,16 @@ bool nj_ios_motion_read(
         if (!m) {
             return false;
         }
-        // Rotation rate in rad/s, acceleration in m/s^2 (matching SDL3 / Moonlight conventions).
-        const float G = 9.80665f;
+        // Rotation rate in rad/s, acceleration in m/s^2. CoreMotion counts gravity as a pull, down
+        // from the device; SDL, Android and the PC's controllers count the push that holds it up.
+        const float G = -9.80665f;
         if (gx) *gx = (float)m.rotationRate.x;
         if (gy) *gy = (float)m.rotationRate.y;
         if (gz) *gz = (float)m.rotationRate.z;
         if (ax) *ax = (float)((m.gravity.x + m.userAcceleration.x) * G);
         if (ay) *ay = (float)((m.gravity.y + m.userAcceleration.y) * G);
         if (az) *az = (float)((m.gravity.z + m.userAcceleration.z) * G);
+        if (rotation) *rotation = nj_ios_picture_rotation();
         return true;
     }
 }
@@ -957,7 +1044,8 @@ void nj_ios_motion_set_enabled(bool enabled) {
 
 bool nj_ios_motion_read(
     float *gx, float *gy, float *gz,
-    float *ax, float *ay, float *az
+    float *ax, float *ay, float *az,
+    int32_t *rotation
 ) {
     (void)gx;
     (void)gy;
@@ -965,6 +1053,7 @@ bool nj_ios_motion_read(
     (void)ax;
     (void)ay;
     (void)az;
+    (void)rotation;
     return false;
 }
 #endif // !TARGET_OS_TV
@@ -1162,17 +1251,23 @@ int32_t nj_ios_battery_percent(void) {
     }
 }
 
+// Whether the device runs from its battery; false while it charges or cannot tell. After
+// nj_ios_battery_percent, which turns the monitoring on.
+bool nj_ios_on_battery(void) {
+    @autoreleasepool {
+        return [UIDevice currentDevice].batteryState == UIDeviceBatteryStateUnplugged;
+    }
+}
+
 #else
 int32_t nj_ios_battery_percent(void) {
     return -1;
 }
-#endif // !TARGET_OS_TV
 
-int32_t nj_ios_thermal_state(void) {
-    @autoreleasepool {
-        return (int32_t)[NSProcessInfo processInfo].thermalState;
-    }
+bool nj_ios_on_battery(void) {
+    return false;
 }
+#endif // !TARGET_OS_TV
 
 #if !TARGET_OS_TV
 static _Atomic uint32_t g_keyboard_height_bits = 0;
@@ -1205,8 +1300,10 @@ void nj_ios_install_keyboard_observer(void) {
             if (!win) return;
             CGRect local = [win convertRect:endFrame fromCoordinateSpace:win.windowScene.screen.coordinateSpace];
             CGRect covered = CGRectIntersection(win.bounds, local);
-            // A floating iPad keyboard does not reserve the bottom of the window.
-            bool docked = !CGRectIsEmpty(covered) && CGRectGetMaxY(covered) >= CGRectGetMaxY(win.bounds);
+            // A floating iPad keyboard does not reserve the bottom of the window. A point to spare:
+            // the keyboard's frame is on the screen's pixels, and iPhone Duo's inner screen has
+            // about 2.81 of them to a point.
+            bool docked = !CGRectIsEmpty(covered) && CGRectGetMaxY(covered) >= CGRectGetMaxY(win.bounds) - 1.0;
             nj_ios_store_float(&g_keyboard_height_bits, docked ? (float)CGRectGetHeight(covered) : 0.0f);
         }];
         [nc addObserverForName:UIKeyboardWillHideNotification
@@ -1222,6 +1319,18 @@ void nj_ios_install_keyboard_observer(void) {
 float nj_ios_keyboard_height(void) {
     nj_ios_install_keyboard_observer();
     return nj_ios_load_float(&g_keyboard_height_bits);
+}
+
+// Whether SDL's text field has the keyboard, wherever that floats. UIKit's hide notification alone
+// does not say: it also comes late for the keyboard before, and for one taken off its dock.
+bool nj_ios_text_field_editing(void *ui_window) {
+    UIView *view = nj_ios_active_window(ui_window).rootViewController.view;
+    for (UIView *child in view.subviews) {
+        if ([child isKindOfClass:[UITextField class]] && child.isFirstResponder) {
+            return true;
+        }
+    }
+    return false;
 }
 
 #else
@@ -1580,6 +1689,7 @@ static NSMutableArray<NSString *> *g_bonjour_pending = nil;
 static nw_browser_t g_bonjour_browser = nil;
 static NSMutableDictionary<NSString *, nw_connection_t> *g_bonjour_resolving = nil;
 static uint64_t g_bonjour_generation = 0;
+static bool g_bonjour_ready = false;
 
 static dispatch_queue_t nj_ios_bonjour_queue(void) {
     static dispatch_queue_t q = nil;
@@ -1734,9 +1844,26 @@ static void nj_ios_bonjour_resolve_on_queue(nw_endpoint_t endpoint, uint64_t gen
 
 bool nj_ios_bonjour_start(void) {
     dispatch_queue_t q = nj_ios_bonjour_queue();
+    // Without Local Network the browse waits. Whoever allows it, in the question or in Settings,
+    // comes back to the app, and a new browse finds the PCs then.
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                          object:nil
+                                                           queue:nil
+                                                      usingBlock:^(NSNotification *note) {
+            (void)note;
+            dispatch_async(q, ^{
+                if (g_bonjour_browser && !g_bonjour_ready) {
+                    nj_ios_bonjour_start();
+                }
+            });
+        }];
+    });
     dispatch_async(q, ^{
         @autoreleasepool {
             g_bonjour_generation += 1;
+            g_bonjour_ready = false;
             uint64_t gen = g_bonjour_generation;
             if (g_bonjour_browser) {
                 nw_browser_cancel(g_bonjour_browser);
@@ -1773,8 +1900,20 @@ bool nj_ios_bonjour_start(void) {
                 }
             );
             nw_browser_set_state_changed_handler(browser, ^(nw_browser_state_t state, nw_error_t error) {
-                (void)state;
                 (void)error;
+                if (gen == g_bonjour_generation) {
+                    g_bonjour_ready = state == nw_browser_state_ready;
+                }
+                // A failed browse never finds a PC again. iOS ends one so when it takes back its
+                // connection while the app is suspended, so another starts in its place.
+                if (state != nw_browser_state_failed) {
+                    return;
+                }
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC), q, ^{
+                    if (gen == g_bonjour_generation) {
+                        nj_ios_bonjour_start();
+                    }
+                });
             });
             g_bonjour_browser = browser;
             nw_browser_start(browser);

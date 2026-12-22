@@ -58,6 +58,19 @@ public class NvConnectionRecoveryTest {
         assertEquals(1, FakeHost.probes);
     }
 
+    @Test public void onlyARefusalWhileThePreviousStreamClosesIsMarkedForARetry() throws Exception {
+        FakeHost.probed = FakeHost.initial;
+        String closing = "The previous stream is still closing. Try again in a few seconds.";
+        for (String words : new String[] {closing, "Encoder failure"}) {
+            FakeHost.resumeFailure = new HostHttpResponseException(503, words);
+            NvConnection connection = connection(true);
+            Result result = start(connection);
+            assertEquals(List.of(503), result.failures);
+            assertEquals(words, words.equals(closing), connection.wasRefusedWhileClosing());
+            assertTrue(result.messages.toString(), result.messages.get(0).contains(words));
+        }
+    }
+
     @Test public void unsuccessfulResumeResponseAlsoChecksWhetherTheGameExited() throws Exception {
         assertGraceful(start(true));
         assertEquals(List.of("resume"), FakeHost.requests);
@@ -347,8 +360,58 @@ public class NvConnectionRecoveryTest {
             }
         };
         ReflectionHelpers.setField(connection, "http", http);
-        assertFalse(connection.hasEndedSession());
-        assertFalse(connection.hasEndedSession());
+        assertFalse(connection.hasEndedSession(true));
+        assertFalse(connection.hasEndedSession(true));
+    }
+
+    /** The PC ended the session, but says so too late: the drop reads as a lost connection, and the resume finds out. */
+    @Test public void aLateAnswerThatTheSessionEndedStopsTheResumeInstead() throws Exception {
+        NvConnection dropped = connection(true);
+        assertEquals("a dropped stream waits a second at most", 1000, dropped.endedSessionWaitMs);
+        java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch answered = new java.util.concurrent.CountDownLatch(1);
+        ReflectionHelpers.setField(dropped, "http", new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989),
+                47984, "device", null, crypto()) {
+            @Override public ComputerDetails probePairedComputer() throws IOException, XmlPullParserException {
+                try {
+                    answer.await();
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+                answered.countDown();
+                return getComputerDetails(FakeHost.probed);
+            }
+        });
+        dropped.endedSessionWaitMs = 20;
+        try {
+            assertFalse("no answer yet", dropped.hasEndedSession(true));
+        } finally {
+            answer.countDown();
+        }
+        assertTrue(answered.await(10, java.util.concurrent.TimeUnit.SECONDS));
+
+        // The recovery's own start asks again before it resumes: nothing runs, so nothing starts.
+        FakeHost.initial = FakeHost.probed;
+        assertGraceful(start(true));
+        assertTrue("neither resumed nor launched", FakeHost.requests.isEmpty());
+    }
+
+    /** No reconnect follows, so nothing would ask again: the stream waits for the slow answer and closes quietly. */
+    @Test public void withoutAReconnectASlowAnswerIsStillHeard() throws Exception {
+        NvConnection dropped = connection(true);
+        dropped.endedSessionWaitMs = 1;
+        ReflectionHelpers.setField(dropped, "http", new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989),
+                47984, "device", null, crypto()) {
+            @Override public ComputerDetails probePairedComputer() throws IOException, XmlPullParserException {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+                return getComputerDetails(FakeHost.probed);
+            }
+        });
+        assertTrue(dropped.hasEndedSession(false));
     }
 
     @Test public void apolloInputOnlyModeIsNotAnEndedSession() throws Exception {
@@ -357,9 +420,9 @@ public class NvConnectionRecoveryTest {
         ReflectionHelpers.setField(connection, "http", new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989),
                 47984, "device", null, crypto()));
         FakeHost.probed = serverInfo("SUNSHINE_SERVER_FREE", 0, "game-a", true, -1);
-        assertFalse(connection.hasEndedSession());
+        assertFalse(connection.hasEndedSession(false));
         FakeHost.probed = serverInfo("SUNSHINE_SERVER_FREE", 0, "", true, -1);
-        assertTrue(connection.hasEndedSession());
+        assertTrue(connection.hasEndedSession(false));
     }
 
     @Test public void recoveryIntoApolloInputOnlyModeDoesNotEndTheStream() throws Exception {

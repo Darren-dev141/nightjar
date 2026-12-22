@@ -84,7 +84,8 @@ public final class PerformanceHudConfig {
     public static final class Snapshot {
         public final String streamSummary;
         public final float shownFps;
-        public final float healthFps;
+        /** The mark every style shows. */
+        public final PerformanceOverlay.Health health;
         public final float receivedFps;
         public final float panelHz;
         public final float videoMbps;
@@ -101,14 +102,14 @@ public final class PerformanceHudConfig {
         public final String captureLatencyShort;
         public final int decoderDrops;
 
-        public Snapshot(String streamSummary, float shownFps, float healthFps, float receivedFps,
-                        float panelHz, float videoMbps, float wireMbps, float frameLossPercent,
+        public Snapshot(String streamSummary, float shownFps, PerformanceOverlay.Health health,
+                        float receivedFps, float panelHz, float videoMbps, float wireMbps, float frameLossPercent,
                         float networkMs, float varianceMs, float hostMs, float hostToNetworkMs,
                         float decodeMs, float displayMs, boolean submissionOnly,
                         String captureLatencyLine, String captureLatencyShort, int decoderDrops) {
             this.streamSummary = streamSummary;
             this.shownFps = shownFps;
-            this.healthFps = healthFps;
+            this.health = health;
             this.receivedFps = receivedFps;
             this.panelHz = panelHz;
             this.videoMbps = videoMbps;
@@ -331,11 +332,9 @@ public final class PerformanceHudConfig {
         if (parts.isEmpty()) {
             return "";
         }
-        PerformanceOverlay.Health health = PerformanceOverlay.health(
-                s.healthFps, s.receivedFps, s.panelHz, s.networkMs, s.frameLossPercent, s.decodeMs);
         SpannableString line = new SpannableString(
-                PerformanceOverlay.healthGlyph(health) + " " + TextUtils.join(" · ", parts));
-        line.setSpan(new PerformanceOverlay.HealthSpan(context, health), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                PerformanceOverlay.healthGlyph(s.health) + " " + TextUtils.join(" · ", parts));
+        line.setSpan(new PerformanceOverlay.HealthSpan(context, s.health), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return PerformanceOverlay.withCompactDeviceInfo(line, batteryText, clockText);
     }
 
@@ -444,13 +443,11 @@ public final class PerformanceHudConfig {
         if (lines.isEmpty()) {
             return "";
         }
-        PerformanceOverlay.Health health = PerformanceOverlay.health(
-                s.healthFps, s.receivedFps, s.panelHz, s.networkMs, s.frameLossPercent, s.decodeMs);
         SpannableStringBuilder out = new SpannableStringBuilder(TextUtils.join("\n", lines));
-        if (health != PerformanceOverlay.Health.UNKNOWN) {
+        if (s.health != PerformanceOverlay.Health.UNKNOWN) {
             int firstBreak = out.toString().indexOf('\n');
             int end = firstBreak > 0 ? firstBreak : out.length();
-            out.setSpan(new ForegroundColorSpan(PerformanceOverlay.healthColor(context, health)),
+            out.setSpan(new ForegroundColorSpan(PerformanceOverlay.healthColor(context, s.health)),
                     0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return out;

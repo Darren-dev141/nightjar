@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Modifier le débit / la fréquence d’images</string>
-    <string name="stream_rate_change_help">Le PC modifie le stream en cours. Une valeur laissée telle quelle reste inchangée.</string>
+    <string name="stream_rate_change_help">Le débit et la fréquence d’images ne valent que pour cette session. Une valeur laissée telle quelle reste inchangée.</string>
     <string name="stream_rate_change_fps">Fréquence d’images (fps)</string>
     <string name="stream_rate_change_fps_invalid">Saisissez une fréquence d’images de 10 à 500 fps</string>
     <string name="stream_rate_change_nothing">Modifiez d’abord le débit ou la fréquence d’images</string>

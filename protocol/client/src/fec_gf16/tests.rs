@@ -786,3 +786,45 @@ fn clean_zero_loss_frames_allocate_zero_parity_while_lossy_recovery_works() {
     assert_eq!(frame4.data, p4);
     assert_eq!(frame4.recovered, 1);
 }
+
+#[test]
+fn shard_counts_follow_unique_arrivals_recovery_and_frame_wrap() {
+    let source = picture(8 * 64 - 8);
+    let packets = frame_packets(u32::MAX, &source, 64, 4, 25);
+    let mut assembler = Gf16FrameAssembler::default();
+    let mut out = Vec::new();
+    let mut header = None;
+    for (pos, expected) in [
+        (9, (4, 1, 0, 1)),
+        (9, (4, 1, 0, 1)),
+        (0, (8, 2, 1, 1)),
+        (0, (8, 2, 1, 1)),
+        (2, (8, 2, 2, 1)),
+        (1, (8, 2, 3, 1)),
+        (4, (8, 2, 3, 2)),
+        (5, (8, 2, 4, 2)),
+        (7, (8, 2, 5, 2)),
+        (8, (8, 2, 6, 2)),
+    ] {
+        let result = assembler
+            .push_with_header(&packets[pos], &mut out, &mut header)
+            .unwrap();
+        assert_eq!(header.unwrap().block_index, (pos / 5) as u8);
+        assert_eq!(assembler.shard_counts(), expected);
+        if pos == 8 {
+            assert_eq!(result.unwrap().recovered, 2);
+        } else {
+            assert!(result.is_none());
+        }
+    }
+    assert!(
+        assembler
+            .push_with_header(&[], &mut out, &mut header)
+            .is_err()
+    );
+    assert!(header.is_none());
+    assert_eq!(assembler.shard_counts(), (8, 2, 6, 2));
+    let next = frame_packets(0, &source, 64, 8, 0);
+    assembler.push(&next[1]).unwrap();
+    assert_eq!(assembler.shard_counts(), (8, 0, 1, 0));
+}

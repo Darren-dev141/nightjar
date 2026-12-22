@@ -143,4 +143,7 @@
     <string name="dvr_clips_downloading_progress">Загрузка %1$s… %2$d%% (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">Отмена…</string>
     <string name="dvr_clips_download_cancelled">Загрузка отменена</string>
+    <string name="stream_menu_hint_connecting">В игре: %1$s</string>
+    <string name="stream_no_controller">Контроллер не подключён. Для большинства игр он нужен: подключите его кабелем или создайте пару в настройках Bluetooth телевизора.</string>
+    <string name="stream_controller_lost">Контроллер отключился. Проверьте заряд и включите его снова или подключите другой.</string>
 </resources>

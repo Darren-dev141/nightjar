@@ -3,7 +3,10 @@
 //! controllers are `pads.rs`). Outside a stream the same events move the
 //! focus of Nightjar's own screens ([`Nav`]).
 
+use std::time::{Duration, Instant};
+
 use nightjar_core::input::packets::{modifier, mouse_button};
+use nightjar_desktop_ui::input_source::InputSource;
 
 use crate::sdl::{self, Key, pad};
 
@@ -90,6 +93,55 @@ pub fn is_menu_chord(key: &Key) -> bool {
         && (key.modifiers & sdl::KMOD_ALT != 0)
         && (key.modifiers & sdl::KMOD_SHIFT != 0);
     all_mods && (keycode_position(key) == 43 || key.scancode == 43)
+}
+
+/// The device a key press says is in the hand. SDL gives the remote's keys and a USB keyboard's no
+/// id of their own, so only a key the other lacks tells them apart: a letter, Tab or Ctrl is a
+/// keyboard's, a coloured key or Exit the remote's. Arrows, OK, Back and the digits are on both and
+/// leave `before`.
+pub fn key_device(key: &Key, before: InputSource) -> InputSource {
+    match keycode_position(key) {
+        4..=29 | 41 | 43 | 45..=49 | 51..=54 | 56..=69 | 224..=231 => InputSource::Keyboard,
+        SCANCODE_WEBOS_RED..=SCANCODE_WEBOS_BLUE | SCANCODE_WEBOS_EXIT => InputSource::Remote,
+        _ => before,
+    }
+}
+
+/// How long OK is held before it opens the options, as on Android TV and Apple TV.
+pub const HOLD_OK: Duration = Duration::from_millis(500);
+
+/// An OK held down on something with options: let go of early it chooses it, held it opens them.
+#[derive(Default)]
+pub struct HeldOk(Option<Instant>);
+
+impl HeldOk {
+    pub fn press(&mut self, now: Instant) {
+        self.0 = Some(now);
+    }
+
+    /// OK was let go of: whether it was a short press, which chooses.
+    pub fn release(&mut self) -> bool {
+        self.0.take().is_some()
+    }
+
+    /// Another key, screen or app came between.
+    pub fn forget(&mut self) {
+        self.0 = None;
+    }
+
+    /// Whether the options open now, once a press.
+    pub fn due(&mut self, now: Instant) -> bool {
+        let due = self.until().is_some_and(|until| now >= until);
+        if due {
+            self.0 = None;
+        }
+        due
+    }
+
+    /// When the options open while OK stays down.
+    pub fn until(&self) -> Option<Instant> {
+        self.0.map(|since| since + HOLD_OK)
+    }
 }
 
 fn nav_for_position(position: i32) -> Option<Nav> {
@@ -328,6 +380,44 @@ mod tests {
             modifiers,
             repeat: false,
         }
+    }
+
+    #[test]
+    fn the_remote_is_in_the_hand_until_a_key_only_a_keyboard_has() {
+        let remote = InputSource::Remote;
+        let keyboard = InputSource::Keyboard;
+        // Arrows, OK, Back and the digits are on both.
+        for shared in [82, 81, 80, 79, 40, SCANCODE_WEBOS_BACK, SCANCODE_AC_BACK, 30, 39] {
+            assert_eq!(key_device(&key(shared, 0), remote), remote, "{shared}");
+            assert_eq!(key_device(&key(shared, 0), keyboard), keyboard, "{shared}");
+        }
+        // f, Tab, F2 and Ctrl.
+        for typed in [9, 43, 59, 224] {
+            assert_eq!(key_device(&key(typed, 0), remote), keyboard, "{typed}");
+        }
+        for coloured in [SCANCODE_WEBOS_RED, SCANCODE_WEBOS_BLUE, SCANCODE_WEBOS_EXIT] {
+            assert_eq!(key_device(&key(coloured, 0), keyboard), remote, "{coloured}");
+        }
+    }
+
+    #[test]
+    fn a_short_ok_chooses_and_a_held_one_opens_the_options_once() {
+        let start = Instant::now();
+        let mut ok = HeldOk::default();
+        assert!(!ok.release(), "a release without a press chooses nothing");
+        ok.press(start);
+        assert!(!ok.due(start + HOLD_OK / 2));
+        assert!(ok.release(), "short: it chooses");
+        assert!(!ok.due(start + HOLD_OK), "and opens nothing later");
+
+        ok.press(start);
+        assert!(ok.due(start + HOLD_OK), "held: the options");
+        assert!(!ok.due(start + HOLD_OK * 2), "once");
+        assert!(!ok.release(), "letting go chooses nothing in them");
+
+        ok.press(start);
+        ok.forget();
+        assert!(!ok.due(start + HOLD_OK) && !ok.release());
     }
 
     #[test]

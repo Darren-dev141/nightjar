@@ -37,27 +37,25 @@ float2 frameWarpEdgeV2(float2 q, float2 size, out float fade) {
     return clamp(float2(frameWarpReflectV2(q.x, size.x), frameWarpReflectV2(q.y, size.y)), 0, size);
 }
 
-// The HUD probe (nightjar_core::frame_warp_v2::hud_probe): where `source`, the edge fill of
-// `unfilled`, lands on the HUD, the first of up to `warpV2.y` (at most 8) points one mask cell
-// apart back along the shift (`unfilled - k * step`, `step` the shift's direction one cell long on
-// each axis) whose edge fill is off the HUD, with its brightness in `fade`. Without one `source`
-// stays as it is, on the HUD.
-float2 frameWarpProbe(float2 unfilled, float2 source, float2 size, float2 shift, inout float fade) {
-    if (!frameWarpHud(source, size)) return source;
+// The caller already found a HUD cell. Try up to eight points back along the shift,
+// one mask cell apart (nightjar_core::frame_warp_v2::hud_probe). On success the
+// returned point is known to be off the HUD, with its brightness in `fade`.
+bool frameWarpProbe(float2 unfilled, inout float2 source, float2 size, float2 shift, inout float fade) {
     float2 direction = shift / size;
     float reach = length(direction);
-    if (reach <= 0 || any(warp.zw <= 0)) return source;
+    if (reach <= 0 || any(warp.zw <= 0)) return false;
     float2 step = direction / reach / warp.zw * size;
     for (int k = 1; k <= 8; k++) {
         if (k > warpV2.y) break;
         float probeFade;
         float2 probe = frameWarpEdgeV2(unfilled - k * step, size, probeFade);
         if (!frameWarpHud(probe, size)) {
+            source = probe;
             fade = probeFade;
-            return probe;
+            return true;
         }
     }
-    return source;
+    return false;
 }
 
 // Whether the picture moves alike everywhere: no lens and no roll/cross coupling, so a shift
@@ -90,8 +88,10 @@ float2 frameWarpShifted(float2 q, float2 size, float2 shift, out float fade) {
     // A source on the HUD would draw the HUD a second time beside itself, a shift away. The probe
     // looks back along the shift for the scene beside the HUD; the scene behind it isn't in the
     // picture, so without that the point keeps its own unshifted pixel.
-    if (warpV2.y > 0) source = frameWarpProbe(unfilled, source, size, shift, edgeFade);
-    if (frameWarpHud(source, size)) return q;
+    if (frameWarpHud(source, size)) {
+        if (warpV2.y <= 0) return q;
+        if (!frameWarpProbe(unfilled, source, size, shift, edgeFade)) return q;
+    }
     fade = edgeFade;
     return source;
 }

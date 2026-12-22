@@ -7,6 +7,7 @@ package com.limelight.update;
 import android.app.Activity;
 import android.app.Application;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Build;
@@ -62,6 +63,108 @@ public class UpdateFlowSafetyTest {
                     ReflectionHelpers.ClassParameter.from(Activity.class, activity),
                     ReflectionHelpers.ClassParameter.from(AlertDialog.class, progress));
             Shadows.shadowOf(Looper.getMainLooper()).idle();
+        }
+    }
+
+    public static final class SettingsScreen extends AppCompatActivity {
+        @Override
+        protected void onCreate(android.os.Bundle savedInstanceState) {
+            setTheme(R.style.AppTheme);
+            super.onCreate(savedInstanceState);
+        }
+    }
+
+    private static final ReleaseInfo RELEASE = new ReleaseInfo(
+            "v7.0.2", "notes", false, false, java.util.Collections.emptyList());
+
+    private static AlertDialog latestDialog() {
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        return (AlertDialog) ShadowDialog.getLatestDialog();
+    }
+
+    /** "Turn it on, go back and tap Update again": the offer with its Update button waits behind the settings. */
+    @Test
+    public void theOfferWaitsBehindTheInstallPermissionSettings() {
+        try (ActivityController<SettingsScreen> controller =
+                     Robolectric.buildActivity(SettingsScreen.class).setup()) {
+            SettingsScreen activity = controller.get();
+            Shadows.shadowOf(activity.getPackageManager()).setCanRequestPackageInstalls(false);
+            UpdateFlow.showOffer(activity, RELEASE);
+            latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            AlertDialog permission = latestDialog();
+            assertEquals(activity.getString(R.string.update_allow_open),
+                    permission.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            permission.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            AlertDialog offer = latestDialog();
+            assertNotNull(Shadows.shadowOf(activity).getNextStartedActivity());
+            assertTrue(offer.isShowing());
+            assertEquals(activity.getString(R.string.update_action_update),
+                    offer.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+        }
+    }
+
+    /** Android 11 and later can end the app when the install permission is given: the next start offers the update again. */
+    @Test
+    public void anUpdateComesBackWhenGivingTheInstallPermissionEndedTheApp() {
+        try (ActivityController<SettingsScreen> controller =
+                     Robolectric.buildActivity(SettingsScreen.class).setup()) {
+            SettingsScreen activity = controller.get();
+            Context app = activity.getApplicationContext();
+            UpdatePrefs prefs = new UpdatePrefs(app);
+            assertFalse("nothing was started", UpdateFlow.resumesUpdate(app, prefs));
+
+            openInstallPermission(activity);
+            Shadows.shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(true);
+            assertFalse("the offer still waits behind the settings", UpdateFlow.resumesUpdate(app, prefs));
+
+            openInstallPermission(activity);
+            ReflectionHelpers.setStaticField(UpdateFlow.class, "offerWaits", false);
+            assertFalse("the permission was not given", UpdateFlow.resumesUpdate(app, prefs));
+
+            openInstallPermission(activity);
+            ReflectionHelpers.setStaticField(UpdateFlow.class, "offerWaits", false);
+            Shadows.shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(true);
+            assertTrue(UpdateFlow.resumesUpdate(app, prefs));
+            assertFalse("only once", UpdateFlow.resumesUpdate(app, prefs));
+        }
+    }
+
+    private static void openInstallPermission(SettingsScreen activity) {
+        Shadows.shadowOf(activity.getApplicationContext().getPackageManager()).setCanRequestPackageInstalls(false);
+        UpdateFlow.showOffer(activity, RELEASE);
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    /** A new download can fix a broken one. A release that lacks this device's file or its checksum stays as it is. */
+    @Test
+    public void onlyABrokenDownloadIsWorthAnotherTry() {
+        for (UpdateException.Reason reason : UpdateException.Reason.values()) {
+            assertEquals(reason.name(), reason == UpdateException.Reason.DOWNLOAD_FAILED
+                    || reason == UpdateException.Reason.CHECKSUM_MISMATCH, UpdateFlow.retryable(reason));
+        }
+    }
+
+    /** A failure worth another try offers it in its message; the others only close. */
+    @Test
+    public void theMessageOfAFailedUpdateStartsItAgain() {
+        try (ActivityController<SettingsScreen> controller =
+                     Robolectric.buildActivity(SettingsScreen.class).setup()) {
+            SettingsScreen activity = controller.get();
+            Shadows.shadowOf(activity.getPackageManager()).setCanRequestPackageInstalls(false);
+            UpdateFlow.showError(activity, R.string.update_error_no_apk, null);
+            AlertDialog failed = latestDialog();
+            assertEquals(activity.getString(android.R.string.ok),
+                    failed.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            assertFalse(failed.getButton(DialogInterface.BUTTON_NEGATIVE).isShown());
+
+            UpdateFlow.showError(activity, R.string.update_error_download, RELEASE);
+            failed = latestDialog();
+            assertEquals(activity.getString(R.string.pair_try_again),
+                    failed.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            failed.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            assertNotSame("the update starts again", failed, latestDialog());
         }
     }
 

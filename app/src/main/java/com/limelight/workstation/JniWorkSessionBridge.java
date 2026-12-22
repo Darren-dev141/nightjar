@@ -518,6 +518,9 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private final AtomicLong lastInputRefusedLogNs = new AtomicLong(Long.MIN_VALUE);
     private final LongSupplier nanoClock;
     private final Object lock = new Object();
+    // Drain calls borrow reusable arrays. Lifecycle cleanup takes this after
+    // lock. Drains read volatile handle/connected and never take lock.
+    private final Object mediaLock = new Object();
 
     private volatile long handle;
     private volatile long workspaceHandle;
@@ -525,8 +528,12 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private volatile WorkspaceListener workspaceListener;
     private PresentationMode presentationMode = PresentationMode.WINDOW;
     private List<Surface> surfaces = Collections.emptyList();
+    @Nullable private String lastSurfaceReply;
     private final Map<Long, Long> incarnations = new HashMap<>();
     @Nullable private byte[] videoBuffer;
+    // The decoder wipes each consumed frame. Keep the high-water mark too, so a dropped
+    // frame or a shorter reuse is still fully erased on the next empty drain.
+    private int videoDirtyEnd = Integer.MAX_VALUE;
     private final long[] videoMeta = new long[VIDEO_META_LEN];
     private final short[] audioBuffer = new short[WorkAudioPlayer.MAX_BLOCK_SAMPLES];
     @Nullable private volatile String lastEvent;
@@ -636,8 +643,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                     synchronized (lock) {
                         if (handle != retained) return false;
                         connected = true;
-                        surfaces = Collections.emptyList();
-                        incarnations.clear();
+                        clearSurfacesLocked();
                         lastEvent = null;
                         lastService = null;
                         lastKeyframeRequested = false;
@@ -693,8 +699,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             if (this.handle != 0) closeLocked(CLOSE_DISCONNECT);
             this.handle = newHandle;
             connected = true;
-            surfaces = Collections.emptyList();
-            incarnations.clear();
+            clearSurfacesLocked();
             lastEvent = null;
             lastService = null;
             lastKeyframeRequested = false;
@@ -733,8 +738,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         synchronized (lock) {
             if (handle != 0) closeLocked(CLOSE_DISCONNECT);
             connected = false;
-            surfaces = Collections.emptyList();
-            incarnations.clear();
+            clearSurfacesLocked();
             lastEvent = null;
             lastService = null;
             lastKeyframeRequested = false;
@@ -752,11 +756,6 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 Arrays.fill(clipboardImageBuffer, (byte) 0);
                 clipboardImageBuffer = null;
             }
-            if (videoBuffer != null) {
-                Arrays.fill(videoBuffer, (byte) 0);
-                videoBuffer = null;
-            }
-            Arrays.fill(audioBuffer, (short) 0);
             if (workspaceHandle != 0) {
                 workspaceHandle = 0;
                 notify = true;
@@ -797,8 +796,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                         if (handle == current) {
                             // Keep the native handle alive so resumable files can reattach.
                             connected = false;
-                            surfaces = Collections.emptyList();
-                            incarnations.clear();
+                            clearSurfacesLocked();
                             videoLive = false;
                             videoWorkspace = false;
                             inputLive = false;
@@ -820,6 +818,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                     long nextWorkspace = poll.optLong("workspace_handle", workspaceHandle);
                     synchronized (lock) {
                         if (handle == current && nextWorkspace != workspaceHandle) {
+                            lastSurfaceReply = null;
                             workspaceHandle = nextWorkspace;
                             notify = nextWorkspace;
                         }
@@ -843,6 +842,12 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         } catch (LinkageError | RuntimeException unavailable) {
             return cachedSurfaces();
         }
+        // Compare the entire projection, including focus, incarnations, consent and
+        // presentation. Geometry revision alone cannot identify those transitions.
+        synchronized (lock) {
+            if (handle != current || !connected) return Collections.emptyList();
+            if (reply != null && reply.equals(lastSurfaceReply)) return surfaces;
+        }
         Json.Obj snapshot = okObject(parse(reply));
         if (snapshot == null) {
             // The native slab only refuses surfaces for an unknown or closed handle.
@@ -851,8 +856,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 if (handle == current) {
                     handle = 0;
                     connected = false;
-                    surfaces = Collections.emptyList();
-                    incarnations.clear();
+                    clearSurfacesLocked();
                     if (workspaceHandle != 0) {
                         workspaceHandle = 0;
                         notifyGone = 0;
@@ -862,7 +866,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             if (notifyGone >= 0) notifyWorkspace(notifyGone);
             return Collections.emptyList();
         }
-        applySnapshot(current, snapshot);
+        applySnapshot(current, snapshot, reply);
         return cachedSurfaces();
     }
 
@@ -916,6 +920,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         if (current == 0) return;
         synchronized (lock) {
             if (handle == current) {
+                lastSurfaceReply = null;
                 inputLive = false;
                 clipboardFilesReadLive = false;
                 clipboardFilesWriteLive = false;
@@ -1050,8 +1055,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         synchronized (lock) {
             if (handle != current || !connected) return false;
             connected = false;
-            surfaces = Collections.emptyList();
-            incarnations.clear();
+            clearSurfacesLocked();
             lastEvent = null;
             lastService = null;
             lastKeyframeRequested = false;
@@ -1382,8 +1386,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                     synchronized (lock) {
                         if (handle == retained) {
                             connected = false;
-                            surfaces = Collections.emptyList();
-                            incarnations.clear();
+                            clearSurfacesLocked();
                             videoLive = false;
                             videoWorkspace = false;
                             inputLive = false;
@@ -1581,8 +1584,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                     synchronized (lock) {
                         if (handle == current) {
                             connected = false;
-                            surfaces = Collections.emptyList();
-                            incarnations.clear();
+                            clearSurfacesLocked();
                             videoLive = false;
                             videoWorkspace = false;
                             inputLive = false;
@@ -1603,6 +1605,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                     long nextWorkspace = poll.optLong("workspace_handle", workspaceHandle);
                     synchronized (lock) {
                         if (handle == current && nextWorkspace != workspaceHandle) {
+                            lastSurfaceReply = null;
                             workspaceHandle = nextWorkspace;
                             notify = nextWorkspace;
                         }
@@ -1664,6 +1667,9 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                                                  @Nullable Boolean negotiationPending) {
         synchronized (lock) {
             if (handle != sessionHandle) return;
+            if (!"none".equals(event) && !"video".equals(event) && !"received".equals(event)) {
+                lastSurfaceReply = null;
+            }
             if ("video_bound".equals(event)) {
                 videoLive = true;
                 if (hasVideoWorkspace) {
@@ -1810,6 +1816,13 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     @Override
     @Nullable
     public WorkVideoDecoder.Frame pollVideoFrame() {
+        synchronized (mediaLock) {
+            return drainVideoLocked();
+        }
+    }
+
+    @Nullable
+    private WorkVideoDecoder.Frame drainVideoLocked() {
         long current = currentHandle();
         if (current == 0) return null;
         try {
@@ -1819,11 +1832,21 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 long required = videoMeta[VIDEO_META_LENGTH];
                 if (required <= 0L || required > WorkVideoDecoder.MAX_FRAME_BYTES) return null;
                 videoBuffer = new byte[(int) required];
+                videoDirtyEnd = 0;
                 status = nativeBridge.drainVideoFrame(current, videoBuffer, videoMeta);
             }
+            if (currentHandle() != current) {
+                if (videoBuffer != null) Arrays.fill(videoBuffer, (byte) 0);
+                return null;
+            }
             if (status != VIDEO_DRAIN_OK) {
+                // EMPTY never writes to the array. On an error JNI may already have copied
+                // bytes before failing to publish metadata, so erase the full allocation.
                 if (videoBuffer != null) {
-                    Arrays.fill(videoBuffer, (byte) 0);
+                    int end = status == VIDEO_DRAIN_EMPTY
+                            ? Math.min(videoDirtyEnd, videoBuffer.length) : videoBuffer.length;
+                    if (end != 0) Arrays.fill(videoBuffer, 0, end, (byte) 0);
+                    videoDirtyEnd = 0;
                 }
                 return null;
             }
@@ -1834,6 +1857,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 return null;
             }
             int drainedLength = (int) rawLength;
+            videoDirtyEnd = Math.max(videoDirtyEnd, drainedLength);
             long window = videoMeta[VIDEO_META_WINDOW];
             long incarnation = videoMeta[VIDEO_META_INCARNATION];
             String codec = videoCodecName(videoMeta[VIDEO_META_CODEC]);
@@ -1869,6 +1893,13 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     @Override
     @Nullable
     public AudioBlock pollAudioBlockWithDeadline() {
+        synchronized (mediaLock) {
+            return drainAudioLocked();
+        }
+    }
+
+    @Nullable
+    private AudioBlock drainAudioLocked() {
         long current = currentHandle();
         if (current == 0) return null;
         // Measure before the JNI call in the sink's monotonic clock. The native
@@ -1877,8 +1908,13 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         long javaStart = nanoClock.getAsLong();
         try {
             long packed = nativeBridge.drainAudioBlock(current, audioBuffer);
-            if (packed <= 0L) {
+            if (currentHandle() != current) {
                 Arrays.fill(audioBuffer, (short) 0);
+                return null;
+            }
+            if (packed <= 0L) {
+                // Successful audio drains are copied and wiped before returning to the sink.
+                if (packed < 0L) Arrays.fill(audioBuffer, (short) 0);
                 return null;
             }
             int count = (int) (packed & 0xFFFFL);
@@ -2167,12 +2203,33 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         }
     }
 
+    private void clearSurfacesLocked() {
+        // A suspended or lost transport can retain its native handle for file
+        // resumption, but must never retain borrowed PCM or video bytes.
+        synchronized (mediaLock) {
+            if (videoBuffer != null) {
+                Arrays.fill(videoBuffer, (byte) 0);
+                videoBuffer = null;
+                videoDirtyEnd = Integer.MAX_VALUE;
+            }
+            Arrays.fill(audioBuffer, (short) 0);
+        }
+        lastSurfaceReply = null;
+        surfaces = Collections.emptyList();
+        incarnations.clear();
+    }
+
     private void applySnapshot(long current, Json.Obj snapshot) {
+        applySnapshot(current, snapshot, null);
+    }
+
+    private void applySnapshot(long current, Json.Obj snapshot, @Nullable String reply) {
         Map<Long, Long> parsedIncarnations = new HashMap<>();
         List<Surface> parsedSurfaces = parseSurfaces(snapshot, parsedIncarnations);
         long notify = -1;
         synchronized (lock) {
             if (handle != current || !connected) return;
+            lastSurfaceReply = reply;
             surfaces = Collections.unmodifiableList(parsedSurfaces);
             incarnations.clear();
             incarnations.putAll(parsedIncarnations);

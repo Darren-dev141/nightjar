@@ -44,8 +44,8 @@ public final class WorkPresentation {
         void onSurfaceDestroyed(@NonNull WorkHostState.Display display);
     }
 
-    private final Activity activity;
-    @Nullable private final DisplayManager displayManager;
+    private Activity activity;
+    @Nullable private DisplayManager displayManager;
     @Nullable private final Handler handler;
     private final Map<Integer, WorkDisplayPresentation> presentations = new LinkedHashMap<>();
     private final DisplayManager.DisplayListener displayListener =
@@ -103,6 +103,13 @@ public final class WorkPresentation {
             }
         }
         dismissAll();
+    }
+
+    /** The activity was recreated: whatever the next {@link #start} opens belongs to the new one. */
+    public void moveTo(@NonNull Activity next) {
+        stop();
+        activity = next;
+        displayManager = (DisplayManager) next.getSystemService(Context.DISPLAY_SERVICE);
     }
 
     /** Replaces the virtual workstation display list and remaps external presentations. */

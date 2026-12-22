@@ -41,6 +41,9 @@ public class DiskAssetLoader {
         return key != null && key.matches(CACHE_KEY_REGEX);
     }
 
+    /** Under the cache directory, a folder per PC with the wide artwork the console's hero loader keeps. */
+    public static final String WIDE_ART_DIRECTORY = "heroart";
+
     private final boolean isLowRamDevice;
     private final File cacheDir;
 
@@ -246,8 +249,13 @@ public class DiskAssetLoader {
         return bestKey;
     }
 
+    /** Deletes the covers and the wide artwork kept for a PC. */
     public void deleteAssetsForComputer(String computerUuid) {
-        File dir = CacheHelper.openPath(false, cacheDir, "boxart", computerUuid);
+        deleteFolder(CacheHelper.openPath(false, cacheDir, "boxart", computerUuid));
+        deleteFolder(CacheHelper.openPath(false, cacheDir, WIDE_ART_DIRECTORY, computerUuid));
+    }
+
+    private static void deleteFolder(File dir) {
         File[] files = dir.listFiles();
         if (files != null) {
             for (File f : files) {

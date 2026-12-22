@@ -24,8 +24,8 @@ use super::framing::CrosAnnexB;
 use super::hdr;
 use super::poc::{PocInput, PocState};
 use super::types::{
-    Codec, CodecParams, H264Params, H264PredWeightTable, MmcoOp, ParseError, PictureInfo,
-    RefMarking, RefPicListModification, SliceInfo, SliceKind,
+    Codec, CodecParamSet, CodecParams, H264Params, H264PredWeightTable, MmcoOp, ParseError,
+    PictureInfo, RefMarking, RefPicListModification, SliceInfo, SliceKind,
 };
 
 /// Upper bound on slices per picture accepted in one access unit; real streams use a
@@ -86,6 +86,9 @@ impl H264Parser {
     pub fn parse_access_unit(&mut self, au: &[u8]) -> Result<PictureInfo, ParseError> {
         let mut first: Option<FirstSlice> = None;
         let mut slices: Vec<SliceInfo> = Vec::new();
+        // The type, active counts and list changes of the slice read first.
+        let mut references = None;
+        let mut slices_differ = false;
         let mut sei = hdr::SeiMetadata::default();
         for nalu in CrosAnnexB::<NaluHeader>::new(au) {
             match nalu.header.type_ {
@@ -182,6 +185,17 @@ impl H264Parser {
                         bottom_field_flag: header.bottom_field_flag,
                         pred_weight_table,
                     });
+                    let own = (
+                        header.slice_type,
+                        header.num_ref_idx_l0_active_minus1,
+                        header.num_ref_idx_l1_active_minus1,
+                        map_ref_mods(&header.ref_pic_list_modification_l0),
+                        map_ref_mods(&header.ref_pic_list_modification_l1),
+                    );
+                    match &references {
+                        Some(references) => slices_differ |= *references != own,
+                        None => references = Some(own),
+                    }
                     let replace = match &first {
                         None => true,
                         Some(previous) => {
@@ -296,6 +310,7 @@ impl H264Parser {
             num_ref_idx_l1_active: first.num_ref_idx_l1_active,
             ref_list_modification_l0: first.ref_list_modification_l0,
             ref_list_modification_l1: first.ref_list_modification_l1,
+            slices_differ,
             slices,
             sei,
         })
@@ -646,7 +661,7 @@ fn build_params(
 ) -> Result<CodecParams, ParseError> {
     let (coded_width, coded_height) = coded_size(sps)?;
     let (display_width, display_height) = display_size(sps, coded_width, coded_height)?;
-    Ok(CodecParams {
+    Ok(CodecParams::new(CodecParamSet {
         codec: Codec::H264,
         profile_idc: u32::from(sps.profile_idc),
         level_idc: sps.level_idc as u32,
@@ -754,7 +769,7 @@ fn build_params(
             chroma_qp_index_offset: pps.chroma_qp_index_offset,
             second_chroma_qp_index_offset: pps.second_chroma_qp_index_offset,
         }),
-    })
+    }))
 }
 
 #[cfg(test)]

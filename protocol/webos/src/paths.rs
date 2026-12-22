@@ -1,6 +1,7 @@
 //! Where the app is installed and where it keeps its data on the TV.
 
 use std::fs;
+use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -21,9 +22,28 @@ fn try_writable(dir: &Path) -> Result<(), String> {
     // The identity's private key lives here: only this app's user may read it.
     let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
     let probe = dir.join(".write-test");
-    fs::write(&probe, b"ok").map_err(|e| e.to_string())?;
+    let written = fs::write(&probe, b"ok");
+    // A write that ran out of space leaves an empty file behind.
     let _ = fs::remove_file(&probe);
-    Ok(())
+    keeps_data(dir, written)
+}
+
+/// Whether `dir` stays the data folder after its write test. A full or read-only disk still holds
+/// the identity and the paired PCs; the next folder would start without them, and every PC would
+/// have to be paired again.
+fn keeps_data(dir: &Path, written: io::Result<()>) -> Result<(), String> {
+    match written {
+        Ok(()) => Ok(()),
+        Err(e)
+            if matches!(
+                e.raw_os_error(),
+                Some(libc::ENOSPC | libc::EDQUOT | libc::EROFS)
+            ) && fs::read(dir.join("identity.json")).is_ok_and(|saved| !saved.is_empty()) =>
+        {
+            Ok(())
+        }
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 struct DataDir {
@@ -78,4 +98,31 @@ pub fn data_dir_persistent() -> bool {
 /// The folders refused before the data folder, for the log.
 pub fn data_dir_refused() -> &'static [String] {
     &chosen().refused
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_disk_keeps_the_folder_that_holds_the_pairings() {
+        let dir =
+            std::env::temp_dir().join(format!("nightjar-webos-full-disk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create dir");
+        let failed = |code| Err(io::Error::from_raw_os_error(code));
+
+        // Nothing saved here yet: another folder may have room.
+        assert!(keeps_data(&dir, failed(libc::ENOSPC)).is_err());
+
+        fs::write(dir.join("identity.json"), b"{}").expect("write identity");
+        for code in [libc::ENOSPC, libc::EDQUOT, libc::EROFS] {
+            assert!(keeps_data(&dir, failed(code)).is_ok(), "error {code}");
+        }
+        // A folder of another user stays refused.
+        assert!(keeps_data(&dir, failed(libc::EACCES)).is_err());
+        assert!(keeps_data(&dir, Ok(())).is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

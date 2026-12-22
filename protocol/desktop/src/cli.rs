@@ -18,6 +18,9 @@
 //! `list` does (MoonDeck reads it), with its exit codes: 0, -1 for a PC that is not saved, not
 //! paired or cannot be reached, and 1 when the app list cannot be read ([`run_list`]).
 //!
+//! `nightjar json <request>` answers in JSON, for programs such as the Decky plugin ([`json`],
+//! `client/docs/json-interface.md`).
+//!
 //! `nightjar <pairing link>` is how the system opens a `rubylight:` link (see `link_channel`).
 //!
 //! `nightjar wake-relay [--name <name>] [--enroll]` runs this device as an away wake relay for
@@ -31,7 +34,9 @@ use crate::config::{
     AudioChannels, CodecPreference, DecoderPreference, FramePacing, MouseMode, Settings, WindowMode,
 };
 
+mod json;
 mod launch;
+pub use json::run as run_json;
 pub use launch::{CliLaunch, HostEntry, Seen, Step, find_host};
 mod wake_relay;
 #[cfg(test)]
@@ -44,7 +49,7 @@ pub use wake_relay::WakeRelay;
 #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
 pub use wake_relay::run as run_wake_relay;
 
-pub const USAGE: &str = "usage: nightjar [--kms | --no-kms] [--disable-ui-gamepad] [--version | --host <name|uuid> [--app <name|uuid>] [--quit-on-exit] [stream options] | [stream options] stream <host> <app> | list <host> [--verbose] | wake-relay [--name <name>] [--enroll] | wake-relay --leave | <pairing link>]
+pub const USAGE: &str = "usage: nightjar [--kms | --no-kms] [--disable-ui-gamepad] [--version | --host <name|uuid> [--app <name|uuid>] [--quit-on-exit] [stream options] | [stream options] stream <host> <app> | list <host> [--verbose] | json <request> | wake-relay [--name <name>] [--enroll] | wake-relay --leave | <pairing link>]
 stream options, as moonlight-qt's: --resolution <W>x<H>, --720, --1080, --1440, --4K, --fps <n>, --bitrate <Kbps>,
   --packet-size <bytes>, --video-codec auto|H.264|HEVC|AV1, --video-decoder auto|software|hardware, --audio-config stereo|5.1-surround|7.1-surround,
   --display-mode fullscreen|windowed|borderless, --capture-system-keys never|fullscreen|always, and these with their --no- forms:
@@ -56,6 +61,8 @@ stream options, as moonlight-qt's: --resolution <W>x<H>, --720, --1080, --1440, 
   --mcp-allow-dev: enable the MCP developer diagnostics profile (dev_* ops; disabled by default)
   --mcp-socket <path>: override the MCP IPC socket/pipe path
   --kms, --no-kms: on Linux, draw straight to the display (DRM/KMS) or through the desktop, whatever Display output says
+json: print one JSON object for other programs: hosts, games <host> [--covers], wake <host>, state [--watch], disconnect,
+  quit [<host>], settings [--resolution <W>x<H>|native] [--fps <n>|display] [--bitrate <Kbps>|auto] [--hdr|--no-hdr]
 wake-relay: wake the paired PCs that offer Away wake relay for their devices that are away, until stopped (Ctrl-C); --name names
   this relay on the PCs, --enroll enrolls again with PCs that refused it, --leave leaves every PC and deletes the saved keys";
 
@@ -367,6 +374,8 @@ pub enum Parsed {
     Launch(Launch),
     /// moonlight-qt's `list <host>`: print the PC's apps and exit, without a window.
     List(List),
+    /// `json <request>`: answer in JSON and exit, without a window.
+    Json(json::Request),
     /// `wake-relay`: relay wakes for the paired PCs in the foreground, without a window.
     WakeRelay(WakeRelay),
     /// A link the system opened with Nightjar, as it came: the window asks before it pairs, or
@@ -458,7 +467,10 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Parsed, String
     let mut relay_name = None;
     let mut relay_flags: Vec<String> = Vec::new();
     let mut first = true;
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().peekable();
+    if args.next_if(|arg| arg == "json").is_some() {
+        return json::parse(args).map(Parsed::Json);
+    }
     while let Some(arg) = args.next() {
         // Alone, whatever else the command line holds: a link with a quote in it must not be able
         // to break out of the system's quoting and add arguments of its own.
@@ -685,7 +697,7 @@ pub fn use_parent_console() {
 
 /// Whether the usage text (`--help`, or a wrong command line) is shown in a box too: only by a
 /// build without a console, where printing it shows nothing, and never for a command line that
-/// names a PC (`--host`, or moonlight-qt's `stream` and `list`): that is a frontend's start, where a box
+/// names a PC (`--host`, or moonlight-qt's `stream` and `list`) or asks in JSON: that is a frontend's start, where a box
 /// could open behind it and keep Nightjar open (see [`shows_error_box`]).
 pub fn shows_usage_box<S: AsRef<std::ffi::OsStr>>(has_console: bool, args: &[S]) -> bool {
     let names_a_host = args.iter().any(|arg| {
@@ -694,6 +706,7 @@ pub fn shows_usage_box<S: AsRef<std::ffi::OsStr>>(has_console: bool, args: &[S])
             || arg.starts_with("--host=")
             || arg.eq_ignore_ascii_case("stream")
             || arg.eq_ignore_ascii_case("list")
+            || arg == "json"
     });
     !has_console && !names_a_host
 }
@@ -722,14 +735,18 @@ fn list_error(error: &nightjar_core::http::Error, host: &str) -> (String, i32) {
     }
 }
 
-/// Runs moonlight-qt's `list` against the saved PCs: the app names go to stdout, an error to
-/// stderr, and the exit code is moonlight-qt's.
-pub fn run_list(list: &List, store: &crate::config::Store) -> i32 {
-    use std::io::Write;
-    let host_store =
-        nightjar_core::hosts::HostStore::open(store.dir()).with_read_only(store.is_read_only());
-    let records: Vec<crate::config::HostRecord> =
-        host_store.load_records(crate::config::keep_readable_settings_value);
+/// The PCs saved in Nightjar's folder.
+fn saved_pcs(store: &crate::config::Store) -> Vec<crate::config::HostRecord> {
+    nightjar_core::hosts::HostStore::open(store.dir())
+        .with_read_only(store.is_read_only())
+        .load_records(crate::config::keep_readable_settings_value)
+}
+
+/// The paired PC the command line names ([`find_host`]).
+fn find_record<'a>(
+    records: &'a [crate::config::HostRecord],
+    wanted: &str,
+) -> Result<&'a crate::config::HostRecord, String> {
     let entries = records.iter().enumerate().map(|(index, record)| HostEntry {
         id: index as u64,
         unique_id: &record.unique_id,
@@ -737,24 +754,41 @@ pub fn run_list(list: &List, store: &crate::config::Store) -> i32 {
         alias: record.alias.as_deref().filter(|a| !a.is_empty()),
         paired: record.server_certificate.is_some(),
     });
-    let record = match find_host(entries, &list.host) {
-        Ok(index) => &records[index as usize],
+    find_host(entries, wanted).map(|index| &records[index as usize])
+}
+
+/// This device's pairing key, or why there is none to use.
+fn saved_identity(
+    store: &crate::config::Store,
+) -> Result<std::sync::Arc<nightjar_core::http::ClientIdentity>, String> {
+    match nightjar_core::hosts::IdentityStore::open(store.dir())
+        .with_read_only(store.is_read_only())
+        .load_existing_client()
+    {
+        Ok(Some(identity)) => Ok(std::sync::Arc::new(identity)),
+        Ok(None) => Err("this device has no pairing key yet; pair the PC in Nightjar first".into()),
+        Err(e) => Err(format!(
+            "this device's pairing key cannot be read ({e}); open Nightjar once"
+        )),
+    }
+}
+
+/// Runs moonlight-qt's `list` against the saved PCs: the app names go to stdout, an error to
+/// stderr, and the exit code is moonlight-qt's.
+pub fn run_list(list: &List, store: &crate::config::Store) -> i32 {
+    use std::io::Write;
+    let records = saved_pcs(store);
+    let record = match find_record(&records, &list.host) {
+        Ok(record) => record,
         Err(why) => {
             eprintln!("{why}");
             return LIST_NO_PC;
         }
     };
-    let identity = match nightjar_core::hosts::IdentityStore::open(store.dir())
-        .with_read_only(store.is_read_only())
-        .load_existing_client()
-    {
-        Ok(Some(identity)) => std::sync::Arc::new(identity),
-        Ok(None) => {
-            eprintln!("this device has no pairing key yet; pair the PC in Nightjar first");
-            return LIST_NO_PC;
-        }
-        Err(e) => {
-            eprintln!("this device's pairing key cannot be read ({e}); open Nightjar once");
+    let identity = match saved_identity(store) {
+        Ok(identity) => identity,
+        Err(why) => {
+            eprintln!("{why}");
             return LIST_NO_PC;
         }
     };
@@ -767,12 +801,18 @@ pub fn run_list(list: &List, store: &crate::config::Store) -> i32 {
     match list_apps_from_addresses(&addresses, &record.address, |address| {
         let client = crate::hosts::client_for(&identity, record, address)
             .map_err(|why| (why, LIST_NO_PC))?;
+        let info = client
+            .server_info_https()
+            .map_err(|e| list_error(&e, &list.host))?;
+        record
+            .check_server_id(&info.unique_id)
+            .map_err(|why| (why, LIST_NO_PC))?;
         if list.verbose && !announced_loading {
             announced_loading = true;
             let _ = out.write_all(b"Loading app list...\n");
         }
         client
-            .app_list(&nightjar_core::http::HostCapabilities::UNKNOWN)
+            .app_list(&info.capabilities)
             .map_err(|e| list_error(&e, &list.host))
     }) {
         Ok(apps) => {

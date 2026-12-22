@@ -32,7 +32,7 @@ use nightjar_core::http::native_api::mcp_ipc::{
     MAX_IPC_REQUEST_BYTES, MAX_IPC_RESPONSE_BYTES, McpEnvelope, McpErrorCode, McpIpcError,
     McpIpcRequest, McpIpcResponse, McpOp, McpProfile, McpResult, McpTarget, MouseActionKind,
     MouseActionReq, MouseButton, SessionStatusResult, TelemetrySnapshot, WatchdogReport,
-    crop_and_scale_rgba, redact_clipboard_summary,
+    crop_and_scale_rgba, encode_capture_base64, redact_clipboard_summary,
 };
 
 // Linux and macOS (unix): CLI test fixture used by unix socket integration tests.
@@ -1546,37 +1546,6 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
     hash
 }
 
-fn base64_encode(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    let (chunks, rem) = input.as_chunks::<3>();
-    for chunk in chunks {
-        let n = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
-        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
-        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
-        out.push(TABLE[((n >> 6) & 0x3F) as usize] as char);
-        out.push(TABLE[(n & 0x3F) as usize] as char);
-    }
-    match rem.len() {
-        1 => {
-            let n = u32::from(rem[0]) << 16;
-            out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
-            out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
-            out.push('=');
-            out.push('=');
-        }
-        2 => {
-            let n = (u32::from(rem[0]) << 16) | (u32::from(rem[1]) << 8);
-            out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
-            out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
-            out.push(TABLE[((n >> 6) & 0x3F) as usize] as char);
-            out.push('=');
-        }
-        _ => {}
-    }
-    out
-}
-
 fn bounded_capture_limits(
     src_w: u32,
     src_h: u32,
@@ -1654,7 +1623,7 @@ fn encode_capture_response(
                 McpResult::ScreenCapture(FrameCaptureResult {
                     width: w,
                     height: h,
-                    rgba_base64: Some(base64_encode(&rgba)),
+                    rgba_base64: Some(encode_capture_base64(&rgba)),
                     encoded_base64: None,
                     format: None,
                     geometry: geometry.clone(),
@@ -1711,7 +1680,7 @@ fn encode_capture_response(
                 width: w,
                 height: h,
                 rgba_base64: None,
-                encoded_base64: Some(base64_encode(encoded.get_ref())),
+                encoded_base64: Some(encode_capture_base64(encoded.get_ref())),
                 format: Some(fmt),
                 geometry: geometry.clone(),
                 seq,
@@ -2280,10 +2249,10 @@ mod tests {
 
     #[test]
     fn base64_and_crop_scale_round_trip() {
-        assert_eq!(base64_encode(b""), "");
-        assert_eq!(base64_encode(b"f"), "Zg==");
-        assert_eq!(base64_encode(b"fo"), "Zm8=");
-        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(encode_capture_base64(b""), "");
+        assert_eq!(encode_capture_base64(b"f"), "Zg==");
+        assert_eq!(encode_capture_base64(b"fo"), "Zm8=");
+        assert_eq!(encode_capture_base64(b"foo"), "Zm9v");
         let rgba = vec![255u8; 4 * 4 * 4];
         let (out, w, h) = crop_and_scale_rgba(
             &rgba,

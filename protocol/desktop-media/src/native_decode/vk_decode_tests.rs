@@ -152,12 +152,19 @@ fn dpb_slot_cap_keeps_outputs_below_the_presenter_wrap_limit() {
     assert_eq!(dpb_slot_cap(u32::MAX), MAX_DPB_SLOTS);
     assert_eq!(dpb_slot_cap(0), 1);
     assert_eq!(dpb_slot_cap(30), 30);
-    let outputs = output_image_count(dpb_slot_cap(u32::MAX));
+    let outputs = output_image_count(dpb_slot_cap(u32::MAX), u32::MAX);
     assert_eq!(outputs, 62);
     assert!(
         outputs < 64,
         "outputs {outputs} must stay below WRAPPED_LIMIT 64"
     );
+}
+
+#[test]
+fn outputs_cover_the_pictures_outside_and_the_one_being_decoded() {
+    assert_eq!(output_image_count(3, 0), 5);
+    assert_eq!(output_image_count(3, 6), 7);
+    assert_eq!(output_image_count(9, 6), 11);
 }
 
 #[test]
@@ -447,10 +454,12 @@ fn a_profiles_depths_pick_the_two_plane_format_of_that_depth() {
     assert_eq!(plane0_bytes_per_sample(PREFERRED_FORMAT_10BIT), 2);
     assert_eq!(plane0_bytes_per_sample(PREFERRED_FORMAT_444), 1);
     assert_eq!(plane0_bytes_per_sample(PREFERRED_FORMAT_444_10BIT), 2);
-    assert!(plane0_staging_format(PREFERRED_FORMAT) == vk::Format::R8_UNORM);
-    assert!(plane0_staging_format(PREFERRED_FORMAT_10BIT) == vk::Format::R16_UNORM);
-    assert!(plane0_staging_format(PREFERRED_FORMAT_444) == vk::Format::R8_UNORM);
-    assert!(plane0_staging_format(PREFERRED_FORMAT_444_10BIT) == vk::Format::R16_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT, 0) == vk::Format::R8_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT_10BIT, 0) == vk::Format::R16_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT_444, 0) == vk::Format::R8_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT_444_10BIT, 0) == vk::Format::R16_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT, 1) == vk::Format::R8G8_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT_10BIT, 1) == vk::Format::R16G16_UNORM);
     // Mixed or absent depths have no presenter-visible format.
     let empty = vk::VideoComponentBitDepthFlagsKHR::empty();
     for (luma, chroma) in [(d8, d10), (d10, d8), (empty, empty), (d10, empty)] {
@@ -588,6 +597,7 @@ fn inert_device_guard(raw: u64) -> Arc<DeviceGuard> {
 fn dummy_output_slot(guard: &Arc<DeviceGuard>) -> Arc<PictureSlot> {
     Arc::new(PictureSlot {
         image: vk::Image::null(),
+        extent: vk::Extent2D::default(),
         memory: vk::DeviceMemory::null(),
         view: vk::ImageView::null(),
         semaphore_guard: Some(Arc::new(SemaphoreGuard {
@@ -647,6 +657,7 @@ fn lease_reports_sharing_mode_and_shared_queue_families() {
     let guard = inert_device_guard(0x5678);
     let concurrent_slot = Arc::new(PictureSlot {
         image: vk::Image::null(),
+        extent: vk::Extent2D::default(),
         memory: vk::DeviceMemory::null(),
         view: vk::ImageView::null(),
         semaphore_guard: Some(Arc::new(SemaphoreGuard {

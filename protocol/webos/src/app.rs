@@ -18,12 +18,14 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use nightjar_core::session::Interrupt;
+use nightjar_core::wol::Wakes;
 use nightjar_desktop_config::config::{MouseMode, Settings, Store};
 use nightjar_desktop_config::stream_types::Display;
 use nightjar_desktop_ui::hosts_model::{
     Apps, Host as UiHost, Hosts as UiHosts, Reach, merge_native,
 };
 use nightjar_desktop_ui::input_source::InputSource;
+use nightjar_desktop_ui::nav_repeat::NavRepeat;
 use nightjar_desktop_ui::pads_view::PadsView;
 use nightjar_desktop_ui::ui::{Command, ConnectingView, Launcher};
 use nightjar_policy::hosts::HostReachState;
@@ -46,6 +48,7 @@ mod session;
 mod tests;
 
 use input::StreamInputMode;
+pub(crate) use input::background_after;
 use overlay::Overlay;
 
 /// Maximum number of ready box-art GPU textures retained in VRAM on the TV before LRU eviction.
@@ -64,12 +67,21 @@ pub fn send_event(tx: &Sender<Event>, event: Event) -> bool {
     ok
 }
 
+/// A PC found at an address the player typed.
+pub struct AddedPc {
+    pub uuid: String,
+    pub name: String,
+}
+
 /// What worker threads report to the main thread.
 pub enum Event {
     HostsChanged,
     /// What the TV says of its panel, which "native" streams follow.
     Panel(Display),
-    Added { result: Result<String, String> },
+    /// The TV's menu language, which "System default" follows.
+    SystemLanguage(String),
+    /// The answer to a PC added by hand, with the address as it was typed.
+    Added { address: String, result: Result<AddedPc, String> },
     Paired { uuid: String, result: Result<(), String> },
     /// The PC's games and its server info (boxed: the info is large beside the other events).
     Apps { uuid: String, result: Result<(Vec<HostApp>, Box<ServerInfo>), String> },
@@ -88,13 +100,18 @@ pub enum Event {
     Quit { uuid: String, result: Result<(), String> },
     /// A detached native session action completed on the PC; refresh host state and game list.
     RefreshHost { uuid: String },
-    Woke { result: Result<(), String> },
+    /// The wake packets of wake `run` for the PC `host` went out, or none could.
+    Woke { host: u64, run: u64, result: Result<(), String> },
     Stage { session_id: u64, stage: String },
     StreamStarted { session_id: u64, running: Box<Running> },
     /// The PC asks to confirm closing the running game before starting this one.
-    ConfirmReplace { session_id: u64 },
+    /// `played`: the game that would close, when another device plays it.
+    ConfirmReplace { session_id: u64, played: Option<nightjar_policy::http::PlayingOn> },
     StreamFailed { session_id: u64, message: String },
-    StreamEnded { session_id: u64, message: String },
+    /// The game to resume is another device's now.
+    StreamMoved { session_id: u64, device: String },
+    /// The stream is over, with the reason when it was not ended as asked.
+    StreamEnded { session_id: u64, code: i32, reason: Option<String> },
     Rumble { session_id: u64, controller: u16, low: u16, high: u16 },
     ConnectionPoor { session_id: u64, poor: bool },
     /// The PC's answer to a bitrate change: the rate it now streams at.
@@ -103,6 +120,8 @@ pub enum Event {
     Curtain { session_id: u64, state: rubylight_protocol::launch_curtain::CurtainState },
     /// A line to show from a worker.
     Toast(String),
+    /// A change to the PC list that a worker or the host manager could not save.
+    SaveFailed { what: &'static str, error: std::io::Error },
     /// The PC asks for a controller's motion sensor at `rate_hz` (0 stops it).
     Motion { session_id: u64, controller: u16, kind: u8, rate_hz: u16 },
     /// The PC's guests on this game, read or changed.
@@ -150,12 +169,33 @@ struct LaunchSpec {
     intent: LaunchIntent,
 }
 
+impl LaunchSpec {
+    /// The way back to this stream: it resumes the game, beside another device's stream if it was
+    /// so before, and never starts or replaces one.
+    fn again(self) -> Self {
+        Self {
+            intent: LaunchIntent {
+                resume_only: true,
+                join_running: self.intent.join_running,
+                ..Default::default()
+            },
+            ..self
+        }
+    }
+}
+
 /// A start in progress: what the launcher's connecting scene shows, and how to stop it.
 struct Connecting {
     session_id: u64,
     view: ConnectingView,
     interrupt: Interrupt,
     launch: LaunchSpec,
+    /// Brings back a stream that dropped, on its own.
+    recovering: bool,
+    /// The connecting screen says so while no controller is connected.
+    wants_controller: bool,
+    /// The size, rate and bitrate asked for, on the card of a start that fails.
+    mode: String,
     /// Session-scoped events received while `Session::start` was finishing, replayed right after
     /// `Event::StreamStarted`.
     pending_events: Vec<Event>,
@@ -186,6 +226,8 @@ pub struct App<'a> {
     stream_mouse_mode: MouseMode,
     /// Send system keys snapshotted for the active stream (honouring PC/game overrides).
     stream_capture_system_keys: bool,
+    /// Auto-reconnect snapshotted for the active stream (honouring PC/game overrides).
+    stream_auto_reconnect: bool,
     /// Currently applied SDL pointer/relative/Meta-key state so transitions stay idempotent.
     applied_input_mode: StreamInputMode,
     tx: Sender<Event>,
@@ -196,6 +238,10 @@ pub struct App<'a> {
     next_session_id: u64,
     connecting: Option<Connecting>,
     failed: Option<LaunchSpec>,
+    /// The PC being woken: packets go out again until it answers, as on the desktop.
+    waking: Wakes,
+    /// When the PC being woken was last asked whether it is there.
+    wake_checked: Option<Instant>,
     /// A launch waiting on `Dialog::ConfirmReplace` before replacing another running game.
     pending_replace: Option<LaunchSpec>,
     running: Option<Running>,
@@ -211,12 +257,22 @@ pub struct App<'a> {
     /// Points per pixel of the last frame, to place the pointer.
     points_per_pixel: f32,
     input_source: InputSource,
+    /// The remote or a USB keyboard, whichever pressed a key of its own last (`input::key_device`).
+    key_device: InputSource,
+    /// OK held on something with options (Hold OK).
+    held_ok: crate::input::HeldOk,
+    /// Another app covers Nightjar. SDL still reads the controllers then, for the app in front.
+    background: bool,
     pub quit: bool,
+    /// The player was told that a change could not be saved (`save_failed`).
+    save_failed_told: bool,
     dirty: bool,
     /// Next egui repaint deadline (`None` when egui reported `Duration::MAX`).
     repaint_at: Option<Instant>,
     /// Short window after Guide/Back press during streaming where `guide_tick` needs timely wakes.
     guide_check_until: Option<Instant>,
+    /// The D-pad and stick directions held in the interface, which step again.
+    nav_repeat: NavRepeat,
     /// Monotonic launcher frame counter and per-texture last-used frame for VRAM cover LRU eviction.
     art_frame: u64,
     art_used: HashMap<egui::TextureId, u64>,
@@ -234,7 +290,6 @@ pub struct App<'a> {
 impl<'a> App<'a> {
     pub fn new(sdl: &'a Sdl, multichannel: bool, egui: egui::Context) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
-        let hosts = Hosts::open(tx.clone())?;
         // The panel's size and rate arrive from a thread (`Event::Panel`); 4K60 until then,
         // or 1080p60 on a TV older than webOS 5.
         let webos_major = crate::settings::webos_major();
@@ -251,16 +306,20 @@ impl<'a> App<'a> {
             );
             send_event(&panel_tx, Event::Panel(display));
         });
+        crate::locale::ask(&tx);
         let display = crate::settings::tv_display(None, None, webos_major);
         let dir = crate::paths::data_dir();
         // The TV app's own settings before the shared catalog: cleared, not carried over.
         let _ = std::fs::remove_file(dir.join("webos_settings.json"));
         let first_start = !dir.join("settings.json").exists();
         let store = Store::at(dir).map_err(|e| format!("The settings folder could not open: {e}"))?;
+        // Last of what can fail: it starts polling the PCs.
+        let hosts = Hosts::open(tx.clone())?;
         let mut settings: Settings = store.settings();
+        let mut first_save = Ok(());
         if first_start {
             settings.ui_zoom = crate::settings::tv_zoom_percent();
-            let _ = store.save_settings(&settings);
+            first_save = store.save_settings(&settings);
         }
         let mut launcher = Launcher::new(settings, store.profiles(), store.shortcuts(), display);
         // Settings leaves out what only the desktop app does with a stream.
@@ -272,7 +331,7 @@ impl<'a> App<'a> {
         // monitor.
         launcher.hdr_display = true;
         launcher.hdr_display_probe = Some(|| true);
-        launcher.input_source = InputSource::Keyboard;
+        launcher.input_source = InputSource::Remote;
         egui.options_mut(|o| o.zoom_with_keyboard = false);
         let waker: nightjar_desktop_config::hosts_types::Waker = Arc::new(|| {});
         let mut app = Self {
@@ -293,6 +352,7 @@ impl<'a> App<'a> {
             stream_keyboard: false,
             stream_mouse_mode: MouseMode::Capture,
             stream_capture_system_keys: true,
+            stream_auto_reconnect: true,
             applied_input_mode: StreamInputMode::default(),
             tx,
             rx,
@@ -301,6 +361,8 @@ impl<'a> App<'a> {
             next_session_id: 0,
             connecting: None,
             failed: None,
+            waking: Wakes::default(),
+            wake_checked: None,
             pending_replace: None,
             running: None,
             running_launch: None,
@@ -309,11 +371,16 @@ impl<'a> App<'a> {
             overlay: Overlay::default(),
             window: (1920, 1080),
             points_per_pixel: 1.0,
-            input_source: InputSource::Keyboard,
+            input_source: InputSource::Remote,
+            key_device: InputSource::Remote,
+            held_ok: crate::input::HeldOk::default(),
+            background: false,
             quit: false,
+            save_failed_told: false,
             dirty: true,
             repaint_at: None,
             guide_check_until: None,
+            nav_repeat: NavRepeat::default(),
             art_frame: 0,
             art_used: HashMap::new(),
             art_landed: false,
@@ -328,6 +395,9 @@ impl<'a> App<'a> {
         app.model.has_identity = true;
         app.seed_initial_hosts();
         app.sync_model();
+        if let Err(e) = first_save {
+            app.save_failed("the first settings", &e);
+        }
         Ok(app)
     }
 
@@ -521,7 +591,9 @@ impl<'a> App<'a> {
         }
         self.pads.stop_rumble(self.sdl);
         self.pads.close_all(self.sdl);
-        let _ = self.store.save_settings(&self.launcher.settings);
+        if let Err(e) = self.store.save_settings(&self.launcher.settings) {
+            logf!("saving settings failed: {e}");
+        }
         self.hosts.shutdown();
     }
 }

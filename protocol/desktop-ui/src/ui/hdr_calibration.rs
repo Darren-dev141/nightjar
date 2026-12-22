@@ -133,6 +133,10 @@ impl Launcher {
                 }
             });
         });
+        if fine_delta != 0 || coarse_delta != 0 {
+            // egui has read the arrows already: they change the value, not which button Enter presses.
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
         if fine_delta != 0 {
             self.hdr_calibration.step_fine(fine_delta);
             ctx.request_repaint();
@@ -567,6 +571,52 @@ mod tests {
         let cmds = run_overlay_frame(&ctx, &mut launcher, key_press(Key::Enter));
         assert_ne!(launcher.screen, Screen::HdrCalibration);
         assert!(cmds.is_empty(), "Cancel must not save");
+    }
+
+    #[test]
+    fn a_controller_adjusts_and_advances_as_the_page_says() {
+        let ctx = egui::Context::default();
+        let mut launcher = Launcher::new(
+            Settings::default(),
+            Profiles::default(),
+            crate::shortcuts::Shortcuts::default(),
+            Display {
+                width: 1920,
+                height: 1080,
+                refresh_hz: 60.0,
+                refresh_reported: true,
+            },
+        );
+        launcher.open_hdr_calibration();
+        run_overlay_frame(&ctx, &mut launcher, vec![]);
+        let press = |launcher: &mut Launcher, key| {
+            let events = launcher.controller_key(&ctx, key);
+            run_overlay_frame(&ctx, launcher, events)
+        };
+        // A goes on to the next step, not to the first button of the strip.
+        press(&mut launcher, Key::Enter);
+        assert_eq!(
+            launcher.hdr_calibration.step,
+            CalibrationStep::PeakLuminance
+        );
+        press(&mut launcher, Key::ArrowRight);
+        press(&mut launcher, Key::ArrowRight);
+        assert_eq!(launcher.hdr_calibration.volume().peak_nits, 1020);
+        press(&mut launcher, Key::Enter);
+        assert_eq!(launcher.hdr_calibration.step, CalibrationStep::MaxFullFrame);
+        press(&mut launcher, Key::Escape);
+        assert_eq!(
+            launcher.hdr_calibration.step,
+            CalibrationStep::PeakLuminance
+        );
+        // With a button focused by Tab, the arrows leave Enter on that button.
+        let next = ctx
+            .data(|d| d.get_temp::<Id>(Id::unique("hdr-cal-next-id")))
+            .expect("next button id recorded");
+        ctx.memory_mut(|m| m.request_focus(next));
+        run_overlay_frame(&ctx, &mut launcher, vec![]);
+        run_overlay_frame(&ctx, &mut launcher, key_press(Key::ArrowLeft));
+        assert_eq!(ctx.memory(|m| m.focused()), Some(next));
     }
 
     #[test]

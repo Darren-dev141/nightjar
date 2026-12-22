@@ -238,6 +238,24 @@ public class GameWindowRefreshModeTest {
         }
     }
 
+    /** nightjar#168: a Vulkan or PyroWave swapchain drops the window's vote, so a connected stream votes again. */
+    @Test
+    @Config(sdk = 35, shadows = {GameFrameRateTest.FrameRateSurface.class, RefreshSwitchMonitorTest.FakePanel.class})
+    public void theSurfaceVoteIsMadeAgainOnceTheRendererHasItsSwapchain() {
+        Display.Mode m60 = RefreshSwitchMonitorTest.mode(1, 60f);
+        Display.Mode m120 = RefreshSwitchMonitorTest.mode(2, 120f);
+        try (PanelFixture fx = PanelFixture.openForRecovery(120, 120f, m120, m60, m120)) {
+            fx.prepareDisplay();
+            fx.attachSurface();
+            fx.vote();
+            GameFrameRateTest.FrameRateSurface vote = Shadow.extract(fx.surface);
+            vote.frameRate = 0f;
+            ReflectionHelpers.callInstanceMethod(fx.activity.videoOutput, "startRefreshSwitchPolling");
+            assertEquals(120f, vote.frameRate, 0f);
+            assertEquals(Surface.CHANGE_FRAME_RATE_ALWAYS, vote.strategy);
+        }
+    }
+
     @Test
     @Config(sdk = 35, shadows = {GameFrameRateTest.FrameRateSurface.class, RefreshSwitchMonitorTest.FakePanel.class})
     public void pinnedPhoneRefreshDropReappliesPinThenStartsFallbackHeartbeatAndStopsOnTeardown() {
