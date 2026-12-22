@@ -561,24 +561,20 @@ final class ControllerSlotRouter {
         return context.handheldControls;
     }
 
-    boolean announcesOnscreenPad() {
-        boolean hasSlotZeroDevice = false;
-        if (handler.prefConfig.sendControllers) {
-            for (ControllerHandler.InputDeviceContext context : handler.inputDeviceContexts.values()) {
-                if (context.assignedControllerNumber && context.controllerNumber == 0) {
-                    hasSlotZeroDevice = true;
-                    break;
-                }
-            }
-            if (!hasSlotZeroDevice) {
-                for (ControllerHandler.UsbDeviceContext context : handler.usbDeviceContexts.values()) {
-                    if (context.assignedControllerNumber && context.controllerNumber == 0) {
-                        hasSlotZeroDevice = true;
-                        break;
-                    }
-                }
-            }
+    /** Whether a pad other than the on-screen one is sent as player one. */
+    boolean hasSlotZeroDevice() {
+        if (!handler.prefConfig.sendControllers) return false;
+        for (ControllerHandler.InputDeviceContext context : handler.inputDeviceContexts.values()) {
+            if (context.assignedControllerNumber && context.controllerNumber == 0) return true;
         }
+        for (ControllerHandler.UsbDeviceContext context : handler.usbDeviceContexts.values()) {
+            if (context.assignedControllerNumber && context.controllerNumber == 0) return true;
+        }
+        return false;
+    }
+
+    boolean announcesOnscreenPad() {
+        boolean hasSlotZeroDevice = hasSlotZeroDevice();
         if ((handler.forcedControllerType != MoonBridge.LI_CTYPE_UNKNOWN
                 || onscreenDeviceMotionCapabilities() != 0
                 || (handler.prefConfig.reportDeviceBattery && handler.lifecycle.hasDeviceBattery()))

@@ -183,7 +183,8 @@ public final class ControllerMotionBridge {
 
     // Slot assignment (including USB hotplug), registration and teardown share the handler lock.
     void retireOnscreenMotion() {
-        // Unlike a pause, a change of owner invalidates the previous pad's saved rates.
+        // Unlike a pause, a change of owner invalidates the previous pad's saved rates. The host
+        // asks again after the new pad's arrival, if the virtual pad it then has uses motion.
         onscreenAccelReportRateHz = onscreenGyroReportRateHz = 0;
         stopOnscreenSensors();
     }
@@ -244,8 +245,11 @@ public final class ControllerMotionBridge {
     }
 
     private void updateOnscreenMotion(byte motionType, short reportRateHz) {
-        if (!handler.stopped && handler.onscreenOwnPlayerSession && deviceSensorsInUse()) {
-            // Host demand can change, including dropping to zero, during the loan.
+        if (!handler.stopped && (handler.slots.hasSlotZeroDevice()
+                || (handler.onscreenOwnPlayerSession && deviceSensorsInUse()))) {
+            // Another pad has player one or the phone sensors. Keep the host's current demand,
+            // including zero: it does not ask again when that pad leaves.
+            stopOnscreenSensors();
             if (motionType == MoonBridge.LI_MOTION_TYPE_ACCEL) onscreenAccelReportRateHz = reportRateHz;
             if (motionType == MoonBridge.LI_MOTION_TYPE_GYRO) onscreenGyroReportRateHz = reportRateHz;
             return;
@@ -318,7 +322,8 @@ public final class ControllerMotionBridge {
                     || deviceSensorsInUse()) return;
             LimeLog.warning("Gyroscope of " + context.name + " reports only zeros; using the device's motion sensors");
             context.disableSensors();
-            handOffOnscreenMotion(context.controllerNumber);
+            // The host's pad stays the same and gets no new arrival, so keep its demand.
+            if (stopOnscreenSensors() && context.controllerNumber != 0) sendGyroAtRest((short) 0);
             context.sensorManager = handler.deviceSensorManager;
             context.gyroSensorManager = null;
         }
