@@ -1124,24 +1124,33 @@ fn a_steam_overlay_takes_the_controllers_from_a_focused_stream_until_it_closes()
     use crate::gamepad::Action;
     use crate::handheld::overlay;
 
-    let sends = |background| {
-        let focused = overlay::controllers_here(true);
-        sc26_live_forwarding_allowed(false, false, false, focused, background)
-    };
     for open in [false, true, false] {
         overlay::set_for_test(open);
-        let focused = overlay::controllers_here(true);
-        assert_eq!(sends(false), !open);
-        // "Use controllers in the background" still plays on under it...
-        assert!(sends(true));
+        assert_eq!(overlay::take_opened(), open, "told once");
+        assert!(!overlay::take_opened());
+        let gate = controller_gate(true, true, false);
+        assert_eq!((gate.stream, gate.focused), (!open, !open));
+        // "Background controller input" still plays on under it...
+        let gate = controller_gate(true, true, true);
+        assert!(gate.stream);
+        assert!(sc26_live_forwarding_allowed(
+            false,
+            false,
+            false,
+            gate.focused,
+            true
+        ));
         // ...but nothing pressed in the overlay reaches Nightjar's own menus.
         assert_eq!(
-            local_controller_action(Some(Action::Menu), focused).is_some(),
+            local_controller_action(Some(Action::Menu), gate.focused).is_some(),
             !open
         );
-        assert_eq!(local_guide_menu_allowed(true, focused), !open);
-        // An unfocused window never has them, overlay or not.
-        assert!(!overlay::controllers_here(false));
+        assert_eq!(local_guide_menu_allowed(true, gate.focused), !open);
+        // An unfocused window never has them, overlay or not, and a stream without controllers
+        // sends none.
+        assert!(!controller_gate(false, true, false).stream);
+        assert!(!controller_gate(false, true, true).focused);
+        assert!(!controller_gate(true, false, true).stream);
     }
 }
 

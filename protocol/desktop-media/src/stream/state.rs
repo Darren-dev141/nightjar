@@ -415,6 +415,24 @@ pub(super) fn sc26_live_forwarding_allowed(
     !menu_visible && !curtain_down && !virtual_keyboard_open && (focused || background_controllers)
 }
 
+/// Whose a controller event is right now. The window has the input focus or not (`focused`), the
+/// stream sends controllers at all (`sends`), and plays on in the background or not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ControllerGate {
+    /// The event reaches the stream.
+    pub(crate) stream: bool,
+    /// The controllers are this window's, so Nightjar's own actions and menus follow them too.
+    pub(crate) focused: bool,
+}
+
+pub(crate) fn controller_gate(focused: bool, sends: bool, background: bool) -> ControllerGate {
+    let focused = crate::handheld::overlay::controllers_here(focused);
+    ControllerGate {
+        stream: sends && (focused || background),
+        focused,
+    }
+}
+
 /// Whether controller input may trigger local Nightjar actions (Launch Curtain dismiss/exit,
 /// Control Center menu, quit chords, controller-mouse toggle, or held-Guide menu). Local UI
 /// actions always require actual window focus even when `background_controllers` is enabled for

@@ -941,13 +941,12 @@ impl Streaming {
                     // A controller event the input filter applied while the loop waited in the
                     // present: only its action is left.
                     let acted = direct_motion::acted(event);
-                    let focused = crate::handheld::overlay::controllers_here(
+                    let ControllerGate { stream, focused } = controller_gate(
                         SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0,
+                        self.sends_controllers(),
+                        self.settings.background_controllers,
                     );
-                    let allowed = self.facts.role != AppRole::RemoteMonitor
-                        && self.settings.controllers
-                        && (focused || self.settings.background_controllers);
-                    if acted.is_none() && !allowed {
+                    if acted.is_none() && !stream {
                         return;
                     }
                     if launch_curtain::pad_input(kind) && self.curtain_down() && !self.menu_visible

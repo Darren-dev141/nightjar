@@ -255,6 +255,8 @@ mod state;
 mod types;
 
 pub use state::OverlayCaptureState;
+#[cfg(test)]
+pub(crate) use state::controller_gate;
 use state::*;
 use types::*;
 pub use types::{

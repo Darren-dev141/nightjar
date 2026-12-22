@@ -1125,9 +1125,12 @@ fn a_steam_overlay_lets_go_of_what_is_held_and_keeps_its_own_presses() {
             SDL_UpdateJoysticks();
             let mut event: SDL_Event = std::mem::zeroed();
             while SDL_PollEvent(&mut event) {
-                if overlay::controllers_here(true) {
+                if crate::stream::controller_gate(true, true, false).stream {
                     pads.handle(&event, queue);
                 }
+            }
+            if overlay::take_opened() {
+                pads.release(queue);
             }
         };
 
@@ -1138,7 +1141,7 @@ fn a_steam_overlay_lets_go_of_what_is_held_and_keeps_its_own_presses() {
 
         overlay::set_for_test(true);
         let held = queue.len();
-        pads.release(&mut queue);
+        pump(&mut pads, &mut queue);
         assert!(queue.len() > held, "the PC sees them let go");
         assert_eq!((pads.pads[0].buttons, pads.pads[0].ls), (0, (0, 0)));
 
