@@ -505,8 +505,9 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         viewChrome.placeListFooter();
     }
 
-    private void layOutUnderChrome(int left, int top, int right, int bottom) {
-        viewChrome.layOutUnderChrome(left, top, right, bottom);
+    @VisibleForTesting
+    void layOutInFrame(int left, int top, int right, int bottom) {
+        viewChrome.layOutInFrame(left, top, right, bottom);
     }
 
     @Override

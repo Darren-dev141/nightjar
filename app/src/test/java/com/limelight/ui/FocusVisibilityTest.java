@@ -387,14 +387,12 @@ public class FocusVisibilityTest {
             View pcs = LayoutInflater.from(screen.get()).inflate(R.layout.activity_pc_view, content, false);
             content.addView(pcs);
             View add = pcs.findViewById(R.id.manuallyAddPc);
-            assertTrue(add instanceof GlassSurface);
+            assertTrue(add instanceof GlassButton);
             size(add);
-            int capsule = context.getResources().getDimensionPixelSize(R.dimen.glass_capsule);
-            assertEquals(capsule, add.getLayoutParams().height);
-            assertEquals(capsule, add.getMinimumWidth());
+            assertTrue(add.getHeight() >= context.getResources().getDimensionPixelSize(R.dimen.touch_target));
             assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, add.getLayoutParams().width);
-            assertEquals(context.getString(R.string.title_add_pc),
-                    ((android.widget.TextView) add.findViewById(R.id.pc_add_label)).getText().toString());
+            assertEquals(context.getString(R.string.title_add_pc), ((GlassButton) add).getText().toString());
+            assertEquals(context.getString(R.string.title_add_pc), add.getContentDescription().toString());
             assertNull(focusProblem(add));
         }
     }

@@ -99,6 +99,15 @@ public class ScanPulseView extends View {
         invalidate();
     }
 
+    /** For tests: the bird's foot and its middle across, in this view's pixels. */
+    public float birdFoot() {
+        return centerY + step * BIRD / 2f;
+    }
+
+    public float birdMiddle() {
+        return centerX;
+    }
+
     /** Whether the ruby ring moves now. */
     public boolean isPulsing() {
         return shouldRun();
