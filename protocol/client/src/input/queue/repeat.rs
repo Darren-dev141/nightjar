@@ -124,7 +124,11 @@ impl InputQueue {
         out: &mut S,
     ) {
         note_sent(self.frame_warp.as_deref(), event);
-        if self.repeat.is_none() || delivery != Delivery::Reliable || !is_numbered(channel) {
+        // A finger's move or a gyro reading that had to queue is numbered too. Without a number
+        // it could reach the host after the finger's lift, which a datagram brought sooner.
+        let numbered =
+            is_numbered(channel) && (delivery == Delivery::Reliable || self.direct_input.is_some());
+        if self.repeat.is_none() || !numbered {
             out.push_event(event, self.sunshine, channel, delivery);
             return;
         }

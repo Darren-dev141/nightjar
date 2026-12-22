@@ -249,6 +249,39 @@ fn a_trigger_held_halfway_is_not_pulled_again_and_again() {
     assert!(!q.is_empty(), "let go: an event");
 }
 
+/// Fingers and gyro readings that had to wait behind an event travel on its channel. The host
+/// must not take them for news after a datagram already brought what followed.
+#[test]
+fn nothing_on_a_numbered_channel_arrives_after_what_followed_it() {
+    let (mut q, mut pc) = pair(10, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+    let mut out = Vec::new();
+    for (event, x) in [
+        (touch_event::DOWN, 0.1),
+        (touch_event::MOVE, 0.2),
+        (touch_event::UP, 0.3),
+    ] {
+        q.send_controller_touch(0, event, 0, 0, x, 0.1, 1.0)
+            .unwrap();
+    }
+    q.poll(Instant::now(), false, &mut out);
+    q.poll_repeat(Instant::now());
+    let datagram = pc.next().unwrap();
+    let events: Vec<u8> = pc
+        .direct(datagram)
+        .iter()
+        .map(|input| match input {
+            Input::ControllerTouch { event, .. } => *event,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        events,
+        [touch_event::DOWN, touch_event::MOVE, touch_event::UP]
+    );
+    assert_eq!(out.len(), 3);
+    assert_eq!(pc.enet(&out), [], "ENet's copies come second");
+}
+
 #[test]
 fn a_new_report_after_a_confirmation_is_watched_again() {
     let (mut q, mut pc) = pair(8, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
