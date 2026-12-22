@@ -18,6 +18,7 @@ if str(DECKY_DIR) not in sys.path:
 
 import main as decky_main  # noqa: E402
 from nightjar_decky import nightjar  # noqa: E402
+from nightjar_decky.copies import Copy  # noqa: E402
 
 FAKE = Path(__file__).with_name("fake_nightjar.py")
 
@@ -178,6 +179,28 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(self.call("get_shortcut", "u1", "It's 2", "It's 2")["managed_app_id"], 8)
         self.call("save_shortcut", own["key"], None)
         self.assertIsNone(self.call("get_shortcut", "u1", "It's 2", "It's 2")["managed_app_id"])
+
+    def test_a_games_entry_that_starts_another_copy_is_told(self) -> None:
+        def moved() -> str | None:
+            return self.call("get_shortcut", "u1", "app-7")["moved_entry"]
+
+        self.assertIsNone(moved(), "it has no entry")
+        self.call("save_shortcut", "u1/app-7", 8)
+        self.plugin = self.new()
+        self.assertIsNone(moved())
+        self.assertIsNone(self.call("get_shortcut", "u1")["moved_entry"])
+
+        # The player went from the AppImage to the Flatpak.
+        self.plugin._copy = Copy("flatpak", "8.0.3", branch="stable")
+        self.assertEqual(moved(), "u1/app-7")
+        self.assertEqual(self.call("get_shortcut", "u1", "app-7")["exe"], "/usr/bin/flatpak")
+        self.call("save_shortcut", moved(), 8)
+        self.assertIsNone(moved())
+        self.assertEqual(self.call("get_shortcut", "u1", "app-7", "Seven")["managed_app_id"], 8)
+
+        # An id kept without its copy is set right once.
+        (self.home / "settings" / "steam_games.json").write_text('{"u1/app-7": 8}\n', encoding="utf-8")
+        self.assertEqual(moved(), "u1/app-7")
 
     def test_the_shortcut_id_of_older_plugins_is_kept(self) -> None:
         (self.home / "settings").mkdir()

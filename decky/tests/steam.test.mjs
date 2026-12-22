@@ -7,6 +7,7 @@ import {
   launchLibraryEntry,
   launchViaSteamShortcut,
   removeFromLibrary,
+  repointLibraryEntry,
   resetSteamShortcutStateForTests,
   shortcutGameId,
 } from "../src/steam.ts";
@@ -1042,6 +1043,33 @@ test("a renamed entry still starts and a removed one is told from it", async () 
   await removeFromLibrary(101);
   closeLibraryEntry(101);
   assert.equal(done.length, before, "nothing left to touch");
+});
+
+test("an entry of another copy of Nightjar is pointed at the one in use and keeps its name", async () => {
+  const { shortcuts, done } = fakeSteam();
+  const { Apps } = globalThis.SteamClient;
+  Apps.SetShortcutExe = (id, exe) => done.push(["exe", id, exe]);
+  Apps.SetShortcutStartDir = (id, dir) => done.push(["dir", id, dir]);
+  await addToLibrary(gameSpec("Hades"), async () => {}, {});
+  shortcuts.get(101).display_name = "Hades on the PC";
+  done.length = 0;
+  const image = "/home/deck/Applications/Nightjar.AppImage";
+  await repointLibraryEntry(101, {
+    ...gameSpec("Hades"),
+    exe: image,
+    start_dir: "/home/deck/Applications",
+  });
+  assert.deepEqual(await launchLibraryEntry(101), { launched: true, error: null });
+  assert.deepEqual(done, [
+    ["exe", 101, image],
+    ["dir", 101, "/home/deck/Applications"],
+    ["options", 101, "stream u1 Hades"],
+    ["run", shortcutGameId(101)],
+  ]);
+  assert.equal(shortcuts.get(101).display_name, "Hades on the PC");
+  assert.equal(shortcuts.size, 1);
+  delete Apps.SetShortcutExe;
+  await assert.rejects(repointLibraryEntry(101, gameSpec("Hades")), /does not offer shortcuts/);
 });
 
 test("a shortcut that is no non-Steam entry is never removed", async () => {
