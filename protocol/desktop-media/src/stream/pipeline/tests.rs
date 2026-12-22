@@ -403,6 +403,27 @@ fn a_late_termination_of_a_failed_attempt_does_not_end_the_retry() {
 }
 
 #[test]
+fn the_end_of_a_stream_carries_what_the_pc_answered_and_a_lost_connection_does_not() {
+    const REMOVED: &str = "The player removed you from the game";
+    let failed = 0x8000_4005_u32 as i32;
+    let shared = Shared::new(Arc::new(|| {}), 8);
+    let reason = || lock(&shared.host_reason).clone();
+    let end = |code| {
+        let events = Events::answered(shared.clone(), REMOVED);
+        events.connection_terminated(code);
+    };
+    end(failed);
+    assert_eq!(reason().as_deref(), Some(REMOVED));
+    end(-1);
+    assert_eq!(reason(), None);
+    // An earlier attempt's answer does not describe the stream that follows it.
+    let earlier = Events::answered(shared.clone(), REMOVED);
+    shared.next_attempt();
+    earlier.connection_terminated(failed);
+    assert_eq!(reason(), None);
+}
+
+#[test]
 fn every_received_frame_with_a_header_value_counts_for_the_host_processing_average() {
     // No decoder is set up, so nothing is decoded or shown: the count must not depend on that.
     let (mut decoder, shared) = decoder();

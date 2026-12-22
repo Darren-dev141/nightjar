@@ -6,6 +6,11 @@
 //! ignores it, so old hosts and stock clients are unaffected. Every message starts with a
 //! version byte; a newer client may append fields, which an older host ignores.
 
+/// What the PC keeps (`RustHostLastFailure`) for a device it gave up because it no longer heard it,
+/// in these words since Rubylight 6.0.0 at the latest. Nightjar takes it for a lost connection and
+/// reconnects, also with a PC of an older version: these words stay as they are.
+pub const DEVICE_LOST: &str = "the client's control stream timed out";
+
 /// Control-stream message type of [`DisplayCaps`] (client to host).
 pub const DISPLAY_CAPS_MESSAGE_TYPE: u16 = 0x5531;
 /// Encoded size of [`DisplayCaps`].

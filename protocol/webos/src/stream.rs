@@ -339,6 +339,8 @@ struct EventListener {
     http_port: u16,
     /// Asks the PC why it ended the stream.
     client: HostClient,
+    /// What it answered [`Listener::host_failure`].
+    said: Mutex<Option<String>>,
     events: Sender<Event>,
     media: Arc<MediaShared>,
 }
@@ -389,7 +391,12 @@ impl Listener for EventListener {
     }
 
     fn host_failure(&self) -> Option<String> {
-        self.client.detached().server_info_https().ok()?.last_failure
+        let said = self.client.detached().failure_reason();
+        self.said
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone_from(&said);
+        said
     }
 
     fn connection_terminated(&self, error: i32) {
@@ -410,6 +417,15 @@ impl Listener for EventListener {
         if let Some(text) = &text
             && nightjar_policy::launch::host_ended_stream(error)
         {
+            // After a silence the session has asked already.
+            let said = self.said.lock().unwrap_or_else(|p| p.into_inner()).take();
+            if let Some(said) = said {
+                logf!("the PC reported: {said}");
+                return ended(Some(failure_text::with_host_reason(
+                    text.clone(),
+                    Some(&said),
+                )));
+            }
             let (text, client, ended) = (text.clone(), self.client.detached(), ended.clone());
             let told = std::thread::Builder::new()
                 .name("stream-ended".into())
@@ -936,6 +952,10 @@ fn connect(
     stage(en("Finding the PC"));
     let timeline = Arc::new(nightjar_core::session::Timeline::default());
     let (client, mut info) = timeline.step("serverinfo", || client.verify())?;
+    let automatic = request.recovery.is_some();
+    if let Some(text) = failure_text::guest_stays_out(automatic, info.last_failure.as_deref()) {
+        return Err(text.to_owned().into());
+    }
     if request.intent.ask_first && request.names_other_device {
         stage(en("Checking your paired PC…"));
         let pc = client.detached();
@@ -1148,6 +1168,7 @@ fn connect(
         session_id,
         http_port: info.external_port,
         client: client.detached(),
+        said: Mutex::new(None),
         events: events.clone(),
         media: shared.clone(),
     });
@@ -1329,6 +1350,30 @@ pub fn stop(running: Running, quit: Option<(HostClient, Sender<Event>, String)>)
 mod tests {
     use super::*;
     use nightjar_policy::http::AppControl;
+
+    #[test]
+    fn the_end_of_a_stream_shows_what_the_pc_answered_without_asking_again() {
+        let (events, received) = std::sync::mpsc::channel();
+        let listener = EventListener {
+            session_id: 7,
+            http_port: 47989,
+            // Nothing listens here: a second question would have no answer to show.
+            client: HostClient::new_unauthenticated("127.0.0.1", 1, "tv").unwrap(),
+            said: Mutex::new(Some("The player removed you from the game".to_owned())),
+            events,
+            media: MediaShared::new(AudioConfiguration::STEREO, false),
+        };
+        listener.connection_terminated(0x8000_4005_u32 as i32);
+        let Ok(Event::StreamEnded { reason, .. }) = received.recv_timeout(Duration::from_secs(20))
+        else {
+            panic!("the end was not told");
+        };
+        let shown = reason.expect("a reason");
+        assert!(
+            shown.starts_with("The person playing removed you"),
+            "{shown}"
+        );
+    }
     use nightjar_policy::http::MovedTo;
     use std::sync::atomic::AtomicBool;
 

@@ -92,6 +92,7 @@ public class StreamConfiguration {
     private boolean resumeOnly;
     private boolean joinRunning;
     private boolean allowIdleSessionEnd = true;
+    private boolean automaticReconnect;
     private boolean neverReplace;
 
     public static class Builder {
@@ -128,6 +129,12 @@ public class StreamConfiguration {
         /** Joins whatever game the PC runs, also another device's: {@code /resume} starts nothing, and fails when no game runs. */
         public StreamConfiguration.Builder setJoinRunning(boolean joinRunning) {
             config.joinRunning = joinRunning;
+            return this;
+        }
+
+        /** Nobody pressed anything: a lost stream comes back by itself. */
+        public StreamConfiguration.Builder setAutomaticReconnect(boolean automaticReconnect) {
+            config.automaticReconnect = automaticReconnect;
             return this;
         }
 
@@ -465,6 +472,10 @@ public class StreamConfiguration {
 
     public boolean isJoinRunning() {
         return joinRunning;
+    }
+
+    public boolean isAutomaticReconnect() {
+        return automaticReconnect;
     }
 
     public boolean isIdleSessionEndAllowed() {

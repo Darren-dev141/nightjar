@@ -23,6 +23,7 @@ import com.limelight.computers.HostNotices;
 import com.limelight.computers.HostPackedModes;
 import com.limelight.computers.InternetPlay;
 import com.limelight.nativeapi.KnownCapabilities;
+import com.limelight.nativeapi.NativeGuests;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -376,6 +377,16 @@ final class NvConnectionPreflight {
         return h;
     }
 
+    /**
+     * The text of a reconnect that ends before it asks the PC to resume, or 0: the PC says
+     * ({@code RustHostLastFailure}) that the player or the game ended this guest's place while the
+     * connection was lost. A person who presses may ask to join again, as the PC's settings say.
+     */
+    static int guestStaysOut(StreamConfiguration config, String hostLastFailure) {
+        return config.isAutomaticReconnect() && NativeGuests.ended(hostLastFailure)
+                ? NativeGuests.noticeText(hostLastFailure) : 0;
+    }
+
     static boolean startApp(NvConnection conn, VideoDecoderRenderer renderer)
             throws XmlPullParserException, IOException, InterruptedException {
         Context appContext = conn.appContext;
@@ -422,6 +433,11 @@ final class NvConnectionPreflight {
         }
         if (h.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
             conn.reportStartupFailure(R.string.startup_not_paired);
+            return false;
+        }
+        int stayOut = guestStaysOut(context.streamConfig, details.hostLastFailure);
+        if (stayOut != 0) {
+            conn.reportStartupFailure(stayOut);
             return false;
         }
         NvApp app = context.streamConfig.getApp();
