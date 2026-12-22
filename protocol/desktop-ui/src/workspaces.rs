@@ -11,7 +11,7 @@ use rubylight_native_api::workspace::{Template, Workspace};
 
 use crate::strings::{en, tr};
 use crate::theme::*;
-use crate::ui::{design_tokens as t, glass, glass_behind, lift_shapes};
+use crate::ui::{design_tokens as t, glass, glass_behind, lift_shapes, spinner_turn};
 
 const MAX_PANEL_WIDTH: f32 = t::LAYOUT_SETTINGS_MAX_WIDTH;
 const NARROW_WIDTH: f32 = 480.0;
@@ -1153,13 +1153,12 @@ fn count_stat(ui: &mut Ui, label: &str, value: u32) {
 fn status_spinner(ui: &mut Ui, radius: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(radius * 2.0), Sense::hover());
     let still = ui.style().animation_time <= 0.0;
-    let time = if still {
+    let start = if still {
         0.0
     } else {
-        ui.input(|i| i.time) as f32
+        spinner_turn(ui.input(|i| i.time))
     };
     let center = rect.center();
-    let start = time * 4.0;
     let points: Vec<egui::Pos2> = (0..=24)
         .map(|index| {
             let angle = start + index as f32 / 24.0 * std::f32::consts::PI * 1.4;

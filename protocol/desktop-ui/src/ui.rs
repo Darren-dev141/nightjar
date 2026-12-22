@@ -91,7 +91,7 @@ pub use widgets::{Combo, Tone};
 pub(crate) use widgets::{
     DIALOG_MARGIN, ToTop, column, focus_ring, focus_ring_around, glass_behind, group_row,
     lift_shapes, name_for_readers, page_scroll_from, pin_key, pin_slots, primary_button,
-    quiet_button, round_button, row, section, toggle,
+    quiet_button, round_button, row, section, spinner_turn, toggle,
 };
 /// The TV's warning for a stream above what its decoder is known to keep up with.
 pub mod tv_stream {
