@@ -417,6 +417,12 @@ pub const fn vt_actual_format_matches(requested: VtPixelFormat, actual_fourcc: u
 const VT_TRC_PQ: i32 = 16;
 const VT_TRC_HLG: i32 = 18;
 
+/// Whether an AV1 session is told the stream's `color` (CICP primaries, transfer, matrix): an HDR
+/// one everywhere, an SDR one on iPhone Duo (`foldable`) alone, where it was tried.
+pub const fn tells_av1_color(color: [u8; 3], foldable: bool) -> bool {
+    foldable || matches!(color[1] as i32, VT_TRC_PQ | VT_TRC_HLG)
+}
+
 /// How the presenter shows one direct VideoToolbox picture, decided from the buffer's own
 /// stored format ([`VtFrameMeta::pixel_format`]), transfer and renderer kind: the SDL
 /// texture wrap every 4:2:0 picture takes, the Metal biplanar presenter an SDR native
@@ -1202,7 +1208,7 @@ pub mod native {
     use super::{
         VtCodec, VtColorInfo, VtDynamicMetadata, VtPixelFormat, ZeroReorderQueue,
         extract_av1c_config, extract_h264_parameter_sets, extract_hevc_parameter_sets,
-        is_vt_session_invalidated, prepare_sample,
+        is_vt_session_invalidated, prepare_sample, tells_av1_color,
     };
 
     /// Failure submitting an access unit to `VTDecompressionSessionDecodeFrame`.
@@ -1648,8 +1654,9 @@ pub mod native {
                         .unwrap_or(height);
                     // VideoToolbox does not read the colour from an AV1 stream: without a colour in
                     // the format description it marks every picture as SDR (BT.601 or BT.709), so an
-                    // HDR stream was drawn gray. Told on iPhone Duo only so far; null leaves it out.
-                    let color = if crate::ios_bridge::known_foldable() {
+                    // HDR stream was drawn gray. Null leaves the colour out.
+                    let color = if tells_av1_color(av1c.color, crate::ios_bridge::known_foldable())
+                    {
                         av1c.color.as_ptr()
                     } else {
                         std::ptr::null()
