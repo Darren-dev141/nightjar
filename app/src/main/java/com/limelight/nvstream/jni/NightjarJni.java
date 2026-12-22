@@ -149,6 +149,8 @@ public final class NightjarJni {
 
     public static native boolean hostSaidGoodbye();
 
+    public static native boolean hostGaveUp();
+
     public static native String getHostAddress();
 
     public static native long hostLossWatchCreate();

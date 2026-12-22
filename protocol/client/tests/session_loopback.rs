@@ -7,6 +7,8 @@
 
 #[path = "session_loopback/dolby_ss.rs"]
 mod dolby_ss;
+#[path = "session_loopback/dropout.rs"]
+mod dropout;
 #[path = "session_loopback/host.rs"]
 mod host;
 #[path = "session_loopback/media.rs"]

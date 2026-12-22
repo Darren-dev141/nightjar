@@ -498,6 +498,12 @@ impl Listener for Events {
         }
     }
 
+    fn host_failure(&self) -> Option<String> {
+        let client = lock(&self.shared.host_client).clone()?;
+        // The app may cancel this client's requests as it leaves the stream.
+        client.detached().server_info_https().ok()?.last_failure
+    }
+
     fn control_event(&self, event: ControlEvent) {
         self.shared.notify(Notice::Control(event));
     }

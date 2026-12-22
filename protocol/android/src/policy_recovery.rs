@@ -498,6 +498,16 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_exitHos
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_exitCodeAfterSilence(
+    mut env: JNIEnv,
+    _: JClass,
+    reason: JString,
+) -> jint {
+    let reason = native_api::string(&mut env, &reason);
+    launch::code_after_silence(reason.as_deref())
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_exitRefusedInHandshake(
     mut env: JNIEnv,
     _: JClass,

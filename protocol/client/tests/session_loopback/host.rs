@@ -2,7 +2,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -183,6 +183,8 @@ pub(crate) struct FakeHost {
     pub(crate) input_arrivals: Arc<Mutex<Vec<Instant>>>,
     pub(crate) control_disconnected: Arc<AtomicBool>,
     pub(crate) terminate: Arc<AtomicBool>,
+    /// The reason `terminate` ends the stream with; 0x80030023 ends gracefully.
+    pub(crate) reason: Arc<AtomicU32>,
     /// The roaming payloads the control port received, opened, with their senders.
     pub(crate) roaming: Arc<Mutex<Vec<(SocketAddr, Payload)>>>,
     /// The control stream stops servicing ENet while set.
@@ -368,6 +370,8 @@ fn start_host_options(
     let arrivals = input_arrivals.clone();
     let control_disconnected = Arc::new(AtomicBool::new(false));
     let terminate = Arc::new(AtomicBool::new(false));
+    let reason = Arc::new(AtomicU32::new(0x8003_0023));
+    let ends_with = reason.clone();
     let roamed = Arc::new(Mutex::new(Vec::new()));
     let silent = Arc::new(AtomicBool::new(false));
     let feedback_reports = Arc::new(Mutex::new(Vec::new()));
@@ -459,12 +463,12 @@ fn start_host_options(
                 && terminating.swap(false, Ordering::SeqCst)
             {
                 sequence += 1;
-                // 0x0109 with a four-byte reason: 0x80030023 ends gracefully.
+                // 0x0109 with a four-byte reason.
                 let datagram = encrypted_control(
                     &KEY,
                     sequence,
                     0x0109,
-                    &0x8003_0023u32.to_be_bytes(),
+                    &ends_with.load(Ordering::SeqCst).to_be_bytes(),
                     true,
                 )
                 .unwrap();
@@ -552,6 +556,7 @@ fn start_host_options(
         input_arrivals,
         control_disconnected,
         terminate,
+        reason,
         roaming: roamed,
         silent,
         media,

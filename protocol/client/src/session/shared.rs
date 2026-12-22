@@ -24,6 +24,9 @@ pub(crate) struct Shared {
     pub(super) listener: Arc<dyn Listener>,
     pub(super) stopping: Arc<AtomicBool>,
     terminated: AtomicBool,
+    /// The termination is the PC's, from a long silence: the PC is asked for its reason
+    /// ([`Shared::host_gave_up`]).
+    gave_up: AtomicBool,
     /// A termination that came while [`super::Session::start`] still ran, held until it returns: a
     /// failed start reports only its stage failure, a started one reports the termination
     /// after [`Listener::connection_started`].
@@ -57,6 +60,27 @@ pub(super) struct HostWatch {
     pub(super) gateway: Arc<dyn Fn(IpAddr) -> Option<IpAddr> + Send + Sync>,
 }
 
+/// How long a reconnect waits for the PC's reason ([`Listener::host_failure`]). The network is only
+/// just back, and a PC that does not answer is reconnected to as after any lost connection.
+pub(super) const HOST_FAILURE_WAIT: Duration = Duration::from_secs(3);
+
+/// The code of a stream the PC ended in a long silence, after asking the PC for its reason.
+fn code_after_silence(listener: &Arc<dyn Listener>) -> i32 {
+    let (sender, answer) = std::sync::mpsc::channel();
+    let asked = listener.clone();
+    // Ends on its own when the PC takes longer.
+    let _ = std::thread::Builder::new()
+        .name("HostFailure".into())
+        .spawn(move || {
+            let _ = sender.send(asked.host_failure());
+        });
+    let reason = answer.recv_timeout(HOST_FAILURE_WAIT).ok().flatten();
+    if let Some(reason) = &reason {
+        listener.log(&format!("The PC reported: {reason}"));
+    }
+    nightjar_policy::launch::code_after_silence(reason.as_deref())
+}
+
 enum StartGate {
     Starting(Option<i32>),
     Started,
@@ -72,6 +96,7 @@ impl Shared {
             listener,
             stopping: Arc::new(AtomicBool::new(false)),
             terminated: AtomicBool::new(false),
+            gave_up: AtomicBool::new(false),
             start_gate: Mutex::new(StartGate::Starting(None)),
             network_priority,
             decode_priority: priority::decode_priority_switch(decode_priority),
@@ -86,6 +111,14 @@ impl Shared {
     /// Counts a received video or audio datagram toward [`super::Session::wire_bytes`].
     pub(crate) fn received(&self, bytes: usize) {
         self.wire_bytes.fetch_add(bytes as u64, Ordering::Relaxed);
+    }
+
+    /// [`Shared::terminate`] for a PC that ended the stream in a long silence
+    /// ([`ControlHandle::gave_up`]): before the report the PC is asked whether it only lost this
+    /// device.
+    pub(super) fn host_gave_up(&self, code: i32) {
+        self.gave_up.store(true, Ordering::SeqCst);
+        self.terminate(code);
     }
 
     /// Reports a termination once, on its own thread, unless the session is stopping. While
@@ -105,7 +138,9 @@ impl Shared {
 
     fn report_terminated(&self, code: i32) {
         let listener = self.listener.clone();
-        let watch = (code == error::DISCONNECTED)
+        let gave_up = code == error::DISCONNECTED && self.gave_up.load(Ordering::SeqCst);
+        // A PC that said why it ended the stream did not close its server.
+        let watch = (code == error::DISCONNECTED && !gave_up)
             .then(|| self.host_watch.lock().unwrap_or_else(|p| p.into_inner()).clone())
             .flatten()
             .filter(|w| w.control.said_goodbye());
@@ -124,6 +159,14 @@ impl Shared {
                         &|line| listener.log(line),
                     )
                 });
+                if stopping.load(Ordering::SeqCst) {
+                    return;
+                }
+                let code = if gave_up {
+                    code_after_silence(&listener)
+                } else {
+                    code
+                };
                 if stopping.load(Ordering::SeqCst) {
                     return;
                 }

@@ -1,5 +1,7 @@
 //! Unit tests for session configuration, startup helpers, termination gating and stages.
 
+use std::sync::atomic::AtomicUsize;
+
 use super::shared::{first_outcome, rtsp_error_code};
 use super::start::{
     decide_location, microphone_wanted, open_microphone_socket, ping_audio_after_play,
@@ -227,6 +229,73 @@ fn stopping_suppresses_held_and_late_termination_callbacks() {
     );
 }
 
+/// A PC that answers `reason` after `delay` when asked why it ended the stream.
+struct Reasoned {
+    reason: Option<&'static str>,
+    delay: Duration,
+    asked: AtomicUsize,
+    terminated: Mutex<std::sync::mpsc::Sender<i32>>,
+}
+
+impl Listener for Reasoned {
+    fn connection_terminated(&self, error: i32) {
+        let _ = self.terminated.lock().unwrap().send(error);
+    }
+
+    fn host_failure(&self) -> Option<String> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(self.delay);
+        self.reason.map(str::to_owned)
+    }
+}
+
+/// The code an app hears, and how often the PC was asked, when a stream ends with a lost
+/// connection; `gave_up`: because the PC ended it in a long silence.
+fn told_after_a_silence(reason: Option<&'static str>, delay: Duration, gave_up: bool) -> (i32, usize) {
+    let (sender, terminated) = std::sync::mpsc::channel();
+    let app = Arc::new(Reasoned {
+        reason,
+        delay,
+        asked: AtomicUsize::new(0),
+        terminated: Mutex::new(sender),
+    });
+    let shared = Shared::new(app.clone(), true, false);
+    shared.started();
+    if gave_up {
+        shared.host_gave_up(error::DISCONNECTED);
+    } else {
+        shared.terminate(error::DISCONNECTED);
+    }
+    let code = terminated.recv_timeout(Duration::from_secs(10)).expect("the end is told");
+    (code, app.asked.load(Ordering::SeqCst))
+}
+
+#[test]
+fn a_removed_guest_stays_out_after_a_dropout_and_a_lost_device_comes_back() {
+    let now = Duration::ZERO;
+    let lost = Some("the client's control stream timed out");
+    let removed = Some("The player removed you from the game");
+    assert_eq!(told_after_a_silence(removed, now, true), (error::HOST_FAILED, 1));
+    let expired = Some("Your time as a guest in this game ended");
+    assert_eq!(told_after_a_silence(expired, now, true), (error::HOST_FAILED, 1));
+    let capture = Some("the capture failed: the display went away");
+    assert_eq!(told_after_a_silence(capture, now, true), (error::HOST_FAILED, 1));
+    assert_eq!(told_after_a_silence(lost, now, true), (error::DISCONNECTED, 1));
+    // An app or a PC without an answer.
+    assert_eq!(told_after_a_silence(None, now, true), (error::DISCONNECTED, 1));
+    // Any other lost connection asks nothing.
+    assert_eq!(told_after_a_silence(removed, now, false), (error::DISCONNECTED, 0));
+}
+
+#[test]
+fn a_reconnect_does_not_wait_for_a_pc_that_answers_late() {
+    let started = Instant::now();
+    let late = shared::HOST_FAILURE_WAIT + Duration::from_secs(4);
+    let removed = Some("The player removed you from the game");
+    assert_eq!(told_after_a_silence(removed, late, true), (error::DISCONNECTED, 1));
+    assert!(started.elapsed() < late, "{:?}", started.elapsed());
+}
+
 struct TrackedAudio {
     stopped: Arc<AtomicBool>,
     cleaned: Arc<AtomicBool>,
@@ -302,7 +371,6 @@ impl VideoDecoder for TrackedVideo {
 
 #[test]
 fn spawn_cleanup_guards_clean_up_only_when_not_taken() {
-    use std::sync::atomic::AtomicUsize;
 
     // Unstarted video decoder guard dropped (e.g. thread spawn failure) runs stop + cleanup once.
     let v_stops = Arc::new(AtomicUsize::new(0));

@@ -388,6 +388,10 @@ impl Listener for EventListener {
         logf!("stage {} failed: {error}", stage.name());
     }
 
+    fn host_failure(&self) -> Option<String> {
+        self.client.detached().server_info_https().ok()?.last_failure
+    }
+
     fn connection_terminated(&self, error: i32) {
         logf!("the stream ended with code {error}");
         let (events, session_id) = (self.events.clone(), self.session_id);

@@ -8,6 +8,7 @@ package com.limelight;
 
 import android.app.Application;
 
+import com.limelight.GameRecoveryTestSupport.GaveUpBridge;
 import com.limelight.GameRecoveryTestSupport.RecoveryBridge;
 import com.limelight.nvstream.jni.MoonBridge;
 
@@ -19,6 +20,9 @@ import org.robolectric.annotation.Config;
 
 import static com.limelight.GameRecoveryTestSupport.*;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29, application = Application.class)
@@ -104,6 +108,82 @@ public class GameTerminationFlowTest {
             }
             assertEquals(game.getString(R.string.stream_ended_by_pc_error, "0x80004005"),
                     GameTerminationFlow.terminationMessage(game, 0x80004005));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** The stream as the PC, silent for a while, ended it; asked why, it answers {@code reason}. */
+    private static Game endedInASilence(String reason, java.util.concurrent.atomic.AtomicInteger asked) {
+        Game game = establishedGame();
+        game.conn = new MuteConnection() {
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
+            @Override public String hostFailureReason() {
+                asked.incrementAndGet();
+                return reason;
+            }
+        };
+        game.connectionTerminated(-1);
+        return game;
+    }
+
+    /** A guest the player removed while the network was away stays out, and reads why. */
+    @Test
+    @Config(shadows = GaveUpBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aGuestRemovedInADropoutDoesNotComeBack() {
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        Game game = endedInASilence("The player removed you from the game", asked);
+        try {
+            assertNull("nothing reconnects", game.pendingRecovery);
+            assertNotNull(game.streamMenu);
+            assertEquals(game.getString(R.string.guest_removed), game.streamRecovery.lastFailureCause);
+            assertEquals(1, asked.get());
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** So does any other failure of the PC's own: its reason is shown. */
+    @Test
+    @Config(shadows = GaveUpBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aFailureOfThePcInADropoutKeepsItsReason() {
+        String reason = "the capture failed: the display went away";
+        Game game = endedInASilence(reason, new java.util.concurrent.atomic.AtomicInteger());
+        try {
+            assertNull("nothing reconnects", game.pendingRecovery);
+            String cause = game.streamRecovery.lastFailureCause;
+            assertTrue(cause, cause.contains(game.getString(R.string.host_failure_reason, reason)));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** A PC that only lost this device, or does not answer, is reconnected to. */
+    @Test
+    @Config(shadows = GaveUpBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aDeviceThePcOnlyLostReconnects() {
+        for (String reason : new String[] {"the client's control stream timed out", null}) {
+            java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+            Game game = endedInASilence(reason, asked);
+            try {
+                assertNotNull("reconnects: " + reason, game.pendingRecovery);
+                assertNull(game.streamMenu);
+                assertEquals(1, asked.get());
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** Any other lost connection reconnects without that question. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void anOrdinaryLostConnectionDoesNotAskForAReason() {
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        Game game = endedInASilence("The player removed you from the game", asked);
+        try {
+            assertNotNull(game.pendingRecovery);
+            assertEquals(0, asked.get());
         } finally {
             cleanupRecovery(game);
         }

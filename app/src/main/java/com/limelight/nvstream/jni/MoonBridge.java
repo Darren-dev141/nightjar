@@ -1056,6 +1056,11 @@ public class MoonBridge implements MoonBridgeConstants {
         return NightjarJni.isAvailable() && NightjarJni.hostSaidGoodbye();
     }
 
+    /** Whether the PC ended this session's stream in a long silence, which is reported as a lost connection. */
+    public static boolean hostGaveUp() {
+        return NightjarJni.isAvailable() && NightjarJni.hostGaveUp();
+    }
+
     /** The address the running stream connected to (as text, no DNS), or null without one. */
     public static String getHostAddress() {
         return NightjarJni.isAvailable() ? NightjarJni.getHostAddress() : null;

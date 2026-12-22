@@ -55,6 +55,18 @@ final class GameRecoveryTestSupport {
         @Implementation public static int getPortFlagsFromTerminationErrorCode(int errorCode) { return 0; }
     }
 
+    /** The PC ended the stream in a long silence. */
+    @Implements(value = MoonBridge.class, isInAndroidSdk = false)
+    public static class GaveUpBridge {
+        @Implementation protected static void __staticInitializer__() {}
+        @Implementation public static boolean hostGaveUp() { return true; }
+        @Implementation public static int testClientConnectivity(String server, int port, int portFlags) { return 0; }
+        @Implementation public static String stringifyPortFlags(int portFlags, String separator, int httpPort) {
+            return Integer.toString(portFlags);
+        }
+        @Implementation public static int getPortFlagsFromTerminationErrorCode(int errorCode) { return 0; }
+    }
+
     /** A network whose test finds the streaming ports blocked. */
     @Implements(value = MoonBridge.class, isInAndroidSdk = false)
     public static class BlockedPortsBridge {

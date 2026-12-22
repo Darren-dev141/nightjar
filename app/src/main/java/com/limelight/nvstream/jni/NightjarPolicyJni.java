@@ -266,6 +266,7 @@ public final class NightjarPolicyJni {
     public static native boolean exitTerminationNeedsAction(int errorCode, boolean portTestBlocked,
                                                               boolean networkGraceGaveUp, boolean recoveryExhausted);
     public static native boolean exitHostEndedStream(int errorCode);
+    public static native int exitCodeAfterSilence(String reason);
     public static native boolean exitRefusedInHandshake(String stage);
 
     public static native int inputOnlyMode(boolean anyHostEnabled, boolean remoteSessionTiles, boolean hostListsInputOnly);

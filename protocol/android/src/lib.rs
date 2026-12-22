@@ -300,6 +300,19 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_hostSaidGoodb
     }
 }
 
+/// Whether the PC ended the Rust engine's stream in a long silence, reported as a lost connection.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_hostGaveUp(
+    _: JNIEnv,
+    _: JClass,
+) -> jboolean {
+    if engine::with_session(false, |s| s.host_gave_up()) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
 /// [`nightjar_core::connectivity::test_client_connectivity`] for the connection test dialogs:
 /// the flags of the ports that did not answer, 0 for none, -1 (`ML_TEST_RESULT_INCONCLUSIVE`)
 /// when the test could not run. Blocks for up to three seconds.

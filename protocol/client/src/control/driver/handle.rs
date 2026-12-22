@@ -162,6 +162,8 @@ pub(super) struct Shared {
     pub(super) rtt: Mutex<Option<(Duration, Duration)>>,
     /// The connection ended with the host's disconnect ([`ControlHandle::said_goodbye`]).
     pub(super) goodbye: AtomicBool,
+    /// The host gave this device up in a silence ([`ControlHandle::gave_up`]).
+    pub(super) gave_up: AtomicBool,
     /// Both sides have roaming on.
     pub(super) roaming: bool,
     /// PROBE flags of a [`ControlHandle::network_changed`] the control thread has not taken.
@@ -286,6 +288,13 @@ impl ControlHandle {
     /// reason), rather than going silent past the timeout.
     pub fn said_goodbye(&self) -> bool {
         self.shared.goodbye.load(Ordering::SeqCst)
+    }
+
+    /// Whether the host said, just back from a long silence, that the stream failed. That is
+    /// reported as a lost connection; the host knows whether it ended for another reason
+    /// ([`nightjar_policy::launch::code_after_silence`]).
+    pub fn gave_up(&self) -> bool {
+        self.shared.gave_up.load(Ordering::SeqCst)
     }
 
     /// Whether input is held back because the host has been silent through a grace period.
@@ -431,6 +440,7 @@ mod tests {
                 contact_lost: Arc::new(AtomicBool::new(false)),
                 rtt: Mutex::new(None),
                 goodbye: AtomicBool::new(false),
+                gave_up: AtomicBool::new(false),
                 roaming: true,
                 roam_request: Mutex::new(None),
                 roam_held: AtomicBool::new(false),

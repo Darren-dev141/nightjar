@@ -169,8 +169,8 @@ fn termination_followed_by_disconnect_now_keeps_the_reason() {
 }
 
 /// How a stream ends when the host says `reason` after it was away for `away`, then back for
-/// `back`.
-fn ended_after_a_dropout(reason: u32, away: Duration, back: Duration) -> Outcome {
+/// `back`, and whether the host counts as having given the device up.
+fn ended_after_a_dropout(reason: u32, away: Duration, back: Duration) -> (Outcome, bool) {
     let mut host = TestHost::new();
     let (client, handle) = connect_to(&mut host);
     handle.with_session(|session| session.frame_seen(1, Instant::now()));
@@ -193,7 +193,7 @@ fn ended_after_a_dropout(reason: u32, away: Duration, back: Duration) -> Outcome
         host.pump();
         thread::sleep(Duration::from_millis(1));
     }
-    running.join().unwrap()
+    (running.join().unwrap(), handle.gave_up())
 }
 
 /// A dropout a little longer than the host waits for a device: its message that it gave the device
@@ -227,7 +227,7 @@ fn a_host_that_gave_the_device_up_in_a_dropout_is_a_lost_connection() {
         for (run, reason, away, back, expected) in runs {
             assert_eq!(
                 run.join().unwrap(),
-                Outcome::Terminated(expected),
+                (Outcome::Terminated(expected), expected == -1),
                 "{reason:#x} after {away:?} away and {back:?} back"
             );
         }
