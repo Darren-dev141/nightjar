@@ -14,6 +14,7 @@ import android.Manifest;
 import android.app.Application;
 import android.content.Context;
 import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.preference.Preference;
 import android.preference.PreferenceManager;
@@ -32,6 +33,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.AudioDeviceInfoBuilder;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -62,8 +64,12 @@ public class MicPermissionRowTest {
         givenBack.clear();
         MicrophoneHandBackTest.nothingRuns();
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
-        shadowOf((AudioManager) app.getSystemService(Context.AUDIO_SERVICE)).setOutputDevices(List.of(
-                AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLE_HEADSET).build()));
+        AudioDeviceInfo earbuds = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLE_HEADSET).build();
+        // Settings reads the channels too; Android always has these lists, the builder leaves them out.
+        Object port = ReflectionHelpers.getField(earbuds, "mPort");
+        ReflectionHelpers.setField(port, "mChannelMasks", new int[] {AudioFormat.CHANNEL_OUT_STEREO});
+        ReflectionHelpers.setField(port, "mChannelIndexMasks", new int[0]);
+        shadowOf((AudioManager) app.getSystemService(Context.AUDIO_SERVICE)).setOutputDevices(List.of(earbuds));
         forwarding(true);
     }
 

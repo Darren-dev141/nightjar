@@ -367,6 +367,7 @@ pub(in crate::ui) const MAIN_KEYS: [(&str, &[&str]); SECTION_COUNT] = [
             "checkbox_spatial_sound",
             "checkbox_host_audio",
             "checkbox_enable_mic",
+            "mic_permission_hand_back",
             "checkbox_mic_button",
         ],
     ),
