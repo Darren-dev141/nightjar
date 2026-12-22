@@ -200,7 +200,7 @@
     <string name="title_checkbox_host_audio">保持電腦播放音訊</string>
     <string name="title_unlock_fps">顯示所有影格速率</string>
     <string name="title_checkbox_disable_warnings">隱藏連線警告</string>
-    <string name="summary_checkbox_disable_warnings">在網路已調校完成後隱藏串流內的連線不佳橫幅。</string>
+    <string name="summary_checkbox_disable_warnings">隱藏串流期間的通知，例如連線不佳或本次串流無法使用的設定。畫面或聲音異常時，可關閉此項以查看通知。</string>
     <string name="title_video_format">視訊轉碼器</string>
     <string name="summary_video_format">視訊壓縮格式。除非畫面停住，否則請維持自動；若需要最佳相容性，可嘗試 H.264。</string>
     <string name="pyrowave_ready">這支手機已可使用。需要電腦支援。</string>

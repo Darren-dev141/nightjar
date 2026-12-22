@@ -1333,7 +1333,6 @@
 ["Internet (forwarded port)", "Internet (przekierowany port)"]
 ["Internet (direct path)", "Internet (bezpośrednia ścieżka)"]
 ["Hide connection warnings", "Ukryj ostrzeżenia o połączeniu"]
-["Hides in-stream poor connection banners once your network is already tuned.", "Ukrywa komunikaty o słabym połączeniu w trakcie strumienia, gdy sieć jest już skonfigurowana."]
 ["Mirror the stream onto a connected second screen (audio and controllers stay on the main screen). Requires PC support.", "Klonuj strumień na podłączony drugi ekran (dźwięk i kontrolery zostają na głównym ekranie). Wymaga wsparcia komputera."]
 ["Video resolution sent to the second screen.", "Rozdzielczość wideo wysyłana na drugi ekran."]
 ["Allows input-only sessions on PCs that lack native Remote Input by using a tiny (<1 Mbps) background stream.", "Umożliwia sesje samego sterowania na komputerach bez natywnego Remote Input za pomocą minimalnego strumienia w tle (<1 Mb/s)."]
@@ -3024,3 +3023,4 @@
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "Przechwycony przekazuje, o ile przesuwa się mysz lub pilot, czego oczekują gry. Wskaźnik pulpitu ustawia wskaźnik komputera tam, gdzie wskazujesz, na pulpit i do menu."]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "Wybierz, co otwiera się przy uruchomieniu: ekran Start z grami albo lista komputerów."]
 ["Save the last stream’s timings as a CSV file.", "Zapisuje pomiary czasu ostatniego strumienia jako plik CSV."]
+["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "Ukrywa powiadomienia podczas strumienia, np. o słabym połączeniu lub ustawieniu, którego ten strumień nie mógł użyć. Wyłącz, aby je widzieć, gdy obraz lub dźwięk szwankuje."]

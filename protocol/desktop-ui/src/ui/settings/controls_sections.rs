@@ -967,7 +967,7 @@ pub(super) fn draw_controls_sections(
         rows,
         &["hide_connection_warnings"],
         "Hide connection warnings",
-        "Hides in-stream poor connection banners once your network is already tuned.",
+        "Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.",
         |ui, s| toggle(ui, &mut s.hide_connection_warnings),
     );
     rows.group("");

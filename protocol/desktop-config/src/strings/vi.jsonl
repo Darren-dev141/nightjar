@@ -1333,7 +1333,6 @@
 ["Internet (forwarded port)", "Internet (cổng đã chuyển tiếp)"]
 ["Internet (direct path)", "Internet (đường trực tiếp)"]
 ["Hide connection warnings", "Ẩn cảnh báo kết nối"]
-["Hides in-stream poor connection banners once your network is already tuned.", "Ẩn thông báo kết nối yếu trong luồng khi mạng của bạn đã được tinh chỉnh sẵn."]
 ["Mirror the stream onto a connected second screen (audio and controllers stay on the main screen). Requires PC support.", "Phản chiếu luồng sang màn hình thứ hai đang kết nối (âm thanh và tay cầm vẫn ở màn hình chính). Cần PC hỗ trợ."]
 ["Video resolution sent to the second screen.", "Độ phân giải video gửi tới màn hình thứ hai."]
 ["Allows input-only sessions on PCs that lack native Remote Input by using a tiny (<1 Mbps) background stream.", "Cho phép phiên chỉ truyền đầu vào trên PC thiếu Remote Input gốc bằng một luồng nền rất nhỏ (<1 Mbps)."]
@@ -3024,3 +3023,4 @@
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "Đã chiếm gửi quãng di chuyển của chuột hoặc điều khiển từ xa, đúng như trò chơi cần. Con trỏ máy tính đặt con trỏ của PC vào nơi bạn chỉ, dành cho màn hình nền và menu."]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "Chọn màn hình mở ra khi khởi động: Trang chủ với các trò chơi hoặc danh sách PC của bạn."]
 ["Save the last stream’s timings as a CSV file.", "Lưu số liệu thời gian của stream gần nhất thành tệp CSV."]
+["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "Ẩn các thông báo trong lúc stream, chẳng hạn kết nối kém hoặc cài đặt mà stream này không dùng được. Tắt đi để thấy chúng khi hình hoặc tiếng có vấn đề."]

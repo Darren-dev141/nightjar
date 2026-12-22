@@ -1333,7 +1333,6 @@
 ["Internet (forwarded port)", "Internet (porta inoltrata)"]
 ["Internet (direct path)", "Internet (percorso diretto)"]
 ["Hide connection warnings", "Nascondi avvisi di connessione"]
-["Hides in-stream poor connection banners once your network is already tuned.", "Nasconde gli avvisi di connessione debole durante lo stream quando la tua rete è già ottimizzata."]
 ["Mirror the stream onto a connected second screen (audio and controllers stay on the main screen). Requires PC support.", "Duplica lo stream su un secondo schermo collegato (audio e controller restano sullo schermo principale). Richiede supporto sul PC."]
 ["Video resolution sent to the second screen.", "Risoluzione video inviata al secondo schermo."]
 ["Allows input-only sessions on PCs that lack native Remote Input by using a tiny (<1 Mbps) background stream.", "Consente sessioni di solo input su PC privi di Remote Input nativo usando un piccolo stream in background (<1 Mbps)."]
@@ -3024,3 +3023,4 @@
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "Catturato trasmette di quanto si muove il mouse o il telecomando, come si aspettano i giochi. Puntatore del desktop porta il puntatore del PC dove punti, per il desktop e i menu."]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "Scegli cosa si apre all’avvio: la Home con i tuoi giochi o l’elenco dei tuoi PC."]
 ["Save the last stream’s timings as a CSV file.", "Salva i tempi dell’ultimo stream in un file CSV."]
+["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "Nasconde gli avvisi durante lo stream, ad esempio una connessione debole o un’impostazione che questo stream non ha potuto usare. Disattivala per vederli quando qualcosa non si vede o non si sente bene."]

@@ -200,7 +200,7 @@
     <string name="title_checkbox_host_audio">Manter áudio no PC</string>
     <string name="title_unlock_fps">Mostrar todas as taxas de quadros</string>
     <string name="title_checkbox_disable_warnings">Ocultar avisos de conexão</string>
-    <string name="summary_checkbox_disable_warnings">Oculta avisos de conexão ruim durante a transmissão quando sua rede já está ajustada.</string>
+    <string name="summary_checkbox_disable_warnings">Oculta avisos durante a transmissão, como uma conexão ruim ou um ajuste que esta transmissão não pôde usar. Desative para vê-los quando a imagem ou o som não estiver certo.</string>
     <string name="title_video_format">Codec de vídeo</string>
     <string name="summary_video_format">Formato de compressão de vídeo. Deixe em Automático, a menos que o vídeo trave; tente H.264 para maior compatibilidade.</string>
     <string name="pyrowave_ready">Pronto neste celular. Requer suporte do PC.</string>

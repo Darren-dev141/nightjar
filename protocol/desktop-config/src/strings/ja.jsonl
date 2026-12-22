@@ -1333,7 +1333,6 @@
 ["Internet (forwarded port)", "インターネット (転送ポート)"]
 ["Internet (direct path)", "インターネット (直接経路)"]
 ["Hide connection warnings", "接続の警告を非表示"]
-["Hides in-stream poor connection banners once your network is already tuned.", "ネットワークを調整済みの場合、配信中の回線低下バナーを非表示にします。"]
 ["Mirror the stream onto a connected second screen (audio and controllers stay on the main screen). Requires PC support.", "接続した2台目の画面にストリームをミラーリングします（音声とコントローラーはメイン画面に残ります）。PC の対応が必要です。"]
 ["Video resolution sent to the second screen.", "2台目の画面に送信する映像の解像度です。"]
 ["Allows input-only sessions on PCs that lack native Remote Input by using a tiny (<1 Mbps) background stream.", "極小（1 Mbps 未満）のバックグラウンド映像を使い、ネイティブのリモート入力に非対応の PC でも入力専用セッションを使えるようにします。"]
@@ -3024,3 +3023,4 @@
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "「キャプチャ」はマウスやリモコンの移動量を送ります。ゲーム向きです。「デスクトップポインター」は指した位置に PC のポインターを置きます。デスクトップやメニュー向きです。"]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "起動時に開く画面を選びます。ゲームが並ぶホーム、または PC の一覧です。"]
 ["Save the last stream’s timings as a CSV file.", "直前のストリームの時間計測を CSV ファイルに保存します。"]
+["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "接続の悪化や、このストリームで使えなかった設定など、ストリーム中の通知を表示しません。映像や音声がおかしいときはオフにすると確認できます。"]

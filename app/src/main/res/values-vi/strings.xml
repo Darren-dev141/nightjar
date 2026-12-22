@@ -200,7 +200,7 @@
     <string name="title_checkbox_host_audio">Giữ âm thanh phát trên PC</string>
     <string name="title_unlock_fps">Hiện mọi tốc độ khung hình</string>
     <string name="title_checkbox_disable_warnings">Ẩn cảnh báo kết nối</string>
-    <string name="summary_checkbox_disable_warnings">Ẩn thông báo kết nối yếu trong luồng khi mạng của bạn đã được tinh chỉnh sẵn.</string>
+    <string name="summary_checkbox_disable_warnings">Ẩn các thông báo trong lúc stream, chẳng hạn kết nối kém hoặc cài đặt mà stream này không dùng được. Tắt đi để thấy chúng khi hình hoặc tiếng có vấn đề.</string>
     <string name="title_video_format">Codec video</string>
     <string name="summary_video_format">Định dạng nén video. Hãy để Tự động trừ khi video bị đứng; thử H.264 để tương thích rộng nhất.</string>
     <string name="pyrowave_ready">Sẵn sàng trên điện thoại này. Cần PC hỗ trợ.</string>

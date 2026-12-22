@@ -200,7 +200,7 @@
     <string name="title_checkbox_host_audio">Pozostaw dźwięk na komputerze</string>
     <string name="title_unlock_fps">Pokaż wszystkie liczby klatek</string>
     <string name="title_checkbox_disable_warnings">Ukryj ostrzeżenia o połączeniu</string>
-    <string name="summary_checkbox_disable_warnings">Ukrywa komunikaty o słabym połączeniu w trakcie strumienia, gdy sieć jest już skonfigurowana.</string>
+    <string name="summary_checkbox_disable_warnings">Ukrywa powiadomienia podczas strumienia, np. o słabym połączeniu lub ustawieniu, którego ten strumień nie mógł użyć. Wyłącz, aby je widzieć, gdy obraz lub dźwięk szwankuje.</string>
     <string name="title_video_format">Kodek wideo</string>
     <string name="summary_video_format">Format kompresji wideo. Zostaw na Automatycznie, chyba że obraz się zacina; dla najszerszej zgodności spróbuj H.264.</string>
     <string name="pyrowave_ready">Gotowe na tym telefonie. Wymaga obsługi przez komputer.</string>

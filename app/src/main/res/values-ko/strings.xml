@@ -200,7 +200,7 @@
     <string name="title_checkbox_host_audio">PC 오디오 계속 재생</string>
     <string name="title_unlock_fps">모든 프레임 속도 표시</string>
     <string name="title_checkbox_disable_warnings">연결 경고 숨기기</string>
-    <string name="summary_checkbox_disable_warnings">네트워크 조정을 마친 뒤 스트림 내 연결 불량 배너를 숨깁니다.</string>
+    <string name="summary_checkbox_disable_warnings">연결 불량이나 이 스트림에서 쓸 수 없었던 설정 같은 스트림 중 알림을 숨깁니다. 화면이나 소리가 이상할 때 끄면 알림을 볼 수 있습니다.</string>
     <string name="title_video_format">동영상 코덱</string>
     <string name="summary_video_format">영상 압축 형식입니다. 재생이 멈추지 않는 한 자동으로 두세요. 호환성이 가장 넓은 형식은 H.264입니다.</string>
     <string name="pyrowave_ready">이 휴대전화에서 사용 가능. PC 지원이 필요합니다.</string>

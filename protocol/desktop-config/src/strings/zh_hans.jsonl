@@ -1333,7 +1333,6 @@
 ["Internet (forwarded port)", "互联网 (已转发端口)"]
 ["Internet (direct path)", "互联网 (直接路径)"]
 ["Hide connection warnings", "隐藏连接警告"]
-["Hides in-stream poor connection banners once your network is already tuned.", "在网络已调优后隐藏串流内的网络不佳提示横幅。"]
 ["Mirror the stream onto a connected second screen (audio and controllers stay on the main screen). Requires PC support.", "将串流镜像到已连接的副屏（音频和手柄仍保留在主屏）。需要电脑支持。"]
 ["Video resolution sent to the second screen.", "发送到副屏的视频分辨率。"]
 ["Allows input-only sessions on PCs that lack native Remote Input by using a tiny (<1 Mbps) background stream.", "在不支持原生远程输入的电脑上，通过极低码率（<1 Mbps）后台串流实现仅输入会话。"]
@@ -3024,3 +3023,4 @@
 ["Captured passes on how far the mouse or remote moves, as games expect. Desktop pointer puts the PC’s pointer where you point, for the desktop and menus.", "“已捕获”传送鼠标或遥控器的移动距离，适合游戏。“桌面指针”把电脑的指针放到你指向的位置，适合桌面和菜单。"]
 ["Choose what opens at launch: Home with your games, or the list of your PCs.", "选择启动时打开的界面：显示游戏的主页，或电脑列表。"]
 ["Save the last stream’s timings as a CSV file.", "将上一次串流的计时数据保存为 CSV 文件。"]
+["Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.", "隐藏串流过程中的通知，例如连接不佳或本次串流无法使用的设置。画面或声音异常时，可关闭此项查看通知。"]
