@@ -5,4 +5,4 @@
 - On LG TVs, a controller used in another app no longer operates Nightjar in the background.
 - On LG TVs, the button that closes the Control Center no longer reaches the game.
 - On LG TVs, Resume works for a game the PC runs but doesn't list.
-- On LG TVs, **Quit game when I leave** now closes the game on Disconnect. Before, the TV saved the choice but the game kept running.
+- On LG TVs, **Quit game when I leave** now closes the game on Disconnect, after asking. Before, the TV saved the choice but the game kept running.

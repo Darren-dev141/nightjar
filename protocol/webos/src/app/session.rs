@@ -198,6 +198,18 @@ impl<'a> App<'a> {
             .is_some_and(|host| leaving_quits(&host.record, &running.app_uuid, spec))
     }
 
+    /// Disconnect in the Control Center: it asks first when it would also quit the game. `answer` is
+    /// the player's to that question.
+    pub(super) fn menu_disconnect(&mut self, answer: Option<bool>) {
+        match disconnect_step(self.disconnect_quits(), answer) {
+            DisconnectStep::Leave => self.disconnect(),
+            DisconnectStep::Show(page) => {
+                self.overlay.page = page;
+                self.overlay.focus_first = true;
+            }
+        }
+    }
+
     /// The player leaves the stream, from the Control Center or with the quit combo.
     pub(super) fn disconnect(&mut self) {
         let quit = self.disconnect_quits();
@@ -370,7 +382,7 @@ impl<'a> App<'a> {
                 self.overlay.page = MenuPage::Commands;
                 self.overlay.focus_first = true;
             }
-            Chosen::Tile("disconnect") => self.disconnect(),
+            Chosen::Tile("disconnect") => self.menu_disconnect(None),
             Chosen::Tile("picture") => {
                 self.toast("Picture: the TV’s settings key opens its picture settings.".to_owned())
             }
@@ -402,7 +414,7 @@ impl<'a> App<'a> {
     pub(super) fn menu_leave(&mut self, leave: Leave) {
         match leave {
             Leave::Close => self.close_menu(),
-            Leave::Disconnect => self.disconnect(),
+            Leave::Disconnect => self.menu_disconnect(None),
             Leave::Exit(exit) => {
                 self.overlay.page = MenuPage::Confirm(exit);
                 self.overlay.focus_first = true;
@@ -543,6 +555,22 @@ impl<'a> App<'a> {
             Ok(()) => format!("Sent ‘{name}’ to the PC."),
             Err(e) => format!("Could not send the command: {e}"),
         });
+    }
+}
+
+/// What Disconnect in the Control Center does next.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum DisconnectStep {
+    Leave,
+    Show(MenuPage),
+}
+
+pub(super) fn disconnect_step(quits: bool, answer: Option<bool>) -> DisconnectStep {
+    match answer {
+        Some(false) => DisconnectStep::Show(MenuPage::Grid),
+        // Unsaved progress goes with the game, so one press never does it.
+        None if quits => DisconnectStep::Show(MenuPage::ConfirmDisconnect),
+        _ => DisconnectStep::Leave,
     }
 }
 

@@ -21,10 +21,12 @@ use crate::logf;
 use super::App;
 
 /// The Control Center's page during a stream.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MenuPage {
     Grid,
     Confirm(HostExit),
+    /// Disconnect would also quit the game: asked about first.
+    ConfirmDisconnect,
     /// The saved key shortcuts, to send one to the PC.
     Shortcuts,
     /// A shortcut being added or changed (`Overlay::draft`).
@@ -233,7 +235,7 @@ impl<'a> App<'a> {
         let focus_first = std::mem::take(&mut self.overlay.focus_first);
         let heading = match page {
             MenuPage::Grid => title.clone(),
-            MenuPage::Confirm(_) => "Quit the game?".to_owned(),
+            MenuPage::Confirm(_) | MenuPage::ConfirmDisconnect => "Quit the game?".to_owned(),
             MenuPage::Shortcuts => "Keyboard shortcuts".to_owned(),
             MenuPage::Editor if draft.id.is_some() => "Edit shortcut".to_owned(),
             MenuPage::Editor => "New shortcut".to_owned(),
@@ -297,6 +299,7 @@ impl<'a> App<'a> {
             sub_page: page != MenuPage::Grid,
         };
         let (mut chosen, mut confirmed, mut leave) = (None, None, None);
+        let mut disconnect_answer = None;
         let (mut send, mut run, mut next) = (None, None, None);
         let mut kbps = self.overlay.bitrate_kbps;
         let slider_enabled = !self.overlay.bitrate_busy;
@@ -494,6 +497,10 @@ impl<'a> App<'a> {
                         confirmed =
                             stream_menu::confirm(ui, exit, focus_first).map(|yes| (exit, yes));
                     }
+                    MenuPage::ConfirmDisconnect => {
+                        disconnect_answer =
+                            stream_menu::confirm_disconnect(ui, disconnect_quits, focus_first);
+                    }
                     MenuPage::Doctor => {
                         if let Some(diagnosis) = &diagnosis {
                             doctor_action = nightjar_desktop_ui::ui::doctor_card::show(
@@ -608,6 +615,7 @@ impl<'a> App<'a> {
             || shown.scrim_clicked
             || chosen.is_some()
             || confirmed.is_some()
+            || disconnect_answer.is_some()
             || leave.is_some()
             || send.is_some()
             || run.is_some()
@@ -668,6 +676,9 @@ impl<'a> App<'a> {
         }
         if let Some((exit, yes)) = confirmed {
             self.menu_confirmed(exit, yes);
+        }
+        if disconnect_answer.is_some() {
+            self.menu_disconnect(disconnect_answer);
         }
         if let Some(leave) = leave {
             self.menu_leave(leave);

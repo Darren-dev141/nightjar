@@ -469,6 +469,20 @@ fn leaving_quits_only_the_game_whose_page_says_so() {
 }
 
 #[test]
+fn disconnect_asks_before_it_quits_the_game() {
+    use super::overlay::MenuPage;
+    use super::session::{DisconnectStep, disconnect_step};
+
+    let question = DisconnectStep::Show(MenuPage::ConfirmDisconnect);
+    assert_eq!(disconnect_step(true, None), question);
+    assert_eq!(disconnect_step(true, Some(true)), DisconnectStep::Leave);
+    let back = DisconnectStep::Show(MenuPage::Grid);
+    assert_eq!(disconnect_step(true, Some(false)), back);
+    // The game keeps running: there is nothing to ask.
+    assert_eq!(disconnect_step(false, None), DisconnectStep::Leave);
+}
+
+#[test]
 fn clamp_abs_mouse_prevents_i16_wraparound() {
     assert_eq!(
         super::input::clamp_abs_mouse(40_000, -40_000, 50_000, 0),
