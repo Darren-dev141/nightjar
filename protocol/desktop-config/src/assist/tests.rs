@@ -82,7 +82,7 @@ fn a_change_applies_and_goes_back() {
         ("codec", "Hevc"),
         ("error_correction", "20"),
         ("error_correction", "Auto"),
-        ("wifi_keepawake", "false"),
+        ("wifi_keepawake", "true"),
     ] {
         let change = one(&settings, setting, value).unwrap();
         let next = with(&settings, &step(&change, false)).unwrap();
