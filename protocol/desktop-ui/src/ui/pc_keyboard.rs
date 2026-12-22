@@ -1258,17 +1258,7 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                     }
                     // Above every key, so a neighbour never covers it.
                     if let Some(rect) = focused_rect {
-                        for (width, color) in [
-                            (KEY_FOCUS_GAP + KEY_FOCUS_RING, pal.focus_ring),
-                            (KEY_FOCUS_GAP, pal.focus_gap),
-                        ] {
-                            ui.painter().rect_stroke(
-                                rect,
-                                CornerRadius::same(KEY_CORNER),
-                                Stroke::new(width, color),
-                                StrokeKind::Outside,
-                            );
-                        }
+                        focus_ring(ui, rect, &pal);
                     }
                     if let Some(style) = state.pad_style {
                         ui.add_space(7.0);

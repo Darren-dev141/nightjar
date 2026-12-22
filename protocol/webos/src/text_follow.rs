@@ -121,6 +121,6 @@ mod tests {
         ] {
             assert!(refusal(wanted, host, tv).is_some());
         }
-        assert!(REQUEST.notices && !REQUEST.surrounding_text);
+        const { assert!(REQUEST.notices && !REQUEST.surrounding_text) }
     }
 }

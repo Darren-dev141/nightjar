@@ -962,10 +962,10 @@ fn game_profile_screenshots() {
     f.shoot(&dir, "game-profile-list");
 }
 
-/// A window that changes size on a game page keeps its one ambient: nothing fades behind the
+/// A window that changes size on a game page keeps its one canvas: nothing fades behind the
 /// settings card for it, at any frame.
 #[test]
-fn a_game_page_that_changes_size_keeps_its_one_ambient() {
+fn a_game_page_that_changes_size_keeps_its_one_canvas() {
     let mut f = home_with_games(1);
     let pc = f.hosts.list[0].id;
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(vec![nightjar_policy::http::App {

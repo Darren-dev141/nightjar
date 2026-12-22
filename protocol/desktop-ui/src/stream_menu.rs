@@ -634,8 +634,8 @@ pub fn card_text(id: &str, on: Option<bool>) -> (&'static str, Option<&'static s
 }
 
 /// The Control Center's footer, under every page: Return to stream, the main action (`back` is the
-/// key or button that also returns), then the ways out side by side, Disconnect and Quit game in
-/// danger's tone.
+/// key or button that also returns), then the ways out side by side: Disconnect, quiet, and Quit
+/// game in danger's tone.
 pub fn dock_footer(ui: &mut Ui, dock: &Dock, back: Option<&str>) -> Option<Leave> {
     dock_footer_with_policy(ui, dock, back, false)
 }

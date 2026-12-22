@@ -272,7 +272,7 @@ pub(super) fn demo_art(ctx: &egui::Context, n: usize) -> Art {
         color_image.clone(),
         egui::TextureOptions::LINEAR,
     );
-    crate::ambient::register_cover(ctx, Some(tex.id()), None, &color_image);
+    crate::ambient::register_cover(ctx, tex.id(), &color_image);
     Art::Ready(tex)
 }
 

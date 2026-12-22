@@ -103,7 +103,6 @@ pub enum Event {
         app_id: i32,
         version: String,
         image: egui::ColorImage,
-        ambient: egui::ColorImage,
         prepared: nightjar_desktop_ui::ambient::PreparedCover,
     },
     CoverMissing {

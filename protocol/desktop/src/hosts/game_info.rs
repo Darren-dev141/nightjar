@@ -39,15 +39,13 @@ impl CoverFallback {
         pc: Option<Vec<u8>>,
     ) -> Option<Event> {
         if let Some(kept) = self.info.kept_cover(&self.game) {
-            let (image, ambient, prepared, sized) =
-                super::covers::art_and_ambient(Some(kept), scale);
+            let (image, prepared, sized) = super::covers::cover_from(Some(kept), scale);
             if image.is_some() {
                 return Some(Event::Art {
                     id,
                     app,
                     version,
                     image,
-                    ambient,
                     prepared,
                     sized,
                 });
@@ -56,7 +54,7 @@ impl CoverFallback {
         if self.offline {
             return Some(Event::ArtAway { id, app, version });
         }
-        let (image, ambient, prepared, sized) = super::covers::art_and_ambient(pc, scale);
+        let (image, prepared, sized) = super::covers::cover_from(pc, scale);
         if self
             .events
             .send(Event::Art {
@@ -64,7 +62,6 @@ impl CoverFallback {
                 app,
                 version: version.clone(),
                 image,
-                ambient,
                 prepared,
                 sized,
             })
@@ -118,10 +115,8 @@ impl Hosts {
                     let Some(decoded) = worker.cover(&game) else {
                         continue;
                     };
-                    let (image, ambient, prepared, sized) = super::covers::bake_art_and_ambient(
-                        super::covers::color_image(decoded),
-                        scale,
-                    );
+                    let (image, prepared, sized) =
+                        super::covers::prepare_cover(super::covers::color_image(decoded), scale);
                     if image.is_none() {
                         continue;
                     }
@@ -131,7 +126,6 @@ impl Hosts {
                             app,
                             version,
                             image,
-                            ambient,
                             prepared,
                             sized,
                         })

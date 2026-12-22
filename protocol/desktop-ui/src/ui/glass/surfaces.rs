@@ -341,13 +341,13 @@ pub fn surface(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, material
 
 pub use surface as without_backdrop;
 
+#[cfg(test)]
 fn tinted_id() -> Id {
     Id::unique("nightjar-glass-tinted")
 }
 
-/// Notes where a see-through tint went this pass. A tint blurs nothing, so the sky's stars, which
-/// are sharp dots over its texture, would read through it as specks on a card or a button: the
-/// backdrop leaves them out there ([`tinted`]).
+/// Notes where a group went this pass, for the tests that count the cards of a page ([`tinted`]).
+#[cfg(test)]
 fn note_tint(ctx: &Context, rect: Rect) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| {
@@ -359,7 +359,8 @@ fn note_tint(ctx: &Context, rect: Rect) {
     });
 }
 
-/// Where see-through tints went this pass, so far.
+/// Where groups went this pass, so far.
+#[cfg(test)]
 pub fn tinted(ctx: &Context) -> Vec<Rect> {
     let pass = ctx.cumulative_pass_nr();
     ctx.data(|d| d.get_temp::<(u64, Vec<Rect>)>(tinted_id()))
@@ -371,6 +372,7 @@ pub fn tinted(ctx: &Context) -> Vec<Rect> {
 /// A surface on the page: a group of rows, a PC's card. The ramp's step sets it off at night; a
 /// hairline does where the step is small (by day) or its fill is the page's own (OLED black).
 pub fn group(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, fill: Color32) {
+    #[cfg(test)]
     note_tint(ctx, rect);
     let r = r.min(t::RADIUS_GROUP);
     if high_contrast() {

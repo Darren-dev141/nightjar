@@ -119,16 +119,15 @@ impl Hosts {
             if let Some(fallback) = fallback.filter(|_| !real) {
                 return fallback.fill(id, app, version, scale, bytes);
             }
-            let (image, ambient, prepared, sized) = match decoded {
-                Some(image) => bake_art_and_ambient(image, scale),
-                None => (None, None, None, None),
+            let (image, prepared, sized) = match decoded {
+                Some(image) => prepare_cover(image, scale),
+                None => (None, None, None),
             };
             Some(Event::Art {
                 id,
                 app,
                 version,
                 image,
-                ambient,
                 prepared,
                 sized,
             })
@@ -257,14 +256,6 @@ impl Hosts {
             self.drop_covers(COVER_BUDGET);
             let mut live = std::collections::HashSet::new();
             for host in &self.list {
-                // An ambient pins its prepared thumbnail only while the cover it was
-                // baked for is held ready: keying the retained set on the ambients
-                // themselves kept every ambient (and its prepared thumb) forever.
-                for (app, handle) in host.ambient.iter() {
-                    if matches!(host.art.get(app), Some(Art::Ready(_))) {
-                        live.insert(handle.id());
-                    }
-                }
                 for art in host.art.values() {
                     if let Art::Ready(texture) = art {
                         live.insert(texture.id());
@@ -340,10 +331,7 @@ impl Hosts {
 
     /// Gives up cover textures until they hold no more than `budget` bytes: the ones longest off
     /// screen first, and never one that was drawn or asked for in the frame just shown, so a
-    /// cover on screen cannot be dropped and loaded in turns. A dropped cover's ambient and
-    /// glow go with it (they are rebaked when the cover loads again), so ambients stay bounded
-    /// by the same budget instead of pinning a prepared thumbnail per cover ever shown; the
-    /// cover on screen keeps its backdrop because it is never dropped.
+    /// cover on screen cannot be dropped and loaded in turns.
     pub(super) fn drop_covers(&mut self, budget: usize) {
         // The demo's covers are drawn into textures and have no file to come back from.
         if cfg!(feature = "demo-library") {
@@ -392,8 +380,6 @@ impl Hosts {
                 let host = &mut self.list[at];
                 Arc::make_mut(&mut host.art).insert(app, Art::Dropped);
                 Arc::make_mut(&mut host.art_sized).remove(&app);
-                Arc::make_mut(&mut host.ambient).remove(&app);
-                Arc::make_mut(&mut host.ambient_glow).remove(&app);
                 self.art_used.remove(&texture);
                 held -= bytes;
             }
@@ -486,29 +472,27 @@ pub(super) fn art_image(bytes: Option<Vec<u8>>) -> Option<egui::ColorImage> {
         .and_then(|b| decode_image(&b))
 }
 
-/// Worker-prepared cover image, Night ambient backdrop, precomputed hero wash/thumbnail, and
-/// resize scale factor (`None` when kept at source dimensions).
-pub(super) type BakedArt = (
-    Option<egui::ColorImage>,
+/// A cover, what its worker prepared beside it, and the scale it was made smaller for (`None` when
+/// kept at its own size).
+pub(super) type PreparedArt = (
     Option<egui::ColorImage>,
     Option<crate::ambient::PreparedCover>,
     Option<f32>,
 );
 
-/// A cover, its ambient, and its precomputed hero wash/thumbnail, all off the UI thread: the first
-/// draw only uploads finished textures without cloning or blurring on the UI thread.
-pub(super) fn art_and_ambient(bytes: Option<Vec<u8>>, scale: f32) -> BakedArt {
+/// [`prepare_cover`] of a file's bytes: nothing when they hold no cover.
+pub(super) fn cover_from(bytes: Option<Vec<u8>>, scale: f32) -> PreparedArt {
     let Some(image) = art_image(bytes) else {
-        return (None, None, None, None);
+        return (None, None, None);
     };
-    bake_art_and_ambient(image, scale)
+    prepare_cover(image, scale)
 }
 
-pub(super) fn bake_art_and_ambient(image: egui::ColorImage, scale: f32) -> BakedArt {
-    let ambient = crate::ambient::bake(&image);
+/// A cover as it is uploaded and its thumbnail, both off the UI thread.
+pub(super) fn prepare_cover(image: egui::ColorImage, scale: f32) -> PreparedArt {
     let prepared = crate::ambient::PreparedCover::from_cover(&image);
     let (image, sized) = cover_sized(image, scale);
-    (Some(image), Some(ambient), Some(prepared), sized)
+    (Some(image), Some(prepared), sized)
 }
 
 /// Converts an already-decoded [`image::DynamicImage`] to [`egui::ColorImage`] without re-decoding.

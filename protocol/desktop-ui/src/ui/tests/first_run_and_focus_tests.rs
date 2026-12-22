@@ -335,26 +335,12 @@ fn glass_page_screenshots() {
                 [image.width() as usize, image.height() as usize],
                 &image,
             );
-            let ambient_img = crate::ambient::bake(&image);
-            Arc::make_mut(&mut pc.ambient_glow)
-                .insert(app.id, crate::ambient::glow_of(&ambient_img));
-            let ambient_tex = f.ctx.load_texture(
-                format!("ambient-{n}"),
-                ambient_img,
-                egui::TextureOptions::LINEAR,
-            );
             let cover_tex = f.ctx.load_texture(
                 format!("cover-{n}"),
                 image.clone(),
                 egui::TextureOptions::LINEAR,
             );
-            crate::ambient::register_cover(
-                &f.ctx,
-                Some(cover_tex.id()),
-                Some(ambient_tex.id()),
-                &image,
-            );
-            Arc::make_mut(&mut pc.ambient).insert(app.id, ambient_tex);
+            crate::ambient::register_cover(&f.ctx, cover_tex.id(), &image);
             Arc::make_mut(&mut pc.art).insert(app.id, Art::Ready(cover_tex));
         }
         let uuid = f.hosts.list[0].record.unique_id.clone();
@@ -462,7 +448,7 @@ fn glass_page_screenshots() {
         at_rest(&mut f);
         f.shoot(&dir, &format!("dialog-{look}"));
     }
-    // By day on the baked tier, whose glass samples the ambient instead of the page.
+    // By day on the baked tier.
     let mut f = library(Tier::Baked, 1.0, 1, &[]);
     f.l.settings.theme = crate::config::Theme::System;
     f.l.system_light = true;
@@ -622,25 +608,12 @@ fn polish_screenshots() {
                     [raw.width() as usize, raw.height() as usize],
                     &raw,
                 );
-                let amb = crate::ambient::bake(&img);
-                Arc::make_mut(&mut pc.ambient_glow).insert(app.id, crate::ambient::glow_of(&amb));
-                let amb_tex = f.ctx.load_texture(
-                    format!("polish-amb-{n}"),
-                    amb,
-                    egui::TextureOptions::LINEAR,
-                );
                 let art_tex = f.ctx.load_texture(
                     format!("polish-art-{n}"),
                     img.clone(),
                     egui::TextureOptions::LINEAR,
                 );
-                crate::ambient::register_cover(
-                    &f.ctx,
-                    Some(art_tex.id()),
-                    Some(amb_tex.id()),
-                    &img,
-                );
-                Arc::make_mut(&mut pc.ambient).insert(app.id, amb_tex);
+                crate::ambient::register_cover(&f.ctx, art_tex.id(), &img);
                 Arc::make_mut(&mut pc.art).insert(app.id, Art::Ready(art_tex));
             }
         }
@@ -916,7 +889,7 @@ fn polish_screenshots() {
         f.waking = Some(WakingView::new("Office PC"));
         shoot(&mut f, "waking");
         f.waking = None;
-        // The launch scene: the game's cover in its ambient with its ring, then the card of a
+        // The launch scene: the game's picture behind its words, then the card of a
         // start that failed; then the stream menu over a game, with More open.
         let launch = ConnectingView {
             app: apps[0].name.clone(),

@@ -26,7 +26,7 @@ pub(super) struct Hero {
     pub title: String,
 }
 
-/// What Home shows, gathered once a frame: the chrome and the ambient need the hero before the page
+/// What Home shows, gathered once a frame: the chrome needs the hero before the page
 /// is drawn.
 pub(super) struct HomeData {
     /// The merged library: Home shows what of it is not hidden.
