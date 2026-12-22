@@ -89,6 +89,9 @@ public class AddComputerManually extends NightjarActivity {
         String text;
         /** The PC of an accepted invite, until its message is answered. */
         String accepted;
+        /** Why adding a PC failed, until that message is answered. */
+        String failedTitle;
+        String failed;
         /** The tries at invites nobody was told the end of, for the whole app: leaving a screen does not stop one. */
         private static final Map<String, Redeem> REDEEMS = new HashMap<>();
         private Redeem redeem;
@@ -393,7 +396,7 @@ public class AddComputerManually extends NightjarActivity {
             String words = failure;
             forAttempt(attempt, () -> {
                 kept.told();
-                Dialog.displayDialog(this, getString(R.string.invite_failed_title), words, false);
+                addFailed(getString(R.string.invite_failed_title), words);
             });
         }
     }
@@ -404,6 +407,18 @@ public class AddComputerManually extends NightjarActivity {
         kept.told();
         kept.accepted = name;
         if (started) showAccepted();
+    }
+
+    /** Left without its OK, this message comes back too: after a link the form alone has nothing to go by. */
+    @androidx.annotation.VisibleForTesting
+    void addFailed(String title, String words) {
+        kept.failedTitle = title;
+        kept.failed = words;
+        if (started) showFailed();
+    }
+
+    private void showFailed() {
+        Dialog.displayDialog(this, kept.failedTitle, kept.failed, () -> kept.failed = null);
     }
 
     private void showAccepted() {
@@ -512,16 +527,16 @@ public class AddComputerManually extends NightjarActivity {
         }
 
         if (invalidLink) {
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), getResources().getString(R.string.addpc_qr_invalid), false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.addpc_qr_invalid)));
         }
         else if (pinnedElsewhere) {
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.pair_pairing_title), getResources().getString(R.string.pair_qr_cert_mismatch), false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.pair_pairing_title), getString(R.string.pair_qr_cert_mismatch)));
         }
         else if (invalidInput) {
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), getResources().getString(R.string.addpc_unknown_host), false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.addpc_unknown_host)));
         }
         else if (wrongSiteLocal) {
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), getResources().getString(R.string.addpc_wrong_sitelocal), false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.addpc_wrong_sitelocal)));
         }
         else if (!success) {
             String dialogText;
@@ -529,7 +544,7 @@ public class AddComputerManually extends NightjarActivity {
             boolean blocked = portTestResult != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTestResult != 0;
             dialogText = getResources().getString(R.string.addpc_fail)
                     + (blocked ? "\n\n" + getResources().getString(R.string.nettest_text_blocked) : "");
-            forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), dialogText, false));
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), dialogText));
         }
         else if (link != null) {
             // Added: pair now with the link's one-time PIN, refused if the PC's certificate is not the link's.
@@ -625,6 +640,7 @@ public class AddComputerManually extends NightjarActivity {
         super.onStart();
         started = true;
         if (kept.accepted != null) showAccepted();
+        if (kept.failed != null) showFailed();
     }
 
     @Override
@@ -776,6 +792,8 @@ public class AddComputerManually extends NightjarActivity {
         // The PIN or the search on screen ends with this screen; the one in its place asks again.
         boolean open = requested != null && (submitting || addedInBackground != null || hostActions.hasPairingPanel());
         state.putString("accepted", kept.accepted);
+        state.putString("failedTitle", kept.failedTitle);
+        state.putString("failed", kept.failed);
         state.putBoolean("adding", open && address && requested.equals(entered.trim()));
         // Only that there was a link: its PIN or secret stays out of the saved state.
         state.putBoolean("link", open && parseHostInput(requested) == null);
@@ -788,7 +806,7 @@ public class AddComputerManually extends NightjarActivity {
     protected void onPostCreate(Bundle state) {
         super.onPostCreate(state);
         // Not in onCreate: the field restores its own error after that.
-        if (state != null && state.getBoolean("link") && !submitting && kept.accepted == null) {
+        if (state != null && state.getBoolean("link") && !submitting && kept.accepted == null && kept.failed == null) {
             hostInput.setError(getString(R.string.addpc_link_ended));
         }
     }
@@ -796,13 +814,17 @@ public class AddComputerManually extends NightjarActivity {
     /** Recreated, as when the dark theme comes on, or back after Android closed the app: what was running starts again. */
     private void goOn(Bundle state) {
         if (kept.accepted == null) kept.accepted = state.getString("accepted");
+        if (kept.failed == null) {
+            kept.failedTitle = state.getString("failedTitle");
+            kept.failed = state.getString("failed");
+        }
         String link = kept.text;
         kept.text = null;
         // The link just confirmed brought this screen back: onResume takes it, and one request runs at a time.
         if (openedFromLink && LinkGate.hasConfirmed()) return;
         if (link != null) {
             submit(link);
-        } else if (state.getBoolean("adding")) {
+        } else if (kept.failed == null && state.getBoolean("adding")) {
             submit(hostText.getText().toString());
         }
     }
@@ -851,9 +873,10 @@ public class AddComputerManually extends NightjarActivity {
         }
 
         hostInput.setError(null);
-        if (kept.accepted != null) {
+        if (kept.accepted != null || kept.failed != null) {
             // Another link came while the message was up: its OK must not end this request.
             kept.accepted = null;
+            kept.failed = null;
             Dialog.closeDialogs(this);
         }
         requested = hostAddress;

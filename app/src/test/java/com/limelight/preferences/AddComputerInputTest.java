@@ -617,6 +617,33 @@ public class AddComputerInputTest {
         LinkGate.reset();
     }
 
+    /** Why a link failed, answered while the player was elsewhere, survives the screen being made again. */
+    @Test public void aFailureInTheBackgroundIsToldUntilAnswered() throws Exception {
+        LinkGate.reset();
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            ((TextView) controller.get().findViewById(R.id.hostTextView)).setText(INVITE);
+            controller.get().findViewById(R.id.addPcButton).performClick();
+            controller.pause().stop();
+            controller.get().addFailed("Could not join", "It was used already.");
+            ReflectionHelpers.callInstanceMethod(controller.get(), "setSubmitting",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, false));
+            controller.recreate();
+            Screen activity = controller.get();
+            awaitMessage("It was used already.");
+            assertTrue("not sent again", queue(activity).isEmpty());
+            assertNull(((TextInputLayout) activity.findViewById(R.id.host_input)).getError());
+
+            ((androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog())
+                    .getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertFalse("the form stays for another try", activity.isFinishing());
+            controller.recreate();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertFalse("read once is enough", org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing());
+        }
+        LinkGate.reset();
+    }
+
     /** The PC is in the list by now: closing the message leaves the form, trying again does not. */
     @Test public void closingAFailedPairingLeavesTheForm() {
         try (var controller = Robolectric.buildActivity(Screen.class).setup().visible()) {
