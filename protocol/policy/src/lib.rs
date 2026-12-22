@@ -39,6 +39,7 @@ pub mod launch;
 pub mod launch_curtain;
 pub mod library_order;
 pub mod mdns;
+pub mod metered;
 pub mod mic_route;
 pub mod onscreen_pad;
 pub mod open_play;

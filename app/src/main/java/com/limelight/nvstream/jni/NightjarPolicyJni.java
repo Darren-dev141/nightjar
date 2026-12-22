@@ -39,6 +39,10 @@ public final class NightjarPolicyJni {
     public static native int powerMinutesLeft(long handle);
     public static native boolean powerHeatNotice(long handle, long nowMs, int thermalLevel);
 
+    // The word about a network that may charge for data (nightjar_policy::metered): 0 none, 1 plain, 2 naming the limit
+    public static native int meteredNotice(boolean metered, boolean onMobileData, int capKbps, boolean capShown,
+                                           long toldAtMs, long nowMs, long utcOffsetMs);
+
     // ClientHintBitrateController
     public static native int[] clientHintRange(int initialKbps);
     public static native long clientHintCreate(int initialKbps, int limitKbps, long nowMs);

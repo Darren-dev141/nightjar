@@ -244,10 +244,9 @@ final class GameStreamUiSetup {
         }
 
         ConnectivityManager connMgr = (ConnectivityManager) game.getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (connMgr.isActiveNetworkMetered() && !game.prefConfig.disableWarnings) {
-            String metered = com.limelight.preferences.MeteredNotice.take(game, game.prefConfig);
-            if (metered != null) game.messages.alert(metered, Toast.LENGTH_LONG);
-        }
+        String metered = com.limelight.preferences.MeteredNotice.take(
+                game, game.prefConfig, connMgr.isActiveNetworkMetered());
+        if (metered != null) game.messages.alert(metered, Toast.LENGTH_LONG);
 
         game.pcName = game.getIntent().getStringExtra(Game.EXTRA_PC_NAME);
         String host = game.getIntent().getStringExtra(Game.EXTRA_HOST);
