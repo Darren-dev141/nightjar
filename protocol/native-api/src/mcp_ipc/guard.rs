@@ -24,6 +24,9 @@ pub const MIN_MAX_ACTIONS_PER_SEC: u32 = 1;
 pub const MAX_MAX_ACTIONS_PER_SEC: u32 = 60;
 /// Sliding window duration used for per-second action rate limiting.
 const RATE_LIMIT_WINDOW_MS: u64 = 1_000;
+/// How long a request for control waits for the human. Nobody should approve a request
+/// they no longer remember, so the agent has to ask again after that.
+pub const APPROVAL_REQUEST_TIMEOUT_MS: u64 = 5 * 60 * 1_000;
 
 /// Configuration for [`AgentGuard`].
 ///
@@ -90,6 +93,10 @@ pub struct AgentGuard {
     preempt_epoch: u64,
     resume_after_ms: Option<u64>,
     last_activity_ms: u64,
+    /// When the pending request was made.
+    awaiting_since_ms: u64,
+    /// The human said no: the agent can't ask again before this time.
+    denied_until_ms: Option<u64>,
     held_keys: BTreeMap<String, u64>,
     held_buttons: BTreeMap<MouseButton, u64>,
     action_timestamps_ms: VecDeque<u64>,
@@ -112,6 +119,8 @@ impl AgentGuard {
             preempt_epoch: 0,
             resume_after_ms: None,
             last_activity_ms: 0,
+            awaiting_since_ms: 0,
+            denied_until_ms: None,
             held_keys: BTreeMap::new(),
             held_buttons: BTreeMap::new(),
             action_timestamps_ms: VecDeque::new(),
@@ -162,6 +171,7 @@ impl AgentGuard {
         if !now_enabled {
             self.state = AgentState::Disabled;
             self.resume_after_ms = None;
+            self.denied_until_ms = None;
             self.action_timestamps_ms.clear();
             self.preempt_epoch = self.preempt_epoch.saturating_add(1);
             return self.release_all_held();
@@ -190,7 +200,16 @@ impl AgentGuard {
             .unwrap_or(0)
     }
 
+    /// Returns how long the agent still has to wait after a denial before it can ask again.
+    pub fn denial_wait_remaining_ms(&self, now_ms: u64) -> u64 {
+        self.denied_until_ms
+            .map_or(0, |end| end.saturating_sub(now_ms))
+    }
+
     /// Returns the effective [`AgentState`] at `now_ms`.
+    ///
+    /// A request nobody answered within [`APPROVAL_REQUEST_TIMEOUT_MS`] reports as
+    /// [`AgentState::Idle`].
     ///
     /// After a human-takeover cooldown expires, `HumanPaused` reports as
     /// [`AgentState::Idle`], requiring a fresh [`Self::request_control`] before
@@ -200,6 +219,9 @@ impl AgentGuard {
             return AgentState::Disabled;
         }
         if self.state == AgentState::HumanPaused && now_ms >= self.resume_after_ms.unwrap_or(0) {
+            return AgentState::Idle;
+        }
+        if self.request_expired(now_ms) {
             return AgentState::Idle;
         }
         self.state
@@ -216,6 +238,7 @@ impl AgentGuard {
         reason: Option<&str>,
     ) -> Result<AgentState, McpIpcError> {
         self.expire_cooldown_if_elapsed(now_ms);
+        self.expire_request_if_unanswered(now_ms);
         let summary = reason.unwrap_or("request_control");
 
         if !self.config.enabled {
@@ -248,12 +271,27 @@ impl AgentGuard {
             ));
         }
 
+        let wait = self.denial_wait_remaining_ms(now_ms);
+        if wait > 0 {
+            self.push_audit(
+                now_ms,
+                "agent_control",
+                format!("asked again right after a denial ({wait} ms remaining)"),
+                AgentActionOutcome::Denied,
+            );
+            return Err(McpIpcError::new(
+                McpErrorCode::Preempted,
+                format!("the human denied agent control; ask again in {wait} ms at the earliest"),
+            ));
+        }
+
         match self.state {
             AgentState::Active => Ok(AgentState::Active),
             AgentState::AwaitingApproval => Ok(AgentState::AwaitingApproval),
             AgentState::Idle | AgentState::Disabled => {
                 if self.config.require_session_approval {
                     self.state = AgentState::AwaitingApproval;
+                    self.awaiting_since_ms = now_ms;
                     self.push_audit(
                         now_ms,
                         "agent_control",
@@ -280,6 +318,7 @@ impl AgentGuard {
     /// Approves a pending [`AgentState::AwaitingApproval`] lease request.
     pub fn approve_session(&mut self, now_ms: u64) -> Result<AgentState, McpIpcError> {
         self.expire_cooldown_if_elapsed(now_ms);
+        self.expire_request_if_unanswered(now_ms);
 
         if !self.config.enabled {
             return Err(McpIpcError::new(
@@ -322,8 +361,22 @@ impl AgentGuard {
         }
     }
 
-    /// Denies a pending or active agent session and returns any held inputs to release.
+    /// The human denies a pending or active agent session. Returns any held inputs to release.
+    ///
+    /// The agent can't ask again for `human_takeover_cooldown_ms`, or its next request would
+    /// cover the screen before the human has let go of the mouse.
     pub fn deny_session(&mut self, now_ms: u64) -> HeldRelease {
+        let held = self.revoke_session(now_ms);
+        self.denied_until_ms = self
+            .config
+            .enabled
+            .then(|| now_ms.saturating_add(self.config.human_takeover_cooldown_ms));
+        held
+    }
+
+    /// Ends a pending or active agent session without the human having said no, for example
+    /// because their input can't be watched any more. Returns any held inputs to release.
+    pub fn revoke_session(&mut self, now_ms: u64) -> HeldRelease {
         if self.config.enabled && self.state != AgentState::Killed {
             self.state = AgentState::Idle;
         }
@@ -438,6 +491,7 @@ impl AgentGuard {
                 AgentState::Disabled
             };
             self.resume_after_ms = None;
+            self.denied_until_ms = None;
             self.action_timestamps_ms.clear();
             self.push_audit(
                 now_ms,
@@ -465,6 +519,7 @@ impl AgentGuard {
         tool: &str,
         summary: &str,
     ) -> Result<(), McpIpcError> {
+        self.expire_request_if_unanswered(now_ms);
         let audit_summary = sanitize_audit_summary(tool, summary);
 
         if !self.config.enabled {
@@ -598,6 +653,7 @@ impl AgentGuard {
     /// Releases any held keys or mouse buttons if the agent has been inactive
     /// for at least `stuck_key_timeout_ms`.
     pub fn sweep_watchdog(&mut self, now_ms: u64) -> HeldRelease {
+        self.expire_request_if_unanswered(now_ms);
         if self.held_keys.is_empty() && self.held_buttons.is_empty() {
             return HeldRelease::default();
         }
@@ -670,6 +726,23 @@ impl AgentGuard {
         if self.state == AgentState::HumanPaused && now_ms >= self.resume_after_ms.unwrap_or(0) {
             self.state = AgentState::Idle;
             self.resume_after_ms = None;
+        }
+    }
+
+    fn request_expired(&self, now_ms: u64) -> bool {
+        self.state == AgentState::AwaitingApproval
+            && now_ms.saturating_sub(self.awaiting_since_ms) >= APPROVAL_REQUEST_TIMEOUT_MS
+    }
+
+    fn expire_request_if_unanswered(&mut self, now_ms: u64) {
+        if self.request_expired(now_ms) {
+            self.state = AgentState::Idle;
+            self.push_audit(
+                now_ms,
+                "agent_control",
+                "request expired without an answer",
+                AgentActionOutcome::Denied,
+            );
         }
     }
 
@@ -877,6 +950,47 @@ mod tests {
             guard.approve_session(50).unwrap_err().code,
             McpErrorCode::Invalid
         );
+    }
+
+    #[test]
+    fn an_unanswered_request_expires_and_has_to_be_made_again() {
+        let mut guard = AgentGuard::new(enabled_config(true));
+        let asked = 1_000;
+        guard.request_control(asked, None).unwrap();
+        let late = asked + APPROVAL_REQUEST_TIMEOUT_MS;
+        assert_eq!(guard.state(late - 1), AgentState::AwaitingApproval);
+        // Asking again in between doesn't make the first request younger.
+        guard.request_control(late - 1, None).unwrap();
+        assert_eq!(guard.state(late), AgentState::Idle);
+        assert_eq!(
+            guard.approve_session(late).unwrap_err().code,
+            McpErrorCode::Invalid
+        );
+        assert_eq!(
+            guard.request_control(late, None).unwrap(),
+            AgentState::AwaitingApproval
+        );
+        assert_eq!(guard.approve_session(late + 1).unwrap(), AgentState::Active);
+    }
+
+    #[test]
+    fn after_a_denial_the_agent_waits_before_it_asks_again() {
+        for require_approval in [true, false] {
+            let mut guard = AgentGuard::new(enabled_config(require_approval));
+            guard.request_control(100, None).unwrap();
+            let _ = guard.deny_session(200);
+            assert_eq!(
+                guard.request_control(5_199, None).unwrap_err().code,
+                McpErrorCode::Preempted
+            );
+            assert_eq!(guard.state(5_199), AgentState::Idle);
+            assert!(guard.request_control(5_200, None).is_ok());
+        }
+        // Ended without a human's no: the agent can ask right away.
+        let mut guard = AgentGuard::new(enabled_config(true));
+        guard.request_control(100, None).unwrap();
+        let _ = guard.revoke_session(200);
+        assert!(guard.request_control(201, None).is_ok());
     }
 
     #[test]
