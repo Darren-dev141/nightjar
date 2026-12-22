@@ -90,6 +90,9 @@ public final class ClientBackupManager {
             "AppStreamSettings",
             "AppQuitOnLeave",
             "LowerBitrate",
+            "AdaptiveQuality",
+            "HostDisplayChoices",
+            "open_play",
             "ControllerButtonMaps",
             "ControllerAxisMaps",
             "nightjar_gyro_mapping",
@@ -101,6 +104,17 @@ public final class ClientBackupManager {
             "GameTouchLayouts",
             "osc_modern"
     ));
+
+    /**
+     * Profile stores backups up to 8.0.1 left out: a PC's Adaptive quality and display choices and the
+     * game chosen for Startup screen. They are written even when empty, so that a backup without one is
+     * an older one, whose restore leaves this device's values alone.
+     */
+    private static final Set<String> STORES_NEWER_THAN_801 = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "AdaptiveQuality",
+            "HostDisplayChoices",
+            "open_play"
+    )));
 
     /** Keys excluded from default SharedPreferences export (transient/device-only). */
     private static final Set<String> EXCLUDED_DEFAULT_KEYS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
@@ -671,6 +685,16 @@ public final class ClientBackupManager {
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
+    /** Keys of a named store that stay on this device: whether its last automatic start came to nothing. */
+    private static Set<String> excludedKeys(String storeName) {
+        return "open_play".equals(storeName) ? Collections.singleton("armed") : Collections.emptySet();
+    }
+
+    /** Whether a backup's stores say nothing about this one, being older than it. */
+    private static boolean olderThanStore(JSONObject storesObj, String storeName) {
+        return STORES_NEWER_THAN_801.contains(storeName) && (storesObj == null || !storesObj.has(storeName));
+    }
+
     private JSONObject buildPayload(boolean includePairingIdentity) throws JSONException {
         JSONObject root = new JSONObject();
         root.put("schemaVersion", PAYLOAD_SCHEMA_VERSION);
@@ -684,8 +708,8 @@ public final class ClientBackupManager {
         JSONObject profileStores = new JSONObject();
         for (String storeName : PROFILE_STORES) {
             JSONObject encoded = encodePreferences(
-                    context.getSharedPreferences(storeName, Context.MODE_PRIVATE), Collections.emptySet());
-            if (encoded.length() > 0) {
+                    context.getSharedPreferences(storeName, Context.MODE_PRIVATE), excludedKeys(storeName));
+            if (encoded.length() > 0 || STORES_NEWER_THAN_801.contains(storeName)) {
                 profileStores.put(storeName, encoded);
             }
         }
@@ -764,6 +788,8 @@ public final class ClientBackupManager {
 
         Map<String, Object> incomingProfiles = flattenNamedStores(sections.optJSONObject("profileStores"), PROFILE_STORES);
         Map<String, Object> localProfiles = readNamedStoresFlat(PROFILE_STORES);
+        JSONObject profileStores = sections.optJSONObject("profileStores");
+        localProfiles.keySet().removeIf(key -> olderThanStore(profileStores, key.substring(0, key.indexOf('/'))));
         SectionDiff profileDiff = computeFlatDiff(localProfiles, incomingProfiles);
 
         Map<String, Object> incomingLayouts = flattenNamedStores(sections.optJSONObject("touchLayoutStores"), TOUCH_LAYOUT_STORES);
@@ -856,6 +882,9 @@ public final class ClientBackupManager {
         for (String storeName : storeNames) {
             SharedPreferences prefs = context.getSharedPreferences(storeName, Context.MODE_PRIVATE);
             for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+                if (excludedKeys(storeName).contains(entry.getKey())) {
+                    continue;
+                }
                 flat.put(storeName + "/" + entry.getKey(), normalizePrefValue(entry.getValue()));
             }
         }
@@ -882,10 +911,13 @@ public final class ClientBackupManager {
     private int applyNamedStores(JSONObject storesObj, List<String> allowedStores) throws IOException {
         int total = 0;
         for (String storeName : allowedStores) {
+            if (olderThanStore(storesObj, storeName)) {
+                continue;
+            }
             SharedPreferences prefs = context.getSharedPreferences(storeName, Context.MODE_PRIVATE);
             JSONObject entries = storesObj != null ? storesObj.optJSONObject(storeName) : null;
             Map<String, Object> decoded = decodePreferences(entries);
-            total += applyPreferenceMap(prefs, decoded, Collections.emptySet());
+            total += applyPreferenceMap(prefs, decoded, excludedKeys(storeName));
         }
         return total;
     }
