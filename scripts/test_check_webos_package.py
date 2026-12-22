@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -101,6 +102,7 @@ class CheckTest(unittest.TestCase):
         ipk.write_bytes(package_webos.ar([("debian-binary", b"2.0\n"), ("control.tar.gz", b""), ("data.tar.gz", data)]))
         return ipk
 
+    @unittest.skipUnless(sys.platform == "linux", "reads a Linux program with readelf")
     def test_every_fault_of_a_packed_file_is_reported_at_once(self):
         host = Path("/bin/true").read_bytes()
         with tempfile.TemporaryDirectory() as folder:
