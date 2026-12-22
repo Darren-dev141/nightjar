@@ -131,16 +131,6 @@ public final class NativeCapabilities {
         return apiVersion == 1 && view && has(WORKSTATION_WORKSPACES);
     }
 
-    /**
-     * Whether paired Work session control is offered: the current native
-     * {@code workstation.control.v1} listing and live View streams permission. Launch and Host
-     * control alone never enable it; the host's answer says which routes the live Work grant
-     * (view or control) allows.
-     */
-    public boolean offersWorkstationControl() {
-        return apiVersion == 1 && view && has(WORKSTATION_CONTROL);
-    }
-
     /** Whether host AI agent HUD status and supervision controls are offered for this device. */
     public boolean offersWorkstationAgent() {
         return apiVersion == 1 && has(WORKSTATION_AGENT) && (view || launch || hostControl);

@@ -12,13 +12,8 @@ import java.util.function.BooleanSupplier;
 public final class PyroWavePace {
     public static final int MIN_PROBE_KBPS = 5000;
     public static final int MAX_PROBE_KBPS = 3000000;
-    public static final int MAX_PACE_KBPS = 9999999;
     public static final int DURATION_MS = 2000;
-    public static final int WIRE_OVERHEAD = 134;
     public static final int PROBE_EXTRA_BYTES = 48;
-    public static final int JUMBO_PROBE_KBPS = 100000;
-    public static final int JUMBO_PROBE_FPS = 60;
-    public static final double JUMBO_LOSS_MARGIN_PERCENT = 0.5;
 
     private PyroWavePace() {}
 

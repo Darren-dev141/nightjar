@@ -2092,14 +2092,6 @@ public final class WorkHostState {
         notifyChanged();
     }
 
-    public void addTransfer(FileTransfer transfer) {
-        if (transfer == null) return;
-        List<FileTransfer> next = new ArrayList<>(transfers);
-        next.add(transfer);
-        transfers = Collections.unmodifiableList(next);
-        notifyChanged();
-    }
-
     /** Dismiss just the displayed offer. A later offer can reuse its identifier. */
     public void declineFileOffer(@NonNull FileOffer displayed) {
         List<FileOffer> next = new ArrayList<>(fileOffers);
@@ -2924,11 +2916,6 @@ public final class WorkHostState {
         clearDirectory();
     }
 
-
-    public void clearIssuedBrowserGrant() {
-        issuedBrowserGrant = null;
-        notifyChanged();
-    }
 
     private void resetBrowserAccess() {
         pendingBrowserRequest = 0;

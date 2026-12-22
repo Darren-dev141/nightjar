@@ -12,8 +12,6 @@ import org.json.JSONObject;
 import java.io.IOException;
 
 public final class FoundationAbr implements AutoCloseable {
-    public static final long FEEDBACK_INTERVAL_MS = 3000;
-
     private final long handle;
     private final HandleReaper.Token reaper;
 

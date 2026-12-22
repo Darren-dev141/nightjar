@@ -22,7 +22,6 @@ import java.util.function.Function;
  * DNS-free IP literal parsing.
  */
 final class HostLossWatch {
-    static final int GOODBYE_WAIT = 0;
     static final int GOODBYE_GONE = 1;
     static final int GOODBYE_UNKNOWN = 2;
 

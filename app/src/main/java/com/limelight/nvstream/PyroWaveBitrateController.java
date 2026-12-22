@@ -7,8 +7,6 @@ import com.limelight.nvstream.jni.HandleReaper;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
 
 public final class PyroWaveBitrateController implements AutoCloseable {
-    public static final int MAX_RUNTIME_KBPS = StreamConfiguration.PYROWAVE_MAX_BITRATE_KBPS;
-
     private final long handle;
     private final HandleReaper.Token reaper;
     private int thermalLevel;

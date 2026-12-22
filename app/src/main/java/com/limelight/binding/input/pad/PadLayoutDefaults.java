@@ -230,10 +230,6 @@ final class PadLayoutDefaults {
         return centers;
     }
 
-    static float[] steamCenters(float width, float height, float u, float density) {
-        return steamCentersCached(width, height, u, density).clone();
-    }
-
     private static void steamArrangement(int arrangement, boolean belowButtons, float width, float u, float density,
                                          float[] out) {
         float pillW = width(PadLayout.Control.L4, u, density, 1), pillH = height(PadLayout.Control.L4, u, density, 1);

@@ -17,7 +17,6 @@ public final class SharedFolders {
     public static final String PART_SUFFIX = ".part";
     public static final int MAX_FOLDER_DEPTH = 64;
     static final int MAX_JSON_BYTES = 1024 * 1024;
-    static final int MAX_LIST_BYTES = 4 * 1024 * 1024;
 
     public static final class Folder {
         public final String id;

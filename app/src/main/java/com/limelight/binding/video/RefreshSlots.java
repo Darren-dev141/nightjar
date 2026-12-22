@@ -9,9 +9,6 @@ import com.limelight.nvstream.jni.NightjarPolicyJni;
  * ({@code nightjar_policy::video_pacing::RefreshSlots}).
  */
 final class RefreshSlots implements AutoCloseable {
-    /** How far the stream's frame interval may be from the refresh interval and still be planned. */
-    static final int RATE_TOLERANCE_PERCENT = 2;
-
     /** One output's place on the grid. */
     static final class Slot {
         /** The refresh the output is shown at; 0 when there is no grid to plan on. */

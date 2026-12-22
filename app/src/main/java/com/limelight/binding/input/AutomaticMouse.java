@@ -167,11 +167,6 @@ public final class AutomaticMouse implements AutoCloseable {
         return NightjarInputJni.cursorModeNextUpdate(handle);
     }
 
-    /** Absolute while the PC wants relative input: the next mouse motion switches. */
-    public boolean awaitingRelative(long nowMs) {
-        return !closed && NightjarInputJni.cursorModeAwaitingRelative(handle, nowMs);
-    }
-
     /** Where the local cursor goes on a return to absolute input, or {@link #NONE}. */
     public long warpTarget() {
         if (closed) return NONE;

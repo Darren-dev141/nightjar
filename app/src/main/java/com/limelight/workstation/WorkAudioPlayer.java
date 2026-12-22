@@ -31,7 +31,6 @@ import java.util.function.LongSupplier;
  */
 public final class WorkAudioPlayer {
     public static final int SAMPLE_RATE_HZ = 48_000;
-    public static final int CHANNEL_COUNT = 2;
     public static final int MAX_BLOCK_SAMPLES = 480;
     private static final int MIN_BUFFER_BLOCKS = 4;
     /** Bounded pending audio: eight 5 ms blocks (40 ms) before the 50 ms expiry. */

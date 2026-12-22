@@ -580,10 +580,6 @@ public final class PadLayout {
         PadLayoutDefaults.defaultCenter(control, width, height, u, density, out);
     }
 
-    static float[] steamCenters(float width, float height, float u, float density) {
-        return PadLayoutDefaults.steamCenters(width, height, u, density);
-    }
-
     /**
      * The control's box on a {@code width} x {@code height} surface as left, top, width and height in
      * pixels, written to {@code out} (four floats) and returned. The box always lies on the surface.

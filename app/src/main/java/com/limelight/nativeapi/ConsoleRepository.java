@@ -19,7 +19,6 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -548,16 +547,6 @@ public final class ConsoleRepository {
         } catch (RuntimeException | UnsatisfiedLinkError e) {
             LimeLog.warning("Console setHidden failed: " + e.getMessage());
         }
-    }
-
-    public String projectHome(List<ComputerDetails> computers, String filterJson, String query,
-                              String sortBy, String sortOrder) {
-        return NightjarConsoleJni.repoProjectHome(handle, hostsJson(computers, false, null, null),
-                filterJson, query, sortBy, sortOrder);
-    }
-
-    public String gameDetail(List<ComputerDetails> computers, String hostId, int appId, boolean nativeApi) {
-        return NightjarConsoleJni.repoGameDetail(handle, hostsJson(computers, false, null, null), hostId, appId, nativeApi);
     }
 
     private String hostsJson(List<ComputerDetails> computers, boolean network,

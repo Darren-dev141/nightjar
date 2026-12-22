@@ -86,10 +86,6 @@ final class PreviewInks {
         return linesOnly ? neutral : 0xFFFCE2C4;
     }
 
-    int peach() {
-        return linesOnly ? accent : 0xFFF89876;
-    }
-
     int rose() {
         return linesOnly ? accent : 0xFFD63A62;
     }

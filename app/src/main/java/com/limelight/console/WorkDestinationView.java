@@ -656,11 +656,6 @@ final class WorkDestinationView {
         boundAgentBanner.setVisibility(View.VISIBLE);
     }
 
-    /** Alias for {@link #bindHostState(WorkHostState)} for callers that prefer set-style naming. */
-    void setHostState(@Nullable WorkHostState state) {
-        bindHostState(state);
-    }
-
     private void renderBoundChrome() {
         if (hostState == null) return;
         if (boundToolbar != null) {

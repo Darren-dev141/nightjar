@@ -23,7 +23,6 @@ public final class WorkLifecycleDialogs {
     public static final String RESTART = "Restart workstation";
     public static final String END = "End workstation";
     public static final String CONTINUE = "Continue";
-    public static final String TRANSFER = "Transfer";
     public static final String ACCEPT = "Accept";
     public static final String RESUME = "Resume";
 

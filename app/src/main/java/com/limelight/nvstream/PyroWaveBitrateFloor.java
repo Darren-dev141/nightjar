@@ -6,8 +6,6 @@ package com.limelight.nvstream;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
 
 public final class PyroWaveBitrateFloor {
-    public static final int UNKNOWN_LINK_DEFAULT_CAP_KBPS = 900_000;
-
     private PyroWaveBitrateFloor() {}
 
     public static int minimumKbps(int width, int height, int fps) {

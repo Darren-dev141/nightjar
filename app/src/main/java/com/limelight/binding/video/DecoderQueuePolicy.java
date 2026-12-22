@@ -79,13 +79,6 @@ final class DecoderQueuePolicy {
      * (`nightjar_policy::video_queue::DisplayGate`).
      */
     static final class DisplayGate implements AutoCloseable {
-        static final int BUCKETS = 10;
-        static final long BUCKET_NS = 1_000_000_000L;
-        static final double MAX_SLOPE = 0.3;
-        static final int OVER_PERCENT = 80;
-        static final int MAX_BEHIND_PERCENT = 10;
-        static final long MIN_SPREAD_NS = 100_000;
-
         private final long handle = NightjarPolicyJni.queueSlabCreate(NightjarPolicyJni.QUEUE_SLAB_DISPLAY_GATE);
         private final HandleReaper.Token reaper = HandleReaper.register(
                 this,
@@ -123,7 +116,6 @@ final class DecoderQueuePolicy {
      */
     static final class RecentLevel implements AutoCloseable {
         static final int SECONDS = 60;
-        static final long SECOND_NS = 1_000_000_000L;
 
         private final long handle = NightjarPolicyJni.queueSlabCreate(NightjarPolicyJni.QUEUE_SLAB_RECENT_LEVEL);
         private final HandleReaper.Token reaper = HandleReaper.register(
@@ -158,15 +150,10 @@ final class DecoderQueuePolicy {
      */
     static final class Debt implements AutoCloseable {
         static final long WINDOW_NS = 1_500_000_000L;
-        static final int SHARE_PERCENT = 80;
-        static final int MIN_OUTPUTS = 20;
         static final int SETTLE = 3;
         static final int MAX_DROPS = 8;
         static final long WAIT_US = 0;
         static final int MAX_WAITS = 60;
-        static final int MAX_LEARNED_FRAMES = 3;
-        static final long GATE_EXCESS_NS = 1_000_000;
-        static final long GATE_CHECK_NS = 5_000_000_000L;
         static final long GATE_BACKOFF_NS = 600_000_000_000L;
         static final int MAX_GATE_DROPS = 24;
 

@@ -23,8 +23,6 @@ import java.lang.ref.WeakReference;
 import java.util.Set;
 
 public final class PinGate {
-    /** How long the PIN screen's approval of one PC's stream start stays valid. */
-    static final long GRANT_MS = 60_000;
     private static final long LAUNCH_MS = 3_000;
 
     private static boolean secondScreen;

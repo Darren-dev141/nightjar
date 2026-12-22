@@ -44,7 +44,6 @@ import java.util.function.BooleanSupplier;
  */
 public final class ModernController {
     static final String PREFS = "osc_modern";
-    static final String GLOBAL_KEY = PadLayoutKeys.ROOT;
     /** The classic controller's resends: some hosts drop a report that follows another closely. */
     private static final long RESEND_INTERVAL_MS = 25L;
     private static final int RESEND_COUNT = 3;

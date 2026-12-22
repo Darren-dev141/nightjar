@@ -11,11 +11,8 @@ final class PresentScheduler implements AutoCloseable {
     /** A frame is due this fraction of a vsync before its vsync. */
     static final int LEAD_DIVISOR = 4;
     static final int WINDOW = 128;
-    static final int PERCENTILE = 97;
-    static final long MARGIN_US = 500;
     /** No frame counts as late before this many frames and this much host time (the clock's warm-up). */
     static final int MIN_SAMPLES = 32;
-    static final long WARMUP_US = 250_000;
 
     /** One planned frame. */
     static final class Plan {
@@ -116,7 +113,6 @@ final class PresentScheduler implements AutoCloseable {
     void onCapHeld() { NightjarPolicyJni.presentSchedulerOp(5, handle, false); }
 
     long lateDropped() { return NightjarPolicyJni.presentSchedulerOp(6, handle, false); }
-    long governorDropped() { return NightjarPolicyJni.presentSchedulerOp(7, handle, false); }
     long capDropped() { return NightjarPolicyJni.presentSchedulerOp(8, handle, false); }
     long capHeld() { return NightjarPolicyJni.presentSchedulerOp(9, handle, false); }
 

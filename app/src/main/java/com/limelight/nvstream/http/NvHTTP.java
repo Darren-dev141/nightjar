@@ -149,10 +149,6 @@ public class NvHTTP implements AutoCloseable {
 
     public boolean serverInfoFromAnotherCertificate() { return serverInfoFromAnotherCertificate; }
 
-    public int getHttpsPort() {
-        return NightjarHttpJni.clientGetHttpsPort(handle);
-    }
-
     public static void setSecondScreen(boolean second) {
         NightjarHttpJni.setSecondScreen(second);
     }
@@ -298,14 +294,6 @@ public class NvHTTP implements AutoCloseable {
             return new NetworkPathInfo(NetworkPathInfo.Kind.valueOf(reply.getString("ok")));
         } catch (XmlPullParserException | Json.SyntaxException e) {
             throw new IOException("Invalid route response", e);
-        }
-    }
-
-    public String getInternetPlay() throws IOException {
-        try {
-            return NvHttpJson.unwrapOk(NightjarHttpJni.getInternetPlay(handle, hostCaps.toJson()), false).getString("ok");
-        } catch (XmlPullParserException | Json.SyntaxException e) {
-            throw new IOException("Invalid internet play response", e);
         }
     }
 

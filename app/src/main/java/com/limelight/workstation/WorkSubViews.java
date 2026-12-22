@@ -678,11 +678,6 @@ public final class WorkSubViews extends LinearLayout {
         state.downloadEntry(share, entry, uri, identity);
     }
 
-    /** Test/preview entry point mirroring the SAF download destination callback. */
-    void completeDownloadPicker(@Nullable Uri uri) {
-        onDownloadCreated(uri);
-    }
-
     /** Test/preview entry point mirroring the SAF upload picker callback. */
     void pickUpload(@Nullable Uri uri) {
         onUploadPicked(uri);
