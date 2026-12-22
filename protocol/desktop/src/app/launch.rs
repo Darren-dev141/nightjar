@@ -422,6 +422,7 @@ impl App {
             host_id,
             app_id,
             notice: None,
+            hint: None,
         };
         self.failed_launch = Some(launch);
         // A microphone-only session has no picture to set up.

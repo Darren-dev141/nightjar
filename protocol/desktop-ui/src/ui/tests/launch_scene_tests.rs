@@ -56,6 +56,38 @@ fn the_interruption_survives_the_workers_stage_changes_until_cancelled() {
     }
 }
 
+/// Until the Control Center was opened once, a start says how to open it, to a screen reader too.
+/// A reconnect and a window with no room to spare leave the line out, and nothing else.
+#[test]
+fn a_start_says_how_to_open_the_control_center() {
+    let (mut f, mut launch) = launching();
+    f.ctx.enable_accesskit();
+    let hint = "Start+Back opens the Control Center";
+    launch.hint = Some(hint.into());
+    f.connecting = Some(launch);
+    f.settle();
+    let hint = "In the game: Start+Back opens the Control Center";
+    assert!(shows(&f, hint), "{:?}", f.drawn);
+    let speech = format!("Racing Game, Living Room PC, Checking network profile, {hint}");
+    let said = |f: &Frames| {
+        let nodes = &f.access.as_ref().unwrap().nodes;
+        nodes
+            .iter()
+            .any(|(_, n)| n.label().or(n.value()) == Some(speech.as_str()))
+    };
+    assert!(said(&f));
+    f.l.reconnecting = true;
+    f.settle();
+    assert!(!shows(&f, hint), "{:?}", f.drawn);
+    f.l.reconnecting = false;
+    f.size = vec2(640.0, 230.0);
+    f.settle();
+    assert!(!shows(&f, hint), "{:?}", f.drawn);
+    for word in ["Racing Game", "Checking network profile", "Cancel"] {
+        assert!(shows(&f, word), "{word}: {:?}", f.drawn);
+    }
+}
+
 #[test]
 fn reconnect_failure_does_not_offer_to_start_another_game_or_quit() {
     let (mut f, launch) = interrupted();
@@ -441,6 +473,42 @@ fn launch_scene_screenshots() {
             false,
         ),
         (
+            "start-tv-de",
+            960.,
+            540.,
+            2.,
+            Theme::Dark,
+            Language::German,
+            false,
+        ),
+        (
+            "start-phone-de",
+            390.,
+            844.,
+            2.,
+            Theme::Dark,
+            Language::German,
+            false,
+        ),
+        (
+            "start-phone-wide-de",
+            844.,
+            390.,
+            2.,
+            Theme::Light,
+            Language::German,
+            false,
+        ),
+        (
+            "start-short-de",
+            720.,
+            300.,
+            1.,
+            Theme::Dark,
+            Language::German,
+            false,
+        ),
+        (
             "retry",
             1280.,
             720.,
@@ -561,7 +629,12 @@ fn launch_scene_screenshots() {
                 *test = CardTest::Done(Outcome::Clear);
             }
         } else {
-            f.l.reconnecting = name != "start";
+            f.l.reconnecting = name.starts_with("retry");
+            // The longest of the hints: the TV's with a controller.
+            launch.hint = Some(
+                "Hold BACK on the remote, or Start + Back on the controller, opens the Control Center."
+                    .into(),
+            );
             launch.stage = if f.l.reconnecting {
                 trf(
                     "Reconnecting · attempt {} of {}",

@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use nightjar_core::control::ClientMessage;
+use nightjar_desktop_config::strings::en;
 use nightjar_desktop_ui::session_page::HostExit;
 use nightjar_desktop_ui::stream_menu::{self, Chosen, Leave};
 use nightjar_desktop_ui::ui::{ConnectingView, Dialog, Failure, settings_line};
@@ -53,6 +54,10 @@ impl<'a> App<'a> {
         self.release_stream_inputs();
         self.close_stream_keyboard();
         self.overlay.open = true;
+        if !self.launcher.settings.control_center_opened {
+            self.launcher.settings.control_center_opened = true;
+            let _ = self.store.save_settings(&self.launcher.settings);
+        }
         self.overlay.page = MenuPage::Grid;
         self.overlay.focus_first = true;
         self.sync_stream_input_mode();
@@ -270,6 +275,7 @@ impl<'a> App<'a> {
                     host_id: spec.host,
                     app_id: spec.app,
                     notice: None,
+                    hint: None,
                 };
                 self.launcher
                     .connection_failed(view, message, Some(mode), Failure::Stream);
@@ -533,14 +539,16 @@ impl<'a> App<'a> {
 /// (`Start + Back`, matching `shortcuts::stream_controls_mask()`) rather than the Quit chord.
 pub(super) fn stream_controls_hint(pad_count: usize, capture_system_keys: bool) -> &'static str {
     match (pad_count > 0, capture_system_keys) {
-        (false, true) => "Hold BACK on the remote, or Ctrl+Alt+Shift+Tab, opens the Control Center.",
-        (true, true) => {
-            "Hold BACK on the remote, or Start + Back on the controller, opens the Control Center."
+        (false, true) => {
+            en("Hold BACK on the remote, or Ctrl+Alt+Shift+Tab, opens the Control Center.")
         }
-        (false, false) => "BACK on the remote opens the Control Center.",
-        (true, false) => {
-            "BACK on the remote, or Start + Back on the controller, opens the Control Center."
-        }
+        (true, true) => en(
+            "Hold BACK on the remote, or Start + Back on the controller, opens the Control Center.",
+        ),
+        (false, false) => en("BACK on the remote opens the Control Center."),
+        (true, false) => en(
+            "BACK on the remote, or Start + Back on the controller, opens the Control Center.",
+        ),
     }
 }
 

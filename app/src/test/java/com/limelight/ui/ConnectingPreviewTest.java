@@ -54,7 +54,12 @@ public class ConnectingPreviewTest {
             ConnectingScreen screen = ConnectingScreen.show(activity, "Racing Game", "Living room PC",
                     activity.getString(R.string.conn_establishing_title), null, () -> { });
             screen.showCover(cover);
-            if (form.equals("phone")) capture(activity, screen, form + "-starting");
+            // The longest line on the Control Center: every way at once. A reconnect, below, has none.
+            screen.showMenuHint(StreamMenuHint.text(activity,
+                    form.startsWith("tv") ? StreamMenuHint.Back.REMOTE : StreamMenuHint.Back.GESTURE, true,
+                    "Ctrl + Alt + Shift + Tab"));
+            capture(activity, screen, form + "-starting");
+            screen.showMenuHint(null);
             screen.setWord(activity.getString(R.string.lost_connection));
             screen.setDetail(activity.getString(R.string.stream_recovery_attempt, 2, 5));
             if (form.equals("phone")) capture(activity, screen, form + "-dropped");

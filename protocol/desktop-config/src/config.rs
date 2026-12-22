@@ -346,6 +346,8 @@ pub struct Settings {
     pub setup_card_host: Option<u64>,
     /// The card was offered on this install: it never comes back, even after every PC is unpaired.
     pub setup_card_seen: bool,
+    /// The Control Center was opened once on this device: the connecting screen stops saying how.
+    pub control_center_opened: bool,
     /// The launcher's size in percent: one of [`UI_ZOOM_STEPS`], or 0 for Auto, which follows the
     /// screen's height (`nightjar-desktop-ui`'s `ui::viewport_scale`). Not a per-PC or per-game override.
     pub ui_zoom: u32,

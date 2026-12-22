@@ -271,6 +271,7 @@ fn more_settings_is_remembered_but_a_link_or_search_unfold_is_not() {
         settings_more_sections: vec!["Video".into()],
         setup_card_host: Some(7),
         setup_card_seen: true,
+        control_center_opened: true,
         fps: 120,
         ..Settings::default()
     };
@@ -291,6 +292,7 @@ fn more_settings_is_remembered_but_a_link_or_search_unfold_is_not() {
             true
         )
     );
+    assert!(reset.control_center_opened);
 }
 
 #[test]

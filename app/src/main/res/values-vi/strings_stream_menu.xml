@@ -143,4 +143,5 @@
     <string name="dvr_clips_downloading_progress">Đang tải %1$s… %2$d%% (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">Đang hủy…</string>
     <string name="dvr_clips_download_cancelled">Đã hủy tải xuống</string>
+    <string name="stream_menu_hint_connecting">Trong trò chơi: %1$s</string>
 </resources>

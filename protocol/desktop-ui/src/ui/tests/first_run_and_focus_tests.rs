@@ -922,6 +922,7 @@ fn polish_screenshots() {
             host_id: pc,
             app_id: apps[0].id,
             notice: None,
+            hint: None,
         };
         f.connecting = Some(launch.clone());
         shoot(&mut f, "connecting");

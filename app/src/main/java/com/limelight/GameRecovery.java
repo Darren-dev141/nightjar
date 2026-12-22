@@ -48,6 +48,8 @@ final class GameRecovery {
 
     // An earlier connection of this automatic reconnect chain showed video (videoStarted).
     private static final String EXTRA_RECOVERY_VIDEO = "RecoveryVideoShown";
+    // On a start that goes back to a stream: every automatic one, and a pressed one after video.
+    private static final String EXTRA_RECONNECT = "Reconnect";
 
     // The bitrate an automatic reconnect keeps (putSessionBitrate): one the player set in the stream menu, or
     // the rate automatic bitrate had cut to.
@@ -207,7 +209,9 @@ final class GameRecovery {
         game.displayedFailureDialog = true;
         game.touchInput.setInputGrabState(false);
         game.streamConnection.stopConnection();
-        retry.putExtra(Game.EXTRA_MICROPHONE_MUTED, game.getIntent().getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false));
+        // Try again after a start that never showed video is still a first connect.
+        retry.putExtra(Game.EXTRA_MICROPHONE_MUTED, game.getIntent().getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false))
+                .putExtra(EXTRA_RECONNECT, videoStarted() || isReconnect());
         final Thread stopping = game.connectionStopThread;
         final int generation = game.foregroundGeneration;
         final int recovery = recoveryGeneration;
@@ -278,6 +282,10 @@ final class GameRecovery {
             next.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         }
         return next;
+    }
+
+    boolean isReconnect() {
+        return isRecoveryAttempt() || game.getIntent().getBooleanExtra(EXTRA_RECONNECT, false);
     }
 
     boolean isRecoveryAttempt() {
@@ -684,7 +692,8 @@ final class GameRecovery {
         game.streamConnection.stopConnection();
         game.spinner = game.streamConnection.showConnecting(
                 game.getString(dropped ? R.string.lost_connection : R.string.conn_stage_finding), attemptText(tripResume));
-        retry.putExtra(Game.EXTRA_MICROPHONE_MUTED, game.getIntent().getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false));
+        retry.putExtra(Game.EXTRA_MICROPHONE_MUTED, game.getIntent().getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false))
+                .putExtra(EXTRA_RECONNECT, true);
         pendingRecoveryIntent = retry;
         final int generation = game.foregroundGeneration;
         final int recovery = recoveryGeneration;
