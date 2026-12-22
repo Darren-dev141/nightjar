@@ -115,6 +115,9 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
     private void turn() {
         SensorEventListener active = listener();
         assertTrue(sensors.hasListener(active));
+        // A button let go before eases back for longer than two samples may be apart, and here every frame of it
+        // moves the clock. A device's gyro goes on sending meanwhile, so let it finish before the two samples.
+        ShadowLooper.idleMainLooper(PadPainter.RELEASE_MS, TimeUnit.MILLISECONDS);
         post(active, -1);
         ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS);
         post(active, -1);
