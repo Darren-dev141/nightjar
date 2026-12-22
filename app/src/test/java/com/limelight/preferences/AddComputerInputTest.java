@@ -165,6 +165,46 @@ public class AddComputerInputTest {
         LinkGate.reset();
     }
 
+    /** The PC takes the PIN out of a link with the first request: the same link again would only be refused. */
+    @Test public void aLinkWhosePairingBeganIsNotSentAgain() {
+        LinkGate.reset();
+        LinkGate.confirm(LINK);
+        try (var controller = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
+            Screen activity = controller.get();
+            assertEquals(LINK, queue(activity).peek());
+            ReflectionHelpers.setField(ReflectionHelpers.getField(activity, "hostActions"), "pairingThread", new Thread());
+            ReflectionHelpers.callInstanceMethod(activity, "setSubmitting",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, false));
+            controller.recreate();
+            assertTrue(queue(controller.get()).isEmpty());
+        }
+        LinkGate.reset();
+    }
+
+    /** A pairing that failed starts again only when the player says so. */
+    @Test public void aFailedPairingIsNotTriedAgainByARecreatedScreen() {
+        LinkGate.reset();
+        android.os.Bundle state = new android.os.Bundle();
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            Screen activity = controller.get();
+            ((TextView) activity.findViewById(R.id.hostTextView)).setText("pc.local");
+            activity.findViewById(R.id.addPcButton).performClick();
+            ReflectionHelpers.callInstanceMethod(activity, "setSubmitting",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, false));
+            ReflectionHelpers.callInstanceMethod(ReflectionHelpers.getField(activity, "hostActions"), "showPairingFailure",
+                    ReflectionHelpers.ClassParameter.from(CharSequence.class, "PIN rejected."),
+                    ReflectionHelpers.ClassParameter.from(Runnable.class, (Runnable) () -> { }));
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertTrue(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing());
+            controller.saveInstanceState(state);
+        }
+        try (var restored = Robolectric.buildActivity(Screen.class).setup(state)) {
+            assertTrue(queue(restored.get()).isEmpty());
+            assertEquals("pc.local", ((TextView) restored.get().findViewById(R.id.hostTextView)).getText().toString());
+        }
+        LinkGate.reset();
+    }
+
     private static final String INVITE = "rubylight://invite#v=1&k=" + "01".repeat(32) + "&id=0123ABCD-ef&fp="
             + "ab".repeat(32) + "&name=Wohnzimmer&exp=4102444800&perm=controller&ports=47989,47984,48010,47998,48000,47999,0";
 

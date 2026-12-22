@@ -709,10 +709,10 @@ public class AddComputerManually extends NightjarActivity {
         boolean address = parseHostInput(entered.trim()) != null;
         if (address) state.putString("address", entered);
         // The PIN or the search on screen ends with this screen; the one in its place asks again.
-        boolean open = requested != null && (submitting || addedInBackground != null
-                || hostActions.hasPairingPanel() || hostActions.isShowingError());
+        boolean open = requested != null && (submitting || addedInBackground != null || hostActions.hasPairingPanel());
         state.putBoolean("adding", open && address && requested.equals(entered.trim()));
-        kept.text = open && parseHostInput(requested) == null ? requested : null;
+        // A link's PIN is used up by the time its pairing begins, so the link goes on only while its PC is looked for.
+        kept.text = submitting && parseHostInput(requested) == null ? requested : null;
     }
 
     /** Recreated, as when the dark theme comes on, or back after Android closed the app: what was running starts again. */
