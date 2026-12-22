@@ -80,6 +80,8 @@ final class MediaCodecVsyncPacer {
     /** Whether the game's own rhythm ({@link SourceBeat}) was asked for the last picture. Decoder thread. */
     private boolean beatAsked;
     private boolean beatLogged;
+    // The time stamp of the last picture beatDisplayNs placed, until Lowest latency's own rule took over from it.
+    private long beatTargetNs;
 
     // Immutable cached FramePacingPolicy snapshots so Decoder, Choreographer, and Main threads never
     // tear 64-bit longs or read mismatched key/value pairs.
@@ -368,6 +370,7 @@ final class MediaCodecVsyncPacer {
         if (holdStampActive) holdStampNs(releaseNs, 1, false);
         // Never before the picture that still waits for its refresh.
         refreshSlot.targetNs = Math.max(refreshSlot.targetNs, previousTargetNs + 1);
+        beatTargetNs = refreshSlot.targetNs;
         refreshSlotsActive = true;
         previousTargetStamped = true;
         if (!beatLogged) {
@@ -944,7 +947,13 @@ final class MediaCodecVsyncPacer {
         // Intentional exit from fixed-grid recovery (stale timeline, VRR on, or disabled):
         // drop the slot and return immediate releaseNs (covered by MediaCodecPhaseReportTest).
         forgetDecoderSlot();
-        return r.hostPhaseLock ? heldDisplayNs(releaseNs) : releaseNs;
+        long displayAtNs = r.hostPhaseLock ? heldDisplayNs(releaseNs) : releaseNs;
+        // A slower game that speeds up can leave its last picture waiting for the very refresh this one reaches. They
+        // share it and the newer one is shown: at the screen's full rate no refresh is free to work the wait off, so
+        // moving this picture too would only skip a later one and delay all until then. It never overtakes, though.
+        long heldUntilNs = beatTargetNs;
+        beatTargetNs = 0;
+        return Math.max(displayAtNs, heldUntilNs + 1);
     }
 
     private long fastDisplayNs(long releaseNs, long vsyncNs, long intervalNs, long leadNs, boolean restart) {
