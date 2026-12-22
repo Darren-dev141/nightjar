@@ -220,10 +220,13 @@ fn a_refused_hdr_stream_says_what_helps() {
     assert!(hdr_report_can_come(true, true), "worth a short wait");
     assert!(!hdr_report_can_come(false, true), "an SDR swapchain gets no report that helps");
     assert!(!hdr_report_can_come(true, false));
-    assert_eq!(hdr_refusal(true, true), HdrRefusal::MoveWindow, "the window is on an SDR display while another has HDR");
-    assert_eq!(hdr_refusal(false, true), HdrRefusal::RendererSdr, "the renderer cannot present HDR");
-    assert_eq!(hdr_refusal(true, false), HdrRefusal::TurnHdrOn);
-    assert_eq!(hdr_refusal(false, false), HdrRefusal::TurnHdrOn);
+    assert_eq!(hdr_refusal(true, true, false), HdrRefusal::MoveWindow, "the window is on an SDR display while another has HDR");
+    assert_eq!(hdr_refusal(false, true, false), HdrRefusal::RendererSdr, "the renderer cannot present HDR");
+    assert_eq!(hdr_refusal(true, false, false), HdrRefusal::TurnHdrOn);
+    assert_eq!(hdr_refusal(false, false, false), HdrRefusal::TurnHdrOn);
+    for another_display in [false, true] {
+        assert_eq!(hdr_refusal(true, another_display, true), HdrRefusal::ReopenHere, "moved to a monitor with HDR on");
+    }
 }
 
 /// Nightjar issue 80: HDR switched on after a start without it left KDE on the OpenGL
@@ -233,7 +236,7 @@ fn the_opengl_renderer_never_takes_hdr_and_no_other_display_helps() {
     let opengl = renderer_takes_hdr(false, false, false);
     assert!(!opengl);
     assert!(!hdr_report_can_come(opengl, true), "no window report can help OpenGL");
-    assert_eq!(hdr_refusal(opengl, true), HdrRefusal::RendererSdr);
+    assert_eq!(hdr_refusal(opengl, true, false), HdrRefusal::RendererSdr);
     assert!(renderer_takes_hdr(true, false, false), "Direct3D 11 follows the window");
     assert!(renderer_takes_hdr(false, true, true));
     assert!(!renderer_takes_hdr(false, true, false));

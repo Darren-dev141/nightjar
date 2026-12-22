@@ -38,7 +38,9 @@ pub(super) struct CacheKey {
     pub space: u32,
     pub white_level_bits: u32,
     pub white_point_bits: Option<u32>,
+    /// None where the texture `follows` each picture's own peak.
     pub headroom_bits: Option<u32>,
+    pub follows: bool,
 }
 
 /// Caches up to `MAX_TEXTURES` Metal `SDL_Texture` wrappers keyed by `IOSurfaceID`.

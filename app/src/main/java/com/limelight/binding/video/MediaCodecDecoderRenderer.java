@@ -52,6 +52,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     MediaCodecInfo avcDecoder, hevcDecoder, av1Decoder, hevcDecoder10, av1Decoder10, dolbyVisionDecoder, dolbyVisionAv1Decoder;
     volatile int announcedHdrFormat;
+    /** This stream's ANNOUNCE asked for HDR10+ with packed 4:4:4. */
+    volatile boolean packedHdr10Plus;
     // The announced Dolby Vision 8.1 stream was asked for full range.
     volatile boolean dolbyVisionFullRange;
     volatile boolean dolbyVisionFailed, dolbyVisionActive, reconfigureRequested, packedTenBitOffered, fullRangeFallbackAttempted, fullRangeVulkanPending, fullRangeVulkanActive, rebuildForVulkan, stopping;
@@ -381,8 +383,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     @Override public int videoFormatsForHdrFormat(int hdrFormat, int videoFormats) { return codecSelector.videoFormatsForHdrFormat(hdrFormat, videoFormats); }
     // pickHdrFormat chose 8.1 with full range on only where the PC and the decoder take it.
     @Override public int hdrFormatRequest(int hdrFormat) {
-        return prefs.fullRange && hdrFormat == HdrFormatPolicy.DV_81 ?
-                hdrFormat | HdrFormatPolicy.DV_81_FULL_RANGE : hdrFormat;
+        int packed = vulkanHelper.wantsPackedHdr10Plus() ? HdrFormatPolicy.PACKED_HDR10_PLUS : 0;
+        return packed | (prefs.fullRange && hdrFormat == HdrFormatPolicy.DV_81 ?
+                hdrFormat | HdrFormatPolicy.DV_81_FULL_RANGE : hdrFormat);
     }
     @Override public void setAnnouncedHdrFormat(int format) { codecSelector.setAnnouncedHdrFormat(format); }
     public int getAnnouncedHdrFormat() { return announcedHdrFormat; }
@@ -893,6 +896,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             decodeLoop.vividSeiRange[0] = 0;
             decodeLoop.vividSeiRange[1] = av1TdEnd;
             dropRange = decodeLoop.vividSeiRange;
+        }
+        // A packed picture's decoder gives sample data: it must not act on the picture's HDR10+.
+        if (dropRange == null && packing != null && packedHdr10Plus) {
+            dropRange = vulkanHelper.takePackedHdr10Plus(timestampUs, direct, decodeUnitData, queuedLength);
         }
         int putLength = HdrBitstream.putLength(queuedLength, dropRange);
         if (!decodeLoop.ensureInputCapacity(putLength)) return MoonBridge.DR_NEED_IDR;

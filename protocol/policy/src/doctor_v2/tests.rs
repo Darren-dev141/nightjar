@@ -77,6 +77,7 @@ fn host(stage: HostStage, late: u64, step_down: bool) -> DoctorSnapshot {
             id: RemedyId::BitrateStepdown,
             configurable: step_down,
             target_kbps: step_down.then_some(36_000),
+            display: None,
             reason: None,
             message: None,
         }],

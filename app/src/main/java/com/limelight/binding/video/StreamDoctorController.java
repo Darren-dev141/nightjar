@@ -3,8 +3,12 @@ package com.limelight.binding.video;
 import com.limelight.LimeLog;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeStreamDoctor;
+import com.limelight.nativeapi.StreamProblems;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.utils.StreamHealth;
+
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Stream Doctor 2.0 on Android: once a second while its card shows, the shared verdict
@@ -17,7 +21,8 @@ import com.limelight.utils.StreamHealth;
  * classic trial. The resolution step-down asks for the smaller mode in place (0x5532) at the same frame rate and keeps the
  * mode before it for Undo until something else changes the size or the stream reconnects. A refusal shows the host's
  * words, and a mode change the host did not make is said; nothing is left half applied. An upscaler the verdict names is
- * advice for the next stream.
+ * advice for the next stream. The PC's remedies for the picture's colours ({@link StreamProblems.Colour}) run here too;
+ * playing a game on the PC's HDR display is the one the PC keeps, for that game.
  */
 public final class StreamDoctorController {
     /** How often the open card looks again. */
@@ -133,10 +138,12 @@ public final class StreamDoctorController {
         /** Why the host offers no step-down now, in its words; null when it does or lists none. */
         public final String hostNote;
         public final String technical;
+        /** What the PC says about the picture's colours, each with its button. */
+        public final List<StreamProblems.Colour> colours;
 
         Card(StreamDoctorVerdict verdict, NativeStreamDoctor host, boolean guest, boolean busy, String hostError,
              String failure, int undoKbps, boolean undoReplaced, boolean undoWifiKeepAwake, int[] undoSize,
-             int resizeProblem, int[] resized, String hostNote, String technical) {
+             int resizeProblem, int[] resized, String hostNote, String technical, List<StreamProblems.Colour> colours) {
             this.verdict = verdict;
             this.host = host;
             this.guest = guest;
@@ -151,6 +158,7 @@ public final class StreamDoctorController {
             this.resized = resized;
             this.hostNote = hostNote;
             this.technical = technical;
+            this.colours = colours;
         }
     }
 
@@ -258,7 +266,7 @@ public final class StreamDoctorController {
                 && !"trial_active".equals(snapshot.bitrateRemedy.reason) ? snapshot.bitrateRemedy.message : null;
         view.show(new Card(verdict, snapshot, guest, busy, hostError, failure, undoKbps, trial != null && !trial.canUndo,
                 undoWifiKeepAwake, resizeTo == null || guest ? null : resizeFrom.clone(), resizeProblem, resized, note,
-                f.technical));
+                f.technical, snapshot == null ? Collections.emptyList() : StreamProblems.coloursOf(snapshot)));
     }
 
     // A mode change stays undoable while the stream is at the mode it asked for (or still on its way there); another
@@ -330,6 +338,13 @@ public final class StreamDoctorController {
         if (trial != null && trial.canUndo) {
             hostRemedy(NativeStreamDoctor.WIFI_KEEP_AWAKE, true, trial.trialId);
         }
+    }
+
+    /** The button at a line about the picture's colours: the PC's remedy, or its undo. */
+    public void press(StreamProblems.Colour line) {
+        if (view == null || busy || line.remedy == null) return;
+        failure = null;
+        hostRemedy(line.remedy, line.undo, line.trialId);
     }
 
     /** Undo for the mode: back to the one before the step-down. */

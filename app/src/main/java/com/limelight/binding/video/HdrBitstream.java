@@ -308,11 +308,11 @@ public final class HdrBitstream {
     }
 
     /** A start code's offset, with the zero_byte of a four-byte start code. */
-    private static int unitStart(byte[] data, int code) {
+    static int unitStart(byte[] data, int code) {
         return code > 0 && data[code - 1] == 0 ? code - 1 : code;
     }
 
-    private static int unitStart(ByteBuffer data, int code) {
+    static int unitStart(ByteBuffer data, int code) {
         return code > 0 && data.get(code - 1) == 0 ? code - 1 : code;
     }
 

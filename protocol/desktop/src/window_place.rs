@@ -3,7 +3,9 @@
 
 use sdl3_sys::everything::*;
 
-pub use nightjar_desktop_config::window_place_types::{Placement, Rect, Seen, record, restore};
+pub use nightjar_desktop_config::window_place_types::{
+    Placement, Rect, Seen, record, restore, saved_display,
+};
 
 /// Each display's name and usable bounds (without the taskbar).
 fn displays() -> Vec<(SDL_DisplayID, String, Rect)> {
@@ -96,6 +98,51 @@ pub fn move_to_display_at(window: *mut SDL_Window, point: (i32, i32)) -> bool {
         }
         let centred = SDL_WINDOWPOS_CENTERED_DISPLAY(id);
         SDL_SetWindowPosition(window, centred, centred)
+    }
+}
+
+/// The display the new window is moved to next, by [`move_to_display_at`] (`point`) or [`apply`]
+/// (`saved`). None: it stays on the primary one.
+pub fn opens_on(point: Option<(i32, i32)>, saved: Option<&Placement>) -> Option<SDL_DisplayID> {
+    if let Some((x, y)) = point {
+        // SAFETY: a display query on the main thread; the point is plain data.
+        let id = unsafe { SDL_GetDisplayForPoint(&SDL_Point { x, y }) };
+        return (id != 0).then_some(id);
+    }
+    let (ids, named): (Vec<_>, Vec<_>) = displays()
+        .into_iter()
+        .map(|(id, name, rect)| (id, (name, rect)))
+        .unzip();
+    saved_display(saved?, &named).map(|index| ids[index])
+}
+
+/// `SDL_CreateWindow`, on `display` when one is given. SDL gives a window the HDR state of the display
+/// it is created on and leaves that behind when the window moves, so a window created on the primary
+/// display and then moved never saw the HDR of a second monitor.
+///
+/// # Safety
+/// On the main thread, with SDL's video initialized.
+pub unsafe fn create(
+    title: &std::ffi::CStr,
+    (width, height): (i32, i32),
+    flags: SDL_WindowFlags,
+    display: Option<SDL_DisplayID>,
+) -> *mut SDL_Window {
+    // SAFETY: as the caller promises; SDL copies the title, and the properties are destroyed here.
+    unsafe {
+        let props = SDL_CreateProperties();
+        SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title.as_ptr());
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width.into());
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height.into());
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, flags.0 as i64);
+        if let Some(display) = display {
+            let centred = SDL_WINDOWPOS_CENTERED_DISPLAY(display).into();
+            SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, centred);
+            SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, centred);
+        }
+        let window = SDL_CreateWindowWithProperties(props);
+        SDL_DestroyProperties(props);
+        window
     }
 }
 

@@ -317,6 +317,7 @@ final class MediaCodecVulkanHelper {
                     r.initialWidth, r.initialHeight, r.prefs.stretchVideo, 0, r.upscalingPolicy, r.packing,
                     (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0, r.currentHdrMetadata);
             if (r.currentHdrMode != null) candidate.setHdrMode(r.currentHdrMode, r.currentHdrMetadata);
+            if (r.packedHdr10Plus) candidate.setHdr10Plus(PackedHdr10Plus.open(r.renderTarget));
             if (!publishUpscaler(candidate)) {
                 candidate.close();
                 return;
@@ -624,7 +625,26 @@ final class MediaCodecVulkanHelper {
         if (!tenBit) return "8-bit SDR";
         Boolean hdr = r.currentHdrMode;
         return "10-bit " + (hdr == null ? "(waiting for the PC's HDR report)" :
-                hdr ? HdrFormatPolicy.baseLayerName(r.announcedHdrFormat) : "SDR (the PC reports SDR)");
+                hdr ? packedHdr10PlusText() : "SDR (the PC reports SDR)");
+    }
+
+    private String packedHdr10PlusText() {
+        GlesUpscaler presenter = r.upscaler;
+        PackedHdr10Plus hdr10Plus = presenter == null ? null : presenter.hdr10Plus();
+        return PackedHdr10Plus.describe(r.prefs.hdrFormat == HdrFormatChoice.HDR10, screenHasHdr10Plus(),
+                r.packedHdr10Plus, presenter != null && presenter.isColorLutActive(),
+                hdr10Plus == null ? null : hdr10Plus.state());
+    }
+
+    private boolean screenHasHdr10Plus() {
+        return HdrFormatPolicy.passesHdr10Plus(HdrPolicy.displayHdrTypes(r.outputDisplay),
+                MediaFormat.COLOR_TRANSFER_ST2084);
+    }
+
+    /** Whether the next stream's packed 4:4:4 pictures are asked for with HDR10+ (nightjar#315). */
+    boolean wantsPackedHdr10Plus() {
+        return r.prefs.packed444 && !r.codecSelector.sdr10 && r.codecSelector.packedHdrAvailable() &&
+                r.prefs.hdrFormat != HdrFormatChoice.HDR10 && screenHasHdr10Plus();
     }
 
     /** The overlay's name of what PyroWave's Vulkan renderer enlarges with. */
@@ -721,14 +741,14 @@ final class MediaCodecVulkanHelper {
         }
     }
 
-    /** The decoder time of output index, as noteDecoderOutput() kept it for Frame Warp; -1 unknown. */
+    /** The decoder time of output index, as noteDecoderOutput() kept it for GlesUpscaler.needsPts(); -1 unknown. */
     long frameWarpPtsUs(int index) {
         long[] pts = frameWarpOutputPtsUs;
         return index >= 0 && index < pts.length ? pts[index] : -1;
     }
 
     void recordFrameWarpPts(int index, long ptsUs) {
-        if (frameWarp && index >= 0) {
+        if ((frameWarp || r.packing != null && r.packedHdr10Plus) && index >= 0) {
             long[] pts = frameWarpOutputPtsUs;
             if (index >= pts.length) {
                 long[] grown = Arrays.copyOf(pts, index + 16);
@@ -749,16 +769,45 @@ final class MediaCodecVulkanHelper {
         r.frameLatencyStats.onArtemisDecodeCounted(lastPtsUs);
     }
 
+    /** Input thread: the frame's HDR10+ payload, {@code previous} itself when it is the same, null without one. */
+    private byte[] hdr10PlusIfChanged(ByteBuffer direct, byte[] data, int length, byte[] previous) {
+        if ((r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_AV1) != 0) {
+            return direct != null ? Hdr10PlusSei.av1IfChanged(direct, length, previous, hdr10PlusScratch)
+                    : Hdr10PlusSei.av1IfChanged(data, length, previous, hdr10PlusScratch);
+        }
+        if ((r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_H265) != 0) {
+            return direct != null ? Hdr10PlusSei.hevcIfChanged(direct, length, previous, hdr10PlusScratch)
+                    : Hdr10PlusSei.hevcIfChanged(data, length, previous, hdr10PlusScratch);
+        }
+        return null;
+    }
+
+    /**
+     * Takes a packed 4:4:4 frame's HDR10+ for the presenter that unpacks it, and returns the range
+     * of its unit, which the decoder does not get; null for a frame without one.
+     */
+    int[] takePackedHdr10Plus(long timestampUs, ByteBuffer direct, byte[] data, int length) {
+        GlesUpscaler presenter = r.upscaler;
+        PackedHdr10Plus hdr10Plus = presenter == null ? null : presenter.hdr10Plus();
+        byte[] previous = hdr10Plus == null ? null : hdr10Plus.noted();
+        byte[] t35 = hdr10PlusIfChanged(direct, data, length, previous);
+        // A frame without one ends the last one's: the PC stopped measuring and shows static HDR10.
+        if (hdr10Plus != null && t35 != previous) hdr10Plus.note(timestampUs, t35);
+        if (t35 == null) return null;
+        return hdr10PlusScratch.unit;
+    }
+
+    /** The presenter that unpacks 4:4:4 hands this stream's HDR10+ metadata to the screen. */
+    boolean packedPassesHdr10Plus() {
+        GlesUpscaler presenter = r.packing == null ? null : r.upscaler;
+        PackedHdr10Plus hdr10Plus = presenter == null ? null : presenter.hdr10Plus();
+        return hdr10Plus != null && hdr10Plus.state() == PackedHdr10Plus.State.PASSED;
+    }
+
     // The frame's HDR10+ payload, when it differs from the last one: a frame without one keeps it.
     void noteVulkanHdr10Plus(VulkanRendererBridge vulkan, long timestampUs, ByteBuffer direct,
                              byte[] data, int length) {
-        byte[] t35 = (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_AV1) != 0
-                ? (direct != null ? Hdr10PlusSei.av1IfChanged(direct, length, r.vulkanHdr10PlusNoted, hdr10PlusScratch)
-                        : Hdr10PlusSei.av1IfChanged(data, length, r.vulkanHdr10PlusNoted, hdr10PlusScratch))
-                : (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_H265) != 0
-                ? (direct != null ? Hdr10PlusSei.hevcIfChanged(direct, length, r.vulkanHdr10PlusNoted, hdr10PlusScratch)
-                        : Hdr10PlusSei.hevcIfChanged(data, length, r.vulkanHdr10PlusNoted, hdr10PlusScratch))
-                : null;
+        byte[] t35 = hdr10PlusIfChanged(direct, data, length, r.vulkanHdr10PlusNoted);
         if (t35 == null || t35 == r.vulkanHdr10PlusNoted) return;
         if (r.vulkanHdr10PlusNoted == null) LimeLog.info("HDR10+ metadata in the stream (" + t35.length + " bytes)");
         r.vulkanHdr10PlusNoted = t35;
