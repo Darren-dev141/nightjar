@@ -1,6 +1,6 @@
 /**
- * JSON from a file the user picked. {@code org.json} reads nested values by recursion without a limit, so a
- * file of opening brackets overflows the stack, and that error ends the app instead of being reported.
+ * JSON from a file the user picked or from a PC. {@code org.json} reads nested values by recursion without a
+ * limit, so a text of opening brackets overflows the stack, and that error ends the app instead of being reported.
  */
 package com.limelight.utils;
 
