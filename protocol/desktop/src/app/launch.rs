@@ -467,7 +467,7 @@ impl App {
             kind.log_suffix()
         );
         self.full_chroma_off = Some(ChromaRetry::HostRefused(plan.host_id));
-        self.kept = StreamKept::of(plan);
+        self.kept = self.kept.after(plan);
         // A microphone-only start launches nothing to resume.
         self.launch_ready(plan.host_id, plan.app.id, kind != LaunchKind::MicOnly, kind);
     }

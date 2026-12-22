@@ -56,6 +56,7 @@ public class GameRecoveryHandoffTest {
             StartOrder order = new StartOrder(game);
             // Half the windows go back to a stream that showed video, half try a failed start again.
             game.getIntent().putExtra("RecoveryVideoShown", window[1]);
+            if (!window[1]) ReflectionHelpers.setField(game.decoderRenderer, "lastVideoFrameTimeMs", 0L);
             try {
                 game.streamRecovery.reconnectStream();
                 Intent next = awaitStartedActivity(game);

@@ -62,7 +62,7 @@ impl App {
             hint: None,
         };
         self.failed_launch = Some((plan.host_id, plan.app.id, plan.resume, kind));
-        self.kept = StreamKept::of(plan);
+        self.kept = self.kept.after(plan);
         self.launcher.connection_failed(
             view,
             body,

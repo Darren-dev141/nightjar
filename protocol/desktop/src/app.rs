@@ -588,6 +588,8 @@ pub(crate) fn added_step(
     late: bool,
 ) -> AddedStep {
     match pc {
+        // A PC that forgot this device still reads as paired until it answers.
+        Some((_, true)) if busy && !late => AddedStep::Wait,
         None | Some((_, true)) => AddedStep::Done,
         Some(_) if !free => AddedStep::Done,
         Some((hosts::Reach::Online, _)) if !busy => AddedStep::Pair,
