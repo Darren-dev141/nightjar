@@ -73,6 +73,23 @@ fn a_silent_address_names_the_iphones_permission_until_a_pc_answered() {
     assert_eq!(added_pc_silent_text(false, false), no_pc_there_text());
 }
 
+/// The toast and the card beside it name the same cause.
+#[test]
+fn an_added_address_where_another_pc_answers_is_not_called_silent() {
+    use nightjar_desktop_config::failure_text::{added_pc_silent_text, no_pc_there_text};
+    for ios in [false, true] {
+        assert_eq!(
+            no_answer_text(Some(hosts::ANOTHER_PC_ANSWERS), ios, false),
+            tr(hosts::ANOTHER_PC_ANSWERS)
+        );
+        assert_eq!(
+            no_answer_text(Some("The PC did not answer."), ios, false),
+            added_pc_silent_text(ios, false)
+        );
+    }
+    assert_eq!(no_answer_text(None, false, false), no_pc_there_text());
+}
+
 #[test]
 fn a_manual_pc_recheck_uses_the_answer_even_when_the_worker_beats_the_next_frame() {
     let mut hosts = Hosts::without_discovery(
