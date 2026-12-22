@@ -154,6 +154,9 @@ public final class TipCalls {
         public String settings = "";
         public List<String> codecs = new ArrayList<>();
         public List<Integer> frameRates = new ArrayList<>();
+        /** The refresh rates of the screen: only frame rates that fit one evenly are suggested, unless it follows them. */
+        public List<Integer> screenHz = new ArrayList<>();
+        public boolean vrr;
         public List<String> pacings = new ArrayList<>();
         /** The app's own bitrate for the stream's size and rate. */
         public int usualKbps;
@@ -161,7 +164,8 @@ public final class TipCalls {
 
         JSONObject json() throws JSONException {
             return new JSONObject().put("settings", settings).put("codecs", new JSONArray(codecs))
-                    .put("frame_rates", new JSONArray(frameRates)).put("pacings", new JSONArray(pacings))
+                    .put("frame_rates", new JSONArray(frameRates)).put("screen_hz", new JSONArray(screenHz))
+                    .put("vrr", vrr).put("pacings", new JSONArray(pacings))
                     .put("usual_kbps", usualKbps).put("automatic_bitrate", automaticBitrate);
         }
     }

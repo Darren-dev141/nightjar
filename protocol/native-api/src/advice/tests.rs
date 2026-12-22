@@ -13,6 +13,8 @@ fn here() -> Here {
         settings: "s".into(),
         codecs: vec![Codec::H264, Codec::Hevc, Codec::Av1],
         frame_rates: vec![30, 60, 90, 120],
+        screen_hz: vec![60, 90, 120],
+        vrr: false,
         pacings: vec![Pacing::Latency, Pacing::Balanced, Pacing::Smoothest],
         usual_kbps: 36_000,
         automatic_bitrate: false,
@@ -366,6 +368,74 @@ fn heat_names_the_highest_rate_that_stayed_cool() {
     );
     let finding = lower.peek(&here(), now).unwrap();
     assert_eq!(finding.change, Change::FrameRate { from: 120, to: 60 });
+}
+
+/// 90 fps on a 120 Hz screen without a 90 Hz mode shows every third picture twice as long.
+#[test]
+fn a_rate_the_screen_cannot_show_evenly_is_not_named() {
+    let with = |screen_hz: &[u32], vrr| Here {
+        screen_hz: screen_hz.to_vec(),
+        vrr,
+        ..here()
+    };
+    let to = |book: &Book, now, here: &Here| {
+        book.peek(here, now).map(|finding| match finding.change {
+            Change::FrameRate { from: 120, to } => to,
+            other => panic!("{other:?}"),
+        })
+    };
+    let fast = Setup {
+        fps: 120,
+        ..setup()
+    };
+    let slow = |day| Record {
+        decode_ms: Some(10.),
+        uneven: Some(60),
+        ..stream(day, fast)
+    };
+    let hevc = |day| Record {
+        setup: Setup {
+            codec: Codec::Hevc,
+            ..fast
+        },
+        ..slow(day)
+    };
+    // Hot, with 90 fps known to stay cool; too slow a decoder; steadier at 90 fps.
+    let (hot, hot_now) = book(
+        (0..2)
+            .map(|day| warm(day, 90, 45, None))
+            .chain((2..6).map(|day| warm(day, 120, 40, Some(20)))),
+    );
+    let (decoder, decoder_now) = book((0..2).map(hevc).chain((2..6).map(slow)));
+    let (steadier, steadier_now) = book(
+        (0..5)
+            .map(|day| stream(day, Setup { fps: 90, ..fast }))
+            .chain((5..10).map(|day| Record {
+                uneven: Some(70 + day as u16),
+                ..stream(day, fast)
+            })),
+    );
+    for (screen, vrr, tries, measured) in [
+        (&[120][..], false, Some(60), None),
+        (&[119], false, Some(60), None),
+        (&[60, 120], false, Some(60), None),
+        (&[120, 90], false, Some(90), Some(90)),
+        (&[180], false, Some(90), Some(90)),
+        (&[120], true, Some(90), Some(90)),
+        // 144 Hz shows neither 60 nor 90 evenly, and an unknown screen promises nothing.
+        (&[144], false, None, None),
+        (&[], false, None, None),
+    ] {
+        let here = with(screen, vrr);
+        let why = format!("{screen:?}, variable refresh rate {vrr}");
+        assert_eq!(to(&hot, hot_now, &here), tries, "hot, {why}");
+        assert_eq!(to(&decoder, decoder_now, &here), tries, "decoder, {why}");
+        assert_eq!(
+            to(&steadier, steadier_now, &here),
+            measured,
+            "steadier, {why}"
+        );
+    }
 }
 
 fn roomy(day: u64, room_kbps: u32) -> Record {

@@ -65,6 +65,26 @@ impl Bar {
     }
 }
 
+impl Here {
+    /// The frame rates the screen shows evenly. On a fixed refresh rate every picture must stay for
+    /// the same number of refreshes: 90 fps on a 120 Hz screen stutter all the time.
+    fn rates(&self) -> impl Iterator<Item = u32> + '_ {
+        self.frame_rates
+            .iter()
+            .copied()
+            .filter(|&rate| self.vrr || self.screen_hz.iter().any(|&hz| even(hz, rate)))
+    }
+}
+
+/// Whether `hz` is a multiple of `rate`, with room for names that are rounded: 119 for 120.
+fn even(hz: u32, rate: u32) -> bool {
+    if rate == 0 || hz + 1 < rate {
+        return false;
+    }
+    let refreshes = (hz + rate / 2) / rate;
+    hz.abs_diff(refreshes * rate) <= 1
+}
+
 struct Case<'a> {
     here: &'a Here,
     /// Every stream that counts in the newest one's place, oldest first.
@@ -193,9 +213,7 @@ impl Case<'_> {
 
     fn slower_rate(&self) -> Option<u32> {
         self.here
-            .frame_rates
-            .iter()
-            .copied()
+            .rates()
             .filter(|rate| (LOWEST_FPS..self.setup.fps).contains(rate))
             // 120 to 119 is no step.
             .filter(|&rate| u64::from(rate) * 10 <= u64::from(self.setup.fps) * 9)
@@ -294,7 +312,7 @@ impl Case<'_> {
         let hot_after = now.hot_after_minutes?.saturating_mul(60);
         let from = self.setup.fps;
         let mut steady: Option<(u32, Side)> = None;
-        for &to in &self.here.frame_rates {
+        for to in self.here.rates() {
             if !(LOWEST_FPS..from).contains(&to) || steady.is_some_and(|(best, _)| best >= to) {
                 continue;
             }
@@ -385,10 +403,9 @@ impl Case<'_> {
             .map(|&to| Change::Pacing { from: pacing, to });
         let rates = self
             .here
-            .frame_rates
-            .iter()
-            .filter(|&&to| (LOWEST_FPS..fps).contains(&to))
-            .map(|&to| Change::FrameRate { from: fps, to });
+            .rates()
+            .filter(|to| (LOWEST_FPS..fps).contains(to))
+            .map(|to| Change::FrameRate { from: fps, to });
         let hdr = self.setup.hdr.then_some(Change::Hdr {
             from: true,
             to: false,

@@ -65,6 +65,8 @@ public class TipCallsTest {
         for (int i = 0; i < json.getJSONArray("frame_rates").length(); i++) {
             here.frameRates.add(json.getJSONArray("frame_rates").getInt(i));
         }
+        for (int i = 0; i < json.getJSONArray("screen_hz").length(); i++) here.screenHz.add(json.getJSONArray("screen_hz").getInt(i));
+        here.vrr = json.getBoolean("vrr");
         for (int i = 0; i < json.getJSONArray("pacings").length(); i++) here.pacings.add(json.getJSONArray("pacings").getString(i));
         here.usualKbps = json.getInt("usual_kbps");
         here.automaticBitrate = json.getBoolean("automatic_bitrate");

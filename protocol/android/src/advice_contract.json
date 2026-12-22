@@ -156,6 +156,11 @@
             30,
             60
           ],
+          "screen_hz": [
+            60,
+            120
+          ],
+          "vrr": false,
           "pacings": [
             "latency",
             "balanced",
@@ -422,6 +427,11 @@
             30,
             60
           ],
+          "screen_hz": [
+            60,
+            120
+          ],
+          "vrr": false,
           "pacings": [
             "latency",
             "balanced",

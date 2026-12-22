@@ -201,6 +201,8 @@ pub fn here(
             .into_iter()
             .filter(|&rate| hz == 0 || rate <= hz)
             .collect(),
+        screen_hz: (hz > 0).then_some(hz).into_iter().collect(),
+        vrr: settings.vrr,
         pacings: if settings.vrr {
             Vec::new()
         } else {

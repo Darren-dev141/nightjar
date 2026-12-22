@@ -350,6 +350,11 @@ pub struct Here {
     /// What both the device and the PC can do.
     pub codecs: Vec<Codec>,
     pub frame_rates: Vec<u32>,
+    /// The refresh rates the screen can be switched to. Without [`Self::vrr`] only frame rates that
+    /// fit one of them evenly are suggested, so none at all when nothing is known.
+    pub screen_hz: Vec<u32>,
+    /// The screen follows the stream's frame rate.
+    pub vrr: bool,
     pub pacings: Vec<Pacing>,
     /// The bitrate the app picks by itself for the last stream's picture. More than a little above
     /// it is never suggested; 0 suggests no higher bitrate at all.

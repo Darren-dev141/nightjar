@@ -1,8 +1,10 @@
 package com.limelight.preferences;
 
 import android.content.Context;
+import android.view.Display;
 
 import com.limelight.R;
+import com.limelight.binding.video.DisplayModeChoice;
 import com.limelight.computers.HostCapabilityCache;
 import com.limelight.tips.TipCalls;
 
@@ -126,9 +128,33 @@ public final class TipSettings {
             if (rate <= 60 || panel >= rate - 2) here.frameRates.add(rate);
         }
         if (panel > 0 && !here.frameRates.contains(panel)) here.frameRates.add(panel);
+        here.screenHz.addAll(screenHz(PreferenceConfiguration.activeDisplay(context)));
+        here.vrr = config.vrr;
         if (!config.vrr) here.pacings.addAll(Arrays.asList(PACING_NAMES));
         here.usualKbps = config.automaticBitrateKbps();
         return here;
+    }
+
+    private static List<Integer> screenHz(Display display) {
+        if (display == null) return new ArrayList<>();
+        List<DisplayModeChoice.Mode> modes = new ArrayList<>();
+        for (Display.Mode mode : display.getSupportedModes()) modes.add(choice(mode));
+        return screenHz(choice(display.getMode()), modes);
+    }
+
+    private static DisplayModeChoice.Mode choice(Display.Mode mode) {
+        return new DisplayModeChoice.Mode(mode.getPhysicalWidth(), mode.getPhysicalHeight(), mode.getRefreshRate());
+    }
+
+    /** The refresh rates a stream can have without a smaller picture: those of the modes as large as the current one. */
+    static List<Integer> screenHz(DisplayModeChoice.Mode current, List<DisplayModeChoice.Mode> modes) {
+        List<Integer> rates = new ArrayList<>();
+        rates.add(Math.round(current.refreshHz));
+        for (DisplayModeChoice.Mode mode : modes) {
+            int rate = Math.round(mode.refreshHz);
+            if (mode.width == current.width && mode.height == current.height && !rates.contains(rate)) rates.add(rate);
+        }
+        return rates;
     }
 
     /** Writes the change into the PC's own settings. Null when it cannot be written; then nothing changed. */
