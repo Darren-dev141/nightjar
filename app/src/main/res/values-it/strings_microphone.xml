@@ -44,4 +44,6 @@
     <string name="mic_input_sheet_bt_sco_active">Il microfono Bluetooth classico è attivo (l\'audio di gioco usa il profilo mono vivavoce).</string>
     <string name="mic_input_sheet_bt_blocked">Attiva \"Consenti microfono delle cuffie Bluetooth\" qui sotto per acquisire da cuffie Bluetooth classiche.</string>
     <string name="mic_input_sheet_bt_tradeoff">Consente la cattura da cuffie Bluetooth classiche, passando l\'audio Bluetooth classico da stereo (A2DP) a mono (HFP) quando attivo. LE Audio resta in stereo.</string>
+    <string name="title_mic_permission_hand_back">Restituisci il permesso del microfono</string>
+    <string name="summary_mic_permission_hand_back">Finché Nightjar può usare il microfono, Android può peggiorare l’audio dei tuoi auricolari Bluetooth durante lo streaming. Per farlo Nightjar si chiude, e l’effetto arriva circa un minuto dopo.</string>
 </resources>

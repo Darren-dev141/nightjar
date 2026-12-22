@@ -4,7 +4,38 @@
 //! Steam Deck docked to one) fits the interface to its height, so it reads as on 1080p; any size
 //! the user chose applies exactly as before.
 
+use egui::Vec2;
 use nightjar_policy::viewport_scale::{FormFactor, Viewport, scale};
+
+/// Up to this size every window is offered each step, whatever is left of it. Auto ends here too.
+const ANY_WINDOW: u32 = 250;
+/// The points a larger step must leave of the window: a 1280x720 window at 150 %, the smallest the
+/// layout tests hold every page to. A window that is too small for a step never opens at it, so
+/// a controller or a finger, which have no Ctrl+0, always find the way back.
+const LARGE_STEP_ROOM: Vec2 = Vec2::new(853.0, 480.0);
+
+/// Whether the Interface size setting offers `step` in a window of this many points at 100 %
+/// (nightjar#442): the steps over [`ANY_WINDOW`] only where the pages still fit.
+pub fn offers(step: u32, window: Option<Vec2>) -> bool {
+    step <= ANY_WINDOW
+        || window.is_some_and(|size| {
+            let room = size * 100.0 / step as f32;
+            room.x >= LARGE_STEP_ROOM.x && room.y >= LARGE_STEP_ROOM.y
+        })
+}
+
+/// The size `percent` shows at in this window: itself, or the largest step the window is offered. The
+/// setting stays, for when the window fills the TV again. `window` is asked only for a large step.
+pub fn fitted(percent: u32, window: impl FnOnce() -> Option<Vec2>) -> u32 {
+    if percent <= ANY_WINDOW {
+        return percent;
+    }
+    let window = window();
+    crate::config::UI_ZOOM_STEPS
+        .into_iter()
+        .rfind(|step| *step <= percent && offers(*step, window))
+        .unwrap_or(ANY_WINDOW)
+}
 
 /// The interface size a TV's 1920×1080 plane gets: Nightjar's TV rule (as on Android TV), rounded to
 /// an Interface size step. The webOS app starts at it; on Apple TV it is Auto's size.
@@ -47,13 +78,7 @@ pub fn auto_percent(height_points: Option<f32>, os_scale: f32) -> u32 {
         user_scale_pct: 100,
         tv_compact: false,
     };
-    let largest = crate::config::UI_ZOOM_STEPS
-        .iter()
-        .copied()
-        .max()
-        .unwrap_or(250);
-    // Never past the largest size the setting offers, as before.
-    ((scale(&viewport).ui * 100.0).round() as u32).min(largest)
+    ((scale(&viewport).ui * 100.0).round() as u32).min(ANY_WINDOW)
 }
 
 /// The launcher's zoom in percent for the Interface size setting `ui_zoom` (0 is Auto): Auto
@@ -125,13 +150,13 @@ mod tests {
         assert_eq!(
             zoom_percent(0, Some(4320.0), 1.0),
             250,
-            "8K: the largest size the setting has"
+            "8K: Auto's largest size"
         );
     }
 
     #[test]
     fn a_size_the_user_chose_is_exact() {
-        // The setting's steps are 85, 100, 115, 130, 150, 200 and 250 %; each applies as it is.
+        // Each of the setting's steps applies as it is, where the window has the room (`fitted`).
         for step in crate::config::UI_ZOOM_STEPS {
             assert_eq!(zoom_percent(step, Some(1080.0), 1.0), step);
             assert_eq!(
@@ -151,6 +176,43 @@ mod tests {
             "a chosen 100 % is not Auto"
         );
         assert_eq!(zoom_percent(85, Some(800.0), 1.0), 85);
+    }
+
+    /// nightjar#442: on a 4K TV, where Auto is 200 %, 250 % was the end. The larger steps stop where
+    /// the pages would no longer fit, in width as in height, and give way in a small window.
+    #[test]
+    fn sizes_over_250_percent_need_a_window_large_enough_for_them() {
+        let shown = |percent, w, h| fitted(percent, || Some(Vec2::new(w, h)));
+        for (w, h, what, three, four) in [
+            (3840.0, 2160.0, "4K at 100 %", 300, 400),
+            (
+                3840.0,
+                2088.0,
+                "the same, maximised over a task bar",
+                300,
+                400,
+            ),
+            (2560.0, 1440.0, "1440p, or 4K at 150 %", 300, 300),
+            (1920.0, 1080.0, "1080p, an LG or Apple TV", 250, 250),
+            (
+                1280.0,
+                800.0,
+                "a Deck, or a window on a 4K screen",
+                250,
+                250,
+            ),
+            (1080.0, 1920.0, "1080p upright", 250, 250),
+            (1440.0, 2560.0, "1440p upright", 250, 250),
+            (2160.0, 3840.0, "4K upright", 250, 250),
+        ] {
+            assert_eq!(shown(300, w, h), three, "300 %: {what}");
+            assert_eq!(shown(400, w, h), four, "400 %: {what}");
+            assert_eq!(offers(300, Some(Vec2::new(w, h))), three == 300, "{what}");
+            assert_eq!(offers(400, Some(Vec2::new(w, h))), four == 400, "{what}");
+            assert_eq!(shown(250, w, h), 250, "{what}");
+        }
+        assert_eq!(fitted(400, || None), 250, "a window of unknown size");
+        assert_eq!(fitted(250, || panic!("asked for the window")), 250);
     }
 
     #[test]

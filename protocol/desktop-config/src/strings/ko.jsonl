@@ -3230,3 +3230,4 @@
 ["Changing the Steam account on the PC…", "PC에서 Steam 계정을 바꾸는 중…"]
 ["Settings and PCs are as they were. Restore the backup again.", "설정과 PC는 이전 그대로입니다. 백업을 다시 복원하세요."]
 ["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "일부 파일에는 이미 백업의 내용이 들어 있습니다. 이전 파일은 Nightjar 설정 폴더의 같은 위치에 있으며 이름이 .before-restore로 끝납니다."]
+["{0}%, here {1}%", "{0}%, 여기서는 {1}%"]

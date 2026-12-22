@@ -3230,3 +3230,4 @@
 ["Changing the Steam account on the PC…", "Đang đổi tài khoản Steam trên PC…"]
 ["Settings and PCs are as they were. Restore the backup again.", "Cài đặt và các PC vẫn như trước. Hãy khôi phục lại bản sao lưu."]
 ["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "Một số tệp đã có nội dung của bản sao lưu. Phiên bản trước của chúng nằm bên cạnh, trong thư mục cài đặt của Nightjar, và kết thúc bằng .before-restore."]
+["{0}%, here {1}%", "{0}%, ở đây {1}%"]

@@ -29,7 +29,7 @@ pub const DISPLAY_SCALES: [u32; 13] = [
     500,
 ];
 /// Desktop launcher UI zoom steps in percent (0 is Auto).
-pub const UI_ZOOM_STEPS: [u32; 7] = [85, 100, 115, 130, 150, 200, 250];
+pub const UI_ZOOM_STEPS: [u32; 9] = [85, 100, 115, 130, 150, 200, 250, 300, 400];
 /// Control Center scale steps in percent (0 is Auto / follows UI scale).
 pub const CONTROL_CENTER_SCALE_STEPS: [u32; 6] = [75, 85, 100, 115, 130, 150];
 /// Fixed video FEC percentages offered in settings.
@@ -1072,6 +1072,7 @@ pub const ANDROID_SEARCH_WORDS: &[(&str, &[&str])] = &[
     ),
     ("checkbox_host_audio", &["no sound on pc", "mute pc", "pc speakers", "sound on both"]),
     ("checkbox_enable_mic", &["voice chat", "headset", "discord", "talk"]),
+    ("mic_permission_hand_back", &["bluetooth", "earbuds", "sound quality"]),
     ("list_mic_echo_cancel", &["hear myself", "feedback"]),
     ("checkbox_mic_noise_suppression", &["background noise", "fan noise", "keyboard noise"]),
     ("audio_output_device", &["headphones", "speakers", "wrong speaker", "bluetooth audio"]),

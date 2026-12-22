@@ -432,6 +432,7 @@ public class SettingsCatalogGen {
             {"checkbox_spatial_sound", "3d sound", "3d audio", "head tracking", "virtual surround", "airpods", "galaxy buds"},
             {"checkbox_host_audio", "no sound on pc", "mute pc", "pc speakers", "sound on both"},
             {"checkbox_enable_mic", "voice chat", "headset", "discord", "talk"},
+            {"mic_permission_hand_back", "bluetooth", "earbuds", "sound quality"},
             {"list_mic_echo_cancel", "hear myself", "feedback"},
             {"checkbox_mic_noise_suppression", "background noise", "fan noise", "keyboard noise"},
             {"audio_output_device", "headphones", "speakers", "wrong speaker", "bluetooth audio"},

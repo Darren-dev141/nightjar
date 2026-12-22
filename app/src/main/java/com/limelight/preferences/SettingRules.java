@@ -431,6 +431,8 @@ final class SettingRules {
             PreferenceConfiguration.MIC_NOISE_PREF_STRING, PreferenceConfiguration.MIC_AUTO_GAIN_PREF_STRING,
             "seekbar_mic_gain", PreferenceConfiguration.MIC_INPUT_DEVICE_PREF_STRING,
             PreferenceConfiguration.MIC_ALLOW_BLUETOOTH_PREF_STRING};
+    /** Shown only while it can help: LE Audio earbuds, forwarding off, the permission granted. */
+    static final String MIC_HAND_BACK = "mic_permission_hand_back";
     /** Rows hidden while client-side audio-to-haptics is off. */
     static final String[] AUDIO_HAPTICS_ROWS = {
             PreferenceConfiguration.AUDIO_HAPTICS_SCENE_PREF_STRING,

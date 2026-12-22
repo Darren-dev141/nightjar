@@ -362,7 +362,7 @@ final class StreamSettingsChrome {
     }
 
     /** Rows that do something where they are, a question or a file at most: every other row without a value leads to a page of its own. */
-    private static final List<String> ACTS_IN_PLACE = Arrays.asList("simple_back_to_recommended", "reset_all", "reset_osc", "check_updates_now",
+    private static final List<String> ACTS_IN_PLACE = Arrays.asList("simple_back_to_recommended", "reset_all", "reset_osc", SettingRules.MIC_HAND_BACK, "check_updates_now",
             "export_latency_csv", StreamSettings.RESET_VENDOR_KEY_HANGS_KEY, StreamSettingsSearchAndSummaries.NOTHING_FOUND);
 
     static void stylePreferences(PreferenceGroup group) {

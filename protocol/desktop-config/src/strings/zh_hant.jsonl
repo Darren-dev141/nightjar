@@ -3230,3 +3230,4 @@
 ["Changing the Steam account on the PC…", "正在切換電腦上的 Steam 帳戶…"]
 ["Settings and PCs are as they were. Restore the backup again.", "設定和電腦維持原樣。請重新還原備份。"]
 ["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "部分檔案已經是備份的內容。它們先前的版本就在旁邊，位於 Nightjar 的設定資料夾中，檔名以 .before-restore 結尾。"]
+["{0}%, here {1}%", "{0}%，此處為 {1}%"]

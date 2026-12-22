@@ -3230,3 +3230,4 @@
 ["Changing the Steam account on the PC…", "Bilgisayardaki Steam hesabı değiştiriliyor…"]
 ["Settings and PCs are as they were. Restore the backup again.", "Ayarlar ve PC’ler eskisi gibi. Yedeği yeniden geri yükleyin."]
 ["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "Bazı dosyalar şimdiden yedeğin içeriğini taşıyor. Önceki sürümleri Nightjar’ın ayarlar klasöründe hemen yanlarında ve .before-restore ile bitiyor."]
+["{0}%, here {1}%", "%{0}, burada %{1}"]
