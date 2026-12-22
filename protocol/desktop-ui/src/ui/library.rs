@@ -262,19 +262,20 @@ impl Launcher {
             .list
             .iter()
             .find(|h| h.paired() && h.reach == Reach::Offline && self.can_wake(h));
-        ui.add_space(space::S);
-        let (words, key) = match asleep {
+        let (words, icon, key) = match asleep {
             Some(host) => (
                 trf("Wake {}", &[&host.display_name()]),
+                Icon::Power,
                 "empty-library-wake",
             ),
-            None if !view.hosts.list.is_empty() => {
-                (en("Go to PCs").to_owned(), "empty-library-pcs")
-            }
-            None => (en("Add PC").to_owned(), "empty-library-add"),
+            None if !view.hosts.list.is_empty() => (
+                tr("Go to PCs").to_owned(),
+                Icon::Monitor,
+                "empty-library-pcs",
+            ),
+            None => (tr("Add PC").to_owned(), Icon::Plus, "empty-library-add"),
         };
-        // Alone, so a centred page (Home's empty stage) centres it and a column keeps it at its start.
-        let r = quiet_button(ui, &words);
+        let r = button(ui, Some(icon), &words, Tone::Primary, Size::PLAY);
         self.focus_item(&r, key, true);
         if clicked_for(&r, (key, asleep.map(|h| (h.id, &h.record.unique_id)))) {
             match asleep {

@@ -2921,3 +2921,6 @@
 ["No PC answered at this address. Check it, and that the PC is on and its streaming app is running.", "このアドレスで応答した PC はありません。アドレスと、PC の電源が入っていてストリーミングアプリが起動していることを確認してください。"]
 ["The stream stopped when you left Nightjar. The game is still running on the PC.", "Nightjar を離れたため、ストリームが停止しました。ゲームは PC 上で実行され続けています。"]
 ["All PCs and games", "すべての PC とゲーム"]
+["Running on {}", "{} で実行中"]
+["{} played", "プレイ時間 {}"]
+["Favourite", "お気に入り"]

@@ -487,7 +487,7 @@ impl Launcher {
             said,
             view: leads,
         };
-        let games = || row.game_indices.iter().map(|&idx| &entries[idx]);
+        let games = || row.game_indices.iter().map(move |&idx| &entries[idx]);
         if self.settings.home_layout == HomeLayout::Rows || self.tv {
             let items: Vec<CoverItem<'_>> = games()
                 .map(|entry| CoverItem::of(entry, format!("{}:game:{}", row.key, entry.key)))

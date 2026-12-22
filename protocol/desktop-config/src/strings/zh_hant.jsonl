@@ -2921,3 +2921,6 @@
 ["No PC answered at this address. Check it, and that the PC is on and its streaming app is running.", "此位址沒有電腦回應。請檢查位址，並確認電腦已開機且其串流應用正在執行。"]
 ["The stream stopped when you left Nightjar. The game is still running on the PC.", "離開 Nightjar 時串流已停止。遊戲仍在電腦上執行。"]
 ["All PCs and games", "所有電腦和遊戲"]
+["Running on {}", "正在 {} 上執行"]
+["{} played", "已玩 {}"]
+["Favourite", "我的最愛"]

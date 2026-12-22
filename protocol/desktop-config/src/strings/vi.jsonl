@@ -2921,3 +2921,6 @@
 ["No PC answered at this address. Check it, and that the PC is on and its streaming app is running.", "Không có PC nào trả lời ở địa chỉ này. Hãy kiểm tra địa chỉ, và PC đang bật cùng ứng dụng phát trực tuyến của nó đang chạy."]
 ["The stream stopped when you left Nightjar. The game is still running on the PC.", "Luồng đã dừng khi bạn rời Nightjar. Trò chơi vẫn đang chạy trên PC."]
 ["All PCs and games", "Mọi PC và trò chơi"]
+["Running on {}", "Đang chạy trên {}"]
+["{} played", "Đã chơi {}"]
+["Favourite", "Yêu thích"]

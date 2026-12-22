@@ -1210,6 +1210,7 @@ fn hero_art_textures_are_bounded_by_lru_cap() {
                 app,
                 version: "v1".into(),
                 image: Some(img),
+                prepared: None,
             })
             .expect("hero channel");
         hosts.drain(&ctx);

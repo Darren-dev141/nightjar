@@ -2921,3 +2921,6 @@
 ["No PC answered at this address. Check it, and that the PC is on and its streaming app is running.", "Ningún PC respondió en esta dirección. Compruébala, y que el PC esté encendido y su aplicación de streaming en ejecución."]
 ["The stream stopped when you left Nightjar. The game is still running on the PC.", "La transmisión se detuvo al salir de Nightjar. El juego sigue en ejecución en el PC."]
 ["All PCs and games", "Todos los PC y juegos"]
+["Running on {}", "En curso en {}"]
+["{} played", "{} jugadas"]
+["Favourite", "Favorito"]

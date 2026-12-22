@@ -2921,3 +2921,6 @@
 ["No PC answered at this address. Check it, and that the PC is on and its streaming app is running.", "Bu adreste yanıt veren bir bilgisayar yok. Adresi, bilgisayarın açık olduğunu ve yayın uygulamasının çalıştığını kontrol edin."]
 ["The stream stopped when you left Nightjar. The game is still running on the PC.", "Nightjar’dan ayrıldığınızda yayın durdu. Oyun bilgisayarda çalışmaya devam ediyor."]
 ["All PCs and games", "Tüm bilgisayarlar ve oyunlar"]
+["Running on {}", "{} üzerinde çalışıyor"]
+["{} played", "{} oynandı"]
+["Favourite", "Favori"]
