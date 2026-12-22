@@ -713,7 +713,9 @@ public class AddComputerManually extends NightjarActivity {
         hostActions.deliverPendingResult();
         ComputerDetails added = addedInBackground;
         addedInBackground = null;
-        if (added != null) addedByAddress(added);
+        // A link confirmed meanwhile goes first: this PC is on the list already, and its PIN or the end of this
+        // screen would swallow the link.
+        if (added != null && !(openedFromLink && LinkGate.hasConfirmed())) addedByAddress(added);
         // A screen an earlier link left open comes back rather than being created again, so this is not in onCreate.
         String confirmed = openedFromLink ? LinkGate.takeConfirmed() : null;
         if (confirmed != null) {
