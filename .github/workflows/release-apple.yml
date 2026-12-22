@@ -32,8 +32,10 @@ on:
 permissions:
   contents: read
 
+# One group for each release or tested commit: GitHub keeps a single waiting run in a group, and a Mac run of
+# other code must not push out the one a release waits for. Publishing has a group of its own below.
 concurrency:
-  group: release-apple
+  group: release-apple-${{ inputs.tag || github.event.client_payload.sha || 'latest' }}
   cancel-in-progress: false
 
 defaults:
@@ -290,6 +292,10 @@ jobs:
         (needs.plan.outputs.repair == 'true' || needs.mac.result == 'success' || needs.ios.result == 'success' || needs.tvos.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Two runs can build for one release: the first one's packages stay (apple_release.py).
+    concurrency:
+      group: release-apple-publish-${{ needs.plan.outputs.tag }}
+      cancel-in-progress: false
     permissions:
       contents: write # uploads to the release
     env:
@@ -308,15 +314,12 @@ jobs:
           merge-multiple: true
       - name: Generate the stable iOS update source
         if: ${{ !contains(env.VERSION, '-') }}
-        env:
-          IOS: ${{ needs.plan.outputs.ios }}
         run: |
           ipa="dist/nightjar-ios-$VERSION-arm64.ipa"
           mkdir -p dist
-          if [ ! -s "$ipa" ] && [ "$IOS" = false ]; then # published by an earlier run?
-            has=$(gh release view "$TAG" --json assets --jq "[.assets[] | select(.name == \"${ipa#dist/}\" and .state == \"uploaded\")] | length")
-            if [ "$has" != 0 ]; then gh release download "$TAG" -p "${ipa#dist/}" -D dist; fi
-          fi
+          # A package that is already published stays, so the source describes that one and not this run's.
+          has=$(gh release view "$TAG" --json assets --jq "[.assets[] | select(.name == \"${ipa#dist/}\" and .state == \"uploaded\")] | length")
+          if [ "$has" != 0 ]; then gh release download "$TAG" -p "${ipa#dist/}" -D dist --clobber; fi
           if [ -s "$ipa" ]; then
             python3 scripts/gen_ios_source.py --ipa "$ipa" --version "$VERSION" \
               --repository "$GITHUB_REPOSITORY" --out dist/nightjar-source.json
