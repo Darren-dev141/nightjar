@@ -200,7 +200,8 @@ pub enum InfoPath {
     /// longer knows this client.
     Refused,
     /// A 401 under the pinned certificate without the GameStream refusal. Sunshine's web UI has
-    /// the same certificate and answers that to everybody, so on its own it never moves a PC.
+    /// the same certificate and answers that to everybody, so on its own it neither moves a PC
+    /// nor ends its pairing. Only a pairing link for the certificate makes it usable.
     Unauthorized,
     /// Another certificate was presented at this address and the client fell back to HTTP
     /// (`server_info_with_cert_check`); `PairStatus` says nothing about our pairing.

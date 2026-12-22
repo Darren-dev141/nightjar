@@ -67,6 +67,18 @@ impl HostClient {
             .map(|info| (info, InfoPath::Plain))
     }
 
+    /// [`HostClient::server_info_checked`] for a poll. A bare 401 is not the PC's GameStream
+    /// service, so the address failed: it must neither end the pairing nor become the PC's.
+    pub fn server_info_polled(&self, likely_online: bool) -> Result<(ServerInfo, InfoPath), Error> {
+        match self.server_info_checked(likely_online)? {
+            (_, InfoPath::Unauthorized) => Err(Error::Status {
+                code: 401,
+                message: "Unauthorized".into(),
+            }),
+            answer => Ok(answer),
+        }
+    }
+
     /// Serverinfo over plain HTTP; hosts report `PairStatus` 0 there.
     pub fn server_info_http(&self, likely_online: bool) -> Result<ServerInfo, Error> {
         let connect = if likely_online {

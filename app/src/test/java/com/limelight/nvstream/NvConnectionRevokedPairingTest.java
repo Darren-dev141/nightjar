@@ -55,12 +55,23 @@ public class NvConnectionRevokedPairingTest {
         assertEquals(List.of(HTTP_PORTS), failurePorts);
     }
 
+    /** Sunshine's web UI has the PC's certificate and answers this to everybody. */
+    @Test public void theWebUisRefusalDoesNotSpeakForThePairing() throws Exception {
+        assertEquals(R.string.startup_connection_failed, start(TestHttpServer.Response.json(401,
+                "{\"status_code\":401,\"status\":false,\"error\":\"Unauthorized\"}"), TestHttpServer.hostCert()));
+        assertEquals(List.of(HTTP_PORTS), failurePorts);
+    }
+
     private int start(int refusalStatus, X509Certificate pinned) throws Exception {
+        return start(TestHttpServer.Response.xml(refusalStatus, REFUSAL), pinned);
+    }
+
+    private int start(TestHttpServer.Response refusal, X509Certificate pinned) throws Exception {
         failurePorts.clear();
         failures.clear();
         stages.clear();
         try (TestHttpServer server = new TestHttpServer(req -> "https".equals(req.scheme)
-                ? TestHttpServer.Response.xml(refusalStatus, REFUSAL) : TestHttpServer.Response.xml(200, SERVER_INFO))) {
+                ? refusal : TestHttpServer.Response.xml(200, SERVER_INFO))) {
             NvApp app = new NvApp("Game", 73, false);
             NvConnection connection = new NvConnection(RuntimeEnvironment.getApplication(),
                     new ComputerDetails.AddressTuple("127.0.0.1", server.httpPort()), server.httpsPort(), "device",

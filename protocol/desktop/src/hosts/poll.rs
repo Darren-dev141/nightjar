@@ -1013,7 +1013,7 @@ impl Hosts {
                 match poll_addresses_staggered(addresses, POLL_STAGGER_DELAY, move |address| {
                     let result =
                         client_for(&probe_identity, &probe_record, address).and_then(|c| {
-                            c.server_info_checked(likely_online)
+                            c.server_info_polled(likely_online)
                                 .map_err(|e| poll_error(&e))
                         });
                     match result {
@@ -1074,7 +1074,7 @@ impl Hosts {
                 .and_then(|at| {
                     let address = at.ip().to_string();
                     client_for(&identity, &record, &address)
-                        .and_then(|c| c.server_info_checked(true).map_err(|e| poll_error(&e)))
+                        .and_then(|c| c.server_info_polled(true).map_err(|e| poll_error(&e)))
                         .map(|info| (address, info))
                         .map_err(|e| {
                             failure.another_pc |= e == ANOTHER_PC_ANSWERS;

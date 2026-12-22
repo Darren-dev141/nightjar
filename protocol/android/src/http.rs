@@ -312,7 +312,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHttpJni_getServer
             Ok((info, path)) => {
                 let path_name = match path {
                     InfoPath::Pinned => "pinned",
-                    InfoPath::Refused | InfoPath::Unauthorized => "refused",
+                    InfoPath::Refused => "refused",
+                    InfoPath::Unauthorized => "unauthorized",
                     InfoPath::CertificateMismatch => "cert_mismatch",
                     InfoPath::Plain => "plain",
                 };

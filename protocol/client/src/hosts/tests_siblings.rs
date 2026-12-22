@@ -1215,3 +1215,56 @@ fn discovery_does_not_remember_an_address_that_refused_this_device() {
     assert!(online.entry.shared.other_addresses.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_poll_ends_a_pairing_for_a_refusal_but_not_for_the_web_uis_401() {
+    for (case, body, forgot) in [("refusal", REFUSAL, true), ("web-ui", WEB_UI, false)] {
+        let dir = temp_dir(&format!("poll-{case}"));
+        let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+        let (a, mut saved) = service();
+        let http = saved.shared.http_port;
+        saved.shared.unique_id = "pc".into();
+        saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+        let before = mgr.upsert_tuple(saved);
+        let (port, tls) = tls_bodies(
+            fixture_other(),
+            [Some("pc"), Some("pc")],
+            "401 Unauthorized",
+            move |_, _| body.into(),
+        );
+        // The HTTPS port, then the fallback after the 401.
+        let servers = [(); 2].map(|()| serve(&a, xml("pc", "Elsewhere", port)));
+        mgr.poll_host("pc", true);
+        for server in servers {
+            server.join().unwrap();
+        }
+        let after = mgr.get_snapshot("pc").unwrap();
+        assert_eq!(after.paired, !forgot, "{case}");
+        assert_eq!(after.state == HostReachState::Online, forgot, "{case}");
+        if !forgot {
+            assert_eq!(after.entry, before.entry);
+            assert_eq!(after.active_endpoint, before.active_endpoint);
+        }
+        assert_eq!(
+            after.entry.shared.server_certificate.is_none(),
+            forgot,
+            "{case}"
+        );
+
+        // Desktop polls with the client itself.
+        let (client, _) = mgr
+            .pool()
+            .take(
+                "127.0.0.1",
+                http,
+                port,
+                Some(fixture_other().certificate_der()),
+            )
+            .unwrap();
+        let server = serve(&a, xml("pc", "Elsewhere", port));
+        assert_eq!(client.server_info_polled(true).is_ok(), forgot, "{case}");
+        server.join().unwrap();
+        tls.join().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
