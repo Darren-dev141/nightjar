@@ -1,5 +1,5 @@
-//! Input over a link that loses every fifth packet: the real queue, driver and ENet against the
-//! host's own receiver, with numbered input and without.
+//! Numbered input from the real queue, driver and ENet against the host's own receiver: over a link
+//! that loses every fifth packet, and over a good one.
 
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use aes_gcm::aead::generic_array::GenericArray;
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::aes::cipher::BlockEncrypt;
-use nightjar_core::control::driver::{DriverConfig, Outcome, connect};
+use nightjar_core::control::driver::{ControlHandle, DriverConfig, Outcome, connect};
 use nightjar_core::control::{HostCapabilities, SessionOptions};
 use nightjar_core::input::packets::mouse_button;
 use rubylight_protocol::direct_input::{DatagramRef, KEY_BLOCK, is_direct_input};
@@ -173,13 +173,34 @@ fn direct_cipher() -> aes_gcm::Aes128Gcm {
     aes_gcm::Aes128Gcm::new(&key)
 }
 
-#[test]
-fn every_press_key_and_move_arrives_once_and_in_order() {
-    let mut host = TestHost::on(Intercept {
+/// The number of a direct datagram and what it carries.
+fn open(cipher: &aes_gcm::Aes128Gcm, wire: &[u8]) -> (u32, Vec<u8>) {
+    let datagram = DatagramRef::parse(wire).unwrap();
+    assert!(datagram.header.is_repeat());
+    let mut plain = datagram.ciphertext.to_vec();
+    cipher
+        .decrypt_in_place_detached(
+            GenericArray::from_slice(&datagram.header.nonce()),
+            &datagram.header.aad(),
+            &mut plain,
+            GenericArray::from_slice(&datagram.gcm_tag),
+        )
+        .unwrap();
+    (datagram.header.seq, plain)
+}
+
+fn listening() -> TestHost<Intercept> {
+    TestHost::on(Intercept {
         socket: UdpSocket::bind("127.0.0.1:0").unwrap(),
         direct: Vec::new(),
-    });
-    let relay = Relay::new(host.host.socket().socket.local_addr().unwrap());
+    })
+}
+
+/// A client with numbered input, connected to `host` through `address`.
+fn connected(
+    host: &mut TestHost<Intercept>,
+    address: SocketAddr,
+) -> (ControlHandle, thread::JoinHandle<Outcome>) {
     let caps = HostCapabilities {
         direct_input: true,
         control_messages: vec![INPUT_REPEAT_MESSAGE_TYPE],
@@ -188,7 +209,7 @@ fn every_press_key_and_move_arrives_once_and_in_order() {
     let config = DriverConfig {
         connect_data: CONNECT_DATA,
         unbatched_input: true,
-        ..DriverConfig::new(relay.address)
+        ..DriverConfig::new(address)
     };
     let connecting =
         thread::spawn(move || connect(config, caps, &KEY, SessionOptions::default()).unwrap());
@@ -197,7 +218,105 @@ fn every_press_key_and_move_arrives_once_and_in_order() {
         thread::sleep(Duration::from_millis(1));
     }
     let (client, handle) = connecting.join().unwrap();
-    let running = thread::spawn(move || client.run(|_| {}));
+    (handle, thread::spawn(move || client.run(|_| {})))
+}
+
+fn stop(
+    host: &mut TestHost<Intercept>,
+    handle: &ControlHandle,
+    running: thread::JoinHandle<Outcome>,
+) {
+    handle.stop();
+    while !running.is_finished() {
+        host.pump();
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(running.join().unwrap(), Outcome::Stopped);
+}
+
+/// On a good line a press counts when it is made, and it leaves as one packet: with a second one
+/// right behind it Wi-Fi can hold both back for milliseconds.
+#[test]
+fn a_press_leaves_alone_and_counts_at_once_on_a_good_line() {
+    const PRESSES: usize = 100;
+    let mut host = listening();
+    let address = host.host.socket().socket.local_addr().unwrap();
+    let (handle, running) = connected(&mut host, address);
+    let player = {
+        let handle = handle.clone();
+        thread::spawn(move || {
+            let mut made = Vec::new();
+            for n in 0..PRESSES {
+                thread::sleep(Duration::from_millis(12));
+                made.push(Instant::now());
+                handle.with_input(|q| {
+                    q.send_controller(0, 1, u32::from(n % 2 == 0), 0, 0, (0, 0), (0, 0))
+                        .unwrap();
+                });
+            }
+            made
+        })
+    };
+
+    let cipher = direct_cipher();
+    let mut receiver = Receiver::default();
+    let mut buttons = 0;
+    let mut counted = Vec::new();
+    let mut take = |packet: &[u8]| {
+        if let Input::Controller { buttons: now, .. } = decode(packet).unwrap()
+            && now != buttons
+        {
+            buttons = now;
+            counted.push(Instant::now());
+        }
+    };
+    let mut message_at = None;
+    let mut together = 0;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !player.is_finished() || receiver.confirmed() == 0 {
+        host.pump();
+        for (_, kind, payload) in std::mem::take(&mut host.received) {
+            if kind == INPUT_REPEAT_MESSAGE_TYPE {
+                receiver.message(&payload, &mut take).unwrap();
+                message_at = Some(Instant::now());
+            }
+        }
+        let mut confirm = Confirm::No;
+        for wire in std::mem::take(&mut host.host.socket_mut().direct) {
+            let (seq, plain) = open(&cipher, &wire);
+            let after = message_at.take().map(|at| at.elapsed());
+            together += usize::from(after.is_some_and(|after| after < Duration::from_millis(1)));
+            confirm = confirm.max(receiver.datagram(seq, &plain, &mut take).unwrap());
+        }
+        if confirm != Confirm::No {
+            host.send(
+                INPUT_REPEAT_MESSAGE_TYPE,
+                &encode_confirmed(receiver.confirmed()),
+            );
+        }
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
+    }
+    let made = player.join().unwrap();
+    stop(&mut host, &handle, running);
+    // A busy PC can bring some together that left apart.
+    assert!(together < PRESSES / 4, "{together} with a datagram behind");
+    // The last one may still have been on its way.
+    assert!(counted.len() + 1 >= made.len(), "{} counted", counted.len());
+    let mut took: Vec<_> = made.iter().zip(&counted).map(|(m, c)| *c - *m).collect();
+    took.sort();
+    let (middle, most) = (took[took.len() / 2], took[took.len() * 9 / 10]);
+    assert!(
+        middle < Duration::from_millis(2) && most < Duration::from_millis(4),
+        "half of the presses took {middle:?}, nine in ten {most:?}"
+    );
+}
+
+#[test]
+fn every_press_key_and_move_arrives_once_and_in_order() {
+    let mut host = listening();
+    let relay = Relay::new(host.host.socket().socket.local_addr().unwrap());
+    let (handle, running) = connected(&mut host, relay.address);
     relay.lossy.store(true, Ordering::Relaxed);
 
     let player = {
@@ -259,21 +378,9 @@ fn every_press_key_and_move_arrives_once_and_in_order() {
         }
         let mut confirm = Confirm::No;
         for wire in std::mem::take(&mut host.host.socket_mut().direct) {
-            let datagram = DatagramRef::parse(&wire).unwrap();
-            assert!(datagram.header.is_repeat());
-            let mut plain = datagram.ciphertext.to_vec();
-            cipher
-                .decrypt_in_place_detached(
-                    GenericArray::from_slice(&datagram.header.nonce()),
-                    &datagram.header.aad(),
-                    &mut plain,
-                    GenericArray::from_slice(&datagram.gcm_tag),
-                )
-                .unwrap();
+            let (seq, plain) = open(&cipher, &wire);
             let wanted = receiver
-                .datagram(datagram.header.seq, &plain, |p| {
-                    seen.take(decode(p).unwrap())
-                })
+                .datagram(seq, &plain, |p| seen.take(decode(p).unwrap()))
                 .unwrap();
             confirm = confirm.max(wanted);
         }
@@ -295,10 +402,5 @@ fn every_press_key_and_move_arrives_once_and_in_order() {
         );
         thread::sleep(Duration::from_millis(1));
     }
-    handle.stop();
-    while !running.is_finished() {
-        host.pump();
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(running.join().unwrap(), Outcome::Stopped);
+    stop(&mut host, &handle, running);
 }
