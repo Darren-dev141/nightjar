@@ -2650,7 +2650,9 @@ mod session_impl {
             /// Open-time sizing identity; any later mismatch is refused (see
             /// [`SessionSizing`]).
             sizing: SessionSizing,
-            dpb: Dpb,
+            // Only H.264 needs this inline slot table. Allocate it once at open
+            // so the HEVC and AV1 session states do not carry its full size.
+            dpb: Box<Dpb>,
             /// Per-slot bottom-field POC recorded at `apply_picture` time (`RefFrame`
             /// carries only the top POC; `dpb.rs` is owned elsewhere, so the map lives
             /// here, indexed by slot and overwritten on slot reuse).
@@ -3069,7 +3071,7 @@ mod session_impl {
             let capacity = dpb.capacity();
             let state = SessionState::H264 {
                 sizing,
-                dpb,
+                dpb: Box::new(dpb),
                 bottom_poc_by_slot: smallvec::smallvec![None; capacity],
                 poisoned: false,
             };
@@ -3757,7 +3759,8 @@ mod session_impl {
                 else {
                     unreachable!("state matched H.264 above")
                 };
-                let mut staged_dpb = dpb.clone();
+                // Stage the slots on the stack, never clone the session's box.
+                let mut staged_dpb = dpb.as_ref().clone();
                 let (slot_index, references) = reserve_h264_picture(&mut staged_dpb, info)?;
                 let mut staged_bottom_poc = bottom_poc_by_slot.clone();
                 staged_bottom_poc[slot_index] =
@@ -3806,7 +3809,7 @@ mod session_impl {
                 ..
             } = &mut self.state
             {
-                *dpb = staged_dpb;
+                **dpb = staged_dpb;
                 *bottom_poc_by_slot = staged_bottom_poc;
             }
             self.next_transient = (transient_index - capacity + 1) % self.transient_count;
