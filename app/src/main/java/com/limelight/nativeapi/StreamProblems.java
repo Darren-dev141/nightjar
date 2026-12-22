@@ -62,6 +62,7 @@ public final class StreamProblems {
             case "display_lost": return R.string.pc_problem_display_lost;
             case "sound_stopped": return R.string.pc_problem_sound_stopped;
             case "sound_unavailable": return R.string.pc_problem_sound_unavailable;
+            case "app_sound_missing": return R.string.pc_problem_app_sound_missing;
             case "sound_not_connected": return R.string.pc_problem_sound_not_connected;
             case "controller_driver": return R.string.pc_problem_controller_driver;
             case "input_not_ready": return R.string.pc_problem_input_not_ready;

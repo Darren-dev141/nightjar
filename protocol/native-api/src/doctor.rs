@@ -66,13 +66,15 @@ pub enum HostProblem {
     SoundStopped,
     /// The host cannot capture its sound, sends silence and retries.
     SoundUnavailable,
+    /// The host sends one app's sound only and has not found the app, or cannot capture it.
+    AppSoundMissing,
     /// The client's audio path never reached the host.
     SoundNotConnected,
     /// The virtual gamepad driver is missing or refuses the host.
     ControllerDriver,
     /// The host has no input path for this stream yet, or not for its controllers.
     InputNotReady,
-    /// Windows refuses the injected input: the lock screen or a permission prompt.
+    /// Windows refuses the injected input, mostly at the lock screen or a permission prompt.
     InputBlocked,
     /// The device sends input its permissions on the host do not allow.
     InputNotAllowed,

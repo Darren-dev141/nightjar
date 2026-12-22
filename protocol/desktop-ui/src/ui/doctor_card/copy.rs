@@ -227,6 +227,9 @@ pub fn problem(problem: HostProblem) -> Option<&'static str> {
         HostProblem::SoundUnavailable => tr(
             "The PC can’t pick up its sound right now, so the stream is silent. It keeps trying. If the sound stays away, check the sound output on the PC and reconnect.",
         ),
+        HostProblem::AppSoundMissing => tr(
+            "The PC is set to send only one app’s sound and can’t pick it up right now, so the stream is silent. It keeps trying. If the sound stays away, open the streaming app’s console on the PC, set “Audio source” to “System audio” and reconnect.",
+        ),
         HostProblem::SoundNotConnected => tr(
             "This device’s sound connection didn’t reach the PC. Reconnect. If it stays silent, a firewall or VPN may be blocking it.",
         ),
@@ -237,7 +240,7 @@ pub fn problem(problem: HostProblem) -> Option<&'static str> {
             "The PC isn’t ready for all of your controls yet. If that doesn’t change in a few seconds, reconnect.",
         ),
         HostProblem::InputBlocked => tr(
-            "Windows on the PC refused some of your input. That happens while the PC is locked or asks for permission. Sign in or answer the question on the PC.",
+            "Windows on the PC refused some of your input. This can happen while the PC is locked or asks for permission. If so, sign in or answer the question on the PC.",
         ),
         HostProblem::InputNotAllowed => tr(
             "The PC ignores some of this device’s input because its permissions don’t allow it. On the PC, open the streaming app’s console, select this device under “Devices” and allow the keyboard, mouse or controllers. Then reconnect.",

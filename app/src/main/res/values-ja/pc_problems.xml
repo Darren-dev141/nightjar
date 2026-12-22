@@ -7,7 +7,7 @@
     <string name="pc_problem_sound_not_connected">このデバイスの音声接続がPCに届きませんでした。再接続してください。それでも音が出ない場合は、ファイアウォールかVPNがブロックしている可能性があります。</string>
     <string name="pc_problem_controller_driver">PCの仮想コントローラードライバーが動作していないため、ゲームがコントローラーを認識できません。再接続してください。直らない場合は、PCでストリーミングアプリのセットアップをもう一度実行し、ゲームパッドドライバーを選択してください。</string>
     <string name="pc_problem_input_not_ready">PCはまだすべての操作を受け付ける準備ができていません。数秒たっても変わらない場合は、再接続してください。</string>
-    <string name="pc_problem_input_blocked">PCのWindowsが一部の操作を拒否しました。PCがロックされているか、許可を求めているときに起こります。PCでサインインするか、表示されている確認に答えてください。</string>
+    <string name="pc_problem_input_blocked">PCのWindowsが一部の操作を拒否しました。PCがロックされているか、許可を求めているときに起こることがあります。その場合は、PCでサインインするか、表示されている確認に答えてください。</string>
     <string name="pc_problem_input_not_allowed">このデバイスの権限で許可されていないため、PCが一部の操作を無視しています。PCでストリーミングアプリのコンソールを開き、「Devices」でこのデバイスを選択して、キーボード、マウス、コントローラーを許可してください。その後、再接続してください。</string>
     <string name="pc_problem_games_on_monitor">ゲームがこのストリームではなくPC本体のモニターで開いています。PCでストリーミングアプリのコンソールを開き、「Devices」でこのデバイスを選択して、「Monitor layout while streaming」を「Exclusive」に設定してください。その後、再接続してください。</string>
     <string name="stream_problem_sound_off">このデバイスではストリームの音声がオフになっています。「音声」でオンに戻してください。</string>

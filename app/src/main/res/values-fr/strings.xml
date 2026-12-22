@@ -1132,4 +1132,5 @@
     <string name="widget_wake_away">Demandez à quelqu’un sur place d’allumer %1$s : d’ici, le signal arrive rarement.</string>
     <string name="widget_wake_no_mac">Allumez le PC et ouvrez Nightjar une fois. Ensuite, ce bouton pourra le réveiller.</string>
     <string name="widget_wake_failed">Aucun signal envoyé. Vérifiez que cet appareil est sur votre réseau domestique.</string>
+    <string name="pc_problem_app_sound_missing">Le PC est réglé pour n’envoyer que le son d’une application et n’arrive pas à le capter pour le moment, le stream est donc muet. Il continue d’essayer. Si le son ne revient pas, ouvrez sur le PC la console de l’application de streaming, réglez « Audio source » sur « System audio » et reconnectez-vous.</string>
 </resources>

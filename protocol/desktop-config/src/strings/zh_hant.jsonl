@@ -2955,7 +2955,6 @@
 ["This device’s sound connection didn’t reach the PC. Reconnect. If it stays silent, a firewall or VPN may be blocking it.", "此裝置的聲音連線沒有到達電腦。請重新連線。如果仍然沒有聲音，可能是防火牆或 VPN 封鎖了它。"]
 ["The PC’s virtual controller driver isn’t working, so games can’t see your controller. Reconnect. If that doesn’t help, run the setup of the streaming app on the PC again and select the gamepad driver.", "電腦的虛擬控制器驅動程式沒有運作，因此遊戲看不到你的控制器。請重新連線。如果沒有用，請在電腦上再次執行串流應用程式的安裝程式，並選取控制器驅動程式。"]
 ["The PC isn’t ready for all of your controls yet. If that doesn’t change in a few seconds, reconnect.", "電腦還沒有準備好接收你的所有操作。如果幾秒後仍是這樣，請重新連線。"]
-["Windows on the PC refused some of your input. That happens while the PC is locked or asks for permission. Sign in or answer the question on the PC.", "電腦上的 Windows 拒絕了你的部分輸入。電腦鎖定或正在要求權限時會出現這種情況。請在電腦上登入或回答提示。"]
 ["The PC ignores some of this device’s input because its permissions don’t allow it. On the PC, open the streaming app’s console, select this device under “Devices” and allow the keyboard, mouse or controllers. Then reconnect.", "電腦忽略了此裝置的部分輸入，因為它的權限不允許。請在電腦上開啟串流應用程式的主控台，在「Devices」中選取此裝置，並允許鍵盤、滑鼠或控制器。然後重新連線。"]
 ["Games open on the PC’s own monitor instead of in this stream. On the PC, open the streaming app’s console, select this device under “Devices” and set “Monitor layout while streaming” to “Exclusive”. Then reconnect.", "遊戲在電腦自己的螢幕上開啟，而不是在此串流中。請在電腦上開啟串流應用程式的主控台，在「Devices」中選取此裝置，並將「Monitor layout while streaming」設為「Exclusive」。然後重新連線。"]
 ["The stream’s sound is turned off on this device. Turn it back on under Audio.", "此裝置上的串流聲音已關閉。請在「音訊」中重新開啟。"]
@@ -3045,3 +3044,5 @@
 ["No answer. The PC may be off or asleep, or its network doesn’t let the connection in.", "沒有回應。電腦可能已關機或處於睡眠狀態，或者它的網路不允許連線進入。"]
 ["This device isn’t on the network of {}, and a wake signal usually doesn’t get there from outside. Ask someone there to turn the PC on.", "此裝置不在 {} 的網路中，從外面傳送的喚醒訊號通常到不了那裡。請那邊的人開啟電腦。"]
 ["No new picture is being shown. If it doesn’t move again within half a minute, reconnect. If this happens often, connect the PC by cable and check that neither the PC nor this device is overloaded.", "沒有顯示新畫面。如果半分鐘後仍不動，請重新連線。如果經常發生，請用網路線連接電腦，並檢查電腦和此裝置是否負載過高。"]
+["The PC is set to send only one app’s sound and can’t pick it up right now, so the stream is silent. It keeps trying. If the sound stays away, open the streaming app’s console on the PC, set “Audio source” to “System audio” and reconnect.", "電腦設定為只傳送一個應用程式的聲音，目前無法擷取該聲音，因此串流沒有聲音。它會繼續嘗試。如果聲音仍未恢復，請在電腦上開啟串流應用程式的主控台，將「Audio source」設為「System audio」，然後重新連線。"]
+["Windows on the PC refused some of your input. This can happen while the PC is locked or asks for permission. If so, sign in or answer the question on the PC.", "電腦上的 Windows 拒絕了你的部分輸入。電腦鎖定或正在要求權限時可能會出現這種情況。如果是這樣，請在電腦上登入或回答提示。"]

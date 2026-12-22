@@ -1187,4 +1187,5 @@
     <string name="widget_wake_away">Ask someone at home to turn on %1$s: a wake signal from here rarely arrives.</string>
     <string name="widget_wake_no_mac">Turn the PC on and open Nightjar once. After that, this button can wake it.</string>
     <string name="widget_wake_failed">No wake signal was sent. Check that this device is on your home network.</string>
+    <string name="pc_problem_app_sound_missing">The PC is set to send only one app’s sound and can’t pick it up right now, so the stream is silent. It keeps trying. If the sound stays away, open the streaming app’s console on the PC, set “Audio source” to “System audio” and reconnect.</string>
 </resources>

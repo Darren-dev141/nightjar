@@ -146,6 +146,7 @@ const PROBLEMS: [HostProblem; 11] = [
     HostProblem::WindowLost,
     HostProblem::SoundStopped,
     HostProblem::SoundUnavailable,
+    HostProblem::AppSoundMissing,
     HostProblem::SoundNotConnected,
     HostProblem::ControllerDriver,
     HostProblem::InputNotReady,

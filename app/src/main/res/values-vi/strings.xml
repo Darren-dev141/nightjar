@@ -1130,4 +1130,5 @@
     <string name="widget_wake_away">Hãy nhờ người ở nhà bật %1$s: tín hiệu gửi từ đây thường không đến được.</string>
     <string name="widget_wake_no_mac">Hãy bật PC và mở Nightjar một lần. Sau đó, nút này có thể đánh thức PC.</string>
     <string name="widget_wake_failed">Chưa gửi được tín hiệu. Hãy kiểm tra xem thiết bị này có ở mạng gia đình không.</string>
+    <string name="pc_problem_app_sound_missing">PC được đặt để chỉ gửi âm thanh của một ứng dụng và hiện không thu được âm thanh đó nên luồng không có tiếng. PC vẫn đang thử lại. Nếu vẫn không có tiếng, trên PC hãy mở bảng điều khiển của ứng dụng stream, đặt “Audio source” thành “System audio” rồi kết nối lại.</string>
 </resources>

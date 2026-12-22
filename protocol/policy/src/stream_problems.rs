@@ -44,6 +44,7 @@ fn part(problem: HostProblem) -> Option<Part> {
         }
         HostProblem::SoundStopped
         | HostProblem::SoundUnavailable
+        | HostProblem::AppSoundMissing
         | HostProblem::SoundNotConnected => Part::Sound,
         HostProblem::ControllerDriver
         | HostProblem::InputNotReady
@@ -87,6 +88,7 @@ pub fn key(problem: HostProblem) -> &'static str {
         HostProblem::WindowLost => "window_lost",
         HostProblem::SoundStopped => "sound_stopped",
         HostProblem::SoundUnavailable => "sound_unavailable",
+        HostProblem::AppSoundMissing => "app_sound_missing",
         HostProblem::SoundNotConnected => "sound_not_connected",
         HostProblem::ControllerDriver => "controller_driver",
         HostProblem::InputNotReady => "input_not_ready",
@@ -187,6 +189,7 @@ mod tests {
             WindowLost,
             SoundStopped,
             SoundUnavailable,
+            AppSoundMissing,
             SoundNotConnected,
             ControllerDriver,
             InputNotReady,
