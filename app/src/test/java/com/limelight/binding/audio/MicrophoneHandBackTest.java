@@ -195,9 +195,24 @@ public class MicrophoneHandBackTest {
     }
 
     @Test
-    public void withForwardingStillOffNothingIsAsked() {
+    public void withForwardingStillOffNothingIsAskedAndThePressIsForgotten() {
         MicrophoneHandBack.press(app);
         takenByAndroid();
         assertNull(resume(Robolectric.setupActivity(Activity.class)));
+
+        // Allowed again for forwarding, then withdrawn in Android's settings: that is a refusal.
+        forwarding(true);
+        assertNull(resume(Robolectric.setupActivity(Activity.class)));
+        assertFalse(MicrophoneHandBack.isAsking());
+    }
+
+    @Test
+    public void aScreenOpenedBeforeAndroidTookItKeepsThePressInMind() {
+        MicrophoneHandBack.press(app);
+        assertNull(resume(Robolectric.setupActivity(Activity.class)));
+        forwarding(true);
+        takenByAndroid();
+        assertArrayEquals(new String[] {Manifest.permission.RECORD_AUDIO},
+                resume(Robolectric.setupActivity(Activity.class)).requestedPermissions);
     }
 }

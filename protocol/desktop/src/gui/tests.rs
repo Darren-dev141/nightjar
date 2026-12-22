@@ -1212,3 +1212,52 @@ fn a_finger_taps_beside_one_that_rests_on_a_duo() {
         assert!(scroll_page(&mut gui, 5.2).1, "one finger alone");
     }
 }
+
+/// The launcher offers the Interface sizes over 250 % by the window's size, which `run` passes on, and
+/// the stream's overlay measures the same window (nightjar#442). SDL's dummy driver needs no display.
+#[cfg(not(target_vendor = "apple"))] // There SDL starts its video on the process's main thread only.
+#[test]
+fn the_windows_real_size_decides_on_the_large_interface_sizes() {
+    use crate::sdl;
+    use nightjar_desktop_ui::ui::viewport_scale::offers;
+    let _guard = sdl::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: this test owns SDL's video and everything it makes, on one thread.
+    unsafe {
+        // Over whatever SDL_VIDEO_DRIVER says where the tests run.
+        assert!(SDL_SetHintWithPriority(
+            SDL_HINT_VIDEO_DRIVER,
+            c"dummy".as_ptr(),
+            SDL_HINT_OVERRIDE
+        ));
+        assert!(SDL_InitSubSystem(SDL_INIT_VIDEO), "{}", sdl::error());
+        for (w, h, largest) in [(3840, 2160, 400), (2560, 1440, 300), (1280, 800, 250)] {
+            let window = SDL_CreateWindow(c"Size test".as_ptr(), w, h, SDL_WINDOW_HIDDEN);
+            assert!(!window.is_null(), "{}", sdl::error());
+            let renderer = SDL_CreateRenderer(window, c"software".as_ptr());
+            assert!(!renderer.is_null(), "{}", sdl::error());
+            let mut gui = Gui::new();
+            // Again at the large size: what the window has room for doesn't depend on the size shown.
+            for _ in 0..3 {
+                let mut size = None;
+                gui.run(window, renderer, |ui| {
+                    size = ui.input(|i| i.viewport().inner_rect.map(|rect| rect.size()));
+                })
+                .textures_delta
+                .clear();
+                assert_eq!(size, Some(Vec2::new(w as f32, h as f32)));
+                for step in [300, 400] {
+                    assert_eq!(offers(step, size), step <= largest, "{step} % in {w}x{h}");
+                }
+                assert_eq!(
+                    gui.follow_overlay_zoom(window, false, 400, 0),
+                    largest as f32 / 100.0,
+                    "the overlay in {w}x{h}"
+                );
+            }
+            SDL_DestroyRenderer(renderer);
+            SDL_DestroyWindow(window);
+        }
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+    }
+}
