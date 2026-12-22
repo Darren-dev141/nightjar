@@ -710,6 +710,8 @@ impl<'a> App<'a> {
         // The controllers and mouse/keyboard modes follow this PC's and game's own settings.
         self.pads.configure(&settings);
         self.stream_mouse_mode = settings.mouse_mode;
+        self.stream_mouse_speed = crate::input::MouseSpeed::new(settings.mouse_speed);
+        self.stream_mouse_nav_buttons = settings.mouse_nav_buttons;
         self.stream_capture_system_keys = settings.capture_system_keys;
         self.stream_auto_reconnect = settings.auto_reconnect;
         logf!(

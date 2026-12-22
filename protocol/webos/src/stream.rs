@@ -977,7 +977,7 @@ fn connect(
     let config = SessionConfig {
         stream,
         location: Location::Auto,
-        network_grace: std::time::Duration::from_millis(3000),
+        network_grace: Duration::from_millis(u64::from(settings.network_grace_ms)),
         receive_coalescing: true,
         network_priority: true,
         receive_decode_priority: true,

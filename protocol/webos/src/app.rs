@@ -224,6 +224,9 @@ pub struct App<'a> {
     stream_keyboard: bool,
     /// Mouse mode snapshotted for the active stream (honouring PC/game overrides).
     stream_mouse_mode: MouseMode,
+    /// Mouse speed and the side buttons snapshotted for the active stream, as above.
+    stream_mouse_speed: crate::input::MouseSpeed,
+    stream_mouse_nav_buttons: bool,
     /// Send system keys snapshotted for the active stream (honouring PC/game overrides).
     stream_capture_system_keys: bool,
     /// Auto-reconnect snapshotted for the active stream (honouring PC/game overrides).
@@ -351,6 +354,8 @@ impl<'a> App<'a> {
             keyboard: Keyboard::default(),
             stream_keyboard: false,
             stream_mouse_mode: MouseMode::Capture,
+            stream_mouse_speed: crate::input::MouseSpeed::default(),
+            stream_mouse_nav_buttons: true,
             stream_capture_system_keys: true,
             stream_auto_reconnect: true,
             applied_input_mode: StreamInputMode::default(),
