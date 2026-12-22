@@ -5,5 +5,5 @@
 - On LG TVs, **Play** right after a cancelled start no longer sends the PC two starts at once.
 - On LG TVs, a controller's long rumble no longer stops after five seconds.
 - On LG TVs, a mouse wheel that also scrolls sideways does so on the PC.
-- On LG TVs, **System default** now follows the language of the TV's menus instead of always meaning English.
+- On LG TVs, **System default** can now follow the language of the TV's menus, where the TV tells Nightjar what it is and has the letters for it. Otherwise it stays English, as before.
 - On LG TVs, the address you choose for a PC is kept.
