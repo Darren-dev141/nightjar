@@ -1,0 +1,88 @@
+name: Windows desktop package
+description: >-
+  Builds Nightjar's Windows app, zips it, starts it, and makes, installs and uninstalls its installer.
+  Nothing is signed. The release and Rubylight's CI both build with this, after windows-libraries.
+
+inputs:
+  arch:
+    description: x86_64 or arm64, the runner's own
+    required: true
+  version:
+    description: The version the package is named after
+    required: true
+
+# Writes the zip and the setup executable to dist in the workspace.
+runs:
+  using: composite
+  steps:
+    # package-windows.ps1 checks the SDK against the pin, adds its DLL to the import walk, and
+    # runs the unpacked exe as `nightjar.exe --check-pyrowave` with only the Windows folders on
+    # PATH: the DLL must load (a runner has no GPU, so building a decoder is not required).
+    - name: Build, package and start the exe
+      shell: pwsh
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        $nightjar = (Resolve-Path "$env:GITHUB_ACTION_PATH\..\..\..").Path
+        & "$nightjar\protocol\desktop\package-windows.ps1" `
+          -FfmpegDir "$env:GITHUB_WORKSPACE\ffprefix" `
+          -PyrowaveSdkDir "$env:GITHUB_WORKSPACE\pyrowave-sdk" `
+          -Out "$env:GITHUB_WORKSPACE\dist" `
+          -TargetDirectory "$nightjar\protocol\target" `
+          -Version $env:VERSION `
+          -Msys $env:MSYS_ROOT
+    - name: Check the package
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        ARCH: ${{ inputs.arch }}
+      run: |
+        zip="dist/nightjar-desktop-$VERSION-windows-$ARCH.zip"
+        test -f "$zip" || { echo "::error::$zip was not built"; exit 1; }
+        # bsdtar lists zip contents; GNU tar cannot, and the runners' unzip comes and
+        # goes (127 on both Windows legs, Dec 2026). MSYS2 ships bsdtar with pacman
+        # itself (libarchive); call it by absolute path, Git Bash's PATH lacks /usr/bin.
+        bsdtar="$MSYS_ROOT/usr/bin/bsdtar.exe"
+        "$bsdtar" -tf "$zip"
+        for file in nightjar.exe libpyrowave-shared-1.dll pyrowave-sdk-build-info.txt; do
+          "$bsdtar" -tf "$zip" | grep -qx "$file" || { echo "::error::$zip has no $file"; exit 1; }
+        done
+        # FFmpeg's and dav1d's licences (Compress-Archive may write the folder separator as \).
+        # The ARM64 exe imports LLVM's libunwind.dll, which ships with its licence.
+        licences="licenses-ffmpeg/COPYING.LGPLv2.1 licenses-ffmpeg/SOURCE.txt licenses-dav1d/COPYING"
+        if "$bsdtar" -tf "$zip" | grep -qix libunwind.dll; then licences="$licences licenses-llvm/LICENSE.libunwind"; fi
+        for file in $licences; do
+          "$bsdtar" -tf "$zip" | grep -Eqx "${file%%/*}[/\\]${file#*/}" || { echo "::error::$zip has no $file"; exit 1; }
+        done
+    # Inno Setup, pinned by version and SHA-256 (the hash GitHub lists for the asset); the
+    # runner image's own copy is not used, so its version does not matter. The pin is the one
+    # release.yml signs with, read as scripts/sign-windows-release.ps1 reads it.
+    - name: Inno Setup
+      shell: pwsh
+      run: |
+        $workflow = Get-Content -Raw "$env:GITHUB_ACTION_PATH\..\..\workflows\release.yml"
+        $version = [regex]::Match($workflow, 'INNO_SETUP_VERSION: (\S+)').Groups[1].Value
+        $expected = [regex]::Match($workflow, 'INNO_SETUP_SHA256: (\S+)').Groups[1].Value
+        if (!$version -or !$expected) { throw 'release.yml pins no Inno Setup version' }
+        $setup = Join-Path $env:RUNNER_TEMP "innosetup-$version.exe"
+        $tag = 'is-' + $version.Replace('.', '_')
+        Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$version.exe" -OutFile $setup -MaximumRetryCount 10 -RetryIntervalSec 30
+        $sha = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($sha -ne $expected) { throw "innosetup-$version.exe is $sha, expected $expected" }
+        $dir = Join-Path $env:RUNNER_TEMP 'inno-setup'
+        $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', '/NOICONS', "/DIR=`"$dir`"" -Wait -PassThru
+        if ($process.ExitCode -ne 0 -or -not (Test-Path "$dir\ISCC.exe")) { throw "Inno Setup did not install (exit $($process.ExitCode))" }
+        "ISCC=$dir\ISCC.exe" >> $env:GITHUB_ENV
+    # From the zip above, so the installer carries its files. -Smoke installs it silently,
+    # checks the files against the zip, the shortcuts and the uninstall entry, runs
+    # nightjar.exe --version and uninstalls it, failing on anything left behind.
+    - name: Build and check the installer
+      shell: pwsh
+      env:
+        VERSION: ${{ inputs.version }}
+        ARCH: ${{ inputs.arch }}
+      run: >
+        & "$env:GITHUB_ACTION_PATH\..\..\..\protocol\desktop\packaging\windows\build-installer.ps1"
+        -Zip "$env:GITHUB_WORKSPACE\dist\nightjar-desktop-$env:VERSION-windows-$env:ARCH.zip"
+        -Iscc $env:ISCC
+        -Smoke
