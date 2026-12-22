@@ -1,13 +1,13 @@
 param(
-    # Repository root whose docs/assets receives the README images (defaults to this checkout).
+    # Repository root whose docs/assets/shots receives the picture (defaults to this checkout).
     [string]$Docs = ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..')))
 )
 
-# Builds the README's phone screenshots (docs/assets/shots) from the stills in docs/screenshots/demo. The README's
-# animated teaser is docs/assets/nightjar-trailer.webp from trailer.py.
+# Builds docs/assets/shots/stream.png, the stream picture in the Linux app's store entry (metainfo.xml), from the
+# still that capture-stills.ps1 leaves in out/demo/stills.
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$stills = Join-Path $root 'docs/screenshots/demo'
+$stills = Join-Path $root 'out/demo/stills'
 $assets = Join-Path $Docs 'docs/assets'
 $shots = Join-Path $assets 'shots'
 $null = New-Item -ItemType Directory -Force $shots
@@ -49,17 +49,8 @@ function Save-Shot([string]$Source, [string]$Name, $Crop = $null, [int]$height =
     } finally { $g.Dispose(); $bitmap.Dispose(); $image.Dispose() }
 }
 
-# The four tiles: PCs, library, a landscape stream with the compact overlay, and picture-in-picture. All four are
-# the same 360x800 portrait size, so the README shows them as a 2x2 grid on a phone and one row of four on a desktop.
-# The stream still is landscape (2400x1080); its tile is a portrait slice of full height (x 160 to 646, 9:20 like the
-# phone shots) from the screen's top-left corner, where the compact overlay sits. The whole overlay (text x 173 to 858)
-# is wider than any 9:20 slice of the still, so the slice keeps its first two stats at full size, from the health dot to
-# "8 ms RTT" (x 173 to 616), and ends before the next separator (x 647); the SKYBOUND panel and shield bar fill the rest.
-Save-Shot (Join-Path $stills 'pc-list.png') 'pc-list.png'
-Save-Shot (Join-Path $stills 'library.png') 'library.png'
+# The still is landscape (2400x1080); the picture is a portrait slice of full height (x 160 to 646, 9:20 like a phone)
+# from the screen's top-left corner, where the compact overlay sits. The whole overlay (text x 173 to 858) is wider than
+# any 9:20 slice of the still, so the slice keeps its first two stats at full size, from the health dot to "8 ms RTT"
+# (x 173 to 616), and ends before the next separator (x 647); the SKYBOUND panel and shield bar fill the rest.
 Save-Shot (Join-Path $stills 'landscape-compact.png') 'stream.png' @(160, 0, 486, 1080)
-Save-Shot (Join-Path $stills 'pip.png') 'pip.png'
-foreach ($stale in 'overlay.png', 'presets.png') {
-    $path = Join-Path $shots $stale
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
-}

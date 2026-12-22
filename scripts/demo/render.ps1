@@ -351,7 +351,7 @@ foreach ($shot in $shots) {
     $clip = Join-Path $output "clips/$($shot.Id).mp4"
     $still = $Storyboard -or -not (Test-Path -LiteralPath $clip)
     $path = $clip
-    if ($still) { $path = Join-Path $root "docs/screenshots/$($shot.Still)" }
+    if ($still) { $path = Join-Path $root "out/demo/$($shot.Still)" }
     if (-not (Test-Path -LiteralPath $path)) { throw "Missing shot source: $path" }
     $media = Get-Media $path
     $video = @($media.streams | Where-Object codec_type -eq 'video')[0]

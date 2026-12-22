@@ -31,22 +31,22 @@ ID can sit between older ones. The last column names the take's plan in `capture
 settings and opens the display-mode picker, `stream` taps a game in the landscape library,
 `menu` opens the stream menu, `statistics` long-presses the overlay, `codec-refresh`,
 `upscaling`, `gpu-driver` and `usb` go through the real settings, and `pip` presses Home.
-`~` denotes a line break. Screenshot paths are relative to `docs/screenshots`. Every still
+`~` denotes a line break. Screenshot paths are relative to `out/demo`, where `capture-stills.ps1` puts them. Every still
 comes from the populated debug demo. The Crop column is `full` (use the whole screen) or
 `crop=w:h:x:y` for the storyboard fallback only.
 
 | ID | Seconds | Exact caption | Heading | Feature callout | Storyboard screenshot | Crop | Driver |
 | --- | ---: | --- | --- | --- | --- | --- | --- |
-| 01-launch | 6 | Your PC games. In your hands. | Start~here. | Your PCs at a glance~One tap to your library | demo/pc-list.png | full | hosts |
-| 14-pc-settings | 8 | Made for your host. | Set up~each PC. | Settings your host supports~Display modes and connection tools | demo/pc-settings.png | full | pc-settings |
-| 05-stream | 6 | Stay in the game. | Press~play. | Compact overlay~Essentials at a glance | demo/landscape-compact.png | full | stream |
-| 15-stream-menu | 7 | Tune it while you play. | Take~control. | Automatic bitrate and quality~Microphone and quick toggles | demo/landscape-stream-menu.png | full | menu |
-| 16-statistics | 6 | See the whole pipeline. | Read~the stream. | Network, decode and host stats~Scripted values in this demo | demo/landscape-statistics.png | full | statistics |
-| 17-pyrowave-arr | 7 | Smoother, sharper, sooner. | Built~for speed. | PyroWave codec~Android adaptive refresh | demo/video-codecs.png | full | codec-refresh |
-| 09-upscaling | 5 | Crisp on any screen. | Make~it clear. | AMD FSR 1~Snapdragon GSR | demo/upscaling-options.png | full | upscaling |
-| 18-gpu-driver | 5 | Bring your own driver. | Snapdragon~ready. | Custom Adreno Vulkan drivers~Safe fallback | demo/gpu-driver.png | full | gpu-driver |
-| 19-dualsense | 5 | Your DualSense, fully featured. | Plug~and play. | DualSense driver over USB~Audio and haptics | demo/usb-controllers.png | full | usb |
-| 12-pip | 6 | Keep your stream in view. | Keep~it in view. | Picture in picture~Your stream floats on top | demo/pip.png | full | pip |
+| 01-launch | 6 | Your PC games. In your hands. | Start~here. | Your PCs at a glance~One tap to your library | stills/pc-list.png | full | hosts |
+| 14-pc-settings | 8 | Made for your host. | Set up~each PC. | Settings your host supports~Display modes and connection tools | stills/pc-settings.png | full | pc-settings |
+| 05-stream | 6 | Stay in the game. | Press~play. | Compact overlay~Essentials at a glance | stills/landscape-compact.png | full | stream |
+| 15-stream-menu | 7 | Tune it while you play. | Take~control. | Automatic bitrate and quality~Microphone and quick toggles | stills/landscape-stream-menu.png | full | menu |
+| 16-statistics | 6 | See the whole pipeline. | Read~the stream. | Network, decode and host stats~Scripted values in this demo | stills/landscape-statistics.png | full | statistics |
+| 17-pyrowave-arr | 7 | Smoother, sharper, sooner. | Built~for speed. | PyroWave codec~Android adaptive refresh | stills/video-codecs.png | full | codec-refresh |
+| 09-upscaling | 5 | Crisp on any screen. | Make~it clear. | AMD FSR 1~Snapdragon GSR | stills/upscaling-options.png | full | upscaling |
+| 18-gpu-driver | 5 | Bring your own driver. | Snapdragon~ready. | Custom Adreno Vulkan drivers~Safe fallback | stills/gpu-driver.png | full | gpu-driver |
+| 19-dualsense | 5 | Your DualSense, fully featured. | Plug~and play. | DualSense driver over USB~Audio and haptics | stills/usb-controllers.png | full | usb |
+| 12-pip | 6 | Keep your stream in view. | Keep~it in view. | Picture in picture~Your stream floats on top | stills/pip.png | full | pip |
 
 Dropped shots (any clips and stills of them left on disk are not used: the
 render and capture scripts read only the table above):
