@@ -36,6 +36,8 @@ struct FakeBackend {
     asked: AtomicUsize,
     paired: Mutex<Vec<HostRecord>>,
     enroll_outcome: Mutex<Option<Outcome>>,
+    /// How long a PC takes to answer, or not to.
+    ask_takes: Mutex<Duration>,
     peer: Arc<MockPeer>,
 }
 
@@ -49,6 +51,7 @@ impl FakeBackend {
             asked: AtomicUsize::new(0),
             paired: Mutex::new(Vec::new()),
             enroll_outcome: Mutex::new(None),
+            ask_takes: Mutex::new(Duration::ZERO),
             peer: Arc::new(MockPeer {
                 enrollments: Mutex::new(Vec::new()),
                 stopped: AtomicUsize::new(0),
@@ -88,6 +91,8 @@ impl WorkerBackend for FakeBackend {
         _asking: Ask,
     ) -> Outcome {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        let takes = *self.ask_takes.lock().unwrap();
+        std::thread::sleep(takes);
         self.enroll_outcome
             .lock()
             .unwrap()
@@ -307,5 +312,32 @@ fn worker_surfaces_lock_conflict_when_cli_holds_lock() {
     assert!(!ctrl.status().running);
     assert_eq!(backend.starts.load(Ordering::SeqCst), 0);
     ctrl.stop_and_join();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn quitting_does_not_wait_for_a_pc_that_does_not_answer() {
+    let dir = temp_dir("quit-while-asking");
+    let backend = FakeBackend::new(false);
+    *backend.ask_takes.lock().unwrap() = Duration::from_secs(10);
+    *backend.paired.lock().unwrap() = vec![HostRecord {
+        name: "Gaming PC".into(),
+        address: "192.168.1.50".into(),
+        unique_id: "pc-uid-3".into(),
+        ..HostRecord::default()
+    }];
+    let id = Some(Arc::new(ClientIdentity::generate().expect("a key")));
+    let waker: Waker = Arc::new(|| {});
+    let mut ctrl = WakeRelayController::with_backend(dir.clone(), false, waker, backend.clone());
+    ctrl.sync(true, false, id);
+    wait_until(|| backend.asked.load(Ordering::SeqCst) == 1);
+
+    let started = std::time::Instant::now();
+    ctrl.stop_and_join();
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the window's thread waited {:?} for the PC",
+        started.elapsed()
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
