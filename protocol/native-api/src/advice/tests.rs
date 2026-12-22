@@ -40,6 +40,7 @@ fn stream(day: u64, setup: Setup) -> Record {
             peer: "pc".into(),
             network: "home".into(),
             screen: "tv".into(),
+            system: "v1".into(),
             decoder: "d1".into(),
             link: Link::Wifi,
         },
