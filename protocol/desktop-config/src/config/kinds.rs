@@ -162,6 +162,21 @@ pub(super) static RECENTS: Kind = Kind {
     check: Some(latest_first),
 };
 
+pub(super) static HDR_CALIBRATIONS: Kind = Kind {
+    name: "hdr-calibration.json",
+    rule: Rule::Fields {
+        named: &[("displays", FIELDS)],
+        together: &[],
+    },
+    tidy: None,
+    keep: None,
+    check: Some(|merged| {
+        nightjar_policy::hdr_calibration::CalibrationStore::from_json(&merged.to_string())
+            .map(drop)
+            .ok_or_else(|| "a newer Nightjar wrote it; it is left as it is".to_owned())
+    }),
+};
+
 /// Every field a choice of its own.
 const FIELDS: Rule = Rule::Fields {
     named: &[],

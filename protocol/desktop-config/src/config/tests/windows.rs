@@ -391,3 +391,29 @@ fn games_played_in_two_windows_are_all_recent_the_latest_first() {
     assert_eq!(played.len(), RECENT_LIMIT);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn displays_calibrated_in_two_windows_are_all_kept() {
+    use nightjar_policy::hdr_calibration::HdrCalibrationVolume;
+    let (dir, launcher, stream) = windows("hdr");
+    let volume = |peak_nits| HdrCalibrationVolume {
+        peak_nits,
+        ..HdrCalibrationVolume::default()
+    };
+    let (mut ours, mut theirs) = (launcher.hdr_calibrations(), stream.hdr_calibrations());
+    assert!(ours.set("tv", "TV", volume(800)));
+    launcher.save_hdr_calibrations(&ours).unwrap();
+    assert!(theirs.set("desk", "Desk", volume(600)));
+    stream.save_hdr_calibrations(&theirs).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().hdr_calibrations();
+    assert!(ours.set("desk", "Desk", volume(600)));
+    assert_eq!(saved, ours);
+
+    // A newer version's file is left as it is.
+    let newer = r#"{"version": 99, "displays": {}}"#;
+    std::fs::write(dir.join("hdr-calibration.json"), newer).unwrap();
+    assert!(launcher.save_hdr_calibrations(&ours).is_err());
+    let kept = std::fs::read_to_string(dir.join("hdr-calibration.json")).unwrap();
+    assert_eq!(kept, newer);
+    std::fs::remove_dir_all(dir).ok();
+}

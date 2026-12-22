@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
 use super::kinds::{
-    CONTROLLERS, FAVOURITES, HIDDEN_GAMES, HOSTS, HOTKEYS, PROFILES, RECENTS, SETTINGS, SHORTCUTS,
+    CONTROLLERS, FAVOURITES, HDR_CALIBRATIONS, HIDDEN_GAMES, HOSTS, HOTKEYS, PROFILES, RECENTS,
+    SETTINGS, SHORTCUTS,
 };
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
@@ -550,8 +551,19 @@ impl Store {
     }
 
     pub fn hdr_calibrations(&self) -> nightjar_policy::hdr_calibration::CalibrationStore {
-        let path = self.dir.join("hdr-calibration.json");
-        let text = match std::fs::read_to_string(&path) {
+        let text = std::fs::read_to_string(self.dir.join(HDR_CALIBRATIONS.name));
+        let calibrations = self.readable_hdr_calibrations(&text);
+        self.files
+            .has_read(&HDR_CALIBRATIONS, &calibrations, text.ok());
+        calibrations
+    }
+
+    fn readable_hdr_calibrations(
+        &self,
+        text: &std::io::Result<String>,
+    ) -> nightjar_policy::hdr_calibration::CalibrationStore {
+        let path = self.dir.join(HDR_CALIBRATIONS.name);
+        let text = match text {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return nightjar_policy::hdr_calibration::CalibrationStore::default();
@@ -565,7 +577,7 @@ impl Store {
                 return nightjar_policy::hdr_calibration::CalibrationStore::default();
             }
         };
-        match nightjar_policy::hdr_calibration::CalibrationStore::from_json(&text) {
+        match nightjar_policy::hdr_calibration::CalibrationStore::from_json(text) {
             Some(store) => store,
             None => {
                 eprintln!(
@@ -582,7 +594,7 @@ impl Store {
         &self,
         calibrations: &nightjar_policy::hdr_calibration::CalibrationStore,
     ) -> std::io::Result<()> {
-        self.write(&self.dir.join("hdr-calibration.json"), calibrations)
+        self.save(&HDR_CALIBRATIONS, calibrations)
     }
 
     /// Directory holding immutable binary `<file_id>.njlut` 3D LUT assets alongside
