@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import base64
+import contextlib
+import io
 import json
 import re
 import sys
@@ -88,6 +90,13 @@ class GenPackagesTest(unittest.TestCase):
         app = json.loads(unquote(self.files["obtainium/link.txt"].strip().removeprefix("obtainium://app/")))
         wanted = re.compile(json.loads(app["additionalSettings"])["apkFilterRegEx"])
         self.assertEqual(["nightjar.apk"], [name for name in self.published if wanted.search(name)])
+
+    def test_a_release_without_arm_linux_only_lacks_the_nix_file(self):
+        without = {k: v for k, v in self.published.items() if "linux-aarch64" not in k}
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            files = gen_packages.nightjar(gen_packages.Release("8.0.1", without, gen_packages.REPOSITORY), "2026-12-21")
+        self.assertEqual({name: text for name, text in self.files.items() if not name.startswith("nixpkgs/")}, files)
+        self.assertIn("::warning::no nixpkgs file", said.getvalue())
 
     def test_nothing_is_made_for_a_prerelease_or_a_missing_file(self):
         with self.assertRaisesRegex(ValueError, "stable releases only"):
