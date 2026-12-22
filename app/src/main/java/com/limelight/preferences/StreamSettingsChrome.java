@@ -443,12 +443,14 @@ final class StreamSettingsChrome {
                         : yieldsFirstFocus(activity, owner);
                 if (!list.hasFocus() && free && list.isAttachedToWindow()) list.requestFocus();
             });
-        } else if (!((StreamSettings) activity).twoPane) {
-            // Opened with keys, one pane starts on its first row as well; Search over it is the nearest from no focus at all.
+        } else if (!contentPane || !((StreamSettings) activity).twoPane) {
+            // Opened with keys, a handheld starts on the sections as well: from no focus at all Search over them is the nearest, and
+            // beside a page the window picks its empty field.
             list.post(() -> {
-                if (list.isAttachedToWindow() && !list.isInTouchMode() && activity.findViewById(android.R.id.content).findFocus() == null) {
-                    list.requestFocus();
-                }
+                if (!list.isAttachedToWindow() || list.isInTouchMode()) return;
+                View owner = activity.findViewById(android.R.id.content).findFocus();
+                boolean field = search != null && search.hasFocus() && !searchHolds((StreamSettings) activity, search, contentPane);
+                if (owner == null || field) list.requestFocus();
             });
         }
         list.setDivider(null);

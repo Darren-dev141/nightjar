@@ -113,49 +113,13 @@ public class DesignShotsTest {
             int at = parts[i].indexOf('=');
             keys.put(parts[i].substring(0, at), parts[i].substring(at + 1));
         }
-        String look = keys.getOrDefault("look", "dark");
-        String lang = keys.get("lang");
-        String qualifiers = String.format(DEVICES.get(device), "day".equals(look) ? "notnight" : "night");
-        RuntimeEnvironment.setQualifiers((lang == null ? "en-rUS" : lang) + "-" + qualifiers);
-        RuntimeEnvironment.setFontScale(Float.parseFloat(keys.getOrDefault("font", "1")));
         boolean tv = "tv".equals(device);
-        InputSource.remember(keys.containsKey("input") ? inputOf(keys.get("input")) : tv ? InputSource.REMOTE : InputSource.NONE);
-        Application app = RuntimeEnvironment.getApplication();
-        Context demo = new DemoContext(app);
-        PreferenceManager.getDefaultSharedPreferences(demo).edit().clear().commit();
-        GlPreferences gl = GlPreferences.readPreferences(demo);
-        gl.savedFingerprint = Build.FINGERPRINT;
-        gl.glRenderer = "Demo";
-        gl.writePreferences();
-        bindDemoService(app);
-
-        Intent launch = new Intent(app, DemoLauncherActivity.class);
-        for (Map.Entry<String, String> entry : keys.entrySet()) {
-            String value = entry.getValue();
-            if ("true".equals(value) || "false".equals(value)) launch.putExtra(entry.getKey(), Boolean.parseBoolean(value));
-            else if ("app".equals(entry.getKey())) launch.putExtra("app", Integer.parseInt(value));
-            else launch.putExtra(entry.getKey(), value);
-        }
-        launch.putExtra("reduced", true);
-        launch.putExtra("look", look);
-        Intent target;
-        try (ActivityController<DemoLauncherActivity> launcher = Robolectric.buildActivity(DemoLauncherActivity.class, launch)) {
-            launcher.create();
-            target = shadowOf(app).getNextStartedActivity();
-        }
-        @SuppressWarnings("unchecked")
-        Class<? extends Activity> type = (Class<? extends Activity>) Class.forName(keys.containsKey("open")
-                ? "com.limelight." + keys.get("open") : target.getComponent().getClassName());
-        float density = app.getResources().getDisplayMetrics().density;
-        Configuration window = app.getResources().getConfiguration();
+        ActivityController<? extends Activity> page = page(device, keys);
+        float density = RuntimeEnvironment.getApplication().getResources().getDisplayMetrics().density;
+        Configuration window = RuntimeEnvironment.getApplication().getResources().getConfiguration();
         int w = Math.round(window.screenWidthDp * density);
         int h = Math.round(window.screenHeightDp * density);
-        if (keys.containsKey("open")) {
-            // Not a demo screen: it reads the app's own preferences, so the look goes there too.
-            DemoContext.putLook(PreferenceManager.getDefaultSharedPreferences(app).edit(), look).commit();
-        }
-        ShadowDialog.reset();
-        try (ActivityController<? extends Activity> controller = Robolectric.buildActivity(type, target)) {
+        try (ActivityController<? extends Activity> controller = page) {
             controller.setup().visible();
             Activity screen = controller.get();
             if (tv || keys.containsKey("keys")) TvScreensPreviewTest.leaveTouchMode(screen);
@@ -201,6 +165,49 @@ public class DesignShotsTest {
             if (over != null && over.isShowing()) over.dismiss();
         }
         ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+    }
+
+    /** A page of the demo on one of the {@link #DEVICES}, not opened yet. */
+    static ActivityController<? extends Activity> page(String device, Map<String, String> keys) throws ClassNotFoundException {
+        String look = keys.getOrDefault("look", "dark");
+        String lang = keys.get("lang");
+        String qualifiers = String.format(DEVICES.get(device), "day".equals(look) ? "notnight" : "night");
+        RuntimeEnvironment.setQualifiers((lang == null ? "en-rUS" : lang) + "-" + qualifiers);
+        RuntimeEnvironment.setFontScale(Float.parseFloat(keys.getOrDefault("font", "1")));
+        boolean tv = "tv".equals(device);
+        InputSource.remember(keys.containsKey("input") ? inputOf(keys.get("input")) : tv ? InputSource.REMOTE : InputSource.NONE);
+        Application app = RuntimeEnvironment.getApplication();
+        Context demo = new DemoContext(app);
+        PreferenceManager.getDefaultSharedPreferences(demo).edit().clear().commit();
+        GlPreferences gl = GlPreferences.readPreferences(demo);
+        gl.savedFingerprint = Build.FINGERPRINT;
+        gl.glRenderer = "Demo";
+        gl.writePreferences();
+        bindDemoService(app);
+
+        Intent launch = new Intent(app, DemoLauncherActivity.class);
+        for (Map.Entry<String, String> entry : keys.entrySet()) {
+            String value = entry.getValue();
+            if ("true".equals(value) || "false".equals(value)) launch.putExtra(entry.getKey(), Boolean.parseBoolean(value));
+            else if ("app".equals(entry.getKey())) launch.putExtra("app", Integer.parseInt(value));
+            else launch.putExtra(entry.getKey(), value);
+        }
+        launch.putExtra("reduced", true);
+        launch.putExtra("look", look);
+        Intent target;
+        try (ActivityController<DemoLauncherActivity> launcher = Robolectric.buildActivity(DemoLauncherActivity.class, launch)) {
+            launcher.create();
+            target = shadowOf(app).getNextStartedActivity();
+        }
+        @SuppressWarnings("unchecked")
+        Class<? extends Activity> type = (Class<? extends Activity>) Class.forName(keys.containsKey("open")
+                ? "com.limelight." + keys.get("open") : target.getComponent().getClassName());
+        if (keys.containsKey("open")) {
+            // Not a demo screen: it reads the app's own preferences, so the look goes there too.
+            DemoContext.putLook(PreferenceManager.getDefaultSharedPreferences(app).edit(), look).commit();
+        }
+        ShadowDialog.reset();
+        return Robolectric.buildActivity(type, target);
     }
 
     private static InputSource inputOf(String name) {
@@ -304,7 +311,7 @@ public class DesignShotsTest {
         return false;
     }
 
-    private static void layOut(View root, int w, int h, int wMode, int hMode) {
+    static void layOut(View root, int w, int h, int wMode, int hMode) {
         root.measure(View.MeasureSpec.makeMeasureSpec(w, wMode), View.MeasureSpec.makeMeasureSpec(h, hMode));
         root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
     }
