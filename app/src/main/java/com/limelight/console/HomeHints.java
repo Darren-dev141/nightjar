@@ -3,8 +3,8 @@ package com.limelight.console;
 import android.content.Context;
 import android.graphics.LinearGradient;
 import android.graphics.Shader;
-import android.graphics.drawable.PaintDrawable;
 import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.RectShape;
 import android.view.View;
 import android.widget.TextView;
 
@@ -69,7 +69,8 @@ public final class HomeHints {
      */
     public static void fade(TextView line) {
         int canvas = MaterialColors.getColor(line, R.attr.glassCanvas);
-        PaintDrawable fade = new PaintDrawable();
+        // Without a shape it never asks for its shader and stays black.
+        ShapeDrawable fade = new ShapeDrawable(new RectShape());
         fade.setShaderFactory(new ShapeDrawable.ShaderFactory() {
             @Override public Shader resize(int width, int height) {
                 float solid = Math.min(1f, line.getPaddingTop() / (float) Math.max(1, height));

@@ -721,4 +721,36 @@ public class SettingsPanesTest {
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
         }
     }
+
+    /** The window gives its first focus before the list has rows, and to what is over it: seen on a real handheld, where Down then went to Search. */
+    @Test @Config(qualifiers = "w832dp-h468dp-land-xhdpi")
+    public void openedWithKeysTheListTakesTheFocusTheWindowGaveToATab() {
+        opensOn(null);
+    }
+
+    @Test @Config(qualifiers = WIDE)
+    public void openedWithKeysBesideAPageTheSectionsTakeItFromTheEmptyField() {
+        opensOn(R.id.settings_search);
+    }
+
+    private static void opensOn(Integer first) {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
+        try {
+            ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).create().start().postCreate(null).resume();
+            try {
+                StreamSettings screen = controller.get();
+                View given = first != null ? screen.findViewById(first) : ((android.view.ViewGroup) screen.findViewById(R.id.shell_home).getParent()).getFocusables(View.FOCUS_DOWN).get(0);
+                assertTrue("the window's pick", given.requestFocus());
+                controller.visible();
+                settle(screen);
+                View sections = screen.findViewById(R.id.settings_sections);
+                assertEquals(first != null, sections != null);
+                ListView list = sections != null ? sections(screen) : content(screen);
+                assertTrue("the list has the keys, not " + screen.findViewById(android.R.id.content).findFocus(), list.hasFocus());
+                assertEquals(row(list, sections != null ? screen.section : "essentials"), list.getSelectedItemPosition());
+            } finally { controller.pause().stop().destroy(); }
+        } finally {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
+        }
+    }
 }
