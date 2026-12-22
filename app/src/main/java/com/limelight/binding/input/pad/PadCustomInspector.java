@@ -804,7 +804,7 @@ final class PadCustomInspector {
         TextView chip = new TextView(context);
         chip.setText(text);
         chip.setGravity(Gravity.CENTER);
-        chip.setMaxLines(1);
+        chip.setMaxLines(2);
         chip.setHorizontallyScrolling(false);
         chip.setEllipsize(TextUtils.TruncateAt.END);
         chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);

@@ -244,6 +244,30 @@ public class PadEditorStudioTest extends ModernControllerHarness {
         controller.finishEditing(false);
     }
 
+    /** Side by side "Umsehen (Maus)" and "Umsehen (Stick)" were both cut to "Umsehen (…". */
+    @Test
+    @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void aZonesKindsCanBeToldApart() {
+        open();
+        editor.addTouchZone();
+        settle();
+        for (int name : new int[] {com.limelight.R.string.pad_edit_zone_look_mouse,
+                com.limelight.R.string.pad_edit_zone_look_stick}) {
+            java.util.ArrayList<View> found = new java.util.ArrayList<>();
+            editor.panel().findViewsWithText(found, frame.getContext().getString(name), View.FIND_VIEWS_WITH_TEXT);
+            boolean chip = false;
+            for (View view : found) {
+                if (!view.isClickable()) continue;
+                android.text.Layout text = ((android.widget.TextView) view).getLayout();
+                chip = true;
+                for (int line = 0; line < text.getLineCount(); line++) assertEquals(0, text.getEllipsisCount(line));
+            }
+            assertTrue(chip);
+        }
+        controller.finishEditing(false);
+    }
+
     private static void collect(View view, java.util.List<android.widget.SeekBar> bars) {
         if (view instanceof android.widget.SeekBar) bars.add((android.widget.SeekBar) view);
         if (!(view instanceof android.view.ViewGroup)) return;
