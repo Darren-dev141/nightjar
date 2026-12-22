@@ -214,7 +214,7 @@ The Mac, iPhone, iPad and Apple TV packages follow into the published release, s
 - **`publish`** adds what was built, also when another package failed, writes `SHA256SUMS-<version>-apple.txt` and updates the Apple paragraph of the release text (`scripts/apple_release.py`). A published package is never replaced. The text comes last: when it doesn't name every package that is there, the next run repeats this step.
 - **`homebrew`** then updates the tap. Nightjar for Mac offers the update once its disk image is there, and AltStore once the iPhone package is.
 
-All of them carry an ad-hoc signature and are not notarized. If GitHub has no Mac for a job, [Retry unavailable Apple release runners](../.github/workflows/retry-apple-runner.yml) starts it again up to three times; after that use **Re-run failed jobs**. By hand, `gh workflow run release-apple.yml -R RamazanKara/nightjar -f tag=v<version>` adds what a release lacks. It is also the way to give a release candidate Apple packages, since candidates get none. `-f build_only=true` builds main's packages without publishing.
+All of them carry an ad-hoc signature and are not notarized. If GitHub has no Mac for a job, [Retry unavailable Apple release runners](../.github/workflows/retry-apple-runner.yml) starts it again up to nine times, for about four hours; after that use **Re-run failed jobs**. By hand, `gh workflow run release-apple.yml -R RamazanKara/nightjar -f tag=v<version>` adds what a release lacks. It is also the way to give a release candidate Apple packages, since candidates get none. `-f build_only=true` builds main's packages without publishing.
 
 ### Refresh the release feeds
 

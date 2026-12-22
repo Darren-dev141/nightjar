@@ -1,44 +1,52 @@
 name: Retry unavailable Apple release runners
 
+# release-apple.yml starts this at its end when a job was cancelled. A workflow_run trigger would miss
+# the runs that matter most: GitHub sends no such event for a run that release.yml started with GITHUB_TOKEN.
 on:
-  workflow_run:
-    workflows: [Release Apple]
-    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: ID of the Release Apple run
+        type: string
+        required: true
 
-# Read only GitHub's run metadata. Never check out the triggering ref or load its artifacts.
+# Read only GitHub's run metadata. Never check out the run's ref or load its artifacts.
 permissions:
   actions: write
   checks: read
 
 jobs:
   retry:
-    if: >-
-      github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.path == '.github/workflows/release-apple.yml' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 30
     steps:
       - name: Retry only jobs that GitHub could not assign to a Mac
         shell: python
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
         run: |
           import json
           import os
           import subprocess
-          from pathlib import Path
-
-          run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
+          import time
 
           def api(path, *args):
               url = f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"
               response = subprocess.check_output(["gh", "api", url, *args])
               return json.loads(response) if response else None
 
+          # The run that started this has to end first: publish and Homebrew may still be at work.
+          path = f"actions/runs/{int(os.environ['RUN'])}"
+          run = api(path)
+          while run["status"] != "completed":
+              time.sleep(10)
+              run = api(path)
+          if run["path"] != ".github/workflows/release-apple.yml" or run["conclusion"] != "failure":
+              raise SystemExit(0)
+
           # GitHub can fail to assign several Macs in the same attempt. What was built is published
           # already. Only retry when every unsuccessful job was waiting for a runner.
-          path = f"actions/runs/{run['id']}"
           result = api(f"{path}/jobs?per_page=100")
           jobs = result["jobs"]
           failed = [j for j in jobs if j["conclusion"] not in ("success", "skipped")]
@@ -53,11 +61,13 @@ jobs:
                          for a in annotations):
                   raise SystemExit(0)
 
-          # Don't race a maintainer's rerun or replay an old completion event.
+          # Don't race a maintainer's rerun.
           current = api(path)
           if current["run_attempt"] != run["run_attempt"] or current["conclusion"] != "failure":
               raise SystemExit(0)
-          if run["run_attempt"] >= 4:
+          # GitHub gives up after about 25 minutes, so this is some four hours. On 22 December 2026 a job
+          # needed four attempts.
+          if run["run_attempt"] >= 10:
               print(f"::warning::Apple runners still unavailable. Re-run failed jobs at {run['html_url']}")
               raise SystemExit(0)
           print("Retrying unavailable runners for", ", ".join(j["name"] for j in failed))
