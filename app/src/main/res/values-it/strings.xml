@@ -338,7 +338,7 @@
     <string name="title_about">Informazioni</string>
     <string name="role_view_only">Solo visione</string>
     <string name="role_input_only">Solo input</string>
-    <string name="stream_monitor_title">Remote Monitor</string>
+    <string name="stream_monitor_title">Monitor remoto</string>
     <string name="stream_input_title">Solo input</string>
     <string name="stream_input_only_help">Solo input\nUsa il touch, i tasti o un controller.\nIndietro apre il Centro di controllo.</string>
     <string name="stream_end_monitor">Termina sessione monitor</string>

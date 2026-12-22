@@ -338,7 +338,7 @@
     <string name="title_about">Про застосунок</string>
     <string name="role_view_only">Перегляд</string>
     <string name="role_input_only">Введення</string>
-    <string name="stream_monitor_title">Remote Monitor</string>
+    <string name="stream_monitor_title">Віддалений монітор</string>
     <string name="stream_input_title">Лише введення</string>
     <string name="stream_input_only_help">Лише введення\nВикористовуйте дотики, клавіші або контролер.\n«Назад» відкриває Центр керування.</string>
     <string name="stream_end_monitor">Завершити сеанс моніторингу</string>

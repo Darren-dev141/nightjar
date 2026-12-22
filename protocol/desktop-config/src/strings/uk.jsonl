@@ -1897,7 +1897,7 @@
 ["Choose which speaker or headset plays stream audio. System default follows your OS audio output.", "Виберіть динаміки або гарнітуру для відтворення звуку потоку. Системний за замовчуванням використовує вихід ОС."]
 ["Microphone device", "Пристрій мікрофона"]
 ["In Windowed mode, Variable refresh rate falls back to your V-Sync setting.", "У режимі У вікні змінна частота оновлення повертається до вашого налаштування V-Sync."]
-["Remote Monitor is view-only. Use Desktop for mouse and keyboard.", "Remote Monitor працює лише для перегляду. Для миші та клавіатури використовуйте «Робочий стіл»."]
+["Remote Monitor is view-only. Use Desktop for mouse and keyboard.", "Віддалений монітор працює лише для перегляду. Для миші та клавіатури використовуйте «Робочий стіл»."]
 ["Micro", "Мікро"]
 ["Overlay opacity", "Непрозорість оверлея"]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. 100% keeps the usual look.", "Зменште, щоб гру було краще видно крізь оверлей і він менше вирізнявся на OLED-екранах; на світлих сценах текст читається гірше. 100% — звичайний вигляд."]

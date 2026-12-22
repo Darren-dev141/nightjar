@@ -1897,7 +1897,7 @@
 ["Choose which speaker or headset plays stream audio. System default follows your OS audio output.", "Choisit le haut-parleur ou le casque qui diffuse le son du stream. Par défaut du système suit la sortie audio du système d’exploitation."]
 ["Microphone device", "Périphérique micro"]
 ["In Windowed mode, Variable refresh rate falls back to your V-Sync setting.", "En mode Fenêtré, votre réglage V-Sync remplace « Rafraîchissement variable »."]
-["Remote Monitor is view-only. Use Desktop for mouse and keyboard.", "Remote Monitor permet seulement de regarder. Utilisez Bureau pour la souris et le clavier."]
+["Remote Monitor is view-only. Use Desktop for mouse and keyboard.", "Écran distant permet seulement de regarder. Utilisez Bureau pour la souris et le clavier."]
 ["Micro", "Micro"]
 ["Overlay opacity", "Opacité de la superposition"]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. 100% keeps the usual look.", "Baissez-la pour voir davantage le jeu à travers la superposition et l’atténuer sur les écrans OLED ; sur les scènes claires, le texte est moins lisible. 100 % garde l’aspect habituel."]

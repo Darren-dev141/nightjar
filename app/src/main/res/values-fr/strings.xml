@@ -338,8 +338,8 @@
     <string name="title_about">À propos</string>
     <string name="role_view_only">Regarder</string>
     <string name="role_input_only">Saisie seule</string>
-    <string name="stream_monitor_title">Remote Monitor</string>
-    <string name="stream_input_title">Input-only</string>
+    <string name="stream_monitor_title">Écran distant</string>
+    <string name="stream_input_title">Saisie uniquement</string>
     <string name="stream_input_only_help">Saisie uniquement\nUtilisez le tactile, le clavier ou une manette.\nRetour ouvre le Centre de contrôle.</string>
     <string name="stream_end_monitor">Terminer la session de visualisation</string>
     <string name="stream_end_input">Terminer la session de saisie</string>
