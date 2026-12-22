@@ -487,38 +487,6 @@ impl Launcher {
             Some(action) => commands.push(action.command(host.id)),
         }
     }
-
-    /// No games at all: the PC's name where a title would be, one sentence and the one way to games.
-    pub(super) fn empty_stage(
-        &mut self,
-        ui: &mut Ui,
-        view: &View<'_>,
-        commands: &mut Vec<Command>,
-    ) -> Placed {
-        let words = tr(
-            "No games to show yet. They appear here once a PC that shares its game library is online.",
-        );
-        let name = self
-            .capsule_host(view)
-            .map_or_else(|| tr("Library").to_owned(), |h| h.display_name().to_owned());
-        let placed = Stage {
-            id: Id::unique("home-stage"),
-            game: Id::unique("no-games"),
-            picture: Picture::Plain,
-            status: None,
-            title: &name,
-            lines: vec![Line::new(words, *ON_SURFACE_VARIANT).rows(4)],
-            over: 0.0,
-        }
-        .show(ui);
-        let room = UiBuilder::new()
-            .max_rect(placed.actions)
-            .layout(Layout::left_to_right(Align::Center));
-        ui.scope_builder(room, |ui| self.empty_library_way(ui, view, commands));
-        #[cfg(test)]
-        ui.ctx().data_mut(|d| d.insert_temp(placed_id(), placed));
-        placed
-    }
 }
 
 /// See [`Launcher::main_action`].
@@ -594,7 +562,7 @@ pub(super) fn unix_now() -> u64 {
 }
 
 #[cfg(test)]
-fn placed_id() -> Id {
+pub(super) fn placed_id() -> Id {
     Id::unique("home-stage-placed")
 }
 

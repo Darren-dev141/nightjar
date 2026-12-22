@@ -6,11 +6,9 @@ use super::frame::Form;
 use super::*;
 use egui::Shape;
 
-/// The widest a cover in a grid gets at the medium size: past it a row takes one more.
-pub(super) const POSTER_MAX_W: f32 = 164.0;
 /// The gap between covers in a row, and between the rows of a grid.
 pub(super) const POSTER_GAP: f32 = 16.0;
-pub(super) const GRID_ROW_GAP: f32 = 24.0;
+const GRID_ROW_GAP: f32 = 24.0;
 /// Room above and below a cover for the ring of the focus and a gap: a grid at the top of a scroll
 /// area leaves this much above itself, so the ring is not cut.
 pub(super) const LIFT: f32 = 16.0;
@@ -35,7 +33,8 @@ pub(super) fn caption_height(lines: u8) -> f32 {
     }
 }
 
-/// How covers stand in a grid: as many side by side as fit at a width or less, filling the row exactly.
+/// How covers stand in a grid: as many side by side as fit at their least width, from one edge of the page
+/// to the other.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct CoverGrid {
     pub columns: usize,
@@ -47,28 +46,29 @@ pub(super) struct CoverGrid {
 }
 
 impl CoverGrid {
-    /// The grid of the page `ui` stands on, with covers at most `widest` wide.
-    pub(super) fn on(ui: &Ui, widest: f32) -> Self {
-        Self::of(Form::of(ui.ctx()), ui.available_width(), widest)
+    /// The grid of the page `ui` stands on, with covers at least `least` wide.
+    pub(super) fn on(ui: &Ui, least: f32) -> Self {
+        Self::of(Form::of(ui.ctx()), ui.available_width(), least)
     }
 
-    pub(super) fn of(form: Form, room: f32, widest: f32) -> Self {
+    pub(super) fn of(form: Form, room: f32, least: f32) -> Self {
         let (gap, row_gap) = match form {
             Form::Phone => (12.0, 16.0),
             // No names stand under the covers there.
             Form::Tv => (POSTER_GAP, POSTER_GAP),
             Form::Handheld | Form::Desktop => (POSTER_GAP, GRID_ROW_GAP),
         };
-        let columns = ((room + gap) / (widest + gap)).ceil().max(1.0);
-        // Keep phones at three readable covers across at the default size.
-        let columns = if widest == POSTER_MAX_W && (275.0..515.0).contains(&room) {
-            3.0
+        let columns = ((room + gap) / (least + gap)).floor().max(1.0);
+        let width = ((room - gap * (columns - 1.0)) / columns).floor().max(1.0);
+        // What the rounding leaves goes between them: the last cover ends where the page does.
+        let gap = if columns > 1.0 {
+            (room - width * columns) / (columns - 1.0)
         } else {
-            columns
+            gap
         };
         Self {
             columns: columns as usize,
-            width: ((room - gap * (columns - 1.0)) / columns).floor(),
+            width,
             gap,
             row_gap,
         }

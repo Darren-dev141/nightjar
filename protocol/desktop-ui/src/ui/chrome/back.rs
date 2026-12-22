@@ -99,6 +99,10 @@ impl Launcher {
                 .map_or(tr("PCs"), |h| h.display_name())
                 .to_owned()
         };
+        // A search that was opened on All games ends there.
+        if self.searching() && !self.search_pushed {
+            return tr("All games").to_owned();
+        }
         let above = match self.trail.last() {
             Some((screen, _)) => *screen,
             None => match self.screen {

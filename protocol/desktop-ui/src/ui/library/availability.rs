@@ -435,7 +435,7 @@ impl Launcher {
                 .color(ON_SURFACE_VARIANT),
         );
         ui.add_space(space::M);
-        let grid = CoverGrid::on(ui, self.cover_widest(ui.ctx()));
+        let grid = CoverGrid::on(ui, self.grid_cover(ui.ctx()));
         let mut pinned = Vec::new();
         for key in [&self.restore_key, &self.focused_key].into_iter().flatten() {
             let at = key

@@ -137,7 +137,9 @@ impl Launcher {
                             );
                             ui.painter().galley(at, word, ink);
                         });
-                    focus_ring(ui, tab, &response, radius::CONTROL);
+                    if response.has_focus() {
+                        focus_ring_inside(ui.painter(), tab, radius::CONTROL);
+                    }
                     if response.clicked() {
                         self.go_place(ui, *place_here, commands);
                     }

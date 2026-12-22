@@ -4,10 +4,10 @@ use super::*;
 
 impl Launcher {
     /// What names a page under the bar, None where a stage or the page itself does.
-    fn page_name(&self, view: &View<'_>) -> Option<PageName> {
+    fn page_name(&mut self, ctx: &egui::Context, view: &View<'_>) -> Option<PageName> {
         let title = self.page_title(view)?;
         let (count, focused) = match self.screen {
-            Screen::AllGames => self.all_games_named(view),
+            Screen::AllGames => self.all_games_named(ctx, view),
             Screen::Apps(id) if self.work_host != Some(id) => self.apps_named(view, id),
             _ => {
                 return Some(PageName {
@@ -16,6 +16,18 @@ impl Launcher {
                 });
             }
         };
+        // The search has its field where the title is, and what it found goes by its number.
+        if self.search_in_head() {
+            let found = match count {
+                1 => tr("1 game").to_owned(),
+                _ => trf("{} games", &[&count]),
+            };
+            return Some(PageName {
+                title,
+                aside: Some(found),
+                ..Default::default()
+            });
+        }
         let count = (count > 0).then(|| count.to_string());
         if !self.tv {
             return Some(PageName {
@@ -43,8 +55,7 @@ impl Launcher {
         let pc = |id: u64| view.hosts.get(id).map_or("", |h| h.display_name());
         let said = match self.screen {
             Screen::Home | Screen::Settings | Screen::Help | Screen::Game { .. } => return None,
-            // The search has its own heading beside its field.
-            Screen::AllGames if self.search_open => return None,
+            Screen::AllGames if self.search_open => tr("Search"),
             // With no PC yet the page is the first run's.
             Screen::Hosts if first_run::first_run_of(view.hosts).is_some() => return None,
             Screen::Hosts => tr("PCs"),
@@ -95,20 +106,30 @@ impl Launcher {
         view: &View<'_>,
         commands: &mut Vec<Command>,
     ) {
-        let Some(name) = self.page_name(view) else {
+        let ctx = ui.ctx().clone();
+        let Some(name) = self.page_name(&ctx, view) else {
             return;
         };
-        let ctx = ui.ctx().clone();
         let form = Form::of(&ctx);
         let (above, below) = form.head_gaps();
         let height = t::SIZE_TOUCH_MIN;
         // Where the window starts on the page, which scrolls.
         let top = ui.cursor().top() - frame::page_top(&ctx);
+        // egui adds its own space after the head.
+        let own = ui.spacing().item_spacing.y;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             if self.way_back(ui, view, top) {
                 ui.add_space(height - above);
             } else if form == Form::Phone && self.has_back() && safe_area::duo(&ctx).is_none() {
+                if self.search_in_head() {
+                    // The field takes the rest of that row. The page needs no other name.
+                    let row = self.phone_top(ui, top);
+                    self.search_input(ui, row.with_min_x(row.left() + BACK_SIZE + GAP));
+                    self.tools_below = true;
+                    ui.add_space(height + space::L - own);
+                    return;
+                }
                 if matches!(self.screen, Screen::AllGames | Screen::Apps(_)) {
                     self.phone_search(ui, top);
                 }
@@ -127,46 +148,77 @@ impl Launcher {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.set_min_height(height);
-                // A long name ends in an ellipsis before the page's actions, after it has given way in size.
                 let gap = if self.header_width > 0.0 {
                     space::L
                 } else {
                     0.0
                 };
-                let aside = name.aside.map(|aside| {
-                    let font = regular(text::LARGE_TITLE);
-                    ui.painter()
-                        .layout_no_wrap(aside, font, *ON_SURFACE_VARIANT)
-                });
-                let aside_w = aside.as_ref().map_or(0.0, |a| space::S + a.size().x);
-                let room = ui.available_width() - self.header_width - gap - aside_w;
-                let title = title_galley(ui, &name.title, room.max(1.0));
-                let size = vec2(title.size().x + aside_w, height);
-                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                let heading = ui.interact(rect, Id::unique("page-title"), Sense::hover());
-                heading.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Heading, true, title.text())
-                });
-                // Under the line over it, if there is one with words.
-                let over = name.over.filter(|over| !over.is_empty()).map(|over| {
-                    let font = regular(text::CONTROL);
-                    ui.painter().layout_no_wrap(over, font, *ON_SURFACE_VARIANT)
-                });
-                let middle = rect.center().y + if over.is_some() { over_h / 2.0 } else { 0.0 };
-                if let Some(over) = over {
-                    ui.painter().galley(rect.min, over, *ON_SURFACE_VARIANT);
-                }
-                let at = pos2(rect.left(), middle - title.size().y / 2.0);
-                let end = at.x + title.size().x + space::S;
-                ui.painter().galley(at, title, *ON_SURFACE);
-                if let Some(aside) = aside {
-                    let at = pos2(end, middle - aside.size().y / 2.0);
-                    ui.painter().galley(at, aside, *ON_SURFACE_VARIANT);
+                let room = (ui.available_width() - self.header_width - gap).max(1.0);
+                if self.search_in_head() {
+                    self.head_field(ui, name, vec2(room, height));
+                } else {
+                    paint_name(ui, name, vec2(room, height), over_h);
                 }
                 self.actions(ui, view, commands);
             });
-            ui.add_space(below);
+            ui.add_space(below - own);
         });
+    }
+
+    /// The search's field where other pages have their name, then how many games it found.
+    fn head_field(&mut self, ui: &mut Ui, name: PageName, room: Vec2) {
+        const WIDEST: f32 = 480.0;
+        let width = room.x.min(WIDEST);
+        let found = name.aside.map(|found| {
+            let font = regular(text::CONTROL);
+            ui.painter()
+                .layout_no_wrap(found, font, *ON_SURFACE_VARIANT)
+        });
+        let found = found.filter(|found| width + space::L + found.size().x <= room.x);
+        let taken = width + found.as_ref().map_or(0.0, |f| space::L + f.size().x);
+        let (rect, _) = ui.allocate_exact_size(vec2(taken, room.y), Sense::hover());
+        let middle = rect.center().y;
+        let field = Rect::from_min_size(
+            pos2(rect.left(), middle - t::SIZE_TOUCH_MIN / 2.0),
+            vec2(width, t::SIZE_TOUCH_MIN),
+        );
+        self.search_input(ui, field);
+        if let Some(found) = found {
+            let at = pos2(field.right() + space::L, middle - found.size().y / 2.0);
+            ui.painter().galley(at, found, *ON_SURFACE_VARIANT);
+        }
+    }
+}
+
+/// A page's name in a row `room` high, at most as wide as it. A long one ends in an ellipsis before the page's
+/// actions, after it has given way in size. `over_h` is the room of the line over it.
+fn paint_name(ui: &mut Ui, name: PageName, room: Vec2, over_h: f32) {
+    let aside = name.aside.map(|aside| {
+        let font = regular(text::LARGE_TITLE);
+        ui.painter()
+            .layout_no_wrap(aside, font, *ON_SURFACE_VARIANT)
+    });
+    let aside_w = aside.as_ref().map_or(0.0, |a| space::S + a.size().x);
+    let title = title_galley(ui, &name.title, (room.x - aside_w).max(1.0));
+    let size = vec2(title.size().x + aside_w, room.y);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let heading = ui.interact(rect, Id::unique("page-title"), Sense::hover());
+    heading.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title.text()));
+    // Under the line over it, if there is one with words.
+    let over = name.over.filter(|over| !over.is_empty()).map(|over| {
+        let font = regular(text::CONTROL);
+        ui.painter().layout_no_wrap(over, font, *ON_SURFACE_VARIANT)
+    });
+    let middle = rect.center().y + if over.is_some() { over_h / 2.0 } else { 0.0 };
+    if let Some(over) = over {
+        ui.painter().galley(rect.min, over, *ON_SURFACE_VARIANT);
+    }
+    let at = pos2(rect.left(), middle - title.size().y / 2.0);
+    let end = at.x + title.size().x + space::S;
+    ui.painter().galley(at, title, *ON_SURFACE);
+    if let Some(aside) = aside {
+        let at = pos2(end, middle - aside.size().y / 2.0);
+        ui.painter().galley(at, aside, *ON_SURFACE_VARIANT);
     }
 }
 

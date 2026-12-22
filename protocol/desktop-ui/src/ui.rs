@@ -230,6 +230,8 @@ pub struct Launcher {
     work_intents: Vec<work::HostWorkIntent>,
     /// The top bar's search field is open on All games, with these words.
     search_open: bool,
+    /// The bar has a field for it, which is the one to type in.
+    search_in_bar: bool,
     search_focus: bool,
     /// All games was opened for the search, so leaving the search leaves it too.
     search_pushed: bool,
@@ -452,6 +454,7 @@ impl Launcher {
             work_ui: Default::default(),
             work_intents: Vec::new(),
             search_open: false,
+            search_in_bar: false,
             search_focus: false,
             search_pushed: false,
             library_query: String::new(),
@@ -724,13 +727,17 @@ impl Launcher {
         if blocked {
             self.focus_screen = false;
         }
+        // What stands over the page dims all of it once: it does not fade as switched off besides.
+        cover_page(&ctx, blocked);
         self.top_bar(ui, &view, logo, blocked, &mut commands);
         self.settle_play(&ctx, &view, &sources, &mut commands);
         // Every page scrolls whole beneath the bar, so whatever is revealed rests below it.
         self.scroll_inset = frame::bar_end(&ctx) + space::S;
         let drawn_screen = self.screen;
         let wanted = self.restore_key.clone();
+        let faded = std::mem::replace(&mut ui.visuals_mut().disabled_alpha, 1.0);
         ui.add_enabled_ui(!blocked, |ui| {
+            ui.visuals_mut().disabled_alpha = faded;
             if let Some(pc) = self
                 .destination_pc(&view)
                 .filter(|pc| self.work_host == Some(pc.id))
@@ -765,6 +772,13 @@ impl Launcher {
                         let area = page_area(self.screen);
                         self.page_scrolled = stage_scroll(ui, area, to_top, |ui| {
                             self.game(ui, &view, host, app, &mut commands);
+                        });
+                    }
+                    Screen::AllGames if self.all_games_empty(&view) => {
+                        let to_top = self.chrome_to_top();
+                        let area = page_area(self.screen);
+                        self.page_scrolled = stage_scroll(ui, area, to_top, |ui| {
+                            self.no_games(ui, &view, Some(tr("All games")), &mut commands);
                         });
                     }
                     Screen::Apps(id) if self.library_staged(&view, id) => {
@@ -814,11 +828,14 @@ impl Launcher {
             // Back, once the page it leaves is drawn: the next one starts in its own scroll area.
             if std::mem::take(&mut self.back_pressed) {
                 feedback_hook::report(&ctx, nightjar_policy::ui_feedback_contract::Event::Back);
-                self.back(&mut commands, false);
+                if !self.escape_library_search() {
+                    self.back(&mut commands, false);
+                }
             }
             // What rose over its neighbours, under the bar and whatever covers the page.
             glass::flush_deferred(ui);
         });
+        cover_page(&ctx, false);
         self.paint_ground(ui);
         self.paint_hints(ui, &view);
         if blocked {

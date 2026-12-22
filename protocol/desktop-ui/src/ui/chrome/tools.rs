@@ -32,14 +32,25 @@ impl Launcher {
         !self.ios && !self.tv
     }
 
-    pub(super) fn search_button(&mut self, ui: &mut Ui, rect: Rect, field: bool, sense: Sense) {
+    /// Search as a field where the bar has the room, which is the one to type in while the search is open; else
+    /// its icon.
+    pub(super) fn search_button(&mut self, ui: &mut Ui, rect: Rect, field: bool) {
+        let searching = self.searching();
+        if field && searching {
+            self.search_input(ui, rect);
+            return;
+        }
         let id = Id::unique("top-search-button");
         let response = if field {
-            self.bar_search(ui, rect, id, sense)
+            self.bar_search(ui, rect, id)
         } else {
-            let face =
-                Face::new(Some(Icon::Search), "", Tone::Quiet, Size::CONTROL).said(tr("Search"));
-            button_in(ui, rect, id, face, sense.interactive()).on_hover_text(tr("Search"))
+            let tone = if searching {
+                Tone::Selected
+            } else {
+                Tone::Quiet
+            };
+            let face = Face::new(Some(Icon::Search), "", tone, Size::CONTROL).said(tr("Search"));
+            button_in(ui, rect, id, face, true).on_hover_text(tr("Search"))
         };
         self.focus_chrome(&response, "top-search");
         if response.clicked() {
@@ -47,29 +58,17 @@ impl Launcher {
         }
     }
 
-    /// Search as a field: it opens the page that searches, which has the one to type in.
-    fn bar_search(&self, ui: &mut Ui, rect: Rect, id: Id, sense: Sense) -> Response {
-        const PAD: f32 = 14.0;
-        const ICON: f32 = 19.0;
+    /// Search as a field at rest, with the keys that open it.
+    fn bar_search(&self, ui: &mut Ui, rect: Rect, id: Id) -> Response {
+        let enabled = ui.is_enabled();
         let response = ui
-            .interact(rect, id, sense)
+            .interact(rect, id, Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, sense.interactive(), tr("Search"))
-        });
-        let ctx = ui.ctx().clone();
-        let feel = glass::feel(&ctx, &response, 1.0, 1.0);
-        let r = t::RADIUS_CONTROL;
-        let mut out = Vec::new();
-        glass::control(&mut out, &ctx, rect, r);
-        paint_lift(&mut out, &ctx, rect, r, feel.lift);
-        ui.painter().extend(out);
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tr("Search")));
+        let feel = glass::feel(ui.ctx(), &response, 1.0, 1.0);
+        let room = search::ground(ui, rect, feel.lift);
         let ink = *ON_SURFACE_VARIANT;
-        let icon = Rect::from_min_size(
-            pos2(rect.left() + PAD, rect.center().y - ICON / 2.0),
-            Vec2::splat(ICON),
-        );
-        icons::paint(ui.painter(), Icon::Search, icon, ink);
         let line = |text: &str, size: f32, ink: Color32| {
             ui.painter()
                 .layout_no_wrap(text.to_owned(), regular(size), ink)
@@ -79,19 +78,17 @@ impl Launcher {
             t::TYPE_CAPTION_SIZE,
             *OUTLINE,
         );
-        let end = rect.right() - PAD;
         let mut job = egui::text::LayoutJob::simple_singleline(
             tr("Search").to_owned(),
             regular(text::CONTROL),
             ink,
         );
-        let left = icon.right() + 10.0;
-        job.wrap = egui::text::TextWrapping::truncate_at_width(end - keys.size().x - 8.0 - left);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room.width() - keys.size().x - 8.0);
         let word = ui.painter().layout_job(job);
         let middle = |height: f32| rect.center().y - height / 2.0;
         let y = middle(word.size().y);
-        ui.painter().galley(pos2(left, y), word, ink);
-        let at = pos2(end - keys.size().x, middle(keys.size().y));
+        ui.painter().galley(pos2(room.left(), y), word, ink);
+        let at = pos2(room.right() - keys.size().x, middle(keys.size().y));
         ui.painter().galley(at, keys, *OUTLINE);
         focus_ring(ui, rect, &response, radius::CONTROL);
         response
@@ -132,21 +129,22 @@ impl Launcher {
     }
 
     /// The selected PC: its state, its name, and the list of the others.
-    pub(super) fn pc_picker(&mut self, ui: &mut Ui, rect: Rect, view: &View<'_>, sense: Sense) {
+    pub(super) fn pc_picker(&mut self, ui: &mut Ui, rect: Rect, view: &View<'_>) {
         let Some(host) = self.capsule_host(view) else {
             return;
         };
         let ctx = ui.ctx().clone();
         let r = t::RADIUS_CONTROL;
         let response = ui
-            .interact(rect, Id::unique("top-pc"), sense)
+            .interact(rect, Id::unique("top-pc"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let feel = glass::feel(&ctx, &response, 1.0, 1.0);
         let shown = glass::scaled_rect(rect, feel.scale);
         let (status, ..) = host_status(host);
+        let enabled = ui.is_enabled();
         response.widget_info(|| {
             let said = format!("{}, {status}", host.display_name());
-            egui::WidgetInfo::labeled(egui::Role::Button, sense.interactive(), said)
+            egui::WidgetInfo::labeled(egui::Role::Button, enabled, said)
         });
         let mut out = Vec::new();
         glass::control(&mut out, &ctx, shown, r);
@@ -206,24 +204,25 @@ impl Launcher {
     }
 
     /// Help, `on` while it is the page. True when it was pressed.
-    pub(super) fn help_button(&mut self, ui: &mut Ui, rect: Rect, on: bool, sense: Sense) -> bool {
+    pub(super) fn help_button(&mut self, ui: &mut Ui, rect: Rect, on: bool) -> bool {
         let tone = if on { Tone::Selected } else { Tone::Bare };
         let face = Face::new(Some(Icon::Help), "", tone, Size::CONTROL).said(tr("Help"));
         let id = Id::unique(("nav", "Help"));
-        let response = button_in(ui, rect, id, face, sense.interactive()).on_hover_text(tr("Help"));
+        let enabled = ui.is_enabled();
+        let response = button_in(ui, rect, id, face, true).on_hover_text(tr("Help"));
         response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, sense.interactive(), on, tr("Help"))
+            egui::WidgetInfo::selected(egui::Role::Button, enabled, on, tr("Help"))
         });
         self.focus_chrome(&response, "top-Help");
         response.clicked()
     }
 
     /// Quit: asks first, and offers sleep and shutdown where the system does.
-    pub(super) fn quit_button(&mut self, ui: &mut Ui, rect: Rect, sense: Sense) {
+    pub(super) fn quit_button(&mut self, ui: &mut Ui, rect: Rect) {
         let said = tr("Close Nightjar");
         let face = Face::new(Some(Icon::Power), "", Tone::Bare, Size::CONTROL).said(said);
         let id = Id::unique("top-power");
-        let response = button_in(ui, rect, id, face, sense.interactive()).on_hover_text(said);
+        let response = button_in(ui, rect, id, face, true).on_hover_text(said);
         self.focus_chrome(&response, "top-power");
         if response.clicked() {
             self.ask(Dialog::ConfirmExit);
