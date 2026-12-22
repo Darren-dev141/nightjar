@@ -32,6 +32,7 @@ Connect a monitor or TV and start a stream, or connect it during one. The pictur
 - **Turn it off:** **Settings → Display & image → Stream on a connected monitor**, or **Video output** in Control Center during a stream. iOS then mirrors the device's screen, as every app without this does.
 - **During a stream:** a Rubylight PC changes the running stream to the monitor's size and back. Any other PC gets one reconnect to the same game, not in the first ten seconds and not when only the refresh rate differs. A fixed resolution in Settings stays as it is and is scaled.
 - **Unplugging** brings the picture back to the device at once. Leaving Nightjar, locking the device or answering a call stops the picture as without a monitor; it goes on when Nightjar is in front again.
+- **A monitor that sleeps** or is switched off at its button while iOS still reports it: the device goes on as touchpad, and Nightjar offers the monitor a picture every two seconds until it shows one.
 - **Stage Manager:** with Nightjar's own window on the monitor the stream stays in that window. If iOS keeps the monitor for other apps' windows, the picture returns to the iPad after two seconds.
 - **Between streams** iOS mirrors the device, so Nightjar's library shows on both.
 
@@ -46,6 +47,7 @@ Needs an iPad or iPhone from the list above, a USB-C or HDMI monitor and, best, 
 3. Move and tap on the device, use two fingers to scroll, open the keyboard and Control Center. All of it must stay on the device, and the pointer must move on the monitor.
 4. Switch **Video output** off and on in Control Center. Off: the stream is on the device and mirrored. On: it is on the monitor alone.
 5. Unplug the monitor. The stream must be on the device within a second, with the notice "Video is back on this device." Plug it in again: the monitor takes the picture after about a second. Do it with both PCs, and once in the first ten seconds of a stream.
+   Then switch the monitor off at its button for 20 seconds: touchpad and Control Center must react as before, and the picture must be back within about two seconds of switching it on.
 6. Turn on HDR in Nightjar and on the monitor and repeat step 2 with an HDR game: bright parts must be brighter than white text on the desktop, and the colors must match the device's.
 7. Open iOS's Control Center, lock the device, take a call and switch to another app and back. The stream must go on on the monitor each time.
 8. On an iPad with Stage Manager turned on for the monitor: start a stream with Nightjar's window on the iPad, then move that window to the monitor.
