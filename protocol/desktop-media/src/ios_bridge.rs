@@ -67,6 +67,8 @@ mod ffi {
     }
 
     unsafe extern "C" {
+        pub fn nj_ios_on_main(work: extern "C" fn());
+        pub fn nj_ios_watch_pads(moved: extern "C" fn());
         pub fn nj_ios_display_info(ui_window: *mut c_void, out: *mut DisplayInfo) -> bool;
         pub fn nj_ios_reduces_motion() -> bool;
         pub fn nj_ios_set_hdr_brightness(ui_window: *mut c_void, boost: bool);
@@ -371,6 +373,21 @@ pub fn last_input() -> Option<std::time::Instant> {
 #[cfg(any(target_os = "ios", test))]
 fn is_use(kind: u32) -> bool {
     matches!(kind >> 8, 0x02..=0x04 | 0x07 | 0x13)
+}
+
+/// Calls `work` once on the main queue, after what already waits there. From any thread.
+#[cfg(any(target_os = "ios", target_os = "tvos"))]
+pub fn on_main(work: extern "C" fn()) {
+    // SAFETY: a function without arguments or captures.
+    unsafe { ffi::nj_ios_on_main(work) }
+}
+
+/// Calls `moved` on the main thread each time a button or stick of a game controller changes, for
+/// the controllers connected now and later. Call on the main thread; only the first call counts.
+#[cfg(any(target_os = "ios", target_os = "tvos"))]
+pub fn watch_pads(moved: extern "C" fn()) {
+    // SAFETY: on the main thread, and `moved` lives as long as the app.
+    unsafe { ffi::nj_ios_watch_pads(moved) }
 }
 
 /// iPhone Duo: the active fold across the window (the division reserved region, active only while

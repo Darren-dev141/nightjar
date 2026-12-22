@@ -33,6 +33,8 @@ mod logpipe;
 mod mcp_bridge;
 mod move_watch;
 mod network_test;
+#[cfg(any(target_os = "ios", target_os = "tvos", test))]
+mod one_pass;
 mod open_play;
 mod page_hosts;
 mod pin_clock;
@@ -298,7 +300,46 @@ mod ios_main {
     use std::cell::RefCell;
     use std::ffi::{c_char, c_int, c_void};
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+
+    use crate::one_pass::OnePass;
+
+    /// The passes a picture or a controller starts, beside those of SDL's display link.
+    static PASS: OnePass = OnePass::new();
+    /// The app's state for them, null before `app_init` and from `app_quit` on.
+    static STATE: AtomicPtr<IosState> = AtomicPtr::new(std::ptr::null_mut());
+    /// A controller's input changed since the last pass read the controllers.
+    static PAD_MOVED: AtomicBool = AtomicBool::new(false);
+
+    /// Starts a pass soon, from any thread: a decoded picture or a notice waits for one.
+    pub(crate) fn wake() {
+        if PASS.request() {
+            ios_bridge::on_main(run_pass);
+        }
+    }
+
+    /// Whether to read the controllers in this pass, however short ago the last one did.
+    pub(crate) fn take_pad_moved() -> bool {
+        PAD_MOVED.swap(false, Ordering::AcqRel)
+    }
+
+    extern "C" fn pad_moved() {
+        PAD_MOVED.store(true, Ordering::Release);
+        wake();
+    }
+
+    /// The pass `wake` queued, on the main queue.
+    extern "C" fn run_pass() {
+        if !PASS.begin() {
+            return;
+        }
+        let state = STATE.load(Ordering::Acquire);
+        if !state.is_null() {
+            // SAFETY: the live state, on the main thread, which also runs `app_quit`. SDL learns of an
+            // app that ends from its own next pass: `App::running` stays false.
+            let _ = unsafe { app_iterate(state.cast()) };
+        }
+    }
 
     struct IosState {
         app: RefCell<App>,
@@ -369,9 +410,12 @@ mod ios_main {
                     need_low_mem: AtomicBool::new(false),
                     events: Mutex::new(Vec::new()),
                 });
+                let state = Box::into_raw(state);
+                STATE.store(state, Ordering::Release);
+                ios_bridge::watch_pads(pad_moved);
                 // SAFETY: `appstate` is owned by SDL until `app_quit` reclaims it.
                 unsafe {
-                    *appstate = Box::into_raw(state).cast();
+                    *appstate = state.cast();
                     #[cfg(target_os = "ios")]
                     {
                         SDL_AddEventWatch(Some(ios_bridge::watch_events), std::ptr::null_mut());
@@ -400,6 +444,7 @@ mod ios_main {
         let kind = SDL_EventType(unsafe { ev.r#type });
         match kind {
             SDL_EVENT_WILL_ENTER_BACKGROUND => {
+                PASS.close();
                 if !state.backgrounded.swap(true, Ordering::SeqCst) {
                     ios_bridge::stop_haptics();
                     if let Ok(mut app) = state.app.try_borrow_mut() {
@@ -476,6 +521,9 @@ mod ios_main {
             return SDL_APP_CONTINUE;
         }
         let Ok(mut app) = state.app.try_borrow_mut() else {
+            // Something in a pass ran the main run loop, a system dialog for instance, and that
+            // started this one inside it.
+            PASS.missed();
             return SDL_APP_CONTINUE;
         };
         if state.need_resume.swap(false, Ordering::SeqCst) {
@@ -502,7 +550,11 @@ mod ios_main {
             app.follow_monitor_want();
         }
         let keep_running = app.running;
+        let streaming = keep_running && app.streaming.is_some();
         drop(app);
+        if PASS.ended(streaming && !state.backgrounded.load(Ordering::SeqCst)) {
+            ios_bridge::on_main(run_pass);
+        }
         // Drain any background suspend deferred while `app.step()` held the `RefCell` borrow,
         // since UIKit pauses `app_iterate` immediately upon entering the background.
         if state.backgrounded.load(Ordering::SeqCst)
@@ -533,6 +585,8 @@ mod ios_main {
     }
 
     unsafe extern "C" fn app_quit(appstate: *mut c_void, _result: SDL_AppResult) {
+        PASS.close();
+        STATE.store(std::ptr::null_mut(), Ordering::Release);
         if !appstate.is_null() {
             #[cfg(target_os = "ios")]
             // SAFETY: on the main thread, before the state goes.
@@ -912,6 +966,8 @@ fn init_app_inner(
             event.r#type = wake_event;
             SDL_PushEvent(&mut event);
         }
+        #[cfg(any(target_os = "ios", target_os = "tvos"))]
+        ios_main::wake();
     });
 
     let mut gui = Gui::new();

@@ -2331,4 +2331,37 @@ bool nj_ios_keychain_read(const char *key, uint8_t **out_data, size_t *out_len) 
     }
 }
 
+// Calls `work` once on the main queue, after what already waits there.
+void nj_ios_on_main(void (*work)(void)) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        work();
+    });
+}
+
+// Calls `moved` on the main queue (GCController's default for its handlers) when a button or stick of
+// a controller changes. SDL only reads the controllers when asked, so nothing else tells of input. SDL
+// does not set this handler itself. The Siri Remote has no extended gamepad and is left out.
+void nj_ios_watch_pads(void (*moved)(void)) {
+    static id connected = nil;
+    if (connected) {
+        return;
+    }
+    void (^watch)(GCController *) = ^(GCController *controller) {
+        controller.extendedGamepad.valueChangedHandler = ^(GCExtendedGamepad *gamepad, GCControllerElement *element) {
+            (void)gamepad;
+            (void)element;
+            moved();
+        };
+    };
+    connected = [[NSNotificationCenter defaultCenter] addObserverForName:GCControllerDidConnectNotification
+                                                                  object:nil
+                                                                   queue:nil
+                                                              usingBlock:^(NSNotification *note) {
+                                                                  watch((GCController *)note.object);
+                                                              }];
+    for (GCController *controller in [GCController controllers]) {
+        watch(controller);
+    }
+}
+
 #endif // TARGET_OS_IPHONE

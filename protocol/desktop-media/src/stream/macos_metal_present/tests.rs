@@ -97,6 +97,9 @@ enum Presents {
 struct Setup {
     hz: f64,
     fps: f64,
+    /// Whether a picture starts a pass of the loop, or waits for the display link's next one, as
+    /// it did on iOS and tvOS.
+    woken: bool,
     presents: Presents,
     /// How long before a refresh a present really has to go out.
     lead_us: u64,
@@ -111,6 +114,8 @@ const DRAW_US: u64 = 700;
 /// Refresh times are whole microseconds here and in `OneWaiting`, so a picture may go out this
 /// little before the refresh that shows the last one.
 const ROUNDING_US: u64 = 2;
+/// From a refresh to the display link's call.
+const TICK_US: u64 = 300;
 /// When the one stall of 50 ms ends. The lock has long settled by then.
 const STALL_END_US: u64 = 30_000_000;
 const END_US: u64 = 60_000_000;
@@ -211,7 +216,7 @@ struct Picture {
     sampled: bool,
 }
 
-/// The render loop as macOS runs it: a picture wakes it, and it takes the newest one.
+/// The render loop: a picture wakes it, or the display link does, and it takes the newest one.
 fn simulate(setup: Setup) -> Outcome {
     let period_ns = (1e9 / setup.hz).round() as i64;
     let refresh_us = period_ns as u64 / 1000;
@@ -243,6 +248,9 @@ fn simulate(setup: Setup) -> Outcome {
             .due_us()
             .map_or(next_us, |due| due.min(next_us))
             .max(now_us);
+        if !setup.woken {
+            now_us = refresh(refresh_from(now_us)) + TICK_US;
+        }
         if now_us >= END_US {
             return outcome;
         }
@@ -317,6 +325,7 @@ fn after_a_stall_the_delay_is_back_under_a_refresh_within_a_second() {
             let setup = Setup {
                 hz,
                 fps: hz,
+                woken: true,
                 presents: Presents::One,
                 lead_us,
                 jitter: CABLE,
@@ -347,6 +356,7 @@ fn after_a_stall_the_delay_is_back_under_a_refresh_within_a_second() {
         let wifi = Setup {
             hz,
             fps: hz,
+            woken: true,
             presents: Presents::One,
             lead_us: 3_000,
             jitter: WIFI,
@@ -371,6 +381,7 @@ fn sixty_on_120_hz_is_even_whatever_the_deadline_before_the_refresh() {
         let setup = Setup {
             hz: 120.0,
             fps: 60.0,
+            woken: true,
             presents: Presents::One,
             lead_us,
             jitter: CABLE,
@@ -387,4 +398,40 @@ fn sixty_on_120_hz_is_even_whatever_the_deadline_before_the_refresh() {
         assert!(after < 5.0, "{setup:?}: {after}%");
     }
     assert!(worst_before > 20.0, "the fault this fixes: {worst_before}%");
+}
+
+/// On iOS and tvOS a picture used to wait for the display link's next pass, and then for the refresh
+/// after it.
+#[test]
+fn a_picture_that_starts_its_own_pass_shows_sooner_than_one_that_waits_for_the_next() {
+    let after_us = (STALL_END_US + 1_000_000, END_US);
+    for (fps, hz) in [(60.0, 60.0), (120.0, 120.0), (60.0, 120.0)] {
+        let woken = Setup {
+            hz,
+            fps,
+            woken: true,
+            presents: Presents::One,
+            lead_us: 3_000,
+            jitter: CABLE,
+        };
+        let before = Setup {
+            woken: false,
+            presents: Presents::OneAtRefresh,
+            ..woken
+        };
+        let (now, was) = (simulate(woken), simulate(before));
+        let (now_ms, was_ms) = (
+            now.delay_ms(after_us.0, after_us.1),
+            was.delay_ms(after_us.0, after_us.1),
+        );
+        println!(
+            "{fps} on {hz} Hz, iOS: {was_ms:.1} ms with the display link's passes, {now_ms:.1} ms woken, uneven {:.2}% and {:.2}%",
+            was.uneven(before, 10_000_000, END_US),
+            now.uneven(woken, 10_000_000, END_US),
+        );
+        assert!(now_ms + 2.0 < was_ms, "{woken:?}: {now_ms} ms, {was_ms} ms");
+        assert!(now_ms < 1e3 / hz, "{woken:?}: {now_ms} ms");
+        assert_eq!(now.waiting, 1, "{woken:?}");
+        assert!(now.uneven(woken, after_us.0, END_US) < 0.5, "{woken:?}");
+    }
 }
