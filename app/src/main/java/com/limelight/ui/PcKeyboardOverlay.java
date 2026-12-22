@@ -2,7 +2,6 @@ package com.limelight.ui;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
@@ -35,8 +34,6 @@ import java.util.function.Consumer;
  * through Android's view focus, which stays on the stream so that their keys keep coming here.
  */
 public final class PcKeyboardOverlay extends LinearLayout {
-    private static final int SWITCH_CORNER_DP = 14;
-
     private final PcKeyboardController controller;
     private final PcKeyboardView keys;
     private final GlassPanelDrawable background;
@@ -133,7 +130,7 @@ public final class PcKeyboardOverlay extends LinearLayout {
         closeRing = ring(GradientDrawable.OVAL, density);
         keysRing = ring(GradientDrawable.OVAL, density);
         switchRing = ring(GradientDrawable.RECTANGLE, density);
-        switchRing.setCornerRadius(SWITCH_CORNER_DP * density);
+        switchRing.setCornerRadius(context.getResources().getDimension(R.dimen.nj_radius_control));
 
         addView(header, new LayoutParams(LayoutParams.MATCH_PARENT,
                 context.getResources().getDimensionPixelSize(R.dimen.touch_target)));
@@ -145,7 +142,7 @@ public final class PcKeyboardOverlay extends LinearLayout {
     private static InsetDrawable fill(Context glass, int color, int fallback, float density) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(MaterialColors.getColor(glass, color, fallback));
-        shape.setCornerRadius(SWITCH_CORNER_DP * density);
+        shape.setCornerRadius(glass.getResources().getDimension(R.dimen.nj_radius_control));
         int inset = Math.round(4 * density);
         return new InsetDrawable(shape, 0, inset, 0, inset);
     }
@@ -160,7 +157,7 @@ public final class PcKeyboardOverlay extends LinearLayout {
     private ImageButton headerButton(int icon, int name, Runnable click) {
         ImageButton button = new ImageButton(getContext());
         button.setImageResource(icon);
-        button.setColorFilter(Color.WHITE);
+        button.setColorFilter(androidx.core.content.ContextCompat.getColor(getContext(), R.color.nj_color_label));
         button.setBackground(null);
         button.setContentDescription(getContext().getString(name));
         button.setFocusable(false);

@@ -12,9 +12,13 @@
 //! phone 393x852@2 night safe=47,34 idle | go home; wheel -200
 //! ```
 //!
+//! `press <words>` stands for a click on what is called that, `write <text>` for typing it, and
+//! `ask <dialog>` opens a dialog that only the app itself can: `backup-save`, `backup-open`, `backup-review`,
+//! `moonlight` or `shortcut`.
+//!
 //! Looks are `night`, `day`, `oled` and `hc`. `art=cover` and `art=none` take the game on the stage or on the
 //! page its wide art and all of it, `long` gives it a long title, `idle` ends it, `empty` leaves the PC without games and
-//! `work` lets it offer Work. `tv`, `touch` and `safe=<top>,<bottom>` are the device's.
+//! `work` lets it offer Work, `moonlight` finds Moonlight on this computer. `tv`, `touch` and `safe=<top>,<bottom>` are the device's.
 
 use super::*;
 use crate::config::{Language, Theme};
@@ -38,7 +42,19 @@ struct Scene {
     has: Vec<String>,
     safe: (f32, f32),
     input: Option<InputSource>,
-    steps: Vec<Step>,
+    steps: Vec<Do>,
+}
+
+/// One thing that happens in a scene.
+#[derive(Debug, PartialEq)]
+enum Do {
+    /// A step of the demo's driver.
+    Demo(Step),
+    /// A click on what is called this.
+    Press(String),
+    Write(String),
+    /// A dialog the app opens in answer to a command.
+    Ask(String),
 }
 
 fn scene(line: &str) -> Result<Scene, String> {
@@ -92,14 +108,24 @@ fn scene(line: &str) -> Result<Scene, String> {
                 Step::Input(source) => scene.input = Some(source),
                 _ => unreachable!("an input"),
             },
-            None if ["long", "idle", "empty", "work", "tv", "touch"].contains(&word) => {
+            None if ["long", "idle", "empty", "work", "tv", "touch", "moonlight"]
+                .contains(&word) =>
+            {
                 scene.has.push(word.to_owned());
             }
             _ => return Err(format!("{line:?}: {word:?} says nothing")),
         }
     }
     for step in steps.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        scene.steps.push(parse(step)?);
+        scene.steps.push(match step.split_once(' ') {
+            Some(("press", name)) => Do::Press(name.trim().to_owned()),
+            Some(("ask", name)) => {
+                asked(name.trim())?;
+                Do::Ask(name.trim().to_owned())
+            }
+            Some(("write", text)) => Do::Write(text.trim().to_owned()),
+            _ => Do::Demo(parse(step)?),
+        });
     }
     Ok(scene)
 }
@@ -134,7 +160,7 @@ fn load_cjk_font(ctx: &egui::Context) {
 fn dressed(scene: &Scene) -> Frames {
     let has = |flag: &str| scene.has.iter().any(|h| h == flag);
     let first_run = scene.steps.iter().find_map(|step| match step {
-        Step::Go(page @ (Page::FirstRun | Page::FirstRunFound)) => Some(*page),
+        Do::Demo(Step::Go(page @ (Page::FirstRun | Page::FirstRunFound))) => Some(*page),
         _ => None,
     });
     let mut f = match first_run {
@@ -156,12 +182,21 @@ fn dressed(scene: &Scene) -> Frames {
     f.size = scene.size;
     f.native_ppp = scene.scale;
     f.shots = true;
+    if scene.steps.iter().any(|step| matches!(step, Do::Press(_))) {
+        f.ctx.enable_accesskit();
+    }
     f.l.tv = has("tv");
     f.l.ios = has("touch") && !has("tv");
     f.l.settings.theme = scene.look.0;
     f.l.settings.high_contrast = scene.look.1;
     f.l.settings.language = scene.language;
     f.l.settings.reduce_motion = crate::config::ReduceMotion::Reduce;
+    if has("moonlight") {
+        f.l.from_moonlight = Some(crate::ui::FromMoonlight {
+            found: true,
+            folder: None,
+        });
+    }
     if let Some(source) = scene.input {
         f.l.input_source = source;
     }
@@ -189,7 +224,7 @@ fn dressed(scene: &Scene) -> Frames {
     };
     // The game the scene is about: the one whose page it opens, else the one on Home's stage.
     let running = pc.info.as_ref().map_or(0, |info| info.current_game);
-    let staged = if has("idle") || scene.steps.contains(&Step::Go(Page::Game)) {
+    let staged = if has("idle") || scene.steps.contains(&Do::Demo(Step::Go(Page::Game))) {
         crate::ui::demo::PLAYED_GAME as i32
     } else {
         running
@@ -233,7 +268,70 @@ fn dressed(scene: &Scene) -> Frames {
     f
 }
 
-fn act(f: &mut Frames, step: &Step) {
+fn asked(name: &str) -> Result<Dialog, String> {
+    Ok(match name {
+        "backup-save" => Dialog::BackupSave {
+            password: String::new(),
+            pairings: false,
+            error: None,
+        },
+        "backup-open" => Dialog::BackupOpen {
+            password: String::new(),
+            error: None,
+        },
+        "backup-review" => Dialog::BackupReview {
+            pcs: 3,
+            has_pairings: true,
+            pairings: false,
+        },
+        "moonlight" => Dialog::FromMoonlight,
+        "shortcut" => Dialog::Shortcut {
+            id: None,
+            name: "Show the desktop".into(),
+            chord: "Win + D".into(),
+            combo: None,
+            error: None,
+        },
+        _ => return Err(format!("no dialog is called {name:?}")),
+    })
+}
+
+/// The middle of what a screen reader is told is called `name`: a control before a mere text.
+fn middle_of(f: &Frames, name: &str) -> Option<Pos2> {
+    let nodes = &f.access.as_ref()?.nodes;
+    let mut called = nodes
+        .iter()
+        .filter(|(_, node)| node.label() == Some(name) && node.bounds().is_some())
+        .collect::<Vec<_>>();
+    called.sort_by_key(|(_, node)| node.role() == egui::Role::Label);
+    let bounds = called.first()?.1.bounds()?;
+    Some(pos2(
+        (bounds.x0 + bounds.x1) as f32 / 2.0,
+        (bounds.y0 + bounds.y1) as f32 / 2.0,
+    ))
+}
+
+fn act(f: &mut Frames, step: &Do) {
+    let step = match step {
+        Do::Demo(step) => step,
+        Do::Press(name) => {
+            let at = middle_of(f, name)
+                .unwrap_or_else(|| panic!("nothing is called {name:?} in {:?}", f.drawn));
+            f.click_at(at, egui::PointerButton::Primary);
+            f.settle();
+            return;
+        }
+        Do::Ask(name) => {
+            f.l.ask(asked(name).expect("read with the list"));
+            f.settle();
+            return;
+        }
+        Do::Write(text) => {
+            f.frame(vec![egui::Event::Text(text.clone())]);
+            f.settle();
+            return;
+        }
+    };
     match step {
         Step::Go(Page::FirstRun | Page::FirstRunFound) => {
             f.l.go(Screen::Hosts);
@@ -304,8 +402,7 @@ fn scene_screenshots() {
 
 #[test]
 fn a_scene_says_its_window_its_look_and_what_happens_in_it() {
-    let line =
-        "tv-de 960x540@2 day tv input=remote lang=German art=cover safe=10,20 | go game; key Tab";
+    let line = "tv-de 960x540@2 day tv input=remote lang=German art=cover safe=10,20 | go game; key Tab; press Save a backup";
     let scene = scene(line).expect("a scene");
     assert_eq!((scene.name.as_str(), scene.scale), ("tv-de", 2.0));
     assert_eq!(scene.size, vec2(960.0, 540.0));
@@ -315,7 +412,14 @@ fn a_scene_says_its_window_its_look_and_what_happens_in_it() {
     );
     assert_eq!(scene.input, Some(InputSource::Remote));
     assert_eq!((scene.art.as_str(), scene.has.len()), ("cover", 1));
-    assert_eq!(scene.steps, [Step::Go(Page::Game), Step::Key(Key::Tab)]);
+    assert_eq!(
+        scene.steps,
+        [
+            Do::Demo(Step::Go(Page::Game)),
+            Do::Demo(Step::Key(Key::Tab)),
+            Do::Press("Save a backup".into()),
+        ]
+    );
     for wrong in [
         "name",
         "name 1280",

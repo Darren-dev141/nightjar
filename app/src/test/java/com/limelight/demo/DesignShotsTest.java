@@ -54,7 +54,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * Draws the demo's screens to PNGs on the JVM, at any window, look, font size and language. Set NIGHTJAR_PREVIEW_OUTPUT to a
  * directory with a scenes.txt, one picture per line: {@code name device key=value ...}. The keys are the demo launcher's extras
- * and look, font, lang, keys (D-pad presses), click (a view's id), scroll (id:px) and wait (ms).
+ * and look, font, lang, keys (D-pad presses), click (a view's id), press (words on the screen, _ for a space), scroll (id:px)
+ * and wait (ms). open=preferences.RadialWheelActivity draws a page the launcher doesn't know.
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -139,11 +140,16 @@ public class DesignShotsTest {
             target = shadowOf(app).getNextStartedActivity();
         }
         @SuppressWarnings("unchecked")
-        Class<? extends Activity> type = (Class<? extends Activity>) Class.forName(target.getComponent().getClassName());
+        Class<? extends Activity> type = (Class<? extends Activity>) Class.forName(keys.containsKey("open")
+                ? "com.limelight." + keys.get("open") : target.getComponent().getClassName());
         float density = app.getResources().getDisplayMetrics().density;
         Configuration window = app.getResources().getConfiguration();
         int w = Math.round(window.screenWidthDp * density);
         int h = Math.round(window.screenHeightDp * density);
+        if (keys.containsKey("open")) {
+            // Not a demo screen: it reads the app's own preferences, so the look goes there too.
+            DemoContext.putLook(PreferenceManager.getDefaultSharedPreferences(app).edit(), look).commit();
+        }
         ShadowDialog.reset();
         try (ActivityController<? extends Activity> controller = Robolectric.buildActivity(type, target)) {
             controller.setup().visible();
@@ -170,6 +176,16 @@ public class DesignShotsTest {
                     if (found == null && open != null) found = findShown(open.getWindow().getDecorView(), id(screen, click));
                     assertTrue("no " + click, found != null);
                     found.performClick();
+                    settle(screen, w, h, 400);
+                }
+            }
+            if (keys.containsKey("press")) {
+                for (String words : keys.get("press").split(",")) {
+                    Dialog open = ShadowDialog.getLatestDialog();
+                    View found = open != null && open.isShowing() ? called(open.getWindow().getDecorView(), words.replace('_', ' ')) : null;
+                    if (found == null) found = called(screen.getWindow().getDecorView(), words.replace('_', ' '));
+                    assertTrue("nothing is called " + words, found != null);
+                    press(found);
                     settle(screen, w, h, 400);
                 }
             }
@@ -200,6 +216,37 @@ public class DesignShotsTest {
             }
         }
         return null;
+    }
+
+    /** The shown view that has these words on it or is described by them. */
+    private static View called(View view, String words) {
+        if (!view.isShown()) return null;
+        if (view instanceof TextView && words.contentEquals(((TextView) view).getText())
+                || view.getContentDescription() != null && words.contentEquals(view.getContentDescription())) return view;
+        if (view instanceof ViewGroup) {
+            for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
+                View found = called(((ViewGroup) view).getChildAt(i), words);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** Presses the view or the row it stands in, a list's own rows too. */
+    private static void press(View found) {
+        for (View at = found; at != null; at = at.getParent() instanceof View ? (View) at.getParent() : null) {
+            if (at.hasOnClickListeners()) {
+                at.performClick();
+                return;
+            }
+            if (at.getParent() instanceof android.widget.AdapterView) {
+                android.widget.AdapterView<?> list = (android.widget.AdapterView<?>) at.getParent();
+                int position = list.getPositionForView(at);
+                list.performItemClick(at, position, list.getItemIdAtPosition(position));
+                return;
+            }
+        }
+        throw new AssertionError("nothing to press at " + found);
     }
 
     private static void scroll(View view, int px) {

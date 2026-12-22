@@ -170,6 +170,17 @@ final class WorkStyle {
         return styled(context, value, R.style.TextAppearance_Nightjar_Body, onSurface(context));
     }
 
+    /** A few words on a surface of their own, where the workstation's picture would be. */
+    static TextView note(Context context) {
+        TextView note = text(context, null);
+        note.setGravity(Gravity.CENTER);
+        note.setBackground(rounded(context, surface(context), 0, 12, 0));
+        int side = context.getResources().getDimensionPixelSize(R.dimen.row_padding);
+        int edge = context.getResources().getDimensionPixelSize(R.dimen.nj_space_m);
+        note.setPaddingRelative(side, edge, side, edge);
+        return note;
+    }
+
     static TextView supporting(Context context, CharSequence value) {
         return styled(context, value, R.style.TextAppearance_Nightjar_Supporting, onSurfaceVariant(context));
     }
