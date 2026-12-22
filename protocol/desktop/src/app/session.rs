@@ -91,10 +91,9 @@ impl App {
         self.ui_feedback.suspend_for_stream();
         self.work.set_stream_audio_suppressed(true);
         ui::feedback_hook::set_stream_active(&self.gui.ctx, true);
-        self.overlay = StreamOverlay {
-            magnifier: std::mem::take(&mut self.overlay.magnifier),
-            ..Default::default()
-        };
+        let magnifier = std::mem::take(&mut self.overlay.magnifier);
+        self.overlay = StreamOverlay::default();
+        self.overlay.magnifier = magnifier;
         // Connection can finish before the next launcher frame. A queued
         // Back press must not escape to the overlay or the returning launcher.
         self.gui.cancel_launcher_nav();
