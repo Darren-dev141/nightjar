@@ -568,6 +568,9 @@ impl Drop for Sdl {
     }
 }
 
+/// How long the motors run on after one request, should Nightjar stop asking.
+pub const RUMBLE_MS: u32 = 5_000;
+
 /// An opened game controller and what the host is told about it.
 pub struct Controller {
     pub handle: NonNull<GameController>,
@@ -667,9 +670,10 @@ impl Controller {
         })
     }
 
+    /// Runs the motors for [`RUMBLE_MS`], or stops them; `pads.rs` asks again while they should run.
     pub fn rumble(&self, sdl: &Sdl, low: u16, high: u16) {
         if let Some(f) = sdl.game_controller_rumble {
-            let duration_ms = if low == 0 && high == 0 { 0 } else { 5_000 };
+            let duration_ms = if low == 0 && high == 0 { 0 } else { RUMBLE_MS };
             // SAFETY: an open controller handle; SDL stops the effect after the duration (0 stops now).
             unsafe { f(self.handle.as_ptr(), low, high, duration_ms) };
         }

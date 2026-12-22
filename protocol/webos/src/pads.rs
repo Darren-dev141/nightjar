@@ -261,6 +261,31 @@ struct Pad {
     /// For menu navigation with the stick: independent X/Y latched directions (-1, 0, +1)
     /// with engage/release hysteresis so diagonal tilts do not oscillate between axes.
     stick_nav: [i8; 2],
+    motors: Motors,
+}
+
+/// What a controller's motors were last told. The PC says once that they run and once that they
+/// stop, while SDL lets them run only for [`crate::sdl::RUMBLE_MS`] after each request.
+#[derive(Clone, Copy, Debug, Default)]
+struct Motors(Option<(u16, u16, Instant)>);
+
+impl Motors {
+    /// Well inside `RUMBLE_MS`, so a slow frame leaves no gap.
+    const AGAIN: Duration = Duration::from_secs(2);
+
+    fn set(&mut self, low: u16, high: u16, now: Instant) {
+        self.0 = (low != 0 || high != 0).then_some((low, high, now));
+    }
+
+    /// The levels to ask for again, once the last request is [`Self::AGAIN`] old.
+    fn due(&mut self, now: Instant) -> Option<(u16, u16)> {
+        let (low, high, at) = self.0.as_mut()?;
+        if now.saturating_duration_since(*at) < Self::AGAIN {
+            return None;
+        }
+        *at = now;
+        Some((*low, *high))
+    }
 }
 
 impl Pad {
@@ -462,6 +487,7 @@ impl Pads {
                 touchpad: Touchpad::default(),
                 contacts: Vec::new(),
                 stick_nav: [0, 0],
+                motors: Motors::default(),
             },
         );
         Some((name, instance_id))
@@ -562,8 +588,9 @@ impl Pads {
 
     /// Stops rumble on every connected controller (when opening the Control Center or ending a
     /// stream).
-    pub fn stop_rumble(&self, sdl: &Sdl) {
-        for pad in self.pads.values().filter(|p| p.controller.rumble) {
+    pub fn stop_rumble(&mut self, sdl: &Sdl) {
+        for pad in self.pads.values_mut().filter(|p| p.controller.rumble) {
+            pad.motors = Motors::default();
             pad.controller.rumble(sdl, 0, 0);
         }
     }
@@ -987,17 +1014,27 @@ impl Pads {
     }
 
     /// Rumble the host asked for on gamepad `number`, shaped by the Vibration setting.
-    pub fn rumble(&self, sdl: &Sdl, number: u16, low: u16, high: u16) {
+    pub fn rumble(&mut self, sdl: &Sdl, number: u16, low: u16, high: u16) {
         if !rumble::allows(self.disable_rumble) {
             return;
         }
         let (low, high) = (rumble::shape(low, self.rumble_feel), rumble::shape(high, self.rumble_feel));
         for pad in self
             .pads
-            .values()
+            .values_mut()
             .filter(|p| u16::from(p.sent_as) == number && p.controller.rumble)
         {
+            pad.motors.set(low, high, Instant::now());
             pad.controller.rumble(sdl, low, high);
+        }
+    }
+
+    /// Keeps a rumble going that the PC has not ended yet.
+    pub fn keep_rumbling(&mut self, sdl: &Sdl, now: Instant) {
+        for pad in self.pads.values_mut() {
+            if let Some((low, high)) = pad.motors.due(now) {
+                pad.controller.rumble(sdl, low, high);
+            }
         }
     }
 }
@@ -1042,6 +1079,7 @@ mod tests {
             touchpad: Touchpad::default(),
             contacts: Vec::new(),
             stick_nav: [0, 0],
+            motors: Motors::default(),
         }
     }
 
@@ -1057,6 +1095,27 @@ mod tests {
                 (number, mask, buttons)
             })
             .collect()
+    }
+
+    #[test]
+    fn a_rumble_runs_until_the_pc_ends_it() {
+        let limit = Duration::from_millis(u64::from(crate::sdl::RUMBLE_MS));
+        let mut motors = Motors::default();
+        let mut now = Instant::now();
+        assert_eq!(motors.due(now), None);
+        motors.set(9_000, 0, now);
+        // The main loop looks at least every 200 ms; the motors never run out in 20 seconds.
+        let mut asked = now;
+        for _ in 0..100 {
+            now += Duration::from_millis(200);
+            if let Some(levels) = motors.due(now) {
+                assert_eq!(levels, (9_000, 0));
+                asked = now;
+            }
+            assert!(now - asked < limit / 2);
+        }
+        motors.set(0, 0, now);
+        assert_eq!(motors.due(now + limit), None);
     }
 
     #[test]

@@ -47,6 +47,7 @@ impl<'a> App<'a> {
             self.guide_check_until = None;
         }
         if self.running.is_some() {
+            self.pads.keep_rumbling(self.sdl, Instant::now());
             self.update_stats();
         }
         self.follow_curtain();
