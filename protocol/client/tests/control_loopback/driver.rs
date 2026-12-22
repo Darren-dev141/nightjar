@@ -168,6 +168,71 @@ fn termination_followed_by_disconnect_now_keeps_the_reason() {
     assert_eq!(all, [ControlEvent::Terminated { error: 0 }]);
 }
 
+/// How a stream ends when the host says `reason` after it was away for `away`, then back for
+/// `back`.
+fn ended_after_a_dropout(reason: u32, away: Duration, back: Duration) -> Outcome {
+    let mut host = TestHost::new();
+    let (client, handle) = connect_to(&mut host);
+    handle.with_session(|session| session.frame_seen(1, Instant::now()));
+    let running = thread::spawn(move || client.run(|_| {}));
+    host.until("start and ping", |h| h.has(0x0307) && h.has(0x0200));
+    let peer = host.peer.unwrap();
+    host.host.peer_mut(peer).set_timeout(1000, 60_000, 60_000);
+
+    thread::sleep(away);
+    let until = Instant::now() + back;
+    while Instant::now() < until {
+        host.pump();
+        thread::sleep(Duration::from_millis(1));
+    }
+    host.send(0x0109, &reason.to_be_bytes());
+    host.host.peer_mut(peer).disconnect_later(0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !running.is_finished() {
+        assert!(Instant::now() < deadline, "client did not end");
+        host.pump();
+        thread::sleep(Duration::from_millis(1));
+    }
+    running.join().unwrap()
+}
+
+/// A dropout a little longer than the host waits for a device: its message that it gave the device
+/// up (`0x80004005`, from 8.0.2 on and before) comes before this side has given up itself.
+#[test]
+fn a_host_that_gave_the_device_up_in_a_dropout_is_a_lost_connection() {
+    const LOST: u32 = 0x8000_4005;
+    let (none, long, short) = (
+        Duration::ZERO,
+        Duration::from_millis(5_500),
+        Duration::from_millis(2_000),
+    );
+    let cases = [
+        // The message comes with the network, or up to a few resends later.
+        (LOST, long, none, -1),
+        (LOST, long, Duration::from_secs(2), -1),
+        // Failures and ends of the host's own.
+        (LOST, none, none, LOST as i32),
+        (LOST, short, none, LOST as i32),
+        (LOST, long, Duration::from_secs(6), LOST as i32),
+        (0x8003_0023, long, none, 0),
+        (0x800e_9302, long, none, -103),
+        (0x800e_9403, long, none, -104),
+    ];
+    thread::scope(|scope| {
+        let runs = cases.map(|(reason, away, back, expected)| {
+            let run = scope.spawn(move || ended_after_a_dropout(reason, away, back));
+            (run, reason, away, back, expected)
+        });
+        for (run, reason, away, back, expected) in runs {
+            assert_eq!(
+                run.join().unwrap(),
+                Outcome::Terminated(expected),
+                "{reason:#x} after {away:?} away and {back:?} back"
+            );
+        }
+    });
+}
+
 #[test]
 fn host_disconnect_without_reason_terminates() {
     let mut host = TestHost::new();

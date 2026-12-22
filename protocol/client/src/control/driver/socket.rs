@@ -114,6 +114,8 @@ pub(super) struct ControlSocket {
     pub(super) held_unsequenced: bool,
     pub(super) reinject: Option<(SocketAddr, Vec<u8>)>,
     pub(super) last_receive: Option<Instant>,
+    /// When the host was heard again after a silence of [`super::LOST_AFTER_SILENCE`].
+    pub(super) back_from_silence: Option<Instant>,
     /// When a host disconnect last went to ENet: the [`rusty_enet::Event::Disconnect`] that
     /// follows within [`super::DISCONNECT_PROCESS_WAIT`] is the host's goodbye
     /// ([`super::is_goodbye`]).
@@ -842,7 +844,14 @@ impl rusty_enet::Socket for ControlSocket {
             // Anything else after connecting belongs to the verified host peer (supporting
             // multi-homed replies learned at handshake while rejecting unrelated senders).
             if self.host_ip.is_some() {
-                self.last_receive = Some(Instant::now());
+                let now = Instant::now();
+                if self
+                    .last_receive
+                    .is_some_and(|at| now.duration_since(at) >= super::LOST_AFTER_SILENCE)
+                {
+                    self.back_from_silence = Some(now);
+                }
+                self.last_receive = Some(now);
             }
             // The host answered: the marking works, so stop watching it.
             self.marking = None;
