@@ -39,6 +39,10 @@ final class GameLifecycle {
     private boolean wasInPictureInPicture;
     // What followFocusForAudio last told the engine, for tests and the log.
     private boolean backgroundMuted;
+    // The newest stream's screen, whose state the engine's one mute follows. A reconnect's hand-off
+    // destroys the old screen only after the new one started, so the old one must leave the mute alone.
+    private static GameLifecycle soundOwner;
+    private boolean soundHandedOver;
     // The other two reasons the stream's sound is silenced, combined with focus loss in
     // followFocusForAudio: a call on this device, and an audio-focus loss. lastInFront is what
     // that method last heard, so the call/focus paths can re-apply the combined state.
@@ -392,6 +396,7 @@ final class GameLifecycle {
      */
     void startCallAudioWatch() {
         if (audioManager != null || DualScreen.isSecond(game.getIntent())) return;
+        soundOwner = this;
         audioManager = (AudioManager) game.getSystemService(Context.AUDIO_SERVICE);
         if (audioManager == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -549,6 +554,7 @@ final class GameLifecycle {
 
     private void applyAudioFrontState(boolean inFront) {
         lastInFront = inFront;
+        if (soundHandedOver) return;
         boolean muted = (!inFront && game.prefConfig != null && game.prefConfig.muteOnFocusLoss)
                 || callMuted || audioFocusMuted;
         // Every screen sets it whenever it gains or loses the front: a stream screen that takes over from another
@@ -601,6 +607,8 @@ final class GameLifecycle {
         // A message still waiting for its turn would show over the screen after the stream.
         game.messages.dropWaiting();
         game.streamConnection.stopConnection();
+        soundHandedOver = soundOwner != null && soundOwner != this;
+        if (soundOwner == this) soundOwner = null;
         stopCallAudioWatch(true);
         applyAudioFrontState(true);
         if (game.keyboardInput != null) game.keyboardInput.cancelShortcutReleases();
