@@ -121,6 +121,17 @@ final class HomeFocusManager {
         host.setGrid(grid);
         list.setLayoutManager(grid);
         list.setItemAnimator(null);
+        // Without names under them a TV's covers would touch the next row's, which drew over the foot of the focus ring. The list ends
+        // with its last row: more under that is a way to scroll no key goes.
+        if (host.isTelevision()) list.addItemDecoration(new RecyclerView.ItemDecoration() {
+            private final int between = PageMetrics.of(activity).px(AllGamesFrame.BETWEEN_ROWS_DP);
+
+            @Override public void getItemOffsets(android.graphics.Rect out, View view, RecyclerView parent, RecyclerView.State state) {
+                int at = parent.getChildAdapterPosition(view);
+                if (at >= 0 && host.adapter().viewTypeAt(at) == ConsoleHomeListAdapter.COVER_GAME
+                        && !((HomeGridLayoutManager) grid).inLastRow(at)) out.bottom = between;
+            }
+        });
         list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitColumns(r - l));
         ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(activity, null, host.feed()::host, listener);
         adapter.setListLayout(host.view().layout == HomeView.Layout.LIST);
