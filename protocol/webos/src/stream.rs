@@ -15,7 +15,7 @@ use nightjar_core::connect::launch::{
 };
 use nightjar_core::control::{ConnectionStatus, ControlEvent};
 use nightjar_core::http::{Error as HttpError, HostClient, LaunchRequest, StreamMove};
-use nightjar_core::route::{RouteWaitOutcome, route_problem, stream_started, wait_for_route};
+use nightjar_core::route::{RouteChecks, RouteWaitOutcome, stream_started, wait_for_route};
 use nightjar_core::sdp::*;
 use nightjar_core::session::{
     HostInfo, Interrupt, Listener, Location, Session, SessionConfig, Stage,
@@ -807,7 +807,7 @@ fn connect_or_recover(
 ) -> Result<Running, ConnectError> {
     let Some(backoff) = &request.recovery else {
         let running = connect(client, request, events, interrupt)?;
-        stream_started(&request.address, request.http_port, true);
+        learn_route(request, &running, true);
         return Ok(running);
     };
     let (mut running, backoff) = recover(
@@ -828,10 +828,11 @@ fn connect_or_recover(
         },
         &mut |remaining_ms| {
             // The TV's network is often back before it has an address toward the PC.
+            let checks = RouteChecks::new(&request.address, request.http_port);
             let route = wait_for_route(
                 now_ms() + remaining_ms,
                 &now_ms,
-                &|| route_problem(&request.address, request.http_port),
+                &|| checks.problem(),
                 &|| interrupt.is_interrupted(),
                 &|ms| pause(ms, interrupt),
                 &|line| logf!("{line}"),
@@ -843,9 +844,14 @@ fn connect_or_recover(
             connect(client, request, events, interrupt)
         },
     )?;
-    stream_started(&request.address, request.http_port, false);
+    learn_route(request, &running, false);
     running.recovery = Some(backoff);
     Ok(running)
+}
+
+fn learn_route(request: &Request, running: &Running, by_player: bool) {
+    let https_port = running.client.https_port_cached();
+    stream_started(&request.address, request.http_port, https_port, by_player);
 }
 
 fn connect(

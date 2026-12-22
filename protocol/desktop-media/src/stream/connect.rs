@@ -234,7 +234,12 @@ fn connect_with_recovery(
             }
             result => {
                 if result.is_ok() {
-                    recovery::stream_started(&plan.record.address, port, plan.recovery.is_none());
+                    recovery::stream_started(
+                        &plan.record.address,
+                        port,
+                        plan.info.https_port,
+                        plan.recovery.is_none(),
+                    );
                 }
                 return result;
             }
@@ -248,10 +253,11 @@ fn wait_for_route(
     remaining_ms: u64,
     interrupt: &Interrupt,
 ) -> Result<(), ConnectError> {
+    let checks = recovery::RouteChecks::new(address, port);
     let outcome = recovery::wait_for_route(
         recovery::now_ms() + remaining_ms,
         &recovery::now_ms,
-        &|| recovery::route_problem(address, port),
+        &|| checks.problem(),
         &|| interrupt.is_interrupted(),
         &|ms| {
             let until = Instant::now() + Duration::from_millis(ms);

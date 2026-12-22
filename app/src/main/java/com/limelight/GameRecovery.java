@@ -388,10 +388,10 @@ final class GameRecovery {
         game.bitrateHandler.removeCallbacks(game.recoveryTimeout);
         String host = game.getIntent().getStringExtra(Game.EXTRA_HOST);
         if (host == null) return;
-        // Whether the PC answers a route check in time here, which decides if a recovery waits for a silent one.
+        // Whether the PC answers a route check here, which decides if a recovery waits for a silent one.
         NightjarJni.ensureLibraryLoaded();
         NightjarJni.routeStreamStarted(host, game.getIntent().getIntExtra(Game.EXTRA_PORT, NvHTTP.DEFAULT_HTTP_PORT),
-                !isRecoveryAttempt());
+                game.getIntent().getIntExtra(Game.EXTRA_HTTPS_PORT, 0), !isRecoveryAttempt());
     }
 
     // Without stream recovery, leaving the stream (Home, closing PiP) ends it, as it always did.

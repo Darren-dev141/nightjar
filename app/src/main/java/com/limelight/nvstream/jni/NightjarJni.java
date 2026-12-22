@@ -161,7 +161,7 @@ public final class NightjarJni {
 
     public static native String routeProblem(String host, int port);
 
-    public static native void routeStreamStarted(String host, int port, boolean byPlayer);
+    public static native void routeStreamStarted(String host, int port, int httpsPort, boolean byPlayer);
 
     public static native int routeWait(String host, int port, long deadlineMs, RouteWaitCallback callback);
 

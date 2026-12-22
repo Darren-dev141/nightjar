@@ -4,29 +4,43 @@
 //! reconnect), so recovery waits for a route, checking every [`ROUTE_RETRY_MS`], instead of
 //! failing at once and backing off.
 //!
-//! A link can also be up and pass nothing. A check that gets no answer waits too, for a few seconds
-//! ([`SILENT_HOLD_MS`]), but only when this PC answered a check in time on this network since the
-//! player started the stream ([`stream_started`]). A PC whose HTTP port is blocked, or one behind a
-//! satellite link, never did, and its attempts start at once.
+//! A link can also be up and pass nothing. An attempt started then fails after its connect timeout,
+//! and between its last connection request and the end of the delay after it nobody notices that the
+//! link is back. So a silent PC is waited for too, with checks that overlap: one starts every
+//! [`ROUTE_RETRY_MS`] and each waits as long as an attempt's own connect ([`PATIENCE`]). Together
+//! they reach the PC at least as soon as an attempt could.
+//!
+//! That needs a port that is known to answer: one that did on this network since the player started
+//! the stream ([`stream_started`]). Without one, a check that times out says nothing, and the
+//! attempt starts.
 
+use std::cell::Cell;
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
-use nightjar_policy::recovery::{
-    ROUTE_PROBE_TIMEOUT_MS, ROUTE_RETRY_MS, RouteWait, SILENT_HOLD_MS,
-};
+use nightjar_policy::recovery::{ROUTE_PROBE_TIMEOUT_MS, ROUTE_RETRY_MS, RouteWait};
 
+use crate::http::LONG_CONNECT_TIMEOUT;
 use crate::session::local_address_toward;
 
-/// [`route_problem`]'s answer for a PC that answered in time before and is silent now. A fixed
-/// text, so that it passes Android's callback unchanged and [`wait_for_route`] knows it again.
+/// What a route check says of a PC that answered before and is silent now. A fixed text, so that
+/// it passes Android's callback unchanged and [`wait_for_route`] knows it again.
 /// `NightjarJni.ROUTE_SILENT` repeats it, to name the PC instead of the network.
 pub const SILENT: &str = "the PC does not answer";
 
-/// How often [`stream_started`] checks before it leaves the PC as one that never answered.
-const START_CHECKS: u32 = 3;
+/// How long a check of a port that is known to answer stays open: as long as the first request of
+/// an attempt waits for its connection at most (Android's; desktop's gives up earlier). A slow link
+/// answers within it as well.
+const PATIENCE: Duration = LONG_CONNECT_TIMEOUT;
+
+/// How long one check holds up its caller.
+const CHECK: Duration = Duration::from_millis(ROUTE_PROBE_TIMEOUT_MS);
+
+/// How often [`stream_started`] asks before it leaves the PC as one that never answered.
+const START_CHECKS: u32 = 2;
 
 /// Outcome of waiting for a route to the PC before a recovery attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,8 +53,8 @@ pub enum RouteWaitOutcome {
 
 /// A route check's immediate no-route error: no address toward the PC (yet). A check that
 /// times out (a slow link, or a closed port, which Windows retries before it says so) or fails
-/// otherwise is no reason to wait for a route: the attempt itself decides, loudly, at once or
-/// after the short wait for a silent PC ([`SILENT`]).
+/// otherwise is no reason to wait for a route: the attempt itself decides, loudly, unless the PC
+/// is known to answer ([`SILENT`]).
 pub fn route_missing(error: &io::Error) -> bool {
     matches!(
         error.kind(),
@@ -48,14 +62,14 @@ pub fn route_missing(error: &io::Error) -> bool {
     )
 }
 
-/// A PC that answered a check in time, and the local address the check left from.
+/// A port of a PC that answered a check, and the local address the check left from.
 struct Answer {
     host: String,
     remote: SocketAddr,
     local: IpAddr,
 }
 
-/// The in-time answers since each PC's stream was started by the player. Never stored: another
+/// The answers since each PC's stream was started by the player. Never stored: another
 /// run of the app starts without any.
 struct Answers(Vec<Answer>);
 
@@ -82,6 +96,13 @@ impl Answers {
         }
     }
 
+    fn of(&self, host: &str) -> Vec<(SocketAddr, IpAddr)> {
+        let of_host = self.0.iter().filter(|answer| answer.host == host);
+        of_host
+            .map(|answer| (answer.remote, answer.local))
+            .collect()
+    }
+
     fn forget(&mut self, host: &str) {
         self.0.retain(|answer| answer.host != host);
     }
@@ -99,8 +120,9 @@ fn same_network(a: IpAddr, b: IpAddr) -> bool {
 }
 
 /// What a route check asks of the OS (tests replace it).
-trait Network {
-    fn connect(&self, remote: SocketAddr) -> io::Result<()>;
+trait Network: Send + Sync {
+    fn resolve(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>>;
+    fn connect(&self, remote: SocketAddr, patience: Duration) -> io::Result<()>;
     /// The address a connection toward `remote` leaves from now.
     fn local(&self, remote: SocketAddr) -> Option<IpAddr>;
 }
@@ -108,8 +130,12 @@ trait Network {
 struct OsNetwork;
 
 impl Network for OsNetwork {
-    fn connect(&self, remote: SocketAddr) -> io::Result<()> {
-        TcpStream::connect_timeout(&remote, Duration::from_millis(ROUTE_PROBE_TIMEOUT_MS)).map(drop)
+    fn resolve(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+        (host, port).to_socket_addrs().map(Iterator::collect)
+    }
+
+    fn connect(&self, remote: SocketAddr, patience: Duration) -> io::Result<()> {
+        TcpStream::connect_timeout(&remote, patience).map(drop)
     }
 
     fn local(&self, remote: SocketAddr) -> Option<IpAddr> {
@@ -130,110 +156,210 @@ fn host_name(address: &str) -> &str {
 fn answered(result: &io::Result<()>) -> bool {
     match result {
         Ok(()) => true,
-        Err(error) => error.kind() == ErrorKind::ConnectionRefused,
+        Err(error) => matches!(
+            error.kind(),
+            ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset
+        ),
     }
 }
 
-/// Why there is no route toward the PC's HTTP port yet ([`route_missing`], or the name does not
-/// resolve), [`SILENT`] when it answered in time before on this network and does not now, or
-/// `None` to go on with the attempt: an answer, refused included, and also any other check that
-/// timed out or failed.
+struct Reply {
+    round: u64,
+    remote: SocketAddr,
+    result: io::Result<()>,
+}
+
+/// The route checks of one wait before a recovery attempt. They belong together: the answer to an
+/// earlier check ends a later one.
+pub struct RouteChecks {
+    host: String,
+    port: u16,
+    network: Arc<dyn Network>,
+    known: &'static Mutex<Answers>,
+    round: Cell<u64>,
+    sender: Sender<Reply>,
+    replies: Receiver<Reply>,
+}
+
+impl RouteChecks {
+    pub fn new(address: &str, port: u16) -> Self {
+        Self::with(host_name(address), port, Arc::new(OsNetwork), &ANSWERS)
+    }
+
+    fn with(
+        host: &str,
+        port: u16,
+        network: Arc<dyn Network>,
+        known: &'static Mutex<Answers>,
+    ) -> Self {
+        let (sender, replies) = channel();
+        Self {
+            host: host.to_owned(),
+            port,
+            network,
+            known,
+            round: Cell::new(0),
+            sender,
+            replies,
+        }
+    }
+
+    /// Whether these are the checks of the PC at `address` and `port`.
+    pub fn are_for(&self, address: &str, port: u16) -> bool {
+        self.host == host_name(address) && self.port == port
+    }
+
+    /// Why an attempt should not start yet: there is no route toward the PC ([`route_missing`], or
+    /// its name does not resolve), or it is known to answer here and is silent ([`SILENT`]).
+    /// `None` to go on: it answered, refused included, or nothing says that waiting helps.
+    pub fn problem(&self) -> Option<String> {
+        let found = match self.network.resolve(&self.host, self.port) {
+            Ok(found) => found,
+            Err(error) => return Some(error.to_string()),
+        };
+        let mut remotes = self.known_here();
+        if remotes.is_empty() {
+            return self.check_unknown(&found);
+        }
+        for remote in found {
+            if !remotes.contains(&remote) {
+                remotes.push(remote);
+            }
+        }
+        self.check_known(remotes)
+    }
+
+    /// The ports of the PC that answered on the network the device is on now.
+    fn known_here(&self) -> Vec<SocketAddr> {
+        let known = lock(self.known).of(&self.host);
+        let here = known.into_iter().filter(|(remote, local)| {
+            let now = self.network.local(*remote);
+            now.is_some_and(|now| same_network(*local, now))
+        });
+        here.map(|(remote, _)| remote).collect()
+    }
+
+    /// One address after the other, and only a missing route is a reason to wait.
+    fn check_unknown(&self, remotes: &[SocketAddr]) -> Option<String> {
+        let mut missing = format!("{} did not resolve", self.host);
+        for remote in remotes {
+            let result = self.network.connect(*remote, CHECK);
+            if answered(&result) {
+                remember(&self.host, *remote, &*self.network, self.known);
+            }
+            match result {
+                Err(error) if route_missing(&error) => missing = error.to_string(),
+                _ => return None,
+            }
+        }
+        Some(missing)
+    }
+
+    /// All at once, each in a thread of its own that outlasts this check.
+    fn check_known(&self, remotes: Vec<SocketAddr>) -> Option<String> {
+        let until = Instant::now() + CHECK;
+        let round = self.round.get() + 1;
+        self.round.set(round);
+        let mut open = 0;
+        for remote in remotes {
+            let network = self.network.clone();
+            let sender = self.sender.clone();
+            let started = std::thread::Builder::new()
+                .name("nightjar-route-check".into())
+                .spawn(move || {
+                    let result = network.connect(remote, PATIENCE);
+                    // Nobody listens once the wait ended.
+                    let _ = sender.send(Reply {
+                        round,
+                        remote,
+                        result,
+                    });
+                });
+            if started.is_err() {
+                return None;
+            }
+            open += 1;
+        }
+        let mut missing = None;
+        let mut silent = false;
+        while open > 0 {
+            let left = until.saturating_duration_since(Instant::now());
+            let Ok(reply) = self.replies.recv_timeout(left) else {
+                return Some(SILENT.to_owned());
+            };
+            if answered(&reply.result) {
+                remember(&self.host, reply.remote, &*self.network, self.known);
+                return None;
+            }
+            if reply.round != round {
+                continue;
+            }
+            open -= 1;
+            match reply.result {
+                Err(error) if route_missing(&error) => missing = Some(error.to_string()),
+                // Any other failure (Apple says "host is down") would be the attempt's as well.
+                _ => silent = true,
+            }
+        }
+        missing
+            .filter(|_| !silent)
+            .or_else(|| Some(SILENT.to_owned()))
+    }
+}
+
+/// One check outside a wait ([`RouteChecks::problem`]).
 pub fn route_problem(address: &str, port: u16) -> Option<String> {
-    let host = host_name(address);
-    match (host, port).to_socket_addrs() {
-        Ok(found) => check_route(host, found, &OsNetwork, &ANSWERS),
-        Err(error) => Some(error.to_string()),
-    }
+    RouteChecks::new(address, port).problem()
 }
 
-fn check_route(
-    host: &str,
-    remotes: impl Iterator<Item = SocketAddr>,
-    network: &dyn Network,
-    known: &Mutex<Answers>,
-) -> Option<String> {
-    let mut any = false;
-    let mut silent = false;
-    let mut last_missing = None;
-    for remote in remotes {
-        any = true;
-        let result = network.connect(remote);
-        let local = network.local(remote);
-        if answered(&result) {
-            if let Some(local) = local {
-                lock(known).remember(host, remote, local);
-            }
-            return None;
-        }
-        match result {
-            Err(error) if route_missing(&error) => last_missing = Some(error.to_string()),
-            Err(error)
-                if error.kind() == ErrorKind::TimedOut
-                    && local.is_some_and(|local| lock(known).knows(host, remote, local)) =>
-            {
-                silent = true;
-            }
-            _ => return None,
-        }
+fn remember(host: &str, remote: SocketAddr, network: &dyn Network, known: &Mutex<Answers>) -> bool {
+    let local = network.local(remote);
+    if let Some(local) = local {
+        lock(known).remember(host, remote, local);
     }
-    if silent {
-        Some(SILENT.to_owned())
-    } else if !any {
-        Some(format!("{host} did not resolve"))
-    } else {
-        last_missing
-    }
+    local.is_some()
 }
 
-/// A stream toward the PC started: checks in the background whether the PC's HTTP port answers in
-/// time on this network, which a later [`route_problem`] needs to know. `by_player` is false for an
-/// automatic reconnect, which keeps what the stream before it learned; the player's own start
-/// forgets it.
-pub fn stream_started(address: &str, port: u16, by_player: bool) {
+/// A stream toward the PC started: asks in the background whether the PC's HTTP port answers on
+/// this network, which later checks need to know, or else its HTTPS port (0 if unknown), for a PC
+/// that blocks HTTP. `by_player` is false for an automatic reconnect, which keeps what the stream
+/// before it learned; the player's own start forgets it.
+pub fn stream_started(address: &str, http_port: u16, https_port: u16, by_player: bool) {
     let host = host_name(address).to_owned();
     if by_player {
         lock(&ANSWERS).forget(&host);
     }
     // Without the thread the PC stays one that never answered: its attempts start at once.
     let _ = std::thread::Builder::new()
-        .name("nightjar-route-check".into())
+        .name("nightjar-route-learn".into())
         .spawn(move || {
             for check in 0..START_CHECKS {
                 if check > 0 {
                     std::thread::sleep(Duration::from_millis(ROUTE_RETRY_MS));
                 }
-                let Ok(remotes) = (host.as_str(), port).to_socket_addrs() else {
-                    continue;
-                };
-                if learn_route(&host, remotes, &OsNetwork, &ANSWERS) {
+                if learn(&host, [http_port, https_port], &OsNetwork, &ANSWERS) {
                     return;
                 }
             }
         });
 }
 
-/// Remembers every address of the PC that answers in time now. Whether one did.
-fn learn_route(
-    host: &str,
-    remotes: impl Iterator<Item = SocketAddr>,
-    network: &dyn Network,
-    known: &Mutex<Answers>,
-) -> bool {
-    let mut any = false;
-    for remote in remotes {
-        if !answered(&network.connect(remote)) {
-            continue;
+/// Remembers every address of the PC that answers on the first of `ports` where one does. Whether
+/// one did.
+fn learn(host: &str, ports: [u16; 2], network: &dyn Network, known: &Mutex<Answers>) -> bool {
+    ports.into_iter().filter(|port| *port != 0).any(|port| {
+        let mut any = false;
+        for remote in network.resolve(host, port).unwrap_or_default() {
+            if answered(&network.connect(remote, PATIENCE)) {
+                any |= remember(host, remote, network, known);
+            }
         }
-        if let Some(local) = network.local(remote) {
-            lock(known).remember(host, remote, local);
-            any = true;
-        }
-    }
-    any
+        any
+    })
 }
 
 /// Waits until the PC is reachable, `deadline_ms` is reached, or `cancelled()` / `sleep_ms`
-/// interrupts the wait. A `probe` that says [`SILENT`] waits for [`SILENT_HOLD_MS`] at most.
+/// interrupts the wait. `probe` is [`RouteChecks::problem`].
 pub fn wait_for_route(
     deadline_ms: u64,
     now_ms: &dyn Fn() -> u64,
@@ -252,19 +378,7 @@ pub fn wait_for_route(
         let unreachable = probe();
         let after_probe = now_ms();
         let silent = unreachable.as_deref() == Some(SILENT);
-        let next = if silent {
-            wait.next_silent(checked_at, after_probe)
-        } else {
-            wait.next(after_probe, unreachable.is_none())
-        };
-        match next {
-            Some(0) if silent => {
-                log_info(&format!(
-                    "Recovery: the PC still does not answer after {} ms, trying anyway",
-                    after_probe.saturating_sub(started_ms)
-                ));
-                return RouteWaitOutcome::Reachable;
-            }
+        match wait.next(after_probe, unreachable.is_none()) {
             Some(0) => {
                 if wait.unreachable_checks() > 0 {
                     log_info(&format!(
@@ -286,7 +400,7 @@ pub fn wait_for_route(
                     told_silent = true;
                     log_info(&format!(
                         "Recovery: the PC answered before on this network and does not now, \
-                         checking every {ROUTE_RETRY_MS} ms for up to {SILENT_HOLD_MS} ms"
+                         checking every {ROUTE_RETRY_MS} ms"
                     ));
                 } else if !silent && !told_no_route {
                     told_no_route = true;
@@ -412,110 +526,192 @@ mod tests {
         assert_eq!(cancelled, RouteWaitOutcome::Cancelled);
     }
 
+    const HTTP: u16 = 47989;
+    const HTTPS: u16 = 47984;
     const V4: &str = "192.0.2.7:47989";
+    const V4_HTTPS: &str = "192.0.2.7:47984";
     const V6: &str = "[2001:db8:7::7]:47989";
     const HOME: &str = "192.0.2.20";
 
-    /// Remote addresses with how each answers (`None`: in time), and the device's own address.
+    #[derive(Clone, Copy)]
+    enum How {
+        Answers,
+        Fails(ErrorKind),
+        /// Answers once the test lets go of [`FakeNetwork::held`].
+        AnswersLate,
+    }
+    use How::{Answers as Up, AnswersLate, Fails};
+
+    const SILENCE: How = Fails(ErrorKind::TimedOut);
+
+    /// How each address of the PC behaves, and the device's own address. Tests change both.
     struct FakeNetwork {
-        remotes: Vec<(SocketAddr, Option<ErrorKind>)>,
-        local: IpAddr,
+        now: Mutex<(Vec<(SocketAddr, How)>, IpAddr)>,
+        held: Mutex<()>,
     }
 
     impl Network for FakeNetwork {
-        fn connect(&self, remote: SocketAddr) -> io::Result<()> {
-            let (_, error) = self.remotes.iter().find(|(a, _)| *a == remote).unwrap();
-            error.map_or(Ok(()), |kind| Err(kind.into()))
+        fn resolve(&self, _: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+            let now = self.now.lock().unwrap();
+            let remotes = now.0.iter().map(|(remote, _)| *remote);
+            Ok(remotes.filter(|remote| remote.port() == port).collect())
+        }
+
+        fn connect(&self, remote: SocketAddr, _: Duration) -> io::Result<()> {
+            let how = {
+                let now = self.now.lock().unwrap();
+                now.0
+                    .iter()
+                    .find(|(a, _)| *a == remote)
+                    .map(|(_, how)| *how)
+            };
+            match how.unwrap_or(SILENCE) {
+                Up => Ok(()),
+                Fails(kind) => Err(kind.into()),
+                AnswersLate => {
+                    drop(self.held.lock());
+                    Ok(())
+                }
+            }
         }
 
         fn local(&self, _: SocketAddr) -> Option<IpAddr> {
-            Some(self.local)
+            Some(self.now.lock().unwrap().1)
         }
     }
 
-    fn network(local: &str, remotes: &[(&str, Option<ErrorKind>)]) -> FakeNetwork {
-        FakeNetwork {
-            remotes: remotes
+    impl FakeNetwork {
+        fn new(local: &str, remotes: &[(&str, How)]) -> Arc<Self> {
+            let network = Arc::new(Self {
+                now: Mutex::new((Vec::new(), local.parse().unwrap())),
+                held: Mutex::new(()),
+            });
+            network.becomes(local, remotes);
+            network
+        }
+
+        fn becomes(&self, local: &str, remotes: &[(&str, How)]) {
+            let remotes = remotes
                 .iter()
-                .map(|(remote, error)| (remote.parse().unwrap(), *error))
-                .collect(),
-            local: local.parse().unwrap(),
+                .map(|(remote, how)| (remote.parse().unwrap(), *how));
+            *self.now.lock().unwrap() = (remotes.collect(), local.parse().unwrap());
         }
     }
 
-    fn check(network: &FakeNetwork, known: &Mutex<Answers>) -> Option<String> {
-        let remotes = network.remotes.iter().map(|(remote, _)| *remote);
-        check_route("pc.test", remotes, network, known)
+    /// The memory of one app run.
+    fn nothing_known() -> &'static Mutex<Answers> {
+        Box::leak(Box::new(Mutex::new(Answers(Vec::new()))))
     }
 
-    fn learn(network: &FakeNetwork, known: &Mutex<Answers>) -> bool {
-        let remotes = network.remotes.iter().map(|(remote, _)| *remote);
-        learn_route("pc.test", remotes, network, known)
+    fn checks(network: &Arc<FakeNetwork>, known: &'static Mutex<Answers>) -> RouteChecks {
+        RouteChecks::with("pc.test", HTTP, network.clone(), known)
     }
 
-    fn nothing_known() -> Mutex<Answers> {
-        Mutex::new(Answers(Vec::new()))
+    fn learns(network: &FakeNetwork, known: &Mutex<Answers>) -> bool {
+        learn("pc.test", [HTTP, HTTPS], network, known)
     }
-
-    const TIMED_OUT: Option<ErrorKind> = Some(ErrorKind::TimedOut);
 
     #[test]
-    fn a_pc_that_never_answered_in_time_is_not_waited_for() {
-        // A blocked HTTP port or a satellite link: every check times out, at the start too.
+    fn a_pc_that_never_answered_is_not_waited_for() {
         let known = nothing_known();
-        let silent = network(HOME, &[(V4, TIMED_OUT)]);
-        assert!(!learn(&silent, &known));
-        assert_eq!(check(&silent, &known), None);
-        assert_eq!(check(&silent, &known), None);
+        let network = FakeNetwork::new(HOME, &[(V4, SILENCE), (V4_HTTPS, SILENCE)]);
+        assert!(!learns(&network, known));
+        let checks = checks(&network, known);
+        assert_eq!(checks.problem(), None);
+        assert_eq!(checks.problem(), None);
     }
 
     #[test]
     fn a_pc_that_answered_before_and_is_silent_now_is_waited_for() {
-        for answer in [None, Some(ErrorKind::ConnectionRefused)] {
+        for answer in [Up, Fails(ErrorKind::ConnectionRefused)] {
             // Learned at the stream's start, or by the check of a reconnect.
             for at_start in [true, false] {
                 let known = nothing_known();
-                let answers = network(HOME, &[(V4, answer)]);
+                let network = FakeNetwork::new(HOME, &[(V4, answer)]);
                 if at_start {
-                    assert!(learn(&answers, &known));
+                    assert!(learns(&network, known));
                 } else {
-                    assert_eq!(check(&answers, &known), None);
+                    assert_eq!(checks(&network, known).problem(), None);
                 }
-                let silent = network(HOME, &[(V4, TIMED_OUT)]);
-                assert_eq!(check(&silent, &known).as_deref(), Some(SILENT));
-                assert_eq!(check(&answers, &known), None);
-                // Another failure says nothing about silence: the attempt decides.
-                let reset = network(HOME, &[(V4, Some(ErrorKind::ConnectionReset))]);
-                assert_eq!(check(&reset, &known), None);
+                let checks = checks(&network, known);
+                // Apple says "host is down" for a PC it lost, which has no kind of its own.
+                for silence in [SILENCE, Fails(ErrorKind::Other)] {
+                    network.becomes(HOME, &[(V4, silence)]);
+                    assert_eq!(checks.problem().as_deref(), Some(SILENT));
+                }
+                network.becomes(HOME, &[(V4, answer)]);
+                assert_eq!(checks.problem(), None);
             }
         }
     }
 
     #[test]
+    fn a_pc_that_blocks_http_is_known_by_its_https_port() {
+        let known = nothing_known();
+        let network = FakeNetwork::new(HOME, &[(V4, SILENCE), (V4_HTTPS, Up)]);
+        assert!(learns(&network, known));
+        let checks = checks(&network, known);
+        assert_eq!(checks.problem(), None);
+        network.becomes(HOME, &[(V4, SILENCE), (V4_HTTPS, SILENCE)]);
+        assert_eq!(checks.problem().as_deref(), Some(SILENT));
+        network.becomes(HOME, &[(V4, SILENCE), (V4_HTTPS, Up)]);
+        assert_eq!(checks.problem(), None);
+        // Without the port, or when HTTP answers, HTTPS is left alone.
+        assert!(!learn("pc.test", [HTTP, 0], &*network, nothing_known()));
+        let known = nothing_known();
+        network.becomes(HOME, &[(V4, Up), (V4_HTTPS, Up)]);
+        assert!(learns(&network, known));
+        assert_eq!(lock(known).of("pc.test").len(), 1);
+    }
+
+    #[test]
     fn another_network_or_pc_does_not_count_as_answered() {
         let known = nothing_known();
-        assert!(learn(&network(HOME, &[(V4, None)]), &known));
-        let elsewhere = network("198.51.100.4", &[(V4, TIMED_OUT)]);
-        assert_eq!(check(&elsewhere, &known), None);
+        let network = FakeNetwork::new(HOME, &[(V4, Up)]);
+        assert!(learns(&network, known));
+        let checks = checks(&network, known);
+        network.becomes("198.51.100.4", &[(V4, SILENCE)]);
+        assert_eq!(checks.problem(), None);
         // Back on the first one, where it had answered.
-        let home = network(HOME, &[(V4, TIMED_OUT)]);
-        assert_eq!(check(&home, &known).as_deref(), Some(SILENT));
-        let other = network(HOME, &[("192.0.2.8:47989", TIMED_OUT)]);
-        assert_eq!(check(&other, &known), None);
+        network.becomes(HOME, &[(V4, SILENCE)]);
+        assert_eq!(checks.problem().as_deref(), Some(SILENT));
+        let other = RouteChecks::with("other.test", HTTP, network.clone(), known);
+        assert_eq!(other.problem(), None);
+    }
+
+    #[test]
+    fn an_answer_to_an_earlier_check_ends_a_later_one() {
+        let known = nothing_known();
+        let network = FakeNetwork::new(HOME, &[(V4, Up)]);
+        assert!(learns(&network, known));
+        let checks = checks(&network, known);
+        let held = network.held.lock().unwrap();
+        network.becomes(HOME, &[(V4, AnswersLate)]);
+        assert_eq!(checks.problem().as_deref(), Some(SILENT));
+        // Every check from here on stays silent: only the first one's answer can end the wait.
+        network.becomes(HOME, &[(V4, SILENCE)]);
+        assert_eq!(checks.problem().as_deref(), Some(SILENT));
+        drop(held);
+        let until = Instant::now() + Duration::from_secs(10);
+        while checks.problem().is_some() {
+            assert!(Instant::now() < until, "the late answer was lost");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]
     fn the_players_own_start_forgets_only_that_pc() {
         let known = nothing_known();
-        let answers = network(HOME, &[(V4, None)]);
-        let remote: SocketAddr = V4.parse().unwrap();
-        assert!(learn(&answers, &known));
-        assert!(learn(&answers, &known));
-        assert_eq!(lock(&known).0.len(), 1);
-        lock(&known).remember("other.test", remote, answers.local);
-        lock(&known).forget("pc.test");
-        assert_eq!(check(&network(HOME, &[(V4, TIMED_OUT)]), &known), None);
-        assert!(lock(&known).knows("other.test", remote, answers.local));
+        let network = FakeNetwork::new(HOME, &[(V4, Up)]);
+        let (remote, local) = (V4.parse().unwrap(), HOME.parse().unwrap());
+        assert!(learns(&network, known));
+        assert!(learns(&network, known));
+        assert_eq!(lock(known).0.len(), 1);
+        lock(known).remember("other.test", remote, local);
+        lock(known).forget("pc.test");
+        network.becomes(HOME, &[(V4, SILENCE)]);
+        assert_eq!(checks(&network, known).problem(), None);
+        assert!(lock(known).knows("other.test", remote, local));
     }
 
     #[test]
@@ -523,25 +719,31 @@ mod tests {
         // A name no lookup accepts: the check fails at once, and no other test shares its memory.
         let (host, remote, local) = ("pc\0test", V4.parse().unwrap(), HOME.parse().unwrap());
         lock(&ANSWERS).remember(host, remote, local);
-        stream_started(host, 47989, false);
+        stream_started(host, HTTP, HTTPS, false);
         assert!(lock(&ANSWERS).knows(host, remote, local));
-        stream_started(host, 47989, true);
+        stream_started(host, HTTP, HTTPS, true);
         assert!(!lock(&ANSWERS).knows(host, remote, local));
     }
 
     #[test]
-    fn every_address_of_the_pc_is_asked_before_it_counts_as_silent() {
+    fn every_address_of_the_pc_is_asked_at_once() {
+        // Its IPv6 address drops the port and never answered; IPv4 did.
         let known = nothing_known();
-        assert!(learn(&network(HOME, &[(V6, None), (V4, None)]), &known));
-        let v4_only = network(HOME, &[(V6, TIMED_OUT), (V4, None)]);
-        assert_eq!(check(&v4_only, &known), None);
-        let neither = network(HOME, &[(V6, TIMED_OUT), (V4, TIMED_OUT)]);
-        assert_eq!(check(&neither, &known).as_deref(), Some(SILENT));
-        let no_v6_route = network(
-            HOME,
-            &[(V6, Some(ErrorKind::NetworkUnreachable)), (V4, TIMED_OUT)],
-        );
-        assert_eq!(check(&no_v6_route, &known).as_deref(), Some(SILENT));
+        let network = FakeNetwork::new(HOME, &[(V6, SILENCE), (V4, Up)]);
+        assert!(learns(&network, known));
+        let checks = checks(&network, known);
+        assert_eq!(checks.problem(), None);
+        network.becomes(HOME, &[(V6, SILENCE), (V4, SILENCE)]);
+        assert_eq!(checks.problem().as_deref(), Some(SILENT));
+        let no_route = Fails(ErrorKind::NetworkUnreachable);
+        network.becomes(HOME, &[(V6, no_route), (V4, SILENCE)]);
+        assert_eq!(checks.problem().as_deref(), Some(SILENT));
+        network.becomes(HOME, &[(V6, no_route), (V4, no_route)]);
+        let missing = checks.problem();
+        assert!(missing.is_some() && missing.as_deref() != Some(SILENT));
+        // It has another address now, which was never asked before.
+        network.becomes(HOME, &[("192.0.2.8:47989", Up)]);
+        assert_eq!(checks.problem(), None);
     }
 
     #[test]
@@ -556,7 +758,7 @@ mod tests {
         assert!(!same("192.0.2.20", "2001:db8::1"));
     }
 
-    /// Runs a wait whose checks answer `probe(time)`, a silent one after its whole timeout.
+    /// Runs a wait whose checks answer `probe(time)`, a silent one after its whole time.
     /// Returns the outcome, when it ended and what it logged.
     fn wait(
         deadline_ms: u64,
@@ -587,29 +789,23 @@ mod tests {
     }
 
     #[test]
-    fn a_silent_pc_is_waited_for_until_it_answers() {
-        let (outcome, ended, lines) = wait(60_000, |t| (t < 2_300).then_some(SILENT), |_| false);
-        assert_eq!((outcome, ended), (RouteWaitOutcome::Reachable, 2_500));
+    fn an_attempt_starts_within_half_a_second_of_the_link_however_long_it_was_silent() {
+        for back in (0..59_000).step_by(100) {
+            let (outcome, ended, _) = wait(60_000, |t| (t < back).then_some(SILENT), |_| false);
+            assert_eq!(outcome, RouteWaitOutcome::Reachable);
+            assert!(
+                (back..back + ROUTE_RETRY_MS).contains(&ended),
+                "{back}: {ended}"
+            );
+        }
+        let (_, _, lines) = wait(60_000, |t| (t < 2_300).then_some(SILENT), |_| false);
         assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("answered before"), "{lines:?}");
         assert!(lines[1].contains("reachable again"), "{lines:?}");
     }
 
     #[test]
-    fn an_attempt_starts_anyway_after_five_seconds_of_silence() {
-        let (outcome, ended, lines) = wait(60_000, |_| Some(SILENT), |_| false);
-        assert_eq!(
-            (outcome, ended),
-            (
-                RouteWaitOutcome::Reachable,
-                SILENT_HOLD_MS + ROUTE_PROBE_TIMEOUT_MS
-            )
-        );
-        assert_eq!(lines.len(), 2, "{lines:?}");
-        assert!(lines[1].contains("trying anyway"), "{lines:?}");
-    }
-
-    #[test]
-    fn no_route_after_silence_keeps_the_long_wait() {
+    fn a_missing_route_after_silence_is_logged_and_waited_for_too() {
         let probe = |t: u64| match t {
             0..1_000 => Some(SILENT),
             1_000..20_000 => Some("No route to host"),
@@ -618,16 +814,6 @@ mod tests {
         let (outcome, ended, lines) = wait(60_000, probe, |_| false);
         assert_eq!((outcome, ended), (RouteWaitOutcome::Reachable, 20_000));
         assert_eq!(lines.len(), 3, "{lines:?}");
-        // A PC that is off alternates between the two, which must not hold the attempt for good.
-        let off = |t: u64| {
-            Some(if t % 3_500 < 3_000 {
-                SILENT
-            } else {
-                "No route to host"
-            })
-        };
-        let (outcome, ended, _) = wait(60_000, off, |_| false);
-        assert_eq!((outcome, ended), (RouteWaitOutcome::Reachable, 5_900));
     }
 
     #[test]
