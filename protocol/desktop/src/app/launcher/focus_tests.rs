@@ -150,7 +150,7 @@ fn a_key_held_since_the_game_presses_nothing() {
                 .take_events()
                 .iter()
                 .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }));
-            assert_eq!(pressed, arrives, "{key:?} repeat {repeat}");
+            assert_eq!(pressed, arrives, "{:#x} repeat {repeat}", key.0);
         }
     }
 }
@@ -197,7 +197,8 @@ fn the_launcher_hears_of_every_controller_button() {
         event.gbutton.button = button.0 as u8;
         // SAFETY: written just above.
         let press = unsafe { &event.gbutton };
-        assert_eq!(super::launcher_button(&mut launcher, press), button);
+        let heard = super::launcher_button(&mut launcher, press);
+        assert!(heard == button, "{} for {}", heard.0, button.0);
         assert!(launcher.pad_pressed);
     }
 }

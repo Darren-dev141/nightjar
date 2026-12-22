@@ -66,7 +66,7 @@ fn the_launcher_hears_of_every_controller_button() {
     };
     for (button, step) in [
         (pad::A, None),
-        (pad::X, None),
+        (pad::Y, None),
         (pad::LEFTSHOULDER, Some(false)),
         (pad::RIGHTSHOULDER, Some(true)),
     ] {
