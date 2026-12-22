@@ -440,9 +440,8 @@ pub fn rim(
 mod surfaces;
 
 pub use surfaces::{
-    Feel, SoftTextures, control, cover_finish, defer, defer_focused, deferred, deferred_sig, feel,
-    flush_deferred, focus, focus_reach, forget_soft, group, on_play, play, soft, soft_around,
-    soft_textures, surface, without_backdrop,
+    Feel, control, cover_finish, defer, defer_focused, deferred, feel, flush_deferred, focus,
+    focus_reach, forget_soft, group, on_play, play, soft, soft_around, surface, without_backdrop,
 };
 #[cfg(test)]
 use surfaces::{bake_soft, deferred_id};

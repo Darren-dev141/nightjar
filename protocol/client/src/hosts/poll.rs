@@ -613,7 +613,7 @@ pub fn parallel_poll_direct_cancellable(
     }
 }
 
-/// Failure details from [`poll_over_the_internet`].
+/// Failure details from [`poll_over_the_internet_cancellable`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetPollFailure {
     pub reason: String,
@@ -622,33 +622,6 @@ pub struct InternetPollFailure {
 
 /// Probes WAN candidates from `internet_play_json` (IPv6 first, then UPnP/mapped IPv4) before
 /// optionally gating only [`internet::punch`] on `allow_punch`, computing `unreachable` on failure.
-#[allow(clippy::too_many_arguments)]
-pub fn poll_over_the_internet(
-    pool: &Arc<HostClientPool>,
-    uuid: &str,
-    internet_play_json: &str,
-    expected_uuid: Option<&str>,
-    cert_der: Option<&[u8]>,
-    direct_candidates: &[ProbeCandidate],
-    tried: Tried,
-    likely_online: bool,
-    allow_punch: bool,
-) -> Result<(SocketAddr, PollIpSuccess), InternetPollFailure> {
-    poll_over_the_internet_cancellable(
-        pool,
-        uuid,
-        internet_play_json,
-        expected_uuid,
-        cert_der,
-        direct_candidates,
-        tried,
-        likely_online,
-        allow_punch,
-        None,
-    )
-}
-
-/// Cancellable variant of [`poll_over_the_internet`].
 #[allow(clippy::too_many_arguments)]
 pub fn poll_over_the_internet_cancellable(
     pool: &Arc<HostClientPool>,
@@ -811,26 +784,6 @@ pub fn compute_internet_path(
 }
 
 /// Fetches a fresh `/internet-play/v1` reply from the host over HTTPS.
-pub fn refresh_internet_play(
-    pool: &HostClientPool,
-    address: &str,
-    http_port: u16,
-    https_port: u16,
-    cert_der: &[u8],
-    capabilities: &HostCapabilities,
-) -> Result<String, HostApiError> {
-    refresh_internet_play_cancellable(
-        pool,
-        address,
-        http_port,
-        https_port,
-        cert_der,
-        capabilities,
-        None,
-    )
-}
-
-/// Cancellable variant of [`refresh_internet_play`].
 pub fn refresh_internet_play_cancellable(
     pool: &HostClientPool,
     address: &str,

@@ -13,17 +13,11 @@ pub use nightjar_core::work_input::{
 };
 use nightjar_policy::workstation::{
     InputId,
-    windows::{
-        Error as WindowError, PointerAction, ReleaseReport, SurfaceKey, ViewSize, WindowController,
-    },
+    windows::{Error as WindowError, ReleaseReport, WindowController},
 };
 use sdl3_sys::everything::*;
 
 use std::collections::BTreeSet;
-
-/// Maximum discrete wheel key taps emitted per single SDL mouse wheel event per axis
-/// (legacy fallback helper).
-const MAX_WHEEL_STEPS_PER_EVENT: usize = 3;
 
 /// Canonical Windows `WHEEL_DELTA` ticks per single SDL3 wheel unit (`1.0` notch = `120`).
 pub const WHEEL_TICKS_PER_UNIT: f32 = 120.0;
@@ -406,35 +400,7 @@ impl WorkInputTranslator {
 
     /// Translates an SDL3 keyboard event through [`WorkShortcutPolicy`] into either
     /// [`TranslatedKey::ReleaseInput`], a canonical USB HID usage code, or
-    /// [`TranslatedKey::Ignored`].
-    pub fn translate_key(
-        &self,
-        scancode: SDL_Scancode,
-        modifiers: SDL_Keymod,
-        down: bool,
-        repeat: bool,
-    ) -> TranslatedKey {
-        let (scancode, modifiers) = self.meant_key(scancode, modifiers);
-        let code = sdl_scancode_to_hid(scancode);
-        let held_remote = code.is_some_and(|c| self.held_remote_keys.contains(&c));
-        match self.shortcut_policy.evaluate_with_held(
-            scancode,
-            modifiers,
-            down,
-            repeat,
-            self.released_locally,
-            held_remote,
-        ) {
-            WorkShortcutDecision::ReleaseInput => TranslatedKey::ReleaseInput,
-            WorkShortcutDecision::LocalOnly => TranslatedKey::Ignored,
-            WorkShortcutDecision::ForwardToWorkstation => match code {
-                Some(code) => TranslatedKey::HidKey { code, down },
-                None => TranslatedKey::Ignored,
-            },
-        }
-    }
-
-    /// Stateful variant of [`Self::translate_key`] that tracks held remote keys so key-up
+    /// [`TranslatedKey::Ignored`]. Tracks held remote keys so key-up
     /// events are never dropped across out-of-order releases or policy changes, buffers bare
     /// `LGUI`/`RGUI` downs in [`WorkShortcutMode::Smart`] so `Win+E` / `Win+Arrow` chords
     /// never lose their Win modifier, and emits releases for held remote modifiers whenever a
@@ -817,44 +783,6 @@ impl WorkInputTranslator {
         })
     }
 
-    /// Translates an SDL3 mouse wheel delta into bounded discrete USB HID scroll key taps
-    /// (`Up`/`Down`/`Left`/`Right`) when input is engaged, honoring `SDL_MOUSEWHEEL_FLIPPED`.
-    /// Returns an empty vector when input is locally released.
-    pub fn translate_wheel(&self, dx: f32, dy: f32, flipped: bool) -> Vec<u16> {
-        if self.released_locally {
-            return Vec::new();
-        }
-        let sign = if flipped { -1.0f32 } else { 1.0f32 };
-        let vx = dx * sign;
-        let vy = dy * sign;
-        let mut keys = Vec::new();
-        let v_steps = (vy.abs().ceil() as usize).min(MAX_WHEEL_STEPS_PER_EVENT);
-        if v_steps > 0
-            && let Some(code) = sdl_scancode_to_hid(if vy > 0.0 {
-                SDL_SCANCODE_UP
-            } else {
-                SDL_SCANCODE_DOWN
-            })
-        {
-            for _ in 0..v_steps {
-                keys.push(code);
-            }
-        }
-        let h_steps = (vx.abs().ceil() as usize).min(MAX_WHEEL_STEPS_PER_EVENT);
-        if h_steps > 0
-            && let Some(code) = sdl_scancode_to_hid(if vx > 0.0 {
-                SDL_SCANCODE_RIGHT
-            } else {
-                SDL_SCANCODE_LEFT
-            })
-        {
-            for _ in 0..h_steps {
-                keys.push(code);
-            }
-        }
-        keys
-    }
-
     /// Translates a keyboard event, queues what it means onto `controller` and hands each queued
     /// input to `send` before the next one is queued. A key the queue refuses is not counted as
     /// held, one whose release it refuses still is; the Win key of a chord stays held when only
@@ -901,27 +829,6 @@ impl WorkInputTranslator {
         }
         Ok(dispatch.key)
     }
-
-    /// Translates and queues a pointer event onto `controller` for `surface`, mapping
-    /// viewport coordinates through DPI/letterbox bounds and silently dropping black-bar hits.
-    pub fn queue_sdl_pointer(
-        &self,
-        controller: &mut WindowController,
-        surface: SurfaceKey,
-        view: ViewSize,
-        x: f32,
-        y: f32,
-        action: PointerAction,
-    ) -> Result<Option<InputId>, WindowError> {
-        if self.released_locally {
-            return Ok(None);
-        }
-        match controller.queue_pointer(surface, view, x, y, action) {
-            Ok(id) => Ok(Some(id)),
-            Err(WindowError::BlackBar) => Ok(None),
-            Err(err) => Err(err),
-        }
-    }
 }
 
 /// Returns true when the chord is `Ctrl+Alt+Shift+R` (left or right modifiers).
@@ -933,24 +840,6 @@ pub fn is_release_input_chord(scancode: SDL_Scancode, modifiers: SDL_Keymod) -> 
     let has_alt = (modifiers & SDL_KMOD_ALT) != 0;
     let has_shift = (modifiers & SDL_KMOD_SHIFT) != 0;
     has_ctrl && has_alt && has_shift
-}
-
-/// Returns true when `event` is any SDL3 pen/stylus event (including `PROXIMITY_OUT`
-/// with `windowID == 0`).
-pub fn is_sdl_pen_event(event: &SDL_Event) -> bool {
-    // SAFETY: `event.r#type` is the common leading discriminant field of the `SDL_Event` union.
-    let ty = SDL_EventType(unsafe { event.r#type });
-    matches!(
-        ty,
-        SDL_EVENT_PEN_PROXIMITY_IN
-            | SDL_EVENT_PEN_PROXIMITY_OUT
-            | SDL_EVENT_PEN_MOTION
-            | SDL_EVENT_PEN_DOWN
-            | SDL_EVENT_PEN_UP
-            | SDL_EVENT_PEN_AXIS
-            | SDL_EVENT_PEN_BUTTON_DOWN
-            | SDL_EVENT_PEN_BUTTON_UP
-    )
 }
 
 /// Returns true when `event` is `SDL_EVENT_PEN_PROXIMITY_OUT` (even if `windowID == 0`).
@@ -1024,7 +913,8 @@ mod tests {
     use nightjar_policy::workstation::{
         AttachmentResponse, AttachmentResult, FrameStamp, PresentationId, Role, Scope, WorkOffer,
         windows::{
-            Incarnation, Rect, Surface, SurfaceFrame, SurfaceKind, SurfaceSnapshot, WindowId,
+            Incarnation, Rect, Surface, SurfaceFrame, SurfaceKey, SurfaceKind, SurfaceSnapshot,
+            WindowId,
         },
     };
 
@@ -1107,10 +997,6 @@ mod tests {
 
         // Ctrl+Alt+Shift+R intercepts locally and releases held keys immediately.
         let mods = SDL_KMOD_LCTRL | SDL_KMOD_LALT | SDL_KMOD_LSHIFT;
-        assert_eq!(
-            translator.translate_key(SDL_SCANCODE_R, mods, true, false),
-            TranslatedKey::ReleaseInput
-        );
         let release = translator
             .queue_sdl_key(&mut controller, SDL_SCANCODE_R, mods, true, false, dispatch)
             .unwrap();
@@ -1121,12 +1007,16 @@ mod tests {
 
         // Subsequent keys are suppressed until re-engaged.
         assert_eq!(
-            translator.translate_key(SDL_SCANCODE_B, SDL_KMOD_NONE, true, false),
+            translator
+                .translate_key_stateful(SDL_SCANCODE_B, SDL_KMOD_NONE, true, false)
+                .key,
             TranslatedKey::Ignored
         );
         translator.engage();
         assert_eq!(
-            translator.translate_key(SDL_SCANCODE_B, SDL_KMOD_NONE, true, false),
+            translator
+                .translate_key_stateful(SDL_SCANCODE_B, SDL_KMOD_NONE, true, false)
+                .key,
             TranslatedKey::HidKey {
                 code: 0x05,
                 down: true
@@ -1146,7 +1036,7 @@ mod tests {
     }
 
     #[test]
-    fn shortcut_policy_and_wheel_translation_enforce_release_invariant() {
+    fn shortcut_policy_enforces_release_invariant() {
         let mut translator = WorkInputTranslator::new();
         let release_mods = SDL_KMOD_LCTRL | SDL_KMOD_LALT | SDL_KMOD_LSHIFT;
 
@@ -1154,28 +1044,25 @@ mod tests {
         // ALWAYS resolves to ReleaseInput.
         translator.shortcut_policy_mut().forward_system_shortcuts = false;
         assert_eq!(
-            translator.translate_key(SDL_SCANCODE_TAB, SDL_KMOD_LALT, true, false),
+            translator
+                .translate_key_stateful(SDL_SCANCODE_TAB, SDL_KMOD_LALT, true, false)
+                .key,
             TranslatedKey::Ignored
         );
         assert_eq!(
-            translator.translate_key(SDL_SCANCODE_R, release_mods, true, false),
+            translator
+                .translate_key_stateful(SDL_SCANCODE_R, release_mods, true, false)
+                .key,
             TranslatedKey::ReleaseInput
         );
 
-        // Wheel produces bounded Up/Down/Left/Right HID taps and honors flipped direction.
-        let up = translator.translate_wheel(0.0, 2.0, false);
-        assert_eq!(up, vec![SDL_SCANCODE_UP.0 as u16; 2]);
-        let flipped_down = translator.translate_wheel(0.0, 2.0, true);
-        assert_eq!(flipped_down, vec![SDL_SCANCODE_DOWN.0 as u16; 2]);
-        let clamped = translator.translate_wheel(10.0, -10.0, false);
-        assert_eq!(clamped.len(), MAX_WHEEL_STEPS_PER_EVENT * 2);
-
-        // When released locally, wheel is completely suppressed while ReleaseInput still triggers.
+        // Released locally, ReleaseInput still triggers.
         let (mut controller, _) = ready_controller();
         let _ = translator.release_all_held(&mut controller);
-        assert!(translator.translate_wheel(0.0, 1.0, false).is_empty());
         assert_eq!(
-            translator.translate_key(SDL_SCANCODE_R, release_mods, true, false),
+            translator
+                .translate_key_stateful(SDL_SCANCODE_R, release_mods, true, false)
+                .key,
             TranslatedKey::ReleaseInput
         );
     }
@@ -1457,7 +1344,6 @@ mod tests {
         prox_out.pproximity.r#type = SDL_EVENT_PEN_PROXIMITY_OUT;
         prox_out.pproximity.windowID = SDL_WindowID(0);
         prox_out.pproximity.which = SDL_PenID(11);
-        assert!(is_sdl_pen_event(&prox_out));
         assert!(is_sdl_pen_proximity_out(&prox_out));
         assert_eq!(sdl_pen_window_id(&prox_out), None);
         match translator.translate_sdl_pen(&prox_out, map) {

@@ -16,8 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::http::{ClientIdentity, ServerInfo};
 use crate::stun::{
-    MOONLIGHT_STUN_PORT, MOONLIGHT_STUN_SERVER, STUN_TIMEOUT, find_external_ipv4,
-    find_external_ipv4_cancellable,
+    MOONLIGHT_STUN_PORT, MOONLIGHT_STUN_SERVER, STUN_TIMEOUT, find_external_ipv4_cancellable,
 };
 
 use super::client_pool::HostClientPool;
@@ -241,21 +240,6 @@ pub(super) struct Inner {
 }
 
 /// Default non-VPN direct UDP STUN resolver.
-pub fn refresh_external_ipv4_direct(external_port: u16) -> Option<EndpointSlot> {
-    let port = if external_port == 0 {
-        nightjar_policy::hosts::DEFAULT_HTTP_PORT
-    } else {
-        external_port
-    };
-    let ip = find_external_ipv4(MOONLIGHT_STUN_SERVER, MOONLIGHT_STUN_PORT, STUN_TIMEOUT)
-        .ok()
-        .flatten()?;
-    Some(EndpointSlot {
-        address: ip.to_string(),
-        port,
-    })
-}
-
 fn refresh_external_ipv4_direct_cancellable(
     external_port: u16,
     cancel: &AtomicBool,

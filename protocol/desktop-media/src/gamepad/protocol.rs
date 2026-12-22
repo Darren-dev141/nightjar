@@ -212,17 +212,8 @@ impl Gamepads {
     /// `InputQueue` mutex. Always flushes disconnects (`scan_removed`, `poll_removed`) and
     /// `cancelled_touches` when `input` is present, while gating new announcements and live
     /// `Input`/`Battery` reports on `send_live`. Locks `input` ONLY when there is actual host work.
-    pub fn poll_sc26_handle(
-        &mut self,
-        input: Option<&InputHandle>,
-        send_live: bool,
-    ) -> Option<Action> {
-        self.poll_sc26_handle_with_local_actions(input, send_live, true)
-    }
-
-    /// Like [`Self::poll_sc26_handle`], gating local SC26 chords (Hold-Guide, Back-as-menu,
-    /// Quit/Menu combos) on `local_actions` while preserving live gameplay forwarding when
-    /// `send_live` is true.
+    /// Gates local SC26 chords (Hold-Guide, Back-as-menu, Quit/Menu combos) on `local_actions`
+    /// while preserving live gameplay forwarding when `send_live` is true.
     pub fn poll_sc26_handle_with_local_actions(
         &mut self,
         input: Option<&InputHandle>,

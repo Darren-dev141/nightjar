@@ -1216,38 +1216,6 @@ impl WorkClipboardAdapter {
             .cloned()
     }
 
-    /// Restores a previously consented queued inbound clipboard file offer onto a fresh
-    /// adapter after an automatic `PendingFileTransportReset` (`Disconnect` -> `Resume`) (H4).
-    /// Re-binds to an existing matching `(share, source, version, size, sha256)` entry if
-    /// already present; otherwise inserts preserving its stable `offer_id` when free.
-    pub fn restore_consented_file_offer(&mut self, mut offer: PendingFileOffer) -> u64 {
-        if let Some(existing) = self.find_matching_file_offer(
-            offer.share,
-            offer.source,
-            offer.version,
-            offer.size,
-            &offer.sha256,
-        ) {
-            return existing.offer_id;
-        }
-        let assigned_id =
-            if offer.offer_id != 0 && !self.pending_offers.contains_key(&offer.offer_id) {
-                offer.offer_id
-            } else {
-                let id = self.next_offer_id.max(1);
-                self.next_offer_id = id.saturating_add(1);
-                id
-            };
-        if self.next_offer_id <= assigned_id {
-            self.next_offer_id = assigned_id.saturating_add(1);
-        }
-        offer.offer_id = assigned_id;
-        offer.accepted = false;
-        offer.state = FileOfferState::Pending;
-        self.pending_offers.insert(assigned_id, offer);
-        assigned_id
-    }
-
     /// Sets the explicit negotiation lifecycle state of a pending file offer (H8).
     pub fn set_file_offer_state(
         &mut self,

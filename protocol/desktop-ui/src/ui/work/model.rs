@@ -718,12 +718,6 @@ pub enum LosslessCompatibility {
     },
 }
 
-impl LosslessCompatibility {
-    pub fn is_compatible(&self) -> bool {
-        matches!(self, Self::Compatible)
-    }
-}
-
 /// Host resource allocation profile (§5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum WorkResourceProfile {
@@ -937,13 +931,6 @@ impl WorkHostState {
         self.controller
             .as_ref()
             .is_some_and(|member| member.is_self)
-    }
-
-    /// Whether another paired device currently holds controller ownership.
-    pub fn another_device_controls(&self) -> bool {
-        self.controller
-            .as_ref()
-            .is_some_and(|member| !member.is_self)
     }
 
     /// Whether this device currently participates as a viewer according to its live ticket role.

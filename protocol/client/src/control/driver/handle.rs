@@ -344,13 +344,8 @@ impl ControlHandle {
         self.move_to_socket(socket)
     }
 
-    /// Binds the socket [`ControlHandle::move_to`] moves to, so a caller moving other sockets
-    /// too can bind them all before anything moves.
-    pub fn bind_move(&self, local: IpAddr) -> io::Result<UdpSocket> {
-        self.bind_move_addr(SocketAddr::new(local, 0))
-    }
-
-    /// Binds the socket [`ControlHandle::move_to_addr`] moves to while preserving IPv6 `scope_id`.
+    /// Binds the socket [`ControlHandle::move_to_addr`] moves to, so a caller moving other sockets
+    /// too can bind them all before anything moves. Preserves IPv6 `scope_id`.
     pub fn bind_move_addr(&self, local: SocketAddr) -> io::Result<UdpSocket> {
         if !self.shared.roaming {
             return Err(io::Error::new(
@@ -373,7 +368,7 @@ impl ControlHandle {
         Ok(socket)
     }
 
-    /// Moves the control socket to `socket`, from [`ControlHandle::bind_move`].
+    /// Moves the control socket to `socket`, from [`ControlHandle::bind_move_addr`].
     pub fn move_to_socket(&self, socket: UdpSocket) -> io::Result<()> {
         let address = socket.local_addr()?;
         if self.local_addr().is_ipv4() != address.is_ipv4() {
