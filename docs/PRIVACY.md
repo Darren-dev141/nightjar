@@ -207,7 +207,10 @@ stream from, as on Android. The one opt-in exception is **MCP Computer Use**
 (disabled by default): when you explicitly enable the local MCP bridge and
 connect a local MCP client, that MCP client receives screen captures and
 clipboard contents from your session and may forward them to the external AI
-provider you configure. Apart from your PCs, the desktop client contacts:
+provider you configure. **AI troubleshooting** (disabled by default, separate
+from MCP Computer Use) lets an AI assistant on this computer read stream
+measurements, settings and the log without names or addresses, for one hour
+each time you allow it; it may pass those to its provider too. Apart from your PCs, the desktop client contacts:
 
 - `api.github.com` on Windows, on a Mac and in the AppImage, once per launch, to check
   for a newer Nightjar release when **Check for updates automatically** is on,
