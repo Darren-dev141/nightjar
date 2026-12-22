@@ -3068,3 +3068,5 @@
 ["Hold R3", "Удерживать R3"]
 ["L3 turns it on and off", "L3 включает и выключает его"]
 ["R3 turns it on and off", "R3 включает и выключает его"]
+["Controller combo", "Комбинация на контроллере"]
+["Hold the first button, then press the second. While a shortcut has a combo, the PC gets a short press of the first button only when you let go, and a long one a quarter of a second late.", "Удерживайте первую кнопку и нажмите вторую. Пока хотя бы у одного сочетания клавиш есть комбинация, ПК получает короткое нажатие первой кнопки только при отпускании, а долгое — с задержкой в четверть секунды."]

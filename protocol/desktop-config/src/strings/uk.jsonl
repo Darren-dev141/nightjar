@@ -3068,3 +3068,5 @@
 ["Hold R3", "Утримувати R3"]
 ["L3 turns it on and off", "L3 вмикає та вимикає його"]
 ["R3 turns it on and off", "R3 вмикає та вимикає його"]
+["Controller combo", "Комбінація на контролері"]
+["Hold the first button, then press the second. While a shortcut has a combo, the PC gets a short press of the first button only when you let go, and a long one a quarter of a second late.", "Утримуйте першу кнопку й натисніть другу. Поки хоча б одне сполучення клавіш має комбінацію, ПК отримує коротке натискання першої кнопки лише після відпускання, а довге — із затримкою в чверть секунди."]

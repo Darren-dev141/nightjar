@@ -563,6 +563,7 @@ pub enum Dialog {
         id: Option<String>,
         name: String,
         chord: String,
+        combo: Option<nightjar_policy::controller::pad_shortcut::Combo>,
         error: Option<String>,
     },
     DeleteShortcut {

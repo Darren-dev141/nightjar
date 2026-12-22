@@ -3068,3 +3068,5 @@
 ["Hold R3", "R3 を押している間"]
 ["L3 turns it on and off", "L3 でオン／オフを切り替え"]
 ["R3 turns it on and off", "R3 でオン／オフを切り替え"]
+["Controller combo", "コントローラーの組み合わせ"]
+["Hold the first button, then press the second. While a shortcut has a combo, the PC gets a short press of the first button only when you let go, and a long one a quarter of a second late.", "1つ目のボタンを押したまま、2つ目を押します。組み合わせを設定したショートカットがある間、1つ目のボタンの短押しは離したときに、長押しは0.25秒遅れてPCに届きます。"]

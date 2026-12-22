@@ -3068,3 +3068,5 @@
 ["Hold R3", "R3 basılıyken"]
 ["L3 turns it on and off", "L3 açar ve kapatır"]
 ["R3 turns it on and off", "R3 açar ve kapatır"]
+["Controller combo", "Kumanda kombinasyonu"]
+["Hold the first button, then press the second. While a shortcut has a combo, the PC gets a short press of the first button only when you let go, and a long one a quarter of a second late.", "İlk düğmeyi basılı tutup ikincisine basın. Bir kısayolun kombinasyonu olduğu sürece bilgisayar, ilk düğmeye kısa basışı ancak bıraktığınızda, uzun basışı ise çeyrek saniye geç alır."]

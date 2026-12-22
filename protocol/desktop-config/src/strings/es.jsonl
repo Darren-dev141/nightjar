@@ -3068,3 +3068,5 @@
 ["Hold R3", "Mantener R3"]
 ["L3 turns it on and off", "L3 lo activa y lo desactiva"]
 ["R3 turns it on and off", "R3 lo activa y lo desactiva"]
+["Controller combo", "Combinación del mando"]
+["Hold the first button, then press the second. While a shortcut has a combo, the PC gets a short press of the first button only when you let go, and a long one a quarter of a second late.", "Mantén pulsado el primer botón y luego pulsa el segundo. Mientras un atajo tenga una combinación, el PC recibe una pulsación corta del primer botón solo al soltarlo, y una larga con un cuarto de segundo de retraso."]

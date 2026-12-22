@@ -98,6 +98,7 @@ impl App {
         }
         let settings = connecting.settings.clone();
         self.pads.configure(&settings);
+        self.pads.set_shortcuts(self.launcher.combo_shortcuts());
         let display = display_of(self.window);
         self.overlay.cached_display = Some(display);
         let pacing = connecting.pacing;
@@ -1191,6 +1192,11 @@ impl App {
                 .direct_motion
                 .keep_pads_in_use(|| self.pads.held());
         }
+        self.pads.pause_shortcuts(
+            self.overlay.osc_editor.active
+                || self.overlay.pc_keyboard.visible
+                || self.overlay.radial_wheel.phase() != nightjar_policy::radial_wheel::Phase::Idle,
+        );
         let direct_pad_us = streaming.direct_motion.last_pad_activity_us();
         // The launch curtain's ring turns as the menu animates; PC keyboard, radial wheel, and MCP
         // agent banner also drive interactive local UI.
@@ -1674,11 +1680,16 @@ impl App {
                 s.needs_redraw = true;
             }
         }
+        // A shortcut saved or deleted in the stream menu lands in the same file as the settings' list.
+        let saved = if shortcuts_changed {
+            self.save_shortcuts()
+        } else {
+            Ok(())
+        };
         let Some((streaming, _)) = self.streaming.as_mut() else {
             return;
         };
-        // A shortcut saved or deleted in the stream menu lands in the same file as the settings' list.
-        if shortcuts_changed && let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
+        if let Err(e) = saved {
             streaming.show_toast(trf("Could not save shortcuts: {}", &[&e]));
         }
         let dirty = std::mem::take(&mut self.overlay.osc_layout_dirty);

@@ -3068,3 +3068,5 @@
 ["Hold R3", "按住 R3"]
 ["L3 turns it on and off", "按 L3 开关陀螺仪"]
 ["R3 turns it on and off", "按 R3 开关陀螺仪"]
+["Controller combo", "手柄组合键"]
+["Hold the first button, then press the second. While a shortcut has a combo, the PC gets a short press of the first button only when you let go, and a long one a quarter of a second late.", "按住第一个按键，再按第二个。只要有快捷键设置了组合键，短按第一个按键会在松开时才发送到电脑，长按则会延迟四分之一秒。"]
