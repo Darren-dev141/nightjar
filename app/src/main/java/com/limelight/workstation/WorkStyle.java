@@ -291,7 +291,7 @@ final class WorkStyle {
         field.setTextAppearance(context, R.style.TextAppearance_Nightjar_Body);
         field.setTextColor(onSurface(context));
         field.setHintTextColor(onSurfaceVariant(context));
-        field.setBackgroundResource(R.drawable.work_field);
+        field.setBackgroundResource(R.drawable.field_control);
         int side = context.getResources().getDimensionPixelSize(R.dimen.nj_space_l);
         int edge = context.getResources().getDimensionPixelSize(R.dimen.nj_space_s);
         field.setPaddingRelative(side, edge, side, edge);

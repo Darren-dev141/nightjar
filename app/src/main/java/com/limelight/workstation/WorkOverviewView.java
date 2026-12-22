@@ -33,6 +33,7 @@ public final class WorkOverviewView extends LinearLayout {
     private final MaterialButton continueButton;
     private final MaterialButton disconnectButton;
     private final RowGroup session;
+    private final LinearLayout columns;
     private final MaterialButton watchButton;
     private final MaterialButton handoffButton;
     private final MaterialButton refreshButton;
@@ -62,19 +63,25 @@ public final class WorkOverviewView extends LinearLayout {
         statusMessageView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         WorkStyle.add(this, statusMessageView, R.dimen.nj_space_m);
 
+        columns = WorkStyle.column(context);
+        WorkStyle.addSection(this, columns);
+        LinearLayout workspaces = WorkStyle.column(context);
+        columns.addView(workspaces);
         workspaceHeading = WorkStyle.sectionTitle(context,
                 context.getString(R.string.ws_overview_recent_workspaces));
-        WorkStyle.addSection(this, workspaceHeading);
+        WorkStyle.add(workspaces, workspaceHeading, 0);
         workspaceHint = WorkStyle.supporting(context,
                 context.getString(R.string.ws_overview_recent_workspaces_hint));
-        WorkStyle.add(this, workspaceHint, R.dimen.nj_space_xs);
+        WorkStyle.add(workspaces, workspaceHint, R.dimen.nj_space_xs);
         workspaceSlot = WorkStyle.column(context);
-        WorkStyle.addSection(this, workspaceSlot);
+        WorkStyle.add(workspaces, workspaceSlot, 0);
 
-        WorkStyle.addSection(this, WorkRow.heading(context,
-                WorkStyle.sectionTitle(context, context.getString(R.string.native_section_session))));
+        LinearLayout sessionColumn = WorkStyle.column(context);
+        columns.addView(sessionColumn);
+        WorkStyle.add(sessionColumn, WorkRow.heading(context,
+                WorkStyle.sectionTitle(context, context.getString(R.string.native_section_session))), 0);
         session = WorkStyle.group(context);
-        WorkStyle.add(this, session, R.dimen.nj_space_xs);
+        WorkStyle.add(sessionColumn, session, R.dimen.nj_space_xs);
 
         refreshButton = WorkStyle.button(context,
                 context.getString(R.string.ws_overview_check_readiness), false);
@@ -244,6 +251,25 @@ public final class WorkOverviewView extends LinearLayout {
         workspaceHeading.setVisibility(empty ? View.VISIBLE : View.GONE);
         workspaceHint.setVisibility(empty ? View.VISIBLE : View.GONE);
         workspaceSlot.setVisibility(empty ? View.GONE : View.VISIBLE);
+    }
+
+    /** Workspaces and the session stand beside each other where both have the width of a phone, and under each other elsewhere. */
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int gap = getResources().getDimensionPixelSize(R.dimen.work_section_gap);
+        int least = Math.round(getResources().getDimension(R.dimen.work_column)
+                * Math.max(1f, getResources().getConfiguration().fontScale));
+        boolean beside = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
+                && MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight() >= 2 * least + gap;
+        columns.setOrientation(beside ? HORIZONTAL : VERTICAL);
+        for (int i = 0; i < columns.getChildCount(); i++) {
+            LayoutParams params = (LayoutParams) columns.getChildAt(i).getLayoutParams();
+            params.width = beside ? 0 : LayoutParams.MATCH_PARENT;
+            params.weight = beside ? 1f : 0f;
+            params.setMarginStart(beside && i > 0 ? gap : 0);
+            params.topMargin = beside || i == 0 ? 0 : gap;
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
     /** What the session shows, full desktop or app windows, stands with the session's other facts. */

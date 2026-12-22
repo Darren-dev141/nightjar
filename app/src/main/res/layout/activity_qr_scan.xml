@@ -1,15 +1,18 @@
 <com.limelight.ui.ContentFrame xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent">
     <LinearLayout
         android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
         <include android:id="@+id/qr_scan_toolbar" layout="@layout/view_top_app_bar" />
         <!-- The camera's picture, and over it the viewfinder's four corners. -->
-        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-            <androidx.camera.view.PreviewView android:id="@+id/qr_scan_preview"
+        <com.limelight.ui.RoundFrame android:id="@+id/qr_scan_picture" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:layout_marginStart="@dimen/screen_gutter" android:layout_marginEnd="@dimen/screen_gutter" android:background="@drawable/qr_picture">
+            <!-- Drawn with the page, not in a window of its own, so the round corners cut it. -->
+            <androidx.camera.view.PreviewView android:id="@+id/qr_scan_preview" app:implementationMode="compatible"
                 android:layout_width="match_parent" android:layout_height="match_parent" />
             <com.limelight.ui.ViewfinderFrame android:id="@+id/qr_scan_frame"
                 android:layout_width="match_parent" android:layout_height="match_parent" />
-        </FrameLayout>
+        </com.limelight.ui.RoundFrame>
         <TextView android:id="@+id/qr_scan_status"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"

@@ -30,6 +30,10 @@
                 <TextView android:id="@+id/pairing_cinema_enter" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurface" />
             </LinearLayout>
+            <!-- Only on a phone with a camera. Its words start where the text above does. -->
+            <com.limelight.ui.GlassButton android:id="@+id/pairing_cinema_scan" style="@style/Widget.Nightjar.Glass.Link"
+                android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="@dimen/nj_space_xs"
+                android:layout_marginStart="@dimen/pair_link_start" android:text="@string/addpc_scan_qr" android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
     <!-- Outside what scrolls: the wait and the way out are always in view. -->

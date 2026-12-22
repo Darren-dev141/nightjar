@@ -15,5 +15,7 @@
     <!-- The pairing panel: its padding, its distance from the window's edges, and the PIN to read from it. -->
     <dimen name="pair_panel_padding">20dp</dimen>
     <dimen name="pair_panel_margin">@dimen/nj_space_m</dimen>
+    <!-- A word button begins as far outside the text's edge as its own padding is wide. -->
+    <dimen name="pair_link_start">-18dp</dimen>
     <dimen name="pair_pin_text">72sp</dimen>
 </resources>

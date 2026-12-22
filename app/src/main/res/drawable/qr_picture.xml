@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Behind the camera's picture until it is there, and the shape it is cut to. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="@dimen/nj_radius_group" />
+    <solid android:color="@android:color/black" />
+</shape>

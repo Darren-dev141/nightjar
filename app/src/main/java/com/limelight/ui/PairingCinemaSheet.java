@@ -1,6 +1,8 @@
 package com.limelight.ui;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
@@ -20,6 +22,7 @@ import androidx.core.view.ViewCompat;
 
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
+import com.limelight.preferences.AddComputerManually;
 
 /**
  * Pairing: the PIN in large tabular digits, the PC it is for, where to enter it, and the wait beside Cancel. On a phone held
@@ -99,6 +102,16 @@ public final class PairingCinemaSheet {
         ViewCompat.setAccessibilityPaneTitle(panel, activity.getString(R.string.pair_pairing_title));
         // Dismiss immediately, before any already queued network callback can overtake this click.
         panel.findViewById(R.id.pairing_cinema_cancel).setOnClickListener(v -> dialog.cancel());
+        View scan = panel.findViewById(R.id.pairing_cinema_scan);
+        if (pin != null && GlassForm.of(activity) == GlassForm.PHONE
+                && activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            scan.setVisibility(View.VISIBLE);
+            scan.setOnClickListener(v -> {
+                // The code from the PC's console pairs on its own, so this PIN is given up first.
+                dialog.cancel();
+                activity.startActivity(new Intent(activity, AddComputerManually.class).putExtra(AddComputerManually.EXTRA_SCAN, true));
+            });
+        }
         dialog.show();
         FocusRing.letOut(panel.findViewById(R.id.pairing_cinema_cancel), dialog.getWindow() == null ? null : dialog.getWindow().getDecorView());
         return dialog;
