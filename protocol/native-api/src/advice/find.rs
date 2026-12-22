@@ -135,8 +135,10 @@ fn round_down(kbps: u64) -> u32 {
 
 /// The bitrate that still gives a usable picture: 0.07 bits a pixel.
 fn floor_kbps(setup: &Setup) -> u32 {
-    let pixels = u64::from(setup.width) * u64::from(setup.height) * u64::from(setup.fps);
-    u32::try_from(pixels * 7 / 100_000).map_or(u32::MAX, |kbps| kbps.max(LOWEST_KBPS))
+    let pixels = u64::from(setup.width)
+        .saturating_mul(u64::from(setup.height))
+        .saturating_mul(u64::from(setup.fps));
+    u32::try_from(pixels.saturating_mul(7) / 100_000).map_or(u32::MAX, |kbps| kbps.max(LOWEST_KBPS))
 }
 
 impl Case<'_> {
