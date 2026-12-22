@@ -442,10 +442,11 @@ fn a_lan_invite_survives_a_background_wan_lookup() {
 }
 
 /// The PC took a new address and forgot this device. Its refusal over the saved certificate
-/// moves it and asks for a PIN, but only while no other saved PC has that certificate.
+/// moves it and asks for a PIN, but only while no other saved PC has that certificate and the
+/// saved address no longer accepts this device.
 #[test]
 fn a_moved_pc_that_forgot_this_device_asks_for_a_pin_again() {
-    for shared in [false, true] {
+    for (shared, copied) in [(false, false), (true, false), (false, true)] {
         let mut records = vec![saved("pc", FIRST)];
         if shared {
             let mut clone = saved("clone", FIRST);
@@ -469,6 +470,22 @@ fn a_moved_pc_that_forgot_this_device_asks_for_a_pin_again() {
             hosts
                 .selection(hosts.get(sighted), "")
                 .finish(event, false, |server, probe, _| {
+                    if probe.address == OLD {
+                        return if copied {
+                            Ok(PollIpSuccess {
+                                candidate: probe.clone(),
+                                info: native_info_of(server, true),
+                                path: InfoPath::Pinned,
+                                should_clear_cert: false,
+                            })
+                        } else {
+                            Err(PollIpError {
+                                candidate: probe.clone(),
+                                kind: PollErrorKind::Unreachable,
+                                message: None,
+                            })
+                        };
+                    }
                     assert_eq!(probe.address, NEW);
                     Ok(PollIpSuccess {
                         candidate: probe.clone(),
@@ -478,8 +495,8 @@ fn a_moved_pc_that_forgot_this_device_asks_for_a_pin_again() {
                     })
                 });
         send(&mut hosts, checked);
-        if shared {
-            assert_eq!(&hosts.records()[..2], before);
+        if shared || copied {
+            assert_eq!(&hosts.records()[..before.len()], before);
             assert_eq!(
                 hosts.get(sighted).unwrap().error.as_deref(),
                 Some(ANOTHER_PC_ANSWERS)

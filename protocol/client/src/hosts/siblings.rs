@@ -333,6 +333,19 @@ impl Service {
                     && win.info.https_port != tls.https_port
             })
         };
+        let replaces = |s: &Service, cert: &[u8]| {
+            s.primary.as_ref().is_some_and(|old| {
+                let saved = ProbeCandidate {
+                    slot: CandidateSlot::Local,
+                    address: old.address.clone(),
+                    port: old.port,
+                    https_port: 0,
+                };
+                old.port == probe.port
+                    && (same_address(&old.address, &probe.address)
+                        || !check(&saved, Some(cert)).is_ok_and(|win| win.paired()))
+            })
+        };
         let mut split = false;
         for service in services {
             if owner.is_some_and(|s| s != service) {
@@ -399,6 +412,12 @@ impl Service {
                             return Err(LinkAddOutcome::CertificateMismatch);
                         }
                         win.should_clear_cert = true;
+                    }
+                    // A copy of the installation, or a second service of the PC, has the
+                    // same ID and certificate but never knew this client. Its answer ends
+                    // the pairing only for the saved service at a new address.
+                    if link.is_none() && !win.paired() && !replaces(service, cert) {
+                        return Err(LinkAddOutcome::CertificateMismatch);
                     }
                     return Ok((service.key.clone(), win));
                 }

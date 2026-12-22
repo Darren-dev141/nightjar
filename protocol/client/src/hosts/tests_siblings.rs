@@ -918,7 +918,8 @@ fn a_moved_pc_that_forgot_this_device_can_be_paired_again_without_a_link() {
         let mut saved = candidate.clone();
         saved.shared.unique_id = "pc".into();
         saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
-        saved.local_endpoint = EndpointSlot::new("192.0.2.1", candidate.shared.http_port);
+        // Nothing listens at the saved address any more.
+        saved.local_endpoint = EndpointSlot::new("127.0.0.2", candidate.shared.http_port);
         saved.sync_shared_from_slots();
         if shared {
             // A cloned installation can keep the certificate under another ID. The refusal
@@ -1077,5 +1078,140 @@ fn a_finished_pin_exchange_survives_a_poll_that_changes_the_pcs_address() {
     );
     assert!(mgr.save_pairing(&selected, &der).is_err());
     drop((server, other));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A cloned PC, or a second service on the same PC, has the ID and certificate of the saved one
+/// but never knew this device. Its answer must not cost the saved PC its pairing.
+#[test]
+fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
+    use super::poll::{PollIpError, PollIpSuccess};
+    use super::siblings::Service;
+    use crate::http::{InfoPath, ServerInfo};
+    use nightjar_policy::hosts::PollErrorKind;
+
+    const OLD: &str = "192.168.1.10";
+    const NEW: &str = "192.168.1.11";
+    let pin = fixture_other().certificate_der().to_vec();
+    let link = crate::http::certificate_sha256_der(&pin);
+    let mut saved = HostEntry {
+        local_endpoint: EndpointSlot::new(OLD, 47989),
+        ..Default::default()
+    };
+    saved.shared.unique_id = "pc".into();
+    saved.set_server_certificate_der(Some(&pin));
+    saved.sync_shared_from_slots();
+    // What the saved address answers: None for nothing, else whether it still knows this device.
+    for (at_saved, port, link, accepted) in [
+        (Some(true), 47989, None, false),
+        (Some(false), 47989, None, true),
+        (None, 47989, None, true),
+        (None, 48989, None, false),
+        (Some(true), 47989, Some(link), true),
+    ] {
+        // Sunshine refuses, Rubylight answers that this device is not paired.
+        for path in [InfoPath::Refused, InfoPath::Pinned] {
+            let answer = |candidate: &ProbeCandidate, path: InfoPath, paired: bool| {
+                let mut info = ServerInfo::parse(&xml("pc", "PC", 47984), candidate.port).unwrap();
+                info.paired = paired;
+                PollIpSuccess {
+                    candidate: candidate.clone(),
+                    info,
+                    path,
+                    should_clear_cert: path != InfoPath::Plain && !paired,
+                }
+            };
+            let probe = ProbeCandidate {
+                slot: CandidateSlot::Local,
+                address: NEW.into(),
+                port,
+                https_port: 0,
+            };
+            let service = Service::from_entry(&saved, saved.local_endpoint.clone(), &probe)
+                .expect("readable pin");
+            let resolved = Service::resolve(
+                &[service],
+                &answer(&probe, InfoPath::Plain, false),
+                link,
+                "pc#48989",
+                |candidate, cert| {
+                    assert_eq!(cert, Some(pin.as_slice()));
+                    if candidate.address == NEW {
+                        return Ok(answer(candidate, path, false));
+                    }
+                    assert_eq!((candidate.address.as_str(), candidate.port), (OLD, 47989));
+                    match at_saved {
+                        Some(true) => Ok(answer(candidate, InfoPath::Pinned, true)),
+                        Some(false) => Ok(answer(candidate, path, false)),
+                        None => Err(PollIpError {
+                            candidate: candidate.clone(),
+                            kind: PollErrorKind::Unreachable,
+                            message: None,
+                        }),
+                    }
+                },
+                |_| false,
+                |_| false,
+            );
+            let case = format!("{at_saved:?} {port} link={} {path:?}", link.is_some());
+            match resolved {
+                Ok((key, win)) => {
+                    assert!(accepted, "{case}");
+                    assert_eq!(key, "pc", "{case}");
+                    assert!(win.should_clear_cert, "{case}");
+                    assert_eq!(win.candidate.address, NEW, "{case}");
+                }
+                Err(why) => {
+                    assert!(!accepted, "{case}");
+                    assert_eq!(why, LinkAddOutcome::CertificateMismatch, "{case}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn discovery_does_not_remember_an_address_that_refused_this_device() {
+    let dir = temp_dir("refused-alternative");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, second) = service();
+    let mut saved = second.clone();
+    saved.shared.unique_id = "pc".into();
+    saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    saved.local_endpoint = EndpointSlot::new("localhost", second.shared.http_port);
+    saved.sync_shared_from_slots();
+    mgr.upsert_tuple(saved.clone());
+    // The same service accepts this device first and refuses it from then on.
+    let (port, tls) = tls_bodies(
+        fixture_other(),
+        [Some("pc"), Some("refused")],
+        "200 OK",
+        |id, port| {
+            if id == "pc" {
+                xml(id, "PC", port)
+            } else {
+                REFUSAL.into()
+            }
+        },
+    );
+    let discovery = serve(&a, xml("pc", "PC", port));
+    saved.shared.unique_id.clear();
+    saved.shared.server_certificate = None;
+    let online = mgr.add_computer_blocking(saved).unwrap();
+    discovery.join().unwrap();
+    assert!(online.paired && online.state == HostReachState::Online);
+    assert_eq!(
+        online.active_endpoint.as_ref().unwrap().address,
+        "localhost"
+    );
+
+    let discovery = serve(&a, xml("pc", "PC", port));
+    let fallback = serve(&a, xml("pc", "PC", port));
+    assert_eq!(mgr.discover_computer(second).as_ref(), Some(&online));
+    for thread in [discovery, fallback, tls] {
+        thread.join().unwrap();
+    }
+    assert_eq!(mgr.get_snapshot("pc").unwrap(), online);
+    assert!(online.entry.shared.other_addresses.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }

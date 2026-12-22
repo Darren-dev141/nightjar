@@ -188,6 +188,11 @@ impl HostManager {
                             && !is_tunnel_address(&active.address)
                     })
                 {
+                    // An address that refused this device must not end the pairing later,
+                    // when a poll finds the current one asleep.
+                    if win.should_clear_cert {
+                        return Ok(saved);
+                    }
                     return Ok(self
                         .keep_alternative(&uuid, win.candidate.address)
                         .unwrap_or(saved));
