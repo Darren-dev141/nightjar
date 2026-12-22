@@ -8,6 +8,9 @@
 use std::time::{Duration, Instant};
 
 use nightjar_core::http::{GUESTS_POLL_MS, GuestAction, HostClient, InviteCreate, InviteCreated, SessionGuests};
+use nightjar_desktop_config::strings::trf;
+
+use crate::power::native_error;
 
 /// How often a device that doesn't manage the guests looks again: it may become the device playing.
 const IDLE_POLL: Duration = Duration::from_secs(10);
@@ -87,7 +90,7 @@ impl Guests {
             }
             GuestsAnswer::Invite(Err(error)) => {
                 self.invite = Invite::None;
-                return vec![format!("Could not make an invite: {error}")];
+                return vec![trf("Could not make an invite: {}", &[&error])];
             }
             _ => {}
         }
@@ -125,7 +128,7 @@ impl Guests {
                 self.next = Some(now + poll_after(self.read.as_ref()));
                 Vec::new()
             }
-            GuestsAnswer::Changed(Err(error)) => vec![format!("Could not change the guests: {error}")],
+            GuestsAnswer::Changed(Err(error)) => vec![trf("Could not change the guests: {}", &[&error])],
             GuestsAnswer::MayInvite(_) | GuestsAnswer::Invite(_) => Vec::new(),
         }
     }
@@ -173,7 +176,7 @@ impl Guests {
 pub fn read(client: &HostClient, offered: Option<bool>, send: impl Fn(GuestsAnswer)) {
     if offered.is_none() {
         match client.native_capabilities_with_files() {
-            Ok(caps) if !caps.offers_session_guests() && !caps.offers_guest_invites() => {
+            Ok(caps) if !caps.has_guests_to_read() => {
                 return send(GuestsAnswer::NotOffered);
             }
             Ok(caps) => send(GuestsAnswer::MayInvite(caps.may_invite())),
@@ -184,9 +187,9 @@ pub fn read(client: &HostClient, offered: Option<bool>, send: impl Fn(GuestsAnsw
 }
 
 pub fn act(client: &HostClient, action: &GuestAction) -> GuestsAnswer {
-    GuestsAnswer::Changed(client.guest_action(action).map_err(|e| e.to_string()))
+    GuestsAnswer::Changed(client.guest_action(action).map_err(|e| native_error(&e)))
 }
 
 pub fn make_invite(client: &HostClient) -> GuestsAnswer {
-    GuestsAnswer::Invite(client.create_invite(&InviteCreate::default()).map_err(|e| e.to_string()))
+    GuestsAnswer::Invite(client.create_invite(&InviteCreate::default()).map_err(|e| native_error(&e)))
 }

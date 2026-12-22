@@ -55,6 +55,12 @@ impl Controllers {
         self == Self::Off && connected > 0
     }
 
+    /// Whether a player on a TV, who has only the remote in hand, is told that no controller is
+    /// connected: `connected` counts those on this device. Not with Off, which was chosen.
+    pub fn misses_one(self, connected: usize) -> bool {
+        self != Self::Off && connected == 0
+    }
+
     /// The choice's name on the JSON wire and in logs.
     pub fn key(self) -> &'static str {
         match self {
@@ -109,6 +115,15 @@ mod tests {
         assert_eq!(Controllers::OnePlayer.sent_index(3), Some(0));
         assert_eq!(Controllers::PlayerEach.sent_index(3), Some(3));
         assert_eq!(Controllers::Off.sent_index(0), None);
+    }
+
+    #[test]
+    fn a_tv_misses_a_controller_unless_controllers_are_off() {
+        for choice in [Controllers::OnePlayer, Controllers::PlayerEach] {
+            assert!(choice.misses_one(0), "{choice:?}");
+            assert!(!choice.misses_one(1), "{choice:?}");
+        }
+        assert!(!Controllers::Off.misses_one(0), "Off was chosen");
     }
 
     #[test]

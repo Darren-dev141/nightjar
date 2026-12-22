@@ -516,9 +516,16 @@ final class MediaCodecVulkanHelper {
 
     VulkanRendererBridge createVulkanRenderer() {
         VulkanRendererBridge.setAppContext(r.context);
+        int fpsMilliHz = r.streamFrameRateMilliHz > 0 ? r.streamFrameRateMilliHz : r.refreshRate * 1000;
+        int pacing = FramePacingPolicy.vulkanMode(r.prefs.framePacing,
+                r.unlockedAboveRefresh(fpsMilliHz, r.initialWidth, r.initialHeight));
+        if (pacing != r.prefs.framePacing) {
+            LimeLog.info("Vulkan renderer: the stream is faster than the refresh rate this screen reports; " +
+                    "pictures are shown as they arrive");
+        }
         VulkanRendererBridge renderer = VulkanRendererBridge.create(r.renderTarget,
-                r.initialWidth, r.initialHeight, r.refreshRate, r.prefs.framePacing,
-                jitterBufferForFramePacing(r.prefs.framePacing), 0, r.getPreferredColorSpace(),
+                r.initialWidth, r.initialHeight, r.refreshRate, pacing,
+                jitterBufferForFramePacing(pacing), 0, r.getPreferredColorSpace(),
                 r.getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL,
                 (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
                 r.getStreamTransfer() == MediaFormat.COLOR_TRANSFER_HLG,

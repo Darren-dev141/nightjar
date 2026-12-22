@@ -2,6 +2,34 @@
 
 use super::*;
 
+/// SDL answers every file dialog on iOS with "not supported": none may be asked for there.
+#[test]
+fn every_file_dialog_has_its_ios_counterpart() {
+    let source = include_str!("../sdl.rs");
+    let mut dialogs = 0;
+    for function in source.split("\npub fn ").skip(1) {
+        let body = function.split("\n}").next().unwrap_or(function);
+        if !body.contains("SDL_ShowOpen") && !body.contains("SDL_ShowSave") {
+            continue;
+        }
+        dialogs += 1;
+        let name = body.split('(').next().unwrap_or(body);
+        assert!(body.contains("cfg!(target_os = \"ios\")"), "{name}");
+    }
+    assert_eq!(dialogs, 5);
+}
+
+#[test]
+fn an_ios_save_goes_into_the_apps_folder_or_says_that_there_is_none() {
+    let folder = PathBuf::from("Documents");
+    assert_eq!(
+        in_folder(Some(folder.clone()), Some("nightjar-shortcuts.json")),
+        Ok(Some(folder.join("nightjar-shortcuts.json")))
+    );
+    assert_eq!(in_folder(Some(folder.clone()), None), Ok(Some(folder)));
+    assert!(in_folder(None, None).is_err());
+}
+
 #[test]
 fn a_wheel_turn_keeps_sdls_values_on_every_platform() {
     // SAFETY: an all-zero SDL_MouseWheelEvent is a valid value.
@@ -519,6 +547,50 @@ fn macos_skips_display_mode_switches_on_scaled_or_matching_modes_and_checks_boun
     assert!(!needs_display_mode_switch(
         true,
         Some(mode(3840, 2160, 1.0, 120.0)),
+        mode(2560, 1440, 1.0, 60.0),
+        (2560, 1440, 60.0)
+    ));
+    for (desktop_hz, stream_hz) in [(120.0, 60.0), (119.88, 60.0), (360.0, 60.0), (240.0, 30.0)] {
+        assert!(
+            !needs_display_mode_switch(
+                true,
+                Some(mode(2560, 1440, 1.0, desktop_hz)),
+                mode(2560, 1440, 1.0, stream_hz),
+                (2560, 1440, stream_hz)
+            ),
+            "{desktop_hz} Hz shows {stream_hz} fps evenly"
+        );
+    }
+    // A refresh that is no whole multiple of the stream's rate shows it unevenly, so the display
+    // switches to a mode that is one, and only to such a mode.
+    for (desktop_hz, stream_hz) in [
+        (144.0, 120.0),
+        (144.0, 60.0),
+        (75.0, 60.0),
+        (100.0, 60.0),
+        (165.0, 120.0),
+    ] {
+        let desktop = Some(mode(2560, 1440, 1.0, desktop_hz));
+        assert!(
+            needs_display_mode_switch(
+                true,
+                desktop,
+                mode(2560, 1440, 1.0, stream_hz),
+                (2560, 1440, stream_hz)
+            ),
+            "{desktop_hz} Hz shows {stream_hz} fps unevenly"
+        );
+        assert!(!needs_display_mode_switch(
+            true,
+            desktop,
+            mode(2560, 1440, 1.0, desktop_hz),
+            (2560, 1440, stream_hz)
+        ));
+    }
+    // A display that does not tell its refresh is left alone.
+    assert!(!needs_display_mode_switch(
+        true,
+        Some(mode(2560, 1440, 1.0, 0.0)),
         mode(2560, 1440, 1.0, 60.0),
         (2560, 1440, 60.0)
     ));

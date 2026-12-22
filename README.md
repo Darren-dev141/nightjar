@@ -184,7 +184,7 @@ Adjust audio, switch PC monitors, blank the PC screen for privacy, grab a screen
   </picture>
 </p>
 
-- **Unified 8-Sector Radial Quick Wheel:** Hold **Start** on Android or Desktop to flick straight to **Control Center**, **Mouse**, **Keyboard**, **Stats**, **Screenshot**, **Save clip**, **Mute mic** or a safe 2-second cancelable **Disconnect** — zero blur, full High-Contrast AAA legibility.
+- **Unified 8-Sector Radial Quick Wheel:** Turn on **Hold Start radial wheel** in Controller settings (off by default). Then hold **Start** on Android or Desktop to flick straight to **Control Center**, **Mouse**, **Keyboard**, **Stats**, **Screenshot**, **Save clip**, **Mute mic** or a safe 2-second cancelable **Disconnect** — zero blur, full High-Contrast AAA legibility.
 - **Tactile PC Virtual Keyboard:** Full 6-row (`Esc`, `F1`–`F12`, arrows, `Del`/`Home`/`End`/`PgUp`/`PgDn`) and large-key **Compact** layouts with sticky &amp; double-tap-locked `Shift`/`Ctrl`/`Alt`/`Win` modifiers, driven smoothly by controller, TV remote, mouse or touch.
 
 ### Zero-blur Console Control Center 8.0 &amp; built-in DVR Clips
@@ -222,7 +222,7 @@ Built from the ground up in Rust for minimal decode-to-photon latency across eve
 
 | Capability | What you get in Nightjar 8.0 |
 | --- | --- |
-| **Native Decoders &amp; Vulkan Front Buffer** | Desktop defaults to zero-copy native hardware decoders — **D3D12VA** (Windows), **Vulkan Video / VA-API** (Linux Vulkan Auto), and **VideoToolbox + Metal** (macOS/iOS with ProMotion `CADisplayLink`) — skipping FFmpeg overhead on the hot path. Android adds per-chip low-latency tuning, opt-in **Vulkan front buffer** (MediaCodec &amp; PyroWave), **Android 16+ ARR pacing**, and opt-in **Decoder CPU warm-up**. |
+| **Native Decoders &amp; Vulkan Front Buffer** | macOS and iOS decode with **VideoToolbox + Metal** (ProMotion `CADisplayLink`), without FFmpeg. On Windows and Linux, **Native decoders** under Video does the same with **D3D12VA**, **VA-API** or **Vulkan Video**; FFmpeg is the default there and takes over when a stream cannot use them. Android adds per-chip low-latency tuning, opt-in **Vulkan front buffer** (MediaCodec &amp; PyroWave), **Android 16+ ARR pacing**, and opt-in **Decoder CPU warm-up**. |
 | **Local Cursor &amp; Direct-UDP Input** | Hardware-synced **local cursor** at native display refresh plus **Automatic mouse mode** (instant FPS capture ↔ desktop pointer with zero timers), backed by a **Direct-UDP input fast path** so sticks, gyro, mouse, and touchpad never wait behind reliable-queue retransmits. |
 | **Frame Warp v2** | Exact **3×3 rotational homography** projects mouse, right-stick and gyro camera turns onto the very next display refresh with scanout-lead prediction, central crosshair lock and HDR-safe edges ([Frame Warp](docs/protocol/frame-warp.md)). |
 | **True 10-bit HDR &amp; 4:4:4** | Hardware **H.264**, **HEVC** and **AV1** with **HDR10**, **HDR10+**, **HLG**, **Dolby Vision**, **10-bit SDR color** and **YUV 4:4:4** (*Sharper colored text*) — plus 3-step HDR calibration and per-display **`.cube` 3D LUT** color calibration ([Video &amp; latency](docs/video-and-latency.md)). |
@@ -323,9 +323,25 @@ From a [Rubylight repository](https://github.com/RamazanKara/Rubylight) checkout
 
 1. **Prepare the PC.** Nightjar works with **Rubylight**, **Apollo**, **Vibepollo**, **Sunshine**, NVIDIA GameStream and other [Moonlight-compatible hosts](#host-compatibility). Need a host? Try [Rubylight](https://github.com/RamazanKara/Rubylight) on Windows or [Sunshine](https://github.com/LizardByte/Sunshine).
 2. **Pair on the same network.** [Install Nightjar](#install), select your PC and enter the PIN in the host's pairing page — or scan a **QR code** on Android / paste a **pairing link** on Desktop with Rubylight.
-3. **Launch and play.** Pick any game or **Desktop**. Open the **Control Center** with **Back** on Android, **Start+Back** on handhelds, or **Ctrl+Alt+Shift+Tab** on Desktop (or hold **Start** for the 8-sector Radial Quick Wheel). By default, **Disconnect** leaves the game running; **Quit game** closes it on the PC.
+3. **Launch and play.** Pick any game or **Desktop**. Open the **Control Center** with **Back** on Android, **Start+Back** on handhelds, or **Ctrl+Alt+Shift+Tab** on Desktop (or hold **Start** for the radial wheel, once you turn it on). By default, **Disconnect** leaves the game running; **Quit game** closes it on the PC.
 
 [Quick start](docs/quick-start.md) · [Pairing and permissions](docs/pairing.md) · [Play together &amp; away from home](docs/remote-setup.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+
+### Easy to miss
+
+Paths are for Android. On Windows, Linux and macOS, **Touch &amp; keyboard** is called **Mouse &amp; keyboard**.
+
+- **The PC takes your screen's shape.** Nightjar asks for this screen's own resolution by default. A PC with virtual displays (Rubylight on Windows 11 23H2 or later, Apollo, Vibepollo) makes one to match, ultrawide too.
+- **Copy on one side, paste on the other.** **Settings → Touch &amp; keyboard → More settings → Clipboard sync**, off by default. The PC must offer it and allow it for this device.
+- **Aim with your phone.** **Settings → Controller → More settings → Use device motion sensors**, off by default, for a controller without a gyro. Android, iPhone and iPad.
+- **Talk in voice chat.** **Settings → Audio → Microphone forwarding**, off by default. A Rubylight PC needs Steam installed.
+- **A controller only, no picture.** Start the PC's **Remote Input** or **Input-only** entry; on Rubylight turn on **Remote Input app entry** first. On a PC without one, such as Sunshine, turn on **Settings → Streaming → More settings → Input-only on any PC**, then pick **Input-only** in a game's menu. A small video stream still runs.
+- **Start from your Android home screen.** **Create shortcut** in a game's menu, or the **Nightjar PC** widget with wake, library and launch buttons.
+- **Small targets with a controller.** **Settings → Controller → More settings → Step-based controller mouse**: in controller mouse mode, hold **X** to move in fixed steps.
+- **Less banding in skies and gradients.** **Settings → Video → More settings → 10-bit SDR color**, for streams without HDR.
+- **Zoom in with two fingers.** **Settings → Touch &amp; keyboard → More settings → Pinch to zoom**, off by default.
+- **Turn these on at a Rubylight PC.** Launch curtain, instant replay and Quick Suspend are off until you [enable them there](https://github.com/RamazanKara/Rubylight/blob/main/docs/features.md#turned-off-until-you-need-them).
+- **Using MoonDeck on a Steam Deck?** See [MoonDeck](docs/steam-deck.md#moondeck).
 
 ---
 
@@ -342,8 +358,8 @@ Grab the package for your screen from the [latest release](https://github.com/Ra
 | Linux (`x86_64` &amp; `aarch64`) | Install from the Flatpak repo (`flatpak install --user --from https://ramazankara.github.io/nightjar/flatpak/nightjar.flatpakref`), `.deb`, `.rpm`, AppImage or `.tar.gz`. |
 | Steam Deck &amp; SteamOS | Follow the [Flatpak, Game Mode &amp; Decky Loader guide](docs/steam-deck.md). |
 | iPhone &amp; iPad | [Sideload the iOS IPA](docs/ios.md) (`nightjar-ios-<version>-arm64.ipa`) with AltStore, SideStore, Sideloadly or Xcode. |
-| Apple TV 4K | [Re-sign and install the tvOS IPA](docs/tvos.md) (`nightjar-tvos-<version>-arm64.ipa`) with an Apple TV provisioning profile. |
-| LG TV (webOS 5+) | Follow the [LG webOS guide](docs/webos.md) for Homebrew Channel or Developer Mode. TVs with webOS 4.4 have [a package of their own](docs/webos.md). |
+| Apple TV 4K | [Re-sign and install the tvOS IPA](docs/tvos.md) (`nightjar-tvos-<version>-arm64.ipa`, when the release includes it) with an Apple TV provisioning profile. |
+| LG TV (webOS 5+) | Follow the [LG webOS guide](docs/webos.md) for Homebrew Channel or Developer Mode. For TVs from 2018 and 2019 (webOS 4), add `https://ramazankara.github.io/nightjar/webos44/repo.json` in Homebrew Channel. |
 
 <details>
 <summary>Desktop package names and Linux install commands</summary>
@@ -391,13 +407,13 @@ Error correction, host-side automatic bitrate, PyroWave and Dolby passthrough al
 
 | Platform | Requirement |
 | --- | --- |
-| Android, Android TV, Fire TV | Android 7.1+. PyroWave needs 64-bit Android 10+ with Vulkan 1.1 (requests uncompressed front buffers via `VK_EXT_image_compression_control_swapchain` where supported). Audio passthrough needs Android 10+; 7.1.4 needs Android 12L+ and a 12-channel output. |
+| Android, Android TV, Fire TV | Android 7.1+. PyroWave needs 64-bit Android 10+ with Vulkan 1.1. Audio passthrough needs Android 10+; 7.1.4 needs Android 12L+ and a 12-channel output. |
 | Windows | Windows 10 or 11 (`x86_64` or `arm64` native builds). HDR requires an HDR display with Windows HDR enabled. PyroWave GPU decoding needs Vulkan 1.3. |
 | Linux &amp; SteamOS | `x86_64` or `aarch64` with glibc 2.35+ (Ubuntu 22.04, Debian 12, Fedora 36+, SteamOS). Hardware decode via VA-API (including native 8-bit H.264/HEVC VA-API), Vulkan Video, V4L2 M2M or NVDEC. |
 | macOS | macOS 13+ on Apple Silicon or Intel (VideoToolbox + Metal + MetalFX + ProMotion + Own Space). PyroWave defaults to CPU; choose **GPU** in Settings on Apple Silicon for native [Metal decoding](docs/pyrowave-decode.md). |
 | iOS &amp; iPadOS | iOS / iPadOS 16+ (`arm64`), built with the iOS 27.1 SDK for **iPhone Duo** full-screen and half-open layouts while preserving iOS 16+ support. |
 | Apple TV | Apple TV 4K with tvOS 17+. |
-| LG TV | webOS 5+, or webOS 4.4 with the separate `arm-webos44.ipk`. |
+| LG TV | webOS 5+, or webOS 4 (tested on 4.4) with [a package of its own](docs/webos.md). |
 | PC | Any Moonlight-compatible streaming host. |
 
 Run the built-in decoder benchmark to measure your own hardware, or browse community-submitted [device results](docs/devices.md#devices).
@@ -457,7 +473,7 @@ Video, audio, input, clipboard contents and files travel directly between your d
 Nightjar is licensed under the [GNU General Public License v3.0](LICENSE.txt). Everyone who helped, with their GitHub names, is in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
 **Pull request contributors** — thank you to everyone whose pull requests have been merged into Nightjar:
-- **Wan Arif** ([@zerofltexx](https://github.com/zerofltexx)) for Apple TV (tvOS) support ([Rubylight#284](https://github.com/RamazanKara/Rubylight/pull/284)), **Cliwen21** ([@cliwen21](https://github.com/cliwen21)) for iPhone Duo screens and fold-aware layouts ([Rubylight#295](https://github.com/RamazanKara/Rubylight/pull/295)), **Karan Misra** ([@kidoman](https://github.com/kidoman)) for Apple CI runner retries and release verification ([Rubylight#300](https://github.com/RamazanKara/Rubylight/pull/300)), and **harleybong** ([@harleybong](https://github.com/harleybong)) for webOS packaging, quit handling, build optimization, defaults, polling, and cover-blur memory improvements ([#388](https://github.com/RamazanKara/nightjar/pull/388)–[#393](https://github.com/RamazanKara/nightjar/pull/393)).
+- **Wan Arif** ([@zerofltexx](https://github.com/zerofltexx)) for Apple TV (tvOS) support ([Rubylight#284](https://github.com/RamazanKara/Rubylight/pull/284)), **Cliwen21** ([@cliwen21](https://github.com/cliwen21)) for iPhone Duo screens and fold-aware layouts ([Rubylight#295](https://github.com/RamazanKara/Rubylight/pull/295)), **Karan Misra** ([@kidoman](https://github.com/kidoman)) for Apple CI runner retries and release verification ([Rubylight#300](https://github.com/RamazanKara/Rubylight/pull/300)), and **harleybong** ([@harleybong](https://github.com/harleybong)) for webOS packaging, quit handling, build optimization, defaults, polling, and cover-blur memory improvements ([#388](https://github.com/RamazanKara/nightjar/pull/388)–[#393](https://github.com/RamazanKara/nightjar/pull/393)) and separate pairings for two hosts on one PC ([#406](https://github.com/RamazanKara/nightjar/pull/406)), and **ouryuk** ([@ouryuk](https://github.com/ouryuk)) for direct HEVC display on the Raspberry Pi 5 ([Rubylight#323](https://github.com/RamazanKara/Rubylight/pull/323)).
 - Thanks to [@chakib-belgaid](https://github.com/chakib-belgaid) for macOS support.
 - Also thank you to [@umbertomarotta](https://github.com/umbertomarotta), [@griff12](https://github.com/griff12), [@justin-delano](https://github.com/justin-delano), [@madesho](https://github.com/madesho), [@kobimx](https://github.com/kobimx), [@fpanizza1](https://github.com/fpanizza1), [@MarcAlmirallBertran](https://github.com/MarcAlmirallBertran), and [@Sapd](https://github.com/Sapd) for their merged pull requests.
 

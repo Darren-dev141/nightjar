@@ -52,6 +52,15 @@ const MOVE_TUNE: spring::Tune = spring::Tune {
     ratio: t::MOTION_SHEET_RATIO,
 };
 
+/// A dropped connection puts the scene in front of a player who goes on pressing, and what the
+/// reconnect ends on too: OK and Back count once none has come for this many seconds.
+const QUIET_BEFORE_PRESS: f64 = 1.0;
+/// Once it has been up for this many seconds, every press counts: that player wants out.
+const PRESSES_COUNT_AFTER: f64 = 5.0;
+/// While it reconnects the scene draws at least this often, without motion too. After four times
+/// as long without a frame it was away, and this is another drop.
+const RECONNECT_FRAME: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// The failure card's network test.
 pub enum CardTest {
     /// This app has none (webOS).
@@ -165,6 +174,19 @@ fn opening(ctx: &egui::Context) -> u64 {
         d.insert_temp(id, (pass, opening));
         opening
     })
+}
+
+/// The OK and Back presses since a dropped connection brought the scene up, or a dialog after it.
+#[derive(Clone, Copy)]
+struct Presses {
+    /// When the last frame was, the scene or dialog came up, and the last press came.
+    drawn: f64,
+    shown: f64,
+    last: f64,
+    /// A dialog took the scene's place.
+    dialog: bool,
+    /// The last frame's press was still meant for the game.
+    for_the_game: bool,
 }
 
 /// The one thin ring around the cover: faint all the way round, and on it an arc in the page's
@@ -294,6 +316,67 @@ impl Launcher {
         view.connecting.is_some() || matches!(self.dialog, Dialog::ConnectFailed { .. })
     }
 
+    /// Takes this frame's OK and Back away while they are still meant for the game that dropped:
+    /// in the scene that reconnects, and in the dialog or card that takes its place. A pointer or
+    /// a screen reader presses no key, so it always counts.
+    pub(super) fn drop_presses_for_the_game(&mut self, ctx: &egui::Context, view: &View<'_>) {
+        let id = Id::unique("reconnect-presses");
+        let meant = |key: Key| matches!(key, Key::Enter | Key::Space | Key::Escape);
+        let now = ctx.input(|i| i.time);
+        let away = 4.0 * RECONNECT_FRAME.as_secs_f64();
+        let before = ctx
+            .data(|d| d.get_temp::<Presses>(id))
+            .filter(|p| now - p.drawn < away);
+        let scene = view.connecting.is_some() && self.reconnecting;
+        let dialog = view.connecting.is_none() && !matches!(self.dialog, Dialog::None);
+        if !scene && !(dialog && before.is_some()) {
+            ctx.data_mut(|d| d.remove::<Presses>(id));
+            return;
+        }
+        if scene {
+            ctx.request_repaint_after(RECONNECT_FRAME);
+        }
+        let mut presses = before.filter(|p| p.dialog == dialog).unwrap_or(Presses {
+            drawn: f64::NEG_INFINITY,
+            shown: now,
+            last: now,
+            dialog,
+            for_the_game: false,
+        });
+        // egui draws a frame twice when its layout changed: the second time it means the same.
+        if presses.drawn != now {
+            let (escape, pressed) = ctx.input(|i| {
+                let escape = i.key_pressed(Key::Escape);
+                let ok = i.key_pressed(Key::Enter) || i.key_pressed(Key::Space);
+                (escape, escape || ok)
+            });
+            presses.for_the_game = pressed
+                && now - presses.last < QUIET_BEFORE_PRESS
+                && now - presses.shown < PRESSES_COUNT_AFTER;
+            if pressed && dialog && !presses.for_the_game {
+                // The player answers it: what comes next is theirs too.
+                ctx.data_mut(|d| d.remove::<Presses>(id));
+                return;
+            }
+            // egui drops the focus on Escape.
+            if escape && dialog {
+                self.focus_dialog = true;
+            }
+            if pressed {
+                presses.last = now;
+            }
+            presses.drawn = now;
+        }
+        ctx.data_mut(|d| d.insert_temp(id, presses));
+        if presses.for_the_game {
+            ctx.input_mut(|i| {
+                i.events.retain(
+                    |e| !matches!(e, egui::Event::Key { key, pressed: true, .. } if meant(*key)),
+                )
+            });
+        }
+    }
+
     /// The scene, over the whole window. Escape (B) cancels the start, or closes the card.
     pub(super) fn launch_scene(
         &mut self,
@@ -408,8 +491,11 @@ impl Launcher {
                     Remedy::Back => {}
                 }
             }
-        } else if Self::connecting_words(ui, screen, cover, launch, self.reconnecting) || escape {
-            commands.push(Command::CancelConnect);
+        } else {
+            let stop = Self::connecting_words(ui, screen, cover, launch, self.reconnecting);
+            if stop || escape {
+                commands.push(Command::CancelConnect);
+            }
         }
     }
 
@@ -719,6 +805,11 @@ impl FailureCard<'_> {
         if first || orphaned || self.primary == Remedy::Back {
             main.request_focus();
         }
+        // The card comes without a press, with the focus on its button: a screen reader hears
+        // there what happened and why.
+        ui.ctx().accesskit_node_builder(main.id, |node| {
+            node.set_description(format!("{}. {}", failure_title(self.failure), self.body));
+        });
         let mut pressed = main.clicked().then_some(self.primary);
         if self.primary == Remedy::Back {
             return pressed;
@@ -796,7 +887,7 @@ fn remedy<'a>(pc: Option<&Host>, body: &'a str) -> (&'a str, Remedy) {
         return (tr("This PC is no longer in your list."), Remedy::Back);
     };
     let body = tr(body);
-    if body == tr("The PC presented a different certificate. Pair it again.") {
+    if body == tr(crate::hosts::ANOTHER_PC_ANSWERS) {
         return (body, Remedy::Back);
     }
     if !pc.paired() || body == tr("This PC is not paired.") {

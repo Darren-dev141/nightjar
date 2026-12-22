@@ -241,7 +241,7 @@ final class MediaCodecDecodeLoop {
                 if (!r.recovery.resetHungDecoder(deltaMs)) {
                     r.telemetry.failDecoder(r.telemetry.decoderName() + " took no input for " + deltaMs + " ms" +
                             (r.framesOutAtHangReset != r.numFramesOut ? "" : r.recovery.hangResetWithoutKeys ?
-                                    ", also after its setup without vendor low-latency keys" : ", also after a reset"),
+                                    ", also after its setup without " + r.recovery.droppedKind() : ", also after a reset"),
                             new MediaCodecDecoderRenderer.DecoderHungException(deltaMs));
                 }
             }

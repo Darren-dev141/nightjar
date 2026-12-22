@@ -1,6 +1,7 @@
 //! Unit tests for the stream DVR's state, menu entries and toasts (`stream/dvr.rs`).
 
 use super::*;
+use rubylight_protocol::stream_dvr::Outcome;
 
 fn state(state: State, reason: Reason) -> HostState {
     HostState {

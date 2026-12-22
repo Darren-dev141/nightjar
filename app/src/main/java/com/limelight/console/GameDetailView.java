@@ -494,16 +494,8 @@ final class GameDetailView {
             note.setVisibility(View.GONE);
         }
 
-        switch (m.endAction) {
-            case CLOSE_GAME:
-            case QUIT:
-                end.setText(R.string.applist_menu_quit);
-                end.setVisibility(View.VISIBLE);
-                break;
-            default:
-                end.setVisibility(View.GONE);
-                break;
-        }
+        end.setText(R.string.applist_menu_quit);
+        end.setVisibility(offersEnd(m) ? View.VISIBLE : View.GONE);
 
         favourite.setEnabled(true);
         if (topFavPill != null) topFavPill.setEnabled(true);
@@ -567,7 +559,8 @@ final class GameDetailView {
         quitOnLeaveGame = offered ? m : null;
         quitOnLeaveComputer = offered ? computer : null;
         if (!offered) return;
-        boolean enabled = com.limelight.preferences.AppQuitOnLeave.isEnabled(activity, activity.hostUuid, m.source.appUuid, m.appId);
+        boolean enabled = com.limelight.preferences.AppQuitOnLeave.isEnabled(activity, activity.hostUuid,
+                m.source.appUuid, activity.listedUuid, m.appId);
         quitOnLeaveSwitch.setChecked(enabled);
         quitOnLeaveNote.setText(enabled ? R.string.library_quit_on_leave_on : R.string.library_quit_on_leave_off);
         quitOnLeave.setContentDescription(activity.getString(R.string.settings_joined,
@@ -678,14 +671,27 @@ final class GameDetailView {
         return spoken.length() == 0 ? null : spoken.toString();
     }
 
+    /** The game runs, and the PC lets this device quit games: a friend with an invite can only join one. */
+    private boolean offersEnd(GameDetailModel m) {
+        return m.endAction != GameDetailModel.EndAction.NONE
+                && shownComputer != null && shownComputer.hasPermission(ComputerDetails.PERMISSION_LAUNCH);
+    }
+
+    /** The PC is away, can be woken from here and may then start the game: Play is Wake up the PC and play. */
+    boolean offersWake(GameDetailModel m) {
+        ComputerDetails pc = shownComputer;
+        return !m.hostOnline && OfflineLook.isAway(pc) && !activity.checking()
+                && pc.serverCert != null && m.blocked() == GameDetailModel.Blocked.NONE
+                && pc.hasPermission(ComputerDetails.PERMISSION_LAUNCH) && activity.wakeable(m);
+    }
+
     /** A saved game always offers a check. Only a separate, explicit wake can queue a launch. */
     void renderPlay(GameDetailModel m) {
         ComputerDetails pc = shownComputer;
         boolean offline = !m.hostOnline && OfflineLook.isAway(pc) && !activity.checking();
         boolean checking = !m.hostOnline && (!offline || activity.rechecking());
         boolean waking = activity.isWakeWaiting();
-        boolean wake = offline && pc.serverCert != null && m.blocked() == GameDetailModel.Blocked.NONE
-                && pc.hasPermission(ComputerDetails.PERMISSION_LAUNCH) && activity.wakeable(m);
+        boolean wake = offersWake(m);
         boolean check = !m.hostOnline && !wake;
         int checkLabel = checking ? R.string.pc_checking : R.string.files_refresh;
         if (check) {
@@ -706,7 +712,7 @@ final class GameDetailView {
         });
 
         boolean settings = !wake && activity.findViewById(R.id.detail_sheet) != null && configurable(m)
-                && m.endAction == GameDetailModel.EndAction.NONE;
+                && !offersEnd(m);
         streamOptions.setVisibility(wake || settings ? View.VISIBLE : View.GONE);
         streamOptions.setEnabled(wake ? !waking && !checking : settings);
         streamOptions.setFocusable(wake || settings);

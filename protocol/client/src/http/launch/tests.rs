@@ -169,8 +169,6 @@ fn rubylight_launch_with_every_extension() {
                  &psmap=0&gcpersist=1&rlConfirmReplace=0&corever=1"
         )
     );
-    assert_eq!(request.stream_frame_rate_millihz(&rubylight(), 60), 59_940);
-    assert_eq!(request.stream_frame_rate_millihz(&rubylight(), 30), 30_000);
 }
 
 #[test]

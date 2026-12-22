@@ -6,6 +6,7 @@ use super::first_run::first_run_of;
 use super::*;
 use super::{glass, spring};
 use egui::Shape;
+use nightjar_policy::away::{Advice, Readiness};
 use nightjar_policy::internet_path::InternetPath;
 
 mod glyph;
@@ -200,11 +201,56 @@ pub(super) fn pc_line_of(host: &Host) -> PcLine {
     }
 }
 
+/// What to do about a PC that cannot be reached from the network this device is on.
+fn away_advice_words(advice: Advice) -> &'static str {
+    match advice {
+        Advice::SetUpAtHome => tr(
+            "This device isn’t on this PC’s network, and the PC isn’t set up for playing away from home yet. Once you’re home, open Play away from home for this PC in Nightjar.",
+        ),
+        Advice::CheckVpn => tr(
+            "This device isn’t on this PC’s network. If you use a VPN such as Tailscale, turn it on here and check that it’s running on the PC.",
+        ),
+        Advice::TurnOnHere => tr(
+            "This device isn’t on this PC’s network. Turn on Play over the internet in Nightjar’s settings to reach it from here.",
+        ),
+        Advice::PcSilent => tr(
+            "The PC didn’t answer over the internet. It may be off, asleep or without internet. Wake it or have it turned on, then check again.",
+        ),
+        Advice::NetworkBlocks => tr(
+            "No direct connection to the PC is possible from this network. Try another network or a phone’s hotspot, or use a VPN such as Tailscale.",
+        ),
+    }
+}
+
+/// Whether a PC is set up for playing away from home, and the step that is left if not.
+pub(super) fn away_readiness_words(readiness: Readiness) -> &'static str {
+    match readiness {
+        Readiness::Ready => tr(
+            "Ready to play away from home: Nightjar reaches this PC over the internet by itself while the PC is on. Try it once from another network before you need it.",
+        ),
+        Readiness::TurnOnHere => tr(
+            "This PC can be reached over the internet, but that’s off on this device. Turn on Play over the internet in Nightjar’s settings.",
+        ),
+        Readiness::TurnOnPc => tr(
+            "One step is left on the PC: turn on Play over the internet in its web UI, under All settings › Network, and restart its streaming app. Then open Nightjar once at home.",
+        ),
+        Readiness::ConnectAtHome => tr(
+            "Almost ready: open Nightjar once on your home network while the PC is on. After that, this device can reach the PC from other networks.",
+        ),
+        Readiness::NotOffered => tr(
+            "This PC’s streaming app doesn’t offer Play over the internet. To play away from home, use a VPN such as Tailscale on the PC and on this device.",
+        ),
+    }
+}
+
 /// PC cards and menus give a next step. The worker's exact error belongs in View details.
 pub(super) fn offline_guidance(host: &Host) -> Option<&'static str> {
     (host.reach == Reach::Offline && !host.checking).then(|| {
         if host.paired() {
-            tr("Check that the PC is awake, connected and running its streaming app.")
+            host.away_advice.map_or(
+                tr("Check that the PC is awake, connected and running its streaming app."),
+                away_advice_words,
+            )
         } else {
             tr("Check the PC’s address and make sure its streaming app is running.")
         }
@@ -974,6 +1020,8 @@ impl Launcher {
             )),
             _ => None,
         };
+        // The card's options also open from its smaller buttons, as the hint beside them says.
+        let mut asked = None;
         // A host update keeps priority in a narrow footer. The menu always has
         // the same scoped route for cards without room for a dedicated shortcut.
         let gear = more_rect.translate(vec2(-ACTION_H - space::S, 0.0));
@@ -998,9 +1046,7 @@ impl Launcher {
             let mut whole_settings = settings.clone();
             whole_settings.rect = slot;
             self.focus_item(&whole_settings, &format!("pc-settings:{}", host.id), false);
-            if settings.has_focus() {
-                hint_here(ui.ctx(), label);
-            }
+            asked = menu_request_going(ui, &settings, None, label);
             if clicked_for(&settings, (host.id, &host.record.unique_id)) {
                 commands.push(Command::HostSettings(host.id));
             }
@@ -1026,9 +1072,7 @@ impl Launcher {
         whole_more.rect = slot;
         self.focus_item(&whole_more, &format!("options:{}", host.id), false);
         if let Some(ref update_btn) = update_response {
-            if update_btn.has_focus() {
-                hint_here(ui.ctx(), tr("Update host"));
-            }
+            asked = asked.or_else(|| menu_request_going(ui, update_btn, None, tr("Update host")));
             if update_btn.clicked()
                 && let Some(version) = update_offer
             {
@@ -1047,7 +1091,8 @@ impl Launcher {
             host_clicked(host, self.settings.quick_resume, commands);
         }
         let anchor = menu_request(ui, &card, Some(&more))
-            .or_else(|| menu_request(ui, &action_response, None));
+            .or_else(|| menu_request(ui, &action_response, None))
+            .or(asked);
         if action_response.has_focus() {
             hint_here(ui.ctx(), action.words());
         }
@@ -1150,6 +1195,8 @@ pub struct OpenDvrClips {
     pub error: Option<String>,
     pub action_error: Option<String>,
     pub done: Option<String>,
+    /// The clip `done` tells of, when it was saved on this device.
+    pub saved: Option<std::path::PathBuf>,
     sender: std::sync::mpsc::Sender<ClipAnswer>,
     answers: std::sync::mpsc::Receiver<ClipAnswer>,
 }
@@ -1190,6 +1237,7 @@ impl DvrClips {
             error: None,
             action_error: None,
             done: None,
+            saved: None,
             sender,
             answers,
         });
@@ -1290,6 +1338,7 @@ impl DvrClips {
         });
         open.action_error = None;
         open.done = None;
+        open.saved = None;
         let (source, sender, waker) =
             (open.source.clone(), open.sender.clone(), open.waker.clone());
         if let Err(e) = std::thread::Builder::new()
@@ -1321,6 +1370,7 @@ impl DvrClips {
         open.deleting_id = Some(id.clone());
         open.action_error = None;
         open.done = None;
+        open.saved = None;
         let (source, sender, waker) =
             (open.source.clone(), open.sender.clone(), open.waker.clone());
         if let Err(e) = std::thread::Builder::new()
@@ -1391,8 +1441,12 @@ impl DvrClips {
                     }
                     match result {
                         Ok((saved_path, _)) => {
-                            let msg = trf(en("Saved clip to {}"), &[&saved_path.display()]);
+                            let msg = trf(
+                                en("Saved clip to {}"),
+                                &[&nightjar_desktop_config::shown_path(&saved_path)],
+                            );
                             open.done = Some(msg.clone());
+                            open.saved = Some(saved_path);
                             open.action_error = None;
                             toast = Some(msg);
                         }
@@ -1609,6 +1663,10 @@ mod tests {
         }
         assert!(save_toast.is_some());
         assert_eq!(src.downloaded.lock().unwrap().len(), 1);
+        assert_eq!(
+            browser.state_for(7).unwrap().saved,
+            Some(src.downloaded.lock().unwrap()[0].1.clone())
+        );
 
         browser.delete_clip(7, clip.id.clone());
         let mut del_toast = None;
@@ -1621,6 +1679,10 @@ mod tests {
         }
         assert!(del_toast.is_some());
         assert!(browser.state_for(7).unwrap().clips.is_empty());
+        assert!(
+            browser.state_for(7).unwrap().saved.is_none(),
+            "no Share beside \"Clip deleted.\""
+        );
         assert_eq!(src.deleted.lock().unwrap().as_slice(), &[clip.id]);
 
         // Leaving Host Details closes the browser cleanly.

@@ -39,7 +39,7 @@ uv run --no-project --with aiohttp --with tomlkit --with PyYAML \
   python flatpak-builder-tools/cargo/flatpak-cargo-generator.py protocol/Cargo.lock -o cargo-sources.json
 ```
 
-Checked with the generator of 2026-10-25: 390 crates for v8.0.1, all from crates.io, about 210 KB. The workspace's own crates and the three patched ones in `protocol/vendor` (`sdl3-src`, `rav1d`, `rusty_enet`) are path dependencies. They have no source in the lock file, the generator leaves them out, and Cargo takes them from the Nightjar checkout.
+Checked with the generator of 2026-10-25: 390 crates for v8.0.1, all from crates.io, about 210 KB. The workspace's own crates and the patched ones in `protocol/vendor` are path dependencies. They have no source in the lock file, the generator leaves them out, and Cargo takes them from the Nightjar checkout. At v8.0.1 the patched ones are `sdl3-src` and `rusty_enet`; later versions also have `rav1d` there, which v8.0.1 still takes from crates.io.
 
 ## Building
 
@@ -94,7 +94,7 @@ The linter reports no error for any permission in our current template, so **no 
 | `--device=all` | See below | `dri`, `input` and `usb` together miss hidraw and video nodes | Keep |
 | `--talk-name=org.freedesktop.ScreenSaver` | Keeping the screen on | Already done: SDL 3.4.20 uses the Inhibit portal when it finds a sandbox (`SDL_dbus.c`, `SDL_DBus_ScreensaverInhibit`) | Drop, nothing lost. Check once that the screen stays on |
 | `--filesystem=xdg-download` | Files received from the PC, and saved clips, which go there when no Videos folder is visible (`files.rs`, `page_hosts.rs`) | The file chooser portal, one dialog for each file or a folder chosen once. Not written | Keep; reviewers may ask for the portal |
-| `--system-talk-name=org.freedesktop.login1` | Shut down, restart and sleep in the power menu (`power.rs`); muting while the session is locked (`session_lock.rs`) | None for power. The Inhibit portal can report the lock, not written | Hardest to defend. Without it the power menu has no entries and sound is not muted on lock |
+| `--system-talk-name=org.freedesktop.login1` | Shut down, restart and sleep in the power menu (`power.rs`); muting the microphone and the sound while the session is locked (`session_lock.rs`) | None for power. The Inhibit portal can report the lock, not written | Hardest to defend. Without it the power menu has no entries, and **on a locked computer the microphone stays live** and the sound keeps playing. Move the lock to the portal before dropping it |
 | `--system-talk-name=org.freedesktop.NetworkManager` | Reading Wi-Fi name, link speed and metered state (`network.rs`) | The network portal has the metered state only. Without NetworkManager the code reads `/sys/class/net`, which the sandbox shows | Can be dropped. Lost: Wi-Fi name, metered state, and hints that need them |
 | `--system-talk-name=org.freedesktop.RealtimeKit1` | Priority of the stream threads | Already done: the Realtime portal is asked first (`priority/realtime.rs`) | Can be dropped. Lost only where the desktop has no Realtime portal |
 | `--filesystem=xdg-run/gamescope-0` | HDR in Steam's Game Mode: the Vulkan layer talks to gamescope there | None. Another streaming app on Flathub has the same permission | Keep |

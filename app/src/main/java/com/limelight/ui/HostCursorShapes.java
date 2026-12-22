@@ -37,8 +37,13 @@ public final class HostCursorShapes {
     private static final class Shape {
         final Drawable drawable;
         final float hotspotX, hotspotY;
-        /** At video size: the image's size in stream pixels (the hotspot is in them too); otherwise 0. */
+        /**
+         * At video size: the image's size in stream pixels (the hotspot is in them too). Otherwise its size in view
+         * pixels when the view has to scale it, or 0.
+         */
         final float width, height;
+        /** The image as the host sent it when its size here depends on the host display's scale, else null. */
+        CursorShapeMessage shrunk;
 
         Shape(Drawable drawable, float hotspotX, float hotspotY) {
             this(drawable, hotspotX, hotspotY, 0, 0);
@@ -66,6 +71,8 @@ public final class HostCursorShapes {
     // Decoder thread only.
     private final CursorShapeCache<Shape> cache = new CursorShapeCache<>();
     private boolean rejectionReported;
+    /** Decoder thread: the host display's scale, from the last image it sent at its own size; 0 before the first. */
+    private int hostScalePercent;
     private volatile boolean closed;
     // What the UI thread shows next. Every message updates the cache in order, but a burst only
     // reaches the UI as its newest state: one post, one swap.
@@ -181,7 +188,8 @@ public final class HostCursorShapes {
                 if (shape == null) {
                     reject("Cursor shape " + (message.id & 0xFFFFFFFFL) + " was never sent or has been dropped");
                 } else {
-                    show(shape, false);
+                    // The display's scale may have become known since the image came.
+                    show(shape.shrunk != null ? shrunkShape(shape.drawable, shape.shrunk) : shape, false);
                 }
                 break;
             }
@@ -207,16 +215,22 @@ public final class HostCursorShapes {
      */
     private Shape decode(CursorShapeMessage message) {
         Bitmap bitmap = Bitmap.createBitmap(message.argbPixels(), message.width, message.height, Bitmap.Config.ARGB_8888);
+        boolean shrunk = message.originalWidth > 0 && message.originalHeight > 0;
         if (atVideoSize) {
             // As desktop Nightjar draws it: the host's pixels are stream pixels, at the host's full size when it
             // shrank a large cursor to fit the message, and the view scales them with the picture.
-            boolean shrunk = message.originalWidth > 0 && message.originalHeight > 0;
             float width = shrunk ? message.originalWidth : message.width;
             float height = shrunk ? message.originalHeight : message.height;
             bitmap.setDensity(Bitmap.DENSITY_NONE);
             return new Shape(new BitmapDrawable(resources, bitmap), message.hotspotX * width / message.width,
                     message.hotspotY * height / message.height, width, height);
         }
+        if (shrunk && message.scalePercent == CursorShapeMessage.MIN_SCALE_PERCENT) {
+            bitmap.setDensity(Bitmap.DENSITY_NONE);
+            return shrunkShape(new BitmapDrawable(resources, bitmap), message);
+        }
+        // Above 100% the host lowered the scale exactly as it shrank the image.
+        hostScalePercent = Math.round(message.scalePercent * (shrunk ? 1 / shrink(message) : 1));
         float scale = resources.getDisplayMetrics().density * 100f / message.scalePercent;
         int width = Math.max(1, Math.round(message.width * scale));
         int height = Math.max(1, Math.round(message.height * scale));
@@ -228,6 +242,28 @@ public final class HostCursorShapes {
         bitmap.setDensity(Bitmap.DENSITY_NONE);
         return new Shape(new BitmapDrawable(resources, bitmap),
                 message.hotspotX * (float) width / message.width, message.hotspotY * (float) height / message.height);
+    }
+
+    private static float shrink(CursorShapeMessage message) {
+        return Math.max(message.width, message.height) / (float) Math.max(message.originalWidth, message.originalHeight);
+    }
+
+    /**
+     * The host lowers the scale along with an image it shrinks, but never below 100%: from a 100% display the shrunk
+     * image looked like a small cursor. The full size at the display's own scale is the right one. Until that scale is
+     * known the image keeps the size it was sent with: at a guessed 100% it would be twice too large from a 200%
+     * display. The view scales it, as a bitmap of the full size could take many megabytes.
+     */
+    private Shape shrunkShape(Drawable drawable, CursorShapeMessage message) {
+        float hostScale = Math.min(hostScalePercent, CursorShapeMessage.MIN_SCALE_PERCENT / shrink(message));
+        boolean known = hostScalePercent != 0;
+        float dp = resources.getDisplayMetrics().density * (known ? 100f / hostScale : 1);
+        int width = Math.max(1, Math.round((known ? message.originalWidth : message.width) * dp));
+        int height = Math.max(1, Math.round((known ? message.originalHeight : message.height) * dp));
+        Shape shape = new Shape(drawable, message.hotspotX * (float) width / message.width,
+                message.hotspotY * (float) height / message.height, width, height);
+        shape.shrunk = message;
+        return shape;
     }
 
     private void reject(String reason) {
@@ -270,6 +306,8 @@ public final class HostCursorShapes {
             cursorView.setDefaultCursor();
         } else if (setShape && atVideoSize) {
             cursorView.setStreamCursor(shape.drawable, shape.width, shape.height, shape.hotspotX, shape.hotspotY);
+        } else if (setShape && shape.width > 0) {
+            cursorView.setCursor(shape.drawable, (int) shape.width, (int) shape.height, shape.hotspotX, shape.hotspotY);
         } else if (setShape) {
             cursorView.setCursor(shape.drawable, shape.hotspotX, shape.hotspotY);
         }

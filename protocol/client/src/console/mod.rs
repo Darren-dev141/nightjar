@@ -23,7 +23,7 @@ pub use repo::{
     FEATURES_RETRY_COOLDOWN,
 };
 pub use store::{
-    find_cached_library_cover, forget_host, has_any_library, has_classic_app_list, has_library,
-    sanitize_host_id, CachedLibraryCover, FavouritesStore, HiddenStore, LibraryCacheStore,
+    find_cached_library_cover, forget_host, has_any_library, has_library, sanitize_host_id,
+    CachedLibraryCover, FavouritesStore, HiddenStore, LibraryCacheStore,
     RecentsStore,
 };

@@ -77,7 +77,7 @@ fn action_failed(title: &'static str, body: &'static str) -> Dialog {
 
 impl Launcher {
     pub(super) fn draw_session_dialog(
-        &self,
+        &mut self,
         ctx: &egui::Context,
         view: &View<'_>,
         commands: &mut Vec<Command>,
@@ -89,11 +89,22 @@ impl Launcher {
         let mut close = false;
         let mut focused = false;
         match dialog {
-            Dialog::ConfirmReplace { app, running } => {
+            Dialog::ConfirmReplace {
+                app,
+                running,
+                played_on,
+            } => {
                 modal(ctx, "confirm-replace", |ui| {
                     dialog_width(ui, 440.0);
                     dialog_title(ui, trf("Close {} and start {}?", &[&running, &app]));
-                    ui.label(RichText::new(tr("The PC asks before it closes the running app. Unsaved progress in it is lost.")).color(ON_SURFACE_VARIANT));
+                    let why = match played_on {
+                        Some(device) => trf(
+                            "{} is playing on {}. That stream ends, and unsaved progress is lost.",
+                            &[&running, &device],
+                        ),
+                        None => tr("The PC asks before it closes the running app. Unsaved progress in it is lost.").to_owned(),
+                    };
+                    ui.label(RichText::new(why).color(ON_SURFACE_VARIANT));
                     dialog_buttons(ui, |ui| {
                         if danger_button(ui, "Close and start").clicked() {
                             commands.push(Command::ConfirmReplace);
@@ -123,6 +134,18 @@ impl Launcher {
                 modal(ctx, "continue-here", |ui| {
                     dialog_width(ui, 440.0);
                     dialog_title(ui, trf("{} is playing on {}", &[&name, &device]));
+                    let what = if join {
+                        trf(
+                            "Continue here moves the game to this device and ends the stream on {0}. Join shows it on both devices, and you may have to be let in on {0} first.",
+                            &[&device],
+                        )
+                    } else {
+                        trf(
+                            "Continue here moves the game to this device and ends the stream on {}. Stream here too shows it on both devices.",
+                            &[&device],
+                        )
+                    };
+                    ui.label(RichText::new(what).color(ON_SURFACE_VARIANT));
                     dialog_buttons(ui, |ui| {
                         let here = primary_button(ui, "Continue here");
                         if focus_first {
@@ -377,6 +400,8 @@ impl Launcher {
                 });
             }
             Dialog::AddHost { text, error } => {
+                // A TV app has no clipboard to read.
+                let can_paste = crate::device::HAS_CLIPBOARD && !self.tv;
                 modal(ctx, "add-host", |ui| {
                     pairing_panel::fit_width(ui, 420.0);
                     name_dialog(ui.heading(RichText::new(tr("Add a PC")).font(bold(text::TITLE))));
@@ -401,7 +426,7 @@ impl Launcher {
                     if let Some(e) = error {
                         ui.label(RichText::new(e.as_str()).color(ERROR));
                     }
-                    let separate_paste = pairing_panel::separate_paste(ui);
+                    let separate_paste = can_paste && pairing_panel::separate_paste(ui);
                     if keys_on_screen {
                         ui.memory_mut(|m| {
                             m.set_focus_lock_filter(edit.id, egui::EventFilter::default())
@@ -412,7 +437,7 @@ impl Launcher {
                             ui,
                             text,
                             None,
-                            if separate_paste { 2 } else { 1 },
+                            1 + usize::from(separate_paste) + usize::from(self.ios),
                             focus_first,
                         );
                         if text.len() != before {
@@ -427,7 +452,12 @@ impl Launcher {
                         focused = true;
                     }
                     let submitted = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    if self.ios && pairing_panel::wide_row(ui, tr("Scan QR code")).clicked() {
+                        *error = None;
+                        commands.push(Command::ScanQr);
+                    }
                     if separate_paste && pairing_panel::paste_row(ui).clicked() {
+                        self.typed_address = text.clone();
                         commands.push(Command::AddFromClipboard);
                         close = true;
                     }
@@ -451,11 +481,12 @@ impl Launcher {
                                 }
                             }
                         }
-                        if crate::device::HAS_CLIPBOARD
+                        if can_paste
                             && !separate_paste
                             && pairing_panel::form_button(ui, tr("Paste link"), Tone::Quiet, true)
                                 .clicked()
                         {
+                            self.typed_address = text.clone();
                             commands.push(Command::AddFromClipboard);
                             close = true;
                         }
@@ -487,6 +518,10 @@ impl Launcher {
                         close = true;
                     }
                 });
+            }
+            Dialog::TipReason => {
+                close = self.tip_reason(ctx, commands, focus_first);
+                focused = focus_first;
             }
             Dialog::Message { title, body } => {
                 modal(ctx, "message", |ui| {

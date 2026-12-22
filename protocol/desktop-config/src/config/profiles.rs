@@ -53,6 +53,19 @@ impl Overrides {
         }
     }
 
+    /// The value this layer sets for `key`, as the file spells it.
+    pub fn value(&self, key: &str) -> Option<&serde_json::Value> {
+        self.0.get(key)
+    }
+
+    /// Sets `key`, or leaves it to the layer below again.
+    pub fn set(&mut self, key: &str, value: Option<serde_json::Value>) {
+        match value {
+            Some(value) => self.0.insert(key.to_owned(), value),
+            None => self.0.remove(key),
+        };
+    }
+
     pub fn apply(&self, base: &Settings) -> Settings {
         if self.0.is_empty() {
             return base.clone();
@@ -186,6 +199,11 @@ impl Profiles {
         self.entries
             .iter()
             .find(|p| Some(p.id) == self.selected(network))
+    }
+
+    pub fn profile_mut(&mut self, network: crate::network_types::Kind) -> Option<&mut Profile> {
+        let selected = self.selected(network)?;
+        self.entries.iter_mut().find(|p| p.id == selected)
     }
 
     pub fn bitrate_limit(&self, network: crate::network_types::Kind) -> u32 {

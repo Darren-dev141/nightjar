@@ -5,6 +5,7 @@
 
 use nightjar_core::http::{HardwareMetrics, Readings};
 use nightjar_policy::overlay::{Health, faster_than_screen, health};
+use nightjar_policy::power::Heat;
 use rubylight_protocol::capture_latency::CaptureLatencyStats;
 
 /// One overlay window's measurements; `None` where nothing was measured.
@@ -78,79 +79,6 @@ impl Compact {
             text,
         }
     }
-}
-
-/// Device battery percentage sampled at most once every 15 seconds for the compact overlay.
-pub fn battery_percent() -> Option<u8> {
-    use std::cell::Cell;
-    use std::time::{Duration, Instant};
-
-    const REFRESH_INTERVAL: Duration = Duration::from_secs(15);
-    // Only the display thread draws the compact HUD. Keep its sample local,
-    // just like the adjacent local-clock cache.
-    thread_local! {
-        static CACHE: Cell<Option<(Instant, Option<u8>)>> = const { Cell::new(None) };
-    }
-    let now = Instant::now();
-    if let Some((at, sampled)) = CACHE.get()
-        && now.duration_since(at) < REFRESH_INTERVAL
-    {
-        return sampled;
-    }
-    let sampled = sample_battery_percent();
-    CACHE.set(Some((now, sampled)));
-    sampled
-}
-
-fn sample_battery_percent() -> Option<u8> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-        let mut status = SYSTEM_POWER_STATUS::default();
-        if unsafe { GetSystemPowerStatus(&mut status) }.is_ok()
-            && (status.BatteryFlag & 128) == 0
-            && status.BatteryFlag != 255
-            && status.BatteryLifePercent <= 100
-        {
-            return Some(status.BatteryLifePercent);
-        }
-        None
-    }
-    #[cfg(target_os = "linux")]
-    {
-        read_linux_battery_sysfs(std::path::Path::new("/sys/class/power_supply"))
-    }
-    #[cfg(any(target_os = "ios", target_os = "tvos"))]
-    {
-        crate::ios_bridge::battery_percent()
-    }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "ios", target_os = "tvos")))]
-    {
-        None
-    }
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn read_linux_battery_sysfs(root: &std::path::Path) -> Option<u8> {
-    let entries = std::fs::read_dir(root).ok()?;
-    for entry in entries.flatten() {
-        let dir = entry.path();
-        let Ok(kind) = std::fs::read_to_string(dir.join("type")) else {
-            continue;
-        };
-        if kind.trim() != "Battery" {
-            continue;
-        }
-        let Ok(capacity) = std::fs::read_to_string(dir.join("capacity")) else {
-            continue;
-        };
-        if let Ok(pct) = capacity.trim().parse::<u8>()
-            && pct <= 100
-        {
-            return Some(pct);
-        }
-    }
-    None
 }
 
 impl Default for Compact {
@@ -320,6 +248,22 @@ pub fn statistics(stream: &str, m: &Measures) -> Vec<(String, String)> {
         lines.push(("Decoder drops".into(), decoder_drops_line(drops)));
     }
     lines
+}
+
+/// "9.8 W from the battery · 2 h 40 min left · 71% · hot, slowing itself down": what the stream
+/// costs this device ([`nightjar_policy::power::Meter::text`]) and what heat does to it. `None`
+/// for a PC without a battery that is not hot.
+pub(super) fn device_line(battery: Option<String>, heat: Heat) -> Option<String> {
+    let heat = match heat {
+        Heat::Normal => None,
+        Heat::Warm => Some("warm"),
+        Heat::Hot => Some("hot, slowing itself down"),
+    };
+    match (battery, heat) {
+        (Some(battery), Some(heat)) => Some(format!("{battery} · {heat}")),
+        (Some(battery), None) => Some(battery),
+        (None, heat) => heat.map(str::to_owned),
+    }
 }
 
 /// Keep the capture interval, clock uncertainty and p95 together in Debug and copied diagnostics.
@@ -502,14 +446,18 @@ mod tests {
             text: String::new(),
         };
         assert_eq!(waiting.with_device_info(Some(84), Some("20:15")).text, "");
+    }
 
-        let dir = std::env::temp_dir().join(format!("nightjar_bat_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("BAT0")).unwrap();
-        std::fs::write(dir.join("BAT0/type"), "Battery\n").unwrap();
-        std::fs::write(dir.join("BAT0/capacity"), "73\n").unwrap();
-        assert_eq!(read_linux_battery_sysfs(&dir), Some(73));
-        let _ = std::fs::remove_dir_all(&dir);
+    #[test]
+    fn this_devices_line_has_what_is_known() {
+        let battery = || Some("9.8 W from the battery · 71%".to_owned());
+        assert_eq!(device_line(None, Heat::Normal), None);
+        assert_eq!(device_line(battery(), Heat::Normal), battery());
+        assert_eq!(device_line(None, Heat::Warm).unwrap(), "warm");
+        assert_eq!(
+            device_line(battery(), Heat::Hot).unwrap(),
+            "9.8 W from the battery · 71% · hot, slowing itself down"
+        );
     }
 
     fn measured() -> Measures {

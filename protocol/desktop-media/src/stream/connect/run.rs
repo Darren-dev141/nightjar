@@ -15,7 +15,7 @@ use super::{
     route_line, session_config, start_cause, tells_host_wireless,
 };
 use super::{EARLY_NO_RECORDS, EarlyState, early_decode, early_state, video_capabilities};
-use nightjar_core::connect::preflight as core_preflight;
+use nightjar_core::connect::{launch as core_launch, preflight as core_preflight};
 
 pub(crate) fn connect(
     plan: &mut LaunchPlan,
@@ -98,10 +98,7 @@ pub(crate) fn connect(
         party_audio: role == AppRole::Stream && plan.info.capabilities.party_audio_control(),
         ..Default::default()
     };
-    let http_port = match plan.record.http_port {
-        0 => nightjar_core::http::DEFAULT_HTTP_PORT,
-        port => port,
-    };
+    let http_port = plan.http_port();
     if plan.record.server_certificate.is_none() {
         return Err(not_paired_text().into());
     }
@@ -138,7 +135,11 @@ pub(crate) fn connect(
         let offered =
             plan.info.capabilities.availability(Feature::ContinueHere) == Availability::Supported;
         check_resume(plan.join, plan.info.paired, running, offered, || {
-            client.stream_move()
+            client.stream_move().map(|read| {
+                core_launch::name_new_player(read, |id, uuid| {
+                    plan.app.matches_running_app(id, uuid)
+                })
+            })
         })?;
         let (rl_gamepad, _) = nightjar_policy::controller::resolve_emulated_controller(
             &settings.emulated_controller,
@@ -280,11 +281,19 @@ pub(crate) fn connect(
             if interrupt.is_interrupted() {
                 return Err(HttpError::Cancelled);
             }
-            if plan.resume {
-                client.resume(&request, &plan.info)
-            } else {
-                client.launch(&request, &plan.info)
-            }
+            let told = shared.clone();
+            nightjar_core::connect::join_wait::saying_a_join_wait(
+                &client,
+                &plan.info.capabilities,
+                move || told.notify(Notice::JoinWaits),
+                || {
+                    if plan.resume {
+                        client.resume(&request, &plan.info)
+                    } else {
+                        client.launch(&request, &plan.info)
+                    }
+                },
+            )
         },
     );
     if interrupt.is_interrupted() {
@@ -299,6 +308,12 @@ pub(crate) fn connect(
     };
     let launched = match launched {
         Err(e) if asks_replace(plan, role, &e) => {
+            if plan.info.capabilities.availability(Feature::ContinueHere) == Availability::Supported
+            {
+                // The question goes without the name when the PC cannot say who plays.
+                *lock(&shared.replaces) =
+                    client.stream_move().ok().and_then(|read| read.playing_on);
+            }
             return Err(ConnectError {
                 message: e.to_string(),
                 retryable: false,

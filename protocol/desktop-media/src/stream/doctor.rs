@@ -82,6 +82,11 @@ impl Doctor {
         tick.late_frames = Some(self.late.tick(Some(now_us)));
     }
 
+    /// The beat of a router that keeps leaving its Wi-Fi channel, once it is certain.
+    pub fn channel_scan(&self) -> Option<nightjar_policy::channel_scan::Beat> {
+        self.late.channel_scan()
+    }
+
     /// One stats tick, from [`WARMUP_MS`] after the first on.
     pub fn add(&mut self, tick: &Stats) {
         let first = *self.first_ms.get_or_insert(tick.now_ms);

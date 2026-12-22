@@ -43,16 +43,23 @@ impl ManagedHostBridge {
     pub(super) fn pairing_target(&self, selection: &str) -> Option<HostSnapshot> {
         let target: PairingSelection = serde_json::from_str(selection).ok()?;
         let current = self.manager.get_snapshot(&target.uuid)?;
-        (current.entry.server_id() == target.server_id
-            && current.active_endpoint == target.active
-            && current.pinned_endpoint == target.pinned
-            && current.request_https_port() == target.https_port
-            && current
+        if current.entry.server_id() != target.server_id
+            || current.pinned_endpoint != target.pinned
+            || current
                 .entry
                 .server_certificate_der()
                 .map(|der| super::base64_encode(&der))
-                == target.server_cert_b64)
-            .then_some(current)
+                != target.server_cert_b64
+        {
+            return None;
+        }
+        // The address and the HTTPS port are the selected ones, not the latest: the shared rule
+        // decides whether a poll during the PIN may have changed them.
+        let mut selected = current.clone();
+        selected.active_endpoint = target.active;
+        selected.server_info = None;
+        selected.entry.shared.https_port = target.https_port;
+        selected.same_pairing_target(&current).then_some(selected)
     }
 
     fn shutdown_nonblocking(&self) {
@@ -114,6 +121,10 @@ struct JniSnapshotDto {
     unreachable: Option<String>,
     capabilities_json: Option<String>,
     internet_path: Option<String>,
+    /// The PC gave this device its key for Play over the internet (never the key itself).
+    internet_key: bool,
+    /// `nightjar_policy::away::has_own_way`.
+    own_way: bool,
     needs_vpn_stun: bool,
     server_info: Option<serde_json::Value>,
 }
@@ -138,6 +149,14 @@ fn snapshot_to_dto(s: &HostSnapshot) -> JniSnapshotDto {
         unreachable: s.unreachable.clone(),
         capabilities_json: s.capabilities_json.clone(),
         internet_path: s.internet_path.clone(),
+        internet_key: nightjar_core::hosts::poll::parse_internet_reply(
+            s.entry.shared.internet_play.as_deref(),
+        )
+        .is_some_and(|reply| reply.enabled && reply.secret.is_some()),
+        own_way: nightjar_policy::away::has_own_way(
+            s.entry.manual_endpoint.as_ref().map(|e| e.address.as_str()),
+            &s.entry.shared.other_addresses,
+        ),
         needs_vpn_stun: s.needs_vpn_stun,
         server_info: s.server_info.as_ref().map(server_info_json),
     }
@@ -382,12 +401,19 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostMana
     let Some(sha_vec) = jbytes(&env, &link_cert_sha256) else {
         return new_jstring(&env, UNREACHABLE);
     };
-    let Ok(sha) = <[u8; 32]>::try_from(sha_vec) else {
-        return new_jstring(&env, UNREACHABLE);
+    let (outcome, snap) = if sha_vec.is_empty() {
+        match bridge.manager.add_typed_computer(input_to_entry(dto)) {
+            Ok(snap) => (LinkAddOutcome::Added, Some(snap)),
+            Err(outcome) => (outcome, None),
+        }
+    } else {
+        let Ok(sha) = <[u8; 32]>::try_from(sha_vec) else {
+            return new_jstring(&env, UNREACHABLE);
+        };
+        bridge
+            .manager
+            .add_computer_for_link(input_to_entry(dto), sha)
     };
-    let (outcome, snap) = bridge
-        .manager
-        .add_computer_for_link(input_to_entry(dto), sha);
     let code = match outcome {
         LinkAddOutcome::Added => 0,
         LinkAddOutcome::Unreachable => 1,
@@ -674,4 +700,82 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostMana
     })
     .to_string();
     new_jstring(&env, &json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pairing_is_saved_after_a_poll_moved_the_pc_to_another_of_its_addresses() {
+        let dir = std::env::temp_dir().join(format!(
+            "nightjar-android-pairing-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bridge = ManagedHostBridge {
+            manager: HostManager::open(&dir, None).unwrap(),
+            events: Arc::default(),
+            closed: Arc::default(),
+        };
+        // Added by name, now reached at the address the PC reports.
+        let mut entry = HostEntry {
+            local_endpoint: EndpointSlot::new("192.0.2.1", 47989),
+            manual_endpoint: EndpointSlot::new("tower.lan", 47989),
+            ..Default::default()
+        };
+        entry.shared.unique_id = "pc".into();
+        entry.shared.https_port = 47984;
+        let current = bridge.manager.upsert_tuple(entry);
+        let selection = |address: &str, https_port: u16| {
+            serde_json::json!({
+                "uuid": "pc",
+                "server_id": "pc",
+                "active": EndpointSlot::new(address, 47989),
+                "pinned": null,
+                "https_port": https_port,
+                "server_cert_b64": null,
+            })
+        };
+        let accepted =
+            |selection: &serde_json::Value| bridge.pairing_target(&selection.to_string()).is_some();
+        assert_eq!(current.request_endpoint().address, "192.0.2.1");
+        assert!(accepted(&selection("192.0.2.1", 47984)));
+        // The HTTPS port was not known yet when the PIN was shown.
+        assert!(accepted(&selection("192.0.2.1", 0)));
+
+        assert!(!accepted(&selection("192.0.2.9", 47984)));
+        assert!(!accepted(&selection("tower.lan", 48984)));
+        for (field, value) in [
+            ("server_id", serde_json::json!("other")),
+            ("server_cert_b64", serde_json::json!("AAAA")),
+            (
+                "pinned",
+                serde_json::json!(EndpointSlot::new("192.0.2.1", 47989)),
+            ),
+        ] {
+            let mut other = selection("tower.lan", 47984);
+            other[field] = value;
+            assert!(!accepted(&other), "{field}");
+        }
+
+        let named = selection("tower.lan", 47984).to_string();
+        let selected = bridge.pairing_target(&named).unwrap();
+        assert_eq!(selected.request_endpoint().address, "tower.lan");
+        bridge
+            .manager
+            .save_pairing(&selected, b"the PC's certificate")
+            .unwrap();
+        let saved = bridge.manager.get_snapshot("pc").unwrap();
+        assert!(saved.paired);
+        assert_eq!(saved.entry.shared.https_port, 47984);
+        // The selection had no certificate, so it can't replace the one saved now.
+        assert!(bridge.pairing_target(&named).is_none());
+        bridge.shutdown_nonblocking();
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

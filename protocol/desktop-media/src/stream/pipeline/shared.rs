@@ -46,10 +46,15 @@ pub struct Decoded {
 pub enum Notice {
     Reconnecting(usize),
     Stage(Stage),
+    /// The PC waits for the person playing to let this device in.
+    JoinWaits,
     Started,
     Terminated(i32),
     Control(ControlEvent),
+    /// The stream is decoded in software from here on: a toast, and a badge while it stays so.
     DecoderFallback(String),
+    /// Hardware still decodes the stream, but another decoder or on a longer way: a toast only.
+    DecoderChanged(String),
     /// The GPU PyroWave decoder broke, or a decoder kept failing with no picture; the stream
     /// ends with this message (nothing falls back).
     DecoderFailed(String),
@@ -136,6 +141,8 @@ pub struct Counters {
     pub audio_underruns: AtomicU64,
     /// Packets' time filled with Opus concealment: lost, or late for the device.
     pub audio_concealed: AtomicU64,
+    /// The stream's sound has no output here: none could be opened, or the one it had is gone.
+    pub audio_no_output: std::sync::atomic::AtomicBool,
     /// Output channels, 0 without an audio device.
     pub audio_channels: AtomicU64,
     /// Active audio codec (`rubylight_protocol::audio_ext::CODEC_*`, 0 while unknown).
@@ -184,6 +191,8 @@ pub struct Shared {
     /// Why the last failed attempt of an automatic recovery failed, for the message when the
     /// recovery gives up (`connect::recovery_gave_up`).
     pub last_failure: Mutex<Option<String>>,
+    /// The game another device plays, which this start would close: named in the question.
+    pub replaces: Mutex<Option<nightjar_core::http::PlayingOn>>,
     /// The connect attempt whose listener may still end the stream; changed only with
     /// `notices` locked, so a late termination of an earlier attempt is dropped, not queued.
     attempt: AtomicU32,
@@ -261,6 +270,7 @@ impl Shared {
             pacer_backlog: Default::default(),
             notices: Mutex::new(Vec::new()),
             last_failure: Mutex::new(None),
+            replaces: Mutex::new(None),
             attempt: AtomicU32::new(0),
             decoder_name: Mutex::new(String::new()),
             packed_from_memory: Mutex::new(None),

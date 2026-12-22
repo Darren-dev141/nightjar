@@ -1020,6 +1020,39 @@ fn hevc_pic_params_mirror_the_clip_sps_pps_and_dpb_lists() {
     let _ = (au0, au1);
 }
 
+/// The set keeps the place of a lost picture no slice reads (`HevcPocDpb::resolve`), and the
+/// picture standing in for it is in `RefPicList` once.
+#[test]
+fn hevc_pic_params_list_a_stand_in_once() {
+    let (_, mut info) = hevc_clip_pictures().swap_remove(1);
+    let set = &mut info.short_term_ref_pic_set;
+    set.delta_poc_s0 = vec![-1, -3, -4];
+    set.used_by_curr_pic_s0 = vec![true; 3];
+    let kept = |slot, poc| PocRef {
+        slot,
+        poc,
+        long_term: false,
+    };
+    let refs = [kept(2, 5), kept(2, 5), kept(1, 4)];
+    let mut pp = build_hevc_pic_params(&info, &refs, 0, 4, 1).unwrap();
+    let (list, pocs, before) = (
+        pp.ref_pic_list,
+        pp.pic_order_cnt_val_list,
+        pp.ref_pic_set_st_curr_before,
+    );
+    assert_eq!(list[..3], [2, 1, 0xFF]);
+    assert_eq!(pocs[..2], [5, 4]);
+    assert_eq!(before[..4], [0, 0, 1, 0xFF]);
+    // A picture kept for later ones follows without a gap.
+    list_kept_hevc_references(&mut pp, &[kept(3, 1)]).unwrap();
+    let list = pp.ref_pic_list;
+    assert_eq!(list[..4], [2, 1, 3, 0xFF]);
+    // Every picture of the set lost, and none of them read.
+    let pp = build_hevc_pic_params(&info, &[], 0, 4, 1).unwrap();
+    let (list, before) = (pp.ref_pic_list, pp.ref_pic_set_st_curr_before);
+    assert_eq!((list, before), ([0xFF; 15], [0xFF; 8]));
+}
+
 #[test]
 fn hevc_ref_pic_list_names_pictures_kept_for_later_frames() {
     // Three temporal layers: picture 3 predicts from 2 and only keeps 0, which 4 then
@@ -1045,7 +1078,7 @@ fn hevc_ref_pic_list_names_pictures_kept_for_later_frames() {
         let slot = dpb.apply(info, &refs).unwrap();
         let mut pp = build_hevc_pic_params(info, &refs, slot, dpb.capacity(), 1).unwrap();
         let kept = dpb.kept_unused(slot, &refs);
-        list_kept_hevc_references(&mut pp, refs.len(), &kept).unwrap();
+        list_kept_hevc_references(&mut pp, &kept).unwrap();
         (slot, pp)
     };
     let base = idr.poc;

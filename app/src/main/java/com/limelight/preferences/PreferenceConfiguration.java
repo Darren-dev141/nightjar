@@ -236,6 +236,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public boolean muteAudio;
     /** Mute in background: silence while another app is in front ({@code GameLifecycle.followFocusForAudio}). */
     public boolean muteOnFocusLoss;
+    /** During calls: a call in another app leaves the sound and the microphone on. A phone call always pauses them. */
+    public boolean keepPlayingDuringCalls;
     public boolean dualScreen;
     public String secondScreenResolution = SECOND_SCREEN_NATIVE;
     public boolean audioPassthrough;
@@ -254,6 +256,13 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public static final int MTK_LOW_LATENCY_AUTO = 0;
     public static final int MTK_LOW_LATENCY_BOOST = 1;
     public static final int MTK_LOW_LATENCY_OFF = 2;
+    /** The low-latency flags of AV1 decoders ({@code list_av1_low_latency_mode}). */
+    public static final String AV1_LOW_LATENCY_MODE_PREF_STRING = "list_av1_low_latency_mode";
+    /** Sent, except to a decoder that hung with them ({@link com.limelight.binding.video.VendorKeyHangs}). */
+    public static final int AV1_LOW_LATENCY_AUTO = 0;
+    /** Sent also to a decoder that hung with them in an earlier stream. */
+    public static final int AV1_LOW_LATENCY_ON = 1;
+    public static final int AV1_LOW_LATENCY_OFF = 2;
     /** Lowest-latency direct frame release method ({@code list_low_latency_release_mode}). */
     public static final String LOW_LATENCY_RELEASE_MODE_PREF_STRING = "list_low_latency_release_mode";
     public static final int LOW_LATENCY_RELEASE_STANDARD = 0;
@@ -263,6 +272,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
 
     /** Auto or On while {@link #disableHevcLowLatency} is false; use {@link #hevcLowLatency()}. */
     public int hevcLowLatencyMode;
+    /** {@link #AV1_LOW_LATENCY_AUTO}, ON or OFF. */
+    public int av1LowLatencyMode;
     /** MediaTek tuning profile ({@link #MTK_LOW_LATENCY_AUTO}, BOOST, or OFF). */
     public int mtkLowLatencyMode;
     /** Lowest-latency direct output release method ({@link #LOW_LATENCY_RELEASE_STANDARD} by default). */
@@ -620,6 +631,14 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
         if (prefs.getBoolean(DISABLE_HEVC_LOW_LATENCY_PREF_STRING, false)) return HEVC_LOW_LATENCY_OFF;
         return "on".equals(prefs.getString(HEVC_LOW_LATENCY_MODE_PREF_STRING, "auto")) ?
                 HEVC_LOW_LATENCY_ON : HEVC_LOW_LATENCY_AUTO;
+    }
+
+    /** The low-latency flags of AV1 decoders: Auto by default. */
+    public static int readAv1LowLatencyMode(SharedPreferences prefs) {
+        String value = prefs.getString(AV1_LOW_LATENCY_MODE_PREF_STRING, "auto");
+        if ("on".equals(value)) return AV1_LOW_LATENCY_ON;
+        if ("off".equals(value)) return AV1_LOW_LATENCY_OFF;
+        return AV1_LOW_LATENCY_AUTO;
     }
 
     /** The MediaTek low-latency tuning mode: Auto by default, Boost or Off when opted in. */

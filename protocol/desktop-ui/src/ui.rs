@@ -75,10 +75,13 @@ use crate::stream_types::{
 use crate::strings::{en, tr, trf};
 use crate::theme::*;
 pub use about::SOURCE as ABOUT_SOURCE;
+pub use cards::focus_has_options;
 use cards::*;
 pub(crate) use chrome::{BACK_SIZE, PAGE_TITLE};
 use dialogs::*;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
+pub use home::tip::{TipAction, TipSays, TipView};
+pub use home::tip_flow::{TipPc, TipStream};
 pub use launch_scene::{Failure, settings_line};
 use library::*;
 pub use library::{
@@ -91,7 +94,7 @@ pub use widgets::{Combo, Tone};
 pub(crate) use widgets::{
     DIALOG_MARGIN, ToTop, column, focus_ring, focus_ring_around, glass_behind, group_row,
     lift_shapes, name_for_readers, page_scroll_from, pin_key, pin_slots, primary_button,
-    quiet_button, round_button, row, section, toggle,
+    quiet_button, round_button, row, section, spinner_turn, toggle,
 };
 /// The TV's warning for a stream above what its decoder is known to keep up with.
 pub mod tv_stream {
@@ -169,6 +172,8 @@ pub struct Launcher {
     sleep_asks: u64,
     /// Messages that came while the user was busy with another dialog, shown once it closes.
     queued: std::collections::VecDeque<Dialog>,
+    /// What Add a PC held when "Paste link" closed it, for when the clipboard has no link.
+    typed_address: String,
     settings_return: Screen,
     /// Where Back goes: the screens left by moving forward, with the item that had focus.
     trail: Vec<(Screen, Option<String>)>,
@@ -255,6 +260,8 @@ pub struct Launcher {
     /// Where focus was when Up or Down was last pressed with the setup card on Home: a move from
     /// there across the card stops on its close button.
     setup_card_from: Option<Rect>,
+    /// The stream tip on Home, put here by the app.
+    pub tip: Option<TipView>,
     /// The renderer's Direct3D 11 device, which the PyroWave GPU decoder's settings probe runs on.
     pub gpu_device: Option<usize>,
     pub display: Display,
@@ -414,6 +421,7 @@ impl Launcher {
             pad_back: false,
             sleep_asks: 0,
             queued: Default::default(),
+            typed_address: String::new(),
             settings_return: Screen::Hosts,
             trail: Vec::new(),
             focused_key: None,
@@ -459,6 +467,7 @@ impl Launcher {
             hdr_display_probe: None,
             setup_card_probed: false,
             setup_card_from: None,
+            tip: None,
             gpu_device: None,
             display,
             fullscreen_modes: Vec::new(),
@@ -509,6 +518,7 @@ impl Launcher {
             commands.push(Command::SaveSettings);
         }
         self.sync_look(&ctx, view.hosts);
+        self.drop_presses_for_the_game(&ctx, &view);
         // What had focus before this frame: a TV's arrows go from it (`gui::tv_focus`).
         let focus_before = ctx.memory(|m| m.focused());
         // A TV never leaves nothing focused, or the remote has nothing to move from: egui drops
@@ -712,7 +722,7 @@ impl Launcher {
             self.focus_screen = false;
         }
         let brand = self.top_bar(ui, &view, blocked, &mut commands);
-        self.settle_play(&view, &sources, &mut commands);
+        self.settle_play(&ctx, &view, &sources, &mut commands);
         self.back_slot = None;
         // Every page scrolls whole beneath the chrome, so whatever is revealed rests below it.
         self.scroll_inset = chrome::page_top(&ctx);
@@ -821,6 +831,7 @@ impl Launcher {
         // A page action may just have opened a dialog, after the input check above.
         let centered = self.centered_dialog();
         self.dialogs(&ctx, &view, &mut commands);
+        self.wake_again(&ctx, &commands);
         numpad::show(&ctx);
         // Disabled controls are still readable. Hide the page and its navigation together.
         // The numpad gives focus back to its owner in the very pass that closes it.

@@ -38,7 +38,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Confirmation before a running game closes | Yes | Yes | Yes | |
 | Launch curtain: the game's cover over the stream while it starts | Yes | Yes | Yes | With a PC that offers it. Android keeps its connecting screen up; the desktop draws the cover over the stream. |
 | Quick Suspend: Suspend game and Resume game | Yes | Yes | Yes | On the Control Center's **Controls & PC** tab, with a PC that has Quick Suspend on. |
-| Instant Replay: save a clip, record | Yes | Yes | Yes | On the Control Center's **Quick** tab, with a PC that offers Stream DVR. |
+| Instant Replay: save a clip, record | Yes | Yes | Yes | On the Control Center's **Quick** tab, with a Rubylight PC that has **Instant replay & clips** on. |
 | Wake a sleeping PC from away through a wake relay | Yes | Yes | Yes | Both Android and desktop (Windows, Linux, macOS) can wake an offline PC from away through an enrolled relay with live status, Cancel and Retry. Desktop can also act as the LAN wake relay through **Settings → Streaming → Remote wake relay** (pausing automatically while streaming) or `nightjar wake-relay`. |
 | Continue here: move the running game's stream between devices | Yes | Yes | Yes | Hosts with `session.continue_here`, for a device with View and Launch |
 | Join co-op | Yes | Yes | Yes | |
@@ -130,6 +130,7 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | Wait through network dropouts | Yes | Yes | Yes | |
 | Wi-Fi and link speed reported to the PC | Yes | Yes | Yes | |
 | Stream Doctor: the cause, one-tap fixes with undo, upscaler advice, OEM 60 Hz hints | Yes | Yes | Yes | The PC's stage report needs a PC that offers it (Rubylight); Android 15/16 OEM 60 Hz unlock steps show on Android when a phone clamps high-refresh streams. |
+| Stream tips on Home from this device's own streams, with numbers, undo and a check afterwards | Yes | Yes | Yes | LG TVs measure lost pictures only, so their tips are about the bitrate. A tip about heat needs a system that says when it slows down. |
 | Speed test and PyroWave frame pace | Yes | Yes | Yes | **Settings → Streaming → Connection test** and **Settings → Advanced → PyroWave frame pace**, and both in each PC's settings; with several paired PCs you choose the PC. |
 | Connection test | Yes | Partial | Partial | The desktop's **Connection test** reports ping, jitter and loss and measures the download speed, on PCs that offer the test; it has no network path or delay test. Its **Remote access** check verifies the paired PC over HTTPS. |
 | Test the network after a failed start | Yes | Yes | Yes | Moonlight's port-test server checks whether a firewall blocks the streaming ports. Android also runs the check by itself after some failed connections; the desktop runs it only when you choose it. |
@@ -147,6 +148,7 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | Per-game "Play audio on the PC too" | Yes | Yes | Yes | Per-PC, per-profile and per-game audio routing override without changing the global setting. |
 | Microphone | Yes | Yes | Yes | |
 | Echo cancellation | Yes | Yes | Yes | **Automatic**, **On** or **Off**. Automatic turns it off with headphones. Windows uses its Voice Capture DSP, but a chosen microphone device bypasses it (with a notice); Linux needs the PipeWire or PulseAudio echo-cancel module; macOS records the default microphone without echo cancellation (with a notice). |
+| Pause sound and microphone during a call | Yes | N/A | N/A | A phone call always pauses both. **During calls** keeps them on for calls in other apps, and **Keep playing** does so for one call. Desktop systems have no call state. |
 | Microphone gain | Yes | Yes | Yes | |
 | Noise suppression, automatic gain, microphone button | Yes | No | No | |
 | The PC's night mode and headphone surround | Yes | Yes | Yes | On the Control Center's **Audio** tab, on hosts that offer them. |
@@ -195,6 +197,7 @@ Each sharing feature appears only when the host reports it and allows it for thi
 | Feature | Android | Windows | Linux | Notes |
 | --- | --- | --- | --- | --- |
 | Performance overlay: Compact, Statistics, Debug, host CPU and GPU, the PC's video encoder load | Yes | Yes | Yes | The desktop also shows the host's pipeline frame rates. |
+| This device's battery draw, time left and heat in the statistics; a message when heat slows it down | Yes | Yes | Yes | Windows reports no heat. iPhone and iPad report charge and heat, no watts. [Details](video-and-latency.md#battery-and-heat-of-this-device) |
 | Input latency test, decoder benchmark, timing CSV | Yes | Yes | Yes | The desktop has the latency benchmark page (input latency test and decoder benchmark) and exports statistics and the timing CSV. |
 
 ## Verification on our hardware

@@ -18,14 +18,9 @@ pub const UPGRADE: &str = "rubylight-usbip/1";
 pub const TOKEN_HEADER: &str = "X-Rubylight-Usb-Token";
 
 impl HostClient {
-    /// Opens the USB tunnel for the token of a `TunnelReady`. A refusal is an
-    /// [`Error::Api`]: `usb_disabled`, or `not_found` for an unknown, expired or already used
-    /// token.
-    pub fn open_usb_tunnel(&self, token: &[u8; TOKEN_BYTES]) -> Result<UsbTunnel, Error> {
-        self.open_usb_tunnel_inner(token, None)
-    }
-
-    /// Like [`Self::open_usb_tunnel`], aborted when either this client or `cancel` cancels.
+    /// Opens the USB tunnel for the token of a `TunnelReady`, aborted when either this client or
+    /// `cancel` cancels. A refusal is an [`Error::Api`]: `usb_disabled`, or `not_found` for an
+    /// unknown, expired or already used token.
     pub(crate) fn open_usb_tunnel_cancellable(
         &self,
         token: &[u8; TOKEN_BYTES],
@@ -34,14 +29,6 @@ impl HostClient {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        self.open_usb_tunnel_inner(token, Some(cancel))
-    }
-
-    fn open_usb_tunnel_inner(
-        &self,
-        token: &[u8; TOKEN_BYTES],
-        extra_cancel: Option<&transport::Cancel>,
-    ) -> Result<UsbTunnel, Error> {
         let path = format!("{}{TUNNEL_PATH}", PREFIX.trim_start_matches('/'));
         let target = self.url_target(&path, None);
         let request = Request {
@@ -56,16 +43,12 @@ impl HostClient {
             body_limit: 0,
         };
         let token = super::der::hex_encode(token).to_ascii_lowercase();
-        let upgraded = match extra_cancel {
-            Some(cancel) => super::upgrade::upgrade_with_cancels(
-                &request,
-                &[&self.cancel, cancel],
-                UPGRADE,
-                &[(TOKEN_HEADER, &token)],
-            )?,
-            None => transport::upgrade(&request, &self.cancel, UPGRADE, &[(TOKEN_HEADER, &token)])?,
-        };
-        match upgraded {
+        match transport::upgrade(
+            &request,
+            &[&self.cancel, cancel],
+            UPGRADE,
+            &[(TOKEN_HEADER, &token)],
+        )? {
             Ok(tunnel) => Ok(tunnel),
             Err(response) => Err(error_of(response, &path)),
         }

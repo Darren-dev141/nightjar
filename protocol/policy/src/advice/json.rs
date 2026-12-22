@@ -6,6 +6,7 @@
 //! - `{"do":"answer","id":"...","answer":"accept|not_now|never"}`: `done` is false when the tip is
 //!   no longer the one on show; then nothing may be changed.
 //! - `{"do":"undo"}`: `change` is the way back, or null.
+//! - `{"do":"last_shown"}`: `at` is when a tip was last on the screen, 0 for never. Changes nothing.
 //!
 //! Every call carries `book` (the saved text, or null) and `now` in Unix seconds, and every answer
 //! carries the `book` to save.
@@ -31,12 +32,14 @@ enum What {
     Show { here: Here },
     Answer { id: String, answer: Answer },
     Undo,
+    LastShown,
 }
 
 /// One side in the details, with the value it stands for.
 #[derive(Serialize)]
 struct Line {
-    value: Arg,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<Arg>,
     #[serde(flatten)]
     side: Side,
 }
@@ -51,8 +54,11 @@ struct Tip {
     peer: String,
     template: Template,
     args: Vec<Arg>,
-    from: Arg,
-    to: Arg,
+    /// Absent for a hint without a setting ([`Kind::Router`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<Arg>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<Arg>,
     /// The streams in use first, then those with the suggested value.
     sides: Vec<Line>,
     /// The settings to write.
@@ -62,7 +68,7 @@ struct Tip {
 impl From<Finding> for Tip {
     fn from(finding: Finding) -> Self {
         let sentence = finding.sentence();
-        let (from, to) = finding.change.values();
+        let (from, to) = finding.change.values().unzip();
         let mut sides = vec![Line {
             value: from,
             side: finding.now,
@@ -108,6 +114,7 @@ pub fn call(request: &str) -> String {
             serde_json::json!({"done": book.answer(&id, answer, now)})
         }
         What::Undo => serde_json::json!({"change": book.undo(now)}),
+        What::LastShown => serde_json::json!({"at": book.last_shown()}),
     };
     // A number no JSON can hold never gets in: the meter and the reader both drop it.
     answer["book"] = serde_json::to_string(&book).unwrap_or_default().into();

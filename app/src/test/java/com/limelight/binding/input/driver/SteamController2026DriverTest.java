@@ -479,6 +479,31 @@ public class SteamController2026DriverTest {
         }
     }
 
+    // The controller stops by itself after about 50 ms, so a slower refresh turns a rumble into pulses.
+    @Test
+    public void aLongRumbleIsRefreshedBeforeTheControllerStopsIt() throws Exception {
+        assertTrue(SteamController2026Driver.RUMBLE_REFRESH_MS < 50L);
+        UsbPads.Connection.inputReport = buildInputReport(
+                0, (short) 0, (short) 0, (short) 0, (short) 0, (short) 0, (short) 0,
+                (short) 0, (short) 0, 0, (short) 0, (short) 0, 0, (short) 0, (short) 0, (short) 0);
+        UsbDevice usb = sc26Device("/dev/bus/usb/001/037", SteamController2026Driver.PRODUCT_ID_USB);
+        UsbDeviceConnection conn = Shadow.newInstanceOf(UsbDeviceConnection.class);
+        SteamController2026Driver driver = new SteamController2026Driver(usb, conn, 10, listener);
+        assertTrue(driver.start());
+        try {
+            driver.rumble((short) 0x1234, (short) 0x2345);
+            UsbPads.await(() -> !UsbPads.Connection.outputs.isEmpty());
+            int first = UsbPads.Connection.outputs.size();
+            long startedNs = System.nanoTime();
+            UsbPads.await(() -> UsbPads.Connection.outputs.size() >= first + 10);
+            long averageMs = (System.nanoTime() - startedNs) / 10_000_000L;
+            assertTrue("refreshed every " + averageMs + " ms", averageMs < 80L);
+        } finally {
+            driver.stop();
+            UsbPads.await(() -> UsbPads.Connection.closes.get() == 1);
+        }
+    }
+
     @Test
     public void readLoopFastFailDisconnectExitsCleanlyAndNotifiesRemoved() throws Exception {
         // Leaving inputReport == null causes bulkTransfer to fail fast (-1 in ~4 ms),
@@ -802,6 +827,56 @@ public class SteamController2026DriverTest {
         } finally {
             UsbPads.releaseReads();
         }
+    }
+
+    @Test
+    public void everyControllerOnOnePuckGetsItsOwnDriver() throws Exception {
+        UsbDevice puck = sc26Device("/dev/bus/usb/001/037", SteamController2026Driver.PRODUCT_ID_PUCK);
+        ReflectionHelpers.setField(puck, "mInterfaces", new UsbInterface[]{
+                hidInterface(0, 1, 2, intEndpoint(0x81, 8)),
+                hidInterface(2, 0, 0, intEndpoint(0x83, 64), intEndpoint(0x03, 64)),
+                hidInterface(3, 0, 0, intEndpoint(0x84, 64), intEndpoint(0x04, 64)),
+                hidInterface(4, 0, 0, intEndpoint(0x85, 64), intEndpoint(0x05, 64)),
+                hidInterface(5, 0, 0, intEndpoint(0x86, 64), intEndpoint(0x06, 64)),
+                hidInterface(6, 0, 0, intEndpoint(0x87, 64))});
+        usbManager().addOrUpdateUsbDevice(puck, true);
+        UsbPads.Connection.readGate = new java.util.concurrent.CountDownLatch(1);
+
+        service = Robolectric.buildService(UsbDriverService.class).create();
+        UsbDriverService.UsbDriverBinder binder = (UsbDriverService.UsbDriverBinder) service.get().onBind(new Intent());
+        binder.setListener(listener);
+        binder.start();
+        UsbPads.await(() -> UsbPads.Connection.readsStarted.get() == 4);
+        assertEquals(java.util.Arrays.asList(2, 3, 4, 5), UsbPads.Connection.claimedInterfaceIds);
+
+        List<AbstractController> controllers = new ArrayList<>(
+                ReflectionHelpers.<List<AbstractController>>getField(service.get(), "controllers"));
+        assertEquals(4, controllers.size());
+        byte[] connect = {
+                SteamController2026Driver.WIRELESS_EVENT_REPORT_ID,
+                SteamController2026Driver.WIRELESS_EVENT_CONNECT
+        };
+        // The second and fourth pairing slots, not the first.
+        ((SteamController2026Driver) controllers.get(1)).handleReport(connect, 2);
+        ((SteamController2026Driver) controllers.get(3)).handleReport(connect, 2);
+        UsbPads.await(() -> listener.count("added") == 2);
+        assertNotEquals(controllers.get(1).getControllerId(), controllers.get(3).getControllerId());
+
+        // One of them switched off leaves the other one connected.
+        ((SteamController2026Driver) controllers.get(1)).handleReport(new byte[]{
+                SteamController2026Driver.WIRELESS_EVENT_REPORT_ID,
+                SteamController2026Driver.WIRELESS_EVENT_DISCONNECT
+        }, 2);
+        UsbPads.await(() -> listener.count("removed") == 1);
+        assertTrue(((SteamController2026Driver) controllers.get(3)).isLinked());
+
+        // USB forwarding must wait until every interface is released, not only the last one.
+        UsbDriverService.releaseActiveDevice(puck);
+        assertFalse(UsbDriverService.awaitDeviceRelease(puck, 50));
+        UsbPads.releaseReads();
+        assertTrue(UsbDriverService.awaitDeviceRelease(puck, 5000));
+        assertEquals(4, UsbPads.Connection.releases.get());
+        assertEquals(4, UsbPads.Connection.closes.get());
     }
 
     @Test

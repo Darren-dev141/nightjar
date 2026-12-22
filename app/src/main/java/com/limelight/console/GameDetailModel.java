@@ -88,6 +88,13 @@ public final class GameDetailModel {
                 && (!pc.hasRunningGame() || expected.matchesRunningApp(pc.runningGameId, pc.runningGameUuid));
     }
 
+    /** For a model of a read made just now ({@link RunningGameRead}): why {@code expected} must not be quit, or 0. */
+    @StringRes
+    int quitProblem(NvApp expected, ComputerDetails pc) {
+        if (!libraryRead) return R.string.applist_load_failed;
+        return stillRunning(expected, pc) ? 0 : R.string.library_replace_changed;
+    }
+
     /** Why a host that answers cannot start the game: its library says it is not installed, or not startable. */
     public enum Blocked { NONE, NOT_INSTALLED, NOT_LAUNCHABLE }
 

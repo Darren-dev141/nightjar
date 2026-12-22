@@ -94,9 +94,16 @@ pub(super) fn collect_sc26_candidate(
     });
 }
 
+/// The controller a wireless puck's interface belongs to: it has one interface for each controller
+/// paired to it, at the numbers SDL's `SDL_hidapi_steam_triton.c` (zlib) lists.
+fn puck_controller_interface(info: &HidDeviceInfo) -> Option<i32> {
+    (sc26_hid::is_sc26_puck(info.vid, info.pid) && (2..=5).contains(&info.interface_number))
+        .then_some(info.interface_number)
+}
+
 /// Filters enumerated HID entries to SC26 vendor interfaces and collapses duplicate interfaces
-/// belonging to the same physical device (e.g. Linux hidraw nodes lacking parsed usage pages or
-/// listing multiple collections on the same hidraw path).
+/// belonging to the same physical controller (e.g. Linux hidraw nodes lacking parsed usage pages or
+/// listing multiple collections on the same hidraw path). A puck keeps one per controller.
 pub fn select_sc26_interfaces(devices: Vec<HidDeviceInfo>) -> Vec<HidDeviceInfo> {
     let mut selected: Vec<HidDeviceInfo> = Vec::new();
     for info in devices.into_iter().filter(is_sc26_hid_interface) {
@@ -110,13 +117,28 @@ pub fn select_sc26_interfaces(devices: Vec<HidDeviceInfo>) -> Vec<HidDeviceInfo>
         }
         if let Some(busid) = info.busid.as_deref()
             && let Some(existing) = selected.iter_mut().find(|d| {
-                d.vid == info.vid && d.pid == info.pid && d.busid.as_deref() == Some(busid)
+                d.vid == info.vid
+                    && d.pid == info.pid
+                    && d.busid.as_deref() == Some(busid)
+                    && match (
+                        puck_controller_interface(d),
+                        puck_controller_interface(&info),
+                    ) {
+                        (Some(existing), Some(new)) => existing == new,
+                        _ => true,
+                    }
             })
         {
-            let prefer_new = (info.usage_page == HID_VENDOR_USAGE_PAGE
-                && existing.usage_page != HID_VENDOR_USAGE_PAGE)
-                || (info.usage_page == existing.usage_page
-                    && info.interface_number < existing.interface_number);
+            let existing_slot = puck_controller_interface(existing).is_some();
+            let new_slot = puck_controller_interface(&info).is_some();
+            let prefer_new = if existing_slot != new_slot {
+                new_slot
+            } else {
+                (info.usage_page == HID_VENDOR_USAGE_PAGE
+                    && existing.usage_page != HID_VENDOR_USAGE_PAGE)
+                    || (info.usage_page == existing.usage_page
+                        && info.interface_number < existing.interface_number)
+            };
             if prefer_new {
                 *existing = info;
             }

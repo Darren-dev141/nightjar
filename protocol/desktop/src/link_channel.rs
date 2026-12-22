@@ -10,6 +10,8 @@
 //! checks, on Windows; a Unix socket in `XDG_RUNTIME_DIR` whose peer each side checks elsewhere. Every step has a
 //! time limit, so neither side can hang the other. What arrives is only ever a link for
 //! the window to ask about, and it is never written to the log.
+//!
+//! `control_channel` asks the open windows for their state over channels of the same kind.
 
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
@@ -122,6 +124,11 @@ fn socket_path(
     Some(path)
 }
 
+/// A channel beside the link's, open to this user alone in the same way: `nightjar-ctl-<slot>`.
+pub(crate) fn slot_address(slot: usize) -> Option<os::Address> {
+    os::address().map(|link| os::beside(link, slot))
+}
+
 fn thread(run: impl FnOnce() + Send + 'static) -> Result<(), String> {
     std::thread::Builder::new()
         .name("link-channel".into())
@@ -132,13 +139,19 @@ fn thread(run: impl FnOnce() + Send + 'static) -> Result<(), String> {
 
 // Linux and macOS (unix): single-instance deep-link IPC over Unix domain sockets (iOS stub returns None).
 #[cfg(unix)]
-mod os {
+pub(crate) mod os {
     use super::*;
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
     use std::time::Duration;
+
+    pub type Address = PathBuf;
+
+    pub fn beside(link: PathBuf, slot: usize) -> PathBuf {
+        link.with_file_name(format!("nightjar-ctl-{slot}"))
+    }
 
     /// A sender that does not finish its one line in this time is dropped.
     const PATIENCE: Duration = Duration::from_secs(2);
@@ -314,21 +327,28 @@ mod os {
         peer == Some(me)
     }
 
-    fn send_with(path: &Path, link: &str, require_private_dir: bool) -> bool {
+    fn connect_with(path: &Path, require_private_dir: bool) -> Option<UnixStream> {
         if require_private_dir
             && !path
                 .parent()
                 .is_some_and(|parent| verify_private_dir(parent, current_euid()).is_ok())
         {
-            return false;
+            return None;
         }
-        let Ok(mut conn) = UnixStream::connect(path) else {
-            return false;
-        };
-        with_this_user(&conn)
+        let conn = UnixStream::connect(path).ok()?;
+        (with_this_user(&conn)
             && conn.set_read_timeout(Some(PATIENCE)).is_ok()
-            && conn.set_write_timeout(Some(PATIENCE)).is_ok()
-            && hand_over(&mut conn, link)
+            && conn.set_write_timeout(Some(PATIENCE)).is_ok())
+        .then_some(conn)
+    }
+
+    /// A connection to this user's window at `path`; None when none listens there.
+    pub fn connect(path: &Path) -> Option<UnixStream> {
+        connect_with(path, require_private_parent())
+    }
+
+    fn send_with(path: &Path, link: &str, require_private_dir: bool) -> bool {
+        connect_with(path, require_private_dir).is_some_and(|mut conn| hand_over(&mut conn, link))
     }
 
     pub fn send_to(path: &Path, link: &str) -> bool {
@@ -369,6 +389,14 @@ mod os {
     }
 
     pub fn listen_at(path: &Path, inbox: Arc<Inbox>, wake: Waker) -> Result<(), String> {
+        serve_at(path, move |conn| serve(conn, &inbox, &wake))
+    }
+
+    /// Takes one connection of this user after the other and lets `answer` talk to it.
+    pub fn serve_at(
+        path: &Path,
+        mut answer: impl FnMut(&mut UnixStream) + Send + 'static,
+    ) -> Result<(), String> {
         let bound = bind_at(path, require_private_parent())?;
         thread(move || {
             loop {
@@ -378,11 +406,11 @@ mod os {
                             && conn.set_read_timeout(Some(PATIENCE)).is_ok()
                             && conn.set_write_timeout(Some(PATIENCE)).is_ok()
                         {
-                            serve(&mut conn, &inbox, &wake);
+                            answer(&mut conn);
                         }
                     }
                     Err(e) => {
-                        eprintln!("nightjar: pairing links cannot reach this window: {e}");
+                        eprintln!("nightjar: other starts cannot reach this window: {e}");
                         std::thread::sleep(Duration::from_secs(1));
                     }
                 }
@@ -504,7 +532,7 @@ mod os {
 }
 
 #[cfg(windows)]
-mod os {
+pub(crate) mod os {
     use super::*;
     use std::time::Duration;
     use windows::Win32::Foundation::{
@@ -615,6 +643,12 @@ mod os {
         }
     }
 
+    pub type Address = String;
+
+    pub fn beside(link: String, slot: usize) -> String {
+        format!("{link}-ctl-{slot}")
+    }
+
     /// Each user has their own name.
     pub fn address() -> Option<String> {
         Some(format!(
@@ -636,7 +670,7 @@ mod os {
     }
 
     /// One end of the pipe, opened for overlapped I/O so that every step can give up.
-    struct Conn {
+    pub struct Conn {
         pipe: Owned,
         done: Owned,
     }
@@ -762,12 +796,17 @@ mod os {
         None
     }
 
+    /// A connection to this user's window at `name`; None when none listens there.
+    pub fn connect(name: &str) -> Option<Conn> {
+        let pipe = open(&wide(name))?;
+        User::current()
+            .is_some_and(|user| user.owns(pipe.0))
+            .then(|| Conn::new(pipe).ok())
+            .flatten()
+    }
+
     pub fn send_to(name: &str, link: &str) -> bool {
-        let Some(pipe) = open(&wide(name)) else {
-            return false;
-        };
-        User::current().is_some_and(|user| user.owns(pipe.0))
-            && Conn::new(pipe).is_ok_and(|mut conn| hand_over(&mut conn, link))
+        connect(name).is_some_and(|mut conn| hand_over(&mut conn, link))
     }
 
     /// The pipe, open to this user alone: under the default rules any local account can open it
@@ -821,16 +860,24 @@ mod os {
     }
 
     pub fn listen_at(name: &str, inbox: Arc<Inbox>, wake: Waker) -> Result<(), String> {
-        run(create(name)?, inbox, wake)
+        serve_at(name, move |conn| serve(conn, &inbox, &wake))
     }
 
-    fn run(pipe: Owned, inbox: Arc<Inbox>, wake: Waker) -> Result<(), String> {
+    /// Takes one connection of this user after the other and lets `answer` talk to it.
+    pub fn serve_at(
+        name: &str,
+        answer: impl FnMut(&mut Conn) + Send + 'static,
+    ) -> Result<(), String> {
+        run(create(name)?, answer)
+    }
+
+    fn run(pipe: Owned, mut answer: impl FnMut(&mut Conn) + Send + 'static) -> Result<(), String> {
         let mut conn = Conn::new(pipe).map_err(|e| e.to_string())?;
         thread(move || {
             loop {
                 match conn.accept() {
                     Ok(()) => {
-                        serve(&mut conn, &inbox, &wake);
+                        answer(&mut conn);
                         // A disconnect throws away what the sender has not read yet, the answer
                         // included, and it would open a second window: wait for it to close, within
                         // the time limit of a read.
@@ -840,7 +887,7 @@ mod os {
                     // and only that readies the pipe again.
                     Err(e) if e.raw_os_error() == Some(ERROR_NO_DATA.0 as i32) => {}
                     Err(e) => {
-                        eprintln!("nightjar: pairing links cannot reach this window: {e}");
+                        eprintln!("nightjar: other starts cannot reach this window: {e}");
                         std::thread::sleep(Duration::from_secs(1));
                     }
                 }
@@ -929,7 +976,8 @@ mod os {
             drop(open(&wide(&name)).unwrap());
             let inbox = Arc::new(Inbox::default());
             let wake: Waker = Arc::new(|| {});
-            run(pipe, inbox.clone(), wake).unwrap();
+            let links = inbox.clone();
+            run(pipe, move |conn| serve(conn, &links, &wake)).unwrap();
             let began = Instant::now();
             let mut sent = false;
             while !sent && began.elapsed() < PATIENCE {

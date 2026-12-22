@@ -32,6 +32,10 @@ const DVR_ACTION_READ_TIMEOUT: Duration = Duration::from_secs(125);
 /// Idle read timeout while streaming a saved MP4 clip download.
 const DVR_DOWNLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(35);
 
+/// How long another run's part file may go without a write before it is a leftover. A running
+/// download gives up after [`DVR_DOWNLOAD_IDLE_TIMEOUT`] without data.
+const STALE_PART_AGE: Duration = Duration::from_secs(60 * 60);
+
 static PART_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn validate_clip_id(id: &str) -> Result<(), Error> {
@@ -99,9 +103,58 @@ fn part_path(dest: &Path) -> Result<PathBuf, Error> {
     })
 }
 
+/// Whether `name` is a clip's part file as [`part_path`] names it, made by another process.
+fn is_part_of_another_run(name: &str) -> bool {
+    let Some(fields) = name
+        .strip_prefix('.')
+        .and_then(|name| name.strip_suffix(".part"))
+    else {
+        return false;
+    };
+    let mut fields = fields.rsplitn(3, '.');
+    let mut number = || fields.next().and_then(|field| field.parse::<u64>().ok());
+    let (seq, pid) = (number(), number());
+    let clip = fields.next().unwrap_or_default();
+    seq.is_some()
+        && pid.is_some_and(|pid| pid != u64::from(std::process::id()))
+        && [".mp4", ".mkv", ".webm", ".mp4.part"]
+            .iter()
+            .any(|ext| clip.ends_with(ext))
+}
+
+/// Deletes the part files in `dir` of downloads that ended with their process (the app was closed
+/// or killed, so nothing removed them): each is hidden and up to a whole clip.
+fn sweep_part_files(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(is_part_of_another_run)
+        {
+            continue;
+        }
+        // Not the entry's own metadata: Windows leaves the time in the folder's listing as it was
+        // until the writer closes the file.
+        let stale = std::fs::symlink_metadata(entry.path())
+            .ok()
+            .filter(|meta| meta.is_file())
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|modified| now.duration_since(modified).ok())
+            .is_some_and(|age| age > STALE_PART_AGE);
+        if stale {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn open_part_file(dest: &Path) -> Result<(PathBuf, File), Error> {
     if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
+        sweep_part_files(parent);
     }
     let part = part_path(dest)?;
     let file = OpenOptions::new()
@@ -445,6 +498,50 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    /// Closing the app during a download leaves its part file: the next download removes it, but
+    /// neither one still being written nor any other file in the folder.
+    #[test]
+    fn a_download_removes_the_part_files_of_an_app_that_was_closed() {
+        let dir = temp_test_dir("leftovers");
+        let other_pid = u64::from(std::process::id()) + 1;
+        let old = std::time::SystemTime::now() - 2 * STALE_PART_AGE;
+        let file = |name: String, modified: Option<std::time::SystemTime>| {
+            let path = dir.join(name);
+            let file = File::create(&path).unwrap();
+            if let Some(modified) = modified {
+                file.set_modified(modified).unwrap();
+            }
+            path
+        };
+        let leftovers = [
+            file(format!(".Game-1 (2).mp4.{other_pid}.0.part"), Some(old)),
+            file(format!(".Game-2.webm.{other_pid}.12.part"), Some(old)),
+            file(format!(".clip-3.mp4.part.{other_pid}.1.part"), Some(old)),
+        ];
+        let kept = [
+            file(format!(".Game-4.mp4.{other_pid}.0.part"), None),
+            file(
+                format!(".Game-5.mp4.{}.0.part", std::process::id()),
+                Some(old),
+            ),
+            file("Game-6.mp4".into(), Some(old)),
+            file("Game-7.mp4.part".into(), Some(old)),
+            file(".Game-8.mp4.part".into(), Some(old)),
+            file(format!("Game-9.mp4.{other_pid}.0.part"), Some(old)),
+            file(format!(".notes.txt.{other_pid}.0.part"), Some(old)),
+        ];
+
+        let (part, _file) = open_part_file(&dir.join("Game-10.mp4")).unwrap();
+
+        for path in &leftovers {
+            assert!(!path.exists(), "{}", path.display());
+        }
+        for path in kept.iter().chain([&part]) {
+            assert!(path.exists(), "{}", path.display());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

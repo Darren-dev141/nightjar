@@ -40,6 +40,36 @@ public class AddComputerInputTest {
         }
     }
 
+    /** Paired from here, a PC opens on its games as it does from the list of PCs; a link's own screen leaves to that list. */
+    @Test public void aPcPairedFromHereOpensOnItsGames() {
+        com.limelight.nvstream.http.ComputerDetails classic =
+                addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
+        com.limelight.nvstream.http.ComputerDetails home =
+                com.limelight.nativeapi.NativeApiFixtures.nativeHost("tower", "Tower", true);
+        for (com.limelight.nvstream.http.ComputerDetails pc : java.util.List.of(classic, home)) {
+            for (boolean alone : new boolean[]{false, true}) {
+                try (var controller = Robolectric.buildActivity(Screen.class).setup().visible()) {
+                    Screen activity = controller.get();
+                    org.robolectric.shadows.ShadowActivity screen = org.robolectric.Shadows.shadowOf(activity);
+                    screen.setIsTaskRoot(alone);
+                    com.limelight.computers.HostActions.Callbacks callbacks = ReflectionHelpers.getField(
+                            ReflectionHelpers.getField(activity, "hostActions"), "callbacks");
+                    callbacks.onPaired(pc);
+                    assertTrue(activity.isFinishing());
+                    android.content.Intent next = screen.getNextStartedActivity();
+                    if (alone) {
+                        assertNull(next);
+                        continue;
+                    }
+                    assertEquals((pc == home ? com.limelight.console.ConsoleHomeActivity.class : com.limelight.AppView.class)
+                            .getName(), next.getComponent().getClassName());
+                    if (pc == classic) assertEquals("added", next.getStringExtra(com.limelight.AppView.UUID_EXTRA));
+                    assertNull(screen.getNextStartedActivity());
+                }
+            }
+        }
+    }
+
     @Test public void invalidInputStaysInlineAndEditingClearsTheError() {
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             Screen activity = controller.get();
@@ -280,7 +310,7 @@ public class AddComputerInputTest {
             Screen first = controller.get();
             AddComputerManually.KeptLink kept = new androidx.lifecycle.ViewModelProvider(first)
                     .get(AddComputerManually.KeptLink.class);
-            kept.redeem(com.limelight.nvstream.http.InviteLink.parse(INVITE).text, () -> {
+            kept.redeem(com.limelight.nvstream.http.InviteLink.parse(INVITE).text, ignored -> true, () -> {
                 asked.incrementAndGet();
                 answer.await();
                 return addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
@@ -334,26 +364,41 @@ public class AddComputerInputTest {
                 addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
         AddComputerManually.KeptLink first = new AddComputerManually.KeptLink();
         AddComputerManually.KeptLink second = new AddComputerManually.KeptLink();
-        first.redeem("invite", () -> {
+        first.redeem("invite", ignored -> true, () -> {
             answer.await();
             return pc;
         });
         first.leave();
-        first.redeem("another invite", () -> pc);
+        first.redeem("another invite", ignored -> true, () -> pc);
         java.util.concurrent.Callable<com.limelight.nvstream.http.ComputerDetails> again = () -> {
             throw new AssertionError("asked twice");
         };
-        java.util.concurrent.FutureTask<?> waited = second.redeem("invite", again);
+        java.util.concurrent.FutureTask<?> waited = second.redeem("invite", ignored -> true, again);
         // The first screen is closed only after the second one opened.
         first.leave();
         answer.countDown();
         assertSame(pc, waited.get(5, java.util.concurrent.TimeUnit.SECONDS));
-        assertSame("until the player is told", waited, second.redeem("invite", again));
+        assertSame("until the player is told", waited, second.redeem("invite", ignored -> true, again));
         second.told();
-        assertNotSame(waited, second.redeem("invite", () -> pc));
+        assertNotSame(waited, second.redeem("invite", ignored -> true, () -> pc));
         second.told();
-        first.redeem("another invite", () -> pc);
+        first.redeem("another invite", ignored -> true, () -> pc);
         first.told();
+    }
+
+    /** The PC of a try left with Back was removed since: "It is on your list now" would be wrong. */
+    @Test public void anInviteWhosePcIsGoneIsOpenedAgain() throws Exception {
+        com.limelight.nvstream.http.ComputerDetails pc =
+                addedPc(com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
+        AddComputerManually.KeptLink kept = new AddComputerManually.KeptLink();
+        java.util.concurrent.FutureTask<?> first = kept.redeem("invite", ignored -> true, () -> pc);
+        assertSame(pc, first.get(5, java.util.concurrent.TimeUnit.SECONDS));
+        assertSame("nobody left it", first, kept.redeem("invite", ignored -> false, () -> pc));
+        kept.leave();
+        assertSame("still listed", first, kept.redeem("invite", listed -> listed == pc, () -> pc));
+        kept.leave();
+        assertNotSame(first, kept.redeem("invite", ignored -> false, () -> pc));
+        kept.told();
     }
 
     /** Back, the network repaired, the invite sent again: the answer to the first try is not the answer to this one. */
@@ -392,12 +437,12 @@ public class AddComputerInputTest {
     /** A try that failed while the screen was made again has not been told yet: it is the answer, not a reason to ask. */
     @Test public void aFailureNobodyLeftIsStillTheAnswer() throws Exception {
         AddComputerManually.KeptLink kept = new AddComputerManually.KeptLink();
-        java.util.concurrent.FutureTask<?> failed = kept.redeem("invite", () -> {
+        java.util.concurrent.FutureTask<?> failed = kept.redeem("invite", ignored -> true, () -> {
             throw new java.io.IOException("no network");
         });
         assertThrows(java.util.concurrent.ExecutionException.class,
                 () -> failed.get(5, java.util.concurrent.TimeUnit.SECONDS));
-        assertSame(failed, kept.redeem("invite", () -> null));
+        assertSame(failed, kept.redeem("invite", ignored -> true, () -> null));
         kept.told();
     }
 
@@ -489,6 +534,34 @@ public class AddComputerInputTest {
         }
     }
 
+    /** The saved PC answers there but cannot be matched, so neither the firewall nor the network is to blame. */
+    @Test public void aTypedAddressThatNoLongerMatchesTheSavedPcSaysToRemoveIt() throws Exception {
+        com.limelight.computers.ComputerManagerService manager = new com.limelight.computers.ComputerManagerService();
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            Screen activity = controller.get();
+            java.util.concurrent.CountDownLatch asked = new java.util.concurrent.CountDownLatch(1);
+            ReflectionHelpers.setField(activity, "managerBinder", manager.new ComputerManagerBinder() {
+                @Override public com.limelight.computers.ComputerManagerService.LinkAdd addTypedComputer(
+                        com.limelight.nvstream.http.ComputerDetails details) {
+                    asked.countDown();
+                    return com.limelight.computers.ComputerManagerService.LinkAdd.CERTIFICATE_MISMATCH;
+                }
+            });
+            ReflectionHelpers.callInstanceMethod(activity, "startAddThread");
+            activity.<TextView>findViewById(R.id.hostTextView).setText("pc.local");
+            activity.findViewById(R.id.addPcButton).performClick();
+            assertTrue(asked.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            String words = activity.getString(R.string.pc_another_answers);
+            awaitMessage(words);
+            assertFalse(activity.isFinishing());
+            // Turned before it was read: the screen in its place says it again.
+            android.app.Dialog first = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            controller.recreate();
+            awaitMessage(words);
+            assertNotSame(first, org.robolectric.shadows.ShadowDialog.getLatestDialog());
+        }
+    }
+
     /**
      * Back on "Connecting to the PC" stops the attempt and keeps the screen with its address. A late answer from the
      * attempt, even one that swallowed the interrupt, neither closes the screen nor reports the PC added.
@@ -501,7 +574,8 @@ public class AddComputerInputTest {
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             Screen activity = controller.get();
             ReflectionHelpers.setField(activity, "managerBinder", manager.new ComputerManagerBinder() {
-                @Override public boolean addComputerBlocking(com.limelight.nvstream.http.ComputerDetails details) {
+                @Override public com.limelight.computers.ComputerManagerService.LinkAdd addTypedComputer(
+                        com.limelight.nvstream.http.ComputerDetails details) {
                     asked.countDown();
                     // An answer that comes anyway: the interrupt is swallowed.
                     while (true) {
@@ -512,7 +586,7 @@ public class AddComputerInputTest {
                         }
                     }
                     details.state = com.limelight.nvstream.http.ComputerDetails.State.ONLINE;
-                    return true;
+                    return com.limelight.computers.ComputerManagerService.LinkAdd.ADDED;
                 }
             });
             ReflectionHelpers.callInstanceMethod(activity, "startAddThread");
@@ -654,6 +728,8 @@ public class AddComputerInputTest {
             ReflectionHelpers.callInstanceMethod(controller.get(), "setSubmitting",
                     ReflectionHelpers.ClassParameter.from(boolean.class, false));
             controller.recreate();
+            // Made again while it was away, it is still away: the message waits for the player's return.
+            controller.restart().resume();
             Screen activity = controller.get();
             awaitMessage("It was used already.");
             assertTrue("not sent again", queue(activity).isEmpty());
@@ -666,6 +742,54 @@ public class AddComputerInputTest {
             controller.recreate();
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
             assertFalse("read once is enough", org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing());
+        }
+        LinkGate.reset();
+    }
+
+    /** A second link opens a screen over the first: back on that one, the first link's failure is old news. */
+    @Test public void anOldFailureIsNotTakenForTheAnswerToANewerLink() throws Exception {
+        for (boolean closedMeanwhile : new boolean[] {false, true}) {
+            LinkGate.reset();
+            android.os.Bundle state = new android.os.Bundle();
+            android.os.Bundle secondState = new android.os.Bundle();
+            var first = Robolectric.buildActivity(Screen.class).setup();
+            try {
+                ((TextView) first.get().findViewById(R.id.hostTextView)).setText(INVITE);
+                first.get().findViewById(R.id.addPcButton).performClick();
+                first.get().addFailed("Could not join", "It was used already.");
+                ReflectionHelpers.callInstanceMethod(first.get(), "setSubmitting",
+                        ReflectionHelpers.ClassParameter.from(boolean.class, false));
+                awaitMessage("It was used already.");
+                first.pause().stop().saveInstanceState(state);
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+
+                LinkGate.confirm(LINK);
+                try (var second = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
+                    assertEquals(LINK, queue(second.get()).peek());
+                    second.saveInstanceState(secondState);
+                }
+                if (closedMeanwhile) {
+                    first.destroy();
+                    // Android closed the app: only the saved states are left, and the screen on top comes back first.
+                    LinkGate.reset();
+                    ReflectionHelpers.setStaticField(AddComputerManually.KeptLink.class, "lastRequest", 0L);
+                    try (var second = Robolectric.buildActivity(Screen.class, fromLink()).setup(secondState)) {
+                        assertTrue("asks for nothing new", queue(second.get()).isEmpty());
+                    }
+                }
+                org.robolectric.shadows.ShadowDialog.reset();
+                if (closedMeanwhile) {
+                    first = Robolectric.buildActivity(Screen.class).setup(state);
+                } else {
+                    first.restart().resume();
+                }
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                assertNull(org.robolectric.shadows.ShadowDialog.getLatestDialog());
+                assertNull(((TextInputLayout) first.get().findViewById(R.id.host_input)).getError());
+                assertTrue(queue(first.get()).isEmpty() || !closedMeanwhile);
+            } finally {
+                first.close();
+            }
         }
         LinkGate.reset();
     }
@@ -707,6 +831,28 @@ public class AddComputerInputTest {
             controller.resume();
             assertTrue(activity.isFinishing());
         }
+    }
+
+    /** The player confirmed a link before coming back: the PC found meanwhile must not close the form under it. */
+    @Test public void aConfirmedLinkGoesBeforeAPcFoundInTheBackground() {
+        for (var pairState : new com.limelight.nvstream.http.PairingManager.PairState[] {
+                com.limelight.nvstream.http.PairingManager.PairState.PAIRED,
+                com.limelight.nvstream.http.PairingManager.PairState.NOT_PAIRED}) {
+            LinkGate.reset();
+            try (var controller = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
+                Screen activity = controller.get();
+                controller.pause().stop();
+                activity.addedByAddress(addedPc(pairState));
+                LinkGate.confirm(LINK);
+                controller.restart().resume();
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                assertFalse(pairState + ": the form stays for the link", activity.isFinishing());
+                assertNull(pairState + ": nothing stands in its way",
+                        org.robolectric.shadows.ShadowDialog.getLatestDialog());
+                assertEquals(LINK, queue(activity).peek());
+            }
+        }
+        LinkGate.reset();
     }
 
     @Test public void aPcThatIsPairedAlreadyOnlyClosesTheForm() {

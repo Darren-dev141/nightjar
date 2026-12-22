@@ -50,7 +50,14 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         default void onHeroPlay(HomeModel.GameCard card) {
         }
 
+        /** The hero's Wake up, on a game whose only PC is away: wakes the PC, then starts the game. */
+        default void onHeroWake(HomeModel.GameCard card) {
+        }
+
         default boolean checking(String uuid) { return false; }
+
+        /** The card's running game is another device's: there is nothing of this one to resume. */
+        default boolean runsForOtherDevice(HomeModel.GameCard card) { return false; }
 
         /** The PC shown on a saved game's Check again button. */
         default void onCheckAgain(ComputerDetails pc) { }
@@ -216,11 +223,15 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
     private final class HeroCards implements Listener {
         @Override public boolean checking(String uuid) { return listener.checking(uuid); }
 
+        @Override public boolean runsForOtherDevice(HomeModel.GameCard card) { return listener.runsForOtherDevice(card); }
+
         @Override public void onCheckAgain(ComputerDetails pc) { listener.onCheckAgain(pc); }
 
         @Override public void onHeroPlay(HomeModel.GameCard card) {
             listener.onHeroPlay(card);
         }
+
+        @Override public void onHeroWake(HomeModel.GameCard card) { listener.onHeroWake(card); }
 
         @Override public void onGame(HomeModel.GameCard card) {
             if (hero == null) return;

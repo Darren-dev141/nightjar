@@ -347,6 +347,29 @@ fn microphone_only_is_offered_only_where_the_pc_lets_this_device_start_it() {
     assert!(!offered(Reach::Online, sleep_answer(true)));
 }
 
+/// An LG TV has no files to pick and no microphone; the PC offers both.
+#[test]
+fn a_tv_offers_neither_files_nor_microphone_only_on_a_pc() {
+    let mut f = Frames::with(
+        record("PC", true, false),
+        Reach::Online,
+        Some(mic_only_answer(true)),
+        Vec::new(),
+    );
+    let main = crate::ui::dialogs::HostMenuPage::Main(None);
+    let offered = |f: &Frames| {
+        let options = f.l.menu_options(main, &f.hosts.list[0]);
+        [HostOption::Files, HostOption::MicOnly].map(|o| options.contains(&o))
+    };
+    assert_eq!(offered(&f), [true; 2]);
+    f.l.tv = true;
+    assert_eq!(offered(&f), [false; 2]);
+    assert!(
+        f.l.menu_options(main, &f.hosts.list[0])
+            .contains(&HostOption::OpenLibrary)
+    );
+}
+
 // ---- A PC's details page. ----
 
 /// The details page says what the remote test tells the user, not how it works, and has no
@@ -474,6 +497,14 @@ fn the_details_page_shows_shared_folders_and_co_op_once_the_native_read_offers_t
     info_lands(&mut f.hosts, id, native_info());
     f.settle();
     assert_eq!(rows(&f), [true; 2], "the next poll keeps them");
+    f.l.tv = true;
+    f.settle();
+    assert_eq!(
+        rows(&f),
+        [false, true],
+        "a TV has no files to share: {:?}",
+        f.drawn
+    );
     // A host without the native API: no rows, even with a native read from before.
     let mut f = Frames::with(
         record("uid", true, false),
@@ -617,6 +648,46 @@ fn the_details_page_lists_co_op_sessions_only_where_the_pc_offers_them_and_joins
 }
 
 #[test]
+fn a_sections_browser_takes_the_focus_of_the_button_that_opened_it_and_gives_it_back() {
+    use crate::coop_page::tests::{Fake, waker};
+    use crate::hosts::tests::{NATIVE_EXTRAS, native_caps, native_info, native_lands};
+    let mut f = Frames::with(
+        record("uid", true, false),
+        Reach::Online,
+        Some(native_info()),
+        Vec::new(),
+    );
+    f.size = vec2(1280.0, 12000.0);
+    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
+    let id = f.hosts.list[0].id;
+    native_lands(&mut f.hosts, id, native_caps(NATIVE_EXTRAS, true));
+    f.l.open(Screen::HostDetails(id));
+    f.l.restore_key = Some("coop".into());
+    f.settle();
+    assert!(focus_shows(&f, "Show sessions"));
+    let commands = f.press(Key::Enter);
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Coop(pc) if *pc == id))
+    );
+    f.l.coop.open(id, Arc::new(Fake::default()), waker());
+    for _ in 0..500 {
+        f.settle();
+        if f.l.coop.state_for(id).is_some_and(|open| !open.loading) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    f.settle();
+    assert!(focus_shows(&f, "Refresh"), "{:?}", f.l.focused_key);
+    f.press(Key::ArrowRight);
+    assert!(focus_shows(&f, "Close"));
+    f.press(Key::Enter);
+    assert!(focus_shows(&f, "Show sessions"), "{:?}", f.l.focused_key);
+}
+
+#[test]
 fn focus_on_the_web_ui_moves_to_the_check_when_the_pc_goes_away() {
     let mut f = details(Reach::Online, "SUNSHINE_SERVER_FREE", RUBYLIGHT);
     let id = f.hosts.list[0].id;
@@ -742,6 +813,48 @@ fn the_remote_check_runs_shows_its_measurements_and_errors_verbatim() {
             .any(|t| t.starts_with("The paired PC could not be verified."))
     );
     assert!(!shows(&f, "Relay (DERP)"), "the last check's route is gone");
+}
+
+#[test]
+fn a_pcs_page_says_before_leaving_home_whether_it_is_ready_for_playing_away() {
+    use nightjar_policy::away::{Advice, Readiness};
+    let mut f = details(Reach::Online, "MJOLNIR_STATE_FREE", "");
+    let says = |f: &Frames, words: &str| f.drawn.iter().any(|t| t.contains(words));
+    for (readiness, words) in [
+        (Readiness::Ready, "Ready to play away from home"),
+        (Readiness::TurnOnHere, "that’s off on this device"),
+        (Readiness::TurnOnPc, "All settings › Network"),
+        (Readiness::ConnectAtHome, "once on your home network"),
+        (Readiness::NotOffered, "such as Tailscale"),
+    ] {
+        f.hosts.list[0].away_readiness = Some(readiness);
+        f.settle();
+        assert!(says(&f, words), "{words}: {:?}", f.drawn);
+    }
+    // From another network what to do now comes first, but not the advice to open this page.
+    f.hosts.list[0].reach = Reach::Offline;
+    f.hosts.list[0].away_readiness = Some(Readiness::Ready);
+    f.hosts.list[0].away_advice = Some(Advice::PcSilent);
+    f.settle();
+    assert!(says(&f, "didn’t answer over the internet") && !says(&f, "Ready to play"));
+    f.hosts.list[0].away_readiness = Some(Readiness::TurnOnPc);
+    f.hosts.list[0].away_advice = Some(Advice::SetUpAtHome);
+    f.settle();
+    assert!(says(&f, "All settings › Network") && !says(&f, "Once you’re home"));
+}
+
+#[test]
+fn a_check_over_the_internet_names_that_path_and_not_a_missing_vpn_route() {
+    let mut f = details(Reach::Online, "MJOLNIR_STATE_FREE", "");
+    let id = f.hosts.list[0].id;
+    f.hosts.list[0].path_override = Some(nightjar_policy::internet_path::InternetPath::Punched);
+    let probe = FakeProbe::answering(relay_check());
+    f.l.remote
+        .start(id, probe.clone(), "uid".into(), Arc::new(|| {}));
+    probe.release();
+    finish_check(&mut f);
+    assert!(shows(&f, "Internet (direct path)"), "{:?}", f.drawn);
+    assert!(!shows(&f, "Relay (DERP)") && !f.drawn.iter().any(|t| t.starts_with("Tailscale")));
 }
 
 /// With two PCs' pages on the trail (PC 1's details, PC 2's games, PC 2's details), Settings
@@ -1259,4 +1372,173 @@ fn connection_test_judges_configured_stream_mode_bitrate() {
         expected > baseline_1080p60,
         "4K120 bitrate ({expected}) must exceed 1080p60 ({baseline_1080p60})"
     );
+}
+
+/// One clip on the PC; deletions are counted.
+struct OneClip(std::sync::Mutex<Vec<String>>);
+
+impl DvrClipSource for OneClip {
+    fn list(
+        &self,
+        _limit: u32,
+        _cursor: Option<&str>,
+    ) -> Result<rubylight_native_api::dvr::ClipList, String> {
+        use rubylight_native_api::dvr::{ClipKind, ClipList, ClipSummary};
+        Ok(ClipList {
+            clips: vec![ClipSummary {
+                id: "clip-1".into(),
+                app_title: "Racing Game".into(),
+                created_unix_ms: 1_764_158_400_000,
+                duration_ms: 30_000,
+                width: 1920,
+                height: 1080,
+                fps: 60.0,
+                codec: "hevc".into(),
+                hdr: false,
+                container: "mp4".into(),
+                size_bytes: 42_000_000,
+                kind: ClipKind::Replay,
+                recovered: false,
+            }],
+            next_cursor: None,
+            quota_used_bytes: 42_000_000,
+            quota_limit_bytes: 20_000_000_000,
+        })
+    }
+    fn download(
+        &self,
+        _id: &str,
+        dest: &std::path::Path,
+        _progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(std::path::PathBuf, u64), String> {
+        Ok((dest.to_path_buf(), 42_000_000))
+    }
+    fn delete(&self, id: &str) -> Result<(), String> {
+        self.0.lock().unwrap().push(id.to_owned());
+        Ok(())
+    }
+    fn cancel(&self) {}
+}
+
+/// The host's page with [`OneClip`] listed.
+fn clips_page() -> (Frames, u64, Arc<OneClip>) {
+    use crate::hosts::tests::{native_caps, native_info, native_lands};
+    let mut f = Frames::with(
+        record("uid", true, false),
+        Reach::Online,
+        Some(native_info()),
+        Vec::new(),
+    );
+    f.size = vec2(1280.0, 6000.0);
+    let id = f.hosts.list[0].id;
+    let mut caps = native_caps(&["stream.dvr", "stream.dvr.download"], false);
+    caps.capabilities.permissions.host_control = true;
+    native_lands(&mut f.hosts, id, caps);
+    f.l.open(Screen::HostDetails(id));
+    let clips = Arc::new(OneClip(Default::default()));
+    f.l.dvr_clips.open(
+        id,
+        clips.clone(),
+        Ok(std::path::PathBuf::from("clips")),
+        Arc::new(|| {}),
+    );
+    settle_until(&mut f, "Racing Game");
+    (f, id, clips)
+}
+
+/// The clips answer from a thread of their own.
+fn settle_until(f: &mut Frames, text: &str) {
+    for _ in 0..200 {
+        f.settle();
+        if shows(f, text) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("{text} in {:?}", f.drawn);
+}
+
+/// A path is no use to a player: the saved clip's folder opens from there, where the device has a
+/// file manager.
+#[test]
+fn a_saved_clip_offers_its_folder() {
+    let (mut f, id, _) = clips_page();
+    assert!(!shows(&f, "Open folder"));
+    let clip = f.l.dvr_clips.state_for(id).unwrap().clips[0].clone();
+    f.l.dvr_clips.save_clip(id, &clip);
+    settle_until(&mut f, "Open folder");
+    let button = f
+        .placed
+        .iter()
+        .rfind(|(text, ..)| text == "Open folder")
+        .map(|placed| placed.1)
+        .unwrap();
+    let commands = f.click_at(button.center(), egui::PointerButton::Primary);
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::ShowFolder(dir) if dir == std::path::Path::new("clips")))
+    );
+    f.l.tv = true;
+    f.settle();
+    assert!(!shows(&f, "Open folder"), "a TV has no file manager");
+}
+
+/// iOS shows a saved clip in the Files app only: Share takes it to Photos or a message.
+#[test]
+fn a_saved_clip_can_be_shared_on_an_iphone_only() {
+    for ios in [true, false] {
+        let (mut f, ..) = clips_page();
+        f.l.ios = ios;
+        f.settle();
+        assert!(!shows(&f, "Share"), "nothing is saved yet");
+        click_text(&mut f, "Save to device");
+        for _ in 0..200 {
+            f.settle();
+            if f.drawn.iter().any(|t| t.starts_with("Saved clip to ")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(shows(&f, "Share"), ios, "{:?}", f.drawn);
+        if ios {
+            let commands = click_text(&mut f, "Share");
+            assert!(
+                matches!(&commands[..], [Command::ShareFile(path)]
+                    if path.ends_with("Racing Game-clip-1.mp4")),
+                "the saved file"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_second_press_on_delete_does_not_lose_the_clip() {
+    let (mut f, _, clips) = clips_page();
+    f.ctx.enable_accesskit();
+    f.settle();
+    let delete = f
+        .access
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some("Delete") && n.description() == Some("Racing Game"))
+        .unwrap_or_else(|| panic!("Delete says which clip: {:?}", f.drawn))
+        .0;
+    f.frame(vec![egui::Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Focus,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: delete,
+            data: None,
+        },
+    )]);
+    f.settle();
+    assert!(focus_shows(&f, "Delete"));
+    f.press(Key::Enter);
+    assert!(shows(&f, "Confirm delete") && focus_shows(&f, "Cancel"));
+    f.press(Key::Enter);
+    assert!(!shows(&f, "Confirm delete") && focus_shows(&f, "Delete"));
+    assert!(clips.0.lock().unwrap().is_empty());
 }

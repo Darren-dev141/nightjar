@@ -1,2 +1,2 @@
 ## en
-- Workstation’s picture no longer stays smeared after a network hiccup.
+- On Android, Workstation’s picture no longer stays smeared after a network hiccup.

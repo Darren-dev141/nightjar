@@ -512,7 +512,116 @@ public class PadNamedPresetsTest extends ModernControllerHarness {
             assertEquals(key, byId, PadNamedPresets.savedGameKey(app, "pc", "uuid", "uuid", 1));
             prefsStore.edit().putString(key.replace(byId, byUuid).replace(byId.length() + ":" + byUuid,
                     byUuid.length() + ":" + byUuid), "saved").commit();
-            assertEquals(key, byUuid, PadNamedPresets.savedGameKey(app, "pc", "", "uuid", 1));
+            assertEquals(key, byUuid, PadNamedPresets.savedGameKey(app, "pc", "uuid", "uuid", 1));
+            assertEquals("each start keeps its own", byId, PadNamedPresets.savedGameKey(app, "pc", "", "uuid", 1));
+        }
+        // A portrait layout made from the PC's list hides no landscape one made from Home.
+        prefsStore.edit().clear().putString(PadLayoutKeys.key(true, byId), "landscape")
+                .putString(PadLayoutKeys.key(false, byUuid), "portrait").commit();
+        assertEquals(byId, PadNamedPresets.savedGameKey(app, "pc", "", "uuid", 1));
+        prefsStore.edit().clear().commit();
+    }
+
+    /** What a player takes away for a game must not come back from the name the other start saved it under. */
+    @Test public void takingAGamesLayoutAwayTakesItFromBothNames() {
+        Context app = RuntimeEnvironment.getApplication();
+        SharedPreferences prefsStore = store();
+        String byUuid = com.limelight.binding.input.TouchLayout.profileKey("pc", "uuid", 1);
+        String byId = com.limelight.binding.input.TouchLayout.profileKey("pc", null, 1);
+        String model = "usb:045e:028e";
+        PadNamedPresets.Entry racing = PadNamedPresets.create(prefsStore, "Racing", true, scaledFace(1.4f));
+        String text = scaledFace(1.2f).serialize();
+        boolean landscape = app.getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        for (String way : List.of("save for all games", "forget")) {
+            for (String game : List.of(byUuid, byId)) {
+                if (way.equals("forget")) {
+                    prefsStore.edit().putString(PadControllerLayouts.key(true, model, game), text)
+                            .putString(PadControllerLayouts.key(false, model, game), text)
+                            .putString(PadNamedPresets.padGamePresetKey(game, model), racing.id).commit();
+                } else {
+                    prefsStore.edit().putString(PadLayoutKeys.key(landscape, game), text).commit();
+                }
+            }
+            ModernController mc = new ModernController(frame.getContext(), frame, sink, prefs, byUuid, byId);
+            if (way.equals("forget")) {
+                mc.setControllers(java.util.Collections.singletonList(new String[] {model, "Pad"}));
+                mc.forgetControllerLayout();
+            } else {
+                mc.save(scaledFace(1f), false);
+            }
+            for (String key : prefsStore.getAll().keySet()) {
+                assertFalse(way + ": " + key, PadNamedPresets.ofGame(key, byUuid) || PadNamedPresets.ofGame(key, byId));
+            }
+            mc.destroy();
+        }
+        prefsStore.edit().clear().commit();
+    }
+
+    /** Unbinding a preset in a start from the PC's list must not cost the layouts made from Home. */
+    @Test public void unbindingAPresetKeepsTheLayoutsUnderTheOtherName() {
+        Context app = RuntimeEnvironment.getApplication();
+        SharedPreferences prefsStore = store();
+        String byUuid = com.limelight.binding.input.TouchLayout.profileKey("pc", "uuid", 1);
+        String byId = com.limelight.binding.input.TouchLayout.profileKey("pc", null, 1);
+        PadNamedPresets.Entry racing = PadNamedPresets.create(prefsStore, "Racing", true, scaledFace(1.4f));
+        String landscape = scaledFace(1.2f).serialize();
+        String portrait = scaledFace(0.9f).serialize();
+        String single = scaledFace(0.8f).serialize();
+        prefsStore.edit().putString(PadLayoutKeys.key(true, byId), landscape)
+                .putString(PadLayoutKeys.key(false, byId), portrait)
+                .putString(PadLayoutKeys.legacyKey(byId), single).commit();
+        assertTrue(PadNamedPresets.bindToGame(prefsStore, byUuid, racing.id));
+        assertTrue(PadNamedPresets.bindToGame(prefsStore, byId, racing.id));
+
+        ModernController mc = new ModernController(frame.getContext(), frame, sink, prefs, byUuid, byId);
+        mc.startEditing();
+        findEditor().toggleGamePresetBinding(racing.id);
+        mc.finishEditing(true);
+        mc.destroy();
+
+        assertNull(PadNamedPresets.boundPresetForGame(prefsStore, byUuid));
+        assertNull(PadNamedPresets.boundPresetForGame(prefsStore, byId));
+        assertEquals(landscape, prefsStore.getString(PadLayoutKeys.key(true, byId), null));
+        assertEquals(portrait, prefsStore.getString(PadLayoutKeys.key(false, byId), null));
+        assertEquals(single, prefsStore.getString(PadLayoutKeys.legacyKey(byId), null));
+        assertEquals("the list shows them from now on", byId,
+                PadNamedPresets.savedGameKey(app, "pc", "uuid", "uuid", 1));
+        prefsStore.edit().clear().commit();
+    }
+
+    /** A layout or preset for this game replaces the controller's here; the other name's were never on screen. */
+    @Test public void aNewLayoutForThisGameKeepsTheControllersLayoutUnderTheOtherName() {
+        SharedPreferences prefsStore = store();
+        String byUuid = com.limelight.binding.input.TouchLayout.profileKey("pc", "uuid", 1);
+        String byId = com.limelight.binding.input.TouchLayout.profileKey("pc", null, 1);
+        String model = XBOX[0];
+        String text = scaledFace(1.2f).serialize();
+        for (boolean preset : new boolean[] {false, true}) {
+            prefsStore.edit().clear().commit();
+            PadNamedPresets.Entry racing = PadNamedPresets.create(prefsStore, "Racing", true, scaledFace(1.4f));
+            for (String game : List.of(byUuid, byId)) {
+                prefsStore.edit().putString(PadControllerLayouts.key(true, model, game), text)
+                        .putString(PadControllerLayouts.key(false, model, game), text)
+                        .putString(PadNamedPresets.padGamePresetKey(game, model), racing.id).commit();
+            }
+            ModernController mc = new ModernController(frame.getContext(), frame, sink, prefs, byUuid, byId);
+            mc.setControllers(connected(XBOX));
+            if (preset) {
+                mc.startEditing();
+                findEditor().toggleGamePresetBinding(racing.id);
+                mc.finishEditing(true);
+                assertEquals(racing.id, PadNamedPresets.boundPresetForGame(prefsStore, byUuid));
+            } else {
+                mc.save(scaledFace(1f), true);
+            }
+            mc.destroy();
+            for (boolean landscape : new boolean[] {true, false}) {
+                assertFalse(prefsStore.contains(PadControllerLayouts.key(landscape, model, byUuid)));
+                assertEquals(text, prefsStore.getString(PadControllerLayouts.key(landscape, model, byId), null));
+            }
+            assertFalse(prefsStore.contains(PadNamedPresets.padGamePresetKey(byUuid, model)));
+            assertEquals(racing.id, prefsStore.getString(PadNamedPresets.padGamePresetKey(byId, model), null));
         }
         prefsStore.edit().clear().commit();
     }

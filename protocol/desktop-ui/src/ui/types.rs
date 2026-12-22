@@ -14,6 +14,8 @@ pub enum HubConflictChoice {
 }
 
 pub enum Command {
+    /// The player's answer to Home's stream tip.
+    Tip(super::TipAction),
     /// The game a cold start goes on to, chosen in its menu; None takes it back.
     OpenOnStart(Option<crate::config::OpenGame>),
     /// "Start Nightjar when I sign in".
@@ -191,6 +193,8 @@ pub enum Command {
     SaveHotkeys,
     ImportShortcuts,
     ExportShortcuts,
+    /// Show the folder a saved clip went to in the file manager.
+    ShowFolder(std::path::PathBuf),
     /// Show the folder with Nightjar's log files in the file manager.
     OpenLogs,
     /// Settings → App → Check for updates now: GitHub's latest release, asked once, now.
@@ -265,6 +269,8 @@ pub enum Command {
     AddHost(String),
     /// Add PC from a pairing link on the clipboard.
     AddFromClipboard,
+    /// iPhone and iPad: add PC from a QR code the camera reads. Add PC stays open behind it.
+    ScanQr,
     Unpair(u64),
     Remove(u64),
     Refresh(u64),
@@ -304,6 +310,8 @@ pub enum Command {
     OpenFiles(u64),
     /// Show the system's file dialog for files to send from the open Files page.
     ChooseFiles,
+    /// iPhone and iPad: offer a file saved here to other apps (the system's share sheet).
+    ShareFile(std::path::PathBuf),
     /// The PIN screen let a start through (or unlocked the app): the start that waited goes on.
     PinPassed,
     /// The PIN screen for a stream start was cancelled: the start that waited is dropped.
@@ -423,6 +431,8 @@ impl Screen {
 
 pub enum Dialog {
     None,
+    /// "Why?" of Home's stream tip (`home::tip`).
+    TipReason,
     AddHost {
         text: String,
         error: Option<String>,
@@ -505,6 +515,8 @@ pub enum Dialog {
     ConfirmReplace {
         app: String,
         running: String,
+        /// The device `running` plays on, when that is another one.
+        played_on: Option<String>,
     },
     /// `name` runs on `device`: move it here, stream it here too, or neither. `join`: the PC makes
     /// the second stream a guest of `device`, which lets it in first, so the button says Join.

@@ -1,6 +1,10 @@
 //! Focus changes between the SDL event pump and the next launcher frame.
 
-use super::{dispatch_launcher_focus, launcher_gamepad_input_allowed, window_input_focused};
+use super::helpers::window_input_focused;
+use super::{
+    dispatch_launcher_focus, launcher_focus_after_stream, launcher_gamepad_input_allowed,
+    needs_launcher_focus,
+};
 use crate::gui::{self, Gui, Scale};
 use egui::{Key, Pos2, Rect, Vec2};
 use sdl3_sys::everything::*;
@@ -62,6 +66,36 @@ fn unfocused_launcher_rejects_mouse_and_trackpad_clicks_before_same_batch_gain()
     );
 }
 
+/// After a fold iPhone Duo can leave the app in front without the focus, and nothing in the launcher
+/// takes it back: 8.0.1 went on taking taps there.
+#[test]
+fn an_iphone_launcher_takes_taps_without_the_focus() {
+    for kind in [
+        SDL_EVENT_FINGER_DOWN,
+        SDL_EVENT_FINGER_MOTION,
+        SDL_EVENT_FINGER_UP,
+        SDL_EVENT_MOUSE_BUTTON_DOWN,
+        SDL_EVENT_KEY_DOWN,
+    ] {
+        assert!(!needs_launcher_focus(kind, true), "{:#x}", kind.0);
+        assert!(needs_launcher_focus(kind, false), "{:#x}", kind.0);
+    }
+}
+
+/// The player reads the list beside another window and turns the wheel over it.
+#[test]
+fn an_unfocused_launcher_still_scrolls_under_the_pointer() {
+    let mut gui = Gui::new();
+    dispatch(&mut gui, SDL_EVENT_WINDOW_FOCUS_LOST);
+    dispatch(&mut gui, SDL_EVENT_MOUSE_WHEEL);
+    assert!(!gui.window_focused());
+    assert!(
+        gui.take_events()
+            .iter()
+            .any(|e| matches!(e, egui::Event::MouseWheel { .. }))
+    );
+}
+
 #[test]
 fn launcher_focus_cancels_queued_keys_until_gain() {
     let mut gui = Gui::new();
@@ -118,6 +152,22 @@ fn launcher_focus_after_stream_follows_the_window_without_another_gain_event() {
         );
         assert!(events.contains(&egui::Event::WindowFocused(focused)));
     }
+}
+
+/// A Wayland seat without a keyboard never focuses the window, and never says so either.
+#[test]
+fn a_touch_screen_without_a_keyboard_still_works_the_launcher_after_a_stream() {
+    let away = SDL_WindowFlags(0);
+    assert!(!launcher_focus_after_stream(away, true));
+    assert!(launcher_focus_after_stream(SDL_WINDOW_INPUT_FOCUS, true));
+    let mut gui = Gui::new();
+    gui.set_launcher_focus(launcher_focus_after_stream(away, false));
+    dispatch(&mut gui, SDL_EVENT_MOUSE_BUTTON_DOWN);
+    assert!(
+        gui.take_events()
+            .iter()
+            .any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }))
+    );
 }
 
 fn frame(gui: &mut Gui, ui: impl FnMut(&mut egui::Ui)) {

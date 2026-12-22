@@ -71,13 +71,13 @@ fn hevc() -> Setup {
     }
 }
 
-/// Four streams with HEVC, `gain` ms sooner, then four with AV1.
+/// Five evenings with HEVC, `gain` + 0.5 ms sooner, then five with AV1.
 fn two_codecs(gain: f32) -> Vec<Record> {
-    let hevc = (0..4).map(|day| Record {
+    let hevc = (0..5).map(|day| Record {
         shown_ms: Some(14. - gain + day as f32 * 0.1),
         ..stream(day, hevc())
     });
-    let av1 = (4..8).map(|day| Record {
+    let av1 = (5..10).map(|day| Record {
         shown_ms: Some(14. + day as f32 * 0.1),
         ..stream(day, setup())
     });
@@ -95,13 +95,13 @@ fn a_clearly_sooner_codec_is_named_with_its_numbers() {
     let finding = book.peek(&here(), now).unwrap();
     assert_eq!((finding.kind, finding.change), (Kind::Sooner, TO_HEVC));
     assert_eq!(finding.id, "sooner:av1>hevc");
-    assert_eq!(finding.now.streams, 4);
-    assert_eq!(finding.other.unwrap().streams, 4);
-    assert!((finding.gain - 3.4).abs() < 0.05, "{}", finding.gain);
+    assert_eq!(finding.now.streams, 5);
+    assert_eq!(finding.other.unwrap().streams, 5);
+    assert!((finding.gain - 3.5).abs() < 0.05, "{}", finding.gain);
     let english = finding.in_english();
     assert_eq!(
         english.what,
-        "On this device, HEVC pictures are shown 3.4 ms sooner than AV1."
+        "On this device, HEVC pictures are shown 3.5 ms sooner than AV1."
     );
     assert_eq!(english.suggestion, "HEVC instead of AV1");
     assert!(english.tried);
@@ -115,11 +115,11 @@ fn too_little_too_unclear_or_too_different_says_nothing() {
         assert_eq!(book.peek(&here(), now), None, "{why}");
     };
     silent(Vec::new(), "no streams");
-    silent(two_codecs(3.)[1..].to_vec(), "three streams on one side");
+    silent(two_codecs(3.)[1..].to_vec(), "four evenings on one side");
     silent(two_codecs(1.), "one millisecond");
     let change = |change: fn(&mut Record)| {
         let mut records = two_codecs(3.);
-        records.iter_mut().take(4).for_each(change);
+        records.iter_mut().take(5).for_each(change);
         records
     };
     silent(change(|r| r.seconds = 299), "short streams");
@@ -160,7 +160,7 @@ fn a_change_by_hand_or_a_missing_codec_silences_the_advice() {
 #[test]
 fn h264_is_never_suggested_for_its_delay_alone() {
     let mut records = two_codecs(5.);
-    for record in &mut records[..4] {
+    for record in &mut records[..5] {
         record.setup.codec = Codec::H264;
     }
     let (book, now) = book(records);
@@ -173,9 +173,9 @@ fn a_steadier_frame_rate_is_named() {
         fps: 120,
         ..setup()
     };
-    let records = (0..4)
+    let records = (0..5)
         .map(|day| stream(day, Setup { fps: 90, ..fast }))
-        .chain((4..8).map(|day| Record {
+        .chain((5..10).map(|day| Record {
             uneven: Some(70 + day as u16),
             ..stream(day, fast)
         }));
@@ -226,6 +226,21 @@ fn loss_that_a_lower_bitrate_did_not_cure_is_not_put_down_to_the_bitrate() {
         record
     });
     let (book, now) = book(less.chain((2..6).map(lossy)));
+    assert_eq!(book.peek(&here(), now), None);
+}
+
+#[test]
+fn one_bad_evening_is_not_a_problem_however_many_streams_it_had() {
+    let evening = (0..6).map(|hour| Record {
+        ended: START + 4 * DAY + hour * 3600,
+        ..lossy(0)
+    });
+    let clean = (0..4).map(|day| Record {
+        lossy: Some(0),
+        room_kbps: None,
+        ..lossy(day)
+    });
+    let (book, now) = book(clean.chain(evening));
     assert_eq!(book.peek(&here(), now), None);
 }
 
@@ -366,6 +381,37 @@ fn mobile_data_is_never_told_to_use_more() {
     assert_eq!(book.peek(&here(), now), None);
 }
 
+#[test]
+fn a_router_that_leaves_its_channel_is_named_whatever_the_settings_are() {
+    let scanned = |day: u64, seen: bool| Record {
+        router_scan_ms: seen.then_some(5_000 + day as u32),
+        ..stream(day, if day % 2 == 0 { setup() } else { hevc() })
+    };
+    let (mut often, now) = book((0..5).map(|day| scanned(day, day != 1)));
+    let finding = often.show(&here(), now).unwrap();
+    assert_eq!(
+        (finding.kind, finding.change),
+        (Kind::Router, Change::Router)
+    );
+    assert_eq!((finding.now.troubled, finding.now.streams), (4, 5));
+    let english = finding.in_english();
+    assert!(english.what.contains("every 5 seconds"), "{}", english.what);
+    assert_eq!(english.evidence, ["seen in 4 of the last 5 streams"]);
+    // There is no change to check: it is read and comes back once, later.
+    assert!(often.answer(&finding.id, Answer::Accept, now));
+    assert_eq!(often.checking(), None);
+    assert_eq!(often.peek(&here(), now), None);
+
+    let (seldom, now) = book((0..5).map(|day| scanned(day, day > 1)));
+    assert_eq!(seldom.peek(&here(), now), None, "three evenings");
+    let (wired, now) = book((0..5).map(|day| {
+        let mut record = scanned(day, true);
+        record.place.link = Link::Wired;
+        record
+    }));
+    assert_eq!(wired.peek(&here(), now), None);
+}
+
 /// A book whose HEVC advice was accepted, then streams with HEVC shown after `after` ms.
 fn accepted(after: f32, streams: u64) -> (Book, u64) {
     let (mut book, now) = book(two_codecs(3.));
@@ -387,20 +433,20 @@ fn accepted(after: f32, streams: u64) -> (Book, u64) {
 
 #[test]
 fn a_kept_promise_is_quiet_and_a_missed_one_offers_the_way_back() {
-    let (kept, now) = accepted(11.5, 3);
+    let (kept, now) = accepted(11.5, 4);
     assert_eq!(kept.checking(), None);
     assert_eq!(kept.peek(&here(), now + 4 * DAY), None);
 
-    let (early, now) = accepted(14.2, 2);
+    let (early, now) = accepted(14.2, 3);
     assert!(early.checking().is_some());
     assert_eq!(early.peek(&here(), now), None);
 
-    let (mut missed, now) = accepted(14.2, 3);
+    let (mut missed, now) = accepted(14.2, 4);
     let finding = missed.show(&here(), now).unwrap();
     assert!(finding.missed);
     assert_eq!(finding.change, TO_HEVC.back());
     assert_eq!(finding.setup.codec, Codec::Hevc);
-    assert!((finding.gain - 0.35).abs() < 0.06, "{}", finding.gain);
+    assert!((finding.gain - 0.5).abs() < 0.06, "{}", finding.gain);
     assert_eq!(
         finding.in_english().what,
         "HEVC did not bring what was expected here. Go back to AV1?"
@@ -408,7 +454,7 @@ fn a_kept_promise_is_quiet_and_a_missed_one_offers_the_way_back() {
     assert!(missed.answer(&finding.id, Answer::Accept, now));
     // Back on AV1 with the same old records: HEVC is settled.
     let mut later = now;
-    for day in 4..10 {
+    for day in 5..12 {
         later = now + day * DAY;
         missed.add(
             Record {
@@ -424,7 +470,7 @@ fn a_kept_promise_is_quiet_and_a_missed_one_offers_the_way_back() {
 #[test]
 fn a_gain_that_loses_pictures_was_no_gain() {
     let (mut book, now) = accepted(11., 0);
-    for day in 1..=3 {
+    for day in 1..=4 {
         let record = Record {
             ended: now + day * DAY,
             shown_ms: Some(11.),
@@ -433,7 +479,7 @@ fn a_gain_that_loses_pictures_was_no_gain() {
         };
         book.add(record, now + day * DAY);
     }
-    assert!(book.peek(&here(), now + 3 * DAY).unwrap().missed);
+    assert!(book.peek(&here(), now + 4 * DAY).unwrap().missed);
 }
 
 #[test]
@@ -505,14 +551,17 @@ fn an_answer_to_something_no_longer_shown_changes_nothing() {
     let (mut book, now) = book(two_codecs(3.));
     let before = book.clone();
     assert!(!book.answer("sooner:av1>hevc", Answer::Accept, now));
+    let _ = book.peek(&here(), now);
+    assert_eq!(book.last_shown(), 0, "read, not shown");
     let _ = book.show(&here(), now);
+    assert_eq!(book.last_shown(), now);
     assert!(!book.answer("sooner:hevc>av1", Answer::Accept, now));
     assert_eq!(before.checking(), book.checking());
 }
 
 #[test]
 fn a_book_survives_saving_and_reading() {
-    for (book, now) in [accepted(14.2, 3), accepted(11., 1), book(two_codecs(3.))] {
+    for (book, now) in [accepted(14.2, 4), accepted(11., 1), book(two_codecs(3.))] {
         let text = serde_json::to_string(&book).unwrap();
         let read = Book::read(&text, |text| serde_json::from_str(text).ok());
         assert_eq!(read, book);
@@ -546,6 +595,7 @@ fn every_sentence_has_a_place_for_each_value() {
         (Template::RoomWifi, 2),
         (Template::Room, 2),
         (Template::Missed, 2),
+        (Template::Router, 1),
     ] {
         assert_eq!(
             template.english().matches("{}").count(),

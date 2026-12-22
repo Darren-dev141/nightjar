@@ -244,7 +244,8 @@ final class MediaCodecVsyncPacer {
         if (cache != null && cache.framePacing == pacing && cache.vrr == vrr && cache.local == local) {
             return cache.uses;
         }
-        boolean uses = FramePacingPolicy.usesPyroWaveDisplayClock(pacing, vrr, local);
+        // The presenter's mode is set before the first call and stays for the stream.
+        boolean uses = r.usesPyroWaveDisplayClock();
         pyroClockCache = new PyroClockCache(pacing, vrr, local, uses);
         return uses;
     }

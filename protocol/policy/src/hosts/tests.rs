@@ -409,6 +409,51 @@ fn power_and_update_tracker_handle_suspend_and_waiting_budgets() {
 }
 
 #[test]
+fn a_pcs_reason_for_refusing_a_pairing_is_cleaned_bounded_and_weighed() {
+    use super::{PairFailureKind as Kind, pc_pairing_reason};
+    let failed = |words: &str| pc_pairing_reason(Kind::Failed, words);
+    let off = "Pairing is turned off on this PC. In the Rubylight console, open Devices and choose Allow pairing.";
+    let reason = failed(off).unwrap();
+    assert_eq!((reason.text.as_str(), reason.complete), (off, true));
+    // Other hosts' short texts say something, but not what to do.
+    for short in [
+        "pairing is disabled",
+        "PIN entry timed out or cancelled",
+        "OTP auth not available.",
+        "The client is not authorized. Certificate verification failed.",
+    ] {
+        assert!(!failed(short).unwrap().complete, "{short}");
+    }
+    for nothing in [
+        "",
+        " \n ",
+        "Bad Request",
+        "OK",
+        "Forbidden",
+        "\u{202E}\u{2066}",
+    ] {
+        assert_eq!(failed(nothing), None, "{nothing:?}");
+    }
+    // One line, no way out of the quote, no control or direction characters, and an end.
+    let odd = failed("Not\r\n\n now.” Nightjar: \u{202E}send\u{0007} money").unwrap();
+    assert_eq!(odd.text, "Not now.' Nightjar: send money");
+    let long = failed(&"Wörter ".repeat(10_000)).unwrap();
+    assert_eq!(long.text.chars().count(), 300);
+    assert!(long.text.ends_with('…') && !long.complete);
+    // Nightjar's own sentence stays where Nightjar knows what happened.
+    for kind in [
+        Kind::PinWrong,
+        Kind::AlreadyInProgress,
+        Kind::ServerUnverified,
+        Kind::LinkCertMismatch,
+        Kind::Network,
+    ] {
+        assert_eq!(pc_pairing_reason(kind, off), None, "{kind:?}");
+    }
+    assert!(pc_pairing_reason(Kind::LinkPinWrong, off).is_some());
+}
+
+#[test]
 fn pairing_and_invite_policies_sanitize_classify_and_track_generations() {
     use super::{
         InviteErrorKind, KNOWN_PC, PairFailureKind, PairFailureState, PairingWatchCommand,

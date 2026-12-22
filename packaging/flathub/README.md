@@ -23,7 +23,8 @@ What follows from that:
 - **There is no Flathub manifest in this repository, on purpose.** A person has to write it. SOURCE-BUILD.md was researched with AI and contains no manifest text. Flathub allows AI for research, but the line to "AI-assisted" is theirs to draw, so ask them if in doubt.
 - **Do not copy** `protocol/desktop/packaging/linux/flatpak/io.github.ramazankara.nightjar.yml.in` unless you know that no AI wrote it.
 - **Write the pull request, commit messages and replies yourself**, including the reasons for the permissions.
-- **Nightjar itself has to be disclosed.** Parts of its code, documentation, translations, metainfo and the update script were written with AI. Reviewers "may reject a submission, including without further review, based on the extent or role of generated material". This is the largest risk, and no packaging work removes it.
+- **Do not ask an AI agent to review the pull request.** "Submitters must not request AI-agent reviews."
+- **Nightjar itself has to be disclosed.** Parts of its code, documentation, translations, metainfo and the update script were written with AI. Reviewers "may reject a submission, including without further review, based on the extent or role of generated material". This is the largest risk beside Nightjar's age (below), and no packaging work removes either.
 
 Asking first costs little: open an issue at [flathub/flathub](https://github.com/flathub/flathub/issues) or ask in their Matrix room, describe how Nightjar is developed, and ask whether a submission makes sense.
 
@@ -35,16 +36,16 @@ Asking first costs little: open an issue at [flathub/flathub](https://github.com
 | Runtimes "must be the latest version at that time of submission" | 26.08 today; our own bundle uses 25.08 |
 | Permissions "must be kept to an absolute minimum", and a portal is mandatory where one fits | The most likely discussion. [Permissions](SOURCE-BUILD.md#permissions) |
 | No "Low quality, automated or machine-generated or mixed translations" | Written about the English texts. Most of our other languages are machine-assisted ([Translations](../../docs/TRANSLATIONS.md)), so say so |
-| "A meaningful history of development", tagged stable releases | The repository is public since October 2026 and has tagged releases |
+| "Applications that have only existed for a very short period of time will generally not be accepted" | **At risk.** The public repository dates from 7 October 2026. It has tagged releases and users, and builds on much older projects; exceptions are decided case by case |
 | App ID must match the repository, verified by the repository's owner | `io.github.ramazankara.nightjar` matches `github.com/RamazanKara/nightjar` |
-| Metainfo and desktop file come from the app's own repository | Complete, see below |
+| Metainfo and desktop file come from the app's own repository | They pass validation. The [quality guidelines](https://docs.flathub.org/docs/for-app-authors/metainfo-guidelines/quality-guidelines), which are optional, also ask for window frames in the pictures, windows of at most 1000x700, and notes for every release |
 | No source code or binaries in the submission | Only the manifest and `cargo-sources.json` |
 
 A `flathub.json` is not needed: Flathub builds x86_64 and aarch64 by default.
 
 ## Before the submission
 
-1. **Release** a stable version whose tag contains this folder's metainfo changes. Add its `<release>` entry with date and one or two sentences to `protocol/desktop/packaging/linux/io.github.ramazankara.nightjar.metainfo.xml` before tagging. Nothing does this automatically, and stores show the newest entry as the version.
+1. **Release** a stable version whose tag contains this folder's metainfo changes. The release scripts add its `<release>` entry with date and link to `protocol/desktop/packaging/linux/io.github.ramazankara.nightjar.metainfo.xml`; add one or two sentences about the release to it before tagging. Stores show the newest entry as the version.
 2. **Check the pictures.** The screenshots point to the tag `v8.0.1`. If the interface changed, point them to a tag with new pictures. The packaged icon is still the amber bird while the app shows the ruby one; decide which it should be, then choose the two `<branding>` colors to match. They are a proposal made for the amber icon.
 3. **Fork** [flathub/flathub](https://github.com/flathub/flathub/fork) with "Copy the master branch only" unticked, and create a branch from `new-pr`.
 4. **Write** `io.github.ramazankara.nightjar.yml` in it by hand, with the facts in [SOURCE-BUILD.md](SOURCE-BUILD.md).

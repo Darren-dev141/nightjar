@@ -442,6 +442,7 @@ pub(super) fn draw_advanced_sections(
                             calibrate: true,
                         });
                     }
+                    links.push((PACE_TEST_LINK, button.clone()));
                     action = Some(button);
                 } else if !online {
                     action = Some(offline(ui));

@@ -239,6 +239,8 @@ pub fn set_backup(backup: Backup) {
     let _ = BACKUP.set(backup);
 }
 
+const TIPS_FILE: &str = "tips.json";
+
 /// The files worth keeping a copy of: the pairing identity, the PC list and what the player set up.
 /// Recents, window placement and the like are left to be rebuilt.
 pub const BACKED_UP_FILES: &[&str] = &[
@@ -522,6 +524,25 @@ impl Store {
             }
         }
         self.write(&path, &value)
+    }
+
+    /// Notes that the Control Center was opened once and leaves the other settings as the file has
+    /// them: another Nightjar may have changed them since this one read them.
+    pub fn note_control_center_opened(&self) -> std::io::Result<()> {
+        let path = self.dir.join("settings.json");
+        let mut saved = match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str::<serde_json::Value>(&text)?,
+            // Nothing was saved yet: the defaults, with their version.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                serde_json::to_value(Settings::default())?
+            }
+            Err(e) => return Err(e),
+        };
+        let Some(map) = saved.as_object_mut() else {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        };
+        map.insert("control_center_opened".into(), true.into());
+        self.write(&path, &saved)
     }
 
     pub fn profiles(&self) -> Profiles {
@@ -930,6 +951,28 @@ impl Store {
 
     pub fn save_open_play(&self, state: &OpenPlayState) -> std::io::Result<()> {
         self.write(&self.dir.join("open_play.json"), state)
+    }
+
+    /// The stream tips' summaries and answers. A damaged file is an empty one.
+    pub fn tips(&self) -> crate::tips::Tips {
+        std::fs::read_to_string(self.dir.join(TIPS_FILE))
+            .map(|text| crate::tips::Tips::read(&text))
+            .unwrap_or_default()
+    }
+
+    pub fn save_tips(&self, tips: &crate::tips::Tips) -> std::io::Result<()> {
+        self.write(&self.dir.join(TIPS_FILE), tips)
+    }
+
+    /// "Stream tips" was turned off: nothing of them stays.
+    pub fn delete_tips(&self) -> std::io::Result<()> {
+        if self.read_only {
+            return Ok(());
+        }
+        match std::fs::remove_file(self.dir.join(TIPS_FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
     }
 
     /// The displays an earlier run found not refreshing on present (`stream::scan_sync`).

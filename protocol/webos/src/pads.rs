@@ -14,10 +14,13 @@ use nightjar_core::input::InputQueue;
 use nightjar_core::input::packets::{button, capability, motion_type, mouse_button, touch_event};
 use nightjar_desktop_config::config::{AnalogScrolling, Settings};
 use nightjar_desktop_config::gamepad_types::{
-    CTYPE_NINTENDO, CTYPE_PS, CTYPE_UNKNOWN, CTYPE_XBOX, MAX_PADS, Mapping, PadSettings, Report, clickpad,
-    host_buttons, quit_mask,
+    CTYPE_NINTENDO, CTYPE_PS, CTYPE_UNKNOWN, CTYPE_XBOX, MAX_PADS, Mapping, PadSettings, Report,
+    arrival_capabilities_for, clickpad, drops_motion_and_touchpad_for, host_buttons, quit_mask,
 };
 use nightjar_desktop_config::pads_view::{PadBrand, PadEntry, PadsView};
+use nightjar_desktop_config::strings::{tr, trf};
+use nightjar_desktop_ui::nav_repeat;
+use nightjar_policy::controller::resolve_emulated_controller;
 use nightjar_policy::controllers::Controllers;
 use nightjar_policy::rumble::{self, RumbleFeel};
 
@@ -247,6 +250,9 @@ struct Pad {
     sent_as: u8,
     key: String,
     mapping: Mapping,
+    /// The controller it plays as on the PC (`CTYPE_*`, unknown: its own kind): Emulated controller,
+    /// else its mapping's Connect as.
+    connect_as: u8,
     raw: Raw,
     raw_buttons: u32,
     raw_axes: [i16; 6],
@@ -262,6 +268,7 @@ struct Pad {
     /// with engage/release hysteresis so diagonal tilts do not oscillate between axes.
     stick_nav: [i8; 2],
     motors: Motors,
+    trigger_motors: Motors,
 }
 
 /// What a controller's motors were last told. The PC says once that they run and once that they
@@ -308,6 +315,15 @@ impl Pad {
         }
     }
 
+    /// The kind the PC is told.
+    fn arrival_kind(&self) -> u8 {
+        if self.connect_as == CTYPE_UNKNOWN {
+            self.detected_kind()
+        } else {
+            self.connect_as
+        }
+    }
+
     fn has_touchpad_click(&self) -> bool {
         matches!(self.controller.kind, pad::TYPE_PS3 | pad::TYPE_PS4 | pad::TYPE_PS5)
             || self.controller.buttons & (1 << pad::TOUCHPAD) != 0
@@ -318,7 +334,10 @@ impl Pad {
             *raw = (self.raw_buttons, self.raw_axes);
         }
         let state = self.mapping.apply(self.raw_buttons, self.raw_axes, settings);
-        let buttons = if self.mapping.emulates_clickpad(self.has_touchpad_click()) {
+        let buttons = if self
+            .mapping
+            .emulates_clickpad_for(self.has_touchpad_click(), self.connect_as)
+        {
             clickpad(state.buttons, &mut self.clickpad_swallowed)
         } else {
             state.buttons
@@ -361,6 +380,8 @@ pub struct Pads {
     motion: bool,
     disable_rumble: bool,
     rumble_feel: RumbleFeel,
+    /// Emulated controller's kind (`CTYPE_*`), unknown with Automatic.
+    forced_ctype: u8,
 }
 
 impl Default for Pads {
@@ -380,6 +401,7 @@ impl Default for Pads {
             motion: false,
             disable_rumble: false,
             rumble_feel: RumbleFeel::default(),
+            forced_ctype: CTYPE_UNKNOWN,
         }
     }
 }
@@ -399,9 +421,11 @@ impl Pads {
         self.motion = settings.controller_motion;
         self.disable_rumble = settings.disable_rumble;
         self.rumble_feel = settings.rumble_feel;
+        self.forced_ctype = resolve_emulated_controller(&settings.emulated_controller, false).1;
         let one_player = self.controllers == Controllers::OnePlayer;
         for pad in self.pads.values_mut() {
             pad.sent_as = if one_player { 0 } else { pad.index };
+            pad.connect_as = pad.mapping.effective_connect_as(self.forced_ctype);
             if self.guide_hold.is_none() && matches!(pad.guide, Guide::Held(_) | Guide::Opened) {
                 pad.guide = Guide::Up;
             }
@@ -412,6 +436,7 @@ impl Pads {
     pub fn set_mappings(&mut self, mappings: BTreeMap<String, Mapping>) {
         for pad in self.pads.values_mut() {
             pad.mapping = mappings.get(&pad.key).cloned().unwrap_or_default();
+            pad.connect_as = pad.mapping.effective_connect_as(self.forced_ctype);
         }
         self.mappings = mappings;
     }
@@ -466,6 +491,7 @@ impl Pads {
         let name = controller.name.clone();
         let instance_id = controller.instance_id;
         let mapping = self.mappings.get(&key).cloned().unwrap_or_default();
+        let connect_as = mapping.effective_connect_as(self.forced_ctype);
         let sent_as = if self.controllers == Controllers::OnePlayer { 0 } else { index };
         self.pads.insert(
             instance_id,
@@ -475,6 +501,7 @@ impl Pads {
                 sent_as,
                 key,
                 mapping,
+                connect_as,
                 raw: Raw::default(),
                 raw_buttons: 0,
                 raw_axes: [0; 6],
@@ -488,6 +515,7 @@ impl Pads {
                 contacts: Vec::new(),
                 stick_nav: [0, 0],
                 motors: Motors::default(),
+                trigger_motors: Motors::default(),
             },
         );
         Some((name, instance_id))
@@ -532,8 +560,14 @@ impl Pads {
         }
     }
 
-    fn sends(&self) -> bool {
+    /// Whether controllers play on the PC: not with Controllers Off.
+    pub fn sends(&self) -> bool {
         self.controllers != Controllers::Off
+    }
+
+    /// Whether the player has only the remote, and most games need more ([`Controllers::misses_one`]).
+    pub fn misses_one(&self) -> bool {
+        self.controllers.misses_one(self.pads.len())
     }
 
     pub fn count(&self) -> usize {
@@ -589,9 +623,15 @@ impl Pads {
     /// Stops rumble on every connected controller (when opening the Control Center or ending a
     /// stream).
     pub fn stop_rumble(&mut self, sdl: &Sdl) {
-        for pad in self.pads.values_mut().filter(|p| p.controller.rumble) {
+        for pad in self.pads.values_mut() {
             pad.motors = Motors::default();
-            pad.controller.rumble(sdl, 0, 0);
+            pad.trigger_motors = Motors::default();
+            if pad.controller.rumble {
+                pad.controller.rumble(sdl, 0, 0);
+            }
+            if pad.controller.trigger_rumble {
+                pad.controller.rumble_triggers(sdl, 0, 0);
+            }
         }
     }
 
@@ -618,7 +658,7 @@ impl Pads {
             return;
         };
         let c = &pad.controller;
-        let kind = pad.mapping.arrival_type(pad.detected_kind());
+        let kind = pad.arrival_kind();
         let mut supported = 0u32;
         for (i, flag) in nightjar_desktop_config::gamepad_types::BUTTON_MAP.iter().enumerate() {
             if c.buttons & (1 << i) != 0 {
@@ -632,6 +672,12 @@ impl Pads {
         if c.rumble {
             caps |= capability::RUMBLE;
         }
+        if c.trigger_rumble {
+            caps |= capability::TRIGGER_RUMBLE;
+        }
+        if c.led {
+            caps |= capability::RGB_LED;
+        }
         if c.touchpads > 0 {
             caps |= capability::TOUCHPAD;
         }
@@ -644,7 +690,7 @@ impl Pads {
         if motion && c.gyro {
             caps |= capability::GYRO;
         }
-        let caps = pad.mapping.arrival_capabilities(caps);
+        let caps = arrival_capabilities_for(caps, pad.connect_as);
         if c.vendor != 0 {
             let _ = queue.send_controller_identity(pad.sent_as, c.vendor, c.product);
         }
@@ -828,7 +874,7 @@ impl Pads {
             pad.touchpad.touch(kind, (touchpad, finger), x, y, queue);
             return;
         }
-        if !sends || pad.mapping.drops_motion_and_touchpad() {
+        if !sends || drops_motion_and_touchpad_for(pad.connect_as) {
             return;
         }
         let contact = (touchpad as u8, finger as u32);
@@ -856,7 +902,7 @@ impl Pads {
         let Some(pad) = self.pads.get(&event.controller_which()) else {
             return;
         };
-        if pad.mapping.drops_motion_and_touchpad() {
+        if drops_motion_and_touchpad_for(pad.connect_as) {
             return;
         }
         let (sensor, [x, y, z]) = event.controller_sensor();
@@ -884,7 +930,7 @@ impl Pads {
             _ => return,
         };
         for pad in self.pads.values().filter(|p| u16::from(p.sent_as) == number) {
-            let on = rate_hz != 0 && !pad.mapping.drops_motion_and_touchpad();
+            let on = rate_hz != 0 && !drops_motion_and_touchpad_for(pad.connect_as);
             if !pad.controller.set_sensor(sdl, sensor, on) && on {
                 crate::logf!("controller {}: motion sensor {sensor} did not start", pad.index);
             }
@@ -972,11 +1018,15 @@ impl Pads {
         let (left, right, start) =
             PadBrand::mouse_toast_labels(self.pads.values().map(Pad::brand), self.settings.swap);
         match (active, self.mouse_emulation) {
-            (true, true) => format!(
-                "Controller mouse enabled. {left}/{right} click; D-pad scrolls. Hold {start} to return to gamepad."
+            (true, true) => trf(
+                "Controller mouse enabled. {}/{} click; D-pad scrolls. Hold {} to return to gamepad.",
+                &[&left, &right, &start],
             ),
-            (true, false) => format!("Controller mouse enabled. {left}/{right} click; D-pad scrolls."),
-            (false, _) => "Controller mouse disabled.".to_owned(),
+            (true, false) => trf(
+                "Controller mouse enabled. {}/{} click; D-pad scrolls.",
+                &[&left, &right],
+            ),
+            (false, _) => tr("Controller mouse disabled.").to_owned(),
         }
     }
 
@@ -1013,6 +1063,17 @@ impl Pads {
         }
     }
 
+    /// Whether a D-pad button or the stick direction `stick_nav` last gave is still held.
+    pub fn nav_held(&self, instance_id: i32, input: nav_repeat::Input) -> bool {
+        self.pads.get(&instance_id).is_some_and(|pad| match input {
+            nav_repeat::Input::Button(b) => b < 21 && pad.raw_buttons & (1 << b) != 0,
+            nav_repeat::Input::Axis(axis, positive) => {
+                let slot = usize::from(axis == pad::AXIS_LEFTY);
+                pad.stick_nav[slot] == if positive { 1 } else { -1 }
+            }
+        })
+    }
+
     /// Rumble the host asked for on gamepad `number`, shaped by the Vibration setting.
     pub fn rumble(&mut self, sdl: &Sdl, number: u16, low: u16, high: u16) {
         if !rumble::allows(self.disable_rumble) {
@@ -1029,11 +1090,52 @@ impl Pads {
         }
     }
 
+    /// [`Self::rumble`] for the motors in the triggers, where the controller has them.
+    pub fn rumble_triggers(&mut self, sdl: &Sdl, number: u16, left: u16, right: u16) {
+        if !rumble::allows(self.disable_rumble) {
+            return;
+        }
+        let feel = self.rumble_feel;
+        let (left, right) = (rumble::shape(left, feel), rumble::shape(right, feel));
+        for pad in self
+            .pads
+            .values_mut()
+            .filter(|p| u16::from(p.sent_as) == number && p.controller.trigger_rumble)
+        {
+            pad.trigger_motors.set(left, right, Instant::now());
+            pad.controller.rumble_triggers(sdl, left, right);
+        }
+    }
+
+    /// The colour a game gives gamepad `number`'s light.
+    pub fn set_led(&self, sdl: &Sdl, number: u16, rgb: [u8; 3]) {
+        let shown = |p: &&Pad| u16::from(p.sent_as) == number && p.controller.led;
+        for pad in self.pads.values().filter(shown) {
+            pad.controller.set_led(sdl, rgb);
+        }
+    }
+
+    /// The controller test's pulse, as strong as on the desktop, on the controller with `key` or the
+    /// first one; false when it has no motors to run.
+    pub fn test_rumble(&self, sdl: &Sdl, key: Option<&str>, feel: RumbleFeel) -> bool {
+        const PULSE_MS: u32 = 220;
+        let (low, high) = (rumble::shape(0x7000, feel), rumble::shape(0xB000, feel));
+        self.pads
+            .values()
+            .find(|p| key.is_none_or(|key| p.key == key))
+            .is_some_and(|p| {
+                p.controller.rumble && p.controller.rumble_for(sdl, low, high, PULSE_MS)
+            })
+    }
+
     /// Keeps a rumble going that the PC has not ended yet.
     pub fn keep_rumbling(&mut self, sdl: &Sdl, now: Instant) {
         for pad in self.pads.values_mut() {
             if let Some((low, high)) = pad.motors.due(now) {
                 pad.controller.rumble(sdl, low, high);
+            }
+            if let Some((left, right)) = pad.trigger_motors.due(now) {
+                pad.controller.rumble_triggers(sdl, left, right);
             }
         }
     }
@@ -1054,6 +1156,8 @@ mod tests {
                 product: 0,
                 kind: 0,
                 rumble: false,
+                trigger_rumble: false,
+                led: false,
                 buttons: 0,
                 triggers: false,
                 accel: false,
@@ -1064,6 +1168,7 @@ mod tests {
             sent_as: 0,
             key: format!("test:{instance_id}"),
             mapping: Mapping::default(),
+            connect_as: CTYPE_UNKNOWN,
             raw: Raw::default(),
             raw_buttons: 0,
             raw_axes: [0; 6],
@@ -1080,6 +1185,7 @@ mod tests {
             contacts: Vec::new(),
             stick_nav: [0, 0],
             motors: Motors::default(),
+            trigger_motors: Motors::default(),
         }
     }
 
@@ -1095,6 +1201,41 @@ mod tests {
                 (number, mask, buttons)
             })
             .collect()
+    }
+
+    #[test]
+    fn the_emulated_controller_decides_over_the_mapping_until_the_stream_ends() {
+        let mut pads = Pads::default();
+        let mut pad = test_pad(1, 0, 0);
+        pad.controller.kind = pad::TYPE_XBOXONE;
+        pads.pads.insert(1, pad);
+        let mapping = Mapping {
+            connect_as: CTYPE_NINTENDO,
+            ..Mapping::default()
+        };
+        pads.set_mappings(BTreeMap::from([("test:1".to_owned(), mapping)]));
+        let kind = |pads: &Pads| pads.pads[&1].arrival_kind();
+        assert_eq!(kind(&pads), CTYPE_NINTENDO, "the mapping's Connect as");
+
+        let game = Settings {
+            emulated_controller: "playstation".into(),
+            ..Settings::default()
+        };
+        pads.configure(&game);
+        assert_eq!(kind(&pads), CTYPE_PS);
+        assert!(!drops_motion_and_touchpad_for(pads.pads[&1].connect_as));
+
+        pads.configure(&Settings {
+            emulated_controller: "xbox".into(),
+            ..Settings::default()
+        });
+        assert_eq!(kind(&pads), CTYPE_XBOX);
+        assert!(drops_motion_and_touchpad_for(pads.pads[&1].connect_as));
+
+        pads.configure(&Settings::default());
+        assert_eq!(kind(&pads), CTYPE_NINTENDO);
+        pads.set_mappings(BTreeMap::new());
+        assert_eq!(kind(&pads), CTYPE_XBOX, "its own kind");
     }
 
     #[test]
@@ -1140,6 +1281,26 @@ mod tests {
         pads.button(&mut queue, 2, pad::B, true);
         let reports = drain_controller_reports(&mut queue);
         assert_eq!(reports.last().map(|r| r.2), Some(button::B as u16));
+    }
+
+    #[test]
+    fn a_menu_direction_counts_as_held_until_it_is_let_go() {
+        use nav_repeat::Input;
+        let mut pads = Pads::default();
+        pads.pads.insert(1, test_pad(1, 0, 0));
+        assert!(!pads.nav_held(1, Input::Button(pad::DPAD_DOWN)));
+        pads.observe_button(1, pad::DPAD_DOWN, true);
+        assert!(pads.nav_held(1, Input::Button(pad::DPAD_DOWN)));
+        pads.observe_button(1, pad::DPAD_DOWN, false);
+        assert!(!pads.nav_held(1, Input::Button(pad::DPAD_DOWN)));
+
+        assert!(pads.stick_nav(1, pad::AXIS_LEFTY, 30_000).is_some());
+        assert!(pads.nav_held(1, Input::Axis(pad::AXIS_LEFTY, true)));
+        assert!(!pads.nav_held(1, Input::Axis(pad::AXIS_LEFTY, false)));
+        assert!(!pads.nav_held(1, Input::Axis(pad::AXIS_LEFTX, true)));
+        pads.stick_nav(1, pad::AXIS_LEFTY, 0);
+        assert!(!pads.nav_held(1, Input::Axis(pad::AXIS_LEFTY, true)));
+        assert!(!pads.nav_held(2, Input::Button(pad::DPAD_DOWN)));
     }
 
     #[test]

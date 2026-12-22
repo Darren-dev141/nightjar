@@ -307,9 +307,10 @@ pub fn try_poll_ip_with_client(
                     message: Some("Host uniqueid mismatch".into()),
                 });
             }
+            // After a refusal the reply came over HTTP, whose PairStatus proves nothing.
             let should_clear_cert = has_pinned_cert
                 && should_clear_cert_on_unpair(
-                    info.paired,
+                    info.paired && path == InfoPath::Pinned,
                     matches!(path, InfoPath::Plain),
                     !matches!(path, InfoPath::CertificateMismatch),
                 );

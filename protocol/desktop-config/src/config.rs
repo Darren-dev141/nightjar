@@ -9,6 +9,7 @@ mod host;
 mod migrate;
 mod override_fields;
 mod profiles;
+mod start_bitrate;
 mod store;
 
 #[cfg(test)]
@@ -31,6 +32,7 @@ pub use defaults_gen::{
 pub use enums::*;
 pub use host::*;
 pub use profiles::*;
+pub use start_bitrate::*;
 #[cfg(test)]
 use store::HOTKEYS_FILE;
 pub use store::*;
@@ -225,6 +227,9 @@ pub struct Settings {
     /// hints, and stutter popups (Android's `checkbox_disable_warnings`). On by default; manual
     /// Stream Doctor in the Control Center remains available on demand.
     pub hide_connection_warnings: bool,
+    /// "Stream tips": keeps a small summary of each stream on this device and suggests a setting
+    /// that did better here (`crate::tips`). Off deletes the summaries.
+    pub stream_tips: bool,
     /// Client roaming (Experimental): keep the stream when this device changes networks, with a
     /// Rubylight PC that supports it. On by default.
     pub client_roaming: bool,

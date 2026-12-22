@@ -87,6 +87,8 @@ pub struct Book {
     trial: Option<Trial>,
     /// Nothing new before this time.
     quiet_until: u64,
+    /// When a finding was last on the screen, answered or not.
+    last_shown: u64,
 }
 
 impl Default for Book {
@@ -98,6 +100,7 @@ impl Default for Book {
             offer: None,
             trial: None,
             quiet_until: 0,
+            last_shown: 0,
         }
     }
 }
@@ -109,7 +112,8 @@ impl Settled {
 
     /// Whether `change` is this one, the other way round, or leads back over it.
     fn covers(&self, peer: &str, change: Change) -> bool {
-        self.peer == peer
+        // The router is the same for every PC.
+        (self.peer == peer || change == Change::Router)
             && match (self.change, change) {
                 (Change::Bitrate { from: a, to: b }, Change::Bitrate { from, to })
                 | (Change::FrameRate { from: a, to: b }, Change::FrameRate { from, to }) => {
@@ -191,6 +195,12 @@ impl Book {
         &self.records
     }
 
+    /// When a finding was last shown, in Unix seconds; 0 for never. For whatever else wants the
+    /// same place on Home and has to wait its turn.
+    pub fn last_shown(&self) -> u64 {
+        self.last_shown
+    }
+
     /// The PC the change being checked was made for, and the change.
     pub fn checking(&self) -> Option<(&Place, Change)> {
         let trial = self.trial.as_ref()?;
@@ -234,7 +244,8 @@ impl Book {
             self.settle(&place.peer, change.back(), true, now);
             return;
         }
-        match verdict::of(&trial.finding, &self.since(&trial)) {
+        let verdict = verdict::of(&trial.finding, &self.since(&trial));
+        match verdict {
             None => {}
             Some(Ok(())) => {
                 self.trial = None;
@@ -307,6 +318,7 @@ impl Book {
             self.answer(&id, Answer::NotNow, now);
         }
         let finding = self.peek(here, now)?;
+        self.last_shown = now;
         match &mut self.offer {
             Some(offer) if offer.finding.id == finding.id => {
                 if offer.last_day != day {
@@ -347,6 +359,10 @@ impl Book {
             return true;
         }
         match answer {
+            // Read and understood: there is no change here to check.
+            Answer::Accept if finding.change == Change::Router => {
+                self.put_off(&peer, finding.change, now);
+            }
             Answer::Accept => {
                 self.settle(&peer, finding.change, true, now);
                 self.trial = Some(Trial {

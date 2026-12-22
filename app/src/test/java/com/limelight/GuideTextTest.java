@@ -1,6 +1,7 @@
 package com.limelight;
 
 import android.app.Application;
+import android.content.res.Configuration;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -8,8 +9,11 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import java.util.Locale;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 /** The pairing guide and the Wake-on-LAN help: plain sentences for any device and any Moonlight-compatible host. */
 @RunWith(RobolectricTestRunner.class)
@@ -30,6 +34,20 @@ public class GuideTextTest {
     @Test
     public void thePairingGuideIsNoInstructionListAndNamesNoPlatformOrHost() {
         plain("guide_text", app.getString(R.string.guide_text));
+    }
+
+    /** The first screen, once no PC turned up: Nightjar alone shows nothing, so it says what the PC needs and names several. */
+    @Test
+    public void whoeverFindsNoPcLearnsWhatThePcNeedsInEveryLanguage() {
+        for (String language : new String[] {"en", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "tr", "uk", "vi",
+                "zh-CN", "zh-TW"}) {
+            Configuration config = new Configuration(app.getResources().getConfiguration());
+            config.setLocale(Locale.forLanguageTag(language));
+            String hint = app.createConfigurationContext(config).getString(R.string.discovery_still_looking);
+            for (String name : new String[] {"Apollo", "Rubylight", "Sunshine", "Vibepollo"}) {
+                assertTrue(language + ": " + hint, hint.contains(name));
+            }
+        }
     }
 
     @Test

@@ -17,16 +17,15 @@ mod verdict;
 mod words;
 
 pub use book::{Answer, Book};
-pub use words::{Arg, Sentence, Template};
+pub use words::{Arg, English, ROUTER_HINT, Sentence, Template};
 
 /// A stream shorter than this shows too little to count.
 pub const MIN_SECONDS: u32 = 5 * 60;
-/// Streams each side of a comparison needs, and streams a problem is judged over.
-pub const MIN_STREAMS: usize = 4;
-/// Days each side of a comparison has to be spread over: one evening is one circumstance.
-pub const MIN_DAYS: usize = 2;
-/// Streams after a change before its promise is judged.
-pub const CHECK_STREAMS: usize = 3;
+/// Evenings each side of a comparison needs. The streams of one evening share its circumstances
+/// (the same game, the same neighbours' Wi-Fi), so an evening counts once, however many they are.
+pub const MIN_EVENINGS: usize = 5;
+/// Evenings after a change before its promise is judged.
+pub const CHECK_EVENINGS: usize = 4;
 /// How long a change stays settled, in both directions.
 pub const SETTLED_DAYS: u64 = 180;
 
@@ -160,6 +159,9 @@ pub struct Record {
     pub room_kbps: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heat: Option<Heat>,
+    /// The Wi-Fi router left its channel again and again, once in so many milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub router_scan_ms: Option<u32>,
 }
 
 /// What the device's temperature did. Absent on a device that does not report it.
@@ -196,6 +198,8 @@ pub enum Change {
         from: bool,
         to: bool,
     },
+    /// Nothing Nightjar can set: the router's own channel setting.
+    Router,
 }
 
 impl Change {
@@ -206,6 +210,7 @@ impl Change {
             Self::FrameRate { from, to } => Self::FrameRate { from: to, to: from },
             Self::Pacing { from, to } => Self::Pacing { from: to, to: from },
             Self::Hdr { from, to } => Self::Hdr { from: to, to: from },
+            Self::Router => Self::Router,
         }
     }
 
@@ -217,6 +222,7 @@ impl Change {
             Self::FrameRate { to, .. } => setup.fps = to,
             Self::Pacing { to, .. } => setup.pacing = to,
             Self::Hdr { to, .. } => setup.hdr = to,
+            Self::Router => {}
         }
         setup
     }
@@ -233,6 +239,7 @@ impl Change {
             Self::FrameRate { from, to } => pick(setup.fps, from, to),
             Self::Pacing { from, to } => pick(setup.pacing, from, to),
             Self::Hdr { from, to } => pick(setup.hdr, from, to),
+            Self::Router => None,
             Self::Bitrate { from, to } => {
                 let near = |rate| compare::same_bitrate(setup.bitrate_kbps, rate);
                 match (near(from), near(to)) {
@@ -251,6 +258,9 @@ impl Change {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// The Wi-Fi router keeps leaving its channel, and the picture stalls. A hint without a
+    /// setting: only the router can stop it.
+    Router,
     /// Pictures are lost on the way at this bitrate.
     Loss,
     /// The decoder needs longer than a picture lasts.
@@ -283,7 +293,9 @@ pub struct Side {
     pub lossy: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub room_kbps: Option<u32>,
-    /// Streams that had the finding's problem: lost pictures, a slow decoder or heat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub router_scan_ms: Option<u32>,
+    /// Streams that had the finding's problem: lost pictures, a slow decoder, heat or the router.
     pub troubled: u32,
     /// Minutes until the device was hot, in the streams that got hot.
     #[serde(skip_serializing_if = "Option::is_none")]

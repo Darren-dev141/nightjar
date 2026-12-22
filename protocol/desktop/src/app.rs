@@ -7,6 +7,7 @@
 use super::*;
 
 mod command;
+mod control;
 mod control_center;
 mod launch;
 mod launch_probe;
@@ -14,6 +15,7 @@ mod launcher;
 mod overlay;
 mod renderer;
 mod session;
+mod tips;
 mod win_renderer;
 
 pub(crate) use launch::*;
@@ -464,7 +466,7 @@ impl App {
 
     /// Adds the PC a pairing link names and pairs with its one-time PIN and certificate.
     pub(crate) fn pair_link(&mut self, link: rubylight_protocol::pairing_uri::PairingUri) {
-        let id = self.hosts.add_manual(&link.host, Some(link.port));
+        let id = self.hosts.add_linked(&link);
         self.save_hosts();
         self.launcher.ask(Dialog::Pairing {
             host: id,
@@ -506,6 +508,26 @@ impl App {
         self.launcher.open_link(&link);
     }
 
+    /// Add PC's camera closed with something: a pairing code pairs at once, as Add PC's pasted link
+    /// does.
+    pub(crate) fn qr_scanned(&mut self, scan: crate::ios_bridge::QrScan) {
+        use crate::ios_bridge::QrScan;
+        let refused = match &scan {
+            QrScan::NotAllowed => Some(hosts::CAMERA_NOT_ALLOWED),
+            QrScan::NoCamera => Some(hosts::NO_CAMERA),
+            QrScan::Code(text) => hosts::scanned_code_refusal(text),
+        };
+        match (refused, scan) {
+            (Some(why), _) => self.launcher.no_code_scanned(tr(why)),
+            (None, QrScan::Code(text)) if self.launcher.locked() => self.links.put(text),
+            (None, QrScan::Code(text)) => {
+                self.launcher.dialog = Dialog::None;
+                self.add_entry(&text);
+            }
+            (None, _) => {}
+        }
+    }
+
     /// The next answer of this PC starts its pairing, while the player stays on this page.
     pub(crate) fn pair_when_answered(&mut self, id: u64) {
         self.added = Some((id, self.launcher.screen, Instant::now() + ADDED_WAIT));
@@ -536,11 +558,9 @@ impl App {
                     .list
                     .iter()
                     .any(|pc| pc.reach == hosts::Reach::Online);
+                let error = self.hosts.get(id).and_then(|pc| pc.error.as_deref());
                 self.launcher
-                    .toast(nightjar_desktop_config::failure_text::added_pc_silent_text(
-                        cfg!(target_os = "ios"),
-                        answered,
-                    ));
+                    .toast(no_answer_text(error, cfg!(target_os = "ios"), answered));
             }
             AddedStep::Done => {}
         }
@@ -553,7 +573,7 @@ impl App {
     fn add_entry(&mut self, text: &str) {
         match hosts::parse_entry(text) {
             Ok(hosts::Entry::Address(address, port)) => {
-                let id = self.hosts.add_manual(&address, port);
+                let id = self.hosts.add_typed(&address, port);
                 self.pair_when_answered(id);
                 self.save_hosts();
             }
@@ -610,6 +630,15 @@ pub(crate) fn added_step(
         Some(_) if late => AddedStep::NoAnswer,
         Some(_) => AddedStep::Wait,
     }
+}
+
+/// Why a PC added by its address cannot be paired, from the `error` on its card: something else
+/// answers there, or nothing does.
+fn no_answer_text(error: Option<&str>, ios: bool, answered: bool) -> String {
+    if error == Some(hosts::ANOTHER_PC_ANSWERS) {
+        return tr(hosts::ANOTHER_PC_ANSWERS).to_owned();
+    }
+    nightjar_desktop_config::failure_text::added_pc_silent_text(ios, answered)
 }
 
 /// Saves the PC list, logging a failure (the caller tells the player once: [`App::save_failed`]).

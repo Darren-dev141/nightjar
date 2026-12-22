@@ -17,7 +17,7 @@ import java.util.List;
 public class StreamGuestsTest {
     private static NativeGuests guests(boolean manage, int keyboardMouse, List<NativeGuests.Guest> guests,
             List<NativeGuests.Request> waiting) {
-        return new NativeGuests(manage, -1, "PC", NativeGuests.CONTROLLER, 4, 1, keyboardMouse, guests, waiting);
+        return new NativeGuests(manage, -1, -1, "PC", NativeGuests.CONTROLLER, 4, 1, keyboardMouse, guests, waiting);
     }
 
     private static final NativeGuests.Request TABLET = new NativeGuests.Request(3, "Tablet", 40);

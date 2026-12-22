@@ -57,4 +57,5 @@
     <string name="desktop_controls_modifier_action">%1$s. Торкніться для поєднання з клавішею панелі; утримуйте, щоб надіслати лише цю клавішу.</string>
     <string name="desktop_controls_choose_mode">Змінити режим: %1$s</string>
     <string name="desktop_controls_choose_bank">Змінити групу клавіш: %1$s</string>
+    <string name="system_keyboard_hidden_by_android">Android приховує свою клавіатуру, поки під’єднано фізичну. У налаштуваннях Android у розділі «Фізична клавіатура» увімкніть «Використовувати екранну клавіатуру».</string>
 </resources>

@@ -19,6 +19,9 @@ mod essentials;
 use essentials::ESSENTIALS;
 
 pub(super) const STREAM_RESET_LINK: &str = "stream-reset-link";
+pub(super) const COLOR_LUT_LINK: &str = "color-lut-link";
+pub(super) const CONNECTION_TEST_LINK: &str = "connection-test-link";
+pub(super) const PACE_TEST_LINK: &str = "pace-test-link";
 
 /// The settings sections in the order Android lists them (App only on the main settings). Recommended is
 /// the simple layer (SimpleProfile): three plain choices over the settings the other sections hold.
@@ -217,6 +220,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["internet_play"],
         &["wake_on_lan"],
         &["hide_connection_warnings"],
+        &["stream_tips"],
         &["compact_overlay_device_info"],
         &["floating_stream_button"],
         &["dual_screen"],
@@ -354,8 +358,8 @@ pub(super) use choices::{
     Preview, VrrChoice, apply_preset, codec_name, display_choice, display_choice_name,
     display_scale_gate, display_scale_name, emulated_controller_name, enhancement_name,
     error_correction_name, fractional_vsync_applies, fractional_vsync_display_reason,
-    hdr_format_name, host_display_name, preset_current, preset_label, preset_section, preset_value,
-    reset_to_defaults, set_vrr_choice, sharp_color, video_driver, vrr_choice,
+    hdr_format_name, host_display_name, preset_current, preset_key, preset_label, preset_section,
+    preset_value, reset_to_defaults, set_vrr_choice, sharp_color, video_driver, vrr_choice,
     vrr_tear_free_applies,
 };
 #[cfg(test)]
@@ -377,9 +381,9 @@ pub(super) use widgets::setting_row;
 use choices::{
     EMULATED_CONTROLLER_BASE, EMULATED_CONTROLLER_EXTENDED, back_button_name, controllers_name,
     decoder_name, emulated_controller_matches, enhancement_choice, lower_bitrate_name, mouse_name,
-    no_results, offers_extended_emulated_controllers, picked_keys, preset_key, roaming_name,
-    scrolling_name, sharp_color_name, short_edge_name, system_keys_name, unused_with,
-    video_position_name, vrr_choice_name, window_name,
+    no_results, offers_extended_emulated_controllers, picked_keys, roaming_name, scrolling_name,
+    sharp_color_name, short_edge_name, system_keys_name, unused_with, video_position_name,
+    vrr_choice_name, window_name,
 };
 use rows::{
     audio_name, drawable_language_name, guide_hold_name, menu_combo_name, mobile_bitrate_name,

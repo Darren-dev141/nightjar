@@ -65,4 +65,7 @@
     <string name="connection_test_step_jitter">延遲一直在變動。請使用有線連線，或暫停這個網路上的其他下載。</string>
     <string name="connection_test_step_speed">連線速度低於串流所需。請在「設定」中降低位元速率。</string>
     <string name="connection_test_good">適合串流</string>
+    <string name="stream_device_hot">此裝置溫度過高，正在自行降速。降低影格率或解析度可讓它冷卻。</string>
+    <string name="perf_overlay_battery">電池：%1$s W</string>
+    <string name="perf_overlay_battery_left">電池：%1$s W，剩餘 %2$s</string>
 </resources>

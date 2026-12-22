@@ -312,14 +312,6 @@ impl HostClient {
         )
     }
 
-    /// Convenience helper for approving a specific pending host AI agent control request.
-    pub fn workstation_agent_approve(
-        &self,
-        request_id: &str,
-    ) -> Result<WorkstationAgentStatus, Error> {
-        self.workstation_agent_action(WorkstationAgentAction::Approve, Some(request_id))
-    }
-
     /// The PC's wake targets: every physical adapter's MAC and subnet broadcasts. Only when
     /// the capabilities list `wake`.
     pub fn wake(&self) -> Result<Wake, Error> {

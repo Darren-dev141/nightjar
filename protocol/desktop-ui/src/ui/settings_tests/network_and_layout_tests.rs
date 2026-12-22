@@ -972,3 +972,46 @@ fn act_as_a_lan_wake_relay_shows_live_status_and_actions_in_streaming() {
             .any(|c| matches!(c, Command::WakeRelayLeave))
     );
 }
+
+/// A preset, the colour dialog and a connection test are asked for on a row: closing them goes back
+/// to it, not to the top of the page without its search.
+#[test]
+fn a_settings_dialog_gives_the_focus_back_to_its_row() {
+    let mut f = settings_with_pcs(&[("Studio", true, Reach::Online)]);
+    let host = f.hosts.list[0].id;
+    in_section(&mut f, "Video");
+    f.l.ask(Dialog::ConfirmPreset(Preset::BatterySaver));
+    f.settle();
+    f.press(Key::Escape);
+    assert!(f.no_dialog());
+    assert_eq!(f.l.focused_key.as_deref(), Some("preset-battery-saver"));
+
+    f.l.settings_view.query = "connection test".into();
+    f.settle();
+    for running in [true, false] {
+        f.l.ask(if running {
+            Dialog::NetworkTest {
+                stage: "Measuring".into(),
+                calibrate: false,
+            }
+        } else {
+            Dialog::ConnectionTest {
+                host,
+                result: crate::network_test::Connection {
+                    latency_ms: Some(2.5),
+                    jitter_ms: Some(1.0),
+                    loss_percent: Some(0.0),
+                    speed: None,
+                },
+            }
+        });
+        f.settle();
+        f.press(Key::Escape);
+        assert!(f.no_dialog());
+        assert_eq!(f.l.settings_view.query, "connection test", "{running}");
+        assert_eq!(
+            f.l.focused_key.as_deref(),
+            Some(settings::CONNECTION_TEST_LINK)
+        );
+    }
+}

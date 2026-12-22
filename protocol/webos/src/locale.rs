@@ -9,8 +9,10 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
+use nightjar_desktop_config::strings::{Lang, from_code, set};
+
 use crate::app::{Event, send_event};
-use crate::logf;
+use crate::{gfx, logf};
 
 /// Where webOS keeps `localeInfo` itself.
 const LOCALE_FILE: &str = "/var/luna/preferences/localeInfo";
@@ -25,17 +27,43 @@ pub fn ask(events: &Sender<Event>) {
     let _ = std::thread::Builder::new()
         .name("locale".into())
         .spawn(move || {
-            let found = from_file(Path::new(LOCALE_FILE))
-                .map(|language| (language, "its file"))
-                .or_else(|| from_service().map(|language| (language, "its settings service")));
-            match found {
-                Some((language, source)) => {
-                    logf!("the TV's language is {language}, from {source}");
-                    send_event(&events, Event::SystemLanguage(language));
-                }
-                None => logf!("the TV did not say its language"),
+            if let Some(language) = read() {
+                send_event(&events, Event::SystemLanguage(language));
             }
         });
+}
+
+/// Speaks the TV's language on the screen of a start that failed, which has no settings to say
+/// another one.
+pub fn speak() {
+    if let Some(lang) = read().as_deref().and_then(from_code) {
+        set(lang);
+    }
+}
+
+fn read() -> Option<String> {
+    let found = from_file(Path::new(LOCALE_FILE))
+        .map(|language| (language, "its file"))
+        .or_else(|| from_service().map(|language| (language, "its settings service")));
+    let Some((language, source)) = found else {
+        logf!("the TV did not say its language");
+        return None;
+    };
+    logf!("the TV's language is {language}, from {source}");
+    Some(readable(language, gfx::tv_can_draw))
+}
+
+/// The TV's `language`, or English when no font here has its letters: every word would be boxes,
+/// those that lead back to another language too.
+fn readable(language: String, can_draw: impl Fn(Lang) -> bool) -> String {
+    match from_code(&language) {
+        Some(lang) if !can_draw(lang) => {
+            let name = lang.english_name();
+            logf!("no font on this TV has the letters of {name}: staying in English");
+            "en".to_owned()
+        }
+        _ => language,
+    }
 }
 
 fn from_file(path: &Path) -> Option<String> {
@@ -98,7 +126,7 @@ fn ui_language(answer: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nightjar_desktop_config::strings::{Lang, resolve};
+    use nightjar_desktop_config::strings::resolve;
 
     /// What the interface speaks for the TV's `answer` with "System default".
     fn spoken(answer: &str) -> Lang {
@@ -132,6 +160,29 @@ mod tests {
             );
             assert_eq!(spoken(&file), lang, "{code} from the file");
         }
+    }
+
+    #[test]
+    fn a_language_the_tv_has_no_letters_for_means_english() {
+        let spoken = |code: &str, can_draw: bool| {
+            resolve(
+                Default::default(),
+                &[readable(code.to_owned(), |_| can_draw)],
+            )
+        };
+        for (code, lang) in [
+            ("ko-KR", Lang::Ko),
+            ("ja-JP", Lang::Ja),
+            ("zh-Hans-CN", Lang::ZhHans),
+            ("zh-Hant-TW", Lang::ZhHant),
+        ] {
+            assert_eq!(spoken(code, false), Lang::En, "{code}");
+            assert_eq!(spoken(code, true), lang, "{code}");
+        }
+        // What the TV's folder gives: nothing to draw Korean with, and German needs nothing.
+        let empty = |lang| gfx::can_draw(lang, gfx::select_system_fonts(&[], lang));
+        assert_eq!(readable("ko-KR".to_owned(), empty), "en");
+        assert_eq!(readable("de-DE".to_owned(), empty), "de-DE");
     }
 
     #[test]

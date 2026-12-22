@@ -16,4 +16,13 @@
     <string name="guests_kick">Mời ra</string>
     <string name="guests_block">Chặn</string>
     <string name="guests_failed">Không thể thay đổi khách</string>
+    <string name="guest_denied">Người đang chơi không cho bạn vào. Hãy hỏi họ rồi thử lại.</string>
+    <string name="guest_unanswered">Không ai trả lời yêu cầu tham gia của bạn. Hãy nhờ người đang chơi chọn “Cho vào” trên thiết bị của họ rồi thử lại.</string>
+    <string name="guest_full">Trò chơi này không còn chỗ cho khách khác. Hãy thử lại khi có người rời đi.</string>
+    <string name="guest_game_ended">Trò chơi đã kết thúc. Bạn có thể tham gia lại khi có người chơi trên PC này.</string>
+    <string name="guest_blocked">Người đang chơi đã chặn thiết bị này trong trò chơi này. Bạn có thể hỏi lại khi họ bắt đầu trò chơi khác.</string>
+    <string name="guest_removed">Người đang chơi đã đưa bạn ra khỏi trò chơi. Hãy hỏi họ trước khi tham gia lại.</string>
+    <string name="guest_time_ended">Thời gian làm khách của bạn đã hết. Hãy nhờ người đang chơi cho bạn vào lại.</string>
+    <string name="guest_nothing_to_join">Bạn chỉ có thể tham gia trò chơi mà ai đó đang chơi trên PC này. Hãy nhờ họ bắt đầu một trò chơi rồi chọn trò chơi đó tại đây.</string>
+    <string name="guest_waiting">Đang chờ người đang chơi cho bạn vào…</string>
 </resources>

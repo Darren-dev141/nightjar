@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 pub use audio::AUDIO_QUEUE_BOUND;
 pub use gauges::{AudioGauges, VideoGauges};
 pub use net::{is_nat64_with, is_on_link, is_private, ReceiveBuffer};
+pub(crate) use net::local_address_toward;
 pub use roam::{NetworkChange, NetworkHint, RoamingConfig};
 pub(crate) use shared::Shared;
 pub use video::{ChunkBatch, DECODE_UNIT_QUEUE_BOUND, VideoChunk};
@@ -319,6 +320,11 @@ pub trait AudioRenderer: Send {
     fn play(&mut self, packet: Option<&[u8]>);
     fn stop(&mut self) {}
     fn cleanup(&mut self) {}
+    /// Whether `stop` and `cleanup` may still run while the next stream plays: only for a renderer
+    /// that shares nothing with the next one. A sound output that hangs is then left behind.
+    fn can_be_left_behind(&self) -> bool {
+        false
+    }
 }
 
 /// Audio received and never played (Mute audio): the PC streams as it would, and no output is
@@ -851,11 +857,12 @@ impl Session {
         let _ = self.parts.teardown();
     }
 
-    /// Like [`Self::stop`], returning `true` when video threads stopped cleanly or `false` if a
+    /// Like [`Self::stop`], returning `true` when the media threads stopped cleanly or `false` if a
     /// wedged video thread was abandoned past the teardown deadline and may still hold the
-    /// decoder / GPU device.
+    /// decoder / GPU device. Returns only once the sound output is free for the next stream, however
+    /// long that takes: call it on a thread of its own.
     pub fn stop_checked(mut self) -> bool {
-        self.parts.teardown()
+        self.parts.teardown() || self.parts.outlast_audio()
     }
 }
 

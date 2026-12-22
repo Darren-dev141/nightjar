@@ -89,13 +89,17 @@ public class GameRecoveryTest {
         assertEquals(0, info.flags & ActivityInfo.FLAG_NO_HISTORY);
     }
 
-    /** A recreated stream screen ends its stream: another TV, monitor or panel must not recreate it for its colours. */
-    @Test public void aScreenWithOtherColoursKeepsTheStreamScreen() throws Exception {
+    /**
+     * A recreated stream screen ends its stream: another TV, monitor or panel must not recreate it for its colours, nor
+     * Android's Bold text or form of address, which can be switched while the stream is in a small window.
+     */
+    @Test public void aScreenWithOtherColoursOrBoldTextKeepsTheStreamScreen() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
+        int kept = ActivityInfo.CONFIG_COLOR_MODE | ActivityInfo.CONFIG_FONT_WEIGHT_ADJUSTMENT
+                | ActivityInfo.CONFIG_GRAMMATICAL_GENDER;
         for (Class<?> stream : new Class<?>[] {Game.class, GameSecondary.class}) {
             ActivityInfo info = app.getPackageManager().getActivityInfo(new ComponentName(app, stream), 0);
-            assertEquals(stream.getSimpleName(), ActivityInfo.CONFIG_COLOR_MODE,
-                    info.configChanges & ActivityInfo.CONFIG_COLOR_MODE);
+            assertEquals(stream.getSimpleName(), kept, info.configChanges & kept);
         }
     }
 
@@ -378,7 +382,8 @@ public class GameRecoveryTest {
         for (int reason : new int[]{R.string.startup_not_paired, R.string.pc_another_answers,
                 R.string.stream_recovery_session_changed, R.string.startup_app_missing,
                 R.string.startup_resume_missing, R.string.startup_device_resolution_unsupported,
-                R.string.startup_launch_cancelled, R.string.input_only_other_game, R.string.startup_permission_denied}) {
+                R.string.startup_launch_cancelled, R.string.input_only_other_game, R.string.startup_permission_denied,
+                R.string.guest_denied, R.string.guest_blocked}) {
             Game game = recoveryGame();
             game.conn = new MuteConnection() {
                 @Override public int getStartupFailureMessage() { return reason; }
@@ -388,13 +393,19 @@ public class GameRecoveryTest {
             game.getIntent().putExtra(Game.EXTRA_PC_NAME, "Desk");
             try {
                 game.displayMessage(game.getString(reason));
-                game.stageFailed("Game", 0, 0);
+                // Another PC at the address comes with the HTTP ports for a recovery's sake; none is in question.
+                RecoveryBridge.connectivityTests = 0;
+                game.stageFailed("Game", reason == R.string.pc_another_answers
+                        ? com.limelight.nvstream.jni.MoonBridge.ML_PORT_FLAG_TCP_47984
+                                | com.limelight.nvstream.jni.MoonBridge.ML_PORT_FLAG_TCP_47989 : 0, 0);
+                assertEquals(0, RecoveryBridge.connectivityTests);
                 android.app.Dialog dialog = game.streamMenu;
                 assertNotNull(dialog);
                 assertEquals(game.getString(reason),
                         dialog.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString());
                 assertEquals("Desk", dialog.<android.widget.TextView>findViewById(R.id.conn_error_what).getText().toString());
-                assertEquals(reason == R.string.startup_permission_denied ? android.view.View.VISIBLE : android.view.View.GONE,
+                assertEquals(reason == R.string.startup_permission_denied || reason == R.string.guest_denied
+                                ? android.view.View.VISIBLE : android.view.View.GONE,
                         dialog.findViewById(R.id.conn_retry).getVisibility());
                 assertEquals(android.view.View.GONE, dialog.findViewById(R.id.conn_test).getVisibility());
                 assertEquals(reason == R.string.startup_device_resolution_unsupported
@@ -404,6 +415,50 @@ public class GameRecoveryTest {
                 assertTrue(game.isFinishing());
                 assertNull(game.pendingRecovery);
                 assertNull(org.robolectric.Shadows.shadowOf(game).getNextStartedActivity());
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** A router may forward another port to the PC, whose stream still uses the ports beside its own. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void theNamedPortsAreCountedFromThePcsOwnPort() {
+        for (int own : new int[] {47989, 0}) {
+            com.limelight.nvstream.http.ComputerDetails pc = new com.limelight.nvstream.http.ComputerDetails();
+            pc.externalPort = own;
+            Game game = recoveryGame();
+            game.conn = new MuteConnection() {
+                @Override public com.limelight.nvstream.http.ComputerDetails getHostDetails() { return pc; }
+            };
+            game.connected = false;
+            game.connecting = true;
+            game.getIntent().putExtra(Game.EXTRA_PORT, 50000);
+            RecoveryBridge.portsNamedFrom = 0;
+            try {
+                game.stageFailed("RTSP handshake", com.limelight.nvstream.jni.MoonBridge.ML_PORT_FLAG_TCP_48010, 110);
+                assertEquals("until the PC named its port, the one dialled", own == 0 ? 50000 : own,
+                        RecoveryBridge.portsNamedFrom);
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** The device may have been on another network for a while: Reconnect stays once automatic reconnecting stopped. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReconnectThatOnlyMetAnotherPcCanBeTriedAgain() {
+        for (boolean exhausted : new boolean[] {true, false}) {
+            Game game = recoveryGame();
+            game.conn = new MuteConnection() {
+                @Override public int getStartupFailureMessage() { return R.string.pc_another_answers; }
+            };
+            try {
+                game.streamRecovery.showStartupFailure("Another PC", false, exhausted);
+                assertEquals(exhausted ? android.view.View.VISIBLE : android.view.View.GONE,
+                        game.streamMenu.findViewById(R.id.conn_retry).getVisibility());
             } finally {
                 cleanupRecovery(game);
             }

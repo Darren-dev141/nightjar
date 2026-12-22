@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.InputMethodSubtype;
+import android.widget.Toast;
 
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -25,9 +26,13 @@ import com.limelight.ui.HostTextField;
  * visibility, insets and stream pan for {@link GameKeyboardInput}.
  */
 final class GameHostTextInput {
+    // Longer than any keyboard takes to slide in.
+    static final long KEYBOARD_REFUSED_AFTER_MS = 1000;
+
     private final Game game;
     private final HostKeyboard hostKeyboard;
     private final GameKeyboardInput owner;
+    private final Runnable keyboardRefused = this::explainRefusedKeyboard;
     // How much of the window's bottom the soft keyboard covers, from the last inset dispatch.
     private int keyboardInsetBottom;
     // Tracks whether the IME was reported visible so hiding it revokes StreamView's InputConnection.
@@ -219,6 +224,7 @@ final class GameHostTextInput {
             LimeLog.info(hostKeyboard.visible() ? "Soft keyboard shown" : "Soft keyboard hidden");
         }
         if (visible) {
+            game.keyboardPanHandler.removeCallbacks(keyboardRefused);
             imeWasVisible = true;
         } else if (imeWasVisible) {
             imeWasVisible = false;
@@ -230,6 +236,16 @@ final class GameHostTextInput {
         // Insets come before layout: measure the stream once it is laid out, once for a burst.
         game.keyboardPanHandler.removeCallbacks(game.keyboardPan);
         game.keyboardPanHandler.post(game.keyboardPan);
+    }
+
+    // Android keeps its keyboard hidden beside a physical one unless its own setting allows both, and says nothing.
+    private void explainRefusedKeyboard() {
+        if (game.streamView == null || !game.foreground || !game.connected || game.isFinishing() ||
+                game.streamMenu != null || !hasHardwareKeyboard() || isSystemKeyboardVisible()) {
+            return;
+        }
+        LimeLog.info("Soft keyboard stays hidden beside the physical keyboard");
+        game.messages.alert(R.string.system_keyboard_hidden_by_android, Toast.LENGTH_LONG);
     }
 
     // The insets are the content view's, and the content view is the stream's parent.
@@ -257,6 +273,7 @@ final class GameHostTextInput {
             return;
         }
         LimeLog.info("Toggling keyboard overlay");
+        game.keyboardPanHandler.removeCallbacks(keyboardRefused);
         // Below Android 11 the window's own insets never show the keyboard (adjustNothing); the legacy probe does.
         boolean visible = openBeforeMenu || isSystemKeyboardVisible();
         if (!visible) {
@@ -283,6 +300,8 @@ final class GameHostTextInput {
         if (visible) {
             imeWasVisible = false;
             game.streamView.setTextInputEnabled(false);
+        } else {
+            game.keyboardPanHandler.postDelayed(keyboardRefused, KEYBOARD_REFUSED_AFTER_MS);
         }
     }
 

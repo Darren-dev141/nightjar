@@ -208,6 +208,7 @@ public final class HostCapabilities {
     private final Family family;
     private final String hostVersion;
     private final int nativeApiVersion;
+    private final int internetPlayVersion;
     private final int hdrFormats;
     private final int maxVideoPacket;
     private final int nvidiaEnhancements;
@@ -222,6 +223,7 @@ public final class HostCapabilities {
         this.family = Family.UNKNOWN;
         this.hostVersion = null;
         this.nativeApiVersion = -1;
+        this.internetPlayVersion = Integer.MIN_VALUE;
         this.hdrFormats = 0;
         this.maxVideoPacket = 0;
         this.nvidiaEnhancements = 0;
@@ -241,6 +243,7 @@ public final class HostCapabilities {
         this.family = Family.valueOf(snap.getString("family"));
         this.hostVersion = snap.isNull("host_version") ? null : snap.getString("host_version");
         this.nativeApiVersion = snap.getInt("native_api_version");
+        this.internetPlayVersion = snap.optInt("internet_play_version", Integer.MIN_VALUE);
         this.hdrFormats = snap.getInt("hdr_formats");
         this.maxVideoPacket = snap.getInt("max_video_packet");
         this.nvidiaEnhancements = snap.getInt("nvidia_enhancements");
@@ -300,6 +303,8 @@ public final class HostCapabilities {
     public boolean isRubylight() { return family == Family.RUBYLIGHT; }
     public String hostVersion() { return hostVersion; }
     public int nativeApiVersion() { return nativeApiVersion; }
+    /** Play over the internet on the PC: 0 while it is off there, -1 without it, {@code Integer.MIN_VALUE} unknown. */
+    public int internetPlayVersion() { return internetPlayVersion; }
     public boolean has(Feature feature) { return availability(feature).isSupported(); }
     public boolean hasWorkstationAgent() { return has(Feature.WORKSTATION_AGENT); }
     public int maxVideoPacket() { return maxVideoPacket; }

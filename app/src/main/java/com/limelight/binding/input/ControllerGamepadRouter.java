@@ -828,7 +828,7 @@ final class ControllerGamepadRouter {
                 dy = (short) context.mouseMoveAccumY.scale(context.mouseTickFloatOut[1], dtScale);
             }
             if (dx != 0 || dy != 0) {
-                handler.conn.sendMouseMove(dx, dy);
+                sendMouseMove(dx, dy);
             }
         }
         if ((flags & 2) != 0) {
@@ -839,7 +839,7 @@ final class ControllerGamepadRouter {
                 dy = (short) context.mouseMoveAccumY.scale(context.mouseTickFloatOut[3], dtScale);
             }
             if (dx != 0 || dy != 0) {
-                handler.conn.sendMouseMove(dx, dy);
+                sendMouseMove(dx, dy);
             }
         }
         if ((flags & 4) != 0) {
@@ -859,6 +859,11 @@ final class ControllerGamepadRouter {
 
         // Requeue the callback
         handler.mainThreadHandler.postDelayed(self, context.mouseEmulationReportPeriod);
+    }
+
+    private void sendMouseMove(short dx, short dy) {
+        handler.conn.sendMouseMove(dx, dy);
+        if (handler.gestures != null) handler.gestures.onControllerMouseMove();
     }
 
     void toggleMouseEmulation(ControllerHandler.GenericControllerContext context) {

@@ -2,7 +2,7 @@
 
 [Nightjar docs](index.md) › [Everyday use](index.md#everyday-use)
 
-Nightjar can stream a game opened from Beacon, ES-DE, Daijisho, Pegasus or another Android launcher. Exported `.art` entries identify the paired PC and app; the launcher opens the entry with Nightjar. No PC-side export script or manually copied game IDs are needed. On Windows and Linux, launchers start Nightjar from the [command line](#windows-and-linux).
+Nightjar can stream a game opened from Beacon, ES-DE, Daijisho, Pegasus or another Android launcher. Exported `.art` entries identify the paired PC and app; the launcher opens the entry with Nightjar. No PC-side export script or manually copied game IDs are needed. On Windows and Linux, launchers start Nightjar from the [command line](#windows-and-linux), and can read your PCs, games and settings [as JSON](json-interface.md).
 
 ## Export and update games
 
@@ -124,6 +124,7 @@ nightjar --host <PC name or UUID> [--app <app name or UUID>] [--quit-on-exit]
 ```
 
 - The PC must be saved and paired in Nightjar. Names match the PC's own name or the name you gave it, ignoring case.
+- With `--app`, a PC that is asleep is woken first, when Nightjar knows its MAC address and **Wake-on-LAN** is on. Nightjar then waits up to 90 seconds for it, longer through a wake relay.
 - Without `--app`, the PC's app list opens. A running app is resumed; a different running app is an error unless the PC asks its user itself.
 - `--quit-on-exit` closes Nightjar when the stream ends.
 - Exit codes: 0 when you cancel the start, 1 when the PC or app is unknown, ambiguous or unreachable or the stream cannot start (the reason goes to stderr and the log), and 64 for a wrong command line.

@@ -414,11 +414,15 @@ impl Streaming {
             decoder_fallback_notice: None,
             hardware_poll: HardwarePoll::default(),
             hardware: None,
+            power_watch: power_watch::PowerWatch::start(),
+            power: Default::default(),
+            heat_watch: Default::default(),
             link_notice: None,
             link_lowered_told: false,
             client_took_bitrate: false,
             launch_notice: None,
             keep_change: None,
+            start_bitrate_change: None,
             pipeline_rates: None,
             // A PC that set up no microphone gives Microphone only nothing to do.
             exit: mic_refused.then(|| Exit::Ended(Some(trf(MSG_MIC_NOT_ACCEPTED, &[&facts_host])))),
@@ -464,6 +468,7 @@ impl Streaming {
             host_abr_stop: None,
             doctor,
             doctor_v2: doctor_v2::DoctorV2::default(),
+            tips: tips::Tips::default(),
             rate_change,
             dvr,
             party_audio,
@@ -536,9 +541,12 @@ impl Streaming {
             started: Instant::now(),
             first_frame: false,
             unshown: render::Unshown::default(),
+            unseen: render::Unseen::default(),
+            capture_wanted: false,
             needs_redraw: true,
             overlay_redraw_at: None,
             hdr_output: hdr_stream.then(|| HdrOutput::new(true)),
+            reported_on_planes: false,
             timings: VecDeque::new(),
             frame_warp: warp_presenter,
             lut: color_lut,
@@ -570,7 +578,12 @@ impl Streaming {
         window: *mut SDL_Window,
         pads: &mut Gamepads,
     ) -> (Option<host_abr::AbrStop>, Teardown) {
+        // These calls run on the window's thread: the log names the one that freezes it.
+        let watch = nightjar_core::hang::HangWatch::start("closing the microphone", |line| {
+            eprintln!("nightjar: {line}")
+        });
         self.microphone = None;
+        watch.next("letting go of keys, controllers and the pointer");
         self.stop_host_abr();
         if let Some(client) = &*lock(&self.shared.host_client) {
             client.cancel_pending_requests();
@@ -606,6 +619,7 @@ impl Streaming {
         // SAFETY: a live window.
         unsafe { SDL_ShowCursor() };
         pads.reset();
+        watch.next("releasing the stream's pictures on the GPU");
         self.skipped_picture = None;
         phase::reset_display_timing();
         self.taken_frames.clear();
@@ -630,6 +644,7 @@ impl Streaming {
         }
         self.lut.destroy();
         self.texture.destroy();
+        watch.next("reading the stream's last numbers");
         if self.facts.format & VIDEO_FORMAT_MASK_PYROWAVE != 0 {
             eprintln!("nightjar: decoder {}", lock(&self.shared.decoder_name));
         }

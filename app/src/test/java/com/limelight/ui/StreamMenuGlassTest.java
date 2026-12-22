@@ -245,6 +245,42 @@ public class StreamMenuGlassTest {
         }
     }
 
+    /** Only a bitrate the player set can be kept; the row then says what it did and leaves the focus where it is. */
+    @Test
+    public void aBitrateThePlayerSetCanBeKeptForTheNextStreams() {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+            CharSequence[] text = new CharSequence[1];
+            int[] kept = new int[1];
+            StreamMenu menu = open(controller.get(), o -> {
+                o.bitrateKbps = 40000;
+                o.bitrateChange = kbps -> kbps;
+                o.startBitrateText = () -> text[0];
+                o.startBitrateKeep = () -> {
+                    kept[0]++;
+                    text[0] = "The next stream starts with 30 Mbps";
+                };
+            });
+            View group = (View) menu.startBitrateRow().getParent();
+            assertEquals("nothing set yet", View.GONE, group.getVisibility());
+            text[0] = "Start with this bitrate from now on";
+            menu.showStartBitrate();
+            assertEquals(View.VISIBLE, group.getVisibility());
+            assertEquals(text[0], menu.startBitrateRow().getText().toString());
+            menu.startBitrateRow().requestFocusFromTouch();
+            assertTrue(menu.startBitrateRow().hasFocus());
+            menu.startBitrateRow().performClick();
+            assertEquals(1, kept[0]);
+            assertEquals("The next stream starts with 30 Mbps", menu.startBitrateRow().getText().toString());
+            assertTrue(menu.startBitrateRow().hasFocus());
+            // Automatic bitrate is on again: the row goes, and the focus with it to the slider.
+            text[0] = null;
+            menu.refresh();
+            assertEquals(View.GONE, group.getVisibility());
+            assertTrue(menu.bitrateSlider().hasFocus());
+            menu.sheet().dismiss();
+        }
+    }
+
     /** A busy stream sends nothing: the slider goes back to the rate still applied, not the one it was moved to. */
     @Test
     public void aRateNotSentSnapsTheSliderBack() {

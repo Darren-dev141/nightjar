@@ -26,6 +26,18 @@ if [[ ${1:-} == --case ]]; then
                 cc "${flags[@]}" "${extra[@]}" -I "$tests/fake_jni" -I "$tests/fake_aaudio" \
                     "$tests/aaudio_output_test.c" -ldl -lpthread -o "$bin"
                 ;;
+            vulkan_front_buffer)
+                # Vulkan's headers from the NDK, whose others would shadow the host's, or the system's
+                ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
+                if [ -d "$ndk/vulkan" ]; then
+                    mkdir -p "$out/vulkan-headers"
+                    ln -sfn "$ndk/vulkan" "$out/vulkan-headers/vulkan"
+                    ln -sfn "$ndk/vk_video" "$out/vulkan-headers/vk_video"
+                    extra+=(-isystem "$out/vulkan-headers")
+                fi
+                c++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Wno-missing-field-initializers "${extra[@]}" \
+                    app/src/main/jni/vulkan/tests/front_buffer_compression_test.cpp -o "$bin"
+                ;;
             *)
                 c++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic "${extra[@]}" \
                     "$tests/${test}_test.cpp" -o "$bin"
@@ -41,7 +53,7 @@ export TEST_NATIVE_JOBS=${TEST_NATIVE_JOBS:-$(nproc 2>/dev/null || getconf _NPRO
 [[ "$TEST_NATIVE_JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid TEST_NATIVE_JOBS" >&2; exit 2; }
 printf '%s\n' vulkan_frame_pacer vulkan_present_scheduler pyrowave_schedule pyrowave_present_timing \
     pyrowave_presentation pyrowave_device_path pyrowave_image_hold pyrowave_present_poll \
-    vulkan_output_format vulkan_decoder_fence vulkan_hdr10plus vulkan_ycbcr_components \
+    vulkan_front_buffer vulkan_output_format vulkan_decoder_fence vulkan_hdr10plus vulkan_ycbcr_components \
     window_dataspace frame_warp_mask aaudio_queue dualsense_usb_audio aaudio_output |
     xargs -P "$TEST_NATIVE_JOBS" -n 1 bash scripts/test-native.sh --case
 

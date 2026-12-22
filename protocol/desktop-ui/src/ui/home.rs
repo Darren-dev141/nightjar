@@ -4,6 +4,8 @@ use super::design_tokens as t;
 use super::*;
 
 mod recent;
+pub mod tip;
+pub mod tip_flow;
 use recent::RecentCard;
 
 /// Above a shelf's heading, and under the hero before the first one.
@@ -220,6 +222,7 @@ impl Launcher {
             if this.setup_card(ui, view) {
                 commands.push(Command::SaveSettings);
             }
+            this.tip_card(ui, view, commands);
             // iPhone Duo held sideways: the game at hand left of the fold, the library right of it.
             let columns_at = ui.cursor().top();
             let page = ui.available_rect_before_wrap();

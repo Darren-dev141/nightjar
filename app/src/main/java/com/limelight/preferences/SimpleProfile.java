@@ -350,7 +350,7 @@ public final class SimpleProfile {
                     .putBoolean(VRR_LAST, writeVrr)
                     .putBoolean("checkbox_reduce_refresh_rate", values.reduceRefresh)
                     .putBoolean(PreferenceConfiguration.CONTENT_RATE_FRAME_RATE_PREF_STRING, values.contentRate);
-            // Phone performance hints (StreamPreset.LATENCY_SWITCHES) is opt-in and off by default,
+            // Phone performance hints is opt-in and off by default,
             // so Recommended profiles do not turn it on behind the player's back.
         }
 

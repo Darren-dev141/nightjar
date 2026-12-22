@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="away_set_up_at_home">Questo dispositivo non è sulla rete di questo PC e il PC non è ancora configurato per giocare fuori casa. Quando torni a casa, apri «Gioca fuori casa» per questo PC in Nightjar.</string>
+    <string name="away_check_vpn">Questo dispositivo non è sulla rete di questo PC. Se usi una VPN come Tailscale, attivala qui e verifica che sia in funzione sul PC.</string>
+    <string name="away_turn_on_here">Questo dispositivo non è sulla rete di questo PC. Attiva «Gioca via internet» nelle impostazioni di Nightjar per raggiungerlo da qui.</string>
+    <string name="away_pc_silent">Il PC non ha risposto via internet. Potrebbe essere spento, in sospensione o senza internet. Riattivalo o fallo accendere, poi controlla di nuovo.</string>
+    <string name="away_network_blocks">Da questa rete non è possibile una connessione diretta al PC. Prova un’altra rete o l’hotspot di un telefono, oppure usa una VPN come Tailscale.</string>
+    <string name="away_ready">Pronto per giocare fuori casa: Nightjar raggiunge da solo questo PC via internet finché è acceso. Provalo una volta da un’altra rete prima di averne bisogno.</string>
+    <string name="away_ready_turn_on_here">Questo PC è raggiungibile via internet, ma su questo dispositivo la funzione è disattivata. Attiva «Gioca via internet» nelle impostazioni di Nightjar.</string>
+    <string name="away_ready_turn_on_pc">Manca un passaggio sul PC: attiva «Play over the internet» nella sua interfaccia web, in «All settings» › «Network», e riavvia l’app di streaming. Poi apri Nightjar una volta a casa.</string>
+    <string name="away_ready_connect_at_home">Quasi pronto: apri Nightjar una volta sulla rete di casa mentre il PC è acceso. Dopo, questo dispositivo potrà raggiungere il PC da altre reti.</string>
+    <string name="away_ready_not_offered">L’app di streaming di questo PC non offre «Gioca via internet». Per giocare fuori casa, usa una VPN come Tailscale sul PC e su questo dispositivo.</string>
+</resources>

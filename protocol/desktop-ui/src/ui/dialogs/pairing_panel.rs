@@ -52,16 +52,21 @@ pub(super) fn separate_paste(ui: &Ui) -> bool {
         .into_iter()
         .map(|label| chrome::measure(ui, label, semibold(BUTTON.font)) + 2.0 * BUTTON.pad)
         .sum();
-    crate::device::HAS_CLIPBOARD && buttons + 2.0 * space::M > ui.available_width()
+    buttons + 2.0 * space::M > ui.available_width()
 }
 
 pub(super) fn paste_row(ui: &mut Ui) -> Response {
+    wide_row(ui, tr("Paste link"))
+}
+
+/// A quiet button as wide as the dialog, on a row of its own.
+pub(super) fn wide_row(ui: &mut Ui, words: &str) -> Response {
     ui.add_space(space::S);
     button_at_least(
         ui,
         None,
         None,
-        tr("Paste link"),
+        words,
         None,
         Tone::Quiet,
         BUTTON,

@@ -7,7 +7,9 @@
 
 pub mod advice;
 pub mod audio_haptics;
+pub mod away;
 pub mod bitrate;
+pub mod channel_scan;
 pub mod choices;
 pub mod client_hint;
 pub mod collections;
@@ -45,6 +47,7 @@ pub mod panel_follow;
 pub mod party_audio;
 pub mod permissions;
 pub mod pin;
+pub mod power;
 pub mod presets;
 pub mod pyrowave;
 pub mod quality;
@@ -63,6 +66,7 @@ pub mod simple_profile;
 pub mod stats;
 pub mod stick;
 pub mod stream_menu;
+pub mod stream_problems;
 pub mod tile;
 pub mod touch_modes;
 pub mod trace;

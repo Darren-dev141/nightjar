@@ -1,7 +1,7 @@
 //! Steam Controller (2026) report draining, `InputQueue` flushing, and host-to-hardware
 //! haptics (`0x5504`), settings (`0x5505`), IMU rate (`0x5501`), and release handling.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nightjar_core::input::InputQueue;
 use nightjar_core::input::packets::motion_type;
@@ -411,9 +411,33 @@ impl Sc26Manager {
                     path: c.info.path.clone(),
                     low,
                     high,
+                    lasts: None,
                 });
             }
         }
+    }
+
+    /// One rumble of length `lasts`, for Controller Studio, on the first controller with this key
+    /// ([`Self::pad_entries`]), or on the first of all when `None`. `false` when there is none.
+    pub fn rumble_pulse(&self, key: Option<&str>, low: u16, high: u16, lasts: Duration) -> bool {
+        let Sc26Driver::Async {
+            worker: Some(w), ..
+        } = &self.driver
+        else {
+            return false;
+        };
+        let Some(c) = self.controllers.iter().find(|c| {
+            c.linked && usize::from(c.index) < MAX_PADS && key.is_none_or(|key| c.key() == key)
+        }) else {
+            return false;
+        };
+        w.send(WorkerCmd::Rumble {
+            path: c.info.path.clone(),
+            low,
+            high,
+            lasts: Some(lasts),
+        });
+        true
     }
 
     /// Routes host `0x5505` (`SteamSettings`) directly to matching SC26 hardware via HID feature

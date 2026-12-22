@@ -733,6 +733,11 @@ fn a_replace_prompt_hands_back_the_plan_to_launch_again() {
     for asks_replace in [true, false] {
         let (sender, result) = channel();
         let mut connecting = connecting(result, None);
+        let read: nightjar_core::http::StreamMove = serde_json::from_str(
+            r#"{"playing_on":{"device":"TV","app":{"install_id":"a","app_id":1,"title":"Hades"}}}"#,
+        )
+        .unwrap();
+        *lock(&connecting.shared.replaces) = read.playing_on;
         sender
             .send(Err(ConnectError {
                 message: "refused".into(),
@@ -744,8 +749,9 @@ fn a_replace_prompt_hands_back_the_plan_to_launch_again() {
             }))
             .unwrap();
         match connecting.poll() {
-            Err(ConnectFailed::ConfirmReplace(plan)) => {
+            Err(ConnectFailed::ConfirmReplace { plan, played }) => {
                 assert!(asks_replace);
+                assert_eq!(played.map(|played| played.device).as_deref(), Some("TV"));
                 assert!(plan.app.id == 9 && !plan.resume && !plan.confirm_replace);
             }
             Err(ConnectFailed::Message(message)) => {

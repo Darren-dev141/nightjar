@@ -345,34 +345,6 @@ fn a_batched_pop_takes_the_same_items_and_behind_counts_as_one_at_a_time() {
 }
 
 #[test]
-fn pop_batch_takes_the_queued_chunk_runs_and_stops_at_a_frame() {
-    let queue = FrameQueue::default();
-    for _ in 0..3 {
-        assert!(queue.offer_chunk(false, 0, &[1]));
-    }
-    queue.offer(Frame::default()).unwrap();
-    for _ in 0..2 {
-        assert!(queue.offer_chunk(false, 0, &[2]));
-    }
-    let mut returned = Vec::new();
-    let mut out = Vec::new();
-    assert_eq!(queue.pop_batch(&mut returned, &mut out), Some(1));
-    assert_eq!(out.len(), 3, "the run before the frame, never past it");
-    out.clear();
-    assert_eq!(
-        queue.pop_batch(&mut returned, &mut out),
-        None,
-        "a frame stays queued"
-    );
-    assert!(matches!(
-        queue.wait_one(&mut returned, &mut Vec::new()),
-        Waited::Frame(..)
-    ));
-    assert_eq!(queue.pop_batch(&mut returned, &mut out), Some(0));
-    assert_eq!(out.len(), 2, "the run behind the frame");
-}
-
-#[test]
 fn a_sleeping_waiter_hands_back_what_it_holds_and_wakes_for_a_chunk() {
     let queue = Arc::new(FrameQueue::default());
     let (tx, rx) = mpsc::channel();

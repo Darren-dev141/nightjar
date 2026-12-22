@@ -6,11 +6,13 @@ use super::*;
 mod flip;
 mod pacing;
 mod pump;
+mod unseen;
 
 #[cfg(test)]
 use pump::{ModeApply, ai_in_effect, mode_to_apply, setup_size};
 pub(super) use pump::{StreamSizes, Unshown, frame_shares};
 use pump::{UNSHOWN_BEFORE_FALLBACK, exclusive_fullscreen};
+pub(super) use unseen::Unseen;
 
 /// The end of a stream whose packed 4:4:4 pictures cannot be shown.
 const PACKED_UNSHOWN: &str = en(
@@ -857,8 +859,12 @@ impl Streaming {
         mut draw_overlay: impl FnMut(&mut Self, *mut SDL_Renderer),
     ) -> bool {
         phase::clear_frame_egl_sync();
-        if self.exit.is_some() || self.check_render_device_lost() {
+        if self.exit.is_some() || self.check_render_device_lost() || self.rests_unseen(renderer) {
             return false;
+        }
+        // The planes gave up, or a color LUT took the pictures from them: the renderer shows them.
+        if self.reported_on_planes != self.kms_usable() {
+            self.send_display_caps(renderer);
         }
         // An HDR stream whose output stops showing HDR for a held second plays on in SDR: an HDR10
         // picture is drawn tone mapped to the output (SDL's draw of the texture, or the direct and
@@ -1195,6 +1201,7 @@ impl Streaming {
                 };
                 if let Some(glass_us) = answer.at_us {
                     self.doctor.shown(0, shown.ready_us, glass_us);
+                    self.tips.on_glass(shown.ready_us, glass_us);
                     self.held_clock.shown(shown.frame, glass_us);
                     self.capture_latency
                         .record_display(u64::from(shown.frame), glass_us, 0);
@@ -1431,6 +1438,11 @@ impl Streaming {
                 if to_glass { 0 } else { p.decoded.ready_us },
                 presented,
             );
+            self.tips.picture(
+                p.decoded.enqueue_us,
+                p.decoded.ready_us,
+                (!to_glass).then_some(presented),
+            );
             if let Some(csv) = &self.timing_csv {
                 let d = &p.decoded;
                 csv.row(crate::timing_csv::Row {
@@ -1469,7 +1481,8 @@ impl Streaming {
             } else {
                 u64::try_from(host_us).ok().filter(|&us| us > 0)
             };
-            if let Some(host_capture_us) = capture_host_us {
+            // Without a decode time it waited while the window was minimized (`render::unseen`).
+            if let Some(host_capture_us) = capture_host_us.filter(|_| p.decoded.ready_us != 0) {
                 let now_us = session::now_us();
                 if let Some(estimate) = self.capture_clock.estimate(now_us, host_capture_us) {
                     let id = u64::from(p.decoded.number);

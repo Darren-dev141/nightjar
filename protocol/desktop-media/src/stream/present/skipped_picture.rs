@@ -258,6 +258,16 @@ impl SkippedPicture {
         self.due_us
     }
 
+    /// The picture kept while nobody saw the window is due at `now_us`.
+    pub fn draw_at(&mut self, now_us: u64) {
+        self.due_us = Some(now_us);
+    }
+
+    /// Nobody sees the window: a kept picture waits until it is back.
+    pub fn rest(&mut self) {
+        self.due_us = None;
+    }
+
     /// Whether the skipped picture is to be drawn now, once. That present waits for its turn: no
     /// later picture would take its place.
     pub fn take_due(&mut self, now_us: u64) -> bool {

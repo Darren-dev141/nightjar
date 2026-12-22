@@ -88,6 +88,7 @@ final class MediaCodecTelemetry {
     volatile float shownHostProcessingMs = -1;
     final PyroWaveSubmissionTiming pyroWaveSubmissionTiming = new PyroWaveSubmissionTiming();
     ThermalMonitor thermalMonitor;
+    PowerMonitor powerMonitor;
     private volatile boolean clocksEasedByHeat;
     private volatile long videoReceiveBuffer = -1;
 
@@ -175,6 +176,7 @@ final class MediaCodecTelemetry {
         noteVideoReceiveBuffer(MoonBridge.getVideoReceiveBufferInfo());
         r.thermalLevel = thermalMonitor.level();
         r.hottestThermalLevel = Math.max(r.hottestThermalLevel, r.thermalLevel);
+        if (powerMonitor != null) powerMonitor.tick(thermalMonitor.throttled());
         // Forced max clocks on a hot phone only bring on harder throttling (with Thermal protection on).
         if (ThermalMonitor.forAdaptation(r.prefs.thermalProtection, r.thermalLevel) == ThermalMonitor.HOT &&
                 r.pyroWaveRenderer.hasMaxClocks()) {
@@ -516,8 +518,21 @@ final class MediaCodecTelemetry {
     String thermalStats() {
         float headroom = thermalMonitor.headroom();
         int state = thermalState(r.thermalLevel, r.heatHoldsBitrate, r.heatEasesLoad || clocksEasedByHeat);
+        String battery = batteryLine();
         return r.context.getString(R.string.perf_overlay_thermal, r.context.getString(state)) +
-                (headroom >= 0 ? String.format(Locale.US, " (%.2f)", headroom) : "");
+                (headroom >= 0 ? String.format(Locale.US, " (%.2f)", headroom) : "") +
+                (battery == null ? "" : "\n" + battery);
+    }
+
+    /** "Phone heat: hot, easing load" while the device is warm or hot, else null. */
+    String heatLine() {
+        return r.thermalLevel == ThermalMonitor.NORMAL ? null : r.context.getString(R.string.perf_overlay_thermal,
+                r.context.getString(thermalState(r.thermalLevel, r.heatHoldsBitrate, r.heatEasesLoad || clocksEasedByHeat)));
+    }
+
+    /** What the stream takes from the battery, or null. */
+    String batteryLine() {
+        return powerMonitor == null ? null : powerMonitor.line();
     }
 
     static int thermalState(int level, boolean holdsBitrate, boolean easesLoad) {

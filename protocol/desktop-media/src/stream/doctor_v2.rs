@@ -1,6 +1,8 @@
 //! Stream Doctor 2.0 on the desktop, for one stream: reads the host's doctor
 //! (`GET /stream/doctor`) on a worker thread about once a second, only while the doctor's card is
-//! open and only from a host that offers `stream.doctor_v2`, and keeps the last answer; puts what
+//! open and only from a host that offers `stream.doctor_v2`, and keeps the last answer; tells the
+//! Control Center's first page what that host says is wrong right now, from the same reads every
+//! few seconds while the page is open (`nightjar_policy::stream_problems`); puts what
 //! the stream knows of itself and this device into `nightjar_policy::doctor_v2::diagnose`; and
 //! runs the remedy the player picks on the card: the host's bitrate step-down and its undo, the
 //! classic bitrate trial elsewhere (`Streaming::health_trial`), or a resolution step-down through
@@ -13,13 +15,14 @@ use nightjar_policy::doctor_v2::{
     self as policy, Abilities, ActiveUpscaler, DeviceFacts, Diagnosis, Platform, Remedy,
     StreamFacts,
 };
-use rubylight_native_api::doctor::{DoctorAction, DoctorSnapshot, RemedyId};
+use nightjar_policy::stream_problems::{self, Uses};
+use rubylight_native_api::doctor::{DoctorAction, DoctorSnapshot, HostProblem, RemedyId};
 
 use super::*;
 
 mod state;
 
-pub use state::{DoctorV2, POLL_EVERY, Pick, Poll, Step};
+pub use state::{DoctorV2, POLL_EVERY, PROBLEMS_EVERY, Pick, Poll, Step};
 
 /// What a worker brings back.
 pub enum Answer {
@@ -70,6 +73,19 @@ pub fn active_upscaler(upscaling: config::Upscaling, macos: bool) -> ActiveUpsca
     }
 }
 
+/// Why this device plays none of the stream's sound: no output, or the player turned it off here.
+pub(crate) fn sound_problem(no_output: bool, muted: bool, volume: f32) -> Option<&'static str> {
+    if no_output {
+        Some(tr(pipeline::NO_OUTPUT))
+    } else if muted || volume <= 0.0 {
+        Some(tr(
+            "The stream’s sound is turned off on this device. Turn it back on under Audio.",
+        ))
+    } else {
+        None
+    }
+}
+
 /// The text of an error the PC answered: its own plain words when it gave them.
 fn plain(error: &HttpError) -> String {
     match error {
@@ -100,12 +116,10 @@ impl Streaming {
             && self.plan.info.capabilities.has(Feature::StreamDoctorV2)
     }
 
-    /// The card for this frame, with the window's size in pixels: reads the host's doctor when
-    /// a read is due. Call it only while the card is drawn, so a closed card asks nothing.
-    pub fn doctor_look(&mut self, screen: (u32, u32)) -> Look {
-        let offered = self.doctor_offered();
+    /// Reads the host's doctor on a worker, if the last read is `every` ago.
+    fn read_doctor(&mut self, every: Duration, offered: bool) {
         let shared = &self.shared;
-        self.doctor_v2.poll.read(offered, Instant::now(), || {
+        let read = || {
             let Some(client) = lock(&shared.host_client).clone() else {
                 shared.notify(Notice::Doctor(Answer::Snapshot(
                     Err("not connected".into()),
@@ -117,7 +131,64 @@ impl Streaming {
                 let result = client.stream_doctor().map_err(|e| e.to_string());
                 shared.notify(Notice::Doctor(Answer::Snapshot(result)));
             });
-        });
+        };
+        self.doctor_v2
+            .poll
+            .read_every(every, offered, Instant::now(), read);
+    }
+
+    /// What this device itself knows keeps sound or a controller from working, for the same place
+    /// as [`Self::pc_problems`]. The toasts for these are hidden by default.
+    pub fn problems_here(&self, pads: &Gamepads) -> Vec<String> {
+        let no_output = self
+            .shared
+            .counters
+            .audio_no_output
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let sound = self
+            .local_audio_available()
+            .then(|| sound_problem(no_output, self.stream_muted(), self.stream_volume()))
+            .flatten();
+        let off = crate::app_types::controllers_notice(
+            &self.settings,
+            &self.plan.controllers_from,
+            pads.connected_count(),
+        );
+        let refused = self
+            .sends_controllers()
+            .then(|| pads.refused_text())
+            .flatten();
+        [sound.map(str::to_owned), off, refused]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// What the PC says is wrong with this stream right now, of the parts this device uses. Call
+    /// it only while the page that shows it is drawn: it reads the PC every [`PROBLEMS_EVERY`].
+    pub fn pc_problems(&mut self, pads: &Gamepads) -> Vec<HostProblem> {
+        let offered =
+            !self.plan.mic_only && self.plan.info.capabilities.has(Feature::StreamDoctorV2);
+        self.read_doctor(PROBLEMS_EVERY, offered);
+        if !offered {
+            return Vec::new();
+        }
+        let role = self.facts.role;
+        let uses = Uses {
+            picture: role != AppRole::InputOnly,
+            sound: self.local_audio_available(),
+            input: role != AppRole::RemoteMonitor,
+            controller: self.sends_controllers()
+                && (pads.connected_count() > 0 || self.onscreen_pad_shown(pads)),
+        };
+        self.doctor_v2.problems(uses, Instant::now())
+    }
+
+    /// The card for this frame, with the window's size in pixels: reads the host's doctor when
+    /// a read is due. Call it only while the card is drawn, so a closed card asks nothing.
+    pub fn doctor_look(&mut self, screen: (u32, u32)) -> Look {
+        let offered = self.doctor_offered();
+        self.read_doctor(POLL_EVERY, offered);
         let report = self
             .doctor
             .report(self.started.elapsed().as_millis() as u64);
@@ -283,7 +354,7 @@ impl Streaming {
             Answer::Snapshot(Ok(snapshot)) => {
                 self.doctor_v2.poll.answered();
                 self.doctor_v2.read_error = None;
-                self.doctor_v2.snapshot = Some(snapshot);
+                self.doctor_v2.hear(snapshot, Instant::now());
             }
             Answer::Snapshot(Err(error)) => {
                 self.doctor_v2.poll.answered();
@@ -313,7 +384,7 @@ impl Streaming {
                                     .find(|t| t.remedy == RemedyId::BitrateStepdown);
                                 trial.map_or(0, |t| t.applied_value)
                             };
-                            self.doctor_v2.snapshot = Some(snapshot);
+                            self.doctor_v2.hear(snapshot, Instant::now());
                             if kbps > 0 {
                                 self.facts.bitrate_kbps = i32::try_from(kbps).unwrap_or(i32::MAX);
                                 self.bitrate_kbps = kbps;
@@ -327,7 +398,7 @@ impl Streaming {
                         }
                         RemedyId::WifiKeepAwake => {
                             self.session.set_wifi_keepawake_uplink(!undo);
-                            self.doctor_v2.snapshot = Some(snapshot);
+                            self.doctor_v2.hear(snapshot, Instant::now());
                             self.show_toast(if undo {
                                 tr("Keep Wi-Fi awake turned off").to_owned()
                             } else {
@@ -335,7 +406,7 @@ impl Streaming {
                             });
                         }
                         RemedyId::Unknown => {
-                            self.doctor_v2.snapshot = Some(snapshot);
+                            self.doctor_v2.hear(snapshot, Instant::now());
                         }
                     },
                     Err(message) => {

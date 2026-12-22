@@ -95,7 +95,7 @@ use vk::native::{
     StdVideoH265VideoParameterSet, StdVideoH265VpsFlags,
 };
 
-use super::hevc::{self, long_term_lsb_lt, long_term_used};
+use super::hevc::{self, long_term_lsb_lt, long_term_used, needed_references};
 use super::types::{
     HevcParams, HevcPictureInfo, HevcPpsRangeExtension, HevcPpsSccExtension, HevcProfileTierLevel,
     HevcScalingLists, HevcShortTermRefPicSet, HevcSpsRangeExtension, HevcSpsSccExtension,
@@ -305,8 +305,8 @@ fn sps_level_exceeds(general_level_idc: u32, codec_max_level_idc: u32) -> bool {
 
 /// Why the SPS DPB need refuses one probed device, if it does: the need
 /// (largest `max_dec_pic_buffering`) must fit both the device's DPB slots —
-/// under this session's 60-slot cap (see `open_inner`) — and its active
-/// reference pictures. Clamping below the SPS need would silently
+/// under this session's 60-slot cap (see `open_inner`) — and, without the picture
+/// being decoded, its active reference pictures. Clamping below the SPS need would silently
 /// under-provision the session, so the device is skipped instead.
 fn dpb_need_refusal(
     needed_dpb: u32,
@@ -319,7 +319,7 @@ fn dpb_need_refusal(
              (or this session's 60-slot cap)",
         );
     }
-    if needed_dpb > max_active_reference_pictures {
+    if needed_dpb.saturating_sub(1) > max_active_reference_pictures {
         return Some(
             "the SPS-signalled DPB size exceeds the device's max active \
              reference pictures",
@@ -1907,59 +1907,38 @@ fn long_term_poc(info: &HevcPictureInfo, index: usize, dpb: &HevcPocDpb) -> Resu
 }
 
 /// One `RefPicSetStCurrBefore`/`RefPicSetStCurrAfter`/`RefPicSetLtCurr` array
-/// (`VkVideoDecodeH265PictureInfoKHR`, HEVC §8.3.2 steps 2–3): the DPB slot
-/// index of each used-by-current POC in `pocs` (already used-filtered, in
-/// signalled order), compacted — unused entries take no position — and padded
-/// with `STD_VIDEO_H265_NO_REFERENCE_PICTURE` (0xFF). These are slot indices,
-/// not bitmasks: FFmpeg's `vk_hevc_start_frame` fills them the same way
-/// (0xFF-filled, then the DPB index of each `ST_CURR_BEF`/`ST_CURR_AFT`/
-/// `LT_CURR` list entry). A used POC with no slot refuses
-/// [`VkHevcDecodeError::MissingReference`], exactly as `HevcPocDpb::resolve`
-/// refuses for the same picture; more than 8 used entries refuse `BadParams`
-/// (FFmpeg errors "Too many reference frames" past the 8-entry arrays).
-fn ref_pic_set_slots(dpb: &HevcPocDpb, pocs: impl Iterator<Item = Result<i32>>) -> Result<[u8; 8]> {
+/// (`VkVideoDecodeH265PictureInfoKHR`): the DPB slot of each picture in this part
+/// of the reference picture set, padded with `STD_VIDEO_H265_NO_REFERENCE_PICTURE`
+/// (0xFF). These are slot indices, not bitmasks, as in FFmpeg's
+/// `vk_hevc_start_frame`.
+fn ref_pic_set_slots(refs: &[PocRef]) -> Result<[u8; 8]> {
     let mut out = [0xFFu8; 8];
-    for (count, poc) in pocs.enumerate() {
-        if count >= out.len() {
-            return bad(
-                "HEVC used-by-current reference list exceeds the 8-entry StdVideo \
-                 RefPicSet arrays",
-            );
-        }
-        let poc = poc?;
-        let slot = dpb
-            .slot_of(poc)
-            .ok_or(VkHevcDecodeError::MissingReference(poc))?;
-        let slot = u8::try_from(slot).map_err(|_| {
-            VkHevcDecodeError::BadParams(
+    if refs.len() > out.len() {
+        return bad(
+            "HEVC used-by-current reference list exceeds the 8-entry StdVideo \
+             RefPicSet arrays",
+        );
+    }
+    for (entry, reference) in out.iter_mut().zip(refs) {
+        *entry = u8::try_from(reference.slot)
+            .ok()
+            .filter(|&slot| slot != 0xFF)
+            .ok_or(VkHevcDecodeError::BadParams(
                 "HEVC DPB slot index does not fit the StdVideo slot arrays",
-            )
-        })?;
-        if slot == 0xFF {
-            return bad(
-                "HEVC DPB slot index 0xFF collides with STD_VIDEO_H265_NO_REFERENCE_PICTURE",
-            );
-        }
-        out[count] = slot;
+            ))?;
     }
     Ok(out)
 }
 
-/// Builds the per-picture std info from its parsed slice header, resolving
-/// the RefPicSet slot arrays against `dpb` (the POC table as of the
-/// pre-`apply` state `decode_picture` resolves against, so listed slots are
-/// the `pReferenceSlots` slot indices of this submit): full POC, its
-/// slice-header bit count (SPS-flag sets count 0), and the
-/// StCurrBefore/StCurrAfter/LtCurr slot arrays ([`ref_pic_set_slots`];
-/// negatives/positives/long-term used entries each compacted in signalled
-/// order). IDR pictures carry all-`NO_REFERENCE` arrays (§8.3.2 derives
-/// empty lists for an IDR). `NumDeltaPocsOfRefRpsIdx` carries the referenced
-/// SPS set's delta count only for a slice-signalled inter-predicted set
-/// (FFmpeg's `vk_hevc_start_frame` does the same), and 0 for SPS sets and
-/// slice-signalled non-predicted sets alike.
+/// Builds the per-picture std info from its parsed slice header and `refs`, what
+/// [`HevcPocDpb::resolve`] made of the same picture: full POC, its slice-header bit
+/// count (SPS-flag sets count 0), and the StCurrBefore/StCurrAfter/LtCurr slot
+/// arrays. `NumDeltaPocsOfRefRpsIdx` carries the referenced SPS set's delta count
+/// only for a slice-signalled inter-predicted set (FFmpeg's `vk_hevc_start_frame`
+/// does the same), and 0 for SPS sets and slice-signalled non-predicted sets alike.
 fn build_std_picture_info(
     info: &HevcPictureInfo,
-    dpb: &HevcPocDpb,
+    refs: &[PocRef],
 ) -> Result<StdVideoDecodeH265PictureInfo> {
     let set = &info.short_term_ref_pic_set;
     // IDR slice headers signal no `st_ref_pic_set` syntax at all, so the count
@@ -1974,34 +1953,11 @@ fn build_std_picture_info(
             0,
         )
     };
-    let (before, after, lt_curr) = if info.is_idr {
-        ([0xFFu8; 8], [0xFFu8; 8], [0xFFu8; 8])
-    } else {
-        (
-            ref_pic_set_slots(
-                dpb,
-                set.delta_poc_s0
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| set.used_by_curr_pic_s0.get(*index) == Some(&true))
-                    .map(|(_, &delta)| short_term_poc(info, delta)),
-            )?,
-            ref_pic_set_slots(
-                dpb,
-                set.delta_poc_s1
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| set.used_by_curr_pic_s1.get(*index) == Some(&true))
-                    .map(|(_, &delta)| short_term_poc(info, delta)),
-            )?,
-            ref_pic_set_slots(
-                dpb,
-                (0..usize::from(info.num_long_term_sps) + usize::from(info.num_long_term_pics))
-                    .filter(|&index| long_term_used(info, index))
-                    .map(|index| long_term_poc(info, index, dpb)),
-            )?,
-        )
-    };
+    let used = |flags: &[bool]| flags.iter().filter(|&&used| used).count();
+    let before = used(&set.used_by_curr_pic_s0).min(refs.len());
+    let (before, refs) = refs.split_at(before);
+    let after = used(&set.used_by_curr_pic_s1).min(refs.len());
+    let (after, long_term) = refs.split_at(after);
     let mut flags = unsafe { std::mem::zeroed::<StdVideoDecodeH265PictureInfoFlags>() };
     flags.set_IrapPicFlag(u32::from(info.is_irap));
     flags.set_IdrPicFlag(u32::from(info.is_idr));
@@ -2018,9 +1974,9 @@ fn build_std_picture_info(
         NumBitsForSTRefPicSetInSlice: u16::try_from(num_bits)
             .map_err(|_| VkHevcDecodeError::Overflow)?,
         reserved: 0,
-        RefPicSetStCurrBefore: before,
-        RefPicSetStCurrAfter: after,
-        RefPicSetLtCurr: lt_curr,
+        RefPicSetStCurrBefore: ref_pic_set_slots(before)?,
+        RefPicSetStCurrAfter: ref_pic_set_slots(after)?,
+        RefPicSetLtCurr: ref_pic_set_slots(long_term)?,
     })
 }
 
@@ -2120,57 +2076,56 @@ impl HevcPocDpb {
             .is_some_and(|index| self.slots[index].is_some_and(|held| held.long_term))
     }
 
-    /// Resolves every used-by-current reference of `info` to its slot, in signalled
-    /// order (short-term negatives, short-term positives, long-term). Read-only: a
-    /// [`VkHevcDecodeError::MissingReference`] (or any error) leaves the table
-    /// untouched, so the caller can drop the access unit without state damage.
-    /// Unused RPS entries never need a slot.
+    fn held(&self, poc: i32, long_term: bool) -> std::result::Result<PocRef, i32> {
+        let slot = self.slot_of(poc).ok_or(poc)?;
+        Ok(PocRef {
+            slot,
+            poc,
+            long_term,
+        })
+    }
+
+    /// The slot of every picture `info` may predict from, in the order of
+    /// [`hevc::active_references`]. Read-only: a [`VkHevcDecodeError::MissingReference`]
+    /// (or any error) leaves the table untouched, so the caller can drop the access
+    /// unit without state damage. Unused RPS entries never need a slot.
+    ///
+    /// The driver parses the slices itself and counts through this set, so a lost
+    /// picture that no slice predicts from keeps its place, filled by another one.
+    /// Empty when no picture of the set is left.
     pub fn resolve(&self, info: &HevcPictureInfo) -> Result<smallvec::SmallVec<[PocRef; 16]>> {
         let mut refs = smallvec::SmallVec::new();
-        let set = &info.short_term_ref_pic_set;
-        for (index, &delta) in set.delta_poc_s0.iter().enumerate() {
-            let used = set.used_by_curr_pic_s0.get(index).copied().unwrap_or(false);
-            if !used {
-                continue;
-            }
-            let poc = short_term_poc(info, delta)?;
-            let slot = self
-                .slot_of(poc)
-                .ok_or(VkHevcDecodeError::MissingReference(poc))?;
-            refs.push(PocRef {
-                slot,
-                poc,
-                long_term: false,
-            });
+        if info.is_idr {
+            return Ok(refs);
         }
-        for (index, &delta) in set.delta_poc_s1.iter().enumerate() {
-            let used = set.used_by_curr_pic_s1.get(index).copied().unwrap_or(false);
-            if !used {
-                continue;
+        let mut used = smallvec::SmallVec::<[std::result::Result<PocRef, i32>; 16]>::new();
+        let set = &info.short_term_ref_pic_set;
+        for (deltas, flags) in [
+            (&set.delta_poc_s0, &set.used_by_curr_pic_s0),
+            (&set.delta_poc_s1, &set.used_by_curr_pic_s1),
+        ] {
+            for (&delta, _) in deltas.iter().zip(flags).filter(|&(_, &used)| used) {
+                used.push(self.held(short_term_poc(info, delta)?, false));
             }
-            let poc = short_term_poc(info, delta)?;
-            let slot = self
-                .slot_of(poc)
-                .ok_or(VkHevcDecodeError::MissingReference(poc))?;
-            refs.push(PocRef {
-                slot,
-                poc,
-                long_term: false,
-            });
         }
         for index in 0..usize::from(info.num_long_term_sps) + usize::from(info.num_long_term_pics) {
-            if !long_term_used(info, index) {
-                continue;
+            if long_term_used(info, index) {
+                used.push(match long_term_poc(info, index, self) {
+                    Ok(poc) => self.held(poc, true),
+                    Err(VkHevcDecodeError::MissingReference(lsb)) => Err(lsb),
+                    Err(error) => return Err(error),
+                });
             }
-            let poc = long_term_poc(info, index, self)?;
-            let slot = self
-                .slot_of(poc)
-                .ok_or(VkHevcDecodeError::MissingReference(poc))?;
-            refs.push(PocRef {
-                slot,
-                poc,
-                long_term: true,
-            });
+        }
+        let needed = needed_references(info);
+        let stand_in = used.iter().find_map(|reference| reference.ok());
+        for (position, reference) in used.into_iter().enumerate() {
+            match reference {
+                Err(poc) if needed >> position & 1 == 1 => {
+                    return Err(VkHevcDecodeError::MissingReference(poc));
+                }
+                reference => refs.extend(reference.ok().or(stand_in)),
+            }
         }
         Ok(refs)
     }
@@ -2378,6 +2333,7 @@ impl Session {
                 video_family_hint,
                 copy_family_hint,
                 queue_lock,
+                held,
                 instance_fns,
                 validation,
             } = vk_common::open_vulkan_source(source)?;
@@ -2604,6 +2560,7 @@ impl Session {
                     coded: session_coded,
                     display: (params.display_width, params.display_height),
                     slots,
+                    held,
                     submit_scratch_len: (probe.max_active_reference_pictures as usize).max(1) + 2,
                     bitstream_capacity,
                     log_prefix: "nightjar vk_decode_hevc",
@@ -2709,8 +2666,8 @@ impl Session {
                 .map_err(VkHevcDecodeError::ParameterChange)?;
             self.opened_params = info.params.clone();
         }
-        let std_picture = build_std_picture_info(info, &self.poc_dpb)?;
         let refs = self.poc_dpb.resolve(info)?;
+        let std_picture = build_std_picture_info(info, &refs)?;
         // Reference entries, deduplicated by slot (long-term marks merged),
         // short-term (signalled order) first, then long-term. Checked against
         // the probed active limit before anything mutates.
@@ -2995,8 +2952,13 @@ impl Session {
     /// Verification-only readback: copies plane 0 of `image` (a just-decoded output) into a
     /// host-visible linear image and returns its display rows tightly packed.
     pub fn copy_plane0_to_host(&mut self, image: vk::Image) -> Result<Vec<u8>> {
+        self.copy_plane_to_host(image, 0)
+    }
+
+    /// The same for either plane of a 4:2:0 picture.
+    pub fn copy_plane_to_host(&mut self, image: vk::Image, plane: usize) -> Result<Vec<u8>> {
         self.drain_ring()?;
-        Ok(self.core.copy_plane0_to_host(image)?)
+        Ok(self.core.copy_plane_to_host(image, plane)?)
     }
 }
 

@@ -8,7 +8,7 @@
     <string name="pc_menu_settings">Personnaliser pour ce PC</string>
     <string name="pc_menu_resume_game">Reprendre %1$s</string>
     <string name="pc_menu_quit_game">Quitter %1$s</string>
-    <string name="discovery_still_looking">Toujours à la recherche de PC. Vérifiez que le PC est allumé, sur le même réseau, et que son application de streaming fonctionne.</string>
+    <string name="discovery_still_looking">Aucun PC trouvé pour l’instant. Le PC a besoin d’une application de streaming gratuite, comme Apollo, Rubylight, Sunshine ou Vibepollo. Vérifiez qu’elle fonctionne et que les deux appareils sont sur le même réseau.</string>
     <string name="pc_settings_wake_needs_mac">Connectez-vous lorsque le PC est allumé, puis vérifiez le Wake-on-LAN sur le PC.</string>
     <string name="host_wake_needs_mac">Connectez-vous lorsque le PC est allumé pour que Nightjar enregistre son adresse de réveil.</string>
 </resources>

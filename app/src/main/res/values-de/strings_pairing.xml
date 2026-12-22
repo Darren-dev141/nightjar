@@ -7,7 +7,7 @@
     <string name="pair_otp_invalid_pin">Gib die vierstellige PIN vom PC ein.</string>
     <string name="pair_otp_invalid_passphrase">Gib die Passphrase des PCs ein (mindestens vier Zeichen).</string>
     <string name="guide_title">Mit deinem PC verbinden</string>
-    <string name="guide_text">Starte die Streaming-App auf dem PC. Wähle den PC in Nightjar aus und gib die PIN in der PC-App ein.</string>
+    <string name="guide_text">Installiere und starte auf dem PC eine Moonlight-kompatible Streaming-App. Wähle den PC in Nightjar aus und gib die PIN in der PC-App ein.</string>
     <string name="guide_done">Verstanden</string>
     <string name="guide_troubleshooting">Hilfe</string>
     <string name="pair_guide_devices">Öffne am PC die Konsole der Streaming-App und wähle „Devices“.</string>

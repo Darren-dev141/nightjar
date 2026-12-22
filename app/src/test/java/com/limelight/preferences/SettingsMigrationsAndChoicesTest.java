@@ -81,6 +81,36 @@ public class SettingsMigrationsAndChoicesTest {
         assertTrue(PreferenceConfiguration.readPreferences(RuntimeEnvironment.getApplication()).autoBitrate);
     }
 
+    // nightjar#243: 7.2.0 removed "Low-latency decoding" and deleted a saved Off, which some boxes need for AV1.
+    @Test
+    public void lowLatencyDecodingOffFromBefore720KeepsAv1WithoutItsFlags() {
+        Application app = RuntimeEnvironment.getApplication();
+        Object[][] cases = {
+                {false, false, PreferenceConfiguration.AV1_LOW_LATENCY_OFF},
+                {true, false, PreferenceConfiguration.AV1_LOW_LATENCY_AUTO},
+                {false, true, PreferenceConfiguration.AV1_LOW_LATENCY_AUTO},
+                {true, true, PreferenceConfiguration.AV1_LOW_LATENCY_AUTO},
+        };
+        for (Object[] row : cases) {
+            prefs().edit().clear()
+                    .putInt(SettingsCatalogGen.PREFS_VERSION_PREF_STRING, SettingsCatalogGen.PROFILE_NATIVE_VERSION)
+                    // The XML default may be written before the first read.
+                    .putString("list_av1_low_latency_mode", "auto")
+                    .putBoolean("checkbox_codec_low_latency", (Boolean) row[0])
+                    .putBoolean("checkbox_vendor_low_latency", (Boolean) row[1]).commit();
+            PreferenceConfiguration read = PreferenceConfiguration.readPreferences(app);
+            assertEquals(Arrays.toString(row), row[2], read.av1LowLatencyMode);
+            assertEquals(PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO, read.hevcLowLatency());
+            assertFalse(prefs().contains("checkbox_codec_low_latency"));
+            assertFalse(prefs().contains("checkbox_vendor_low_latency"));
+            assertEquals(row[2], PreferenceConfiguration.readPreferences(app).av1LowLatencyMode);
+        }
+        // A choice made since then stays, also when an older backup brings the switch back.
+        prefs().edit().putString("list_av1_low_latency_mode", "on")
+                .putBoolean("checkbox_codec_low_latency", false).putBoolean("checkbox_vendor_low_latency", false).commit();
+        assertEquals(PreferenceConfiguration.AV1_LOW_LATENCY_ON, PreferenceConfiguration.readPreferences(app).av1LowLatencyMode);
+    }
+
     @Test
     public void theThemeMovesFromItsTwoSwitchesToOneValue() {
         Object[][] cases = {

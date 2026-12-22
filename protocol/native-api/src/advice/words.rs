@@ -27,10 +27,16 @@ pub enum Template {
     Room,
     /// "{HEVC} did not bring what was expected here. Go back to {AV1}?"
     Missed,
+    /// "Your Wi-Fi router leaves its channel every {5} seconds to look at others, and the picture
+    /// stalls each time."
+    Router,
 }
 
+/// What to do about [`Template::Router`]. "May": the router's maker decides.
+pub const ROUTER_HINT: &str = "A fixed Wi-Fi channel in the router’s settings may stop this.";
+
 impl Template {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Sooner,
         Self::SoonerPacing,
         Self::Steadier,
@@ -41,6 +47,7 @@ impl Template {
         Self::RoomWifi,
         Self::Room,
         Self::Missed,
+        Self::Router,
     ];
 
     pub fn english(self) -> &'static str {
@@ -59,6 +66,9 @@ impl Template {
             Self::RoomWifi => "Your Wi-Fi carries {} without loss. You use {}.",
             Self::Room => "Your network carries {} without loss. You use {}.",
             Self::Missed => "{} did not bring what was expected here. Go back to {}?",
+            Self::Router => {
+                "Your Wi-Fi router leaves its channel every {} seconds to look at others, and the picture stalls each time."
+            }
         }
     }
 }
@@ -85,15 +95,16 @@ pub struct Sentence {
 }
 
 impl Change {
-    /// The value before and the value after.
-    pub fn values(self) -> (Arg, Arg) {
-        match self {
+    /// The value before and the value after; `None` where Nightjar sets nothing.
+    pub fn values(self) -> Option<(Arg, Arg)> {
+        Some(match self {
             Self::Codec { from, to } => (Arg::Codec(from), Arg::Codec(to)),
             Self::Bitrate { from, to } => (Arg::Kbps(from), Arg::Kbps(to)),
             Self::FrameRate { from, to } => (Arg::Fps(from), Arg::Fps(to)),
             Self::Pacing { from, to } => (Arg::Pacing(from), Arg::Pacing(to)),
             Self::Hdr { from, to } => (Arg::Hdr(from), Arg::Hdr(to)),
-        }
+            Self::Router => return None,
+        })
     }
 }
 
@@ -138,10 +149,14 @@ impl Arg {
 impl Finding {
     /// What the card says, before its button.
     pub fn sentence(&self) -> Sentence {
-        let (from, to) = self.change.values();
         let sentence = |template, args: &[Arg]| Sentence {
             template,
             args: args.to_vec(),
+        };
+        let Some((from, to)) = self.change.values() else {
+            let every_ms = self.now.router_scan_ms.unwrap_or(0);
+            let seconds = every_ms.saturating_add(500) / 1_000;
+            return sentence(Template::Router, &[Arg::Count(seconds.max(1))]);
         };
         if self.missed {
             return sentence(Template::Missed, &[from, to]);
@@ -173,6 +188,8 @@ impl Finding {
                     sentence(Template::Heat, &[after, from])
                 }
             }
+            // A kind and its change always belong together; a damaged file may not.
+            Kind::Router => sentence(Template::Router, &[Arg::Count(0)]),
             Kind::Room => sentence(
                 if self.place.link == Link::Wifi {
                     Template::RoomWifi
@@ -193,7 +210,17 @@ impl Finding {
             what += &arg.english();
             what += part;
         }
-        let (from, to) = self.change.values();
+        let Some((from, to)) = self.change.values() else {
+            return English {
+                what,
+                evidence: vec![format!(
+                    "seen in {} of the last {} streams",
+                    self.now.troubled, self.now.streams
+                )],
+                suggestion: ROUTER_HINT.to_owned(),
+                tried: false,
+            };
+        };
         let mut evidence = vec![side_in_english(from, &self.now)];
         evidence.extend(self.other.as_ref().map(|other| side_in_english(to, other)));
         English {

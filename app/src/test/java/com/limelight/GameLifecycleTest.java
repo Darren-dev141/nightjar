@@ -3,6 +3,7 @@ package com.limelight;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.media.AudioManager;
 import android.net.wifi.WifiManager;
 import android.os.Looper;
@@ -790,6 +791,25 @@ public class GameLifecycleTest {
         }
     }
 
+    /** The old screen checks once a second, and the reconnect came sooner. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aStreamAfterACallThatJustEndedHasItsSoundBack() {
+        AudioManager audio = org.robolectric.RuntimeEnvironment.getApplication().getSystemService(AudioManager.class);
+        audio.setMode(AudioManager.MODE_IN_CALL);
+        try {
+            ActivityController<Game> replaced = openedStream(false);
+            assertTrue(GameLifecycle.engineMuted);
+            audio.setMode(AudioManager.MODE_NORMAL);
+            ActivityController<Game> successor = openedStream(false);
+            assertFalse(GameLifecycle.engineMuted);
+            replaced.destroy();
+            successor.destroy();
+        } finally {
+            audio.setMode(AudioManager.MODE_NORMAL);
+        }
+    }
+
     /** Android destroys the old screen late; until then it hears of calls and of losing the front as before. */
     @Test
     @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
@@ -805,6 +825,49 @@ public class GameLifecycleTest {
         replaced.destroy();
         successor.destroy();
         assertFalse(ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
+    }
+
+    /** The marker by which the next start of the app counts a crash as one of the decoder's. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReplacedStreamLeavesTheCrashMarkerToItsSuccessor() {
+        SharedPreferences tombstone = org.robolectric.RuntimeEnvironment.getApplication()
+                .getSharedPreferences("DecoderTombstone", 0);
+        ActivityController<Game> replaced = openedStream(false);
+        replaced.get().streamConnection.markVideoActive();
+        ActivityController<Game> successor = openedStream(false);
+        successor.get().streamConnection.markVideoActive();
+        replaced.destroy();
+        assertTrue("the new stream's decoder can still crash", tombstone.getBoolean("StreamActive", false));
+        successor.destroy();
+        assertFalse(tombstone.getBoolean("StreamActive", false));
+    }
+
+    /** A stream that ends or is replaced under the question takes it along instead of leaking its window. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void theBatteryHintClosesWithItsStream() {
+        ActivityController<Game> controller = openedStream(false);
+        controller.get().prefConfig.disableWarnings = false;
+        org.robolectric.shadows.ShadowDialog.reset();
+        GameStreamUiSetup.maybeShowBatteryHint(controller.get());
+        android.app.Dialog hint = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue(hint.isShowing());
+        controller.destroy();
+        assertFalse(hint.isShowing());
+    }
+
+    /** Measuring the decoders beside a stream would make both slower. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void theDecoderBenchmarkWaitsForTheLastStream() {
+        ActivityController<Game> replaced = openedStream(false);
+        ActivityController<Game> successor = openedStream(false);
+        assertTrue(com.limelight.binding.video.DecoderBenchmark.isStreamActive());
+        replaced.destroy();
+        assertTrue("the new stream still runs", com.limelight.binding.video.DecoderBenchmark.isStreamActive());
+        successor.destroy();
+        assertFalse(com.limelight.binding.video.DecoderBenchmark.isStreamActive());
     }
 
     /** The real stream screen through its onCreate, which opens its connection. */

@@ -2509,9 +2509,7 @@ fn describe_files_http_error(error: &nightjar_core::http::Error) -> String {
         }
         Error::Io(_) => en("The connection to the PC failed.").into(),
         Error::Tls(_) => en("Secure connection to the PC failed.").into(),
-        Error::CertificateMismatch => {
-            en("The PC presented a different certificate. Pair it again.").into()
-        }
+        Error::CertificateMismatch => crate::hosts::ANOTHER_PC_ANSWERS.into(),
         Error::Status { code: 401, .. } | Error::NotPaired => en("This PC is not paired.").into(),
         Error::Status { code: 403, .. } => {
             en("This device does not have permission for workstation files.").into()

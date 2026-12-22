@@ -7,6 +7,8 @@
  */
 package com.limelight.backup;
 
+import com.limelight.utils.ImportedJson;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -129,7 +131,7 @@ public final class BackupCrypto {
             return false;
         }
         try {
-            JSONObject obj = new JSONObject(raw);
+            JSONObject obj = ImportedJson.object(raw);
             return FORMAT_ID.equals(obj.optString("format", ""))
                     && obj.optInt("version", -1) == ENVELOPE_VERSION
                     && obj.has("ciphertext");
@@ -155,7 +157,7 @@ public final class BackupCrypto {
 
         final JSONObject envelope;
         try {
-            envelope = new JSONObject(envelopeJson);
+            envelope = ImportedJson.object(envelopeJson);
         } catch (JSONException e) {
             throw new InvalidBackupFormatException("Backup is not valid JSON", e);
         }

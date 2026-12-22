@@ -49,5 +49,8 @@
       "reason": "trial_active",
       "message": "A lower bitrate is already being tried. Undo it first."
     }
+  ],
+  "problems": [
+    "sound_unavailable"
   ]
 }

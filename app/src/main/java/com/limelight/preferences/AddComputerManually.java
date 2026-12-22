@@ -16,10 +16,13 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Predicate;
 
 import com.limelight.binding.PlatformBinding;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.computers.HostActions;
+import com.limelight.console.HomeSettings;
+import com.limelight.AppView;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvHTTP;
@@ -36,6 +39,7 @@ import com.limelight.ui.TopAppBar;
 
 import com.limelight.PcView;
 import com.limelight.ui.NightjarActivity;
+import com.limelight.ui.ShellBar;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Service;
@@ -84,6 +88,9 @@ public class AddComputerManually extends NightjarActivity {
     private ComputerDetails addedInBackground;
     /** What was last asked for: an address, a pairing link or an invite. */
     private String requested;
+    private long request;
+    /** This screen came back to an answer: a link that is gone needs no word any more. */
+    private boolean answered;
     /** A link holds a PIN or a secret: only memory takes it to the screen Android puts in this one's place. */
     public static final class KeptLink extends ViewModel {
         String text;
@@ -92,6 +99,14 @@ public class AddComputerManually extends NightjarActivity {
         /** Why adding a PC failed, until that message is answered. */
         String failedTitle;
         String failed;
+        /** The request that failed, and the last one any screen made: a link opens a screen of its own over this one. */
+        long failedRequest;
+        private static long lastRequest;
+
+        /** Numbered by the clock, so a message kept while Android closed the app still tells which came later. */
+        static long nextRequest() {
+            return lastRequest = Math.max(lastRequest + 1, System.currentTimeMillis());
+        }
         /** The tries at invites nobody was told the end of, for the whole app: leaving a screen does not stop one. */
         private static final Map<String, Redeem> REDEEMS = new HashMap<>();
         private Redeem redeem;
@@ -100,9 +115,16 @@ public class AddComputerManually extends NightjarActivity {
             /** Who tells the player; null once the player left. */
             KeptLink waiting;
             volatile boolean failed;
+            volatile ComputerDetails added;
 
             Redeem(Callable<ComputerDetails> ask) {
                 super(ask);
+            }
+
+            @Override
+            protected void set(ComputerDetails pc) {
+                added = pc;
+                super.set(pc);
             }
 
             @Override
@@ -114,12 +136,18 @@ public class AddComputerManually extends NightjarActivity {
 
         /**
          * An invite works once and a try at it cannot be stopped: whoever asks meanwhile waits for the same answer.
-         * Only a try the player left and that failed since is made again.
+         * Only a try the player left is made again, once it failed or its PC is no longer {@code listed}.
          */
-        FutureTask<ComputerDetails> redeem(String invite, Callable<ComputerDetails> ask) {
+        FutureTask<ComputerDetails> redeem(String invite, Predicate<ComputerDetails> listed, Callable<ComputerDetails> ask) {
+            Redeem old;
+            synchronized (REDEEMS) {
+                old = REDEEMS.get(invite);
+            }
+            // Outside the lock, which the screen takes too: the PC service may take a while to answer.
+            boolean over = old != null && (old.failed || (old.added != null && !listed.test(old.added)));
             synchronized (REDEEMS) {
                 Redeem running = REDEEMS.get(invite);
-                if (running == null || (running.waiting == null && running.failed)) {
+                if (running == null || (over && running == old && running.waiting == null)) {
                     running = new Redeem(ask);
                     REDEEMS.put(invite, running);
                     new Thread(running, "Invite").start();
@@ -163,7 +191,7 @@ public class AddComputerManually extends NightjarActivity {
     private final HostActions hostActions = new HostActions(this, new HostActions.Callbacks() {
         @Override public ComputerManagerService.ComputerManagerBinder binder() { return managerBinder; }
         @Override public boolean isForeground() { return foreground; }
-        @Override public void onPaired(ComputerDetails computer) { finish(); }
+        @Override public void onPaired(ComputerDetails computer) { openGames(computer); }
         // The PC is added already: its card offers Pair again.
         @Override public void onPairingCancelled() { finish(); }
         @Override public void onRemoved(ComputerDetails computer) { }
@@ -378,7 +406,8 @@ public class AddComputerManually extends NightjarActivity {
             } else if (invite.expired(System.currentTimeMillis() / 1000)) {
                 failure = getString(R.string.invite_expired);
             } else {
-                added = kept.redeem(invite.text, () -> redeem(app, invite.text, binder)).get();
+                added = kept.redeem(invite.text, pc -> binder.getComputer(pc.uuid) != null,
+                        () -> redeem(app, invite.text, binder)).get();
             }
         } catch (ExecutionException e) {
             if (!(e.getCause() instanceof InternetPlay.Unreachable)) throw new IllegalStateException(e.getCause());
@@ -414,6 +443,7 @@ public class AddComputerManually extends NightjarActivity {
     void addFailed(String title, String words) {
         kept.failedTitle = title;
         kept.failed = words;
+        kept.failedRequest = request;
         if (started) showFailed();
     }
 
@@ -450,6 +480,7 @@ public class AddComputerManually extends NightjarActivity {
         boolean wrongSiteLocal = false;
         boolean invalidInput = false;
         boolean pinnedElsewhere = false;
+        boolean anotherAnswers = false;
         PairingLink link = PairingLink.parse(rawUserInput);
         boolean invalidLink = link == null && PairingLink.looksLikeLink(rawUserInput);
         ComputerDetails details = new ComputerDetails();
@@ -484,8 +515,10 @@ public class AddComputerManually extends NightjarActivity {
                 }
 
                 details.manualAddress = new ComputerDetails.AddressTuple(host, port);
-                success = binder.addComputerBlocking(details);
-                if (!success){
+                ComputerManagerService.LinkAdd added = binder.addTypedComputer(details);
+                anotherAnswers = added == ComputerManagerService.LinkAdd.CERTIFICATE_MISMATCH;
+                success = added == ComputerManagerService.LinkAdd.ADDED;
+                if (added == ComputerManagerService.LinkAdd.UNREACHABLE) {
                     wrongSiteLocal = isWrongSubnetSiteLocalAddress(host);
                 }
             } else {
@@ -511,7 +544,7 @@ public class AddComputerManually extends NightjarActivity {
         }
 
         // Keep the SpinnerDialog open while testing connectivity
-        if (!success && !wrongSiteLocal && !invalidInput && !pinnedElsewhere
+        if (!success && !wrongSiteLocal && !invalidInput && !pinnedElsewhere && !anotherAnswers
                 && PreferenceReader.conntestAuto(this)) {
             // Run the test before dismissing the spinner because it can take a few seconds.
             portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443,
@@ -532,6 +565,9 @@ public class AddComputerManually extends NightjarActivity {
         }
         else if (pinnedElsewhere) {
             forAttempt(attempt, () -> addFailed(getString(R.string.pair_pairing_title), getString(R.string.pair_qr_cert_mismatch)));
+        }
+        else if (anotherAnswers) {
+            forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.pc_another_answers)));
         }
         else if (invalidInput) {
             forAttempt(attempt, () -> addFailed(getString(R.string.conn_error_title), getString(R.string.addpc_unknown_host)));
@@ -575,6 +611,24 @@ public class AddComputerManually extends NightjarActivity {
             return;
         }
         hostActions.pair(computer);
+    }
+
+    /**
+     * The PC just paired opens on its games, as it does from the list of PCs. A screen a link opened on its own leaves to
+     * that list, which first has to look at this device's graphics once.
+     */
+    private void openGames(ComputerDetails computer) {
+        if (!isTaskRoot()) {
+            if (HomeSettings.landsOnHome(this, computer)) {
+                ShellBar.open(this, ShellBar.Destination.PCS, ShellBar.Destination.HOME);
+            } else {
+                startActivity(new Intent(this, AppView.class)
+                        .putExtra(AppView.NAME_EXTRA, computer.displayName())
+                        .putExtra(AppView.UUID_EXTRA, computer.uuid)
+                        .putExtra(AppView.NEW_PAIR_EXTRA, true));
+            }
+        }
+        finish();
     }
 
     private void startAddThread() {
@@ -641,6 +695,8 @@ public class AddComputerManually extends NightjarActivity {
         super.onStart();
         started = true;
         if (kept.accepted != null) showAccepted();
+        // The player went on to another request meanwhile: this message would read as the answer to that one.
+        if (kept.failedRequest < KeptLink.lastRequest) kept.failed = null;
         if (kept.failed != null) showFailed();
     }
 
@@ -657,7 +713,9 @@ public class AddComputerManually extends NightjarActivity {
         hostActions.deliverPendingResult();
         ComputerDetails added = addedInBackground;
         addedInBackground = null;
-        if (added != null) addedByAddress(added);
+        // A link confirmed meanwhile goes first: this PC is on the list already, and its PIN or the end of this
+        // screen would swallow the link.
+        if (added != null && !(openedFromLink && LinkGate.hasConfirmed())) addedByAddress(added);
         // A screen an earlier link left open comes back rather than being created again, so this is not in onCreate.
         String confirmed = openedFromLink ? LinkGate.takeConfirmed() : null;
         if (confirmed != null) {
@@ -795,6 +853,8 @@ public class AddComputerManually extends NightjarActivity {
         state.putString("accepted", kept.accepted);
         state.putString("failedTitle", kept.failedTitle);
         state.putString("failed", kept.failed);
+        state.putLong("failedRequest", kept.failedRequest);
+        state.putLong("lastRequest", KeptLink.lastRequest);
         state.putBoolean("adding", open && address && requested.equals(entered.trim()));
         // Only that there was a link: its PIN or secret stays out of the saved state.
         state.putBoolean("link", open && parseHostInput(requested) == null);
@@ -807,18 +867,22 @@ public class AddComputerManually extends NightjarActivity {
     protected void onPostCreate(Bundle state) {
         super.onPostCreate(state);
         // Not in onCreate: the field restores its own error after that.
-        if (state != null && state.getBoolean("link") && !submitting && kept.accepted == null && kept.failed == null) {
+        if (state != null && state.getBoolean("link") && !submitting && !answered) {
             hostInput.setError(getString(R.string.addpc_link_ended));
         }
     }
 
     /** Recreated, as when the dark theme comes on, or back after Android closed the app: what was running starts again. */
     private void goOn(Bundle state) {
+        // Closed with the app, the screen on top comes back first and tells the ones under it how far things got.
+        KeptLink.lastRequest = Math.max(KeptLink.lastRequest, state.getLong("lastRequest"));
         if (kept.accepted == null) kept.accepted = state.getString("accepted");
         if (kept.failed == null) {
             kept.failedTitle = state.getString("failedTitle");
             kept.failed = state.getString("failed");
+            kept.failedRequest = state.getLong("failedRequest");
         }
+        answered = kept.accepted != null || kept.failed != null;
         String link = kept.text;
         kept.text = null;
         // The link just confirmed brought this screen back: onResume takes it, and one request runs at a time.
@@ -881,6 +945,7 @@ public class AddComputerManually extends NightjarActivity {
             Dialog.closeDialogs(this);
         }
         requested = hostAddress;
+        request = KeptLink.nextRequest();
         setSubmitting(true);
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(hostText.getWindowToken(), 0);

@@ -32,6 +32,8 @@ public final class UpdateFlow {
     private static final AtomicBoolean updating = new AtomicBoolean();
     private static final Object manualWaitLock = new Object();
     private static java.lang.ref.WeakReference<Activity> waitingManualActivity;
+    /** The offer waits behind Android's install permission settings. Ends with the app. */
+    private static boolean offerWaits;
 
     private UpdateFlow() {
     }
@@ -68,7 +70,9 @@ public final class UpdateFlow {
         }
         UpdatePrefs prefs = new UpdatePrefs(app);
         long now = System.currentTimeMillis();
-        if (!UpdatePolicy.isCheckDue(prefs.isAutoCheck(), prefs.lastCheck(), now) || !checking.compareAndSet(false, true)) {
+        boolean resumed = resumesUpdate(app, prefs);
+        if (!(resumed || UpdatePolicy.isCheckDue(prefs.isAutoCheck(), prefs.lastCheck(), now)) ||
+                !checking.compareAndSet(false, true)) {
             return;
         }
         new Thread(() -> {
@@ -79,7 +83,8 @@ public final class UpdateFlow {
                 UpdateDownloader.cleanUp(app);
                 ReleaseInfo release = UpdateChecker.fetchLatest();
                 prefs.recordRelease(release, now);
-                if (UpdatePolicy.shouldOffer(release, BuildConfig.VERSION_NAME, prefs.skippedVersion())) {
+                if (resumed ? release.isUpdateFor(BuildConfig.VERSION_NAME)
+                        : UpdatePolicy.shouldOffer(release, BuildConfig.VERSION_NAME, prefs.skippedVersion())) {
                     activity.runOnUiThread(() -> {
                         if (canShow.getAsBoolean() && !activity.isFinishing() && !activity.isDestroyed()) {
                             showOffer(activity, release);
@@ -110,6 +115,14 @@ public final class UpdateFlow {
                 deliverResult(manual, offer, manualMessage);
             }
         }, "nightjar-update-check").start();
+    }
+
+    /**
+     * Whether the user left for Android's install permission and gave it, but the offer that waited behind the settings
+     * is gone: Android 11 and later can end the app for that permission. Answers yes once.
+     */
+    static boolean resumesUpdate(Context app, UpdatePrefs prefs) {
+        return prefs.takeAwaitedPermission() && !offerWaits && !UpdateInstaller.needsInstallPermission(app);
     }
 
     /** The Settings action: always asks, shows every newer release (even a skipped one) and says what happened. */
@@ -236,6 +249,8 @@ public final class UpdateFlow {
                             return;
                         }
                         // The offer waits behind Android's settings: going back finds the Update button again.
+                        offerWaits = true;
+                        new UpdatePrefs(app).awaitInstallPermission();
                         showOffer(activity, release);
                     })
                     .setNegativeButton(android.R.string.cancel, null)

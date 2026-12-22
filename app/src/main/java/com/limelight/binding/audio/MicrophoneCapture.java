@@ -106,11 +106,17 @@ public class MicrophoneCapture {
     public void start() {
         boolean startedNow = false;
         synchronized (this) {
+            // Automatic echo cancellation and the microphone choice depend on the route. stop() ended the watch, also
+            // for a thread that outlived it, which then checks what changed meanwhile.
+            if (route != null) {
+                route.watch(() -> routeChanged = true);
+            }
             if (thread != null) {
                 if (thread.isAlive()) {
                     // Revive the still-running thread from a timed-out stop(): without
                     // running = true its loop would exit at the next check and capture
                     // would silently stay off for the stream.
+                    routeChanged = true;
                     synchronized (lock) {
                         running = true;
                         lock.notifyAll();
@@ -125,10 +131,6 @@ public class MicrophoneCapture {
             if (!startedNow) {
                 synchronized (lock) {
                     running = true;
-                }
-                // Automatic echo cancellation and the microphone choice depend on the route.
-                if (route != null) {
-                    route.watch(() -> routeChanged = true);
                 }
                 thread = new Thread(this::run, "Microphone");
                 thread.start();

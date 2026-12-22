@@ -333,6 +333,8 @@ void VulkanRenderer::stop() {
     if (device_) {
         waitIdle();
     }
+    // Even with a GPU that never finished: what draws on the window next is below the layer
+    detachLinearLayer();
     // A GPU that never finished is left alone; destroying what it is using would be worse. The
     // destructor waits for it up to kWedgedWaitSeconds and then releases these, or leaks them if
     // it still has not finished.
@@ -462,7 +464,10 @@ std::string VulkanRenderer::diagnosticsText() {
     char text[96];
     snprintf(text, sizeof(text), "; waits over half a refresh since the start: image %u, GPU %u",
              slowAcquires_.load(std::memory_order_relaxed), slowFenceWaits_.load(std::memory_order_relaxed));
-    return "Vulkan output " + swapchainDescription_ + text;
+    const int hdr10Plus = hdr10PlusState();
+    return "Vulkan output " + swapchainDescription_ +
+            hdr10PlusReport(outputHdr() && config_.hdrTransfer == kHdrTransferPq,
+                            hdr10Plus == kHdr10PlusPassed, hdr10Plus == kHdr10PlusRefused) + text;
 }
 
 std::string VulkanRenderer::pacingText() {

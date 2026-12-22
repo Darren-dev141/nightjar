@@ -30,6 +30,19 @@ Where it helps, the card offers one-tap fixes that last for this stream only and
 
 Each fix turns into its undo once applied (on Android **Undo: back to** the earlier bitrate or size; on the desktop **Undo bitrate trial** and **Undo resolution change**). Only the device that started the stream can apply them; a guest sees the finding without the fixes.
 
+## Stream tips
+
+The Stream Doctor explains one stream. **Stream tips** compare many: after a few evenings Home may show one card such as **On this device, HEVC pictures are shown 3 ms sooner than AV1**, with one button that switches.
+
+- **Why?** shows both sides in numbers. **Never suggest this again** is there too.
+- **Not now** hides the tip for two weeks, then for two months, then for good.
+- A change applies to this PC only, from the next stream. **Undo** stays on the card until you choose **OK**. After four more evenings Nightjar compares: if the change did not help, it says so and offers the way back.
+- A tip needs five evenings with each of the two values, or a problem on four of the last five evenings, on the same network and screen. Most players see one rarely.
+
+One hint has nothing to switch: **Your Wi-Fi router leaves its channel every 5 seconds** appears on Windows, Linux, macOS and iOS when the stalls keep that beat on most evenings. A fixed channel in the router's settings may stop it.
+
+Nothing changes by itself, nothing shows during a stream and nothing leaves the device. Turn it off with **Stream tips** in the settings, which also deletes the measurements.
+
 ## Upscalers
 
 When a lower resolution would help, the card names the upscaler that keeps the picture sharp at it for the next stream (FSR or SGSR, MetalFX on a Mac). When the upscaler in use costs more than it gives, it says so: the stream is already as large as the screen, or the screen or the decoder falls behind with it on, with a lighter upscaler to try or the advice to turn it off for the next stream.
@@ -38,7 +51,7 @@ When a lower resolution would help, the card names the upscaler that keeps the p
 
 The report uses up to 30 seconds of stream measurements, the start times of network stalls from the last 35 minutes, and the current Wi-Fi reading. It does not move the mouse, record video, contact any service, or write a history to disk. Copying the report puts only the displayed evidence and advice on the clipboard.
 
-The report identifies network loss and variation, slow decoding, host processing, display waits and Android thermal pressure from repeated observations; several findings can appear together. When the host sends timing reports, the host time runs from the frame to its last packet sent, so it includes waiting and sending, not only encoding. Display waits are judged from decode to on screen, the compositor included, and compared with the frames actually released rather than the requested frame rate, so a still or variable-refresh desktop does not count as dropped frames. Missing counters stay unavailable, and an empty report does not prove that every stage is healthy. The stage timings cannot be added up to an input-to-screen latency.
+The report identifies network loss and variation, slow decoding, host processing, display waits and heat (Android, Linux, Mac, iPhone and iPad) from repeated observations; several findings can appear together. When the host sends timing reports, the host time runs from the frame to its last packet sent, so it includes waiting and sending, not only encoding. Display waits are judged from decode to on screen, the compositor included, and compared with the frames actually released rather than the requested frame rate, so a still or variable-refresh desktop does not count as dropped frames. Missing counters stay unavailable, and an empty report does not prove that every stage is healthy. The stage timings cannot be added up to an input-to-screen latency.
 
 Play for a few seconds, then open the report right after a stutter. Sampling continues while menus are open and pauses while the app is in the background or a host action runs. Stage counters older than two seconds are not used, old history expires, and advice is withheld when there is no recent video.
 

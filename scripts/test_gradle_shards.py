@@ -682,7 +682,6 @@ class TestShardPlannerTests(unittest.TestCase):
             "com/limelight/binding/input/pad/PadReachTest",
             "com/limelight/binding/input/pad/PadStudioInspectorTest",
             "com/limelight/console/GameDetailOpenPlayRecoveryTest",
-            "com/limelight/console/HomeShellNavigationTest",
             "com/limelight/console/HomeShellOfflineWakeTest",
             "com/limelight/console/HomeShellTest",
             "com/limelight/console/LibraryRecoveryPreviewTest",

@@ -1092,6 +1092,7 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
 
     const OLD: &str = "192.168.1.10";
     const NEW: &str = "192.168.1.11";
+    const AWAY: &str = "203.0.113.5";
     let pin = fixture_other().certificate_der().to_vec();
     let link = crate::http::certificate_sha256_der(&pin);
     let mut saved = HostEntry {
@@ -1101,13 +1102,17 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
     saved.shared.unique_id = "pc".into();
     saved.set_server_certificate_der(Some(&pin));
     saved.sync_shared_from_slots();
-    // What the saved address answers: None for nothing, else whether it still knows this device.
-    for (at_saved, port, link, accepted) in [
-        (Some(true), 47989, None, false),
-        (Some(false), 47989, None, true),
-        (None, 47989, None, true),
-        (None, 48989, None, false),
-        (Some(true), 47989, Some(link), true),
+    // What the saved address and the one the PC is connected at answer: None for nothing, else
+    // whether it still knows this device.
+    for (at_saved, away, port, link, accepted) in [
+        (Some(true), None, 47989, None, false),
+        (Some(false), None, 47989, None, true),
+        (None, None, 47989, None, true),
+        (None, None, 48989, None, false),
+        (Some(true), None, 47989, Some(link), true),
+        (None, Some(true), 47989, None, false),
+        (None, Some(false), 47989, None, true),
+        (None, Some(true), 47989, Some(link), true),
     ] {
         // Sunshine refuses, Rubylight answers that this device is not paired.
         for path in [InfoPath::Refused, InfoPath::Pinned] {
@@ -1128,7 +1133,8 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
                 https_port: 0,
             };
             let service = Service::from_entry(&saved, saved.local_endpoint.clone(), &probe)
-                .expect("readable pin");
+                .expect("readable pin")
+                .connected_at(EndpointSlot::new(AWAY, 47989).map(|ep| (ep, 47984)));
             let resolved = Service::resolve(
                 &[service],
                 &answer(&probe, InfoPath::Plain, false),
@@ -1139,8 +1145,14 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
                     if candidate.address == NEW {
                         return Ok(answer(candidate, path, false));
                     }
-                    assert_eq!((candidate.address.as_str(), candidate.port), (OLD, 47989));
-                    match at_saved {
+                    assert_eq!(candidate.port, 47989);
+                    let answers = if candidate.address == AWAY {
+                        away
+                    } else {
+                        assert_eq!(candidate.address, OLD);
+                        at_saved
+                    };
+                    match answers {
                         Some(true) => Ok(answer(candidate, InfoPath::Pinned, true)),
                         Some(false) => Ok(answer(candidate, path, false)),
                         None => Err(PollIpError {
@@ -1153,7 +1165,10 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
                 |_| false,
                 |_| false,
             );
-            let case = format!("{at_saved:?} {port} link={} {path:?}", link.is_some());
+            let case = format!(
+                "{at_saved:?} {away:?} {port} link={} {path:?}",
+                link.is_some()
+            );
             match resolved {
                 Ok((key, win)) => {
                     assert!(accepted, "{case}");
@@ -1168,6 +1183,50 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
             }
         }
     }
+}
+
+/// Only a PC that answers right now is connected anywhere: a stale address is not asked.
+#[test]
+fn a_saved_pc_is_also_asked_at_the_address_it_is_connected_at() {
+    use super::siblings::Service;
+
+    let dir = temp_dir("connected-at");
+    let mgr = HostManager::open(&dir, None).unwrap();
+    let mut saved = HostEntry {
+        local_endpoint: EndpointSlot::new("192.168.1.10", 47989),
+        ..Default::default()
+    };
+    saved.shared.unique_id = "pc".into();
+    saved.shared.https_port = 47984;
+    saved.sync_shared_from_slots();
+    let entry = mgr.upsert_tuple(saved).entry;
+    let probe = ProbeCandidate {
+        slot: CandidateSlot::Local,
+        address: "192.168.1.11".into(),
+        port: 47989,
+        https_port: 0,
+    };
+    let away = EndpointSlot::new("203.0.113.5", 47989);
+    for (state, active, connected) in [
+        (HostReachState::Online, away.clone(), away.clone()),
+        (HostReachState::Offline, away, None),
+        (HostReachState::Online, entry.local_endpoint.clone(), None),
+    ] {
+        let tuple = mgr.get_tuple("pc").unwrap();
+        {
+            let mut tuple = tuple.lock().unwrap();
+            tuple.snapshot.state = state;
+            tuple.snapshot.active_endpoint = active;
+        }
+        let expected = Service::from_entry(&entry, entry.primary().cloned(), &probe)
+            .unwrap()
+            .connected_at(connected.clone().map(|ep| (ep, 47984)));
+        assert!(
+            mgr.services("pc", &probe).unwrap() == [expected],
+            "{state:?} {connected:?}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -1267,6 +1326,156 @@ fn a_poll_ends_a_pairing_for_a_refusal_but_not_for_the_web_uis_401() {
         tls.join().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+/// Away from home a copy of the PC holds the PC's saved address, while the PC answers elsewhere.
+#[test]
+fn a_refusal_at_the_saved_address_leaves_the_pairing_of_a_pc_connected_elsewhere() {
+    // What the PC answers where it is connected: None for nothing.
+    for (case, answer, kept) in [
+        ("accepts", Some(true), true),
+        ("refuses", Some(false), false),
+        ("silent", None, false),
+    ] {
+        let dir = temp_dir(&format!("connected-{case}"));
+        let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+        let (copy, mut saved) = service();
+        let (pc, elsewhere) = service();
+        saved.shared.unique_id = "pc".into();
+        saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+        let copy_at = saved.local_endpoint.clone();
+        mgr.upsert_tuple(saved);
+        {
+            let tuple = mgr.get_tuple("pc").unwrap();
+            let mut tuple = tuple.lock().unwrap();
+            tuple.snapshot.state = HostReachState::Online;
+            tuple.snapshot.active_endpoint = elsewhere.local_endpoint.clone();
+        }
+        let refusing = || {
+            tls_bodies(fixture_other(), [Some("pc")], "200 OK", |_, _| {
+                REFUSAL.into()
+            })
+        };
+        // The HTTPS port, then the fallback after a refusal.
+        let (port, tls) = refusing();
+        let mut threads = vec![tls];
+        threads.extend([(); 2].map(|()| serve(&copy, xml("pc", "Copy", port))));
+        match answer {
+            Some(paired) => {
+                let (port, tls) = if paired {
+                    tls_service(fixture_other(), [Some("pc")])
+                } else {
+                    refusing()
+                };
+                threads.push(tls);
+                let replies = if paired { 1 } else { 2 };
+                threads.extend((0..replies).map(|_| serve(&pc, xml("pc", "PC", port))));
+            }
+            None => drop(pc),
+        }
+        mgr.poll_host("pc", true);
+        let after = mgr.get_snapshot("pc").unwrap();
+        assert_eq!(after.paired, kept, "{case}");
+        assert_eq!(
+            after.entry.shared.server_certificate.is_some(),
+            kept,
+            "{case}"
+        );
+        assert_eq!(after.state, HostReachState::Online, "{case}");
+        let at = if kept {
+            &elsewhere.local_endpoint
+        } else {
+            &copy_at
+        };
+        assert_eq!(&after.active_endpoint, at, "{case}");
+        assert_eq!(after.entry.local_endpoint, copy_at, "{case}");
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn a_typed_address_tells_a_refusing_saved_pc_from_no_answer() {
+    let dir = temp_dir("typed-refusal");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, mut typed) = service();
+    // The PC is saved under another port, so its refusal cannot be told from a second service's.
+    let (_, mut saved) = service();
+    saved.shared.unique_id = "pc".into();
+    saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    mgr.upsert_tuple(saved);
+    let before = mgr.snapshots();
+    typed.manual_endpoint = typed.local_endpoint.take();
+    typed.shared.manual = true;
+    typed.sync_shared_from_slots();
+    let (port, tls) = tls_bodies(fixture_other(), [Some("pc")], "200 OK", |_, _| {
+        REFUSAL.into()
+    });
+    let discovery = serve(&a, xml("pc", "PC", port));
+    let fallback = serve(&a, xml("pc", "PC", port));
+    assert_eq!(
+        mgr.add_typed_computer(typed.clone()),
+        Err(LinkAddOutcome::CertificateMismatch)
+    );
+    for thread in [discovery, fallback, tls] {
+        thread.join().unwrap();
+    }
+    drop(a);
+    assert_eq!(
+        mgr.add_typed_computer(typed),
+        Err(LinkAddOutcome::Unreachable)
+    );
+    assert_eq!(mgr.snapshots(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_poll_that_finds_the_pc_while_a_refusal_is_checked_keeps_the_pairing() {
+    let dir = temp_dir("found-meanwhile");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, copy) = service();
+    let mut saved = copy.clone();
+    saved.shared.unique_id = "pc".into();
+    saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    saved.local_endpoint = EndpointSlot::new("localhost", copy.shared.http_port);
+    saved.sync_shared_from_slots();
+    mgr.upsert_tuple(saved);
+    // The copy refuses first. The PC then accepts the poll.
+    let (port, tls) = tls_bodies(
+        fixture_other(),
+        [Some("refused"), Some("pc")],
+        "200 OK",
+        |id, port| {
+            if id == "pc" {
+                xml(id, "PC", port)
+            } else {
+                REFUSAL.into()
+            }
+        },
+    );
+    let discovery = serve(&a, xml("pc", "Copy", port));
+    let adding = {
+        let mgr = mgr.clone();
+        std::thread::spawn(move || mgr.add_typed_computer(copy))
+    };
+    discovery.join().unwrap();
+    // The refused add now waits for its HTTP fallback. It gets it after the poll.
+    let (mut fallback, _) = a.accept().unwrap();
+    let ports = serve(&a, xml("pc", "PC", port));
+    mgr.poll_host("pc", true);
+    ports.join().unwrap();
+    let found = mgr.get_snapshot("pc").unwrap();
+    assert!(found.paired && found.state == HostReachState::Online);
+    reply_http_xml(&mut fallback, &xml("pc", "Copy", port));
+    assert_eq!(
+        adding.join().unwrap(),
+        Err(LinkAddOutcome::CertificateMismatch)
+    );
+    tls.join().unwrap();
+    assert_eq!(mgr.get_snapshot("pc").unwrap(), found);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// What Nightjar 8.0.1 saved: a paired PC, one added by address and never paired, and one whose

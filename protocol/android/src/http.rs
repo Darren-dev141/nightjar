@@ -300,6 +300,21 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHttpJni_transferC
 
 // --- ServerInfo, Pairing, AppList ---
 
+/// [`HostClient::server_info_with_cert_check`], except that the other certificate stays the error
+/// when nothing usable answers over HTTP either: a router's sign-in page is no streaming app.
+fn server_info_or_mismatch(
+    client: &HostClient,
+    likely_online: bool,
+) -> Result<(ServerInfo, InfoPath), Error> {
+    match client.server_info_checked(likely_online) {
+        Err(Error::CertificateMismatch) => client
+            .server_info_http(likely_online)
+            .map(|info| (info, InfoPath::CertificateMismatch))
+            .map_err(|_| Error::CertificateMismatch),
+        answer => answer,
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHttpJni_getServerInfo(
     env: JNIEnv,
@@ -308,22 +323,24 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHttpJni_getServer
     likely_online: jboolean,
 ) -> jstring {
     let reply = match CLIENTS.get(handle) {
-        Some(client) => match client.server_info_with_cert_check(likely_online != JNI_FALSE) {
-            Ok((info, path)) => {
-                let path_name = match path {
-                    InfoPath::Pinned => "pinned",
-                    InfoPath::Refused => "refused",
-                    InfoPath::Unauthorized => "unauthorized",
-                    InfoPath::CertificateMismatch => "cert_mismatch",
-                    InfoPath::Plain => "plain",
-                };
-                ok_json(json!({
-                    "path": path_name,
-                    "info": server_info_json(&info),
-                }))
+        Some(client) => {
+            match server_info_or_mismatch(client.as_ref(), likely_online != JNI_FALSE) {
+                Ok((info, path)) => {
+                    let path_name = match path {
+                        InfoPath::Pinned => "pinned",
+                        InfoPath::Refused => "refused",
+                        InfoPath::Unauthorized => "unauthorized",
+                        InfoPath::CertificateMismatch => "cert_mismatch",
+                        InfoPath::Plain => "plain",
+                    };
+                    ok_json(json!({
+                        "path": path_name,
+                        "info": server_info_json(&info),
+                    }))
+                }
+                Err(e) => error_json(&e),
             }
-            Err(e) => error_json(&e),
-        },
+        }
         None => invalid_client(),
     };
     new_jstring(&env, &reply)

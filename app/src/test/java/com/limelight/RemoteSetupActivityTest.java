@@ -126,6 +126,48 @@ public class RemoteSetupActivityTest {
         }
     }
 
+    /** A PC that Play over the internet reaches needs no VPN: the guide says so and goes on to the test. */
+    @Test
+    public void aPcThatIsReadyForPlayingAwaySkipsTheVpnStep() throws Exception {
+        ComputerDetails pc = new ComputerDetails();
+        pc.uuid = "test-pc";
+        pc.serverCert = com.limelight.nativeapi.NativeApiFixtures.certificate();
+        pc.pairState = PairingManager.PairState.PAIRED;
+        pc.internetKey = true;
+        com.limelight.computers.ComputerManagerService.ComputerManagerBinder binder =
+                new com.limelight.computers.ComputerManagerService().new ComputerManagerBinder() {
+                    @Override public ComputerDetails getComputer(String uuid) { return pc; }
+                };
+        Intent intent = new Intent(org.robolectric.RuntimeEnvironment.getApplication(), OfflineActivity.class)
+                .putExtra(RemoteSetupActivity.EXTRA_PC_UUID, "test-pc");
+        try (ActivityController<OfflineActivity> controller = Robolectric.buildActivity(OfflineActivity.class, intent)
+                .create().start().resume().visible()) {
+            OfflineActivity activity = controller.get();
+            TextView heading = activity.findViewById(R.id.remote_heading);
+            TextView description = activity.findViewById(R.id.remote_description);
+            assertEquals(activity.getString(R.string.remote_step, 1, 3), heading.getText().toString());
+            ServiceConnection conn = org.robolectric.util.ReflectionHelpers.getField(activity, "service");
+            conn.onServiceConnected(null, binder);
+            String ready = activity.getString(R.string.away_ready);
+            long until = System.currentTimeMillis() + 5000;
+            while (!description.getText().toString().startsWith(ready) && System.currentTimeMillis() < until) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                Thread.sleep(10);
+            }
+            assertTrue(description.getText().toString().startsWith(ready));
+            assertEquals(activity.getString(R.string.remote_step, 1, 2), heading.getText().toString());
+
+            activity.findViewById(R.id.remote_next).performClick();
+            assertEquals(activity.getString(R.string.remote_step, 2, 2), heading.getText().toString());
+            assertEquals(activity.getString(R.string.remote_verify_ready), description.getText().toString());
+            assertEquals("no VPN step", View.GONE, activity.findViewById(R.id.remote_link).getVisibility());
+            assertTrue(activity.findViewById(R.id.remote_test).isEnabled());
+
+            activity.findViewById(R.id.remote_previous).performClick();
+            assertEquals(activity.getString(R.string.remote_step, 1, 2), heading.getText().toString());
+        }
+    }
+
     @Test
     public void startTestDefersComputerLookupOffUiThreadWhileHostManagerInitializes() throws Exception {
         java.util.concurrent.CountDownLatch lookupEntered = new java.util.concurrent.CountDownLatch(1);

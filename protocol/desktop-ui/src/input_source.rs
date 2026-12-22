@@ -20,7 +20,8 @@ pub enum InputSource {
     #[default]
     None,
     Keyboard,
-    /// An Apple TV's Siri Remote: its presses come as keys of no keyboard of their own.
+    /// A TV's remote: an Apple TV's, whose presses come as keys of no keyboard of their own, or an
+    /// LG TV's.
     Remote,
     Pad(Style),
 }
@@ -28,7 +29,7 @@ pub enum InputSource {
 impl InputSource {
     /// Whether hints name a keyboard's keys: after a key on a real keyboard, and where a keyboard
     /// drives the app (`device::KEYBOARD_FIRST`) with nothing pressed yet or a controller in hand;
-    /// never for an Apple TV's remote.
+    /// never for a TV's remote.
     pub fn names_keys(self) -> bool {
         match self {
             InputSource::Keyboard => true,
@@ -72,14 +73,12 @@ impl InputSource {
             Some(Glyph::Escape) => key(Key::Escape),
             Some(Glyph::Key("F")) => key(Key::F),
             Some(Glyph::Key(other)) => vec![Piece::Key(crate::strings::tr(other).to_owned())],
-            // An Apple TV's remote, in Apple's words: the clickpad's centre is Select (its OK, the
-            // name the shared table gives a TV remote, is not on a Siri Remote), held for More as a
-            // held controller button reads, and Back.
-            Some(Glyph::RemoteOk) => vec![Piece::Key(crate::strings::tr("Select").to_owned())],
+            // A TV's remote: OK, held for More as a held controller button reads, and Back.
+            Some(Glyph::RemoteOk) => vec![Piece::Key(remote_ok().to_owned())],
             Some(Glyph::RemoteHoldOk) => {
                 vec![
                     Piece::Word(crate::strings::tr("Hold").to_owned()),
-                    Piece::Key(crate::strings::tr("Select").to_owned()),
+                    Piece::Key(remote_ok().to_owned()),
                 ]
             }
             Some(Glyph::RemoteBack) => vec![Piece::Key(
@@ -89,10 +88,34 @@ impl InputSource {
     }
 }
 
+/// The middle button of this TV's remote: Apple calls its clickpad's centre Select, and a Siri
+/// Remote has no OK on it.
+fn remote_ok() -> &'static str {
+    if cfg!(target_os = "tvos") {
+        crate::strings::tr("Select")
+    } else {
+        crate::strings::tr("OK")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::shortcuts::{self, Action, Button};
+
+    #[test]
+    fn a_tv_remotes_hints_name_only_keys_it_has() {
+        let ok = remote_ok();
+        assert_eq!(ok == "OK", !cfg!(target_os = "tvos"));
+        let remote = InputSource::Remote;
+        assert_eq!(remote.go(false), [Piece::Key(ok.into())]);
+        assert_eq!(
+            remote.more(false),
+            [Piece::Word("Hold".into()), Piece::Key(ok.into())]
+        );
+        assert_eq!(remote.back(false), [Piece::Key("Back".into())]);
+        assert!(!remote.names_keys());
+    }
 
     /// The shared hints name the same buttons the launcher's own bindings act on.
     #[test]

@@ -47,6 +47,8 @@ import static org.junit.Assert.assertTrue;
 @Config(sdk = 29, application = Application.class, instrumentedPackages = "com.limelight.nvstream.jni",
         shadows = {DecoderFailureTest.FailingCodec.class, PcViewLifecycleTest.NoNativeMoonBridge.class})
 public class DecoderFailureVendorKeysTest {
+    private static final String AML_AV1 = "OMX.amlogic.av1.decoder.awesome2";
+    private static final String AV1 = "video/av01";
     private static final String HEVC = "video/hevc";
     private static final String MTK_HEVC = "c2.mtk.hevc.decoder";
     private static final String MTK_DV = "c2.mtk.dvhe.st.decoder";
@@ -69,6 +71,7 @@ public class DecoderFailureVendorKeysTest {
     private Thread.UncaughtExceptionHandler previousHandler;
     private ActivityController<Activity> activity;
     private MediaCodecDecoderRenderer renderer;
+    private final PreferenceConfiguration prefs = new PreferenceConfiguration();
 
     @Before
     public void setUp() {
@@ -146,17 +149,18 @@ public class DecoderFailureVendorKeysTest {
         assertNull(renderer.getDecoderFailure());
         MediaFormat keyless = ReflectionHelpers.getField(renderer, "configuredFormat");
         assertEquals(Collections.emptyList(), vendorKeys(keyless));
-        assertEquals("Android's own flag stays", 1, keyless.getInteger(MediaFormat.KEY_LOW_LATENCY));
+        assertFalse("Android's own flag goes too", keyless.containsKey(MediaFormat.KEY_LOW_LATENCY));
         List<String> dropped = hungKeys(MTK_HEVC, HEVC);
         List<String> droppedNames = new ArrayList<>();
         for (String key : dropped) droppedNames.add(key.substring(0, key.indexOf('=')));
         assertTrue(dropped.toString(), droppedNames.containsAll(tuned));
+        assertTrue(dropped.toString(), droppedNames.contains(MediaFormat.KEY_LOW_LATENCY));
         // The log says the keys went after a hang, and which.
         assertTrue(log.toString(), log.stream().anyMatch(line -> line.startsWith(MTK_HEVC + " took no input for ") &&
                 line.endsWith(" ms with its vendor low-latency keys, again after a reset; setting it up again" +
                         " without them: " + String.join(", ", dropped))));
-        assertTrue(log.toString(), log.contains("Decoder " + MTK_HEVC + " gets no vendor low-latency keys: it took" +
-                " no input with them (" + String.join(", ", dropped) + ")"));
+        assertTrue(log.toString(), log.contains("Decoder " + MTK_HEVC + " gets no vendor low-latency keys: it hung" +
+                " with them (" + String.join(", ", dropped) + ")"));
         assertTrue(log.toString(), log.stream().anyMatch(line -> line.startsWith("Decoder " + MTK_HEVC +
                 " (vendor keys not run on this hardware) tuning keys applied: ") &&
                 line.endsWith("; dropped after a hang: " + String.join(", ", dropped))));
@@ -240,11 +244,101 @@ public class DecoderFailureVendorKeysTest {
         assertTrue(terminated.isEmpty());
     }
 
+    /**
+     * nightjar#243: a box's AV1 decoder takes every frame and shows none, and whether the vendor key or
+     * Android's flag does it was never found out. The setup after the hang has neither, and the next
+     * streams start that way, also after an app update.
+     */
     @Test
-    public void aDecoderWhoseFormatHasNoVendorKeysEndsTheStreamAsBefore() {
-        // The vendor setting is on, but this decoder's format gets nothing from it.
+    public void anAmlogicAv1DecoderThatShowsNothingRunsWithoutAnyLowLatencyKeyAlsoAfterAnAppUpdate() {
+        renderer = streamWithVendorKeys(AML_AV1, AV1);
+        MediaFormat asked = ReflectionHelpers.getField(renderer, "configuredFormat");
+        assertEquals(1, asked.getInteger(MediaFormat.KEY_LOW_LATENCY));
+        assertEquals(1, asked.getInteger("vendor.low-latency.enable"));
+        RealRebuild recovery = realRebuild();
+        assertTrue(renderer.recovery.resetHungDecoder(6000, true));
+        recoverOnTheInputThread();
+        assertTrue(renderer.recovery.resetHungDecoder(6000, true));
+        recoverOnTheInputThread();
+        assertEquals(Arrays.asList("reset", "configure", "rebuild"), recovery.steps);
+        assertNoLowLatencyKeys(renderer);
+        assertTrue(terminated.isEmpty());
+        assertNotNull(recordAfter(AML_AV1, AV1, 600, 10_000));
+        releaseDecoder(renderer);
+
+        activity.get().getSharedPreferences(VendorKeyHangs.PREFS, 0).edit()
+                .putString(VendorKeyHangs.STAMP, "801|" + android.os.Build.FINGERPRINT).commit();
+        renderer = streamWithVendorKeys(AML_AV1, AV1);
+        assertNoLowLatencyKeys(renderer);
+        releaseDecoder(renderer);
+
+        // On asks for them all the same.
+        prefs.av1LowLatencyMode = PreferenceConfiguration.AV1_LOW_LATENCY_ON;
+        renderer = streamWithVendorKeys(AML_AV1, AV1);
+        MediaFormat on = ReflectionHelpers.getField(renderer, "configuredFormat");
+        assertEquals(1, on.getInteger(MediaFormat.KEY_LOW_LATENCY));
+        assertEquals(1, on.getInteger("vendor.low-latency.enable"));
+    }
+
+    @Test
+    public void av1FlagsOffLeaveOutEveryLowLatencyKeyForAv1Only() {
+        prefs.av1LowLatencyMode = PreferenceConfiguration.AV1_LOW_LATENCY_OFF;
+        renderer = streamWithVendorKeys(AML_AV1, AV1);
+        assertNoLowLatencyKeys(renderer);
+        assertEquals("off (av1_off)", MediaCodecOverlayReport.describeVendor(renderer));
+        releaseDecoder(renderer);
+        renderer = streamWithVendorKeys(MTK_HEVC, HEVC);
+        MediaFormat hevc = ReflectionHelpers.getField(renderer, "configuredFormat");
+        assertEquals(1, hevc.getInteger(MediaFormat.KEY_LOW_LATENCY));
+        assertFalse(vendorKeys(hevc).isEmpty());
+    }
+
+    // Records up to 8.0.1 name vendor keys only: the decoder ran well with Android's flag and keeps it,
+    // until it hangs with that as well.
+    @Test
+    public void aDecoderOfAnOlderRecordLosesAndroidsFlagOnlyOnceItHangsWithThatToo() {
+        List<String> vendorOnly = Collections.singletonList("vendor.mtk.vdec.low-latency.mode=1");
+        VendorKeyHangs.record(activity.get(), VendorKeyHangs.key(MTK_HEVC, HEVC), vendorOnly);
+        renderer = streamWithVendorKeys(MTK_HEVC, HEVC);
+        MediaFormat format = ReflectionHelpers.getField(renderer, "configuredFormat");
+        assertEquals(Collections.emptyList(), vendorKeys(format));
+        assertEquals(1, format.getInteger(MediaFormat.KEY_LOW_LATENCY));
+
+        RealRebuild recovery = realRebuild();
+        hangTwice();
+        recoverOnTheInputThread();
+        assertEquals(Arrays.asList("reset", "configure", "rebuild"), recovery.steps);
+        assertNoLowLatencyKeys(renderer);
+        assertEquals(Arrays.asList("low-latency=1", "vendor.mtk.vdec.low-latency.mode=1"), hungKeys(MTK_HEVC, HEVC));
+        assertEquals(hungKeys(MTK_HEVC, HEVC), recordAfter(MTK_HEVC, HEVC, 600, 10_000));
+    }
+
+    @Test
+    public void aDecoderWithOnlyAndroidsFlagIsSetUpWithoutItAfterASecondHang() {
         renderer = streamWithVendorKeys("c2.android.hevc.decoder", HEVC);
         assertEquals(Collections.emptyList(), ReflectionHelpers.getField(renderer, "lowLatencyKeysVendor"));
+        RealRebuild recovery = realRebuild();
+        hangTwice();
+        recoverOnTheInputThread();
+        assertEquals(Arrays.asList("reset", "configure", "rebuild"), recovery.steps);
+        assertNoLowLatencyKeys(renderer);
+        assertTrue(log.toString(), log.contains("Decoder c2.android.hevc.decoder gets no low-latency keys: it hung with" +
+                " them (low-latency=1)"));
+        assertTrue(terminated.isEmpty());
+    }
+
+    private static void assertNoLowLatencyKeys(MediaCodecDecoderRenderer stream) {
+        MediaFormat format = ReflectionHelpers.getField(stream, "configuredFormat");
+        assertFalse(format.toString(), format.containsKey(MediaFormat.KEY_LOW_LATENCY));
+        assertEquals(Collections.emptyList(), vendorKeys(format));
+    }
+
+    @Test
+    public void aDecoderWhoseFormatHasNoLowLatencyKeysEndsTheStreamAsBefore() {
+        // The HEVC setting is Off, so there is nothing to leave out.
+        prefs.disableHevcLowLatency = true;
+        renderer = streamWithVendorKeys("c2.android.hevc.decoder", HEVC);
+        assertNoLowLatencyKeys(renderer);
         RealRebuild recovery = realRebuild();
         FailingCodec.released = false;
         assertFalse(fetch());
@@ -548,7 +642,7 @@ public class DecoderFailureVendorKeysTest {
         assertTrue(terminated.isEmpty());
     }
 
-    // The vendor keys this decoder took no input with, which it runs without, or null.
+    // The low-latency keys this decoder hung with, which it runs without, or null.
     private List<String> hungKeys(String decoderName, String mime) {
         Object hung = ((java.util.Map<?, ?>) ReflectionHelpers.getField(renderer, "hungKeys"))
                 .get(VendorKeyHangs.key(decoderName, mime));
@@ -580,11 +674,10 @@ public class DecoderFailureVendorKeysTest {
 
         renderer = streamWithVendorKeys(MTK_HEVC, HEVC);
         assertEquals(Collections.emptyList(), vendorKeys(ReflectionHelpers.getField(renderer, "configuredFormat")));
-        // Nothing left to drop: a hang there is reset and ends the stream as for any decoder.
         assertEquals(Collections.emptyList(), ReflectionHelpers.getField(renderer, "lowLatencyKeysVendor"));
-        assertTrue(log.toString(), log.contains("Decoder " + MTK_HEVC + " gets no vendor low-latency keys: it took" +
-                " no input with them in an earlier stream (" + String.join(", ", hung) +
-                "); an app or system update tries them again"));
+        assertTrue(log.toString(), log.contains("Decoder " + MTK_HEVC + " gets no vendor low-latency keys: it hung" +
+                " with them in an earlier stream (" + String.join(", ", hung) +
+                "); a system update tries them again"));
         releaseDecoder(renderer);
 
         // Another decoder of the same kind keeps them, as does the same name for another format.
@@ -595,7 +688,7 @@ public class DecoderFailureVendorKeysTest {
         assertFalse(vendorKeys(ReflectionHelpers.getField(renderer, "configuredFormat")).isEmpty());
         releaseDecoder(renderer);
 
-        // An app or system update gives them back.
+        // A system update gives them back.
         activity.get().getSharedPreferences(VendorKeyHangs.PREFS, 0).edit()
                 .putString(VendorKeyHangs.STAMP, "1|an older build").commit();
         renderer = streamWithVendorKeys(MTK_HEVC, HEVC);
@@ -622,7 +715,6 @@ public class DecoderFailureVendorKeysTest {
 
     private MediaCodecDecoderRenderer streamWithVendorKeys(int videoFormat,
                                                            java.util.function.Consumer<MediaCodecDecoderRenderer> decoders) {
-        PreferenceConfiguration prefs = new PreferenceConfiguration();
         MediaCodecDecoderRenderer stream = new MediaCodecDecoderRenderer(activity.get(), prefs, crashes::add, 0,
                 false, false, "", null);
         ReflectionHelpers.setField(stream, "videoFormat", videoFormat);

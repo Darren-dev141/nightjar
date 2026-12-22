@@ -30,6 +30,12 @@ listed, and never sends, logs or includes Wi-Fi names in reports. Without the
 access, every Wi-Fi counts as other Wi-Fi. Turn it off in Android's app
 settings at any time, and remove listed names under **Settings → Profiles**.
 
+**Stream tips** keep one short record for each longer stream: its length, codec,
+resolution, frame rate, bitrate, and how quickly and evenly pictures came. The
+PC, network and screen are stored as short marks instead of names. The records
+stay on this device for at most 90 days and are never sent or put into reports.
+Turning **Stream tips** off deletes them.
+
 A short, redacted event log is kept in memory. A redacted record of the latest
 crash or abnormal exit is saved locally. Frame-timing measurements are saved in
 a local CSV file that you can export. Preparing a problem report creates a temporary
@@ -53,7 +59,7 @@ report includes it in the text you copy.
 ## Network connections
 
 Stream content, input and clipboard transfers are between your device and the
-PC you connect to. When you turn on **Send microphone to the PC**, Nightjar asks
+PC you connect to. When you turn on **Microphone forwarding**, Nightjar asks
 for microphone access and, during a stream, sends your microphone, encrypted, to
 that PC only. It is not recorded or stored on your device, and it stops when you
 mute it in the Control Center or the stream ends. Pairing exchanges identity
@@ -84,7 +90,7 @@ PC's host has an update. GitHub receives your public IP address. Nothing is
 installed without your choice. The Google Play build never asks GitHub; it shows
 a host update only when the Rubylight PC reports one itself.
 
-If you enable **Send hardware metrics to client** on a host that supports it
+If **Hardware metrics** is on (Rubylight's default) on a host that supports it
 (Rubylight 3.0), Nightjar can request host CPU usage and available AMD GPU
 readings, including GPU names, utilization, clocks, temperatures, power, fans and VRAM use. This
 uses the paired streaming HTTPS connection during this device's active video
@@ -204,6 +210,8 @@ controller layouts, cached app lists and cover art, and its logs in
 (`~/.var/app/io.github.ramazankara.nightjar/config/nightjar` in the Flatpak)
 or `~/Library/Application Support/Nightjar` on macOS.
 Screenshots you take with F12 and statistics you export are saved there too.
+**Stream tips** keep their records in `tips.json` there, as described for Android
+above; turning the setting off deletes the file.
 The log keeps the last two runs and stays on the computer until you attach it
 to a report yourself. If you list a home Wi-Fi for named profiles, its name is
 stored in the settings and compared on this computer when a stream starts; it

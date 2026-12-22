@@ -1,10 +1,11 @@
-//! How two groups of streams are compared: one number a stream, robust against a few odd ones.
-use super::{MIN_STREAMS, Record, Setup, ShownAt, Side};
-use std::collections::BTreeSet;
+//! How two groups of streams are compared: one number an evening, robust against a few odd ones.
+use super::{MIN_EVENINGS, Record, Setup, ShownAt, Side};
 
 pub(super) const DAY: u64 = 24 * 60 * 60;
+/// A pause this long between two streams starts a new evening, in every time zone.
+const PAUSE: u64 = 6 * 60 * 60;
 /// Streams of one side that count: the newest.
-const MAX_SIDE: usize = 12;
+const MAX_SIDE: usize = 24;
 /// Standard deviations the cautious end lies below the middle: one false alarm in a hundred.
 const CAUTION: f64 = 2.33;
 
@@ -49,28 +50,42 @@ pub(super) fn newest<'a>(
     side
 }
 
-pub(super) fn days(side: &[&Record]) -> usize {
-    side.iter()
-        .map(|record| record.ended / DAY)
-        .collect::<BTreeSet<_>>()
-        .len()
+/// The evenings of `side`, whose streams are in order.
+pub(super) fn evenings<'s, 'a>(side: &'s [&'a Record]) -> impl Iterator<Item = &'s [&'a Record]> {
+    side.chunk_by(|earlier, later| {
+        later.ended.saturating_sub(u64::from(later.seconds)) < earlier.ended.saturating_add(PAUSE)
+    })
+}
+
+/// Whether each evening had a problem: at least half of its streams did.
+pub(super) fn bad_evenings(side: &[&Record], had: impl Fn(&Record) -> bool) -> Vec<bool> {
+    evenings(side)
+        .map(|evening| evening.iter().filter(|record| had(record)).count() * 2 >= evening.len())
+        .collect()
+}
+
+/// The usual value of each evening that measured one.
+fn by_evening(side: &[&Record], value: impl Fn(&Record) -> Option<f32>) -> Vec<f32> {
+    evenings(side)
+        .filter_map(|evening| median(evening.iter().filter_map(|record| value(record)).collect()))
+        .collect()
 }
 
 /// The difference between two sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Shift {
-    /// How much lower `other` usually is: the middle of all differences between a stream here and
-    /// a stream there (Hodges and Lehmann).
+    /// How much lower `other` usually is: the middle of all differences between an evening here
+    /// and an evening there (Hodges and Lehmann).
     pub middle: f32,
     /// Its cautious end: at least this much lower, but for one case in a hundred (the matching
-    /// bound of the Mann-Whitney test). With few streams, the smallest difference of all.
+    /// bound of the Mann-Whitney test). With few evenings, nearly the smallest difference of all.
     pub cautious: f32,
 }
 
-/// How much lower the values of `other` are than those of `now`, once enough streams of both
+/// How much lower the values of `other` are than those of `now`, once enough evenings of both
 /// sides measured them.
 pub(super) fn lower_by(now: &[f32], other: &[f32]) -> Option<Shift> {
-    if now.len() < MIN_STREAMS || other.len() < MIN_STREAMS {
+    if now.len() < MIN_EVENINGS || other.len() < MIN_EVENINGS {
         return None;
     }
     let mut differences: Vec<f32> = now
@@ -91,26 +106,21 @@ pub(super) fn lower_by(now: &[f32], other: &[f32]) -> Option<Shift> {
 
 /// The times to the screen of `side`, all measured up to the same point: the newest stream's.
 pub(super) fn shown(side: &[&Record], at: ShownAt) -> Vec<f32> {
-    side.iter()
-        .filter(|record| record.shown_at == at)
-        .filter_map(|record| record.shown_ms)
-        .collect()
+    by_evening(side, |record| {
+        record.shown_ms.filter(|_| record.shown_at == at)
+    })
 }
 
 pub(super) fn uneven(side: &[&Record]) -> Vec<f32> {
-    side.iter()
-        .filter_map(|record| record.uneven.map(f32::from))
-        .collect()
+    by_evening(side, |record| record.uneven.map(f32::from))
 }
 
 pub(super) fn lossy(side: &[&Record]) -> Vec<f32> {
-    side.iter()
-        .filter_map(|record| record.lossy.map(f32::from))
-        .collect()
+    by_evening(side, |record| record.lossy.map(f32::from))
 }
 
 pub(super) fn decode(side: &[&Record]) -> Vec<f32> {
-    side.iter().filter_map(|record| record.decode_ms).collect()
+    by_evening(side, |record| record.decode_ms)
 }
 
 /// `side` in the numbers a player can read, with `troubled` streams that had the problem.
@@ -138,6 +148,12 @@ pub(super) fn summary(side: &[&Record], troubled: usize) -> Side {
                 .collect(),
         )
         .map(|kbps| kbps as u32),
+        router_scan_ms: median(
+            side.iter()
+                .filter_map(|record| record.router_scan_ms.map(|ms| ms as f32))
+                .collect(),
+        )
+        .map(|ms| ms as u32),
         troubled: troubled as u32,
         hot_after_minutes: median(hot).map(|minutes| minutes.round().max(1.) as u32),
     }

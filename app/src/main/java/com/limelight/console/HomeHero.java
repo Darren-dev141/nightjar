@@ -97,15 +97,35 @@ final class HomeHero {
         return card.hostCount > 1 && card.badge == HomeModel.Badge.NONE;
     }
 
-    /** A check targets exactly one PC. A shared game still asks which PC in Details. */
+    /**
+     * Whether Play can wake the game's own PC and start the game, by the same facts as the game's page
+     * ({@link GameDetailView#offersWake}), which does it.
+     */
+    private static boolean wakesAndPlays(Context context, HomeModel.GameCard card, ComputerDetails pc) {
+        return !card.notInstalled() && (card.source == null || !Boolean.FALSE.equals(card.source.launchable))
+                && pc.serverCert != null && pc.hasPermission(ComputerDetails.PERMISSION_LAUNCH) && HostWaker.canWake(context, pc);
+    }
+
+    /**
+     * A PC that is away and can be woken is woken, and the game starts once it answers; any other is checked again. Both
+     * target exactly one PC. A shared game still asks which PC in Details.
+     */
     static void bindAction(MaterialButton button, ConsoleHomeAdapter.Listener listener,
                            HomeModel.GameCard card, ComputerDetails pc, boolean away) {
         boolean open = opensPage(card, pc);
         boolean saved = away && !card.notAdded();
         boolean check = saved && card.hostCount == 1 && pc != null && card.hostUuid.equals(pc.uuid);
         boolean checking = check && listener.checking(pc.uuid);
+        if (check && !checking && wakesAndPlays(button.getContext(), card, pc)) {
+            button.setIconResource(R.drawable.ic_glass_power);
+            button.setText(R.string.console_empty_wake_pc);
+            button.setEnabled(true);
+            button.setContentDescription(button.getContext().getString(R.string.console_wake_and_play) + ", " + card.title);
+            button.setOnClickListener(v -> listener.onHeroWake(card));
+            return;
+        }
         int label = checking ? R.string.pc_checking : check ? R.string.files_refresh : saved ? R.string.title_details
-                : open ? R.string.console_hint_open : playLabel(card);
+                : open ? R.string.console_hint_open : playLabel(card, listener.runsForOtherDevice(card));
         button.setIconResource(check ? R.drawable.ic_refresh : open ? R.drawable.ic_glass_right : R.drawable.ic_glass_play);
         button.setText(label);
         button.setEnabled(!checking);
@@ -144,9 +164,9 @@ final class HomeHero {
                 host.runningGameId, host.runningGameUuid);
     }
 
-    /** A running or suspended game resumes; Play says so. */
-    static int playLabel(HomeModel.GameCard card) {
-        return card.badge == HomeModel.Badge.NONE ? R.string.library_play : R.string.applist_menu_resume;
+    /** A running or suspended game resumes; Play says so. Another device's game is joined or taken over, as on its page. */
+    static int playLabel(HomeModel.GameCard card, boolean runsForOtherDevice) {
+        return card.badge == HomeModel.Badge.NONE || runsForOtherDevice ? R.string.library_play : R.string.applist_menu_resume;
     }
 
     /**

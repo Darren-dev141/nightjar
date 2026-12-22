@@ -145,6 +145,32 @@ fn h264_frames_in_order() {
 }
 
 #[test]
+fn only_large_frames_count_for_the_speed_of_the_way() {
+    let mut host = Host::new();
+    let mut rx = VideoReceiver::new(config(0x1));
+    let mut events = Vec::new();
+    let mut now_us = 1_000_000;
+    let mut arrived_us = 0;
+    for (payload, kind) in [(h264_idr(), 2), (h264_p(5_000), 1), (h264_p(60_000), 1)] {
+        let first_us = now_us;
+        for packet in host.frame(&payload, kind) {
+            rx.receive(&packet, now_us, &mut events);
+            now_us += 100;
+        }
+        arrived_us = now_us - first_us;
+    }
+    let frames = frames(&events);
+    let stats = rx.stats();
+    assert_eq!(stats.large_frame_bytes, frames[2].data().len() as u64);
+    // From its first packet to the one that completed it.
+    assert!(
+        stats.large_frame_us > 0 && stats.large_frame_us < arrived_us,
+        "{} of {arrived_us}",
+        stats.large_frame_us
+    );
+}
+
+#[test]
 fn repaired_interior_shards_use_the_tunnels_wire_size() {
     let payload: Vec<u8> = (0..18_000u32).map(|i| (i * 7) as u8).collect();
     for (wire, announced) in [(1280, 1360), (1264, 1360), (1312, 1392), (1392, 1392)] {
@@ -817,6 +843,26 @@ fn each_wrong_prediction_stops_early_requests_for_five_minutes() {
     assert!(late_frame(9, 603));
     assert_eq!(frames(&events).len(), 8, "every frame completed");
     assert_eq!(rx.stats().frame_drops, 0);
+}
+
+/// Older Sunshine hosts leave every RTP timestamp at zero.
+#[test]
+fn the_pause_after_a_wrong_prediction_ends_without_rtp_timestamps() {
+    let (mut host, mut rx) = after_decoded_idr_with_rfi();
+    let mut events = Vec::new();
+    for (frame, seconds, asks) in [(2, 1u64, true), (3, 300, false), (4, 302, true)] {
+        let packets = stamped(host.frame(&h264_p(5000), 1), 0);
+        let at = seconds * 1_000_000;
+        for index in [0, 3, 4] {
+            rx.receive_in_batch(&packets[index], at, true, &mut events);
+        }
+        rx.expire_reorder(at + 1_000, &mut events);
+        assert_eq!(early_requests(&events, frame) == 1, asks, "at {seconds} s");
+        for index in [1, 2, 5] {
+            rx.receive_in_batch(&packets[index], at + 3_000, true, &mut events);
+        }
+    }
+    assert_eq!(frames(&events).len(), 3, "every frame completed");
 }
 
 #[test]

@@ -1,8 +1,8 @@
 //! Host worker events (`Event`), per-PC background worker lanes, mDNS discovery, STUN lookup and polling.
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
 use std::sync::mpsc::channel;
-use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use nightjar_core::http::native_api::session::{ActionId, Session};
@@ -32,6 +32,8 @@ pub struct Selection {
     pub(super) migrate: bool,
     /// Who answered a check of an announced address in this PC's place.
     pub(super) strangers: Vec<Stranger>,
+    /// The newest answer each PC had when the worker began.
+    answers: Vec<(u64, u64)>,
 }
 
 /// Another PC at an address where this one was thought to have announced itself.
@@ -62,6 +64,7 @@ impl Hosts {
             key: None,
             migrate: false,
             strangers: Vec::new(),
+            answers: self.list.iter().map(|h| (h.id, h.info_seq)).collect(),
         }
     }
 }
@@ -78,13 +81,49 @@ impl Selection {
             event,
             Event::Paired { .. } | Event::Unpaired { .. } | Event::Invited { .. }
         ) {
+            fn paired(target: &Target) -> bool {
+                target.entry.shared.server_certificate.is_some()
+            }
+            // A card that has just identified itself holds nothing an accepted invite could
+            // replace. `apply_invite` looks for other services with its ID once more.
+            if matches!(event, Event::Invited { .. }) {
+                current
+                    .peers
+                    .retain(|now| paired(now) || self.peers.iter().any(|old| old.id == now.id));
+            }
+            // An old pairing that a poll found to be gone meanwhile is what this one replaces.
+            for old in self.source.iter_mut().chain(&mut self.peers) {
+                let mut cards = current.source.iter().chain(&current.peers);
+                if let Some(now) = cards.find(|now| now.id == old.id && !paired(now)) {
+                    old.unpaired_as(now);
+                }
+            }
+            let by_port = [&*self, &current].iter().all(|s| {
+                let mut seen = std::collections::HashSet::new();
+                let mut cards = s.source.iter().chain(&s.peers);
+                cards.all(|card| seen.insert(card.entry.shared.http_port))
+            });
             for snapshot in [&mut *self, &mut current] {
                 for target in snapshot.source.iter_mut().chain(&mut snapshot.peers) {
-                    target.pairing_route();
+                    target.pairing_route(by_port);
                 }
             }
         }
-        self.identity.as_ref().map(Arc::as_ptr) == current.identity.as_ref().map(Arc::as_ptr)
+        // A poll can find the PC while another address that refuses this device is checked.
+        let refused = self.link.is_none()
+            && matches!(event, Event::Info { path, result: Ok(info), .. }
+                if *path != InfoPath::Plain && !info.paired);
+        let found_meanwhile = refused
+            && self.key.as_ref().is_some_and(|key| {
+                hosts.list.iter().any(|h| {
+                    h.record.unique_id == *key
+                        && h.reach == Reach::Online
+                        && h.paired()
+                        && !self.answers.contains(&(h.id, h.info_seq))
+                })
+            });
+        !found_meanwhile
+            && self.identity.as_ref().map(Arc::as_ptr) == current.identity.as_ref().map(Arc::as_ptr)
             && self.source == current.source
             && self.link == current.link
             && self.peers == current.peers
@@ -162,11 +201,10 @@ impl Selection {
             .iter()
             .map(|p| {
                 // A former port is only a hint. It may now serve a second PC.
-                if p.entry.shared.server_certificate.is_none()
+                let service = if p.entry.shared.server_certificate.is_none()
                     && p.primary().is_some_and(|ep| {
                         ep.port != probe.port && same_address(&ep.address, &probe.address)
-                    })
-                {
+                    }) {
                     let mut primary = nightjar_core::hosts::HostEntry::default();
                     primary
                         .shared
@@ -175,7 +213,8 @@ impl Selection {
                     Service::from_entry(&primary, p.primary(), probe)
                 } else {
                     Service::from_entry(&p.entry, p.primary(), probe)
-                }
+                };
+                service.map(|s| s.connected_at(p.connected()))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let aliases = std::cell::RefCell::new(Vec::new());
@@ -283,6 +322,37 @@ impl Selection {
                     && !source.owns(address, port))
             {
                 *result = Err(ANOTHER_PC_ANSWERS.into());
+            } else if *path != InfoPath::Plain
+                && !info.paired
+                && let Some(cert) = source.entry.server_certificate_der()
+            {
+                // A copy of the PC can hold one of its former addresses, or its own one in
+                // another network. It ends the pairing only once neither the address the PC is
+                // connected at nor its own accepts this device.
+                let connected = source
+                    .connected()
+                    .map(|(ep, https)| (CandidateSlot::Remote, ep, https));
+                let own = source.primary().map(|ep| (CandidateSlot::Local, ep, 0));
+                let accepted = connected
+                    .into_iter()
+                    .chain(own)
+                    .filter(|(_, ep, _)| ep.port != port || !same_address(&ep.address, address))
+                    .find_map(|(slot, ep, https_port)| {
+                        let known = ProbeCandidate {
+                            slot,
+                            address: ep.address,
+                            port: ep.port,
+                            https_port,
+                        };
+                        check(&self.server, &known, Some(&cert))
+                            .ok()
+                            .filter(|win| win.path == InfoPath::Pinned && win.info.paired)
+                    });
+                if let Some(win) = accepted {
+                    *address = win.candidate.address;
+                    *path = win.path;
+                    **info = win.info;
+                }
             }
         }
         self.checked(event)
@@ -636,34 +706,52 @@ impl Hosts {
         self.pc_workers.retain(|(pc, _), _| *pc != id);
     }
 
-    /// Starts looking for PCs on the network again, when it could not start (a network not up yet,
-    /// or its port held). True when it runs now.
+    /// Looks for PCs on the network from the start again: a search that could not start (a network
+    /// not up yet, or its port held), and one that runs but found nothing. True when it runs now.
     pub fn search_again(&mut self) -> bool {
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         {
-            if !self.discovering {
-                self._mdns = self.start_discovery();
-                self.discovering = IOS_BONJOUR_ACTIVE.load(std::sync::atomic::Ordering::Acquire);
-            }
+            self._mdns = self.start_discovery();
+            self.discovering = IOS_BONJOUR_ACTIVE.load(std::sync::atomic::Ordering::Acquire);
             return self.discovering;
         }
         #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
         {
-            if self._mdns.is_none() {
+            if let Some(daemon) = self._mdns.clone() {
+                if MDNS_FOUND.load(std::sync::atomic::Ordering::Acquire) {
+                    self.ask_network(&daemon);
+                } else if self.browse(&daemon).is_none() {
+                    eprintln!("nightjar: the search for PCs could not be started over");
+                }
+            } else {
                 self._mdns = self.start_discovery();
                 self.discovering = self._mdns.is_some();
-            } else if self.discovering
-                && !MDNS_FOUND.load(std::sync::atomic::Ordering::Acquire)
-                && self.identity.is_some()
-            {
-                let generation =
-                    MDNS_PROBE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-                self.mdns_discovery_gen = Some(generation);
-                self.mdns_probe_spawned_gen = Some(generation);
-                self.spawn_unicast_probe(generation);
             }
             self.discovering
         }
+    }
+
+    /// While no PC is known, asks the network again every [`SEARCH_AGAIN_AFTER`]. The search
+    /// itself asks ever more rarely, up to an hour apart, and an answer that a firewall or a
+    /// missing Local Network permission held back never comes later: without this a player who
+    /// allowed Nightjar, or started the streaming app, a minute into the search waited for nothing.
+    /// Once a PC has answered it stops, so one the player then removes doesn't come back by itself.
+    pub(super) fn keep_searching(&mut self, now: Instant) {
+        if !search_again_due(
+            self.discovering && self.identity.is_some(),
+            self.list.is_empty(),
+            self.searched_at,
+            now,
+        ) {
+            return;
+        }
+        #[cfg(any(target_os = "ios", target_os = "tvos"))]
+        self.search_again();
+        #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+        if let Some(daemon) = self._mdns.clone() {
+            self.ask_network(&daemon);
+        }
+        self.searched_at = Some(now);
     }
 
     pub(super) fn maybe_start_unicast_probe(&mut self) {
@@ -732,6 +820,7 @@ impl Hosts {
     }
 
     pub(super) fn start_discovery(&mut self) -> Option<mdns_sd::ServiceDaemon> {
+        self.searched_at = Some(Instant::now());
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         {
             let _ = MDNS_SERVICE;
@@ -779,63 +868,77 @@ impl Hosts {
         #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
         {
             let daemon = mdns_sd::ServiceDaemon::new().ok()?;
-            let receiver = daemon.browse(MDNS_SERVICE).ok()?;
-            let sender = self.sender.clone();
-            let waker = self.waker.clone();
-            let generation = MDNS_PROBE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-            MDNS_FOUND.store(false, std::sync::atomic::Ordering::Release);
-            let browse_sender = sender.clone();
-            let browse_waker = waker.clone();
-            std::thread::Builder::new()
-                .name("mdns".into())
-                .spawn(move || {
-                    while let Ok(event) = receiver.recv() {
-                        if let mdns_sd::ServiceEvent::ServiceResolved(service) = event {
-                            MDNS_FOUND.store(true, std::sync::atomic::Ordering::Release);
-                            let mut addresses: Vec<IpAddr> = service
-                                .addresses
-                                .iter()
-                                .map(|a| a.to_ip_addr())
-                                .filter(|a| !a.is_loopback())
-                                .collect();
-                            // IPv4 first: link-local IPv6 needs a scope the HTTP client may lack.
-                            addresses.sort_by_key(|a| !a.is_ipv4());
-                            let name = service
-                                .fullname
-                                .split("._nvstream")
-                                .next()
-                                .unwrap_or_default()
-                                .to_owned();
-                            if browse_sender
-                                .send(Event::Discovered {
-                                    name,
-                                    addresses,
-                                    port: service.port,
-                                })
-                                .is_err()
-                            {
-                                break;
-                            }
-                            browse_waker();
-                        }
-                    }
-                })
-                .ok()?;
-            // Multicast-blocked networks lose new hosts silently: when this
-            // browse found nothing in its settle window, sweep our own IPv4
-            // subnets once, unicast, for a serverinfo answer (bounded in
-            // `subnet_probe_addresses`: /24 or smaller, first success per
-            // subnet, batches of 32). Nothing is probed while mDNS works.
-            // If `Hosts::new` runs before `set_identity`, `maybe_start_unicast_probe`
-            // spawns the probe as soon as the identity arrives.
-            self.mdns_discovery_gen = Some(generation);
-            self.mdns_probe_spawned_gen = None;
-            if self.identity.is_some() {
-                self.mdns_probe_spawned_gen = Some(generation);
-                self.spawn_unicast_probe(generation);
-            }
+            self.browse(&daemon)?;
             Some(daemon)
         }
+    }
+
+    /// A search from the start on `daemon`: multicast, and the unicast sweep if that stays empty.
+    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+    fn browse(&mut self, daemon: &mdns_sd::ServiceDaemon) -> Option<()> {
+        MDNS_FOUND.store(false, std::sync::atomic::Ordering::Release);
+        self.ask_network(daemon)?;
+        let generation = MDNS_PROBE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        // Multicast-blocked networks lose new hosts silently: when this
+        // browse found nothing in its settle window, sweep our own IPv4
+        // subnets once, unicast, for a serverinfo answer (bounded in
+        // `subnet_probe_addresses`: /24 or smaller, first success per
+        // subnet, batches of 32). Nothing is probed while mDNS works.
+        // If `Hosts::new` runs before `set_identity`, `maybe_start_unicast_probe`
+        // spawns the probe as soon as the identity arrives.
+        self.mdns_discovery_gen = Some(generation);
+        self.mdns_probe_spawned_gen = None;
+        if self.identity.is_some() {
+            self.mdns_probe_spawned_gen = Some(generation);
+            self.spawn_unicast_probe(generation);
+        }
+        Some(())
+    }
+
+    /// Asks the network for its PCs now. A browse for the same service takes the place of the one
+    /// before it in `daemon`, whose thread then ends, and starts over at one query a second.
+    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+    fn ask_network(&mut self, daemon: &mdns_sd::ServiceDaemon) -> Option<()> {
+        let receiver = daemon.browse(MDNS_SERVICE).ok()?;
+        self.searched_at = Some(Instant::now());
+        let sender = self.sender.clone();
+        let waker = self.waker.clone();
+        std::thread::Builder::new()
+            .name("mdns".into())
+            .spawn(move || {
+                while let Ok(event) = receiver.recv() {
+                    if let mdns_sd::ServiceEvent::ServiceResolved(service) = event {
+                        MDNS_FOUND.store(true, std::sync::atomic::Ordering::Release);
+                        let mut addresses: Vec<IpAddr> = service
+                            .addresses
+                            .iter()
+                            .map(|a| a.to_ip_addr())
+                            .filter(|a| !a.is_loopback())
+                            .collect();
+                        // IPv4 first: link-local IPv6 needs a scope the HTTP client may lack.
+                        addresses.sort_by_key(|a| !a.is_ipv4());
+                        let name = service
+                            .fullname
+                            .split("._nvstream")
+                            .next()
+                            .unwrap_or_default()
+                            .to_owned();
+                        if sender
+                            .send(Event::Discovered {
+                                name,
+                                addresses,
+                                port: service.port,
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        waker();
+                    }
+                }
+            })
+            .ok()?;
+        Some(())
     }
 
     /// Asks STUN for this device's WAN address, which reaches a PC on its LAN from outside it
@@ -990,13 +1093,13 @@ impl Hosts {
         let record = host.record.clone();
         let internet_polls = host.internet_polls.clone();
         let announced = host.announced.clone();
+        let strangers = Arc::clone(&host.strangers);
         let likely_online = host.reach == Reach::Online;
         let away = host.reach == Reach::Offline;
         let mut selected = self.selection(self.get(id), record.server_id());
         let blocked: Vec<_> = selected.peers.iter().filter_map(Target::primary).collect();
         let manual = record.manual;
         let probe_identity = identity.clone();
-        let strangers = Arc::new(Mutex::new(Vec::new()));
         let met = Arc::clone(&strangers);
         let sighted = announced.clone();
         let poll = move || {
@@ -1130,11 +1233,11 @@ impl Hosts {
         };
         let accepted = self.run_on(id, lane, move || {
             poll().map(|event| {
-                let met = strangers.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let met = std::mem::take(&mut *strangers.lock().unwrap_or_else(|e| e.into_inner()));
                 // As announced, not in the order they answered: IPv4 comes first.
                 selected.strangers = sighted
                     .iter()
-                    .filter_map(|a| met.iter().find(|s: &&Stranger| s.address == *a).cloned())
+                    .filter_map(|a| met.iter().rfind(|s| s.address == *a).cloned())
                     .collect();
                 selected.finish(event, manual, |server, probe, cert| {
                     try_poll_ip(
@@ -1326,6 +1429,22 @@ fn probe_subnets() -> Vec<(Ipv4Addr, u8)> {
         }
     }
     subnets
+}
+
+/// How often the network is asked again while no PC is known: longer than the first answers take,
+/// and short enough to follow a permission or a streaming app that came late.
+pub(super) const SEARCH_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Whether [`Hosts::keep_searching`] asks now. `running`: a search runs and could pair.
+pub(super) fn search_again_due(
+    running: bool,
+    empty: bool,
+    searched_at: Option<Instant>,
+    now: Instant,
+) -> bool {
+    running
+        && empty
+        && searched_at.is_some_and(|at| now.saturating_duration_since(at) >= SEARCH_AGAIN_AFTER)
 }
 
 /// Whether `set_identity` should launch the unicast fallback probe for the current discovery

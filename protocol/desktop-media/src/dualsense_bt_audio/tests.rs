@@ -378,14 +378,16 @@ fn a_moment_of_refused_writes_leaves_it_playing() {
     let (sent, reports) = channel();
     let audio = BtAudio::start(Recorder::new(sent, |n| (2..=6).contains(&n))).unwrap();
     reports.recv().unwrap();
-    let played = play(&audio, &reports, Duration::from_secs(10), 3);
+    // Eight writes take under 100 ms: two seconds allow for a busy machine, not for a worker
+    // that pauses after a refusal.
+    let played = play(&audio, &reports, Duration::from_secs(2), 3);
     assert!(
         audio.alive(),
         "five refused writes in a row are a busy link"
     );
     assert!(
         played.len() >= 3,
-        "it plays on after them: {} reports",
+        "it plays on soon after them: {} reports",
         played.len()
     );
 }

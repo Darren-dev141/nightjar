@@ -66,6 +66,14 @@ class UpdateFlathub(unittest.TestCase):
         files = {(OLD, ".gitmodules"): b"1", (NEW, ".gitmodules"): b"2", (OLD, "scripts/build-pyrowave-sdk.sh"): b"1"}
         self.assertEqual(flathub.changed(OLD, NEW, lambda commit, path: files.get((commit, path))), [".gitmodules", "scripts/build-pyrowave-sdk.sh"])
 
+    def test_of_the_release_workflow_only_the_host_revision_counts(self):
+        def after(workflow: bytes) -> list[str]:
+            files = {OLD: b"name: Release\n    env:\n      RUBYLIGHT_SHA: 1a\n", NEW: workflow}
+            return flathub.changed(OLD, NEW, lambda commit, path: files[commit] if path == flathub.RELEASE else None)
+
+        self.assertEqual(after(b"name: Publish\n    env:\n      RUBYLIGHT_SHA: 2b\n"), [flathub.RELEASE])
+        self.assertEqual(after(b"name: Publish\n    env:\n      RUBYLIGHT_SHA: 1a\n"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

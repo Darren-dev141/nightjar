@@ -35,6 +35,10 @@ printed=$(flatpak run "$app_id" --version)
 [[ $printed == "Nightjar $version" ]] || { echo "error: the bundle's nightjar --version printed '$printed'" >&2; exit 1; }
 missing=$(flatpak run --command=sh "$app_id" -c 'ldd /app/lib/nightjar/nightjar | grep "not found"' || true)
 [[ -z $missing ]] || { echo "error: libraries not found in the sandbox: $missing" >&2; exit 1; }
+# What software centers show: the screenshots and this release (a release candidate is not listed).
+listing=$(zcat "$(flatpak info --show-location "$app_id")/files/share/app-info/xmls/$app_id.xml.gz") || { echo "error: the bundle has no app-info for software centers" >&2; exit 1; }
+[[ $listing == *'<image type="source">https://'* ]] || { echo "error: the bundle's app-info has no screenshots" >&2; exit 1; }
+[[ $version == *-* || $listing == *" version=\"$version\""* ]] || { echo "error: the bundle's app-info does not list $version" >&2; exit 1; }
 flatpak info --show-permissions "$app_id" | grep -q '^devices=.*all' || { echo "error: the bundle has no --device=all" >&2; exit 1; }
 # check-start.sh reads the log from NIGHTJAR_CONFIG_DIR; the app runs without it, so its log is
 # there only if its default settings folder is the sandbox's own one in ~/.var/app.

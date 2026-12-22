@@ -137,6 +137,16 @@ pub fn exit_failure_text(failure: &Failure) -> String {
     failure.with_host_parts(exit_failure_words(failure))
 }
 
+/// Why the page could not make sure which PC answers. The error's own words are the system's or
+/// English, so they never reach the player.
+fn setup_failure_text(error: &Error) -> String {
+    match error {
+        Error::CertificateMismatch => tr(crate::hosts::ANOTHER_PC_ANSWERS).into(),
+        Error::NotPaired | Error::Status { code: 401, .. } => tr("This PC is not paired.").into(),
+        other => exit_failure_text(&Failure::of(other, None)),
+    }
+}
+
 fn exit_failure_words(failure: &Failure) -> String {
     match failure.kind {
         FailureKind::HostControl => {
@@ -527,7 +537,7 @@ impl Worker {
             Err(
                 e @ (Error::CertificateMismatch | Error::NotPaired | Error::InvalidIdentity(_)),
             ) => {
-                return self.fail_setup(e.to_string());
+                return self.fail_setup(setup_failure_text(&e));
             }
             // A classic host has no native capabilities. Verify the responding PC
             // before a queued quit or other action can reach the selected route.
@@ -536,7 +546,7 @@ impl Worker {
                     .server_info_id()
                     .and_then(|id| crate::config::verify_server_id(api.server_id(), &id))
                 {
-                    return self.fail_setup(e.to_string());
+                    return self.fail_setup(setup_failure_text(&e));
                 }
             }
         }

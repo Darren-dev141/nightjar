@@ -9,7 +9,11 @@ pub enum ConnectFailed {
     Message(String),
     /// The PC asks the user to confirm closing the running app; the plan launches again with
     /// the answer.
-    ConfirmReplace(Box<LaunchPlan>),
+    ConfirmReplace {
+        plan: Box<LaunchPlan>,
+        /// The game that would close, when another device plays it.
+        played: Option<nightjar_core::http::PlayingOn>,
+    },
     /// A recovery found that the stream moved to `device`; it stops there.
     Moved { host: u64, app: i32, device: String },
     /// The PC refused full chroma after the launch: the plan that asked for it, whose app now runs
@@ -80,7 +84,8 @@ pub fn end_before(connecting: Option<Connecting>, wait: Duration, teardown: impl
 /// the launch: the previous session was still stopping at the deadline, and a new session
 /// must never overlap it on the renderer's device (the Teardown contract). The unfinished
 /// handles go back to `shared.teardowns` for the app either way; an interrupted wait is
-/// `Ok`, leaving the cancelled attempt to the usual error path.
+/// `Ok`, leaving the cancelled attempt to the usual error path. A session that refuses a second
+/// launch hangs (nightjar#414): waiting helps no more, and the refusal says to restart Nightjar.
 pub(in crate::stream) fn wait_for_previous(
     previous: Vec<crate::stream::Teardown>,
     shared: &Shared,
@@ -101,17 +106,15 @@ pub(in crate::stream) fn wait_for_previous_until(
     deadline: Instant,
 ) -> Result<(), String> {
     let began = Instant::now();
-    let mut refusal: Option<String> = None;
+    let (mut refused, mut may_still_end) = (false, true);
     for mut ended in previous {
         if ended.is_abandoned() {
             if !interrupt.is_interrupted() {
                 eprintln!(
-                    "nightjar: a previous session abandoned a wedged video thread; refusing to start while it holds the device"
+                    "nightjar: a previous session abandoned a wedged video or sound thread; refusing to start while it holds the device"
                 );
-                refusal.get_or_insert_with(|| {
-                    "The previous stream is still ending. Please wait a moment and try again."
-                        .to_owned()
-                });
+                may_still_end &= ended.refuse_start();
+                refused = true;
             }
             lock(&shared.teardowns).push(ended);
             continue;
@@ -126,18 +129,21 @@ pub(in crate::stream) fn wait_for_previous_until(
                     "nightjar: the previous session was still stopping after {} ms; refusing to start while it ends",
                     began.elapsed().as_millis()
                 );
-                refusal.get_or_insert_with(|| {
-                    "The previous stream is still ending. Please wait a moment and try again."
-                        .to_owned()
-                });
+                may_still_end &= ended.refuse_start();
+                refused = true;
             }
             lock(&shared.teardowns).push(ended);
         }
     }
-    match refusal {
-        Some(message) => Err(message),
-        None => Ok(()),
+    if !refused {
+        return Ok(());
     }
+    Err(tr(if may_still_end {
+        MSG_PREVIOUS_STILL_ENDING
+    } else {
+        MSG_PREVIOUS_NEVER_ENDS
+    })
+    .to_owned())
 }
 
 impl Connecting {
@@ -353,6 +359,10 @@ impl Connecting {
                     self.stage = stage_text(stage).into();
                     self.progress = Instant::now();
                 }
+                Notice::JoinWaits => {
+                    self.stage = JOIN_WAITS.into();
+                    self.progress = Instant::now();
+                }
                 Notice::Reconnecting(attempt) => {
                     keep.clear();
                     decoder_failed = None;
@@ -397,7 +407,10 @@ impl Connecting {
             } else if expired {
                 ConnectFailed::Message(recovery_gave_up(lock(&self.shared.last_failure).as_deref()))
             } else if e.asks_replace {
-                ConnectFailed::ConfirmReplace(Box::new(self.plan.clone()))
+                ConnectFailed::ConfirmReplace {
+                    plan: Box::new(self.plan.clone()),
+                    played: lock(&self.shared.replaces).take(),
+                }
             } else if e.packed_refused {
                 ConnectFailed::PackedRefused(Box::new(self.plan.clone()))
             } else {
@@ -518,12 +531,21 @@ mod tests {
         );
         let message = refused.expect_err("the launch is refused while the previous ends");
         assert!(message.contains("still ending"), "{message}");
-        let mut kept = std::mem::take(&mut *lock(&shared.teardowns));
+        let kept = std::mem::take(&mut *lock(&shared.teardowns));
         assert_eq!(
             kept.len(),
             1,
             "the session still stopping is handed to the app"
         );
+        let refused_again = wait_for_previous_until(
+            kept,
+            &shared,
+            &Interrupt::default(),
+            Instant::now() + Duration::from_millis(50),
+        );
+        let message = refused_again.expect_err("the launch is refused again");
+        assert!(message.contains("Close Nightjar"), "{message}");
+        let mut kept = std::mem::take(&mut *lock(&shared.teardowns));
         release.send(()).expect("release the teardown");
         assert!(kept[0].join_until(Instant::now() + Duration::from_secs(10)));
     }

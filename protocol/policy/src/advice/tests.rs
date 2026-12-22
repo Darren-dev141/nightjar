@@ -35,6 +35,7 @@ fn extra(shown_ms: f32) -> Extra {
         shown_at: ShownAt::Screen,
         large_kbps: Some(90_000),
         thermal: true,
+        router_scan_ms: None,
     }
 }
 
@@ -163,6 +164,15 @@ fn heat_counts_from_the_start_and_only_when_it_lasts() {
 }
 
 #[test]
+fn a_router_that_leaves_its_channel_is_kept_for_the_whole_stream() {
+    let mut meter = Meter::default();
+    play(&mut meter, 0..400, setup(20_000), |second, _, extra| {
+        extra.router_scan_ms = (second == 200).then_some(5_000);
+    });
+    assert_eq!(meter.finish().unwrap().router_scan_ms, Some(5_000));
+}
+
+#[test]
 fn large_pictures_give_the_speed_since_the_last_second() {
     let mut large = LargePictures::default();
     assert_eq!(large.tick(0, 0), None);
@@ -228,6 +238,8 @@ fn the_app_gets_from_a_stream_to_a_tip_and_back() {
     let id = tip["id"].clone();
     let book = shown["book"].take();
 
+    let seen = ask(json!({"do": "last_shown", "book": book, "now": now + DAY}));
+    assert_eq!((&seen["at"], &seen["book"]), (&json!(now), &book));
     let wrong =
         ask(json!({"do": "answer", "book": book, "now": now, "id": "other", "answer": "accept"}));
     assert_eq!(wrong["done"], false);

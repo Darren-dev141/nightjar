@@ -112,10 +112,12 @@ impl Launcher {
 
         modal(ctx, "color-lut", |ui| {
             ui.set_width(520.0);
-            ui.label(
-                RichText::new(tr("3D LUT color calibration"))
-                    .font(semibold(text::SECTION))
-                    .color(*ON_SURFACE),
+            name_dialog(
+                ui.label(
+                    RichText::new(tr("3D LUT color calibration"))
+                        .font(semibold(text::SECTION))
+                        .color(*ON_SURFACE),
+                ),
             );
             ui.add_space(space::XS);
             ui.label(
@@ -181,15 +183,6 @@ impl Launcher {
                 self.color_lut_missing_assets.1,
                 commands,
             );
-
-            if cfg!(target_os = "ios") {
-                ui.add_space(space::S);
-                ui.label(
-                    RichText::new(tr("Importing .cube files is not yet supported on iOS."))
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
-                );
-            }
 
             if let Some(error) = &self.color_lut_error {
                 ui.add_space(space::M);
@@ -298,9 +291,7 @@ fn draw_lut_slot(
                         ui.add_space(space::S);
                         ui.horizontal(|ui| {
                             ui.add_enabled_ui(display_known, |ui| {
-                                if !cfg!(target_os = "ios")
-                                    && quiet_button(ui, "Replace .cube").clicked()
-                                {
+                                if quiet_button(ui, "Replace .cube").clicked() {
                                     commands.push(Command::ImportColorLut {
                                         display_id: display_id.to_owned(),
                                         display_name: display_name.to_owned(),
@@ -323,23 +314,21 @@ fn draw_lut_slot(
                                     .font(regular(text::BODY))
                                     .color(*ON_SURFACE_VARIANT),
                             );
-                            if !cfg!(target_os = "ios") {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui
-                                        .add_enabled_ui(display_known, |ui| {
-                                            quiet_button(ui, "Import .cube")
-                                        })
-                                        .inner
-                                        .clicked()
-                                    {
-                                        commands.push(Command::ImportColorLut {
-                                            display_id: display_id.to_owned(),
-                                            display_name: display_name.to_owned(),
-                                            kind,
-                                        });
-                                    }
-                                });
-                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add_enabled_ui(display_known, |ui| {
+                                        quiet_button(ui, "Import .cube")
+                                    })
+                                    .inner
+                                    .clicked()
+                                {
+                                    commands.push(Command::ImportColorLut {
+                                        display_id: display_id.to_owned(),
+                                        display_name: display_name.to_owned(),
+                                        kind,
+                                    });
+                                }
+                            });
                         });
                     }
                 }

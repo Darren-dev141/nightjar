@@ -4,17 +4,18 @@
 use std::time::Instant;
 
 use nightjar_core::control::ClientMessage;
-use nightjar_desktop_config::strings::en;
+use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::session_page::HostExit;
 use nightjar_desktop_ui::stream_menu::{self, Chosen, Leave};
 use nightjar_desktop_ui::ui::{ConnectingView, Dialog, Failure, settings_line};
-use nightjar_policy::http::Feature;
+use nightjar_policy::http::{AppRole, Feature};
+use rubylight_native_api::session::ActionId;
 
 use crate::logf;
 use crate::stream;
 
 use super::command::Recovery;
-use super::overlay::MenuPage;
+use super::overlay::{DECODER_BUSY, MenuPage};
 use super::{App, Event, LaunchSpec, send_event};
 
 impl<'a> App<'a> {
@@ -123,6 +124,79 @@ impl<'a> App<'a> {
         });
     }
 
+    /// Whether this stream's PC tells what it knows of the stream (`GET /stream/doctor`).
+    fn doctor_offered(&self) -> bool {
+        self.running
+            .as_ref()
+            .and_then(|running| self.id_of(&running.uuid))
+            .and_then(|id| self.model.get(id)?.info.as_ref())
+            .is_some_and(|info| info.capabilities.has(Feature::StreamDoctorV2))
+    }
+
+    /// Reads what the PC knows of the stream when due, on a worker: only while the Control
+    /// Center's cards or the Stream Doctor are open.
+    pub(super) fn poll_doctor(&mut self) {
+        let every = match self.overlay.page {
+            _ if !self.overlay.open => return,
+            MenuPage::Grid => crate::doctor::PROBLEMS_EVERY,
+            MenuPage::Doctor => crate::doctor::CARD_EVERY,
+            _ => return,
+        };
+        if !self.doctor_offered() || !self.overlay.doctor.start_read(every, Instant::now()) {
+            return;
+        }
+        self.ask_doctor(crate::doctor::read);
+    }
+
+    /// The PC tries its lower bitrate for this stream, or takes the trial `undo` back.
+    pub(super) fn doctor_step(&mut self, undo: Option<String>) {
+        if self.running.is_none() || !self.overlay.doctor.start_step() {
+            return;
+        }
+        self.overlay.bitrate_by_hand = false;
+        self.ask_doctor(move |client| crate::doctor::step(client, undo));
+    }
+
+    fn ask_doctor(
+        &self,
+        ask: impl FnOnce(&nightjar_core::http::HostClient) -> crate::doctor::DoctorAnswer
+        + Send
+        + 'static,
+    ) {
+        let Some(running) = &self.running else {
+            return;
+        };
+        let (session_id, client) = (running.session_id, running.client.detached());
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let answer = ask(&client);
+            send_event(&tx, Event::Doctor { session_id, answer });
+        });
+    }
+
+    /// What the TV and the PC know is wrong with the stream now, for the Control Center.
+    pub(super) fn stream_problems(&self) -> crate::doctor::Problems {
+        let Some(running) = &self.running else {
+            return crate::doctor::Problems::default();
+        };
+        let controllers = self.pads.count() > 0;
+        let shows = running.role != AppRole::InputOnly;
+        let uses = nightjar_policy::stream_problems::Uses {
+            picture: shows,
+            sound: shows,
+            input: running.role != AppRole::RemoteMonitor,
+            controller: controllers && self.pads.sends(),
+        };
+        crate::doctor::problems(
+            crate::doctor::Here {
+                picture: self.overlay.stalled.then(|| tr(DECODER_BUSY)),
+                sound_refused: running.media.sound_refused(),
+                controllers_off: self.stream_controllers_off.clone().filter(|_| controllers),
+            },
+            &self.overlay.doctor.problems(uses, Instant::now()),
+        )
+    }
+
     /// Sends one guest action, or keeps it until the read or action out answers.
     pub(super) fn guest_action(&mut self, action: nightjar_core::http::GuestAction) {
         let Some((session_id, uuid)) = self.stream_native() else {
@@ -169,7 +243,7 @@ impl<'a> App<'a> {
         };
         let client = match self.hosts.client(&uuid) {
             Ok(client) => client,
-            Err(e) => return self.toast(format!("Could not change the PC’s audio: {e}")),
+            Err(e) => return self.toast(trf("Could not change the PC’s audio: {}", &[&e])),
         };
         self.overlay.host_audio.busy = true;
         let tx = self.tx.clone();
@@ -222,14 +296,12 @@ impl<'a> App<'a> {
     }
 
     pub(super) fn menu_back(&mut self) {
-        if self.overlay.page == MenuPage::Grid {
-            self.close_menu();
-        } else if self.overlay.page == MenuPage::Editor {
-            self.overlay.page = MenuPage::Shortcuts;
-            self.overlay.focus_first = true;
-        } else {
-            self.overlay.page = MenuPage::Grid;
-            self.overlay.focus_first = true;
+        match self.overlay.page.back() {
+            None => self.close_menu(),
+            Some(page) => {
+                self.overlay.page = page;
+                self.overlay.focus_first = true;
+            }
         }
         self.dirty = true;
     }
@@ -244,6 +316,9 @@ impl<'a> App<'a> {
             return;
         };
         self.close_stream_keyboard();
+        self.keep_tip_stream(&running);
+        // A stream that failed has its own card, which says what to do.
+        self.tip_due.now = message.is_none();
         nightjar_desktop_ui::theme::set_over_video(&self.egui, false);
         self.guide_check_until = None;
         self.close_menu();
@@ -263,13 +338,13 @@ impl<'a> App<'a> {
         let quit = if quit {
             match self.hosts.client(&uuid) {
                 Ok(client) => {
-                    self.toast("Closing the game on the PC…".to_owned());
+                    self.toast(tr("Closing the game on the PC…").to_owned());
                     Some((client, self.tx.clone(), uuid.clone()))
                 }
                 Err(e) => {
                     // No client to ask the PC with: say so instead of ending the stream
                     // and leaving the game open in silence.
-                    self.launcher.message("The game was not closed", e);
+                    self.launcher.message(tr("Could not quit the game"), e);
                     None
                 }
             }
@@ -310,7 +385,7 @@ impl<'a> App<'a> {
                     .connection_failed(view, message, Some(mode), Failure::Stream);
             }
             _ => self.launcher.ask_after(Dialog::Message {
-                title: "Stream ended".into(),
+                title: tr("The stream ended").into(),
                 body: message,
             }),
         }
@@ -355,7 +430,7 @@ impl<'a> App<'a> {
         {
             // The PC or the game is gone from the list: there is nothing to go back to.
             self.launcher.ask_after(Dialog::Message {
-                title: "Stream ended".into(),
+                title: tr("The stream ended").into(),
                 body,
             });
         }
@@ -396,7 +471,7 @@ impl<'a> App<'a> {
             Chosen::Tile("save_clip") => {
                 let request = self.overlay.replay.request(rubylight_protocol::stream_dvr::Op::SaveClip);
                 self.send_control(ClientMessage::StreamDvr(request));
-                self.toast("Saving the last moments as a clip on the PC…".to_owned());
+                self.toast(tr("Saving clip…").to_owned());
             }
             Chosen::Tile("record") => {
                 let op = if self.overlay.replay.recording() {
@@ -427,7 +502,7 @@ impl<'a> App<'a> {
             }
             Chosen::Tile("disconnect") => self.menu_disconnect(None),
             Chosen::Tile("picture") => {
-                self.toast("Picture: the TV’s settings key opens its picture settings.".to_owned())
+                self.toast(tr("The settings key on the remote opens the TV’s picture settings.").to_owned())
             }
             Chosen::Tile(id) => {
                 if let Some(exit) = [HostExit::End, HostExit::CloseGame, HostExit::QuitApp]
@@ -472,10 +547,8 @@ impl<'a> App<'a> {
             return;
         }
         match exit {
-            HostExit::End => self.session_action(rubylight_native_api::session::ActionId::End),
-            HostExit::CloseGame => {
-                self.session_action(rubylight_native_api::session::ActionId::CloseGame)
-            }
+            HostExit::End => self.session_action(ActionId::End),
+            HostExit::CloseGame => self.session_action(ActionId::CloseGame),
             HostExit::QuitApp => self.end_stream(true, None),
         }
     }
@@ -490,7 +563,9 @@ impl<'a> App<'a> {
         let client = running.client.detached();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = client.set_bitrate(kbps).map_err(|e| e.to_string());
+            let result = client
+                .set_bitrate(kbps)
+                .map_err(|e| crate::power::native_error(&e));
             send_event(&tx, Event::Bitrate { session_id, result });
         });
     }
@@ -502,7 +577,7 @@ impl<'a> App<'a> {
             .map(|name| nightjar_policy::shortcuts::key_code(name))
             .collect::<Option<Vec<u16>>>()
         else {
-            self.toast("This shortcut has a key the TV cannot send.".to_owned());
+            self.toast(tr("This shortcut has a key a TV can’t send.").to_owned());
             return;
         };
         let mut codes = codes;
@@ -555,7 +630,7 @@ impl<'a> App<'a> {
 
     /// A native session action (End session, Close game) on a worker, registered under
     /// [`stream::spawn_host_teardown`] before ending the stream so relaunch/shutdown wait for it.
-    fn session_action(&mut self, action: rubylight_native_api::session::ActionId) {
+    fn session_action(&mut self, action: ActionId) {
         let Some(running) = &self.running else {
             return;
         };
@@ -565,7 +640,12 @@ impl<'a> App<'a> {
         stream::spawn_host_teardown(move || {
             if let Err(e) = client.session_action(action) {
                 logf!("session action {action:?}: {e}");
-                send_event(&tx, Event::Toast(format!("The PC refused: {e}")));
+                let what = match action {
+                    ActionId::CloseGame => tr("Could not quit the game"),
+                    _ => tr("Could not end the session"),
+                };
+                let why = crate::power::native_error(&e);
+                send_event(&tx, Event::Toast(format!("{what}. {why}")));
             }
             send_event(&tx, Event::RefreshHost { uuid });
         });
@@ -578,7 +658,7 @@ impl<'a> App<'a> {
             return;
         };
         if let Err(e) = running.session.send(message) {
-            self.toast(format!("The PC could not be asked: {e}"));
+            self.toast(trf("Could not ask the PC: {}", &[&e]));
         }
     }
 
@@ -587,7 +667,8 @@ impl<'a> App<'a> {
             return;
         };
         let Some(payload) = server_command_payload(index, running.one_byte_commands) else {
-            self.toast("Could not send the command: command index out of range.".to_owned());
+            let why = tr("Not available right now.");
+            self.toast(trf("Could not send the command: {}", &[&why]));
             return;
         };
         let sent = running
@@ -595,8 +676,8 @@ impl<'a> App<'a> {
             .send(nightjar_core::control::ClientMessage::ServerCommand(payload));
         let name = running.server_commands.get(index).cloned().unwrap_or_default();
         self.toast(match sent {
-            Ok(()) => format!("Sent ‘{name}’ to the PC."),
-            Err(e) => format!("Could not send the command: {e}"),
+            Ok(()) => trf("Sent ‘{}’ to the PC.", &[&name]),
+            Err(e) => trf("Could not send the command: {}", &[&e]),
         });
     }
 }
@@ -650,13 +731,13 @@ pub(super) fn leaving_quits(
 pub(super) fn stream_controls_hint(pad_count: usize, capture_system_keys: bool) -> &'static str {
     match (pad_count > 0, capture_system_keys) {
         (false, true) => {
-            en("Hold BACK on the remote, or Ctrl+Alt+Shift+Tab, opens the Control Center.")
+            tr("Hold BACK on the remote, or Ctrl+Alt+Shift+Tab, opens the Control Center.")
         }
-        (true, true) => en(
+        (true, true) => tr(
             "Hold BACK on the remote, or Start + Back on the controller, opens the Control Center.",
         ),
-        (false, false) => en("BACK on the remote opens the Control Center."),
-        (true, false) => en(
+        (false, false) => tr("BACK on the remote opens the Control Center."),
+        (true, false) => tr(
             "BACK on the remote, or Start + Back on the controller, opens the Control Center.",
         ),
     }

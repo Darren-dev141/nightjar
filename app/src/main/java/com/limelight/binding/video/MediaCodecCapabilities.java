@@ -482,6 +482,20 @@ final class MediaCodecCapabilities {
         cachedHasMediaTekDecoder = null;
     }
 
+    /** Whether this device has an AV1 hardware decoder; streams use one from Android 10 (isDecoderWhitelistedForAv1). */
+    static boolean hasAv1Decoder() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
+        for (MediaCodecInfo codec : MediaCodecDiscovery.getMediaCodecList()) {
+            if (codec.isEncoder() || codec.isSoftwareOnly() || !codec.isHardwareAccelerated()) continue;
+            String[] types = codec.getSupportedTypes();
+            if (types == null) continue;
+            for (String type : types) {
+                if ("video/av01".equalsIgnoreCase(type)) return true;
+            }
+        }
+        return false;
+    }
+
     static boolean supportsVideoMime(MediaCodecInfo codec) {
         String[] types = codec.getSupportedTypes();
         if (types == null) return false;

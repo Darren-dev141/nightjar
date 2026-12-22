@@ -1,8 +1,12 @@
-//! Whether a change kept its promise: the streams since then against the numbers it was made on.
-use super::compare::{self, decode, lossy, median, shown, uneven};
+//! Whether a change kept its promise: the evenings since then against the numbers it was made on.
+use super::compare::{self, bad_evenings, decode, evenings, lossy, median, shown, uneven};
 use super::find::{CLEAN, HEAT_SECONDS, LOSSY, STEADIER};
-use super::{CHECK_STREAMS, Finding, Kind, Record};
+use super::{CHECK_EVENINGS, Finding, Kind, Record};
 use serde::{Deserialize, Serialize};
+
+/// The share of the promised gain that keeps the promise: a few evenings measure it only roughly,
+/// and a gain looks larger than it is on the day it is noticed.
+const KEPT: f32 = 0.4;
 
 /// What the change brought instead.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -17,28 +21,27 @@ pub(super) struct Missed {
 /// The verdict on `finding` after the streams `with` its change. `None` while they are too few or
 /// did not measure what was promised.
 pub(super) fn of(finding: &Finding, with: &[&Record]) -> Option<Result<(), Missed>> {
-    if with.len() < CHECK_STREAMS {
+    if evenings(with).count() < CHECK_EVENINGS {
         return None;
     }
     let before = &finding.now;
     let (gain, troubled, kept) = match finding.kind {
+        // Nothing was changed here.
+        Kind::Router => return None,
         Kind::Sooner => {
             let after = shown(with, before.shown_at);
             let gain = before.shown_ms? - enough(after)?;
-            (gain, 0, gain >= finding.gain / 2.)
+            (gain, 0, gain >= finding.gain * KEPT)
         }
         Kind::Steadier => {
             let gain = f32::from(before.uneven?) - enough(uneven(with))?;
-            (gain, 0, gain >= finding.gain / 2.)
+            (gain, 0, gain >= finding.gain * KEPT)
         }
         Kind::Loss => {
             let after = enough(lossy(with))?;
-            let troubled = count(with, |record| {
-                record.lossy.is_some_and(|share| share >= LOSSY)
-            });
-            // Half of it gone, and most streams without the problem.
-            let kept = after <= f32::from(before.lossy?) / 2. && troubled * 2 < with.len();
-            (0., troubled, kept)
+            // Half of it gone, and most evenings without the problem.
+            let kept = after <= f32::from(before.lossy?) / 2. && mostly_without(with, lost);
+            (0., count(with, lost), kept)
         }
         Kind::Decoder => {
             let after = enough(decode(with))?;
@@ -55,23 +58,21 @@ pub(super) fn of(finding: &Finding, with: &[&Record]) -> Option<Result<(), Misse
                 .saturating_mul(60)
                 .max(HEAT_SECONDS);
             let hot = |record: &Record| record.heat.and_then(|heat| heat.hot_after).is_some();
-            let telling = count(with, |record| {
-                record.heat.is_some() && (hot(record) || record.seconds >= least)
-            });
-            if telling < CHECK_STREAMS {
+            let telling: Vec<&Record> = with
+                .iter()
+                .copied()
+                .filter(|record| record.heat.is_some() && (hot(record) || record.seconds >= least))
+                .collect();
+            if evenings(&telling).count() < CHECK_EVENINGS {
                 return None;
             }
-            let troubled = count(with, hot);
-            (0., troubled, troubled * 2 < telling)
+            (0., count(&telling, hot), mostly_without(&telling, hot))
         }
         Kind::Room => {
             let after = enough(lossy(with))?;
-            let troubled = count(with, |record| {
-                record.lossy.is_some_and(|share| share >= LOSSY)
-            });
             let kept =
-                after <= f32::from(before.lossy?.max(CLEAN)) * 2. && troubled * 2 < with.len();
-            (0., troubled, kept)
+                after <= f32::from(before.lossy?.max(CLEAN)) * 2. && mostly_without(with, lost);
+            (0., count(with, lost), kept)
         }
     };
     // More missing pictures than before spoil every other gain.
@@ -86,11 +87,20 @@ pub(super) fn of(finding: &Finding, with: &[&Record]) -> Option<Result<(), Misse
     })
 }
 
-/// The usual value, once enough streams measured it.
+/// The usual value, once enough evenings measured it.
 fn enough(values: Vec<f32>) -> Option<f32> {
-    (values.len() >= CHECK_STREAMS)
+    (values.len() >= CHECK_EVENINGS)
         .then(|| compare::median(values))
         .flatten()
+}
+
+fn lost(record: &Record) -> bool {
+    record.lossy.is_some_and(|share| share >= LOSSY)
+}
+
+fn mostly_without(with: &[&Record], had: impl Fn(&Record) -> bool) -> bool {
+    let evenings = bad_evenings(with, had);
+    evenings.iter().filter(|bad| **bad).count() * 2 < evenings.len()
 }
 
 fn count(with: &[&Record], had: impl Fn(&Record) -> bool) -> usize {

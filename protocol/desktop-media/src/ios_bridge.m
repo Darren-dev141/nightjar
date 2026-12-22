@@ -1,7 +1,7 @@
 // Native iOS / iPadOS and tvOS platform bridge for Nightjar:
 // display/ProMotion/EDR/safe-area, orientation, AVAudioSession, CoreHaptics, CoreMotion,
-// NWPathMonitor, UIPasteboard (changeCount + PNG), battery/thermal, keyboard inset,
-// Apple Pencil interaction, UIActivityViewController share sheet, and QR scanner.
+// NWPathMonitor, UIPasteboard (changeCount + PNG), battery, keyboard inset,
+// Apple Pencil interaction, UIActivityViewController share sheet, file picker, and QR scanner.
 // Compiled with `-fobjc-arc -Wall -Werror -miphoneos-version-min=16.0` (or the simulator's, or
 // tvOS's `-mtvos-version-min`). What tvOS doesn't have (device motion, screen brightness,
 // rotation, the microphone, the pasteboard, battery, share sheet, Pencil) answers "unavailable"
@@ -277,6 +277,26 @@ void nj_ios_hold_full_rate(bool hold) {
     holder.link.paused = !hold;
 }
 
+// Lets the screen rest while the home screen stands still, and wakes it. `callback_link` is SDL's display
+// link for the app's callbacks (patches/ios-display-rest.patch), which asks for 80 Hz at least on a
+// ProMotion screen, whether a pixel changes or not. Main thread only; cheap when nothing changes.
+void nj_ios_rest_display(void *callback_link, bool rest) {
+    static bool resting = false;
+    static CAFrameRateRange awake;
+    CADisplayLink *link = (__bridge CADisplayLink *)callback_link;
+    if (!link || rest == resting) {
+        return;
+    }
+    if (rest) {
+        awake = link.preferredFrameRateRange;
+        // 30 callbacks a second still show a PC that comes online at once.
+        link.preferredFrameRateRange = CAFrameRateRangeMake(10.0f, 30.0f, 30.0f);
+    } else {
+        link.preferredFrameRateRange = awake;
+    }
+    resting = rest;
+}
+
 // iPhone Duo: the window takes the keyboard focus again when a fold left the app in front without it.
 // SDL follows the key window's notifications only, so one is sent again where UIKit still counts the
 // window as key. Does nothing while the app is not active or another window (an alert) is key.
@@ -544,7 +564,8 @@ void nj_ios_request_orientation(void *ui_window, int32_t mode) {
 static _Atomic uint64_t g_audio_route_gen = 1;
 static _Atomic bool g_audio_interrupted = false;
 static _Atomic bool g_audio_session_wanted = false;
-// Counts every configuration and the end of the session, so an older retry stops.
+// Counts every configuration, the end of the session and its return after an interruption, so an
+// older retry stops.
 static _Atomic unsigned g_audio_session_gen = 0;
 
 // A call that goes on refuses the session when the app returns, and its end tells nothing to a
@@ -591,7 +612,10 @@ static void nj_ios_install_audio_observers(void) {
                 atomic_store(&g_audio_interrupted, false);
                 if (atomic_load(&g_audio_session_wanted)) {
                     NSError *err = nil;
-                    [[AVAudioSession sharedInstance] setActive:YES error:&err];
+                    if ([[AVAudioSession sharedInstance] setActive:YES error:&err]) {
+                        // The sound is back: a retry that still waits would open it a second time.
+                        atomic_fetch_add(&g_audio_session_gen, 1);
+                    }
                     atomic_fetch_add(&g_audio_route_gen, 1);
                 }
             }
@@ -1227,17 +1251,23 @@ int32_t nj_ios_battery_percent(void) {
     }
 }
 
+// Whether the device runs from its battery; false while it charges or cannot tell. After
+// nj_ios_battery_percent, which turns the monitoring on.
+bool nj_ios_on_battery(void) {
+    @autoreleasepool {
+        return [UIDevice currentDevice].batteryState == UIDeviceBatteryStateUnplugged;
+    }
+}
+
 #else
 int32_t nj_ios_battery_percent(void) {
     return -1;
 }
-#endif // !TARGET_OS_TV
 
-int32_t nj_ios_thermal_state(void) {
-    @autoreleasepool {
-        return (int32_t)[NSProcessInfo processInfo].thermalState;
-    }
+bool nj_ios_on_battery(void) {
+    return false;
 }
+#endif // !TARGET_OS_TV
 
 #if !TARGET_OS_TV
 static _Atomic uint32_t g_keyboard_height_bits = 0;
@@ -1349,6 +1379,114 @@ bool nj_ios_share_file(void *ui_window, const char *path) {
 }
 
 // ---------------------------------------------------------------------------
+// File picker: SDL has no file dialog on iOS
+// ---------------------------------------------------------------------------
+
+// Called once, on the main thread: the chosen files (a list without entries when the player closed
+// the picker), or NULL when it could not open. The list lives until the call returns.
+typedef void (*NJIosFilesPicked)(void *userdata, const char *const *paths, size_t count);
+
+@interface NJFilePicker : NSObject <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
+@property (nonatomic, assign) NJIosFilesPicked done;
+@property (nonatomic, assign) void *userdata;
+@property (nonatomic, weak) UIDocumentPickerViewController *picker;
+- (void)finishWith:(NSArray<NSURL *> *)urls;
+@end
+
+// UIKit keeps its delegates weakly.
+static NJFilePicker *g_file_picker = nil;
+
+@implementation NJFilePicker
+
+- (void)finishWith:(NSArray<NSURL *> *)urls {
+    NJIosFilesPicked done = self.done;
+    if (!done) {
+        return;
+    }
+    self.done = NULL;
+    const char **paths = calloc(urls.count + 1, sizeof(*paths));
+    size_t count = 0;
+    for (NSURL *url in urls) {
+        const char *path = url.isFileURL ? url.path.UTF8String : NULL;
+        if (paths && path && path[0] != '\0') {
+            // The string belongs to a temporary object: keep a copy for the call.
+            char *copy = strdup(path);
+            if (copy) {
+                paths[count++] = copy;
+            }
+        }
+    }
+    done(self.userdata, paths, count);
+    for (size_t i = 0; i < count; i++) {
+        free((void *)paths[i]);
+    }
+    free(paths);
+    if (g_file_picker == self) {
+        g_file_picker = nil;
+    }
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller
+    didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    (void)controller;
+    [self finishWith:urls];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    (void)controller;
+    [self finishWith:@[]];
+}
+
+// Swiped away.
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController {
+    (void)presentationController;
+    [self finishWith:@[]];
+}
+
+@end
+
+// Shows the system's file picker. `extension` limits it to that kind of file; NULL offers all. The
+// picker copies what is chosen into the app's temporary folder, so the paths need no further access.
+void nj_ios_pick_files(const char *extension, bool many, NJIosFilesPicked done, void *userdata) {
+    NSString *wanted = extension ? [NSString stringWithUTF8String:extension] : nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        @autoreleasepool {
+            NJFilePicker *before = g_file_picker;
+            if (before.picker.presentingViewController) {
+                done(userdata, NULL, 0);
+                return;
+            }
+            // Gone without a word to its delegate: its asker still gets an answer.
+            [before finishWith:@[]];
+            UIViewController *vc = nj_ios_active_window(NULL).rootViewController;
+            while (vc.presentedViewController) {
+                vc = vc.presentedViewController;
+            }
+            if (!vc) {
+                done(userdata, NULL, 0);
+                return;
+            }
+            UTType *type = wanted ? [UTType typeWithFilenameExtension:wanted] : nil;
+            // The system may not match a kind of file nobody declared (.cube): offer every file.
+            if (!type || type.isDynamic) {
+                type = UTTypeData;
+            }
+            UIDocumentPickerViewController *picker =
+                [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[type] asCopy:YES];
+            NJFilePicker *owner = [NJFilePicker new];
+            owner.done = done;
+            owner.userdata = userdata;
+            owner.picker = picker;
+            g_file_picker = owner;
+            picker.allowsMultipleSelection = many;
+            picker.delegate = owner;
+            picker.presentationController.delegate = owner;
+            [vc presentViewController:picker animated:YES completion:nil];
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
 // Apple Pencil Double-Tap Interaction
 // ---------------------------------------------------------------------------
 
@@ -1423,9 +1561,13 @@ uint32_t nj_ios_take_pencil_taps(void) {
 
 #if TARGET_OS_TV
 // Apple TV has no Scan QR action or camera permission in its bundle.
-bool nj_ios_qr_scan_start(void *ui_window) {
-    (void)ui_window;
+bool nj_ios_qr_scan_start(const char *cancel) {
+    (void)cancel;
     return false;
+}
+
+int32_t nj_ios_qr_scan_problem(void) {
+    return 0;
 }
 
 size_t nj_ios_qr_scan_take(char *buf, size_t cap) {
@@ -1436,15 +1578,19 @@ size_t nj_ios_qr_scan_take(char *buf, size_t cap) {
 #else
 static os_unfair_lock g_qr_lock = OS_UNFAIR_LOCK_INIT;
 static char *g_qr_result = NULL;
+// Why the scanner closed without a code: 1 no permission for the camera, 2 no picture from it.
+static _Atomic int32_t g_qr_problem = 0;
 
 @interface NJQrScannerVC : UIViewController <AVCaptureMetadataOutputObjectsDelegate>
 @property (nonatomic, strong) AVCaptureSession *session;
 @property (nonatomic, strong) AVCaptureVideoPreviewLayer *preview;
 @property (nonatomic, strong) dispatch_queue_t sessionQueue;
 @property (nonatomic, assign) BOOL dismissed;
+@property (nonatomic, copy) NSString *cancelTitle;
 #if !TARGET_OS_SIMULATOR
 - (void)startCaptureSession;
 #endif
+- (void)placePreview;
 - (void)stopCaptureSession;
 - (void)dismissScanner;
 - (void)onCancel;
@@ -1458,7 +1604,7 @@ static char *g_qr_result = NULL;
     self.sessionQueue = dispatch_queue_create("io.github.ramazankara.nightjar.qr", DISPATCH_QUEUE_SERIAL);
 
     UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-    [cancel setTitle:@"Cancel" forState:UIControlStateNormal];
+    [cancel setTitle:self.cancelTitle forState:UIControlStateNormal];
     cancel.titleLabel.font = [UIFont boldSystemFontOfSize:17.0];
     [cancel setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     cancel.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.75];
@@ -1489,12 +1635,14 @@ static char *g_qr_result = NULL;
                     [strongSelf startCaptureSession];
                 } else {
                     NSLog(@"Nightjar QR scanner: camera permission denied");
+                    atomic_store(&g_qr_problem, 1);
                     [strongSelf dismissScanner];
                 }
             });
         }];
     } else {
         NSLog(@"Nightjar QR scanner: camera permission restricted or denied (%ld)", (long)status);
+        atomic_store(&g_qr_problem, 1);
         __weak typeof(self) weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf dismissScanner];
@@ -1513,6 +1661,7 @@ static char *g_qr_result = NULL;
     AVCaptureDeviceInput *input = device ? [AVCaptureDeviceInput deviceInputWithDevice:device error:&err] : nil;
     if (!input) {
         NSLog(@"Nightjar QR scanner: camera unavailable: %@", err);
+        atomic_store(&g_qr_problem, 2);
         [self dismissScanner];
         return;
     }
@@ -1529,7 +1678,7 @@ static char *g_qr_result = NULL;
     self.session = sess;
     self.preview = [AVCaptureVideoPreviewLayer layerWithSession:sess];
     self.preview.videoGravity = AVLayerVideoGravityResizeAspectFill;
-    self.preview.frame = self.view.bounds;
+    [self placePreview];
     [self.view.layer insertSublayer:self.preview atIndex:0];
     dispatch_async(self.sessionQueue, ^{
         if (!sess.isRunning) {
@@ -1558,7 +1707,18 @@ static char *g_qr_result = NULL;
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self placePreview];
+}
+
+- (void)placePreview {
     self.preview.frame = self.view.bounds;
+    // The camera's picture stays upright only in portrait by itself. Both enumerations number the
+    // four orientations alike, by the side the home button is on.
+    UIInterfaceOrientation turned = self.view.window.windowScene.interfaceOrientation;
+    AVCaptureConnection *connection = self.preview.connection;
+    if (turned != UIInterfaceOrientationUnknown && connection.isVideoOrientationSupported) {
+        connection.videoOrientation = (AVCaptureVideoOrientation)turned;
+    }
 }
 
 - (void)dismissScanner {
@@ -1602,11 +1762,13 @@ didOutputMetadataObjects:(NSArray<__kindof AVMetadataObject *> *)metadataObjects
 
 @end
 
-bool nj_ios_qr_scan_start(void *ui_window) {
-    (void)ui_window;
+bool nj_ios_qr_scan_start(const char *cancel) {
 #if TARGET_OS_SIMULATOR
+    (void)cancel;
     return false;
 #else
+    NSString *title = cancel ? [NSString stringWithUTF8String:cancel] : nil;
+    atomic_store(&g_qr_problem, 0);
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
             // Re-query active UIWindow on main thread rather than capturing raw void* across async.
@@ -1619,12 +1781,17 @@ bool nj_ios_qr_scan_start(void *ui_window) {
                 return;
             }
             NJQrScannerVC *scanner = [NJQrScannerVC new];
+            scanner.cancelTitle = title ?: @"Cancel";
             scanner.modalPresentationStyle = UIModalPresentationFullScreen;
             [vc presentViewController:scanner animated:YES completion:nil];
         }
     });
     return true;
 #endif
+}
+
+int32_t nj_ios_qr_scan_problem(void) {
+    return atomic_exchange(&g_qr_problem, 0);
 }
 
 size_t nj_ios_qr_scan_take(char *buf, size_t cap) {
