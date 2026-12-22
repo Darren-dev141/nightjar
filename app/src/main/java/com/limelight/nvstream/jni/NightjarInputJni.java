@@ -236,6 +236,27 @@ public final class NightjarInputJni {
      */
     public static native int menuComboGateStep(int[] state, int bit, boolean down, int combo);
 
+    /** {@link #padShortcutGate}'s operations: the held buttons changed, its timer ran, the controller is not the game's. */
+    public static final int PAD_SHORTCUT_STEP = 0, PAD_SHORTCUT_TICK = 1, PAD_SHORTCUT_OFF = 2;
+
+    /**
+     * One physical controller through the gate of the combos that send a keyboard shortcut (nightjar#381), kept in
+     * {@code state} (5 ints, zeroed for a new controller). {@code held} are its buttons by their place on it,
+     * {@code assigned} has a bit for each combo in use. {@code out} (5 ints): the held buttons the PC may see; 1 when it
+     * has to be sent other ones first, and those; the combo that fired or -1; milliseconds until the next tick or -1.
+     */
+    public static native void padShortcutGate(int[] state, int op, int held, int assigned, long nowMs, int[] out);
+
+    /**
+     * The combos saved in {@code text} that still fit the {@code saved} shortcuts ({@code [{"id","keys"}]}), after giving
+     * the shortcut {@code id} (null: no change) the combo {@code combo} (-1: none). JSON: {@code text} to save (null when
+     * none is left), {@code owners} (each combo's shortcut ID or null), and {@code ok}, false when the combo is taken.
+     */
+    public static native String padShortcutAssignments(String text, String saved, String id, int combo);
+
+    /** A combo's name on a controller of this USB vendor: {@code Select+X}. {@code direction} names its D-pad direction. */
+    public static native String padShortcutLabel(int combo, int vendor, String direction);
+
     public static native int guideHoldStep(int stateBits, int op, long holdMs, boolean repeat);
 
     public static native void usbGuideHoldStep(

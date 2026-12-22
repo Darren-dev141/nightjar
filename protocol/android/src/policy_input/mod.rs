@@ -8,6 +8,7 @@ mod cursor_mode;
 mod deadzone;
 mod haptics_sensor;
 mod mapping;
+mod pad_shortcut;
 mod slots;
 mod state;
 
