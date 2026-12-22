@@ -50,7 +50,7 @@ fn autofocus_elsewhere_waits_for_a_real_tap_and_dismissal_keeps_host_focus() {
     assert!(f.is_focused());
     f.started = f.focused;
     f.opened = Some((Instant::now(), 0));
-    f.sync_ios(false, false, false);
+    f.sync_ios(false, false, false, false);
     assert!(
         !f.active() && !f.is_focused() && f.opened.is_none(),
         "Return stops SDL"
@@ -74,7 +74,7 @@ fn autofocus_elsewhere_waits_for_a_real_tap_and_dismissal_keeps_host_focus() {
     n.rect = field(0, 12000, 24000).rect;
     f.notice_ios(&n, true, true);
     assert!(f.is_focused(), "same tap focused another field");
-    f.sync_ios(true, true, true);
+    f.sync_ios(true, true, false, true);
     assert!(!f.is_focused(), "physical keyboard");
 }
 
@@ -395,9 +395,9 @@ fn ipad_hide_stops_owned_input_but_keeps_the_same_field_available() {
     f.notice_ios(&n, false, true);
     tap(&mut f, (0.5, 0.3));
     f.started = f.focused;
-    f.sync_ios(true, true, false);
+    f.sync_ios(true, true, false, false);
     assert!(f.is_focused() && f.pan_target(0.0).is_none(), "floating");
-    f.sync_ios(true, false, false);
+    f.sync_ios(true, false, false, false);
     assert!(
         f.active() && f.wanted(false, true).is_none(),
         "apply must stop SDL"
@@ -414,8 +414,22 @@ fn ipad_hide_stops_owned_input_but_keeps_the_same_field_available() {
     n.input_type = InputType::Password;
     f.notice_ios(&n, true, true);
     f.closing = Some(Closing::new(Instant::now()));
-    f.sync_ios(false, false, false);
+    f.sync_ios(false, false, false, false);
     assert!(f.closing.is_some() && secure(f.focused.unwrap()));
+}
+
+#[test]
+fn a_keyboard_reported_hidden_stays_while_its_field_is_edited() {
+    let mut f = TextField::default();
+    f.notice_ios(&field(1, 12000, 24000), false, true);
+    tap(&mut f, (0.5, 0.3));
+    f.started = f.focused;
+    // The didHide of the keyboard before this one, or of one taken off its dock.
+    f.sync_ios(true, false, true, false);
+    assert!(f.is_focused() && f.active());
+    // The iPad's hide key ends the editing.
+    f.sync_ios(true, false, false, false);
+    assert!(!f.is_focused());
 }
 
 #[test]
