@@ -649,6 +649,28 @@ fn the_client_gives_up_on_a_dead_link_exactly_when_it_did() {
     }
 }
 
+/// The end must not depend on where a resend happens to fall: over many round trip times the last
+/// one before the timeout comes anywhere, also right behind an early copy.
+#[test]
+fn a_host_that_never_hears_the_client_is_given_up_on_as_before_at_any_distance() {
+    for rtt_ms in (60..=300).step_by(10) {
+        for jitter_ms in [0, 10] {
+            let link = Link { rtt_ms, jitter_ms };
+            for heard_ms in [0, 200, 1_700] {
+                // Never heard, now and then, or always.
+                let shape = |net: &mut Net, ms: u64| {
+                    net.to_host_down = true;
+                    net.to_client_down = ms % 1_700 < 1_700 - heard_ms;
+                };
+                let before = gives_up_after(link, Resend::Stock, TIMEOUT, shape);
+                let after = gives_up_after(link, Resend::Nightjar, TIMEOUT, shape);
+                assert!(before.is_some(), "stock ENet kept a dead link");
+                assert_eq!(after, before, "{link:?}, heard for {heard_ms} ms");
+            }
+        }
+    }
+}
+
 /// Back to stock ENet's timing.
 fn stock_resend(peer: &mut rusty_enet::Peer<Socket>) {
     peer.set_resend_cap(0, 0);

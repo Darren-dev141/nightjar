@@ -1530,10 +1530,11 @@ pub(crate) unsafe fn enet_protocol_resend_due<S: Socket>(
         due
     }
 }
-/// When a sent command goes out again early, if it does.
+/// When a sent command goes out again early, if it does, seen from `now`.
 unsafe fn enet_protocol_early_resend_due<S: Socket>(
     peer: *mut ENetPeer<S>,
     command: *const ENetOutgoingCommand,
+    now: u32,
 ) -> Option<u32> {
     if (*command).packet.is_null()
         || (*command).command.header.command & ENET_PROTOCOL_COMMAND_MASK as u8
@@ -1551,10 +1552,16 @@ unsafe fn enet_protocol_early_resend_due<S: Socket>(
         enet_protocol_resend_cap(peer)
     };
     let early = ((*command).last_sent).wrapping_add(wait);
+    // Leave it to ENet's own resend when that comes before a copy could be acknowledged: ENet
+    // would then wait for the copy, and give up on a dead peer at another moment. After a silence
+    // a copy can be long overdue, so count from when it could really go out. ENet looks at a
+    // command's timeout no sooner than `next_timeout`.
     let due = ((*command).sent_time).wrapping_add((*command).round_trip_timeout);
-    // Leave it to ENet's own resend when that comes before a copy could be acknowledged.
-    if enet_time_less(early, due) && enet_time_difference(early, due) < base {
-        return Some(due);
+    let later = |a: u32, b: u32| if enet_time_less(a, b) { b } else { a };
+    let own = later(due, (*peer).next_timeout);
+    let at = later(early, now);
+    if enet_time_less(at, own) && enet_time_difference(at, own) < base {
+        return Some(own);
     }
     Some(early)
 }
@@ -1565,13 +1572,14 @@ pub(crate) unsafe fn enet_protocol_next_early_resend<S: Socket>(
     if (*peer).resend_cap_multiple == 0 || (*peer).state != ENET_PEER_STATE_CONNECTED {
         return None;
     }
+    let now = (*(*peer).host).service_time;
     let sentinel = core::ptr::addr_of_mut!((*peer).sent_reliable_commands.sentinel);
     let mut current = (*sentinel).next;
     let mut next = None;
     while current != sentinel {
         let command: *mut ENetOutgoingCommand = current.cast();
         current = (*current).next;
-        if let Some(due) = enet_protocol_early_resend_due(peer, command) {
+        if let Some(due) = enet_protocol_early_resend_due(peer, command, now) {
             next = match next {
                 Some(next) if !enet_time_less(due, next) => Some(next),
                 _ => Some(due),
@@ -1605,7 +1613,7 @@ unsafe fn enet_protocol_send_early_resends<S: Socket>(
     while current != sentinel {
         let command: *mut ENetOutgoingCommand = current.cast();
         current = (*current).next;
-        match enet_protocol_early_resend_due(peer, command) {
+        match enet_protocol_early_resend_due(peer, command, now) {
             Some(due) if !enet_time_less(now, due) => {}
             _ => continue,
         }
