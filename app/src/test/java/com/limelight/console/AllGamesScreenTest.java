@@ -452,7 +452,7 @@ public class AllGamesScreenTest {
     public void theFocusedGameKeepsFocusWhenTheScreenIsMadeAgain() {
         tower(DOOM, HADES, PORTAL);
         Grid grid = open(null);
-        HomeShellTest.focusAfter(grid, list(grid).getFocusedChild(), View.FOCUS_RIGHT);
+        list(grid).findViewHolderForAdapterPosition(1).itemView.requestFocus();
         assertEquals("Hades", focusedTitle(grid));
         android.os.Bundle state = new android.os.Bundle();
         controller.saveInstanceState(state).pause().stop().destroy();
