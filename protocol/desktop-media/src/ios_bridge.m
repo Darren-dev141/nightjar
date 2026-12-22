@@ -1,6 +1,6 @@
 // Native iOS / iPadOS and tvOS platform bridge for Nightjar:
 // display/ProMotion/EDR/safe-area, orientation, AVAudioSession, CoreHaptics, CoreMotion,
-// NWPathMonitor, UIPasteboard (changeCount + PNG), battery/thermal, keyboard inset,
+// NWPathMonitor, UIPasteboard (changeCount + PNG), battery, keyboard inset,
 // Apple Pencil interaction, UIActivityViewController share sheet, and QR scanner.
 // Compiled with `-fobjc-arc -Wall -Werror -miphoneos-version-min=16.0` (or the simulator's, or
 // tvOS's `-mtvos-version-min`). What tvOS doesn't have (device motion, screen brightness,
@@ -1231,17 +1231,23 @@ int32_t nj_ios_battery_percent(void) {
     }
 }
 
+// Whether the device runs from its battery; false while it charges or cannot tell. After
+// nj_ios_battery_percent, which turns the monitoring on.
+bool nj_ios_on_battery(void) {
+    @autoreleasepool {
+        return [UIDevice currentDevice].batteryState == UIDeviceBatteryStateUnplugged;
+    }
+}
+
 #else
 int32_t nj_ios_battery_percent(void) {
     return -1;
 }
-#endif // !TARGET_OS_TV
 
-int32_t nj_ios_thermal_state(void) {
-    @autoreleasepool {
-        return (int32_t)[NSProcessInfo processInfo].thermalState;
-    }
+bool nj_ios_on_battery(void) {
+    return false;
 }
+#endif // !TARGET_OS_TV
 
 #if !TARGET_OS_TV
 static _Atomic uint32_t g_keyboard_height_bits = 0;

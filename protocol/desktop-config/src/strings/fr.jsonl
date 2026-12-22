@@ -2989,3 +2989,4 @@
 ["The controller disconnected. Check its battery and switch it on again, or connect another one.", "La manette s’est déconnectée. Vérifiez sa batterie et rallumez-la, ou connectez-en une autre."]
 ["Controller connected: {}", "Manette connectée : {}"]
 ["Controller disconnected", "Manette déconnectée"]
+["This device is hot and slows itself down. A lower frame rate or resolution lets it cool.", "Cet appareil est chaud et ralentit de lui-même. Une fréquence d’images ou une résolution plus basse le laisse refroidir."]

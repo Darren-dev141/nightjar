@@ -2989,3 +2989,4 @@
 ["The controller disconnected. Check its battery and switch it on again, or connect another one.", "El mando se ha desconectado. Comprueba la batería y vuelve a encenderlo, o conecta otro."]
 ["Controller connected: {}", "Mando conectado: {}"]
 ["Controller disconnected", "Mando desconectado"]
+["This device is hot and slows itself down. A lower frame rate or resolution lets it cool.", "Este dispositivo está caliente y reduce su velocidad. Con menos fotogramas por segundo o menor resolución se enfría."]

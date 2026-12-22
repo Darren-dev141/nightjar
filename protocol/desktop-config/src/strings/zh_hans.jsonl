@@ -2989,3 +2989,4 @@
 ["The controller disconnected. Check its battery and switch it on again, or connect another one.", "手柄已断开连接。请检查电量并重新开启，或连接其他手柄。"]
 ["Controller connected: {}", "手柄已连接：{}"]
 ["Controller disconnected", "手柄已断开连接"]
+["This device is hot and slows itself down. A lower frame rate or resolution lets it cool.", "此设备温度过高，正在自行降速。降低帧率或分辨率可让它冷却。"]

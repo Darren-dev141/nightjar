@@ -183,6 +183,7 @@ pub(crate) use input::swap_macos_modifier_key;
 mod launch_curtain;
 mod microphone_watch;
 mod notices;
+mod power_watch;
 mod render;
 mod stats;
 use microphone_watch::{MICROPHONE_BUSY_EVERY, MicrophoneBusyWatch};
@@ -490,6 +491,10 @@ pub struct Streaming {
     /// When to ask the host for its hardware readings, and the last sample while it may show.
     hardware_poll: HardwarePoll,
     hardware: Option<HardwareMetrics>,
+    /// This device's battery and heat, and the notice about heat.
+    power_watch: power_watch::PowerWatch,
+    power: nightjar_policy::power::Meter,
+    heat_watch: nightjar_policy::power::HeatWatch,
     /// What the host last said about holding the bitrate down for the network; `None` while it has not.
     link_notice: Option<LinkNotice>,
     /// The stream said once that the PC lowered the bitrate (`notices::link_lowered_toast`).
@@ -719,6 +724,11 @@ impl Streaming {
     pub fn compact_overlay_device_info(&self) -> bool {
         // An Apple TV has no battery and shows the time itself: the row is hidden there too.
         !cfg!(target_os = "tvos") && self.settings.compact_overlay_device_info
+    }
+
+    /// This device's battery charge for the compact overlay; `None` without a battery.
+    pub fn battery_percent(&self) -> Option<u8> {
+        self.power.latest().percent
     }
 
     /// Returns `Some((lut_label, enabled))` when a LUT-capable presenter has an eligible 3D LUT

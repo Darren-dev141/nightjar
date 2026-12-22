@@ -36,16 +36,6 @@ pub struct NetworkInfo {
     pub constrained: bool,
 }
 
-/// Device thermal pressure (`NSProcessInfoThermalState`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ThermalState {
-    #[default]
-    Nominal,
-    Fair,
-    Serious,
-    Critical,
-}
-
 #[cfg(any(target_os = "ios", target_os = "tvos"))]
 mod ffi {
     use super::{DisplayInfo, NetworkInfo};
@@ -114,7 +104,7 @@ mod ffi {
             png_len: usize,
         ) -> bool;
         pub fn nj_ios_battery_percent() -> i32;
-        pub fn nj_ios_thermal_state() -> i32;
+        pub fn nj_ios_on_battery() -> bool;
         pub fn nj_ios_keyboard_height() -> f32;
         pub fn nj_ios_share_file(ui_window: *mut c_void, path: *const c_char) -> bool;
         pub fn nj_ios_install_pencil_interaction(ui_window: *mut c_void);
@@ -744,36 +734,14 @@ pub fn pasteboard_write_text_and_png(text: &str, png: &[u8]) -> bool {
     }
 }
 
-/// Reads device battery percentage (`0..=100`), or `None` when unavailable (e.g. Simulator).
-pub fn battery_percent() -> Option<u8> {
-    #[cfg(any(target_os = "ios", target_os = "tvos"))]
-    {
-        // SAFETY: `UIDevice.batteryLevel` query.
-        let pct = unsafe { ffi::nj_ios_battery_percent() };
-        (0..=100).contains(&pct).then_some(pct as u8)
-    }
-    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
-    {
-        None
-    }
-}
-
-/// Reads device thermal state (`NSProcessInfo.thermalState`).
-pub fn thermal_state() -> ThermalState {
-    #[cfg(any(target_os = "ios", target_os = "tvos"))]
-    {
-        // SAFETY: Thread-safe NSProcessInfo query.
-        match unsafe { ffi::nj_ios_thermal_state() } {
-            1 => ThermalState::Fair,
-            2 => ThermalState::Serious,
-            3 => ThermalState::Critical,
-            _ => ThermalState::Nominal,
-        }
-    }
-    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
-    {
-        ThermalState::Nominal
-    }
+/// The battery's charge in percent, `None` when unavailable (the Simulator, an Apple TV), and
+/// whether the device runs from it. Main thread only.
+#[cfg(any(target_os = "ios", target_os = "tvos"))]
+pub fn battery() -> (Option<u8>, bool) {
+    // SAFETY: `UIDevice` queries on the main thread.
+    let (percent, unplugged) = unsafe { (ffi::nj_ios_battery_percent(), ffi::nj_ios_on_battery()) };
+    let percent = u8::try_from(percent).ok().filter(|percent| *percent <= 100);
+    (percent, unplugged && percent.is_some())
 }
 
 /// Current on-screen keyboard occlusion height in logical points (`0.0` when hidden).

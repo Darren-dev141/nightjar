@@ -665,10 +665,18 @@ impl Streaming {
         self.last_measures = measures;
         self.last_video_bytes = video_bytes;
         self.last_wire_bytes = wire_bytes;
+        if let Some(reading) = self.power_watch.take() {
+            self.power.add(now_us / 1000, reading);
+        }
+        let heat = self.power.latest().heat;
         lines.extend(overlay::wire(&measures));
         let mut statistics = overlay::statistics(&lines[0].1, &measures);
         statistics.extend(frame_warp_line.map(|line| ("Frame Warp".to_owned(), line)));
         statistics.extend(mouse_line.map(|line| ("Mouse".to_owned(), line.to_owned())));
+        if let Some(line) = overlay::device_line(self.power.text(), heat) {
+            statistics.push(("This device".to_owned(), line.clone()));
+            lines.push(("This device".to_owned(), line));
+        }
         let now_ms = self.started.elapsed().as_millis() as u64;
         let wanted = self.overlay_visible
             && !self.overlay_mode.one_line()
@@ -772,7 +780,19 @@ impl Streaming {
         }
         // As on Android: no samples for input-only, or while a manual bitrate change or trial runs.
         if self.facts.role != AppRole::InputOnly && !(self.bitrate_busy && !self.adaptive_bitrate) {
-            self.doctor.add(&tick);
+            // The doctor names heat; the bitrate and quality below don't act on it by themselves.
+            self.doctor.add(&Stats {
+                thermal_level: heat.level(),
+                ..tick
+            });
+            if self.heat_watch.tick(tick.now_ms, heat) {
+                eprintln!("nightjar: this device slows itself down because of heat");
+                if !self.settings.hide_connection_warnings {
+                    self.show_toast(tr(
+                        "This device is hot and slows itself down. A lower frame rate or resolution lets it cool.",
+                    ));
+                }
+            }
             // Said while it streams, once: a packed picture copied through memory that this
             // device decodes slower than a frame leaves the stream ever further behind (#80).
             let from_memory = *lock(&self.shared.packed_from_memory);

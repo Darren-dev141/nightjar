@@ -2989,3 +2989,4 @@
 ["The controller disconnected. Check its battery and switch it on again, or connect another one.", "컨트롤러 연결이 끊어졌습니다. 배터리를 확인하고 다시 켜거나 다른 컨트롤러를 연결하세요."]
 ["Controller connected: {}", "컨트롤러 연결됨: {}"]
 ["Controller disconnected", "컨트롤러 연결 끊김"]
+["This device is hot and slows itself down. A lower frame rate or resolution lets it cool.", "이 기기가 뜨거워져 스스로 속도를 낮추고 있습니다. 프레임 속도나 해상도를 낮추면 식습니다."]
