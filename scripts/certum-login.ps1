@@ -10,15 +10,17 @@
 #
 # SimplySign Desktop has no command-line login, so this starts it and types the e-mail address
 # and the current six-digit code (TOTP, HMAC-SHA-256, 30 s) into its login window, as Certum's
-# own app would be used by hand. It makes at most two attempts, each with a code that has at
-# least 15 seconds left, so a slow runner cannot lock the account with wrong codes. Neither the
-# secret nor a code is ever printed. The certificate's SHA-1 thumbprint goes to the step output
+# own app would be used by hand. It makes at most two attempts (-Attempts), each with a code
+# that has at least 15 seconds left, so a slow runner cannot lock the account with wrong codes. An
+# attempt that brings no certificate prints which windows are open and what SimplySign's say.
+# Neither the secret nor a code is ever printed. The certificate's SHA-1 thumbprint goes to the step output
 # `thumbprint` and to $env:GITHUB_ENV as CERTUM_THUMBPRINT.
 param(
     [string]$MsiVersion = '9.4.4.92',
     [string]$MsiSha256 = '8ec420fc27798b86078b7bd02fe7152097e1b3005bab51820eaca8e57df84da3',
     [string]$Subject = 'CN=Open Source Developer Ramazan Kara',
     [int]$TimeoutSeconds = 120,
+    [ValidateRange(1, 2)][int]$Attempts = 2,
     [switch]$SelfTest
 )
 $ErrorActionPreference = 'Stop'
@@ -76,6 +78,7 @@ using System;
 using System.Runtime.InteropServices;
 public static class CertumWindow {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 }
 '@
@@ -100,16 +103,37 @@ function Get-Certificate {
     } | Sort-Object NotAfter -Descending | Select-Object -First 1
 }
 
+# Why a login failed: SimplySign says it only on the screen. Never fails itself.
+function Write-Screen {
+    try {
+        $front = [CertumWindow]::GetForegroundWindow()
+        foreach ($process in Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle }) {
+            Write-Host "Window: $($process.ProcessName) '$($process.MainWindowTitle)'$(if ($process.MainWindowHandle -eq $front) { ', in front' })"
+        }
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $everything = [Windows.Automation.Condition]::TrueCondition
+        foreach ($id in (Get-Process SimplySignDesktop -ErrorAction SilentlyContinue).Id) {
+            $own = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $id)
+            foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $own)) {
+                $names = @($window.Current.Name) + @($window.FindAll('Descendants', $everything) | ForEach-Object { $_.Current.Name })
+                $text = (($names | Where-Object { $_ } | Select-Object -Unique) -join ' | ') -replace '\d{6,}', '(number)'
+                if ($env:CERTUM_USERNAME) { $text = $text.Replace($env:CERTUM_USERNAME, '(account)') }
+                Write-Host "SimplySign says: $text"
+            }
+        }
+    } catch { Write-Host "The screen could not be read: $($_.Exception.Message)" }
+}
+
 # The first start sets SimplySign up in the tray; starting it again opens its login window.
 (New-Object -ComObject Shell.Application).MinimizeAll()
 for ($start = 1; $start -le 6 -and !(Get-LoginWindow); $start++) {
     Start-Process $app
     Start-Sleep -Seconds 4
 }
-if (!(Get-LoginWindow)) { throw 'The SimplySign Desktop login window did not open' }
+if (!(Get-LoginWindow)) { Write-Screen; throw 'The SimplySign Desktop login window did not open' }
 
 $certificate = $null
-for ($attempt = 1; $attempt -le 2 -and !$certificate; $attempt++) {
+for ($attempt = 1; $attempt -le $Attempts -and !$certificate; $attempt++) {
     # A login that worked late closes the window; wait for its certificate rather than log in again.
     if ($attempt -gt 1 -and !(Get-LoginWindow)) {
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds / 2)
@@ -128,6 +152,7 @@ for ($attempt = 1; $attempt -le 2 -and !$certificate; $attempt++) {
     Write-Host "Login attempt $attempt sent"
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds / 2)
     while ((Get-Date) -lt $deadline -and !($certificate = Get-Certificate)) { Start-Sleep -Seconds 3 }
+    if (!$certificate) { Write-Screen }
 }
 [Array]::Clear($key, 0, $key.Length)
 if (!$certificate) { throw "No certificate '$Subject' with a key appeared after logging in to SimplySign" }
