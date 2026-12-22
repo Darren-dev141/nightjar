@@ -273,6 +273,11 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         return frameWarp;
     }
 
+    /** Whether a matching 3D color LUT is actively applied on the final GLES pass. */
+    boolean isColorLutActive() {
+        return colorLutActive;
+    }
+
     /** Uploads a validated RGBA16F 3D LUT onto GL texture unit 2 on the GL thread. */
     void setColorLut(int lutSize, float[] domainMin, float[] domainMax, byte[] rgba16f,
                      boolean forHdr, boolean enabled, long revision, ColorLutCallback callback) {
