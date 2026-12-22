@@ -23,7 +23,7 @@ public final class PageMetrics {
     public final int titleTop, factsTop, actionsTop;
     private final float density;
 
-    private static final int PHONE_STAGE_MIN = 340, PHONE_STAGE_MAX = 460;
+    private static final int PHONE_STAGE_MIN = 300, PHONE_STAGE_MAX = 460;
 
     public static PageMetrics of(Context context) {
         Configuration config = context.getResources().getConfiguration();
@@ -45,6 +45,11 @@ public final class PageMetrics {
         titleTop = large ? 6 : 2;
         factsTop = large ? 8 : 4;
         actionsTop = large ? 24 : 16;
+    }
+
+    /** Between the actions of a page, in pixels: the focus ring around one stays clear of the next. */
+    public static int actionGap(Context context) {
+        return Math.round(new FocusRing(context).outset() + 4 * context.getResources().getDisplayMetrics().density);
     }
 
     public boolean phone() {

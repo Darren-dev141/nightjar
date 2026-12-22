@@ -40,6 +40,9 @@ public final class LibraryRecovery extends ScrollView {
         status = findViewById(R.id.app_list_status);
         hint = findViewById(R.id.console_empty_body);
         TextViewCompat.setTextAppearance(title, GameStage.titleStyle(metrics));
+        for (View action : new View[] {pcs, add, check}) {
+            ((ViewGroup.MarginLayoutParams) action.getLayoutParams()).setMarginStart(PageMetrics.actionGap(getContext()));
+        }
         status.setMaxWidth(metrics.px(WORDS_DP));
         hint.setMaxWidth(metrics.px(WORDS_DP));
         int margin = metrics.marginPx();

@@ -21,6 +21,7 @@
         <item name="android:visibility">gone</item>
     </style>
     <style name="TextAppearance.Nightjar.Display" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textSize">36sp</item>
         <item name="android:lineHeight" tools:targetApi="p">44sp</item>
         <item name="lineHeight">44sp</item>

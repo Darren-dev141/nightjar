@@ -16,6 +16,8 @@
           Caption      12sp          counts and badges                                        (Body Small)
     -->
     <style name="TextAppearance.Nightjar.Stage" parent="TextAppearance.Material3.HeadlineLarge">
+        <!-- Material's headlines come in the secondary text colour. -->
+        <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textSize">@dimen/nj_type_display_size</item>
         <item name="android:lineHeight" tools:targetApi="p">@dimen/nj_type_display_line</item>
         <item name="lineHeight">@dimen/nj_type_display_line</item>

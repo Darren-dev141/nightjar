@@ -46,15 +46,19 @@ public final class ShellTopBar extends ViewGroup {
         return Math.max(metrics.marginPx(), (width - metrics.px(MAX_WIDTH)) / 2 + metrics.marginPx());
     }
 
+    /** The width the view asks for: the one its layout gives it, else what its content needs. */
     private static int wish(View view) {
         if (view.getVisibility() == GONE) return 0;
-        view.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), heightOf(view));
+        view.measure(sizeOf(view.getLayoutParams().width), heightOf(view));
         return view.getMeasuredWidth();
     }
 
     private static int heightOf(View view) {
-        int height = view.getLayoutParams().height;
-        return height > 0 ? MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY) : MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        return sizeOf(view.getLayoutParams().height);
+    }
+
+    private static int sizeOf(int given) {
+        return given > 0 ? MeasureSpec.makeMeasureSpec(given, MeasureSpec.EXACTLY) : MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
     }
 
     private static void give(View view, int width) {

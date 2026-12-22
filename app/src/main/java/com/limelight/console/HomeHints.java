@@ -63,11 +63,6 @@ public final class HomeHints {
 
     /** The line with its keys drawn as key caps; null when there is nothing to say on this source. */
     public static CharSequence line(Context context, InputSource source, int vendor, CharSequence go, CharSequence more) {
-        String goKey = source == null ? null : source.goKey(context, vendor);
-        String moreKey = source == null ? null : source.moreKey(context, vendor);
-        if (goKey == null || (go == null && more == null)) return null;
-        if (more == null) return KeyCaps.mark(context, goKey + " " + go, goKey);
-        if (go == null) return KeyCaps.mark(context, moreKey + " " + more, moreKey);
-        return KeyCaps.mark(context, context.getString(R.string.console_hint_line, goKey, go, moreKey, more), goKey, moreKey);
+        return source == null ? null : KeyCaps.line(context, source.goKey(context, vendor), go, source.moreKey(context, vendor), more);
     }
 }

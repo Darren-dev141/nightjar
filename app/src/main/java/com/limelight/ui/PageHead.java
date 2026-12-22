@@ -21,8 +21,10 @@ import com.limelight.R;
  */
 public final class PageHead extends ViewGroup {
     private static final float TOOLS_ON_PHONE = .4f, TOOLS = .62f;
-    private static final int BETWEEN_DP = 24, UNDER_DP = 12;
+    private static final int BETWEEN_DP = 24, UNDER_DP = 24;
     private final PageMetrics metrics;
+    /** What the small line and a name under it take. A TV's covers have no names, so its head keeps that room from the start. */
+    private final int leastWords;
     private final TextView title, count, name;
     private boolean stacked;
     private int left, right;
@@ -33,6 +35,8 @@ public final class PageHead extends ViewGroup {
         setClipChildren(false);
         setClipToPadding(false);
         left = right = metrics.marginPx();
+        leastWords = metrics.form != GlassForm.TELEVISION ? 0 : getResources().getDimensionPixelSize(R.dimen.nj_type_sub_line)
+                + getResources().getDimensionPixelSize(R.dimen.nj_type_large_title_line);
         title = text(R.id.page_title, R.style.TextAppearance_Nightjar_PageTitle, com.google.android.material.R.attr.colorOnSurface, 2);
         ViewCompat.setAccessibilityHeading(title, true);
         count = text(R.id.page_count, R.style.TextAppearance_Nightjar_PageCount, com.google.android.material.R.attr.colorOnSurfaceVariant, 1);
@@ -79,6 +83,16 @@ public final class PageHead extends ViewGroup {
                 named ? com.google.android.material.R.attr.colorOnSurfaceVariant : com.google.android.material.R.attr.colorOnSurface);
         look(count, named ? R.style.TextAppearance_Nightjar_Supporting : R.style.TextAppearance_Nightjar_PageCount,
                 com.google.android.material.R.attr.colorOnSurfaceVariant);
+        // A cover can take focus while the page is being laid out. What is asked for then gets lost, and the words would keep their
+        // old places.
+        if (isInLayout()) post(this::requestLayout);
+    }
+
+    /** The name of the game the keys are on. */
+    public void setName(CharSequence text) {
+        if (TextUtils.equals(text, name.getText())) return;
+        name.setText(text);
+        if (isInLayout()) post(name::requestLayout);
     }
 
     /** What the window takes from each side; the page's margin comes on top. */
@@ -121,7 +135,7 @@ public final class PageHead extends ViewGroup {
         title.measure(MeasureSpec.makeMeasureSpec(Math.max(1, words - count.getMeasuredWidth() - gap()), MeasureSpec.AT_MOST), free);
         name.measure(MeasureSpec.makeMeasureSpec(words, MeasureSpec.AT_MOST), free);
         setMeasuredDimension(width, stacked ? wordsHeight() + metrics.px(UNDER_DP) + tools.getMeasuredHeight()
-                : Math.max(wordsHeight(), tools == null ? 0 : tools.getMeasuredHeight()));
+                : Math.max(Math.max(wordsHeight(), leastWords), tools == null ? 0 : tools.getMeasuredHeight()));
     }
 
     @Override

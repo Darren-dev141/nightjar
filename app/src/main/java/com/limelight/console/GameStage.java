@@ -45,6 +45,8 @@ public final class GameStage extends ViewGroup {
     private static final float[] TITLE_STEPS = {1f, .85f, .7f, .6f};
 
     private final PageMetrics metrics;
+    /** Between two actions. */
+    private final int actionGap;
     private final StageArt art;
     private final View words;
     private final TextView status, title, facts;
@@ -69,6 +71,7 @@ public final class GameStage extends ViewGroup {
     public GameStage(Context context, AttributeSet attrs) {
         super(context, attrs);
         metrics = PageMetrics.of(context);
+        actionGap = PageMetrics.actionGap(context);
         setClipChildren(false);
         setClipToPadding(false);
         LayoutInflater.from(context).inflate(R.layout.view_stage, this);
@@ -143,7 +146,7 @@ public final class GameStage extends ViewGroup {
         button.setIconResource(icon);
         button.setContentDescription(description);
         button.setTag(R.id.stage_actions, word);
-        ((LinearLayout.LayoutParams) button.getLayoutParams()).setMarginStart(metrics.px(8));
+        ((LinearLayout.LayoutParams) button.getLayoutParams()).setMarginStart(actionGap);
         actions.addView(button);
         word(button, word);
         return button;
@@ -270,12 +273,12 @@ public final class GameStage extends ViewGroup {
         int height = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
         if (!phone) {
             play.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), height);
-            int count = actions.getChildCount(), icon = metrics.px(STAGE_ACTION), between = metrics.px(8), words = count;
+            int count = actions.getChildCount(), icon = metrics.px(STAGE_ACTION), words = count;
             while (words > 1) {
                 int needed = play.getMeasuredWidth();
                 for (int i = 1; i < count; i++) {
                     CharSequence word = (CharSequence) actions.getChildAt(i).getTag(R.id.stage_actions);
-                    needed += between + (word == null || i >= words ? icon : wide((MaterialButton) actions.getChildAt(i), word));
+                    needed += actionGap + (word == null || i >= words ? icon : wide((MaterialButton) actions.getChildAt(i), word));
                 }
                 if (needed <= room) break;
                 words--;
