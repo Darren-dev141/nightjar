@@ -410,7 +410,7 @@ fn the_first_run_is_one_line_and_add_pc_from_home_too() {
 }
 
 #[test]
-fn live_discovery_offers_guidance_after_ten_seconds_without_restarting_it() {
+fn live_discovery_offers_guidance_and_another_search_after_ten_seconds() {
     let mut f = first_run_frames(Vec::new());
     f.l.go(Screen::Hosts);
     f.settle();
@@ -419,7 +419,7 @@ fn live_discovery_offers_guidance_after_ten_seconds_without_restarting_it() {
     f.ctx
         .data_mut(|d| d.insert_temp(Id::unique("first-run-search-since"), Some(started)));
     f.settle();
-    assert!(!shows(&f, "Searching for PCs…") && !shows(&f, "Search again"));
+    assert!(!shows(&f, "Searching for PCs…") && shows(&f, "Search again"));
     if !cfg!(target_os = "macos") {
         assert!(shows(&f, "Connect to your PC"));
         assert!(shows(
@@ -428,6 +428,18 @@ fn live_discovery_offers_guidance_after_ten_seconds_without_restarting_it() {
         ));
     }
     assert!(shows(&f, "Add PC") && shows(&f, "How to connect"));
+    // Search again starts the page's own clock over too, and leaves the focus on Add PC.
+    let again = f
+        .placed
+        .iter()
+        .find(|(t, ..)| t == "Search again")
+        .map(|p| p.1)
+        .expect("Search again");
+    let commands = f.click_at(again.center(), egui::PointerButton::Primary);
+    assert!(commands.iter().any(|c| matches!(c, Command::SearchAgain)));
+    f.settle();
+    assert!(shows(&f, "Searching for PCs…") && !shows(&f, "Search again"));
+    assert!(focus_shows(&f, "Add PC"));
     f.hosts.discovering = false;
     f.settle();
     assert!(shows(&f, "Search again"));

@@ -706,34 +706,52 @@ impl Hosts {
         self.pc_workers.retain(|(pc, _), _| *pc != id);
     }
 
-    /// Starts looking for PCs on the network again, when it could not start (a network not up yet,
-    /// or its port held). True when it runs now.
+    /// Looks for PCs on the network from the start again: a search that could not start (a network
+    /// not up yet, or its port held), and one that runs but found nothing. True when it runs now.
     pub fn search_again(&mut self) -> bool {
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         {
-            if !self.discovering {
-                self._mdns = self.start_discovery();
-                self.discovering = IOS_BONJOUR_ACTIVE.load(std::sync::atomic::Ordering::Acquire);
-            }
+            self._mdns = self.start_discovery();
+            self.discovering = IOS_BONJOUR_ACTIVE.load(std::sync::atomic::Ordering::Acquire);
             return self.discovering;
         }
         #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
         {
-            if self._mdns.is_none() {
+            if let Some(daemon) = self._mdns.clone() {
+                if MDNS_FOUND.load(std::sync::atomic::Ordering::Acquire) {
+                    self.ask_network(&daemon);
+                } else if self.browse(&daemon).is_none() {
+                    eprintln!("nightjar: the search for PCs could not be started over");
+                }
+            } else {
                 self._mdns = self.start_discovery();
                 self.discovering = self._mdns.is_some();
-            } else if self.discovering
-                && !MDNS_FOUND.load(std::sync::atomic::Ordering::Acquire)
-                && self.identity.is_some()
-            {
-                let generation =
-                    MDNS_PROBE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-                self.mdns_discovery_gen = Some(generation);
-                self.mdns_probe_spawned_gen = Some(generation);
-                self.spawn_unicast_probe(generation);
             }
             self.discovering
         }
+    }
+
+    /// While no PC is known, asks the network again every [`SEARCH_AGAIN_AFTER`]. The search
+    /// itself asks ever more rarely, up to an hour apart, and an answer that a firewall or a
+    /// missing Local Network permission held back never comes later: without this a player who
+    /// allowed Nightjar, or started the streaming app, a minute into the search waited for nothing.
+    /// Once a PC has answered it stops, so one the player then removes doesn't come back by itself.
+    pub(super) fn keep_searching(&mut self, now: Instant) {
+        if !search_again_due(
+            self.discovering && self.identity.is_some(),
+            self.list.is_empty(),
+            self.searched_at,
+            now,
+        ) {
+            return;
+        }
+        #[cfg(any(target_os = "ios", target_os = "tvos"))]
+        self.search_again();
+        #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+        if let Some(daemon) = self._mdns.clone() {
+            self.ask_network(&daemon);
+        }
+        self.searched_at = Some(now);
     }
 
     pub(super) fn maybe_start_unicast_probe(&mut self) {
@@ -802,6 +820,7 @@ impl Hosts {
     }
 
     pub(super) fn start_discovery(&mut self) -> Option<mdns_sd::ServiceDaemon> {
+        self.searched_at = Some(Instant::now());
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         {
             let _ = MDNS_SERVICE;
@@ -849,63 +868,77 @@ impl Hosts {
         #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
         {
             let daemon = mdns_sd::ServiceDaemon::new().ok()?;
-            let receiver = daemon.browse(MDNS_SERVICE).ok()?;
-            let sender = self.sender.clone();
-            let waker = self.waker.clone();
-            let generation = MDNS_PROBE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-            MDNS_FOUND.store(false, std::sync::atomic::Ordering::Release);
-            let browse_sender = sender.clone();
-            let browse_waker = waker.clone();
-            std::thread::Builder::new()
-                .name("mdns".into())
-                .spawn(move || {
-                    while let Ok(event) = receiver.recv() {
-                        if let mdns_sd::ServiceEvent::ServiceResolved(service) = event {
-                            MDNS_FOUND.store(true, std::sync::atomic::Ordering::Release);
-                            let mut addresses: Vec<IpAddr> = service
-                                .addresses
-                                .iter()
-                                .map(|a| a.to_ip_addr())
-                                .filter(|a| !a.is_loopback())
-                                .collect();
-                            // IPv4 first: link-local IPv6 needs a scope the HTTP client may lack.
-                            addresses.sort_by_key(|a| !a.is_ipv4());
-                            let name = service
-                                .fullname
-                                .split("._nvstream")
-                                .next()
-                                .unwrap_or_default()
-                                .to_owned();
-                            if browse_sender
-                                .send(Event::Discovered {
-                                    name,
-                                    addresses,
-                                    port: service.port,
-                                })
-                                .is_err()
-                            {
-                                break;
-                            }
-                            browse_waker();
-                        }
-                    }
-                })
-                .ok()?;
-            // Multicast-blocked networks lose new hosts silently: when this
-            // browse found nothing in its settle window, sweep our own IPv4
-            // subnets once, unicast, for a serverinfo answer (bounded in
-            // `subnet_probe_addresses`: /24 or smaller, first success per
-            // subnet, batches of 32). Nothing is probed while mDNS works.
-            // If `Hosts::new` runs before `set_identity`, `maybe_start_unicast_probe`
-            // spawns the probe as soon as the identity arrives.
-            self.mdns_discovery_gen = Some(generation);
-            self.mdns_probe_spawned_gen = None;
-            if self.identity.is_some() {
-                self.mdns_probe_spawned_gen = Some(generation);
-                self.spawn_unicast_probe(generation);
-            }
+            self.browse(&daemon)?;
             Some(daemon)
         }
+    }
+
+    /// A search from the start on `daemon`: multicast, and the unicast sweep if that stays empty.
+    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+    fn browse(&mut self, daemon: &mdns_sd::ServiceDaemon) -> Option<()> {
+        MDNS_FOUND.store(false, std::sync::atomic::Ordering::Release);
+        self.ask_network(daemon)?;
+        let generation = MDNS_PROBE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        // Multicast-blocked networks lose new hosts silently: when this
+        // browse found nothing in its settle window, sweep our own IPv4
+        // subnets once, unicast, for a serverinfo answer (bounded in
+        // `subnet_probe_addresses`: /24 or smaller, first success per
+        // subnet, batches of 32). Nothing is probed while mDNS works.
+        // If `Hosts::new` runs before `set_identity`, `maybe_start_unicast_probe`
+        // spawns the probe as soon as the identity arrives.
+        self.mdns_discovery_gen = Some(generation);
+        self.mdns_probe_spawned_gen = None;
+        if self.identity.is_some() {
+            self.mdns_probe_spawned_gen = Some(generation);
+            self.spawn_unicast_probe(generation);
+        }
+        Some(())
+    }
+
+    /// Asks the network for its PCs now. A browse for the same service takes the place of the one
+    /// before it in `daemon`, whose thread then ends, and starts over at one query a second.
+    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+    fn ask_network(&mut self, daemon: &mdns_sd::ServiceDaemon) -> Option<()> {
+        let receiver = daemon.browse(MDNS_SERVICE).ok()?;
+        self.searched_at = Some(Instant::now());
+        let sender = self.sender.clone();
+        let waker = self.waker.clone();
+        std::thread::Builder::new()
+            .name("mdns".into())
+            .spawn(move || {
+                while let Ok(event) = receiver.recv() {
+                    if let mdns_sd::ServiceEvent::ServiceResolved(service) = event {
+                        MDNS_FOUND.store(true, std::sync::atomic::Ordering::Release);
+                        let mut addresses: Vec<IpAddr> = service
+                            .addresses
+                            .iter()
+                            .map(|a| a.to_ip_addr())
+                            .filter(|a| !a.is_loopback())
+                            .collect();
+                        // IPv4 first: link-local IPv6 needs a scope the HTTP client may lack.
+                        addresses.sort_by_key(|a| !a.is_ipv4());
+                        let name = service
+                            .fullname
+                            .split("._nvstream")
+                            .next()
+                            .unwrap_or_default()
+                            .to_owned();
+                        if sender
+                            .send(Event::Discovered {
+                                name,
+                                addresses,
+                                port: service.port,
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        waker();
+                    }
+                }
+            })
+            .ok()?;
+        Some(())
     }
 
     /// Asks STUN for this device's WAN address, which reaches a PC on its LAN from outside it
@@ -1396,6 +1429,22 @@ fn probe_subnets() -> Vec<(Ipv4Addr, u8)> {
         }
     }
     subnets
+}
+
+/// How often the network is asked again while no PC is known: longer than the first answers take,
+/// and short enough to follow a permission or a streaming app that came late.
+pub(super) const SEARCH_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Whether [`Hosts::keep_searching`] asks now. `running`: a search runs and could pair.
+pub(super) fn search_again_due(
+    running: bool,
+    empty: bool,
+    searched_at: Option<Instant>,
+    now: Instant,
+) -> bool {
+    running
+        && empty
+        && searched_at.is_some_and(|at| now.saturating_duration_since(at) >= SEARCH_AGAIN_AFTER)
 }
 
 /// Whether `set_identity` should launch the unicast fallback probe for the current discovery

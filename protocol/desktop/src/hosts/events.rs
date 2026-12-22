@@ -1356,6 +1356,7 @@ impl Hosts {
         let Some(first) = texts.first() else {
             return false;
         };
+        self.searched_at = None;
         // A PC is an address and a port: another port on the same address is another PC (a
         // second host on that machine, or one added by hand with its own port), until it
         // answers with a listed PC's unique ID.

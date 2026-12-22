@@ -160,6 +160,9 @@ pub struct Hosts {
     /// Latest discovery generation for which the unicast fallback probe (`mdns-probe`) was spawned.
     #[cfg_attr(any(target_os = "ios", target_os = "tvos"), allow(dead_code))]
     mdns_probe_spawned_gen: Option<u64>,
+    /// When this network was last asked for its PCs without one answering yet
+    /// (`Hosts::keep_searching`).
+    searched_at: Option<Instant>,
     /// Whether this network is being searched for PCs: the first run's orbit runs on it.
     pub(crate) discovering: bool,
     /// Each PC's workers, one per [`Lane`]: a thread that lives as long as the PC is listed runs
@@ -340,6 +343,7 @@ impl Hosts {
             _mdns: None,
             mdns_discovery_gen: None,
             mdns_probe_spawned_gen: None,
+            searched_at: None,
             discovering: false,
             pc_workers: HashMap::new(),
             workstation_agent_action_tx: Mutex::new(None),
@@ -447,6 +451,9 @@ impl Hosts {
         let now = Instant::now();
         let due = self.due(now, shown, waking);
         let mut started = self.check_waking_lan(now, waking);
+        if shown {
+            self.keep_searching(now);
+        }
         for id in due {
             if self.get(id).is_some() {
                 self.start_poll(id, Lane::Background);
