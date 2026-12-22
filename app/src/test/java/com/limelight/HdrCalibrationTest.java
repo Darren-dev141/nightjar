@@ -173,6 +173,8 @@ public class HdrCalibrationTest {
             assertEquals(HdrCalibrationStore.STEP_MIN_LUMINANCE, activity.currentStep());
             assertEquals(5, activity.currentVolume().minMillinits);
             assertEquals(View.GONE, activity.findViewById(R.id.hdr_cal_clear).getVisibility());
+            assertEquals("TalkBack names the slider", activity.getString(R.string.hdr_calibration_step_min_title),
+                    String.valueOf(activity.findViewById(R.id.hdr_cal_slider).getContentDescription()));
 
             // Fine (+1 millinit below 20) and coarse (+10 millinits below 50) stepping via D-pad / shoulder buttons.
             assertTrue(activity.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT,

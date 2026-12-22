@@ -219,6 +219,38 @@ public class PadEditorStudioTest extends ModernControllerHarness {
         controller.finishEditing(false);
     }
 
+    /** The sliders of a zone and of a custom button say what they set, and its value. */
+    @Test public void talkBackReadsWhatASliderSets() {
+        open();
+        editor.addTouchZone();
+        editor.addCustomButton();
+        java.util.List<android.widget.SeekBar> bars = new java.util.ArrayList<>();
+        collect(editor.panel(), bars);
+        assertTrue(bars.size() >= 5);
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (android.widget.SeekBar bar : bars) {
+            assertTrue("a slider without a name", bar.getContentDescription() != null);
+            names.add(bar.getContentDescription().toString());
+        }
+        assertTrue(names.contains(frame.getContext().getString(com.limelight.R.string.pad_zone_sensitivity)));
+        editor.selectZone(editor.draft().touchZones().get(0).id);
+        editor.selectedZone().setSensitivityPercent(150);
+        editor.changed();
+        boolean read = false;
+        for (android.widget.SeekBar bar : bars) {
+            read |= "150%".contentEquals(String.valueOf(androidx.core.view.ViewCompat.getStateDescription(bar)));
+        }
+        assertTrue("the value as shown", read);
+        controller.finishEditing(false);
+    }
+
+    private static void collect(View view, java.util.List<android.widget.SeekBar> bars) {
+        if (view instanceof android.widget.SeekBar) bars.add((android.widget.SeekBar) view);
+        if (!(view instanceof android.view.ViewGroup)) return;
+        android.view.ViewGroup group = (android.view.ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) collect(group.getChildAt(i), bars);
+    }
+
     /** Undo keeps the last steps only: taking all of those back does not bring the saved layout back. */
     @Test public void changesOlderThanUndoRemembersAreStillUnsaved() {
         open();
