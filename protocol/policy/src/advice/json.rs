@@ -6,7 +6,6 @@
 //! - `{"do":"answer","id":"...","answer":"accept|not_now|never"}`: `done` is false when the tip is
 //!   no longer the one on show; then nothing may be changed.
 //! - `{"do":"undo"}`: `change` is the way back, or null.
-//! - `{"do":"last_shown"}`: `at` is when a tip was last on the screen, 0 for never. Changes nothing.
 //!
 //! Every call carries `book` (the saved text, or null) and `now` in Unix seconds, and every answer
 //! carries the `book` to save.
@@ -32,7 +31,6 @@ enum What {
     Show { here: Here },
     Answer { id: String, answer: Answer },
     Undo,
-    LastShown,
 }
 
 /// One side in the details, with the value it stands for.
@@ -114,7 +112,6 @@ pub fn call(request: &str) -> String {
             serde_json::json!({"done": book.answer(&id, answer, now)})
         }
         What::Undo => serde_json::json!({"change": book.undo(now)}),
-        What::LastShown => serde_json::json!({"at": book.last_shown()}),
     };
     // A number no JSON can hold never gets in: the meter and the reader both drop it.
     answer["book"] = serde_json::to_string(&book).unwrap_or_default().into();
