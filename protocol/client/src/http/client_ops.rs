@@ -41,21 +41,24 @@ impl HostClient {
         };
         let paired = self.state.lock().unwrap().server_certificate.is_some();
         if paired {
-            let https = self
-                .request_text(
-                    Scheme::Https,
-                    "serverinfo",
-                    None,
-                    connect,
-                    Some(READ_TIMEOUT),
-                )
-                .and_then(|raw| ServerInfo::parse(&raw, self.http_port));
-            match https {
+            let raw = self.request_text(
+                Scheme::Https,
+                "serverinfo",
+                None,
+                connect,
+                Some(READ_TIMEOUT),
+            );
+            let refused = if raw.is_ok() {
+                InfoPath::Refused
+            } else {
+                InfoPath::Unauthorized
+            };
+            match raw.and_then(|raw| ServerInfo::parse(&raw, self.http_port)) {
                 Ok(info) => return Ok((info, InfoPath::Pinned)),
                 Err(Error::Status { code: 401, .. }) => {
                     return self
                         .server_info_http(likely_online)
-                        .map(|info| (info, InfoPath::Refused));
+                        .map(|info| (info, refused));
                 }
                 Err(e) => return Err(e),
             }

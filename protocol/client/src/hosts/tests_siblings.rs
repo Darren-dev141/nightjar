@@ -64,6 +64,21 @@ fn tls_pair_status<const N: usize>(
     status: &'static str,
     paired: bool,
 ) -> (u16, std::thread::JoinHandle<()>) {
+    tls_bodies(other, replies, status, move |id, port| {
+        let mut body = xml(id, "Verified", port);
+        if !paired {
+            body = body.replace("<PairStatus>1", "<PairStatus>0");
+        }
+        body
+    })
+}
+
+fn tls_bodies<const N: usize>(
+    other: crate::http::ClientIdentity,
+    replies: [Option<&'static str>; N],
+    status: &'static str,
+    body: impl Fn(&str, u16) -> String + Send + 'static,
+) -> (u16, std::thread::JoinHandle<()>) {
     let (tls, endpoint) = service();
     let port = endpoint.shared.http_port;
     let config = Arc::new(
@@ -90,10 +105,7 @@ fn tls_pair_status<const N: usize>(
                 continue;
             };
             request.unwrap();
-            let mut body = xml(id, "Verified", port);
-            if !paired {
-                body = body.replace("<PairStatus>1", "<PairStatus>0");
-            }
+            let body = body(id, port);
             write!(
                 stream,
                 "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -885,4 +897,60 @@ fn a_moved_siblings_old_port_can_be_reused_without_rekeying_or_stealing_literal_
     );
     server.join().unwrap();
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The refusal Sunshine and Wolf send a client they do not know, over any HTTP status.
+const REFUSAL: &str = r#"<root status_code="401" query="/serverinfo" status_message="The client is not authorized"/>"#;
+/// Sunshine's web UI presents the same certificate and answers this to everybody.
+const WEB_UI: &str = r#"{"status_code":401,"status":false,"error":"Unauthorized"}"#;
+
+#[test]
+fn a_moved_pc_that_forgot_this_device_can_be_paired_again_without_a_link() {
+    for (case, status, body, shared, accepted) in [
+        ("sunshine", "200 OK", REFUSAL, false, true),
+        ("wolf", "401 Unauthorized", REFUSAL, false, true),
+        ("web-ui", "401 Unauthorized", WEB_UI, false, false),
+        ("shared", "200 OK", REFUSAL, true, false),
+    ] {
+        let dir = temp_dir(&format!("moved-revoked-{case}"));
+        let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+        let (a, candidate) = service();
+        let mut saved = candidate.clone();
+        saved.shared.unique_id = "pc".into();
+        saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+        saved.local_endpoint = EndpointSlot::new("192.0.2.1", candidate.shared.http_port);
+        saved.sync_shared_from_slots();
+        if shared {
+            // A cloned installation can keep the certificate under another ID. The refusal
+            // carries no ID of its own, so it cannot say which of the two forgot us.
+            let mut clone = saved.clone();
+            clone.shared.unique_id = "clone".into();
+            mgr.upsert_tuple(clone);
+        }
+        mgr.upsert_tuple(saved);
+        mgr.rename_computer("pc", Some("Den")).unwrap();
+        let before = mgr.snapshots();
+
+        let (port, tls) = tls_bodies(fixture_other(), [Some("pc")], status, move |_, _| {
+            body.into()
+        });
+        let discovery = serve(&a, xml("pc", "Discovery", port));
+        let fallback = serve(&a, xml("pc", "Discovery", port));
+        let found = mgr.add_computer_blocking(candidate.clone());
+        for thread in [discovery, fallback, tls] {
+            thread.join().unwrap();
+        }
+        assert_eq!(found.is_some(), accepted, "{case}");
+        if let Some(found) = found {
+            assert_eq!(found.entry.shared.unique_id, "pc");
+            assert_eq!(found.alias.as_deref(), Some("Den"));
+            assert_eq!(found.state, HostReachState::Online);
+            assert_eq!(found.active_endpoint, candidate.local_endpoint);
+            assert!(!found.paired && found.entry.shared.server_certificate.is_none());
+            assert_eq!(mgr.snapshots().len(), 1);
+        } else {
+            assert_eq!(mgr.snapshots(), before, "{case}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

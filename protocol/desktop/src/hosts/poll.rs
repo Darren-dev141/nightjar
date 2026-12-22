@@ -184,6 +184,11 @@ impl Selection {
                 Ok(win)
             },
             |key| self.peers.iter().any(|p| p.entry.shared.unique_id == key),
+            |pin| {
+                self.peers.iter().any(|p| {
+                    p.server != *id && p.entry.server_certificate_der().as_deref() == Some(pin)
+                })
+            },
         )?;
         if let Some(target) = group.iter().find(|p| p.entry.shared.unique_id == key) {
             let r = &target.entry.shared;
