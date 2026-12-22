@@ -91,12 +91,17 @@ public class StageArtTest {
     /** Shows {@code art} as wide art and waits for its blur, which is baked on a thread of its own. */
     private static void show(GameStage stage, Bitmap art, boolean animate) throws Exception {
         Bitmap before = drawn(stage);
+        Object last = layer(stage);
         stage.art().show("test:" + ++pictures, art, null, "Game", animate);
-        for (int i = 0; i < 400 && (animate ? before.sameAs(drawn(stage)) : !stage.art().hasPicture()); i++) {
+        for (int i = 0; i < 400 && (layer(stage) == last || animate && before.sameAs(drawn(stage))); i++) {
             Thread.sleep(5);
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(animate ? 16 : 1));
         }
-        assertTrue("in time", stage.art().hasPicture());
+        assertTrue("in time", layer(stage) != last && stage.art().hasPicture());
+    }
+
+    private static Object layer(GameStage stage) {
+        return org.robolectric.util.ReflectionHelpers.getField(stage.art(), "now");
     }
 
     /** The stage without its words: what they stand on. */
@@ -279,7 +284,6 @@ public class StageArtTest {
         page.setPosition(0, 0, stage.getWidth(), stage.getHeight());
         stage.draw(page.beginRecording());
         page.endRecording();
-        Object layer = org.robolectric.util.ReflectionHelpers.getField(stage.art(), "now");
-        return org.robolectric.util.ReflectionHelpers.getField(layer, "kept");
+        return org.robolectric.util.ReflectionHelpers.getField(layer(stage), "kept");
     }
 }
