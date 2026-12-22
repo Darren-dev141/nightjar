@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">Le décodage vidéo échouait à répétition.\nLes paramètres de stream ont été réinitialisés.</string>
     <string name="error_usb_prohibited">L’administrateur de votre appareil a bloqué l’accès USB.</string>
     <string name="unable_to_pin_shortcut">Votre lanceur ne peut pas ajouter de raccourcis.</string>
-    <string name="video_decoder_init_failed">La vidéo n’a pas pu démarrer.\nEssayez une résolution ou une fréquence d’images plus basse.</string>
-    <string name="no_video_received_error">Aucune vidéo reçue du PC.</string>
-    <string name="no_frame_received_error">Baissez le débit ou utilisez un réseau plus rapide.</string>
-    <string name="early_termination_error">Échec du démarrage du stream.\nFermez les vidéos protégées ou redémarrez le PC.</string>
+    <string name="video_decoder_init_failed">La vidéo n’a pas pu démarrer sur cet appareil. Choisissez une résolution plus basse ou un autre codec vidéo dans les paramètres, puis réessayez.</string>
+    <string name="no_video_received_error">Le PC a répondu, mais aucune vidéo n’est arrivée. Un pare-feu bloque probablement le stream.</string>
+    <string name="no_frame_received_error">De la vidéo est arrivée, mais aucune image complète. Baissez le débit ou utilisez un réseau plus rapide, puis réessayez.</string>
+    <string name="early_termination_error">Le PC affiche une vidéo protégée, qui ne peut pas être diffusée. Fermez-la sur le PC, puis relancez le stream.</string>
     <string name="early_stop_error">Le PC a arrêté le stream avant la première image.\nLe jeu s\'est peut-être fermé. Relancez-le.</string>
     <string name="host_failure_reason">Le PC signale : %1$s</string>
     <string name="frame_conversion_error">Échec de l’encodage vidéo sur le PC.\nDésactivez le HDR ou changez la résolution.</string>
-    <string name="check_ports_msg">Vérifiez le pare-feu et la redirection pour les ports :</string>
+    <string name="check_ports_msg">Ports à autoriser dans le pare-feu du PC, et à rediriger sur le routeur si vous jouez par Internet :</string>
     <string name="conn_establishing_title">Connexion</string>
     <string name="conn_establishing_msg">Démarrage de la connexion</string>
     <string name="conn_metered">Ce réseau peut facturer les données, et le streaming en consomme beaucoup.</string>
     <string name="conn_starting">Démarrage</string>
     <string name="conn_error_title">Connexion impossible</string>
     <string name="conn_terminated_title">Diffusion terminée</string>
-    <string name="conn_terminated_msg">La connexion a été interrompue.</string>
-    <string name="error_code_prefix">Code d’erreur :</string>
     <string name="ip_hint">Adresse IP ou nom du PC</string>
     <string name="searching_pc">Recherche de PC…</string>
     <string name="yes">Oui</string>
@@ -1119,4 +1117,5 @@
     <string name="low_latency_release_fast_vsync">V-Sync rapide</string>
     <string name="low_latency_release_immediate">Immédiat</string>
     <string name="tag_unused_fast_vsync_rate">Nécessite des fréquences de flux et d\'écran identiques</string>
+    <string name="stream_ended_by_pc_error">Le PC a arrêté le stream avec une erreur (%1$s). Vérifiez l’écran du PC et son application de streaming, puis reconnectez-vous.</string>
 </resources>

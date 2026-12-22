@@ -78,14 +78,14 @@
     <string name="message_decoding_reset">Video decoding kept failing.\nStream settings were reset.</string>
     <string name="error_usb_prohibited">Your device administrator has blocked USB access.</string>
     <string name="unable_to_pin_shortcut">Your launcher cannot add shortcuts.</string>
-    <string name="video_decoder_init_failed">Video could not start.\nTry a lower resolution or frame rate.</string>
-    <string name="no_video_received_error">No video received from the PC.</string>
-    <string name="no_frame_received_error">Lower the bitrate or use a faster network.</string>
-    <string name="early_termination_error">Stream failed to start.\nClose protected videos or restart the PC.</string>
+    <string name="video_decoder_init_failed">Video could not start on this device. Choose a lower resolution or another video codec in the settings, then try again.</string>
+    <string name="no_video_received_error">The PC answered, but no video arrived. A firewall is probably blocking the stream.</string>
+    <string name="no_frame_received_error">Video arrived, but no complete picture. Lower the bitrate or use a faster network, then try again.</string>
+    <string name="early_termination_error">The PC is showing protected video, which can’t be streamed. Close it on the PC, then start the stream again.</string>
     <string name="early_stop_error">The PC ended the stream before the first picture.\nThe game may have closed. Start it again.</string>
     <string name="host_failure_reason">The PC reported: %1$s</string>
     <string name="frame_conversion_error">Video encoding failed on the PC.\nTurn off HDR or change the resolution.</string>
-    <string name="check_ports_msg">Check firewall and forwarding for ports:</string>
+    <string name="check_ports_msg">Ports to allow in the PC’s firewall, and to forward on the router if you play over the internet:</string>
 
     <!-- Start application messages -->
     <string name="conn_establishing_title">Connecting</string>
@@ -100,8 +100,6 @@
     <string name="conn_stage_input">Connecting input</string>
     <string name="conn_error_title">Couldn’t connect</string>
     <string name="conn_terminated_title">Stream ended</string>
-    <string name="conn_terminated_msg">The connection was terminated.</string>
-    <string name="error_code_prefix">Error code:</string>
 
     <!-- General strings -->
     <string name="ip_hint">IP address or PC name</string>
@@ -1174,4 +1172,5 @@
     <string name="low_latency_release_fast_vsync">Fast V-Sync</string>
     <string name="low_latency_release_immediate">Immediate</string>
     <string name="tag_unused_fast_vsync_rate">Needs matching stream and display rate</string>
+    <string name="stream_ended_by_pc_error">The PC ended the stream with an error (%1$s). Check the PC’s screen and its streaming app, then connect again.</string>
 </resources>

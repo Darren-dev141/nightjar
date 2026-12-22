@@ -27,4 +27,5 @@
     <string name="pc_accessibility_actions">Thao tác với PC</string>
     <string name="app_details">Tên: %1$s\nHỗ trợ HDR: %2$s\nID ứng dụng: %3$d</string>
     <string name="app_hdr_unknown">Không xác định</string>
+    <string name="startup_stream_blocked">PC đã trả lời nhưng stream không thể kết nối. Có thể tường lửa đang chặn stream.</string>
 </resources>

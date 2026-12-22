@@ -38,9 +38,17 @@ fn a_packed_refusal_has_its_own_start_code_and_keeps_its_text() {
         refused.to_string(),
         "RTSP: requested packed codec and bit depth are not supported by both endpoints"
     );
-    // Every other failure keeps its code, so only a packed refusal reconnects without it.
+    // Every other failure keeps its code, so only a packed refusal reconnects without it. An
+    // answer that cannot be used is no timeout: nothing blocked it.
+    for answer in [
+        RtspError::Unsupported("x".into()),
+        RtspError::Malformed("x".into()),
+        RtspError::Encryption("x".into()),
+    ] {
+        assert_eq!(rtsp_error_code(&answer), error::UNUSABLE_ANSWER);
+    }
     assert_eq!(
-        rtsp_error_code(&RtspError::Unsupported("x".into())),
+        rtsp_error_code(&RtspError::Io(std::io::ErrorKind::TimedOut.into())),
         error::FAILED
     );
     assert_eq!(

@@ -27,4 +27,5 @@
     <string name="pc_accessibility_actions">Actions du PC</string>
     <string name="app_details">Nom : %1$s\nHDR pris en charge : %2$s\nID de l’application : %3$d</string>
     <string name="app_hdr_unknown">Inconnu</string>
+    <string name="startup_stream_blocked">Le PC a répondu, mais le stream n’a pas pu s’y connecter. Un pare-feu le bloque probablement.</string>
 </resources>

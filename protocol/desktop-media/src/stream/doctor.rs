@@ -876,8 +876,7 @@ mod tests {
             Some(("Warum hat der Stream geruckelt?", "Netzwerk".to_owned()))
         );
         // The reason is translated before the report joins it; the dialog cannot translate both at once.
-        let reason =
-            "No video arrived from the PC. A firewall may be blocking UDP ports 47998-48000.";
+        let reason = "Video arrived, but no complete picture. Lower the bitrate or use a faster network, then try again.";
         let (title, body) = after_stream(Some(reason.into()), Some("Netzwerk".into())).unwrap();
         assert_eq!(title, "Der Stream wurde beendet");
         assert_eq!(body, format!("{}\n\nNetzwerk", tr(reason)));

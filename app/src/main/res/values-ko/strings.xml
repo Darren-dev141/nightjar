@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">동영상 디코딩이 계속 실패했습니다.\n스트림 설정이 초기화되었습니다.</string>
     <string name="error_usb_prohibited">기기 관리자가 USB 접근을 차단했습니다.</string>
     <string name="unable_to_pin_shortcut">런처에서 바로가기를 추가할 수 없습니다.</string>
-    <string name="video_decoder_init_failed">영상을 시작할 수 없습니다.\n더 낮은 해상도나 프레임 속도를 사용해 보세요.</string>
-    <string name="no_video_received_error">PC로부터 영상을 받지 못했습니다.</string>
-    <string name="no_frame_received_error">비트레이트를 낮추거나 더 빠른 네트워크를 사용하세요.</string>
-    <string name="early_termination_error">스트림을 시작하지 못했습니다.\n보호된 동영상을 닫거나 PC를 다시 시작하세요.</string>
+    <string name="video_decoder_init_failed">이 기기에서 영상을 시작하지 못했습니다. 설정에서 해상도를 낮추거나 다른 동영상 코덱을 선택한 후 다시 시도하세요.</string>
+    <string name="no_video_received_error">PC가 응답했지만 영상이 도착하지 않았습니다. 방화벽이 스트림을 차단하고 있을 가능성이 큽니다.</string>
+    <string name="no_frame_received_error">영상은 도착했지만 완전한 화면이 없습니다. 비트레이트를 낮추거나 더 빠른 네트워크를 사용한 후 다시 시도하세요.</string>
+    <string name="early_termination_error">PC에 보호된 동영상이 표시되어 스트리밍할 수 없습니다. PC에서 해당 동영상을 닫은 후 스트림을 다시 시작하세요.</string>
     <string name="early_stop_error">첫 화면이 나오기 전에 PC가 스트림을 종료했습니다.\n게임이 닫혔을 수 있습니다. 다시 시작하세요.</string>
     <string name="host_failure_reason">PC 보고: %1$s</string>
     <string name="frame_conversion_error">PC에서 동영상 인코딩에 실패했습니다.\nHDR을 끄거나 해상도를 변경하세요.</string>
-    <string name="check_ports_msg">다음 포트의 방화벽 및 포워딩을 확인하세요:</string>
+    <string name="check_ports_msg">PC 방화벽에서 허용할 포트(인터넷으로 플레이하는 경우 공유기에서도 포워딩):</string>
     <string name="conn_establishing_title">연결 중</string>
     <string name="conn_establishing_msg">연결 시작 중</string>
     <string name="conn_metered">이 네트워크는 데이터 요금이 부과될 수 있으며, 스트리밍은 데이터를 많이 사용합니다.</string>
     <string name="conn_starting">시작 중</string>
     <string name="conn_error_title">연결할 수 없음</string>
     <string name="conn_terminated_title">스트리밍 종료됨</string>
-    <string name="conn_terminated_msg">연결이 종료되었습니다.</string>
-    <string name="error_code_prefix">오류 코드:</string>
     <string name="ip_hint">IP 주소 또는 PC 이름</string>
     <string name="searching_pc">PC 검색 중…</string>
     <string name="yes">예</string>
@@ -1117,4 +1115,5 @@
     <string name="low_latency_release_fast_vsync">빠른 V-Sync</string>
     <string name="low_latency_release_immediate">즉시</string>
     <string name="tag_unused_fast_vsync_rate">스트림과 화면 주사율 일치 필요</string>
+    <string name="stream_ended_by_pc_error">PC가 오류로 스트림을 종료했습니다(%1$s). PC 화면과 스트리밍 앱을 확인한 후 다시 연결하세요.</string>
 </resources>

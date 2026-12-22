@@ -13,6 +13,7 @@ use nightjar_policy::connect_text::{
 mod attempts;
 pub use attempts::Attempts;
 mod early;
+mod failure_text;
 mod run;
 pub use early::env_flag;
 pub(super) use early::{
@@ -79,25 +80,25 @@ fn stage_text(stage: Stage) -> &'static str {
 }
 
 pub fn termination_text(code: i32) -> Option<String> {
-    // nightjar-core reports a lost connection with DISCONNECTED (-1, also passed as FAILED),
-    // while the shared classifier's Disconnected case is -105: read the core code here, or a
-    // real disconnect falls through to the generic "(error -1)" text.
-    if code == nightjar_core::session::error::DISCONNECTED {
+    // nightjar-core reports a lost connection with DISCONNECTED (-1, also passed as FAILED) or
+    // this device's own socket error, while the shared classifier's Disconnected case is -105:
+    // read those here, or a real disconnect is called an error of the PC's.
+    if nightjar_policy::recovery::transport_termination(code) {
         return Some(en("The connection to the PC was lost.").into());
     }
     Some(match connect_text::classify_termination(code) {
         TerminationTextKey::Graceful => return None,
         TerminationTextKey::NoVideoTraffic => {
-            en("No video arrived from the PC. A firewall may be blocking UDP ports 47998-48000.").into()
+            failure_text::no_video_text()
         }
         TerminationTextKey::NoVideoFrame => {
-            en("Video arrived but no complete picture could be assembled.").into()
+            en("Video arrived, but no complete picture. Lower the bitrate or use a faster network, then try again.").into()
         }
         TerminationTextKey::UnexpectedEarly => {
             en("The PC ended the stream before the first picture. The game may have closed; start it again.").into()
         }
-        TerminationTextKey::ProtectedContent => en("The PC stopped streaming protected content.").into(),
-        TerminationTextKey::FrameConversion => en("The PC could not convert the picture for streaming.").into(),
+        TerminationTextKey::ProtectedContent => en("The PC is showing protected video, which can’t be streamed. Close it on the PC, then start the stream again.").into(),
+        TerminationTextKey::FrameConversion => en("Video encoding failed on the PC.\nTurn off HDR or change the resolution.").into(),
         TerminationTextKey::HostGone | TerminationTextKey::Disconnected => {
             // Android has no disconnected case and falls back to its generic text with the
             // code; desktop keeps the explicit words (the follow-up is Android's case).
@@ -115,25 +116,12 @@ pub fn termination_text(code: i32) -> Option<String> {
         }
         TerminationTextKey::Unexpected(_) => {
             let other = connect_text::format_error_code(code);
-            trf("The stream ended unexpectedly (error {}).", &[&other])
+            trf("The PC ended the stream with an error ({}). Check the PC’s screen and its streaming app, then connect again.", &[&other])
         }
     })
 }
 
 pub use nightjar_policy::launch::host_ended_stream;
-
-pub(super) fn start_failure_text(
-    error: String,
-    stage: Stage,
-    reason: impl FnOnce() -> Option<String>,
-) -> String {
-    let reason = if nightjar_policy::launch::refused_in_handshake(Some(stage.name())) {
-        reason().filter(|r| !r.trim().is_empty())
-    } else {
-        None
-    };
-    doctor::with_host_reason(error, reason.as_deref())
-}
 
 pub fn connect_timeout_text() -> String {
     tr("The graphics driver or a video decoder stopped answering while Nightjar started the stream, so Nightjar stopped waiting. Connect again; if it keeps happening, update or reinstall the graphics driver.").to_owned()

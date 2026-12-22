@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">Video kod çözme tekrar tekrar başarısız oldu.\nYayın ayarları sıfırlandı.</string>
     <string name="error_usb_prohibited">Cihaz yöneticiniz USB erişimini engelledi.</string>
     <string name="unable_to_pin_shortcut">Başlatıcınız kısayol ekleyemiyor.</string>
-    <string name="video_decoder_init_failed">Video başlatılamadı.\nDaha düşük bir çözünürlük veya kare hızı deneyin.</string>
-    <string name="no_video_received_error">Bilgisayardan video alınmadı.</string>
-    <string name="no_frame_received_error">Bit hızını düşürün veya daha hızlı bir ağ kullanın.</string>
-    <string name="early_termination_error">Yayın başlatılamadı.\nKorumalı videoları kapatın veya bilgisayarı yeniden başlatın.</string>
+    <string name="video_decoder_init_failed">Video bu cihazda başlatılamadı. Ayarlardan daha düşük bir çözünürlük veya başka bir video codec’i seçip tekrar deneyin.</string>
+    <string name="no_video_received_error">Bilgisayar yanıt verdi ama video gelmedi. Büyük olasılıkla bir güvenlik duvarı yayını engelliyor.</string>
+    <string name="no_frame_received_error">Video geldi ama tam bir görüntü oluşmadı. Bit hızını düşürün veya daha hızlı bir ağ kullanıp tekrar deneyin.</string>
+    <string name="early_termination_error">Bilgisayarda yayınlanamayan korumalı bir video gösteriliyor. Bilgisayarda kapatıp yayını yeniden başlatın.</string>
     <string name="early_stop_error">Bilgisayar yayını ilk görüntüden önce sonlandırdı.\nOyun kapanmış olabilir. Yeniden başlatın.</string>
     <string name="host_failure_reason">Bilgisayarın bildirdiği: %1$s</string>
     <string name="frame_conversion_error">Bilgisayarda video kodlama başarısız oldu.\nHDR’yi kapatın veya çözünürlüğü değiştirin.</string>
-    <string name="check_ports_msg">Şu bağlantı noktaları için güvenlik duvarını ve yönlendirmeyi kontrol edin:</string>
+    <string name="check_ports_msg">Bilgisayarın güvenlik duvarında izin verilecek, internet üzerinden oynuyorsanız yönlendiricide de yönlendirilecek portlar:</string>
     <string name="conn_establishing_title">Bağlanılıyor</string>
     <string name="conn_establishing_msg">Bağlantı başlatılıyor</string>
     <string name="conn_metered">Bu ağ veri kullanımı için ücret alabilir ve yayın çok veri kullanır.</string>
     <string name="conn_starting">Başlatılıyor</string>
     <string name="conn_error_title">Bağlanılamadı</string>
     <string name="conn_terminated_title">Yayın sona erdi</string>
-    <string name="conn_terminated_msg">Bağlantı sonlandırıldı.</string>
-    <string name="error_code_prefix">Hata kodu:</string>
     <string name="ip_hint">IP adresi veya bilgisayar adı</string>
     <string name="searching_pc">Bilgisayarlar aranıyor…</string>
     <string name="yes">Evet</string>
@@ -1119,4 +1117,5 @@
     <string name="low_latency_release_fast_vsync">Hızlı V-Sync</string>
     <string name="low_latency_release_immediate">Anında</string>
     <string name="tag_unused_fast_vsync_rate">Eşleşen akış ve ekran yenileme hızı gerekir</string>
+    <string name="stream_ended_by_pc_error">Bilgisayar yayını bir hatayla bitirdi (%1$s). Bilgisayarın ekranını ve yayın uygulamasını kontrol edip yeniden bağlanın.</string>
 </resources>

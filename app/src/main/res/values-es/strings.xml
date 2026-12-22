@@ -52,22 +52,20 @@
     <string name="message_decoding_reset">La decodificación de vídeo fallaba continuamente.\nSe han restablecido los ajustes de transmisión.</string>
     <string name="error_usb_prohibited">El administrador del dispositivo ha bloqueado el acceso USB.</string>
     <string name="unable_to_pin_shortcut">Tu launcher no puede añadir accesos directos.</string>
-    <string name="video_decoder_init_failed">No se ha podido iniciar el vídeo.\nPrueba una resolución o velocidad de fotogramas más baja.</string>
-    <string name="no_video_received_error">No se ha recibido vídeo del PC.</string>
-    <string name="no_frame_received_error">Reduce la tasa de bits o usa una red más rápida.</string>
-    <string name="early_termination_error">No se ha podido iniciar la transmisión.\nCierra los vídeos protegidos o reinicia el PC.</string>
+    <string name="video_decoder_init_failed">No se ha podido iniciar el vídeo en este dispositivo. Elige una resolución más baja u otro códec de vídeo en los ajustes y vuelve a intentarlo.</string>
+    <string name="no_video_received_error">El PC ha respondido, pero no ha llegado vídeo. Probablemente un cortafuegos bloquea la transmisión.</string>
+    <string name="no_frame_received_error">Ha llegado vídeo, pero ninguna imagen completa. Reduce la tasa de bits o usa una red más rápida y vuelve a intentarlo.</string>
+    <string name="early_termination_error">El PC muestra un vídeo protegido, que no se puede transmitir. Ciérralo en el PC y vuelve a iniciar la transmisión.</string>
     <string name="early_stop_error">El PC terminó la transmisión antes de la primera imagen.\nPuede que el juego se haya cerrado. Vuelve a iniciarlo.</string>
     <string name="host_failure_reason">El PC informó: %1$s</string>
     <string name="frame_conversion_error">Error de codificación de vídeo en el PC.\nDesactiva HDR o cambia la resolución.</string>
-    <string name="check_ports_msg">Comprueba el cortafuegos y la redirección de estos puertos:</string>
+    <string name="check_ports_msg">Puertos que debes permitir en el cortafuegos del PC y redirigir en el router si juegas por Internet:</string>
     <string name="conn_establishing_title">Conectando</string>
     <string name="conn_establishing_msg">Iniciando conexión</string>
     <string name="conn_metered">Puede que esta red cobre por los datos, y la transmisión usa muchos.</string>
     <string name="conn_starting">Iniciando</string>
     <string name="conn_error_title">No se pudo conectar</string>
     <string name="conn_terminated_title">Transmisión finalizada</string>
-    <string name="conn_terminated_msg">La conexión ha finalizado.</string>
-    <string name="error_code_prefix">Código de error:</string>
     <string name="ip_hint">Dirección IP o nombre del PC</string>
     <string name="searching_pc">Buscando PCs…</string>
     <string name="yes">Sí</string>
@@ -1119,4 +1117,5 @@
     <string name="low_latency_release_fast_vsync">V-Sync rápido</string>
     <string name="low_latency_release_immediate">Inmediato</string>
     <string name="tag_unused_fast_vsync_rate">Requiere la misma tasa en el stream y la pantalla</string>
+    <string name="stream_ended_by_pc_error">El PC ha terminado la transmisión con un error (%1$s). Mira la pantalla del PC y su aplicación de transmisión y vuelve a conectarte.</string>
 </resources>

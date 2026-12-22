@@ -105,6 +105,10 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_classi
         StartupFailureKind::ConnectionMessage => 1,
         StartupFailureKind::ConnectionFailed => 2,
         StartupFailureKind::HostError(_) => 3,
+        StartupFailureKind::StreamBlocked => 4,
+        StartupFailureKind::VideoStart => 5,
+        StartupFailureKind::AudioStart => 6,
+        StartupFailureKind::NotStarted(_) => 7,
     }
 }
 
