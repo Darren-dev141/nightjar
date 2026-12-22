@@ -18,23 +18,36 @@ use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motio
 /// under the pointer, focused or not, as every desktop does.
 fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
     // SAFETY: the type is the common SDL event discriminant.
-    match SDL_EventType(unsafe { event.r#type }) {
-        kind @ (SDL_EVENT_WINDOW_FOCUS_LOST | SDL_EVENT_WINDOW_FOCUS_GAINED) => {
-            gui.set_launcher_focus(kind == SDL_EVENT_WINDOW_FOCUS_GAINED);
-            true
-        }
-        SDL_EVENT_KEY_DOWN
-        | SDL_EVENT_KEY_UP
-        | SDL_EVENT_TEXT_INPUT
-        | SDL_EVENT_TEXT_EDITING
-        | SDL_EVENT_MOUSE_BUTTON_DOWN
-        | SDL_EVENT_MOUSE_BUTTON_UP
-        | SDL_EVENT_FINGER_DOWN
-        | SDL_EVENT_FINGER_MOTION
-        | SDL_EVENT_FINGER_UP
-        | SDL_EVENT_FINGER_CANCELED => !gui.window_focused(),
-        _ => false,
+    let kind = SDL_EventType(unsafe { event.r#type });
+    if matches!(
+        kind,
+        SDL_EVENT_WINDOW_FOCUS_LOST | SDL_EVENT_WINDOW_FOCUS_GAINED
+    ) {
+        gui.set_launcher_focus(kind == SDL_EVENT_WINDOW_FOCUS_GAINED);
+        return true;
     }
+    !gui.window_focused()
+        && needs_launcher_focus(kind, cfg!(any(target_os = "ios", target_os = "tvos")))
+}
+
+/// Whether the launcher takes this input only while its window has the focus. iOS and tvOS
+/// (`mobile`) give the app no input meant for another window, and the focus is no measure there:
+/// iPhone Duo can keep it back after a fold with the app in front (`nj_ios_regain_key`).
+fn needs_launcher_focus(kind: SDL_EventType, mobile: bool) -> bool {
+    !mobile
+        && matches!(
+            kind,
+            SDL_EVENT_KEY_DOWN
+                | SDL_EVENT_KEY_UP
+                | SDL_EVENT_TEXT_INPUT
+                | SDL_EVENT_TEXT_EDITING
+                | SDL_EVENT_MOUSE_BUTTON_DOWN
+                | SDL_EVENT_MOUSE_BUTTON_UP
+                | SDL_EVENT_FINGER_DOWN
+                | SDL_EVENT_FINGER_MOTION
+                | SDL_EVENT_FINGER_UP
+                | SDL_EVENT_FINGER_CANCELED
+        )
 }
 
 impl App {
@@ -1023,9 +1036,8 @@ impl App {
         self.follow_steam_overlay();
         state_changed |= self.repeat_navigation();
         let had_dialog = !matches!(self.launcher.dialog, Dialog::None);
-        #[cfg(any(target_os = "ios", target_os = "tvos"))]
         if let Some(scanned) = ios_bridge::take_qr_scan_result() {
-            self.links.put(scanned);
+            self.qr_scanned(scanned);
             state_changed = true;
         }
         self.open_waiting_link();
