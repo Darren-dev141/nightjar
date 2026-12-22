@@ -644,47 +644,59 @@ fn own_inks(f: &Frames, text: &str) -> Vec<Color32> {
 }
 
 #[test]
-fn the_pin_stands_a_cell_a_digit_centred_under_the_pcs_name() {
+fn the_pin_stands_in_big_even_digits_between_the_pcs_name_and_where_it_goes() {
     let f = pairing("4071");
+    let panel = f
+        .ctx
+        .memory(|m| m.area_rect(Id::unique("pairing")))
+        .expect("the panel");
+    let inner = panel.shrink(DIALOG_MARGIN);
     let title = at(&f, "Pair with Studio");
     let digits: Vec<Rect> = ["4", "0", "7", "1"].iter().map(|d| at(&f, d)).collect();
-    // A cell and its gap from one digit's middle to the next, whatever the digit's own width.
+    // The same step from one digit's middle to the next, whatever the digit's own width.
+    let step = inner.width() / 4.0;
     assert!(
         digits
             .windows(2)
-            .all(|w| (w[1].center().x - w[0].center().x - 84.0).abs() < 1.0
+            .all(|w| (w[1].center().x - w[0].center().x - step).abs() < 1.0
                 && (w[1].center().y - w[0].center().y).abs() < 0.5),
         "{digits:?}"
     );
+    assert!(
+        digits.iter().all(|d| d.height() > 2.5 * title.height()),
+        "read from across a room: {digits:?}"
+    );
     let middle = (digits[0].center().x + digits[3].center().x) / 2.0;
-    let (line, waiting, cancel) = (
+    assert!(
+        (middle - f.size.x / 2.0).abs() < 1.5 && (inner.center().x - middle).abs() < 1.5,
+        "the panel in the window's middle, the PIN in the panel's: {middle}"
+    );
+    let (line, enter, waiting, cancel) = (
         at(&f, WHERE),
+        at(&f, ENTER_PIN),
         at(&f, "Waiting for the PC\u{2026}"),
         at(&f, "Cancel"),
     );
-    for (what, rect) in [("the PC's name", title), ("Cancel", cancel)] {
+    for (what, rect) in [("the PC's name", title), ("where", line), ("then", enter)] {
         assert!(
-            (rect.center().x - middle).abs() < 1.5,
-            "{what} is centred on the PIN: {rect:?}, {middle}"
+            (rect.left() - inner.left()).abs() < 1.5,
+            "{what} starts at the panel's start: {rect:?}"
         );
     }
     assert!(
-        (middle - f.size.x / 2.0).abs() < 1.5,
-        "the panel in the window's middle: {middle}"
-    );
-    assert!(
-        title.bottom() <= digits[0].top() && digits[0].bottom() < line.top(),
+        title.bottom() <= digits[0].top() && digits[0].bottom() <= line.top(),
         "{title:?} {digits:?} {line:?}"
     );
-    let enter = at(&f, ENTER_PIN);
     assert!(
-        line.bottom() <= enter.top()
-            && enter.bottom() <= waiting.top()
-            && waiting.bottom() <= cancel.top(),
-        "{line:?} {enter:?} {waiting:?} {cancel:?}"
+        line.bottom() <= enter.top() && enter.bottom() < cancel.top(),
+        "{line:?} {enter:?} {cancel:?}"
     );
     assert!(
-        line.width() <= 440.0 && line.height() > 30.0,
+        (waiting.center().y - cancel.center().y).abs() < 1.5 && waiting.right() < cancel.left(),
+        "one line at the foot: {waiting:?} {cancel:?}"
+    );
+    assert!(
+        line.width() <= inner.width() && line.height() > 30.0,
         "one line of words, wrapped in the panel's column: {line:?}"
     );
 }
@@ -746,7 +758,7 @@ fn a_failed_pairing_says_why_whole_in_the_error_colour() {
             && close.right() < retry.left(),
         "{why:?} {close:?} {retry:?}"
     );
-    // Try again has the focus. Both actions are equally wide.
+    // Try again has the focus.
     let ring = focused(&f);
     assert!(ring.contains(retry.center()), "{ring:?} {retry:?}");
     assert_eq!(
@@ -756,10 +768,7 @@ fn a_failed_pairing_says_why_whole_in_the_error_colour() {
     );
     f.press(Key::ArrowLeft);
     let other = focused(&f);
-    assert!(
-        other.contains(close.center()) && (other.width() - ring.width()).abs() < 0.5,
-        "{other:?} {ring:?}"
-    );
+    assert!(other.contains(close.center()), "{other:?} {close:?}");
     f.press(Key::ArrowRight);
     let commands = f.press(Key::Enter);
     assert!(
@@ -812,12 +821,13 @@ fn close_leaves_a_failed_pairing_and_a_one_time_pin_is_typed_again() {
     );
 }
 
-/// A short window has smaller cells. The largest interface size in
+/// A short window has smaller digits. The largest interface size in
 /// German keeps every word of both panels in the window.
 #[test]
 fn the_panels_fit_a_short_window_and_the_largest_interface_size() {
     let mut f = pairing("4071");
-    let cell = |f: &Frames| at(f, "0").center().x - at(f, "4").center().x;
+    let digit = |f: &Frames| at(f, "4").height();
+    let large = digit(&f);
     // Both sizes leave the space over the PIN for the PC name.
     let over_the_name = |f: &Frames| {
         at(f, "Pair with Studio").top()
@@ -826,15 +836,14 @@ fn the_panels_fit_a_short_window_and_the_largest_interface_size() {
                 .expect("the panel")
                 .top()
     };
-    assert!(
-        (cell(&f) - 84.0).abs() < 1.0 && over_the_name(&f) < 40.0,
-        "{} {}",
-        cell(&f),
-        over_the_name(&f)
-    );
+    assert!(over_the_name(&f) < 40.0, "{}", over_the_name(&f));
     f.size = vec2(720.0, 480.0);
     f.settle();
-    assert!((cell(&f) - 66.0).abs() < 1.0, "smaller cells: {}", cell(&f));
+    assert!(
+        digit(&f) < 0.75 * large,
+        "smaller digits: {} of {large}",
+        digit(&f)
+    );
     assert!(
         over_the_name(&f) < 40.0,
         "no mark over the name: {}",

@@ -391,22 +391,6 @@ pub(super) fn now_playing_title(device: &str) -> String {
     }
 }
 
-/// egui gives a modal's area the dialog role. Use its visible title as the accessible
-/// name, leaving the instructions and any pairing PIN as separate readable content.
-fn name_dialog(title: Response) -> Response {
-    title
-        .ctx
-        .accesskit_node_builder(title.layer_id.id, |dialog| {
-            dialog.set_modal();
-            dialog.push_labelled_by(title.id.accesskit_id());
-        });
-    title
-}
-
-fn dialog_title(ui: &mut Ui, title: impl Into<String>) -> Response {
-    name_dialog(ui.label(RichText::new(title).font(semibold(text::SECTION))))
-}
-
 /// Per-frame state threaded through dialog drawing helpers.
 pub(super) struct DialogFlow {
     pub(super) close: bool,
@@ -999,18 +983,22 @@ mod host_dialogs;
 mod menus;
 mod pair_dialogs;
 mod pairing_panel;
+mod parts;
 mod session_dialogs;
 
 #[cfg(test)]
-pub(super) use menus::MENU_FADE;
+pub(super) use menus::menu_fill;
 #[cfg(test)]
 pub use menus::place;
 pub use menus::{Anchor, MenuOutcome, MenuRow, pc_sheet};
 use menus::{
-    PIN_LENGTH, PopoverOptions, asking_line, next_of, pin_pad, popover, short_window,
-    stored_favourite, two_rows,
+    PIN_LENGTH, PopoverOptions, next_of, pin_pad, popover, short_window, stored_favourite,
 };
 pub(super) use menus::{
-    approve_dialog, classic_of, dialog_buttons, dialog_field, game_menu, hide_keys_of,
-    hover_takes_focus, open_game_of, open_on_start_action, short_device_name, waking,
+    approve_dialog, classic_of, game_menu, hide_keys_of, hover_takes_focus, open_game_of,
+    open_on_start_action, short_device_name, waking,
+};
+use parts::{asking_line, name_dialog, two_rows, waiting_line, waiting_width};
+pub(super) use parts::{
+    dialog_buttons, dialog_field, dialog_title, fit_width, ring_shapes, waiting_row,
 };

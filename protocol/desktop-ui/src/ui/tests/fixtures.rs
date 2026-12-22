@@ -241,7 +241,7 @@ pub(super) fn focused_row(f: &Frames) -> Option<String> {
     f.placed
         .iter()
         .find(|(t, r, _)| {
-            rect.height() == 60.0
+            rect.height() == 52.0
                 && rect.contains_rect(*r)
                 && ["Den", "Attic", "Cellar"].contains(&t.as_str())
         })
