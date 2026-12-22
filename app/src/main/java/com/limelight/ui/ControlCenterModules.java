@@ -35,7 +35,7 @@ final class ControlCenterModules {
 
     private final Context context;
     private final FrameLayout surface;
-    private final HorizontalScrollView scroller;
+    private final Scroller scroller;
     private final Grid grid;
     private final Map<String, MaterialButton> entries = new LinkedHashMap<>();
     private List<String> modules = new ArrayList<>();
@@ -60,7 +60,7 @@ final class ControlCenterModules {
         }
         surface.setBackground(fill);
 
-        scroller = new HorizontalScrollView(context);
+        scroller = new Scroller(context);
         scroller.setFillViewport(true);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -207,6 +207,26 @@ final class ControlCenterModules {
     }
 
     /**
+     * Scrolls the one row of a low window. Two rows are as wide as it is, so they are measured with that width: a scroller asks its
+     * child without one first and takes its own height from the answer, and how many rows there are depends on the width.
+     */
+    private static final class Scroller extends HorizontalScrollView {
+        Scroller(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void measureChildWithMargins(View child, int widthSpec, int widthUsed, int heightSpec, int heightUsed) {
+            if (((Grid) child).oneRow || MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED) {
+                super.measureChildWithMargins(child, widthSpec, widthUsed, heightSpec, heightUsed);
+                return;
+            }
+            int width = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+            child.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        }
+    }
+
+    /**
      * The cells. A column is as wide as its longest name needs and shares what is left with the others; names too long for that get
      * smaller together, and where that is not enough, as with very large type, there are fewer to a row.
      */
@@ -294,7 +314,7 @@ final class ControlCenterModules {
                 if (bounded && all < room) for (int i = 0; i < count; i++) widths[i] += (room - all) / count;
                 room = Math.max(all, bounded ? room : 0);
             } else if (!bounded) {
-                // The scroller asks how wide it would be; it is as wide as the scroller.
+                // Asked how wide it would be: as wide as there is room.
                 setMeasuredDimension(0, high);
                 return;
             } else {
