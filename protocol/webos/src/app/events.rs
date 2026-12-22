@@ -463,6 +463,7 @@ impl<'a> App<'a> {
                 if running.role == AppRole::Stream && curtain.offered(curtain_offered).is_none() {
                     self.overlay.curtain = Some(curtain);
                 }
+                let notice = running.notice.clone();
                 self.running = Some(*running);
                 self.sync_stream_input_mode();
                 nightjar_desktop_ui::theme::set_over_video(&self.egui, true);
@@ -472,6 +473,9 @@ impl<'a> App<'a> {
                     self.stream_capture_system_keys,
                 ) {
                     self.overlay.toast = Some((hint, Instant::now()));
+                }
+                if let Some(notice) = notice {
+                    self.overlay.toast = Some((notice, Instant::now()));
                 }
                 self.dirty = true;
                 // Replay any control events that arrived before `StreamStarted` landed on the UI thread.

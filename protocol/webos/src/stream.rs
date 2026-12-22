@@ -36,6 +36,7 @@ use crate::hosts::{Refusal, SelectedClient, request_text};
 use crate::logf;
 use crate::media::{self, MediaShared};
 use crate::settings::{Codec, StreamOptions};
+use crate::ten_bit;
 
 /// Serialises detached [`stop`] media teardowns against a subsequent [`start`], so a reconnecting
 /// stream never calls `NDL_DirectMediaLoad` while the previous stream is still stopping/unloading.
@@ -195,6 +196,8 @@ pub struct Running {
     pub height: u32,
     pub fps: u32,
     pub codec: &'static str,
+    /// What the player asked for and this stream goes without.
+    pub notice: Option<String>,
     pub media: Arc<MediaShared>,
     /// The PC's HTTP client for requests during the stream (bitrate).
     pub client: HostClient,
@@ -955,6 +958,12 @@ fn connect(
     if settings.hdr && !hdr {
         logf!("HDR is off for this stream: the PC does not offer a 10-bit format of this codec");
     }
+    let offer = ten_bit::offer(
+        offered_formats(settings.codec, hdr),
+        settings.sdr_10bit,
+        hdr,
+        scm,
+    );
     let (width, height, fps) = (settings.width, settings.height, settings.fps);
     let audio = if settings.surround {
         AudioConfiguration::SURROUND_51
@@ -977,6 +986,7 @@ fn connect(
         fps,
         client_refresh_rate_x100: fps * 100,
         hdr,
+        ten_bit_sdr: offer.sdr10.is_ok(),
         audio,
         ri_key,
         ri_key_id,
@@ -1063,7 +1073,7 @@ fn connect(
         return Err("Cancelled.".to_owned().into());
     }
 
-    let formats = offered_formats(settings.codec, hdr);
+    let formats = offer.formats;
     let mut iv = [0u8; 16];
     iv[..4].copy_from_slice(&ri_key_id.to_be_bytes());
     let stream = StreamConfig {
@@ -1162,6 +1172,13 @@ fn connect(
         ConnectError::Message { text, retry }
     })?;
     let codec = shared.codec_name();
+    let format = shared.format.load(Ordering::Relaxed);
+    if settings.sdr_10bit {
+        logf!(
+            "10-bit SDR: offered {:?}, the stream's format is 0x{format:x}",
+            offer.sdr10
+        );
+    }
     let server_commands = if info.capabilities.has(Feature::ServerCommands) {
         info.server_commands.clone()
     } else {
@@ -1181,6 +1198,7 @@ fn connect(
         height,
         fps,
         codec,
+        notice: ten_bit::notice(&offer, format),
         media: shared,
         client,
         runtime_bitrate,

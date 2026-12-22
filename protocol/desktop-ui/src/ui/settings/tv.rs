@@ -17,7 +17,6 @@ const HIDDEN: &[&str] = &[
     "hdr_calibration",
     "color_lut",
     "prefer_yuv444",
-    "sdr_10bit",
     "native_decoders",
     "frame_warp",
     "motion_cover",
@@ -248,6 +247,7 @@ mod tests {
         assert_eq!(hides("hdr_calibration"), !cfg!(target_os = "tvos"));
         assert!(HIDDEN.contains(&"hdr_calibration"));
         assert!(!APPLE_TV_HIDDEN.contains(&"hdr_calibration"));
+        assert!(!hides("sdr_10bit"), "TVs decode 10-bit SDR");
         assert!(
             !HIDDEN.contains(&"hide_connection_warnings")
                 && !APPLE_TV_HIDDEN.contains(&"hide_connection_warnings")

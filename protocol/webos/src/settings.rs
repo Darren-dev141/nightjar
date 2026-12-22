@@ -90,6 +90,8 @@ pub struct StreamOptions {
     pub bitrate_kbps: u32,
     pub codec: Codec,
     pub hdr: bool,
+    /// 10-bit color without HDR (10-bit SDR color); HDR wins where both are on.
+    pub sdr_10bit: bool,
     pub surround: bool,
     pub play_audio_on_host: bool,
     pub sops: bool,
@@ -129,6 +131,7 @@ impl StreamOptions {
             bitrate_kbps,
             codec,
             hdr: settings.hdr,
+            sdr_10bit: settings.sdr_10bit,
             surround: multichannel && settings.audio != AudioChannels::Stereo,
             play_audio_on_host: settings.play_audio_on_host,
             sops: false,
@@ -150,7 +153,7 @@ impl StreamOptions {
     pub fn for_input_only(&mut self) {
         (self.width, self.height, self.fps) = (1280, 720, 60);
         self.codec = Codec::H264;
-        (self.hdr, self.surround) = (false, false);
+        (self.hdr, self.sdr_10bit, self.surround) = (false, false, false);
     }
 
     /// Caps the stream at what the legacy NDL v1 path decodes (webOS 4 and earlier): H.264
@@ -166,6 +169,7 @@ impl StreamOptions {
             self.codec,
             self.hdr,
             self.surround,
+            self.sdr_10bit,
         );
         let scaled = self.width > 1920 || self.height > 1080;
         if scaled {
@@ -180,6 +184,7 @@ impl StreamOptions {
         let codec_narrowed = !matches!(self.codec, Codec::Auto | Codec::H264);
         self.codec = Codec::H264;
         self.hdr = false;
+        self.sdr_10bit = false;
         self.surround = false;
         if scaled {
             // A bitrate chosen for the bigger picture would swamp the old decoder and the
@@ -195,6 +200,7 @@ impl StreamOptions {
             || codec_narrowed
             || self.hdr != before.5
             || self.surround != before.6
+            || self.sdr_10bit != before.7
     }
 
     /// Like [`Self::limit_to_legacy`], but also checks the user's original settings so preferences
