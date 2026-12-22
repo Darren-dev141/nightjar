@@ -454,10 +454,12 @@ fn a_profiles_depths_pick_the_two_plane_format_of_that_depth() {
     assert_eq!(plane0_bytes_per_sample(PREFERRED_FORMAT_10BIT), 2);
     assert_eq!(plane0_bytes_per_sample(PREFERRED_FORMAT_444), 1);
     assert_eq!(plane0_bytes_per_sample(PREFERRED_FORMAT_444_10BIT), 2);
-    assert!(plane0_staging_format(PREFERRED_FORMAT) == vk::Format::R8_UNORM);
-    assert!(plane0_staging_format(PREFERRED_FORMAT_10BIT) == vk::Format::R16_UNORM);
-    assert!(plane0_staging_format(PREFERRED_FORMAT_444) == vk::Format::R8_UNORM);
-    assert!(plane0_staging_format(PREFERRED_FORMAT_444_10BIT) == vk::Format::R16_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT, 0) == vk::Format::R8_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT_10BIT, 0) == vk::Format::R16_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT_444, 0) == vk::Format::R8_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT_444_10BIT, 0) == vk::Format::R16_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT, 1) == vk::Format::R8G8_UNORM);
+    assert!(plane_staging_format(PREFERRED_FORMAT_10BIT, 1) == vk::Format::R16G16_UNORM);
     // Mixed or absent depths have no presenter-visible format.
     let empty = vk::VideoComponentBitDepthFlagsKHR::empty();
     for (luma, chroma) in [(d8, d10), (d10, d8), (empty, empty), (d10, empty)] {

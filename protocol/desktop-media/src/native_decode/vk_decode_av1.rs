@@ -93,7 +93,9 @@ use vk::native::{
     StdVideoDecodeAV1ReferenceInfo, StdVideoDecodeAV1ReferenceInfoFlags,
 };
 
-use super::types::{Av1FrameInfo, Av1FrameType, Av1PictureInfo, Av1SeqParams};
+use super::types::{
+    Av1FrameInfo, Av1FrameType, Av1LoopRestorationInfo, Av1PictureInfo, Av1SeqParams,
+};
 use super::vk_common::{
     self, OpenedSource, OpenedVideoDevice, OwnedOpenGuard, SessionCore, SessionOpenCoreSpec,
     SubmitScratch,
@@ -293,14 +295,11 @@ fn open_params(params: &Av1SeqParams) -> Result<(vk::Extent2D, u32)> {
 
 /// The session coded extent for one probed device: the sequence maximum
 /// extent rounded UP to the device's `pictureAccessGranularity` (the session
-/// extent, the picture-image extents and every picture-resource
-/// `codedExtent` use the rounded value; the render crop is unchanged),
-/// mirroring `vk_decode::align_coded_extent` and the HEVC session's
+/// extent and the picture-image extents use the rounded value; a picture's
+/// resources name its own size, see [`frame_extent`]), mirroring
+/// `vk_decode::align_coded_extent` and the HEVC session's
 /// `hevc_session_extent`. `None` refuses the device when the rounded extent
-/// falls outside probed `[min, max]`. Without the rounding a sequence
-/// maximum like 1920x1080 need not be a multiple of the granularity, and a
-/// picture resource bound at that extent need not be one the driver decodes
-/// into.
+/// falls outside probed `[min, max]`.
 fn av1_session_extent(
     coded: vk::Extent2D,
     min_coded: vk::Extent2D,
@@ -321,6 +320,31 @@ fn av1_session_extent(
         return None;
     }
     Some(vk::Extent2D { width, height })
+}
+
+/// The `codedExtent` of a frame's picture resources: its own size. Drivers take the size of the
+/// frame, and of a reference they scale, from there (RADV); the sequence only has the largest.
+fn frame_extent(frame: &Av1FrameInfo, session: vk::Extent2D) -> Result<vk::Extent2D> {
+    let (width, height) = (frame.upscaled_width, frame.frame_height);
+    if width > session.width || height > session.height {
+        return bad("AV1 frame larger than its sequence allows");
+    }
+    Ok(vk::Extent2D { width, height })
+}
+
+/// `LoopRestorationSize`: the exponent of each plane's unit over 32 samples (FFmpeg's
+/// `1 + lr_unit_shift`), where the parser has the unit itself.
+fn restoration_sizes(info: &Av1LoopRestorationInfo) -> Result<[u16; 3]> {
+    let mut sizes = [1; 3];
+    if info.uses_lr {
+        for (size, &unit) in sizes.iter_mut().zip(&info.loop_restoration_size) {
+            if !unit.is_power_of_two() || !(32..=256).contains(&unit) {
+                return bad("AV1 loop restoration unit is not 32, 64, 128 or 256 samples");
+            }
+            *size = unit.trailing_zeros() as u16 - 5;
+        }
+    }
+    Ok(sizes)
 }
 
 /// Narrowing conversions into the std structs' field widths; values the
@@ -755,7 +779,7 @@ impl OwnedStdAv1Picture {
         let link_restoration = params.enable_restoration;
         let loop_restoration = StdVideoAV1LoopRestoration {
             FrameRestorationType: frame.loop_restoration.frame_restoration_type,
-            LoopRestorationSize: frame.loop_restoration.loop_restoration_size,
+            LoopRestorationSize: restoration_sizes(&frame.loop_restoration)?,
         };
         let mut gm_type = [0u8; 8];
         for (slot, &value) in gm_type.iter_mut().zip(frame.global_motion.gm_type.iter()) {
@@ -1220,6 +1244,8 @@ impl PackedAv1 {
 #[derive(Clone, Copy, Debug)]
 struct Av1SlotEntry {
     dpb: usize,
+    /// The picture's own size ([`frame_extent`]).
+    size: (u32, u32),
     order_hint: u32,
     frame_type: u8,
     saved_order_hints: [u8; 8],
@@ -1360,6 +1386,7 @@ impl Av1SlotMirror {
             if (frame.refresh_frame_flags >> slot) & 1 == 1 {
                 self.slots[slot] = Some(Av1SlotEntry {
                     dpb,
+                    size: (frame.upscaled_width, frame.frame_height),
                     order_hint: frame.order_hint,
                     frame_type: frame_type_raw(frame.frame_type),
                     saved_order_hints: saved,
@@ -1895,6 +1922,7 @@ impl Session {
             return self.decode_show_existing(info);
         }
         check_picture_submittable(info, au.len())?;
+        let extent = frame_extent(&info.frame, self.core.coded)?;
         let mut std_picture = std::pin::pin!(OwnedStdAv1Picture::build(info)?);
         std_picture.as_mut().fixup();
         // Validate packed + aligned bitstream size before claiming a ring slot, then pack
@@ -1989,14 +2017,6 @@ impl Session {
         } = &mut self.core.submit_scratch;
         let layered = vk_common::is_layered(self.core.layered_dpb, self.core.mode);
         for &dpb in ref_dpbs {
-            resources.push(vk_common::dpb_picture_resource(
-                &self.core.dpb_images,
-                layered,
-                self.core.coded,
-                dpb,
-            ));
-        }
-        for &dpb in ref_dpbs {
             let name = ref_names
                 .iter()
                 .position(|&mapped| mapped == dpb as i32)
@@ -2006,6 +2026,13 @@ impl Session {
                 .slot_mirror
                 .entry(av1_slot)
                 .expect("a resolved reference slot is tracked");
+            let (width, height) = entry.size;
+            resources.push(vk_common::dpb_picture_resource(
+                &self.core.dpb_images,
+                layered,
+                vk::Extent2D { width, height },
+                dpb,
+            ));
             std_references.push(build_reference_info(entry));
         }
         for index in 0..ref_dpbs.len() {
@@ -2036,12 +2063,8 @@ impl Session {
         // `maxDpbSlots > 0`; the setup DPB image above is always allocated (a
         // transient one for pictures that refresh nothing). The slot is activated
         // only if the frame's refresh flags request reference picture setup.
-        let setup_resource = vk_common::dpb_picture_resource(
-            &self.core.dpb_images,
-            layered,
-            self.core.coded,
-            setup_dpb,
-        );
+        let setup_resource =
+            vk_common::dpb_picture_resource(&self.core.dpb_images, layered, extent, setup_dpb);
         let setup_reference = build_setup_reference_info(&info.frame);
         let setup_dpb_slot_info =
             vk::VideoDecodeAV1DpbSlotInfoKHR::default().std_reference_info(&setup_reference);
@@ -2065,7 +2088,7 @@ impl Session {
             reference_slots.as_slice(),
             setup_slot,
         );
-        let output_resource = vk_common::picture_resource(self.core.coded, &output_slot);
+        let output_resource = vk_common::picture_resource(extent, &output_slot);
         let output_image = lease.image();
         let tile_count =
             u32::try_from(packed_pic.tile_offsets.len()).map_err(|_| VkAv1DecodeError::Overflow)?;
@@ -2209,7 +2232,7 @@ impl Session {
         signal: Option<u64>,
     ) -> Result<()> {
         // SAFETY: plain Vulkan calls on this session's handles; see
-        // `copy_plane0_to_host`'s identical run shape.
+        // `copy_plane_to_host`'s identical run shape.
         unsafe {
             let device = &self.core.device;
             device.reset_command_buffer(commands, vk::CommandBufferResetFlags::empty())?;
@@ -2277,8 +2300,13 @@ impl Session {
     /// Verification-only readback: copies plane 0 of `image` (a just-decoded output) into a
     /// host-visible linear image and returns its display rows tightly packed.
     pub fn copy_plane0_to_host(&mut self, image: vk::Image) -> Result<Vec<u8>> {
+        self.copy_plane_to_host(image, 0)
+    }
+
+    /// The same for either plane of a 4:2:0 picture.
+    pub fn copy_plane_to_host(&mut self, image: vk::Image, plane: usize) -> Result<Vec<u8>> {
         self.core.drain_ring()?;
-        Ok(self.core.copy_plane0_to_host(image)?)
+        Ok(self.core.copy_plane_to_host(image, plane)?)
     }
 }
 

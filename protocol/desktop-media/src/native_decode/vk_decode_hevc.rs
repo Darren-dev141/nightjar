@@ -305,8 +305,8 @@ fn sps_level_exceeds(general_level_idc: u32, codec_max_level_idc: u32) -> bool {
 
 /// Why the SPS DPB need refuses one probed device, if it does: the need
 /// (largest `max_dec_pic_buffering`) must fit both the device's DPB slots —
-/// under this session's 60-slot cap (see `open_inner`) — and its active
-/// reference pictures. Clamping below the SPS need would silently
+/// under this session's 60-slot cap (see `open_inner`) — and, without the picture
+/// being decoded, its active reference pictures. Clamping below the SPS need would silently
 /// under-provision the session, so the device is skipped instead.
 fn dpb_need_refusal(
     needed_dpb: u32,
@@ -319,7 +319,7 @@ fn dpb_need_refusal(
              (or this session's 60-slot cap)",
         );
     }
-    if needed_dpb > max_active_reference_pictures {
+    if needed_dpb.saturating_sub(1) > max_active_reference_pictures {
         return Some(
             "the SPS-signalled DPB size exceeds the device's max active \
              reference pictures",
@@ -2952,8 +2952,13 @@ impl Session {
     /// Verification-only readback: copies plane 0 of `image` (a just-decoded output) into a
     /// host-visible linear image and returns its display rows tightly packed.
     pub fn copy_plane0_to_host(&mut self, image: vk::Image) -> Result<Vec<u8>> {
+        self.copy_plane_to_host(image, 0)
+    }
+
+    /// The same for either plane of a 4:2:0 picture.
+    pub fn copy_plane_to_host(&mut self, image: vk::Image, plane: usize) -> Result<Vec<u8>> {
         self.drain_ring()?;
-        Ok(self.core.copy_plane0_to_host(image)?)
+        Ok(self.core.copy_plane_to_host(image, plane)?)
     }
 }
 

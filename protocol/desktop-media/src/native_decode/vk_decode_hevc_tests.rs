@@ -470,8 +470,13 @@ fn session_extent_rounds_up_to_granularity_and_checks_the_probed_range() {
     );
     // DPB need vs probed slots/active, under the 60-slot session cap.
     assert_eq!(dpb_need_refusal(6, 16, 6), None);
+    assert_eq!(
+        dpb_need_refusal(16, 17, 15),
+        None,
+        "the picture being decoded is one of them and no reference (RADV: 15)"
+    );
     assert!(
-        dpb_need_refusal(7, 16, 6).is_some(),
+        dpb_need_refusal(8, 16, 6).is_some(),
         "active limit exceeded"
     );
     assert!(dpb_need_refusal(7, 6, 16).is_some(), "slot limit exceeded");

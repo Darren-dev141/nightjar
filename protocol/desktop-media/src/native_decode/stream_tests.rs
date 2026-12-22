@@ -1,10 +1,9 @@
 //! Folders of streams for the hardware tests, and native Vulkan video and D3D12VA against FFmpeg's
 //! software decoder on them.
 
+use std::hash::{DefaultHasher, Hasher};
 use std::panic::{RefUnwindSafe, catch_unwind};
 use std::path::Path;
-
-use sha2::{Digest, Sha256};
 
 #[cfg(windows)]
 use super::d3d12_decode;
@@ -13,7 +12,7 @@ use super::{
     Av1Parser, Av1PictureInfo, Codec, HevcParser, HevcPictureInfo, Parser, PictureInfo, vk_decode,
     vk_decode_av1, vk_decode_hevc,
 };
-use crate::media::{Hardware, Received, VideoDecoder};
+use crate::media::{FRAME_YUV420P, FRAME_YUV420P10, Hardware, Received, VideoDecoder};
 use crate::mp4::{self, Clip};
 
 /// Runs `compare` on every `.mp4` in the folder `NIGHTJAR_TEST_STREAMS` and says what it made of
@@ -48,10 +47,31 @@ pub(crate) fn check_folder(
     assert_eq!(failed, 0, "streams with different pictures");
 }
 
-type Hash = [u8; 32];
+/// Width and height of a picture.
+type Size = (usize, usize);
 
-/// The luma of every picture FFmpeg's software decoder shows, in order.
-fn software_luma(clip: &Clip) -> Vec<Hash> {
+/// Hashes the samples of a 4:2:0 picture row by row: luma, then its chroma samples in pairs. `row`
+/// adds the first bytes, as many as it is told, of a plane's row.
+fn hash_picture(
+    (width, height): Size,
+    sample_bytes: usize,
+    row: impl Fn(usize, usize, usize, &mut Vec<u8>),
+) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let mut bytes = Vec::new();
+    let chroma = (width.div_ceil(2) * 2, height.div_ceil(2));
+    for (plane, (width, height)) in [(width, height), chroma].into_iter().enumerate() {
+        for y in 0..height {
+            bytes.clear();
+            row(plane, y, width * sample_bytes, &mut bytes);
+            hasher.write(&bytes);
+        }
+    }
+    hasher.finish()
+}
+
+/// The size and samples of every picture FFmpeg's software decoder shows, in order.
+fn software_pictures(clip: &Clip) -> Vec<(Size, u64)> {
     let codec = crate::latency_bench::decoder_codec(clip.codec);
     // One thread: with more, FFmpeg does not deblock across the slices of an H.264 picture.
     let mut decoder = VideoDecoder::open(codec, Hardware::None, 1, false).unwrap();
@@ -64,16 +84,28 @@ fn software_luma(clip: &Clip) -> Vec<Hash> {
         assert_eq!(status, 0);
         while let Received::Frame(frame) = decoder.receive() {
             let info = frame.info();
-            let width = usize::from(clip.width) * if info.ten_bit != 0 { 2 } else { 1 };
-            let mut luma = Sha256::new();
-            for row in 0..usize::from(clip.height) {
-                // SAFETY: a software picture's plane 0 is its own memory, `linesize` bytes a row.
-                luma.update(unsafe {
-                    let start = info.data[0].add(row * info.linesize[0] as usize);
-                    std::slice::from_raw_parts(start, width)
-                });
-            }
-            shown.push(luma.finalize().into());
+            assert!([FRAME_YUV420P, FRAME_YUV420P10].contains(&info.kind));
+            let sample_bytes = if info.ten_bit != 0 { 2 } else { 1 };
+            // SAFETY: a software picture's planes are its own memory, `linesize` bytes a row.
+            let line = |plane: usize, y: usize, bytes: usize| unsafe {
+                let start = info.data[plane].add(y * info.linesize[plane] as usize);
+                std::slice::from_raw_parts(start, bytes)
+            };
+            let size = (info.width as usize, info.height as usize);
+            let hash = hash_picture(size, sample_bytes, |plane, y, bytes, row| {
+                if plane == 0 {
+                    return row.extend_from_slice(line(0, y, bytes));
+                }
+                let (cb, cr) = (line(1, y, bytes / 2), line(2, y, bytes / 2));
+                for (cb, cr) in cb
+                    .chunks_exact(sample_bytes)
+                    .zip(cr.chunks_exact(sample_bytes))
+                {
+                    row.extend_from_slice(cb);
+                    row.extend_from_slice(cr);
+                }
+            });
+            shown.push((size, hash));
         }
     }
     shown
@@ -86,29 +118,48 @@ enum Picture<'a> {
     Av1(&'a Av1PictureInfo),
 }
 
-/// A decoded luma plane and the bytes of one of its rows, or None for a picture not shown.
-type Decoded = Result<Option<(Vec<u8>, usize)>, String>;
+/// The luma and the chroma of a decoded picture, each with the bytes of one of its rows, or None
+/// for a picture not shown.
+type Decoded = Result<Option<[(Vec<u8>, usize); 2]>, String>;
 
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-/// The luma of every picture `decode`, a native decoder, shows of `clip`, in display order.
-fn native_luma(
+/// Reads both planes of a picture whose planes have `height` rows, and half of that, with `plane`.
+fn both_planes(height: usize, mut plane: impl FnMut(usize) -> Result<Vec<u8>, String>) -> Decoded {
+    let mut read = |index, rows: usize| {
+        let samples = plane(index)?;
+        let row = samples.len() / rows;
+        Ok::<_, String>((samples, row))
+    };
+    Ok(Some([read(0, height)?, read(1, height.div_ceil(2))?]))
+}
+
+/// The samples of every picture `decode`, a native decoder, shows of `clip`, in display order.
+/// Only AV1, which shows pictures in stream order, changes their `sizes` within a stream.
+fn native_pictures(
     clip: &Clip,
+    sizes: &[(Size, u64)],
     mut decode: impl FnMut(&[u8], Picture<'_>) -> Decoded,
-) -> Result<Vec<Hash>, String> {
+) -> Result<Vec<u64>, String> {
     // Each picture with its place: the group it belongs to and its order in that.
-    let mut shown: Vec<((usize, i32), Hash)> = Vec::new();
-    let mut show = |place, ten_bit: bool, decoded: Option<(Vec<u8>, usize)>| {
-        let Some((plane, row)) = decoded else { return };
-        let width = usize::from(clip.width) * if ten_bit { 2 } else { 1 };
-        let rows = plane.chunks_exact(row).take(usize::from(clip.height));
-        let mut luma: Vec<u8> = rows.flat_map(|row| &row[..width]).copied().collect();
-        if ten_bit {
-            luma = vk10_luma_code_bytes(&luma);
-        }
-        shown.push((place, Sha256::digest(&luma).into()));
+    let mut shown: Vec<((usize, i32), u64)> = Vec::new();
+    let mut show = |place, ten_bit: bool, decoded: Option<[(Vec<u8>, usize); 2]>| {
+        let Some(planes) = decoded else { return };
+        let size = sizes.get(shown.len()).or(sizes.last());
+        let size = size.map(|&(size, _)| size).unwrap_or_default();
+        let sample_bytes = if ten_bit { 2 } else { 1 };
+        let hash = hash_picture(size, sample_bytes, |plane, y, bytes, row| {
+            let (samples, stride) = &planes[plane];
+            let samples = &samples[y * stride..][..bytes];
+            if ten_bit {
+                row.extend(vk10_luma_code_bytes(samples));
+            } else {
+                row.extend_from_slice(samples);
+            }
+        });
+        shown.push((place, hash));
     };
     let (mut group, mut order) = (0, 0);
     match clip.codec {
@@ -149,23 +200,25 @@ fn native_luma(
     Ok(shown.into_iter().map(|(_, hash)| hash).collect())
 }
 
-/// Compares the luma of every picture. A stream the decoder refuses is FFmpeg's, not a failure.
+/// Compares every sample of every picture. A stream the decoder refuses is FFmpeg's, not a failure.
 fn compare(
     clip: &Clip,
     expected: &Clip,
     decode: impl FnMut(&[u8], Picture<'_>) -> Decoded,
 ) -> Result<String, String> {
-    let software = software_luma(expected);
-    let native = match native_luma(clip, decode) {
+    let software = software_pictures(expected);
+    let native = match native_pictures(clip, &software, decode) {
         Ok(native) => native,
         Err(refusal) => return Ok(format!("left to FFmpeg: {refusal}")),
     };
-    let different = native.iter().zip(&software).filter(|(a, b)| a != b).count();
+    let differs = |(native, (_, software)): (&u64, &(Size, u64))| native != software;
+    let different = native.iter().zip(&software).filter(|&pair| differs(pair));
+    let different = different.count();
     let report = format!("{} of {} pictures", native.len(), software.len());
     if different == 0 && native.len() == software.len() {
         Ok(format!("{report}, all as in software"))
     } else {
-        let first = native.iter().zip(&software).position(|(a, b)| a != b);
+        let first = native.iter().zip(&software).position(differs);
         Err(format!(
             "{report}, {different} different, the first {first:?}"
         ))
@@ -199,40 +252,35 @@ fn vulkan(height: usize) -> impl FnMut(&[u8], Picture<'_>) -> Decoded {
                 }
             });
         }
-        let plane = match (session.as_mut().unwrap(), picture) {
+        match (session.as_mut().unwrap(), picture) {
             (Vulkan::H264(session), Picture::H264(info)) => {
                 let decoded = session.decode_picture(au, info).map_err(text)?;
-                session
-                    .copy_plane0_to_host(decoded.output_image)
-                    .map_err(text)?
+                let mut read = |plane| session.copy_plane_to_host(decoded.output_image, plane);
+                both_planes(height, |plane| read(plane).map_err(text))
             }
             (Vulkan::Hevc(session), Picture::Hevc(info)) => {
                 let Some(decoded) = session.decode_picture(au, info).map_err(text)? else {
                     return Ok(None);
                 };
-                session
-                    .copy_plane0_to_host(decoded.output_image)
-                    .map_err(text)?
+                let mut read = |plane| session.copy_plane_to_host(decoded.output_image, plane);
+                both_planes(height, |plane| read(plane).map_err(text))
             }
             (Vulkan::Av1(session), Picture::Av1(info)) => {
                 let decoded = session.decode_picture(au, info).map_err(text)?;
                 if !(info.frame.show_frame || info.frame.show_existing_frame) {
                     return Ok(None);
                 }
-                session
-                    .copy_plane0_to_host(decoded.output_image)
-                    .map_err(text)?
+                let mut read = |plane| session.copy_plane_to_host(decoded.output_image, plane);
+                both_planes(height, |plane| read(plane).map_err(text))
             }
-            _ => return Err("the codec changed".into()),
-        };
-        let row = plane.len() / height;
-        Ok(Some((plane, row)))
+            _ => Err("the codec changed".into()),
+        }
     }
 }
 
 #[test]
 #[ignore = "needs a Vulkan video device and a folder of streams, never the AMD Windows build host"]
-fn vk_decode_streams_luma_matches_software() {
+fn vk_decode_streams_match_software() {
     check_folder(|clip, expected| compare(clip, expected, vulkan(clip.height.into())));
 }
 
@@ -259,15 +307,16 @@ fn d3d12() -> impl FnMut(&[u8], Picture<'_>) -> Decoded {
             return Ok(None);
         };
         session.wait(lease.fence_value()).map_err(text)?;
-        let luma = d3d12_decode::read_planes(session, lease.resource()).swap_remove(0);
-        let row = luma.len() / lease.height() as usize;
-        Ok(Some((luma, row)))
+        let mut planes = d3d12_decode::read_planes(session, lease.resource());
+        both_planes(lease.height() as usize, |plane| {
+            Ok(std::mem::take(&mut planes[plane]))
+        })
     }
 }
 
 #[cfg(windows)]
 #[test]
 #[ignore = "needs a Direct3D 12 video device and a folder of streams, never the AMD Windows build host"]
-fn d3d12_decode_streams_luma_matches_software() {
+fn d3d12_decode_streams_match_software() {
     check_folder(|clip, expected| compare(clip, expected, d3d12()));
 }
