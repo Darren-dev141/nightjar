@@ -286,11 +286,12 @@ impl Launcher {
         let height = Size::STAGE.height;
         let star = console::favourite_of(source, game);
         let starred = console::is_starred(source, game, &self.favourites);
-        let star_said = if starred {
-            tr("Remove from favourites")
+        let star_does = if starred {
+            en("Remove from favourites")
         } else {
-            tr("Add to favourites")
+            en("Add to favourites")
         };
+        let star_said = tr(star_does);
         let star_icon = if starred { Icon::StarOn } else { Icon::Star };
         let quiet = |icon: Icon, words: &'static str, said: &'static str| {
             Face::new(Some(icon), words, Tone::Quiet, Size::STAGE)
@@ -391,6 +392,9 @@ impl Launcher {
             && let Some(star) = star
         {
             commands.push(Command::ToggleFavourite(star));
+        }
+        if let Some(anchor) = menu_request_going(ui, &r, None, star_does) {
+            self.open_menu(options(), anchor, "favourite".into());
         }
         let rect = place(widths[1], false);
         let r = button_in(ui, rect, Id::unique("game-options"), faces[1], true);

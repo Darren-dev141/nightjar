@@ -168,7 +168,7 @@ fn the_game_page_shows_the_facts_of_its_game() {
         game_facts(&["Shooter", "Battle royale"], &["Action"], 12),
     );
     f.settle();
-    assert!(shows(&f, "More details"), "{:?}", f.drawn);
+    assert!(shows(&f, "About"), "{:?}", f.drawn);
     assert!(
         shows(&f, "Genres") && shows(&f, "Shooter · Battle royale"),
         "{:?}",
@@ -226,10 +226,10 @@ fn facts_are_asked_for_only_with_igdb_keys_and_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The cover is the only artwork displayed in the launcher. No wide downloads
-/// are needed even with a cached PC or an optional art provider.
+/// The stage asks for a game's wide art when its PC or an art service has it: once from a PC that is
+/// away, not again for what is known to be missing, and never when nobody has any.
 #[test]
-fn no_redundant_hero_art_requested_offline_or_when_steamgriddb_art_is_offered() {
+fn wide_art_is_asked_for_only_where_somebody_has_it() {
     struct OfferedArt;
     impl crate::hosts::FactsSource for OfferedArt {
         fn offers_facts(&self) -> bool {
@@ -242,38 +242,36 @@ fn no_redundant_hero_art_requested_offline_or_when_steamgriddb_art_is_offered() 
             None
         }
     }
-    let mut f = home_with_games(1);
-    let host_id = f.hosts.list[0].id;
-    let app_id = 1000u32;
-    {
-        let lib = Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap());
-        lib.games[0].artwork.hero = Some("/hero/0".into());
-    }
-    f.hosts.list[0].reach = Reach::Offline;
-    f.l.go(Screen::Game {
-        host: host_id,
-        app: app_id,
-    });
-    let cmds = f.frame(Vec::new());
-    assert!(
-        !cmds.iter().any(|c| matches!(c, Command::RequestHeroArt { host, app, .. } if *host == host_id && *app == app_id as i32)),
-        "offline host must not request unused hero art (got {} commands)",
-        cmds.len()
-    );
+    let app = 1000u32;
+    let page = || {
+        let mut f = home_with_games(1);
+        let host = f.hosts.list[0].id;
+        f.l.go(Screen::Game { host, app });
+        (f, host)
+    };
+    let asked = |f: &mut Frames, pc: u64| {
+        f.frame(Vec::new())
+            .iter()
+            .filter(|c| matches!(c, Command::RequestHeroArt { host, app: of, .. } if *host == pc && *of == app as i32))
+            .count()
+    };
 
-    let mut f2 = home_with_games(1);
-    let host_id2 = f2.hosts.list[0].id;
-    f2.hosts.set_facts_source(Some(Arc::new(OfferedArt)));
-    f2.l.go(Screen::Game {
-        host: host_id2,
-        app: app_id,
-    });
-    let cmds2 = f2.frame(Vec::new());
-    assert!(
-        !cmds2.iter().any(|c| matches!(c, Command::RequestHeroArt { host, app, .. } if *host == host_id2 && *app == app_id as i32)),
-        "SteamGridDB art source must not trigger an unused hero art lookup (got {} commands)",
-        cmds2.len()
-    );
+    let (mut f, pc) = page();
+    assert_eq!(asked(&mut f, pc), 0, "nobody has any");
+
+    // Away: one look at what this device kept.
+    let library = Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap());
+    library.games[0].artwork.hero = Some("/hero/0".into());
+    let version = library.games[0].artwork.version.clone();
+    f.hosts.list[0].reach = Reach::Offline;
+    assert_eq!(asked(&mut f, pc), 1, "one look at the disk");
+    f.hosts.list[0].begin_hero_art(app as i32, &version);
+    Arc::make_mut(&mut f.hosts.list[0].hero_art).insert(app as i32, Art::Missing);
+    assert_eq!(asked(&mut f, pc), 0, "and no more while the PC is away");
+
+    let (mut f, pc) = page();
+    f.hosts.set_facts_source(Some(Arc::new(OfferedArt)));
+    assert_eq!(asked(&mut f, pc), 1, "the art service has some");
 }
 
 /// The pages that show SteamGridDB's and IGDB's part: All games with the Genre and Length chips,

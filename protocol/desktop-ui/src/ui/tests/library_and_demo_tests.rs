@@ -334,8 +334,8 @@ fn f_on_a_found_card_opens_its_options() {
     assert!(matches!(f.l.dialog, Dialog::HostOptions { .. }));
 }
 
-/// The hint names what Go does: Play, Resume, Add to favourites and Quit game on the hero's buttons,
-/// Play or Resume on the game page's, and Open only on what opens.
+/// The hint names what Go does: Play or Resume on the hero's button and the game page's, Add to
+/// favourites on the page's star, and Open only on what opens.
 #[test]
 fn the_go_hint_names_what_the_control_does() {
     let tab_until = |f: &mut Frames, word: &str, go: &str| {
@@ -365,21 +365,6 @@ fn the_go_hint_names_what_the_control_does() {
     f.l.input_source = crate::input_source::InputSource::Keyboard;
     f.settle();
     tab_until(&mut f, "Play", "Play");
-    // The hero's star shows no words: its hint says what it does.
-    let star = Id::unique("hero-star");
-    for _ in 0..20 {
-        if f.ctx.memory(|m| m.has_focus(star)) {
-            break;
-        }
-        f.press(Key::Tab);
-        f.settle();
-    }
-    assert!(f.ctx.memory(|m| m.has_focus(star)), "Tab reaches the star");
-    assert!(
-        f.placed.iter().any(|(t, ..)| t == "Add to favourites"),
-        "its hint: {:?}",
-        f.placed
-    );
     let pc = f.hosts.list[0].id;
     f.l.go(Screen::Game {
         host: pc,
@@ -387,6 +372,16 @@ fn the_go_hint_names_what_the_control_does() {
     });
     f.settle();
     tab_until(&mut f, "Play", "Play");
+    // The star beside it: its hint says which way it turns.
+    f.press(Key::Tab);
+    f.settle();
+    let star = Id::unique("game-star");
+    assert!(f.ctx.memory(|m| m.has_focus(star)), "Tab reaches the star");
+    assert!(
+        f.placed.iter().any(|(t, ..)| t == "Add to favourites"),
+        "its hint: {:?}",
+        f.placed
+    );
     // A running game of this device's (serverinfo names it to its owner): Resume, and its Quit
     // game by its name.
     Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap()).games[0].running = true;

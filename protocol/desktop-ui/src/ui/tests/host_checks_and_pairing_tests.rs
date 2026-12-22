@@ -70,6 +70,7 @@ fn the_setup_card_says_what_auto_chose_and_is_dismissed_from_the_keys() {
     assert!(shows(&f, "Everything is ready"));
 
     // The arrow keys (a controller's D-pad) reach its close button; Enter dismisses it for good.
+    let title_at_rest = title;
     let mut reached = false;
     let mut walked = Vec::new();
     for step in 0..36 {
@@ -84,7 +85,10 @@ fn the_setup_card_says_what_auto_chose_and_is_dismissed_from_the_keys() {
             .and_then(|id| f.ctx.read_response(id))
             .map(|r| r.rect);
         walked.push(focused);
-        // The close button ends the card, right of its words' start and on their line.
+        // The close button ends the card, right of its words' start and on their line, wherever the page
+        // scrolled them.
+        let title = f.placed.iter().find(|(t, ..)| t == "Everything is ready");
+        let title = title.map_or(title_at_rest, |p| p.1);
         if focused.is_some_and(|r| {
             r.width() < 50.0
                 && r.left() > title.left()
@@ -245,27 +249,24 @@ fn home_scrolls_to_the_game_the_arrow_keys_focus() {
     );
 }
 
-/// Clean edge-to-edge covers: no-art covers name their game inside the stylized gradient tile;
-/// artwork covers stay clean edge-to-edge at rest (no gray caption row underneath) and reveal a
-/// crisp title overlay inside a bottom scrim when focused or hovered.
+/// Every cover has its game's name under it, whether it is focused or not, and nothing over its art.
+/// A game without art has the name on its tile as well.
 #[test]
-fn covers_name_the_game_inside_without_art_and_under_art_always() {
+fn every_cover_has_its_games_name_under_it() {
     let mut f = home_with_games(4);
     let count = |f: &Frames, title: &str| f.drawn.iter().filter(|t| *t == title).count();
-    // Game 00 is the hero; no-art shelf covers draw their title once inside the gradient tile.
     assert_eq!(
         (
             count(&f, "Game 01"),
             count(&f, "Game 02"),
             count(&f, "Game 03")
         ),
-        (1, 1, 1),
-        "without art each title shows once: {:?}",
+        (2, 2, 2),
+        "without art a title is on the tile and under it: {:?}",
         f.drawn
     );
 
-    // Mixed row: Game 01 gains cover art, Game 02 stays no-art. Unfocused artwork cover stays clean
-    // edge-to-edge (no plain caption slab below it); no-art cover still shows its stylized title.
+    // Mixed row: Game 01 gains cover art, Game 02 stays no-art.
     let texture = f.ctx.load_texture(
         "art",
         egui::ColorImage::new([3, 4], vec![Color32::GRAY; 12]),
@@ -285,29 +286,35 @@ fn covers_name_the_game_inside_without_art_and_under_art_always() {
     f.settle();
     assert_eq!(
         (count(&f, "Game 01"), count(&f, "Game 02")),
-        (0, 1),
-        "unfocused artwork cover hides caption text; no-art keeps title: {:?}",
+        (1, 2),
+        "art is named under it alone: {:?}",
         f.drawn
     );
 
-    // Focus the artwork cover on All games: title reveals cleanly inside the focused bottom scrim.
+    // All games does the same, and the focus changes neither the words nor the slot.
     f.l.go(Screen::AllGames);
     f.settle();
-    let focused_id = f.ctx.memory(|m| m.focused()).expect("first cover focused");
-    let rect = f.ctx.read_response(focused_id).expect("cover rect").rect;
+    let slot = |f: &Frames| {
+        let focused = f.ctx.memory(|m| m.focused()).expect("a cover has focus");
+        f.ctx.read_response(focused).expect("its slot").rect
+    };
+    let first = slot(&f);
     assert_eq!(
-        rect.height(),
-        super::covers::cover_height(rect.width()),
-        "exact 2:3 cover slot"
+        first.height(),
+        super::covers::cover_height(first.width()) + super::covers::Caption::NAME.height(),
+        "a 2:3 cover and its name"
     );
-    assert_eq!(count(&f, "Game 01"), 0, "unfocused Game 01 stays clean");
+    assert_eq!(count(&f, "Game 01"), 1, "not focused: {:?}", f.drawn);
     f.press(Key::ArrowRight);
     f.settle();
-    assert_eq!(
-        count(&f, "Game 01"),
-        1,
-        "focused Game 01 reveals crisp title scrim: {:?}",
-        f.drawn
+    assert_eq!(count(&f, "Game 01"), 1, "focused: {:?}", f.drawn);
+    let art = slot(&f);
+    assert_eq!(art.size(), first.size(), "the slot keeps its size");
+    let name = f.placed.iter().find(|(t, ..)| t == "Game 01");
+    let name = name.map(|p| p.1).expect("Game 01's name");
+    assert!(
+        name.top() >= art.top() + super::covers::cover_height(art.width()),
+        "under the art: {name:?} in {art:?}"
     );
 }
 

@@ -244,6 +244,13 @@ impl Launcher {
                 );
             }
         }
+        // Down from the stage stops on what stands under it before it goes on to the shelves.
+        let waits = |host: &Host| !host.waiting_to_pair().is_empty();
+        if view.hosts.list.iter().any(waits) {
+            self.below_stage(ui, Some("pairing-banner".into()));
+        } else if self.setup_card_words(view).is_some() {
+            self.below_stage(ui, Some("setup-card-dismiss".into()));
+        }
         self.pairing_banner(ui, view);
         if self.setup_card(ui, view) {
             commands.push(Command::SaveSettings);
