@@ -337,12 +337,6 @@ final class MediaCodecVsyncPacer {
             int refreshes = r.heldAnchorRefreshes;
             if (refreshes <= 1 || anchorNs == 0 || heldAnchorGen != displayTimingGen) {
                 intervalNs = r.vsyncIntervalNs;
-                // Where every frame has its own refresh, one that comes too late for it repeats another.
-                int pacing = r.prefs.framePacing;
-                if (refreshSlotsActive && (pacing == PreferenceConfiguration.FRAME_PACING_BALANCED ||
-                        pacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS)) {
-                    roomNs = MediaCodecDecoderRenderer.SCHEDULED_LATCH_ROOM_NS;
-                }
                 slackNs = latchSlackNs(readyNs, r.vsyncTimeNs, intervalNs, r.vsyncPresentationDeadlineNs + roomNs);
             } else {
                 FramePacingPolicy.heldReportGrid(r.vsyncTimeNs, r.vsyncIntervalNs, anchorNs, refreshes, heldReportGridOut);
@@ -852,7 +846,7 @@ final class MediaCodecVsyncPacer {
         // claim across jitter, letting the planner shed a sustained offset.
         if (restart) forgetDecoderSlot();
         refreshSlotsActive = true;
-        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, leadNs, r.prefs.framePacing, refreshSlot);
+        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, leadNs, refreshSlot);
         if (refreshSlot.vsyncNs == 0) {
             previousTargetStamped = false;
             return releaseNs;
@@ -1042,7 +1036,7 @@ final class MediaCodecVsyncPacer {
     private long stampRefreshSlot(long releaseNs, long vsyncNs, long intervalNs, long deadlineNs,
                                   RefreshSlots.Slot slot) {
         refreshSlotsActive = true;
-        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, deadlineNs, r.prefs.framePacing, slot);
+        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, deadlineNs, slot);
         if (!slotPlateauLogged) {
             slotPlateauLogged = true;
             LimeLog.info(String.format(Locale.US,
