@@ -45,10 +45,8 @@ fn back_from_a_game_restores_the_focus_on_home() {
     let mut f = store_mix();
     let shelf = (0..6).find_map(|_| {
         f.press(Key::ArrowDown);
-        let id = f.ctx.memory(|m| m.focused())?;
-        let rect = f.ctx.read_response(id)?.rect;
-        (rect.height() == cover_height(rect.width()) && rect.top() > frame::page_top(&f.ctx))
-            .then_some(id)
+        let on = f.l.focused_key.as_deref()?;
+        (on.starts_with("row:") && on.contains(":game:")).then(|| f.ctx.memory(|m| m.focused()))?
     });
     let shelf = shelf.expect("a shelf's cover");
     f.press(Key::Enter);
@@ -534,9 +532,9 @@ fn home_view_changes_layout_grouping_and_card_size_in_place() {
     for row in ["Layout", "Group by", "Card size", "Rows", "Store", "Medium"] {
         assert!(shows(&f, row), "{row}: {:?}", f.drawn);
     }
-    // Rows by store: Steam's twelve end in their All tile.
+    // Rows by store: Steam's twelve run on past the window's edge.
     assert!(
-        shows(&f, "All 12") && !shows(&f, "Steam 11"),
+        shows(&f, "Steam 01") && !shows(&f, "Steam 11"),
         "{:?}",
         f.drawn
     );
@@ -563,14 +561,10 @@ fn home_view_changes_layout_grouping_and_card_size_in_place() {
         "the row says the layout now: {:?}",
         f.drawn
     );
-    // The grid shows every game of each row: no All tile.
+    // The grid shows every game of each part.
     f.size = vec2(1280.0, 2400.0);
     f.settle();
-    assert!(
-        shows(&f, "Steam 11") && !shows(&f, "All 12"),
-        "{:?}",
-        f.drawn
-    );
+    assert!(shows(&f, "Steam 11"), "{:?}", f.drawn);
     assert!(
         shows(&f, "Battle.net"),
         "still a part per store: {:?}",
@@ -664,11 +658,7 @@ fn home_view_changes_layout_grouping_and_card_size_in_place() {
         "a list's lines have one size: {:?}",
         f.drawn
     );
-    assert!(
-        shows(&f, "Steam 11") && !shows(&f, "All 12"),
-        "{:?}",
-        f.drawn
-    );
+    assert!(shows(&f, "Steam 11"), "{:?}", f.drawn);
     assert!(
         !f.drawn.iter().any(|t| t.to_lowercase().contains("played")),
         "no PC says when: nothing about playing {:?}",

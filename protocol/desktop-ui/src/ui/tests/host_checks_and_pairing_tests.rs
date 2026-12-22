@@ -184,6 +184,9 @@ fn setup_card_line(name: &str) -> String {
 #[test]
 fn home_scrolls_to_the_game_the_arrow_keys_focus() {
     let mut f = home_with_games(36);
+    // The layout with lines of games to walk down; a shelf runs sideways.
+    f.l.settings.home_layout = HomeLayout::Grid;
+    f.settle();
     let focused = |f: &Frames| {
         let id = f.ctx.memory(|m| m.focused()).expect("a game is focused");
         (
