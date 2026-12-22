@@ -109,6 +109,7 @@ public final class PcKeyboardOverlay extends LinearLayout {
         layoutName.setPadding(pad * 2, pad, pad * 2, pad);
         layoutName.setGravity(Gravity.CENTER_VERTICAL);
         layoutName.setMinHeight(context.getResources().getDimensionPixelSize(R.dimen.touch_target));
+        layoutName.setMinWidth(context.getResources().getDimensionPixelSize(R.dimen.touch_target));
         layoutName.setOnClickListener(v -> cycleLayout());
         layoutName.setContentDescription(context.getString(R.string.pc_keyboard_layout_title));
         names.addView(layoutName, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
