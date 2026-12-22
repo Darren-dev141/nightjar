@@ -5733,7 +5733,7 @@ fn a_copy_from_another_app_reaches_work_when_its_window_has_the_focus_again() {
         let mut id = 1u8;
         while let Ok(raw) = transport.receive() {
             if raw.starts_with(b"RWCB") {
-                let channel: &mut nightjar_core::work_clipboard::Channel =
+                let channel: &mut rubylight_wire::work_clipboard::Channel =
                     clipboard.as_mut().expect("bound clipboard");
                 let copy = channel.open(&raw).expect("open copy");
                 let Item::Text(text) = &copy else {
