@@ -237,6 +237,22 @@ Show or hide the overlay with **Overlay** on the Control Center's Quick page (RB
 
 Compact is the default: one line such as `● 119.9 FPS · 8 ms RTT · 0.1% loss`, with rendered FPS, the measured network round trip (labelled RTT, not end-to-end latency) and frame loss. The dot is green, turns amber from 1% loss, a 40 ms round trip, a tenth of the received frames not rendered or decoding slower than a frame, and red from 5% loss, an 80 ms round trip or a quarter of the frames not rendered. While the picture stands still, the PC may send only two frames a second. The dot then ignores the low frame rate and a frame or two lost, but not five lost within half a minute, nor a few seconds in which frames came and none was shown. A stream faster than the screen's refresh rate is judged against that rate instead, since the screen cannot show the extra frames, and the line says so: `● 103.0 FPS · 60 Hz screen · 8 ms RTT`. Compact sits top-start, moves to a free corner or the top centre when on-screen controls would sit under it, and keeps clear of camera cutouts. Statistics shows stream resolution/codec/color with the received FPS, rendered and received FPS, received video payload Mbps, network frame loss, network RTT and variation, host processing, decode time and display wait. These are separate measurements: adding network RTT and decode time does not measure end-to-end latency. Payload Mbps excludes audio, protocol overhead and retransmissions, so it is not the configured bitrate or total link traffic.
 
+### Battery and heat of this device
+
+Statistics and Debug also say what the stream costs the device you play on:
+
+| | Watts and time left | Charge | Heat |
+| --- | --- | --- | --- |
+| Android | Yes, where the device reports its current | Compact only | Yes (Android 10 and newer) |
+| Steam Deck, Linux | Yes | Yes | When the kernel, the processor or the AMD graphics firmware slows down because of it |
+| Windows | Yes | Yes | No: Windows has no plain word for it |
+| Mac | Yes | Yes | Yes |
+| iPhone, iPad | No: Apple does not tell apps | Yes | Yes |
+
+The watts are the whole device's, screen included, taken from the battery and averaged over the last minute, so they appear only while it is not charging. The time left assumes that rate and shows up after about half a minute. Compare two settings by letting each run for a few minutes at the same screen brightness.
+
+Once heat has slowed the device down for ten seconds, a message says so, at most every ten minutes. **Hide connection warnings** turns it off. A lower frame rate or resolution lets the device cool.
+
 Unavailable measurements display **—**, not zero. Some devices or rendering paths cannot report display callbacks, and host processing requires host-provided data. **Measure input latency** runs a separate input-to-rendered-frame probe; neither overlay mode infers that measurement from the displayed stages. Optional [host hardware metrics](#host-hardware-metrics) appear separately from these timings.
 
 Debug groups diagnostics into Video, Network and Decode and scrolls on smaller screens. It adds timing percentiles, decoder settings, GPU driver and upscaling details where available. Existing Advanced selections become Debug. Statistics ends with a status line of lasting facts about the stream, such as HDR or a codec this PC or device lacks; each is also said once per PC as a message.

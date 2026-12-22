@@ -196,6 +196,7 @@ Each sharing feature appears only when the host reports it and allows it for thi
 | Feature | Android | Windows | Linux | Notes |
 | --- | --- | --- | --- | --- |
 | Performance overlay: Compact, Statistics, Debug, host CPU and GPU, the PC's video encoder load | Yes | Yes | Yes | The desktop also shows the host's pipeline frame rates. |
+| This device's battery draw, time left and heat in the statistics; a message when heat slows it down | Yes | Yes | Yes | Windows reports no heat. iPhone and iPad report charge and heat, no watts. [Details](video-and-latency.md#battery-and-heat-of-this-device) |
 | Input latency test, decoder benchmark, timing CSV | Yes | Yes | Yes | The desktop has the latency benchmark page (input latency test and decoder benchmark) and exports statistics and the timing CSV. |
 
 ## Verification on our hardware
