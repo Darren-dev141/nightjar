@@ -488,7 +488,7 @@ final class GameStreamUiSetup {
                 PlatformBinding.getCryptoProvider(game), serverCert);
         // From here the stream (connecting) counts as active for the decoder benchmark's
         // deferral, and a call on this device gets the lifecycle's audio/mic watch.
-        if (mediaStream) DecoderBenchmark.setStreamActive(true);
+        if (mediaStream) DecoderBenchmark.setStreamActive(game, true);
         // The session's own mute comes first: restored after the watch, it would undo the mute of a
         // call that is already on.
         game.streamRecovery.restoreMicrophoneMute();

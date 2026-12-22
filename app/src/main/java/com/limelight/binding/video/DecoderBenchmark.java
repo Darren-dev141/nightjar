@@ -26,6 +26,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * Times each hardware decoder on a short 1080p60 game-like clip with the same low-latency
@@ -50,15 +52,22 @@ public final class DecoderBenchmark {
     static final int SLOWER_US = 700;
 
     private static volatile boolean running;
-    // A stream is up: the benchmark's decodes would compete with it, so it defers (checked on
-    // entry and before each codec; the live stream sets it in GameStreamUiSetup/GameLifecycle).
-    private static volatile boolean streamActive;
+    // The screens with a stream up: the benchmark's decodes would compete with it, so it defers (checked on
+    // entry and before each codec; the live stream sets it in GameStreamUiSetup/GameLifecycle). A reconnect's
+    // old screen goes only after the new one started, and a second screen can end while the first streams on.
+    private static final Set<Object> streams =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     private DecoderBenchmark() {}
 
-    /** Marks a stream active/inactive for {@link #runIfNeeded}'s deferral. */
-    public static void setStreamActive(boolean active) {
-        streamActive = active;
+    /** Marks this screen's stream active/inactive for {@link #runIfNeeded}'s deferral. */
+    public static void setStreamActive(Object screen, boolean active) {
+        if (active) streams.add(screen);
+        else streams.remove(screen);
+    }
+
+    public static boolean isStreamActive() {
+        return !streams.isEmpty();
     }
 
     /**
@@ -69,7 +78,7 @@ public final class DecoderBenchmark {
      */
     public static void runIfNeeded(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || running) return;
-        if (streamActive) {
+        if (isStreamActive()) {
             LimeLog.info("Decoder benchmark deferred while a stream is active");
             return;
         }
@@ -104,7 +113,7 @@ public final class DecoderBenchmark {
                         measuredAny = true;
                         continue;
                     }
-                    if (streamActive) {
+                    if (isStreamActive()) {
                         LimeLog.info("Decoder benchmark deferred mid-run while a stream is active");
                         complete = false;
                         break;

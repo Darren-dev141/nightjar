@@ -639,7 +639,7 @@ final class GameLifecycle {
     }
 
     void onDestroy() {
-        com.limelight.binding.video.DecoderBenchmark.setStreamActive(false);
+        com.limelight.binding.video.DecoderBenchmark.setStreamActive(game, false);
         DualScreen.end(game);
         game.safeArea.detach();
         if (game.nativeMenuThread != null) game.nativeMenuThread.shutdownNow();

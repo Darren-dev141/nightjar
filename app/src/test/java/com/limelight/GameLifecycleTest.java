@@ -838,6 +838,19 @@ public class GameLifecycleTest {
         assertFalse(ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
     }
 
+    /** Measuring the decoders beside a stream would make both slower. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void theDecoderBenchmarkWaitsForTheLastStream() {
+        ActivityController<Game> replaced = openedStream(false);
+        ActivityController<Game> successor = openedStream(false);
+        assertTrue(com.limelight.binding.video.DecoderBenchmark.isStreamActive());
+        replaced.destroy();
+        assertTrue("the new stream still runs", com.limelight.binding.video.DecoderBenchmark.isStreamActive());
+        successor.destroy();
+        assertFalse(com.limelight.binding.video.DecoderBenchmark.isStreamActive());
+    }
+
     /** The real stream screen through its onCreate, which opens its connection. */
     private static ActivityController<Game> openedStream(boolean microphoneMuted) {
         Intent intent = new Intent(org.robolectric.RuntimeEnvironment.getApplication(), Game.class)
