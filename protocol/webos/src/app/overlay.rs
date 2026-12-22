@@ -37,6 +37,25 @@ pub(super) enum MenuPage {
     Doctor,
 }
 
+/// What a stream shows over its picture, from the settings it started with: the PC's and the game's
+/// own over the main ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct StreamShows {
+    pub(super) overlay: bool,
+    pub(super) overlay_opacity: u32,
+    pub(super) hide_warnings: bool,
+}
+
+impl StreamShows {
+    pub(super) fn of(settings: &nightjar_desktop_config::config::Settings) -> Self {
+        Self {
+            overlay: settings.overlay,
+            overlay_opacity: settings.overlay_opacity,
+            hide_warnings: settings.hide_connection_warnings,
+        }
+    }
+}
+
 impl MenuPage {
     /// Where Back leads: the page this one was opened from, or out of the Control Center.
     pub(super) fn back(self) -> Option<MenuPage> {
@@ -197,8 +216,8 @@ impl<'a> App<'a> {
         let runtime_bitrate = running.runtime_bitrate;
         let set_kbps = running.bitrate_kbps;
         let commands: Vec<String> = running.server_commands.clone();
-        if self.launcher.settings.overlay && !self.overlay.stats.is_empty() {
-            stream_hud::stats(
+        if self.stream_shows.overlay && !self.overlay.stats.is_empty() {
+            stream_hud::stats_at(
                 ctx,
                 Align2::LEFT_TOP,
                 vec2(24.0, 24.0),
@@ -206,6 +225,8 @@ impl<'a> App<'a> {
                     title: &title,
                     lines: &self.overlay.stats,
                 },
+                nightjar_policy::overlay::panel_alpha(self.stream_shows.overlay_opacity),
+                nightjar_policy::overlay::text_alpha(self.stream_shows.overlay_opacity),
             );
         }
         let problems = self.stream_problems();
@@ -217,7 +238,7 @@ impl<'a> App<'a> {
             stream_hud::toast(ctx, tr(DECODER_BUSY));
         } else if should_show_poor_connection_toast(
             self.overlay.poor,
-            self.launcher.settings.hide_connection_warnings,
+            self.stream_shows.hide_warnings,
         ) {
             stream_hud::toast(ctx, tr("Poor connection to PC"));
         } else if let Some((text, _)) = &self.overlay.toast {
@@ -229,7 +250,7 @@ impl<'a> App<'a> {
         let available = stream_menu::Available {
             keyboard: self.sdl.has_screen_keyboard(),
             mouse: (self.pads.count() > 0).then(|| self.pads.mouse_active()),
-            overlay: self.launcher.settings.overlay,
+            overlay: self.stream_shows.overlay,
             shortcuts: true,
             microphone: None,
             quality: runtime_bitrate,
@@ -346,7 +367,7 @@ impl<'a> App<'a> {
         let mut slid = false;
         let next_start = self.overlay.next_start_kbps;
         let mut keep_bitrate = false;
-        let overlay_on = self.launcher.settings.overlay;
+        let overlay_on = self.stream_shows.overlay;
         let mut row_chosen: Option<&'static str> = None;
         let settings_asked = self.overlay.settings_asked;
         let disconnect_quits = self.disconnect_quits();

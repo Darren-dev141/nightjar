@@ -54,6 +54,56 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
     assert!(wake_allowed(&launcher, &model, a));
 }
 
+/// The overlay and the hidden warnings chosen for one PC hold for its streams, not only the main
+/// settings'.
+#[test]
+fn a_stream_shows_what_its_pc_chose() {
+    use super::command::start_settings;
+    use super::overlay::StreamShows;
+    use super::{Display, Launcher};
+    use nightjar_desktop_config::config::HostRecord;
+
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 60.0,
+        refresh_reported: true,
+    };
+    let launcher = Launcher::new(
+        Settings::default(),
+        Default::default(),
+        Default::default(),
+        display,
+    );
+    let plain = HostRecord::default();
+    let own = HostRecord {
+        settings: Some(
+            serde_json::from_value(serde_json::json!({
+                "overlay": true, "overlay_opacity": 40, "hide_connection_warnings": false
+            }))
+            .unwrap(),
+        ),
+        ..Default::default()
+    };
+    let shows = |pc: &HostRecord| StreamShows::of(&start_settings(&launcher, pc, "", 1));
+    assert_eq!(
+        shows(&plain),
+        StreamShows {
+            overlay: false,
+            overlay_opacity: 100,
+            hide_warnings: true
+        }
+    );
+    assert_eq!(
+        shows(&own),
+        StreamShows {
+            overlay: true,
+            overlay_opacity: 40,
+            hide_warnings: false
+        }
+    );
+}
+
 #[test]
 fn waking_a_pc_goes_on_until_it_answers_and_offers_to_retry() {
     use super::command::{wake_check_due, wake_timed_out};

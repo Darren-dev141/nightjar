@@ -246,6 +246,8 @@ pub struct App<'a> {
     stream_capture_system_keys: bool,
     /// Auto-reconnect snapshotted for the active stream (honouring PC/game overrides).
     stream_auto_reconnect: bool,
+    /// What the running stream shows over its picture, from its own effective settings.
+    stream_shows: overlay::StreamShows,
     /// Currently applied SDL pointer/relative/Meta-key state so transitions stay idempotent.
     applied_input_mode: StreamInputMode,
     tx: Sender<Event>,
@@ -374,6 +376,7 @@ impl<'a> App<'a> {
             stream_controllers_off: None,
             stream_capture_system_keys: true,
             stream_auto_reconnect: true,
+            stream_shows: overlay::StreamShows::default(),
             applied_input_mode: StreamInputMode::default(),
             tx,
             rx,

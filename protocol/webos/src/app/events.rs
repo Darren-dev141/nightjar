@@ -441,7 +441,7 @@ impl<'a> App<'a> {
                 self.sync_stream_input_mode();
                 nightjar_desktop_ui::theme::set_over_video(&self.egui, true);
                 if let Some(hint) = stream_start_controls_toast(
-                    self.launcher.settings.hide_connection_warnings,
+                    self.stream_shows.hide_warnings,
                     self.pads.start_back_count(),
                     self.stream_capture_system_keys,
                 ) {
@@ -886,8 +886,7 @@ impl<'a> App<'a> {
                         running.fps,
                         submit_avg_ms.unwrap_or(0.0),
                     );
-                    if let Some(warning) =
-                        tv_decoder_behind_toast(self.launcher.settings.hide_connection_warnings)
+                    if let Some(warning) = tv_decoder_behind_toast(self.stream_shows.hide_warnings)
                     {
                         self.overlay.toast = Some((warning, Instant::now()));
                         self.dirty = true;
@@ -897,7 +896,7 @@ impl<'a> App<'a> {
                 self.overlay.decoder_behind_ticks = 0;
             }
         }
-        if !self.launcher.settings.overlay && !self.overlay.open {
+        if !self.stream_shows.overlay && !self.overlay.open {
             return;
         }
         let rtt = stats.rtt.map_or_else(
