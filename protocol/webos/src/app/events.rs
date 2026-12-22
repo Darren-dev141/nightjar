@@ -67,6 +67,7 @@ impl<'a> App<'a> {
             self.overlay.bitrate_busy = false;
             self.bitrate_answered(Err(tr("the PC did not answer").to_owned()), false);
         }
+        self.tip_step();
         self.follow_curtain();
         self.hold_ok_tick(Instant::now());
         self.wake_step(Instant::now());
@@ -996,6 +997,9 @@ impl<'a> App<'a> {
             ..Default::default()
         };
         self.overlay.health.add(&sample);
+        if self.launcher.settings.stream_tips {
+            super::tips::tick(&mut self.overlay.tips, running, &sample);
+        }
         let queue_ms = sample.queue_ms.unwrap_or(0.0);
         let submit_avg_ms = summary.as_ref().map(|t| t.submit_avg_ms);
         if !self.overlay.decoder_behind_warned {

@@ -237,6 +237,7 @@ impl App {
                     Ok(contents) => {
                         self.launcher.ask(Dialog::BackupReview {
                             pcs: contents.pcs(),
+                            assistants: contents.assistants(),
                             has_pairings: contents.has_pairings(),
                             pairings: false,
                         });

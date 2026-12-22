@@ -491,6 +491,7 @@ const SAME_IN_ENGLISH: &[&str] = &[
     "V-Sync",
     "{} ms",
     "{} fps",
+    "{} Mbps",
     "{} nits",
     "OK",
     "Share / Misc",

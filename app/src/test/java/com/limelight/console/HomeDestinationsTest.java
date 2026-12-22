@@ -796,4 +796,23 @@ public class HomeDestinationsTest extends HomeShellCase {
             allowTakeoverToFinish.countDown();
         }
     }
+
+    /** Most starts never open Work, and a slow device felt the building of its page in every one. */
+    @Test public void worksPageIsBuiltWhenItIsOpened() throws Exception {
+        ComputerDetails pc = nativeHost("tower", "Tower", true);
+        try (ActivityController<HomeShellTest.Home> controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            show(screen, pc);
+            capabilities(pc, true, true);
+            check(screen, true, false);
+            HomeDestinations pages = ReflectionHelpers.getField(screen, "destinations");
+            assertNull(ReflectionHelpers.getField(pages, "workPage"));
+
+            screen.findViewById(R.id.shell_work).performClick();
+            check(screen, true, true);
+            assertEquals("Tower", pages.workView().titleView().getText().toString());
+            screen.findViewById(R.id.shell_home).performClick();
+            check(screen, true, false);
+        }
+    }
 }

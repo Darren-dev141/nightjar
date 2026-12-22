@@ -38,6 +38,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.NightjarJni;
 import com.limelight.nvstream.wol.WakeOnLanSender;
+import com.limelight.tips.TipCard;
 import com.limelight.ui.GlassForm;
 import com.limelight.ui.InputSource;
 import com.limelight.ui.NightjarActivity;
@@ -45,6 +46,7 @@ import com.limelight.ui.ShellBar;
 import com.limelight.ui.ShellFocus;
 import com.limelight.ui.TopAppBar;
 import com.limelight.update.UpdateFlow;
+import com.limelight.utils.AppStart;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
 import com.limelight.workstation.JniWorkSessionBridge;
@@ -96,7 +98,9 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     private View setupCard;
     /** Whether the card's PC was among the hosts when the card was last worked out: a poll asks again only when that changed. */
     private boolean setupCardHostThere;
-    /** The game Up left for the card's close button; Down from the button returns to it. */
+    /** A stream tip, in the set-up card's place ({@link TipCard}). */
+    private TipCard tipCard;
+    /** The game Up left for the card in that place; Down from the card returns to it. */
     private WeakReference<View> setupCardCameFrom;
     private List<PairingWatch.Waiting> waitingToPair = Collections.emptyList();
     /** The phone's Home: one grid of headers and cards. Null on TV. */
@@ -122,6 +126,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     private View empty;
     private LibraryRecovery recovery;
     private volatile ConsoleRepository repository;
+    /** A load has read the library, or the first one is on its way ({@link #scheduleReload}). */
+    private boolean loadStarted, firstLoadDue;
     private int generation;
     private String refreshedSignature;
     /** What the last reload drew the PCs from; a poll that brings nothing else does not reload. */
@@ -290,7 +296,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             com.limelight.files.FileShareIntents.releaseStaleGrants(this, com.limelight.files.RunningTransfers.activeGrantUris());
         }
         // Once per phone and app version; a task brought back with Home in front never creates the PC list, which asks too.
-        DecoderBenchmark.runIfNeeded(this);
+        final android.content.Context app = getApplicationContext();
+        AppStart.whenUsable(() -> DecoderBenchmark.runIfNeeded(app));
         setContentView(R.layout.activity_console_home);
         UiHelper.notifyNewRootView(this);
 
@@ -318,6 +325,15 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             showSetupCard();
             // A pad or a remote was on the button that just went: focus goes back to the games.
             if (focused) (empty.isShown() ? recovery.firstAction() : list).requestFocus();
+        });
+        tipCard = findViewById(R.id.stream_tip_card);
+        tipCard.attach(new TipCard.Page() {
+            @Override public boolean hasRoom() {
+                return setupCard.getVisibility() != View.VISIBLE && waitingToPair.isEmpty() && !destinations.showingWork();
+            }
+            @Override public boolean blank() { return list.getChildCount() == 0 && !empty.isShown(); }
+            @Override public void changed() { chrome.fitSetupCard(); }
+            @Override public void takeFocus() { (empty.isShown() ? recovery.firstAction() : list).requestFocus(); }
         });
         pairingWatch = new PairingWatch(hostActions.pairingReader(), HostMenu::mayApprovePairing,
                 task -> new Thread(task, "Devices waiting to pair").start(), handler::post, this::showWaitingToPair);
@@ -537,7 +553,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
         View top = chrome == null ? null : chrome.topRow();
         if (destinations != null && destinations.downFromHeader(event, top)) return true;
-        if (passSetupCard(event)) return true;
+        if (passCard(event)) return true;
         // Up from the top of the page goes to the current destination, whatever the focus search would pick. A phone has its
         // destinations at the foot: there it stays in the page's top row.
         if (chrome != null && chrome.form() != GlassForm.PHONE) {
@@ -551,37 +567,42 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.hasNoModifiers()
                     && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && top.hasFocus()) {
                 if (search != null && search.isOpen()) return search.focusField();
-                if (!destinations.showingWork() && focus.focusDownFromTopRow(pairingBanner, setupCard, empty)) return true;
+                if (!destinations.showingWork() && focus.focusDownFromTopRow(pairingBanner, chrome.cardEntry(), empty)) return true;
             }
         }
         return super.dispatchKeyEvent(event);
     }
 
     /**
-     * The set-up card's close button takes its turn on the way up and down: under the stage where that is the list's first row, over
-     * it on a TV, and over the first row without a stage. The button is at the card's far end, where a focus search from the left
-     * columns never looks. Down from it goes back to where Up came from.
+     * The card over the list, a stream tip or the set-up card, takes its turn on the way up and down: under the stage where that is
+     * the list's first row, over it on a TV, and over the first row without a stage. Its buttons are at the card's far end, where a
+     * focus search from the left columns never looks. Down from it goes back to where Up came from.
      */
-    private boolean passSetupCard(KeyEvent event) {
+    private boolean passCard(KeyEvent event) {
         boolean up = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP;
-        if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() || !up && event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN
-                || setupCard == null || setupCard.getVisibility() != View.VISIBLE) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() || !up && event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN) {
             return false;
         }
-        View close = setupCard.findViewById(R.id.home_setup_dismiss);
+        View card = chrome == null ? null : chrome.card();
+        View entry = card == null ? null : chrome.cardEntry();
+        if (entry == null) return false;
         boolean underStage = focus.hasStageRow();
-        if (close.isFocused()) return up ? upFromSetupCard(event, underStage) : downFromSetupCard(underStage);
+        if (card.hasFocus()) {
+            View line = chrome.nextInCard(up);
+            if (line != null) return line.requestFocus();
+            return up ? upFromCard(event, card, underStage) : downFromCard(underStage);
+        }
         if (up && empty.hasFocus() && recovery.firstAction().isFocused() && !recovery.canScrollVertically(-1)) {
-            return close.requestFocus();
+            return entry.requestFocus();
         }
         View focused = getWindow().getDecorView().findFocus();
         boolean onStage = isIn(findViewById(R.id.home_stage), focused);
         if (!onStage && !isIn(list, focused)) return false;
         // Where the key would go without the card: its button may be the nearest itself.
-        boolean inReach = close.isFocusable();
-        close.setFocusable(false);
+        boolean inReach = chrome.isCardReachable();
+        chrome.setCardReachable(false);
         View next = focused.focusSearch(up ? View.FOCUS_UP : View.FOCUS_DOWN);
-        close.setFocusable(inReach);
+        chrome.setCardReachable(inReach);
         // Asked after the search: that brings a stage in which had scrolled away.
         boolean toStage = isIn(findViewById(R.id.home_stage), next);
         boolean passes;
@@ -589,19 +610,19 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         else passes = up && !toStage && !isIn(list, next);
         if (!passes) return false;
         // The first row may have scrolled the card under the bar: its button brings it back when it gets the focus.
-        close.setFocusable(true);
-        if (!close.requestFocus()) return false;
+        chrome.setCardReachable(true);
+        if (!entry.requestFocus()) return false;
         setupCardCameFrom = new WeakReference<>(up ? focused : next);
         return true;
     }
 
     /** On a phone the tabs are at the foot: with no stage over the card, Up stays where the focus search leaves it. */
-    private boolean upFromSetupCard(KeyEvent event, boolean underStage) {
+    private boolean upFromCard(KeyEvent event, View card, boolean underStage) {
         if (underStage) return focus.focusPlay();
-        return chrome != null && chrome.form() != GlassForm.PHONE && ShellFocus.upToCurrentTab(this, event, setupCard, chrome.topRow());
+        return chrome.form() != GlassForm.PHONE && ShellFocus.upToCurrentTab(this, event, card, chrome.topRow());
     }
 
-    private boolean downFromSetupCard(boolean underStage) {
+    private boolean downFromCard(boolean underStage) {
         if (empty.isShown()) return recovery.firstAction().requestFocus();
         View back = setupCardCameFrom == null ? null : setupCardCameFrom.get();
         setupCardCameFrom = null;
@@ -625,6 +646,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         shown = true;
         // Settings may have been changed since: the card speaks for Auto only.
         showSetupCard();
+        tipCard.resume();
         ShellBar.refresh(this);
         feed.prune();
         feed.resume();
@@ -670,16 +692,24 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     protected void onPause() {
         shown = false;
         pausedOnce = true;
+        tipCard.pause();
         if (transfersButton != null) { transfersButton.run(); transfersButton = null; }
         destinations.pause();
         pairingWatch.pause();
         wake.cancel();
         feed.pause();
         handler.removeCallbacks(reload);
+        firstLoadDue = false;
         handler.removeCallbacks(followUpRefresh);
         handler.removeCallbacks(settle);
         handler.removeCallbacks(stopWaiting);
         super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        tipCard.stop();
+        super.onStop();
     }
 
     @Override
@@ -758,6 +788,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         setupCardHostThere = host != null;
         SetupCard.Text text = host == null || !waitingToPair.isEmpty() || destinations.showingWork() ? null : SetupCard.text(this, host);
         setupCard.setVisibility(text == null ? View.GONE : View.VISIBLE);
+        if (tipCard != null && chrome != null) tipCard.roomChanged();
         if (chrome != null) chrome.fitSetupCard();
         if (text == null) return;
         ((TextView) setupCard.findViewById(R.id.home_setup_title)).setText(text.title);
@@ -778,9 +809,16 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
     }
 
+    /** Every report waits for the ones right after it, but none puts off the first load, and nothing waits once every PC is known. */
     private void scheduleReload() {
+        long delay = DEBOUNCE_MS;
+        if (!loadStarted && feed.uniqueId() != null) {
+            if (!feed.waiting()) delay = 0;
+            else if (firstLoadDue) return;
+            firstLoadDue = true;
+        }
         handler.removeCallbacks(reload);
-        handler.postDelayed(reload, DEBOUNCE_MS);
+        handler.postDelayed(reload, delay);
     }
 
     /** What changes how Home looks or what it asks the hosts: a host's identity, state, address and game. */
@@ -796,7 +834,15 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         return sb.toString();
     }
 
+    /** On the worker: this reads the app's certificate and key, which takes a slow device a while. */
+    private ConsoleRepository openRepository(String uniqueId) {
+        ConsoleRepository open = repository;
+        if (open == null) repository = open = createRepository(uniqueId);
+        return open;
+    }
+
     private void reloadNow() {
+        firstLoadDue = false;
         if (!shown || isFinishing() || isDestroyed()) {
             return;
         }
@@ -810,8 +856,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             }
             return;
         }
-        if (repository == null) {
-            repository = createRepository(uniqueId);
+        loadStarted = true;
+        if (repository == null && covers == null) {
             covers = new CoverLoaders(this, uniqueId, COVER_WIDTH_DP);
             covers.setArtListener(focus::onArt);
             if (searchEnv != null) searchEnv.covers = covers;
@@ -821,7 +867,6 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
                 adapter.setCovers(covers);
             }
         }
-        final ConsoleRepository repo = repository;
         final List<ComputerDetails> hosts = feed.hosts();
         drawn.set(hosts, feed.waiting());
         final String signature = signature(hosts);
@@ -835,6 +880,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
         worker.execute(() -> {
             try {
+                ConsoleRepository repo = openRepository(uniqueId);
                 Set<String> denied = HomeModel.launchDenied(hosts);
                 ConsoleSnapshot saved = repo.cached(hosts);
                 show(mine, saved, HomeModel.of(saved, online, denied, hostFilter).sorted(view), hosts.isEmpty(), !refresh);
@@ -908,6 +954,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             if (hadFocus && !list.hasFocus() && !empty.hasFocus()) focusPending = true;
             if (!searching && !destinations.showingWork() && !destinations.tabs().hasFocus()
                     && !empty.hasFocus()) focusFirstCard(showEmpty);
+            if (showEmpty || !model.isEmpty()) AppStart.homeUsable(this, model.library.size());
         });
     }
 

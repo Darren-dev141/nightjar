@@ -243,6 +243,7 @@ final class HomeFocusManager {
             if (count != columns) {
                 columns = count;
                 host.grid().setSpanCount(count);
+                ShelfAdapter.keepRows(list, ConsoleHomeListAdapter.COVER_GAME, count);
             }
             host.adapter().setCardWidth(columnWidth);
         });
@@ -313,17 +314,14 @@ final class HomeFocusManager {
         }
     }
 
-    /** Moves D-pad Down focus from the bar directly to the pairing banner, the set-up card, the empty page's action, Play or the first card. */
-    boolean focusDownFromTopRow(View pairingBanner, View setupCard, View empty) {
+    /** Moves D-pad Down focus from the bar directly to the pairing banner, the card over the list, the empty page's action, Play or the first card. */
+    boolean focusDownFromTopRow(View pairingBanner, View cardEntry, View empty) {
         if (pairingBanner != null && pairingBanner.getVisibility() == View.VISIBLE
                 && pairingBanner.isFocusable() && pairingBanner.requestFocus()) {
             return true;
         }
         // Under the stage the card comes after Play.
-        if (setupCard != null && setupCard.getVisibility() == View.VISIBLE && !hasStageRow()) {
-            View close = setupCard.findViewById(R.id.home_setup_dismiss);
-            if (close != null && close.isFocusable() && close.requestFocus()) return true;
-        }
+        if (cardEntry != null && !hasStageRow() && cardEntry.isFocusable() && cardEntry.requestFocus()) return true;
         if (empty != null && empty.getVisibility() == View.VISIBLE) {
             LibraryRecovery recovery = empty.findViewById(R.id.library_recovery);
             if (recovery.firstAction().requestFocus()) return true;

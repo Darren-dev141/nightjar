@@ -18,6 +18,7 @@ import com.limelight.computers.GameAction;
 import com.limelight.console.HomeView;
 import com.limelight.ui.GlassForm;
 import com.limelight.console.LibraryOrder;
+import com.limelight.grid.assets.ArtMemory;
 import com.limelight.grid.assets.CachedAppAssetLoader;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.MemoryAssetLoader;
@@ -193,6 +194,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
             loader.shutdown();
         }
 
+        ArtMemory.watch(context);
         this.loader = new CachedAppAssetLoader(computer, scalingDivisor,
                 new NetworkAssetLoader(context, uniqueId),
                 new MemoryAssetLoader(),

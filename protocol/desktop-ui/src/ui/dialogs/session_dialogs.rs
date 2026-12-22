@@ -518,6 +518,10 @@ impl Launcher {
                     }
                 });
             }
+            Dialog::TipReason => {
+                close = self.tip_reason(ctx, commands, focus_first);
+                focused = focus_first;
+            }
             Dialog::Message { title, body } => {
                 // No PC at a typed address: the words may ask for a permission in Settings.
                 let permission = crate::device::HAS_APP_SETTINGS

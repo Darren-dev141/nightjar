@@ -11,7 +11,7 @@ macro_rules! settings_fields {
         ;
         $(retired $retired_key:literal => $retired_field:ident),* $(,)?
     ) => {
-        pub(super) fn apply_field(
+        pub(crate) fn apply_field(
             out: &mut Settings,
             key: &str,
             value: &serde_json::Value,
@@ -45,7 +45,7 @@ macro_rules! settings_fields {
             Ok(())
         }
 
-        pub(super) fn capture_field(settings: &Settings, key: &str) -> serde_json::Value {
+        pub(crate) fn capture_field(settings: &Settings, key: &str) -> serde_json::Value {
             match key {
                 $(stringify!($field) => {
                     serde_json::to_value(&settings.$field).expect("setting serialize")
@@ -347,6 +347,7 @@ settings_fields!(
     bool mic_auto_gain,
     bool cursor_shapes,
     bool hide_connection_warnings,
+    bool stream_tips,
     bool client_roaming,
     bool roaming_metered,
     bool jumbo_frames,
@@ -400,6 +401,7 @@ settings_fields!(
     bool mic_allow_bluetooth,
     bool ui_sounds,
     bool mcp_computer_use_enabled,
+    bool mcp_troubleshooting_enabled,
     bool mcp_require_session_approval,
     bool mcp_spectator_virtual_display,
     ;

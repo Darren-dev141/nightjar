@@ -9,6 +9,8 @@ use egui::TextureHandle;
 
 mod hero;
 mod shelves;
+pub mod tip;
+pub mod tip_flow;
 #[cfg(test)]
 pub(super) use hero::placed;
 pub(super) use hero::{Follow, Known, MainAction, game_lines, live_running};
@@ -250,11 +252,14 @@ impl Launcher {
             self.below_stage(ui, Some("pairing-banner".into()));
         } else if self.setup_card_words(view).is_some() {
             self.below_stage(ui, Some("setup-card-dismiss".into()));
+        } else if self.tip_waits(view) {
+            self.below_stage(ui, Some("tip-main".into()));
         }
         self.pairing_banner(ui, view);
         if self.setup_card(ui, view) {
             commands.push(Command::SaveSettings);
         }
+        self.tip_card(ui, view, commands);
     }
 
     /// The first thing Down from the stage goes to: what egui finds below may be a heading or, from a wide

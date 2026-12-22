@@ -30,6 +30,18 @@ Where it helps, the card offers one-tap fixes that last for this stream only and
 
 Each fix turns into its undo once applied (on Android **Undo: back to** the earlier bitrate or size; on the desktop **Undo bitrate trial** and **Undo resolution change**). Only the device that started the stream can apply them; a guest sees the finding without the fixes.
 
+## Stream tips
+
+The Stream Doctor explains one stream. **Stream tips** compare many: after a few evenings Home may show one card such as **On this device, HEVC pictures are shown 3 ms sooner than AV1**, with one button that switches.
+
+- **Why?** shows both sides in numbers.
+- **No thanks** ends that tip for good. So does leaving it unanswered on three days.
+- A change applies to this PC only, from the next stream. **Undo** stays on the card until you choose **OK**. After four more evenings Nightjar compares: if the change did not help, it says so and offers the way back.
+- If the Wi-Fi router keeps leaving its channel, the tip says so and has only **Got it**: the fix is in the router's settings. It stays away when the message after the stream already named the router.
+- A tip needs five evenings with each of the two values, or a problem on four of the last five evenings, on the same network and screen. Most players see one rarely.
+
+Nothing changes by itself, nothing shows during a stream and nothing leaves the device. Turn it off with **Stream tips** in the settings, which also deletes the measurements.
+
 ## Colors of HDR games
 
 Some games ask the graphics card's driver for an HDR display instead of asking Windows, among them Elden Ring, Sekiro, Armored Core VI, the Resident Evil 2 and 3 remakes and Atomfall. On a virtual display their HDR switch stays gray. On a real HDR display it works, but Windows still calls the picture an ordinary one, so the stream can look washed out. A PC that recognizes this (Rubylight 8.0.3) says so on the first page of the Control Center and in the Stream Doctor, with one button right under the text:

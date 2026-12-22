@@ -203,6 +203,14 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
         return Math.max(0, slotPx - margins.leftMargin - margins.rightMargin);
     }
 
+    /**
+     * A row that comes in needs its cards before the row that leaves gives its own back. RecyclerView keeps five of a kind, so a grid
+     * with more columns made the others anew in every row it scrolled.
+     */
+    static void keepRows(RecyclerView grid, int cardType, int columns) {
+        grid.getRecycledViewPool().setMaxRecycledViews(cardType, Math.max(5, 3 * columns));
+    }
+
     static final class CardHolder extends RecyclerView.ViewHolder {
         /** From this font size a cover's name has two lines. */
         private static final float LARGE_TYPE = 1.5f;

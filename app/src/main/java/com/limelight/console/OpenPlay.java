@@ -130,8 +130,9 @@ public final class OpenPlay {
     static Intent atEntry(Context context, Intent intent, boolean restored, boolean firstScreen) {
         boolean fromRecents = intent != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         String opens = PreferenceManager.getDefaultSharedPreferences(context).getString(SETTING, DEFAULT);
-        Game last = last(context);
-        Game chosen = chosen(context);
+        // Reading the games played last takes files and a native call: only for the setting that opens one.
+        Game last = "last".equals(opens) ? last(context) : null;
+        Game chosen = "chosen".equals(opens) ? chosen(context) : null;
         OpenPlayModel.Decision decision = OpenPlayModel.decide(firstScreen, fromLauncher(intent), restored, fromRecents, opens,
                 last != null, chosen != null, state(context).getBoolean(ARMED, false));
         if (decision.disarm) disarm(context);

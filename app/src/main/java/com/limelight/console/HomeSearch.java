@@ -289,6 +289,7 @@ final class HomeSearch {
         int slot = width / columns;
         if (grid.getSpanCount() == columns && env.cardWidthPx == slot) return;
         grid.setSpanCount(columns);
+        ShelfAdapter.keepRows(results, ShelfAdapter.COVER_GAME, columns);
         env.cardWidthPx = slot;
         env.coverHeightPx = ShelfAdapter.coverHeight(activity, false, slot);
         adapter.notifyDataSetChanged();

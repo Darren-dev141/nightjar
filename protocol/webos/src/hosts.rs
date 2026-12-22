@@ -5,11 +5,12 @@
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use nightjar_core::connect::launch::is_retryable_http_error;
+use nightjar_core::hosts::client_pool::PooledHostClient;
 use nightjar_core::hosts::manager::{HostManager, HostSnapshot, LinkAddOutcome};
 use nightjar_core::hosts::pairing::{PairSecret, execute_pair_for_entry};
 use nightjar_core::hosts::{EndpointSlot, HostEntry};
@@ -17,6 +18,7 @@ use nightjar_core::http::{Error as HttpError, HostClient};
 use nightjar_desktop_config::config::HostRecord;
 use nightjar_desktop_config::failure_text;
 use nightjar_desktop_config::strings::{en, tr};
+use nightjar_desktop_ui::cover_queue::CoverQueue;
 use nightjar_desktop_ui::hosts as words;
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
 use nightjar_policy::hosts::pairing::PairFailureKind;
@@ -56,6 +58,21 @@ fn request_client(manager: &HostManager, selected: &HostSnapshot) -> Result<Host
             selected.entry.server_certificate_der().as_deref(),
         )
         .map(|(client, _)| client)
+        .map_err(|e| e.to_string())
+}
+
+/// As [`request_client`], and back to the pool once dropped: what it keeps of the PC, the list of
+/// games above all, is there for the next read, which then costs a few bytes while nothing changed.
+fn lent_client(manager: &HostManager, selected: &HostSnapshot) -> Result<PooledHostClient, String> {
+    let endpoint = selected.request_endpoint();
+    manager
+        .pool()
+        .borrow(
+            &endpoint.address,
+            endpoint.port,
+            selected.request_https_port(),
+            selected.entry.server_certificate_der().as_deref(),
+        )
         .map_err(|e| e.to_string())
 }
 
@@ -183,6 +200,8 @@ pub struct NativeRead {
 
 /// One cover, or a game's wide art, the interface asked for.
 struct CoverJob {
+    /// The interface's frame that asked.
+    frame: u64,
     uuid: String,
     app_id: i32,
     version: String,
@@ -417,19 +436,20 @@ impl Hosts {
         });
     }
 
-    /// Asks for one game's cover; it arrives as `Event::Cover`, `Event::CoverMissing`, or
+    /// Asks for one game's cover in the interface's frame number `frame`; it arrives as `Event::Cover`, `Event::CoverMissing`, or
     /// `Event::CoverFailed`.
-    pub fn load_cover(&self, uuid: &str, app_id: i32, version: &str) {
-        self.load_picture(uuid, app_id, version, false);
+    pub fn load_cover(&self, frame: u64, uuid: &str, app_id: i32, version: &str) {
+        self.load_picture(frame, uuid, app_id, version, false);
     }
 
-    /// Asks for one game's wide art; it arrives as `Event::WideArt` or `Event::WideArtFailed`.
-    pub fn load_wide_art(&self, uuid: &str, app_id: i32, version: &str) {
-        self.load_picture(uuid, app_id, version, true);
+    /// As [`Self::load_cover`] for one game's wide art; it arrives as `Event::WideArt` or `Event::WideArtFailed`.
+    pub fn load_wide_art(&self, frame: u64, uuid: &str, app_id: i32, version: &str) {
+        self.load_picture(frame, uuid, app_id, version, true);
     }
 
-    fn load_picture(&self, uuid: &str, app_id: i32, version: &str, wide: bool) {
+    fn load_picture(&self, frame: u64, uuid: &str, app_id: i32, version: &str, wide: bool) {
         let _ = self.covers.send(CoverJob {
+            frame,
             uuid: uuid.to_owned(),
             app_id,
             version: version.to_owned(),
@@ -442,7 +462,11 @@ impl Hosts {
     pub fn load_native(&self, uuid: &str) {
         let events = self.events.clone();
         let uuid = uuid.to_owned();
-        let client = self.client(&uuid);
+        let client = self
+            .manager
+            .get_snapshot(&uuid)
+            .ok_or_else(|| tr("This PC is no longer in your list.").to_owned())
+            .and_then(|reach| lent_client(&self.manager, &reach));
         std::thread::Builder::new()
             .name("native".into())
             .spawn(move || {
@@ -745,8 +769,22 @@ fn add_in_background(
     });
 }
 
-/// One thread fetches covers and wide art in the order asked, from the cache in the data folder or the PC. A
-/// picture is cached shrunk under its art version, and a PC's placeholder as an empty file.
+/// The picture to fetch next: with nothing waiting it waits for one, and takes up all that were asked
+/// for meanwhile. None when the interface is gone.
+fn next_cover(asked: &Receiver<CoverJob>, waiting: &mut CoverQueue<CoverJob>) -> Option<CoverJob> {
+    if waiting.is_empty() {
+        let job = asked.recv().ok()?;
+        waiting.push(job.frame, job);
+    }
+    for job in asked.try_iter() {
+        waiting.push(job.frame, job);
+    }
+    waiting.pop()
+}
+
+/// One thread fetches covers and wide art, the ones asked for last first ([`CoverQueue`]), from the
+/// cache in the data folder or the PC. A picture is cached shrunk under its art version, and a PC's
+/// placeholder as an empty file.
 fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
     let (tx, rx) = std::sync::mpsc::channel::<CoverJob>();
     let root = crate::paths::data_dir().join("covers");
@@ -754,7 +792,8 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
         .name("covers".into())
         .spawn(move || {
             let mut cache_bytes = prune_cover_disk_cache(&root, COVER_DISK_BUDGET);
-            while let Ok(job) = rx.recv() {
+            let mut waiting = CoverQueue::default();
+            while let Some(job) = next_cover(&rx, &mut waiting) {
                 let dir = root.join(safe_name(&job.uuid));
                 let _ = std::fs::create_dir_all(&dir);
                 let prefix = picture_prefix(job.app_id, job.wide);
@@ -1201,6 +1240,30 @@ mod tests {
     }
 
     #[test]
+    fn a_read_gives_its_client_back_with_what_it_keeps_of_the_pc() {
+        let dir = std::env::temp_dir().join(format!("nightjar-webos-lent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let manager = HostManager::open(&dir, None).expect("open");
+        let mut entry = HostEntry::default();
+        entry.shared.unique_id = "pc".into();
+        entry.local_endpoint = EndpointSlot::new("192.0.2.5", 47989);
+        entry.sync_shared_from_slots();
+        manager.upsert_tuple(entry);
+        let reach = manager.get_snapshot("pc").expect("known");
+        for _ in 0..2 {
+            let lent = lent_client(&manager, &reach).expect("a client");
+            assert_eq!(manager.pool().idle_len(), 0, "the one from before is used");
+            drop(lent);
+            assert_eq!(manager.pool().idle_len(), 1);
+        }
+        // One whose requests may be cancelled stays its user's own.
+        drop(request_client(&manager, &reach).expect("a client"));
+        assert_eq!(manager.pool().idle_len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_name_or_address_that_was_not_saved_is_said_every_time() {
         let dir = std::env::temp_dir().join(format!("nightjar-webos-kept-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1332,6 +1395,32 @@ mod tests {
             assert_eq!(later.own_wake_macs, pc.own_wake_macs);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_covers_on_screen_are_fetched_before_the_ones_scrolled_past() {
+        let (asked, jobs) = std::sync::mpsc::channel();
+        let ask = |app_id: i32| {
+            let _ = asked.send(CoverJob {
+                frame: app_id as u64 / 12,
+                uuid: "pc".into(),
+                app_id,
+                version: "v".into(),
+                wide: false,
+                client: Err("not asked".into()),
+            });
+        };
+        let mut waiting = CoverQueue::default();
+        // The first screen's first cover loads while the list is scrolled through 3,000 games.
+        ask(0);
+        let mut next = || next_cover(&jobs, &mut waiting).map(|job| job.app_id);
+        assert_eq!(next(), Some(0));
+        (1..3000).for_each(ask);
+        let screen: Vec<_> = (0..12).filter_map(|_| next()).collect();
+        assert!(screen.into_iter().eq(2988..3000));
+        assert_eq!((0..2987).filter_map(|_| next()).count(), 2987);
+        drop(asked);
+        assert_eq!(next(), None);
     }
 
     #[test]

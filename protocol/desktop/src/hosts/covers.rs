@@ -1,6 +1,7 @@
 //! Box art: the workers that load covers, the size each is kept at, and dropping the ones out of sight.
 
 use super::*;
+use nightjar_desktop_ui::cover_queue::CoverQueue;
 
 /// The largest a cover is drawn, in points: the game page's. Every card, Home's hero and a PC's
 /// screen are smaller.
@@ -40,7 +41,7 @@ impl Hosts {
         }
         let sender = self.sender.clone();
         let waker = self.waker.clone();
-        self.art_pool.run(move || {
+        self.art_pool.run(self.art_frame, move || {
             if let Some(event) = work() {
                 let _ = sender.send(event);
                 waker();
@@ -409,12 +410,12 @@ pub(super) type ArtJob = Box<dyn FnOnce() + Send>;
 /// The covers waiting to load and the threads loading them, at most [`ART_WORKERS`].
 #[derive(Default)]
 pub(super) struct ArtQueue {
-    pub(super) waiting: std::collections::VecDeque<ArtJob>,
+    pub(super) waiting: CoverQueue<ArtJob>,
     pub(super) workers: usize,
 }
 
-/// Loads covers in the order they were asked for. A worker lives while covers wait and ends with
-/// the last one, so an idle launcher keeps no thread.
+/// Loads the covers asked for last first ([`CoverQueue`]). A worker lives while covers wait and
+/// ends with the last one, so an idle launcher keeps no thread.
 #[derive(Clone, Default)]
 pub(super) struct ArtPool(Arc<Mutex<ArtQueue>>);
 
@@ -426,9 +427,10 @@ impl ArtPool {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    pub(super) fn run(&self, job: impl FnOnce() + Send + 'static) {
+    /// Queues what the launcher asked for in its frame number `frame`.
+    pub(super) fn run(&self, frame: u64, job: impl FnOnce() + Send + 'static) {
         let mut queue = self.queue();
-        queue.waiting.push_back(Box::new(job));
+        queue.waiting.push(frame, Box::new(job));
         if queue.workers == ART_WORKERS {
             return;
         }
@@ -451,7 +453,7 @@ impl ArtPool {
             // right after starts a worker of its own.
             let job = {
                 let mut queue = self.queue();
-                match queue.waiting.pop_front() {
+                match queue.waiting.pop() {
                     Some(job) => job,
                     None => {
                         queue.workers -= 1;
