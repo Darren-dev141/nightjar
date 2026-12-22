@@ -209,7 +209,8 @@ pub enum Advice {
     RouterScan { returns_ms: u32, pause_ms: u32 },
     /// What makes this device look for other networks less often.
     StopScans { platform: Platform },
-    /// Turn on Keep Wi-Fi awake in Settings if aggressive Wi-Fi power saving batches frames.
+    /// Turn on Keep Wi-Fi awake in Settings if aggressive Wi-Fi power saving batches frames. It also
+    /// stands beside [`Remedy::WifiKeepAwake`] and its trial, which last for this stream only.
     WifiKeepAwake,
     /// Raise the system's receive buffer limit; Linux gets the command.
     RaiseReceiveBuffer {
@@ -615,11 +616,7 @@ pub fn diagnose(
                     });
                 }
             }
-            if asleep
-                && has(Finding::Bursts)
-                && !device.wifi_keepawake_active
-                && !can.wifi_keepawake
-            {
+            if asleep && has(Finding::Bursts) && !device.wifi_keepawake_active {
                 advice.push(Advice::WifiKeepAwake);
             }
             advice.push(if stage == Stage::HostSend {
@@ -647,6 +644,15 @@ pub fn diagnose(
             }
         }
         RootCause::DisplayPacing => advice.push(Advice::FramePacing),
+    }
+    // A trial that helped leaves nothing to find: this is where it says how to keep it.
+    let keepawake_trial = host.is_some_and(|host| {
+        host.active_trials
+            .iter()
+            .any(|trial| trial.remedy == RemedyId::WifiKeepAwake && trial.can_undo)
+    });
+    if keepawake_trial && !advice.contains(&Advice::WifiKeepAwake) {
+        advice.push(Advice::WifiKeepAwake);
     }
     let upscaler = judge_upscaler(stream, device, cause);
     Diagnosis {

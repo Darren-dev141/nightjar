@@ -348,7 +348,7 @@ pub const DESKTOP_OVERRIDE_KEYS: &[&str] = &[
 /// Generated default values for [`Settings`].
 pub(super) fn default_settings() -> Settings {
     Settings {
-        settings_version: 4,
+        settings_version: 5,
         width: 0,
         height: 0,
         native_scale: 100,
@@ -440,7 +440,7 @@ pub(super) fn default_settings() -> Settings {
         client_roaming: true,
         roaming_metered: false,
         jumbo_frames: false,
-        wifi_keepawake: true,
+        wifi_keepawake: false,
         packet_size: 0,
         internet_play: true,
         wake_on_lan: true,

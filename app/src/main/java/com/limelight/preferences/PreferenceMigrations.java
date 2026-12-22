@@ -179,6 +179,25 @@ final class PreferenceMigrations {
         return wasOff;
     }
 
+    /**
+     * Keep Wi-Fi awake is off again unless somebody turns it on. 8.0.0 to 8.0.2 had it on and stored that with the other
+     * defaults, so an "on" of theirs can't be told from a choice and goes off, once. They stored Work shortcut
+     * routing, new in 8.0.0, in the same go: an "on" without that one was chosen before 8.0.0 and stays.
+     */
+    static boolean migrateWifiKeepAwakeDefault(SharedPreferences prefs) {
+        if (prefs.getBoolean(WIFI_KEEPAWAKE_DEFAULT_OFF_PREF_STRING, false)) {
+            return false;
+        }
+        boolean storedDefault = prefs.getBoolean(WIFI_KEEPAWAKE_PREF_STRING, false)
+                && prefs.contains("list_work_shortcut_mode");
+        SharedPreferences.Editor editor = prefs.edit().putBoolean(WIFI_KEEPAWAKE_DEFAULT_OFF_PREF_STRING, true);
+        if (storedDefault) {
+            editor.putBoolean(WIFI_KEEPAWAKE_PREF_STRING, false);
+        }
+        editor.apply();
+        return storedDefault;
+    }
+
     /** Migrates legacy packed 4:4:4 toggle into the unified Sharper colored text key before cleanup. */
     static void migratePacked444ToYuv444(SharedPreferences prefs) {
         if (prefs.getBoolean(PACKED_444_PREF_STRING, false) && !prefs.getBoolean(YUV444_PREF_STRING, false)) {

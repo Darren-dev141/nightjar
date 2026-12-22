@@ -267,6 +267,7 @@ public class SettingsCatalogGen {
     static final String PC_PROFILES_OVERRIDES_PREF_STRING = "pc_profiles_overrides";
     static final String AUTO_RECONNECT_DEFAULT_ON_PREF_STRING = "auto_reconnect_default_on";
     static final String DISABLE_WARNINGS_DEFAULT_ON_PREF_STRING = "disable_warnings_default_on";
+    static final String WIFI_KEEPAWAKE_DEFAULT_OFF_PREF_STRING = "wifi_keepawake_default_off";
     static final String OVERLAY_MODE_PREF_STRING = "performance_overlay_mode";
     static final String OVERLAY_POSITION_PREF_STRING = "performance_overlay_position";
     static final String OVERLAY_OPACITY_PREF_STRING = "performance_overlay_opacity";
