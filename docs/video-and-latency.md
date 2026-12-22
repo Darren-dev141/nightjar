@@ -214,7 +214,7 @@ What to expect:
 - It stops at a change of scene, after a quarter of a second, or when more than a third of the picture would be missing. Then the picture stands still as before.
 - A frame that arrives on time is never touched, and nothing is delayed. A game that stops drawing, such as in a menu, stands still as ever.
 
-It needs a PC that offers it (Rubylight 8.0.2 or newer) and sends about 50 kbit/s more at 60 fps. It works with Frame Warp or alone: with it, your own turn keeps moving the picture too, and the HUD stays in place. It is drawn the same way, so the same limits apply: not with Full chroma on Android, nor for HDR on a device without Vulkan. The Statistics and Debug overlays on the desktop show how many frames it covered.
+It needs a PC that offers it (Rubylight 8.0.2 or newer) and sends under 0.1 Mbit/s more at 60 fps, twice that at 120 fps (calculated). It works with Frame Warp or alone: with it, your own turn keeps moving the picture too, and the HUD stays in place. It is drawn the same way, so the same limits apply: not with Full chroma on Android, nor for HDR on a device without Vulkan. The Statistics and Debug overlays on the desktop show how many frames it covered.
 
 ## Custom GPU drivers
 
