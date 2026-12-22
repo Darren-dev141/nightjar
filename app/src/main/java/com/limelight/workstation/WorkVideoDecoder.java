@@ -83,7 +83,8 @@ public final class WorkVideoDecoder {
 
         /**
          * Non-blockingly drains decoded output buffers onto the target {@link Surface}, invoking
-         * {@code onRenderedPtsUs} with each rendered buffer's exact {@code presentationTimeUs}.
+         * {@code onRenderedPtsUs} with each rendered buffer's exact {@code presentationTimeUs}. A picture
+         * that a newer one has already replaced is not rendered.
          * Returns {@code false} if the codec reports a fatal dequeue/release error.
          */
         boolean drainOutput(@NonNull LongConsumer onRenderedPtsUs);
@@ -664,29 +665,32 @@ public final class WorkVideoDecoder {
         public boolean drainOutput(@NonNull LongConsumer onRenderedPtsUs) {
             MediaCodec active = codec;
             if (active == null) return true;
-            for (int i = 0; i < 16; i++) {
-                int outputIndex;
-                try {
-                    outputIndex = active.dequeueOutputBuffer(bufferInfo, 0);
-                } catch (RuntimeException failure) {
-                    return false;
-                }
-                if (outputIndex >= 0) {
-                    long renderedPtsUs = bufferInfo.presentationTimeUs;
-                    try {
-                        active.releaseOutputBuffer(outputIndex, true);
-                    } catch (RuntimeException failure) {
-                        return false;
+            int newestIndex = -1;
+            long newestPtsUs = 0L;
+            try {
+                for (int i = 0; i < 16; i++) {
+                    int outputIndex = active.dequeueOutputBuffer(bufferInfo, 0);
+                    if (outputIndex >= 0) {
+                        if (newestIndex >= 0) active.releaseOutputBuffer(newestIndex, false);
+                        newestIndex = outputIndex;
+                        newestPtsUs = bufferInfo.presentationTimeUs;
+                        continue;
                     }
-                    onRenderedPtsUs.accept(renderedPtsUs);
-                    continue;
+                    if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED
+                            || outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
+                        continue;
+                    }
+                    break;
                 }
-                if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED
-                        || outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
-                    continue;
-                }
-                break;
+                if (newestIndex < 0) return true;
+                // With the time of now Android shows the last of the pictures given to it for one refresh. The
+                // picture's own time is only a counter: each would get a refresh of its own, and what a hiccup
+                // left waiting would stay behind for as long as the picture moves.
+                active.releaseOutputBuffer(newestIndex, System.nanoTime());
+            } catch (RuntimeException failure) {
+                return false;
             }
+            onRenderedPtsUs.accept(newestPtsUs);
             return true;
         }
 
