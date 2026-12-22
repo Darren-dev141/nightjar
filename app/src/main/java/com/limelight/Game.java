@@ -855,6 +855,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     }
 
     @Override public void rateChange(RateChangeResult result) { runOnUiThread(() -> adaptation.onRateChange(result)); }
+    @Override public void screenChange(int sequence, int reason, int panel) { runOnUiThread(() -> videoOutput.screens.onResult(sequence, reason, panel)); }
     @Override public void dvrState(int requestId, int state, int reason, int bufferedSecs, int capacitySecs, int recordingSecs,
                                    long quotaUsedBytes, long quotaLimitBytes) {
         runOnUiThread(() -> { if (streamDvr != null) streamDvr.onState(requestId, state, reason, bufferedSecs, recordingSecs); });

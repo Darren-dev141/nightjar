@@ -722,6 +722,7 @@ final class MediaCodecSession {
                         r.inFlight.onRendered(presentationTimeUs);
                     }
                     r.framePresenter.cadenceGuard.onFrameRenderedCallback();
+                    r.reconfigure.noteShown(presentationTimeUs);
                 }
             }, handler);
             frameRenderedListenerSet = true;

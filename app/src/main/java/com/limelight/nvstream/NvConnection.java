@@ -846,6 +846,8 @@ public class NvConnection {
     }
 
     public boolean offersUsbForwarding() { return nativeUsbForwarding; }
+    /** Whether the launch named a foldable's other screen (0x555E). */
+    public boolean askedForScreenChange() { return NvHTTP.asksScreenChange(context); }
     public boolean askedForClipboardSync() { return context.hostCaps != null && NvHTTP.asksClipboardSync(context); }
     public boolean hasImageClipboard() { return nativeImageClipboard; }
     public boolean offersSessionGuests() { return nativeSessionGuests; }

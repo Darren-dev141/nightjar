@@ -187,6 +187,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         default void onDecodedSize(int decodedWidth, int decodedHeight, int shownWidth, int shownHeight) {}
     }
 
+    /** A size whose pictures are really on the screen, told on the codec's callback thread. */
+    public interface ShownFrameListener {
+        void onFrameShown(int width, int height);
+    }
+
     public interface PackedFailureListener {
         void onPackedFailure(String reason);
     }
@@ -259,6 +264,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     MediaCodecInfo decoderFor(int format) { return codecSelector.decoderFor(format); }
     public void setStreamSizeListener(StreamSizeListener listener) { reconfigure.streamSizeListener = listener; }
     public void setPackedFailureListener(PackedFailureListener listener) { reconfigure.packedFailureListener = listener; }
+    /**
+     * From now on tells {@code listener} each size once the first frame of it was shown, starting with
+     * the one shown now; null stops. Silent where the codec does not draw to the screen itself.
+     */
+    public void watchShownFrames(ShownFrameListener listener) { reconfigure.watchShownFrames(listener); }
     public int[] getStreamSize() { return reconfigure.getStreamSize(); }
     public int[] getReconfigureLimits() { return reconfigure.getReconfigureLimits(); }
     public boolean reconfigureLimitsPending() { return reconfigure.reconfigureLimitsPending(); }

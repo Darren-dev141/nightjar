@@ -677,6 +677,7 @@ final class GameLifecycle {
         }
 
         game.videoOutput.updatePipAutoEnter();
+        game.videoOutput.screens.look();
         game.videoOutput.scheduleReconfigureCheck();
 
         // Correct the system UI visibility flags
