@@ -1270,8 +1270,10 @@ void nj_ios_install_keyboard_observer(void) {
             if (!win) return;
             CGRect local = [win convertRect:endFrame fromCoordinateSpace:win.windowScene.screen.coordinateSpace];
             CGRect covered = CGRectIntersection(win.bounds, local);
-            // A floating iPad keyboard does not reserve the bottom of the window.
-            bool docked = !CGRectIsEmpty(covered) && CGRectGetMaxY(covered) >= CGRectGetMaxY(win.bounds);
+            // A floating iPad keyboard does not reserve the bottom of the window. A point to spare:
+            // the keyboard's frame is on the screen's pixels, and iPhone Duo's inner screen has
+            // about 2.81 of them to a point.
+            bool docked = !CGRectIsEmpty(covered) && CGRectGetMaxY(covered) >= CGRectGetMaxY(win.bounds) - 1.0;
             nj_ios_store_float(&g_keyboard_height_bits, docked ? (float)CGRectGetHeight(covered) : 0.0f);
         }];
         [nc addObserverForName:UIKeyboardWillHideNotification
