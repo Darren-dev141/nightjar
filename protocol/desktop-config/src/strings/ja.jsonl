@@ -2972,6 +2972,7 @@
 ["Print Screen", "Print Screen"]
 ["Num Lock", "Num Lock"]
 ["Scroll Lock", "Scroll Lock"]
+["No games here yet. Add them on the PC, then refresh.", "まだゲームがありません。PC で追加してから更新してください。"]
 ["HDR is off for this stream. {}", "このストリームではHDRはオフです。{}"]
 ["{} needs the GPU renderer, which has no HDR output here.", "{}にはGPUレンダラーが必要ですが、ここではGPUレンダラーのHDR出力を利用できません。"]
 ["HDR10 is not available on this display.", "このディスプレイではHDR10を利用できません。"]

@@ -2972,6 +2972,7 @@
 ["Print Screen", "Print Screen"]
 ["Num Lock", "Num Lock"]
 ["Scroll Lock", "Scroll Lock"]
+["No games here yet. Add them on the PC, then refresh.", "這裡還沒有遊戲。請在電腦上新增，然後重新整理。"]
 ["HDR is off for this stream. {}", "此串流已關閉 HDR。{}"]
 ["{} needs the GPU renderer, which has no HDR output here.", "{} 需要 GPU 渲染器，而它在此沒有 HDR 輸出。"]
 ["HDR10 is not available on this display.", "此顯示器上無法使用 HDR10。"]

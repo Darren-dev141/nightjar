@@ -6,13 +6,15 @@ use std::sync::Arc;
 
 mod buttons;
 mod rows;
+mod words;
 pub use buttons::Tone;
 pub(crate) use buttons::{
     Face, Size, button, button_at_least, button_in, button_with, danger_button, pin_key,
     primary_button, quiet_button, round_button, segments,
 };
-pub(super) use buttons::{link_button, quiet_icon, text_button};
+pub(super) use buttons::{cover_page, link_button, quiet_icon, text_button};
 pub(crate) use rows::{Sharing, WordLine, name_width, row, words_and_control};
+pub(super) use words::cut_after_a_word;
 
 /// A switch, ruby when on; returns whether it changed.
 pub(crate) fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
@@ -531,7 +533,10 @@ pub(super) fn scroll_area(
             });
         });
         ui.spacing_mut().scroll.bar_outer_margin = bar_margin;
-        scroll_bottom_fade(ui, &list, frame::canvas(ui.ctx()));
+        // A page runs off the window and beneath a phone's bar. Over the button hints it dissolves.
+        if frame::hints_at(ui.ctx()).is_some() {
+            scroll_bottom_fade(ui, &list, frame::canvas(ui.ctx()), frame::HINTS_FADE);
+        }
         list.state.clamped_offset().y
     })
     .inner
@@ -590,14 +595,16 @@ pub(super) fn scroll_fades<R>(
         mesh.add_triangle(1, 3, 2);
         ui.painter().add(mesh);
     }
-    scroll_bottom_fade(ui, list, fill);
+    scroll_bottom_fade(ui, list, fill, space::XL);
 }
 
-/// Shades only the bottom edge of a scroll area when more content lies below `list.inner_rect`.
-pub(super) fn scroll_bottom_fade<R>(
+/// Shades only the bottom edge of a scroll area, `height` high, when more content lies below
+/// `list.inner_rect`.
+fn scroll_bottom_fade<R>(
     ui: &Ui,
     list: &egui::scroll_area::ScrollAreaOutput<R>,
     fill: Color32,
+    height: f32,
 ) {
     let scroll = ui.spacing().scroll;
     let view = list.inner_rect;
@@ -611,7 +618,7 @@ pub(super) fn scroll_bottom_fade<R>(
     let offset = list.state.clamped_offset().y;
     let hidden = list.content_size.y - list.inner_rect.height();
     if offset < hidden - 0.5 {
-        let rect = Rect::from_min_max(Pos2::new(view.left(), view.bottom() - space::XL), view.max);
+        let rect = view.with_min_y(view.bottom() - height);
         let mut mesh = egui::Mesh::default();
         mesh.colored_vertex(rect.left_top(), Color32::TRANSPARENT);
         mesh.colored_vertex(rect.right_top(), Color32::TRANSPARENT);
@@ -623,33 +630,27 @@ pub(super) fn scroll_bottom_fade<R>(
     }
 }
 
-/// Dissolves the right end of a line that scrolls sideways into the screen's backdrop, while the
-/// line has more beyond it.
+/// Dissolves the right end of a line that scrolls sideways into the page, while the line has more beyond it.
 pub(super) fn scroll_right_fade<R>(ui: &Ui, line: &egui::scroll_area::ScrollAreaOutput<R>) {
-    scroll_right_fade_into(ui, line, |rect| {
-        super::glass::dissolve_right(ui.ctx(), rect)
-    });
-}
-
-/// [`scroll_right_fade`] into the backdrop `dissolve` draws.
-pub(super) fn scroll_right_fade_into<R>(
-    ui: &Ui,
-    line: &egui::scroll_area::ScrollAreaOutput<R>,
-    dissolve: impl FnOnce(Rect) -> Vec<egui::Shape>,
-) {
     // The area is as tall as the page; the line itself only as its content.
     let view = Rect::from_min_size(
         line.inner_rect.min,
         vec2(line.inner_rect.width(), line.content_size.y),
     );
     let hidden = line.content_size.x - view.width();
-    if line.state.clamped_offset().x < hidden - 0.5 {
-        let rect = Rect::from_min_max(
-            Pos2::new(view.right() - 2.0 * space::XL, view.top()),
-            view.max,
-        );
-        ui.painter().extend(dissolve(rect));
+    if line.state.clamped_offset().x >= hidden - 0.5 {
+        return;
     }
+    let rect = view.with_min_x(view.right() - 2.0 * space::XL);
+    let canvas = frame::canvas(ui.ctx());
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), Color32::TRANSPARENT);
+    mesh.colored_vertex(rect.right_top(), canvas);
+    mesh.colored_vertex(rect.left_bottom(), Color32::TRANSPARENT);
+    mesh.colored_vertex(rect.right_bottom(), canvas);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    ui.painter().add(mesh);
 }
 
 pub(crate) fn section(ui: &mut Ui, title: &str) {

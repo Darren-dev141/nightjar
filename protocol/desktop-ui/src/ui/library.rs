@@ -242,43 +242,6 @@ fn cached_all_games_shown(
 }
 
 impl Launcher {
-    /// Under an empty library, the way to games: wake a paired PC that can be woken, else go to the
-    /// PCs, else add one.
-    pub(super) fn empty_library_way(
-        &mut self,
-        ui: &mut Ui,
-        view: &View<'_>,
-        commands: &mut Vec<Command>,
-    ) {
-        let asleep = view
-            .hosts
-            .list
-            .iter()
-            .find(|h| h.paired() && h.reach == Reach::Offline && self.can_wake(h));
-        let (words, icon, key) = match asleep {
-            Some(host) => (
-                trf("Wake {}", &[&host.display_name()]),
-                Icon::Power,
-                "empty-library-wake",
-            ),
-            None if !view.hosts.list.is_empty() => (
-                tr("Go to PCs").to_owned(),
-                Icon::Monitor,
-                "empty-library-pcs",
-            ),
-            None => (tr("Add PC").to_owned(), Icon::Plus, "empty-library-add"),
-        };
-        let r = button(ui, Some(icon), &words, Tone::Primary, Size::PLAY);
-        self.focus_item(&r, key, true);
-        if clicked_for(&r, (key, asleep.map(|h| (h.id, &h.record.unique_id)))) {
-            match asleep {
-                Some(host) => commands.push(Command::Wake(host.id)),
-                None if !view.hosts.list.is_empty() => self.go(Screen::Hosts),
-                None => self.add_host_dialog(),
-            }
-        }
-    }
-
     pub(super) fn add_host_dialog(&mut self) {
         self.dialog = Dialog::AddHost {
             text: String::new(),
@@ -369,15 +332,17 @@ impl Launcher {
         self.pop(root);
     }
 
-    /// A cover's widest in a grid: Home's card size, which Settings' Use small box art sets
-    /// (Android's `checkbox_small_icon_mode`). A low screen has the smaller covers of its shelves.
-    pub(super) fn cover_widest(&self, ctx: &egui::Context) -> f32 {
-        let widest = if frame::Form::of(ctx).is_low() {
-            home::cover_width(ctx)
-        } else {
-            POSTER_MAX_W
+    /// The least a cover in a grid is wide, at Home's card size, which Settings' Use small box art sets
+    /// (Android's `checkbox_small_icon_mode`): what it is on a shelf. At the default size three stand side by
+    /// side on a phone and seven on a TV.
+    pub(super) fn grid_cover(&self, ctx: &egui::Context) -> f32 {
+        let shelf = home::cover_width(ctx);
+        let least = match frame::Form::of(ctx) {
+            frame::Form::Phone => 100.0,
+            frame::Form::Tv => shelf - 2.0,
+            frame::Form::Handheld | frame::Form::Desktop => shelf,
         };
-        widest * self.settings.home_card_size.scale()
+        least * self.settings.home_card_size.scale()
     }
 }
 
@@ -403,6 +368,7 @@ fn filter_leading(filter: &console::LibraryFilter) -> super::popover::PopoverLea
 mod all_games;
 mod availability;
 mod helpers;
+mod nothing;
 mod pc;
 mod play;
 

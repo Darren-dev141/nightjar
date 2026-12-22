@@ -227,12 +227,25 @@ impl Picture {
     }
 }
 
+/// What stands on the top of a stage's art.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Above {
+    /// The bar with the destinations.
+    Bar,
+    /// A phone's status bar and two buttons with fills of their own.
+    Buttons,
+    /// Nothing: a launch has the window to itself.
+    Nothing,
+}
+
 /// The scrim over a wide stage's art: under the bar, at the foot, and at the start side under the words.
-pub(super) fn paint_scrim(ui: &Ui, rect: Rect, safe_top: f32) {
+pub(super) fn paint_scrim(ui: &Ui, rect: Rect, safe_top: f32, above: Above) {
     let canvas = frame::canvas(ui.ctx());
     let Scrim { top, words } = scrim();
     let painter = ui.painter();
-    painter.add(veil(rect, true, bar_stops(top, safe_top), canvas));
+    if above == Above::Bar {
+        painter.add(veil(rect, true, bar_stops(top, safe_top), canvas));
+    }
     let h = rect.height();
     let foot = [
         (0.52, 0.0),
@@ -273,23 +286,32 @@ fn side_stops(width: f32, words: f32, narrow: bool) -> Vec<(f32, f32)> {
 }
 
 /// The scrim over an upright stage's art. The words bring their own, from `words_top` down, so a title that
-/// wraps grows up over the art and stays readable. `bar` is None on a phone, whose top row is two buttons
-/// with fills of their own.
-pub(super) fn paint_scrim_upright(ui: &Ui, rect: Rect, safe_top: f32, bar: bool, words_top: f32) {
+/// wraps grows up over the art and stays readable.
+pub(super) fn paint_scrim_upright(
+    ui: &Ui,
+    rect: Rect,
+    safe_top: f32,
+    above: Above,
+    words_top: f32,
+) {
     let canvas = frame::canvas(ui.ctx());
     let Scrim { top, words } = scrim();
     let painter = ui.painter();
-    if bar {
-        painter.add(veil(rect, true, bar_stops(top, safe_top), canvas));
-    } else {
-        let more = (safe_top - 44.0).max(0.0);
-        let stops = [
-            (0.0, top.0),
-            (34.0 + more, 0.62),
-            (72.0 + more, 0.22),
-            (112.0 + more, 0.0),
-        ];
-        painter.add(veil(rect, true, stops, canvas));
+    match above {
+        Above::Bar => {
+            painter.add(veil(rect, true, bar_stops(top, safe_top), canvas));
+        }
+        Above::Buttons => {
+            let more = (safe_top - 44.0).max(0.0);
+            let stops = [
+                (0.0, top.0),
+                (34.0 + more, 0.62),
+                (72.0 + more, 0.22),
+                (112.0 + more, 0.0),
+            ];
+            painter.add(veil(rect, true, stops, canvas));
+        }
+        Above::Nothing => {}
     }
     let h = rect.height();
     let foot = [(0.56, 0.0), (0.72, 0.28), (0.86, 0.72), (1.0, 1.0)];

@@ -2972,6 +2972,7 @@
 ["Print Screen", "Print Screen"]
 ["Num Lock", "Num Lock"]
 ["Scroll Lock", "Scroll Lock"]
+["No games here yet. Add them on the PC, then refresh.", "Тут поки немає ігор. Додайте їх на ПК, а потім оновіть."]
 ["HDR is off for this stream. {}", "HDR вимкнено для цього потоку. {}"]
 ["{} needs the GPU renderer, which has no HDR output here.", "{} потребує GPU-рендерера, який тут не має виведення HDR."]
 ["HDR10 is not available on this display.", "HDR10 недоступний на цьому екрані."]

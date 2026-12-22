@@ -114,7 +114,7 @@ impl Launcher {
                 standing(host, app, running == Some(app.id), hidden)
             })
             .collect();
-        let grid = CoverGrid::on(ui, self.cover_widest(ui.ctx()));
+        let grid = CoverGrid::on(ui, self.grid_cover(ui.ctx()));
         let default = self.focus_screen.then(|| {
             running
                 .and_then(|id| shown.iter().position(|app| app.id == id))
@@ -230,8 +230,8 @@ impl Launcher {
         let saved = self.saved_apps(view, host);
         if saved.is_empty() {
             let words = tr("Loading the library…");
-            let widest = self.cover_widest(ui.ctx());
-            loading_covers(ui, words, LOADING_ROWS, !self.tv, widest);
+            let least = self.grid_cover(ui.ctx());
+            loading_covers(ui, words, LOADING_ROWS, !self.tv, least);
         } else {
             self.saved_list(ui, view, host.id, &saved, commands);
         }

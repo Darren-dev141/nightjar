@@ -2972,6 +2972,7 @@
 ["Print Screen", "Print Screen"]
 ["Num Lock", "Num Lock"]
 ["Scroll Lock", "Scroll Lock"]
+["No games here yet. Add them on the PC, then refresh.", "Ở đây chưa có trò chơi nào. Hãy thêm trên PC rồi làm mới."]
 ["HDR is off for this stream. {}", "HDR đã tắt cho luồng này. {}"]
 ["{} needs the GPU renderer, which has no HDR output here.", "{} cần trình kết xuất GPU, vốn không có đầu ra HDR ở đây."]
 ["HDR10 is not available on this display.", "HDR10 không khả dụng trên màn hình này."]

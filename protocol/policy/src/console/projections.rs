@@ -533,14 +533,12 @@ pub fn active(source: &Source<'_>) -> bool {
         })
 }
 
-/// Formats a compact stream summary (`1920 × 1080, 60 FPS, 20 Mbps`).
+/// Formats a compact stream summary (`1920 × 1080, 60 FPS, 20 Mbps`). A line never breaks between a number
+/// and its unit: the spaces there are the kind that holds them together.
 pub fn stream_summary(width: u32, height: u32, fps: u32, bitrate_kbps: u32) -> String {
     let mbps = bitrate_kbps as f32 / 1000.0;
-    if (mbps - mbps.round()).abs() < 0.05 {
-        format!("{width} \u{00d7} {height}, {fps} FPS, {:.0} Mbps", mbps)
-    } else {
-        format!("{width} \u{00d7} {height}, {fps} FPS, {mbps:.1} Mbps")
-    }
+    let decimals = usize::from((mbps - mbps.round()).abs() >= 0.05);
+    format!("{width}\u{a0}\u{d7}\u{a0}{height}, {fps}\u{a0}FPS, {mbps:.decimals$}\u{a0}Mbps")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

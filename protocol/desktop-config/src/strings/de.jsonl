@@ -2972,6 +2972,7 @@
 ["Print Screen", "Druck"]
 ["Num Lock", "Num"]
 ["Scroll Lock", "Rollen"]
+["No games here yet. Add them on the PC, then refresh.", "Hier sind noch keine Spiele. Füge sie auf dem PC hinzu und aktualisiere dann."]
 ["HDR is off for this stream. {}", "HDR ist für diesen Stream aus. {}"]
 ["{} needs the GPU renderer, which has no HDR output here.", "{} braucht den GPU-Renderer, der hier keine HDR-Ausgabe hat."]
 ["HDR10 is not available on this display.", "HDR10 ist auf diesem Display nicht verfügbar."]

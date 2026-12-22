@@ -20,8 +20,9 @@ pub(crate) const BACK_SIZE: f32 = t::SIZE_TOUCH_MIN;
 pub(super) const ICON_OVERHANG: f32 = 13.0;
 /// How far a page scrolls under the bar before the bar needs a ground of its own.
 const GROUND_FROM: f32 = 8.0;
-/// Between the bar's groups, and between a phone's Back and its page's title.
-const GAP: f32 = 8.0;
+/// Between the bar's groups, and between a phone's Back and its page's title: a ring around one stays clear
+/// of the next.
+const GAP: f32 = 12.0;
 const DEST_GAP: f32 = 2.0;
 const DEST_FONT: f32 = 15.0;
 const DEST_ICON: f32 = 20.0;
@@ -165,11 +166,13 @@ pub(super) fn fit(parts: &Parts<'_>, room: f32, field_offered: bool) -> Fit {
 fn place_width(parts: &Parts<'_>, fit: Fit, n: usize) -> f32 {
     let worded = fit.words || parts.current == Some(n);
     let icon = if fit.icons { parts.icon } else { 0.0 };
-    match (fit.icons, worded) {
+    let width = match (fit.icons, worded) {
         (_, true) => icon + parts.words[n],
         (true, false) => DEST_ICON,
         (false, false) => 0.0,
-    }
+    };
+    // A short word alone is still as wide as a finger needs.
+    width.max(BACK_SIZE - parts.pads)
 }
 
 pub(super) fn measure(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
@@ -279,6 +282,7 @@ impl Launcher {
         let ctx = page.ctx().clone();
         let screen = ctx.content_rect();
         let form = Form::of(&ctx);
+        self.search_in_bar = false;
         if !blocked
             && !ctx.text_edit_focused()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::K))
@@ -303,6 +307,10 @@ impl Launcher {
             .fixed_pos(bar.min)
             .constrain(false)
             .show(&ctx, |ui| {
+                if blocked {
+                    ui.visuals_mut().disabled_alpha = 1.0;
+                    ui.disable();
+                }
                 ui.set_min_size(bar.size());
                 self.wide_bar(ui, bar, form, view, logo, blocked, commands);
             });
@@ -315,7 +323,6 @@ impl Launcher {
         if Form::of(ui.ctx()) != Form::Phone || view.hosts.list.is_empty() {
             return;
         }
-        let blocked = !ui.is_enabled();
         let bar = self.phone_top(ui, top);
         let mut end = bar.right();
         let quit = self.quits_here().then(|| {
@@ -328,10 +335,10 @@ impl Launcher {
         let room = search.left() - GAP - bar.left();
         let width = self.picker_width(ui, view).min(room);
         let picker = Rect::from_min_size(bar.min, vec2(width, bar.height()));
-        self.pc_picker(ui, picker, view, sense(blocked));
-        self.search_button(ui, search, false, sense(blocked));
+        self.pc_picker(ui, picker, view);
+        self.search_button(ui, search, false);
         if let Some(rect) = quit {
-            self.quit_button(ui, rect, sense(blocked));
+            self.quit_button(ui, rect);
         }
     }
 
@@ -348,8 +355,7 @@ impl Launcher {
     /// Search at the end of the top row of a phone's page below the top level.
     pub(super) fn phone_search(&mut self, ui: &mut Ui, top: f32) {
         let row = self.phone_top(ui, top);
-        let sense = sense(!ui.is_enabled());
-        self.search_button(ui, square(row.right(), row), false, sense);
+        self.search_button(ui, square(row.right(), row), false);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -481,7 +487,10 @@ impl Launcher {
                     ui.painter().galley(at, word, ink);
                 }
             });
-            focus_ring(ui, *slot, &response, radius::CONTROL);
+            // They stand closer to each other than a ring around one reaches.
+            if response.has_focus() {
+                focus_ring_inside(ui.painter(), *slot, radius::CONTROL);
+            }
             let response = if worded {
                 response
             } else {
@@ -491,7 +500,7 @@ impl Launcher {
                 self.go_place(ui, *place, commands);
             }
         }
-        self.bar_end_group(ui, bar, view, fit, (pcs, help, quit), blocked, commands);
+        self.bar_end_group(ui, bar, view, fit, (pcs, help, quit), commands);
     }
 
     /// The bar's end, laid out from its edge back and registered in reading order.
@@ -503,7 +512,6 @@ impl Launcher {
         view: &View<'_>,
         fit: Fit,
         (pcs, help, quit): (bool, bool, bool),
-        blocked: bool,
         commands: &mut Vec<Command>,
     ) {
         let mut end = bar.right();
@@ -532,17 +540,18 @@ impl Launcher {
                 bar.height()
             };
             let search = Rect::from_min_max(pos2(end - width, bar.top()), pos2(end, bar.bottom()));
-            self.search_button(ui, search, fit.field, sense(blocked));
-            self.pc_picker(ui, picker, view, sense(blocked));
+            self.search_in_bar = fit.field;
+            self.search_button(ui, search, fit.field);
+            self.pc_picker(ui, picker, view);
         }
         if let Some(rect) = help {
             let on = self.screen == Screen::Help;
-            if self.help_button(ui, rect, on, sense(blocked)) && !on {
+            if self.help_button(ui, rect, on) && !on {
                 self.go_destination(Screen::Help, commands);
             }
         }
         if let Some(rect) = quit {
-            self.quit_button(ui, rect, sense(blocked));
+            self.quit_button(ui, rect);
         }
     }
 

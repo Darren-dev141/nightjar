@@ -37,7 +37,7 @@ impl Launcher {
         if !settings.emulated_controller.is_empty()
             && !settings.emulated_controller.eq_ignore_ascii_case("auto")
         {
-            summary.push_str("  \u{b7}  ");
+            summary.push_str(" \u{b7} ");
             summary.push_str(crate::ui::settings::emulated_controller_name(
                 &settings.emulated_controller,
             ));
@@ -47,7 +47,7 @@ impl Launcher {
             .selected(kind)
             .and_then(|id| self.profiles.entries.iter().find(|p| p.id == id))
         {
-            summary.push_str("  \u{b7}  ");
+            summary.push_str(" \u{b7} ");
             summary.push_str(&profile.name);
         }
         for from in summary_sources(
@@ -55,7 +55,7 @@ impl Launcher {
             host.record.settings.as_ref(),
             own,
         ) {
-            summary.push_str("  \u{b7}  ");
+            summary.push_str(" \u{b7} ");
             summary.push_str(&from);
         }
         let scope = if own.is_some_and(|values| !values.is_empty()) {
@@ -73,13 +73,16 @@ impl Launcher {
             // The profile name and individual sources are already in the summary.
             None
         };
+        // Whose settings they are is the first to go where the line has no room.
+        let brief = scope.map(|_| summary.clone());
         if let Some(scope) = scope {
-            summary = format!("{scope}  ·  {summary}");
+            summary = format!("{scope} \u{b7} {summary}");
         }
         let mut rows = vec![GameRow {
             key: "settings".into(),
             label: tr("Stream settings").to_owned(),
             sub: Some((summary, *ON_SURFACE_VARIANT)),
+            brief,
             said: None,
             enabled: classic.is_some(),
             act: classic.map_or(RowAct::Nothing, |app| RowAct::Settings(app.clone())),
@@ -90,6 +93,7 @@ impl Launcher {
             key: "controller-editor".into(),
             label: tr("Controller").to_owned(),
             sub: Some((tr("Applies to every game").to_owned(), *ON_SURFACE_VARIANT)),
+            brief: None,
             said: Some(format!("{} \u{b7} {parts}", tr("Applies to every game"))),
             enabled: true,
             act: RowAct::ControllerEditor,
@@ -121,6 +125,7 @@ impl Launcher {
                 key: "profile".into(),
                 label: tr("Active profile").to_owned(),
                 sub: Some((name, *ON_SURFACE_VARIANT)),
+                brief: None,
                 said: None,
                 enabled: true,
                 act: RowAct::Profile { decided },
@@ -146,6 +151,7 @@ impl Launcher {
                     .to_owned(),
                     *ON_SURFACE_VARIANT,
                 )),
+                brief: None,
                 said: None,
                 enabled: true,
                 act: RowAct::QuitOnLeave {
@@ -166,6 +172,7 @@ impl Launcher {
                 key: "hide".into(),
                 label: tr("Hide game").to_owned(),
                 sub: None,
+                brief: None,
                 said: None,
                 enabled: true,
                 act: RowAct::Hide {
@@ -203,6 +210,7 @@ impl Launcher {
                 key: "input-only".into(),
                 label: tr("Input-only").to_owned(),
                 sub: Some((note, ink)),
+                brief: None,
                 said: None,
                 enabled: blocker.is_none() && state.can_play,
                 act: RowAct::InputOnly {
@@ -260,6 +268,7 @@ impl Launcher {
                 key: format!("copy:{}:{}", copy.host, copy.app_id),
                 label,
                 sub: Some((name, *ON_SURFACE_VARIANT)),
+                brief: None,
                 said: None,
                 enabled: true,
                 act: RowAct::Copy {
@@ -321,8 +330,15 @@ impl Launcher {
         let name_font = semibold(t::TYPE_BODY_SIZE);
         let label = set(&row.label, name_font, t::TYPE_BODY_LINE, ink, 2);
         let sub = row.sub.as_ref().map(|(words, ink)| {
-            let font = regular(t::TYPE_SUB_SIZE);
-            set(words, font, t::TYPE_SUB_LINE, *ink, usize::MAX)
+            let line = |words: &str| {
+                let font = regular(t::TYPE_SUB_SIZE);
+                set(words, font, t::TYPE_SUB_LINE, *ink, usize::MAX)
+            };
+            let whole = line(words);
+            match &row.brief {
+                Some(brief) if whole.rows.len() > 1 => line(brief),
+                _ => whole,
+            }
         });
         let words_h = label.size().y + sub.as_ref().map_or(0.0, |s| s.size().y + LINE_GAP);
         let least = if self.tv {

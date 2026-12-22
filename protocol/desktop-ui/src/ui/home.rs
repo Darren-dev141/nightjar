@@ -229,7 +229,9 @@ impl Launcher {
                 // The shelves take the stage's place under the bar until the first game is known.
                 ui.add_space(frame::bar_end(ui.ctx()) + space::S);
             } else {
-                self.empty_stage(ui, view, commands);
+                let _placed = self.no_games(ui, view, None, commands);
+                #[cfg(test)]
+                ui.data_mut(|d| d.insert_temp(hero::placed_id(), _placed));
             }
         }
         self.phone_row(ui, view, top);
@@ -496,7 +498,7 @@ impl Launcher {
                 row_gap: 0.0,
             }
         } else {
-            CoverGrid::on(ui, self.cover_widest(ui.ctx()))
+            CoverGrid::on(ui, self.grid_cover(ui.ctx()))
         };
         let height = if list {
             LIST_ROW_H

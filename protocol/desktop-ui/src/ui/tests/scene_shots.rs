@@ -12,8 +12,8 @@
 //! phone 393x852@2 night safe=47,34 idle | go home; wheel -200
 //! ```
 //!
-//! Looks are `night`, `day`, `oled` and `hc`. `art=cover` and `art=none` take the game on the stage its wide
-//! art and all of it, `long` gives it a long title, `idle` ends it, `empty` leaves the PC without games and
+//! Looks are `night`, `day`, `oled` and `hc`. `art=cover` and `art=none` take the game on the stage or on the
+//! page its wide art and all of it, `long` gives it a long title, `idle` ends it, `empty` leaves the PC without games and
 //! `work` lets it offer Work. `tv`, `touch` and `safe=<top>,<bottom>` are the device's.
 
 use super::*;
@@ -21,6 +21,8 @@ use crate::config::{Language, Theme};
 use crate::input_source::InputSource;
 use crate::ui::demo::{Page, Step, parse};
 use crate::ui::safe_area::{MobileContext, SafeAreaInsets, set_mobile_context};
+
+const LONG_TITLE: &str = "The Long Road Beyond the Northern Mountains: Anniversary Edition";
 
 /// One line of the list.
 #[derive(Debug)]
@@ -185,23 +187,35 @@ fn dressed(scene: &Scene) -> Frames {
     let Some(pc) = f.hosts.list.first_mut() else {
         return f;
     };
+    // The game the scene is about: the one whose page it opens, else the one on Home's stage.
     let running = pc.info.as_ref().map_or(0, |info| info.current_game);
+    let staged = if has("idle") || scene.steps.contains(&Step::Go(Page::Game)) {
+        crate::ui::demo::PLAYED_GAME as i32
+    } else {
+        running
+    };
     if scene.art != "wide" {
-        Arc::make_mut(&mut pc.hero_art).insert(running, Art::Missing);
+        Arc::make_mut(&mut pc.hero_art).insert(staged, Art::Missing);
     }
     if scene.art == "none" {
-        Arc::make_mut(&mut pc.art).insert(running, Art::Missing);
+        Arc::make_mut(&mut pc.art).insert(staged, Art::Missing);
     }
     if let Some(library) = pc.native.library.as_mut() {
         let library = Arc::make_mut(library);
         for game in &mut library.games {
-            if has("long") && game.app_id as i32 == running {
-                game.title =
-                    "The Long Road Beyond the Northern Mountains: Anniversary Edition".into();
+            if has("long") && game.app_id as i32 == staged {
+                game.title = LONG_TITLE.into();
             }
             game.running &= !has("idle");
         }
         library.revision.push_str("-scene");
+    }
+    if has("long") {
+        for recent in &mut f.l.recents {
+            if recent.app_id as i32 == staged {
+                recent.title = LONG_TITLE.into();
+            }
+        }
     }
     if has("idle")
         && let Some(info) = pc.info.as_mut()

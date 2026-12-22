@@ -2972,6 +2972,7 @@
 ["Print Screen", "Print Screen"]
 ["Num Lock", "Num Lock"]
 ["Scroll Lock", "Scroll Lock"]
+["No games here yet. Add them on the PC, then refresh.", "Burada henüz oyun yok. Bilgisayarda oyun ekleyin, sonra yenileyin."]
 ["HDR is off for this stream. {}", "HDR bu yayında kapalı. {}"]
 ["{} needs the GPU renderer, which has no HDR output here.", "{} için GPU oluşturucusu gerekir ve onun burada HDR çıkışı yok."]
 ["HDR10 is not available on this display.", "HDR10 bu ekranda kullanılamıyor."]

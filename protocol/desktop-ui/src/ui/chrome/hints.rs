@@ -23,6 +23,7 @@ impl Launcher {
 
     pub(in crate::ui) fn paint_hints(&self, page: &Ui, view: &View<'_>) {
         const BETWEEN: f32 = 24.0;
+        const CAP_GAP: f32 = 8.0;
         let ctx = page.ctx();
         let Some(up) = frame::hints_at(ctx) else {
             return;
@@ -44,7 +45,7 @@ impl Launcher {
             if pieces.is_empty() {
                 continue;
             }
-            x += glyphs::paint_hint(page, pos2(x, y), &pieces) + GAP;
+            x += glyphs::paint_hint(page, pos2(x, y), &pieces) + CAP_GAP;
             let word = page.painter().layout_no_wrap(
                 word.to_owned(),
                 regular(t::TYPE_CAPTION_SIZE),

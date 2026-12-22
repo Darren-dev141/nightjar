@@ -82,17 +82,17 @@ pub(super) fn count_chips(
     nightjar_policy::console::filters::recount_filters(chips, matching, hidden_count);
 }
 
-/// The places of `rows` lines of covers while the games are on their way, `captioned` as the covers
-/// that will land there are, `widest` at most as theirs are, under one chip of `words` with a
-/// spinner. A screen reader hears the words.
+/// The places of `rows` lines of covers while the games are on their way, `captioned` and at least
+/// `least` wide as the covers that will land there are, under one chip of `words` with a spinner. A
+/// screen reader hears the words.
 pub(in crate::ui) fn loading_covers(
     ui: &mut Ui,
     words: &str,
     rows: usize,
     captioned: bool,
-    widest: f32,
+    least: f32,
 ) {
-    let grid = CoverGrid::on(ui, widest);
+    let grid = CoverGrid::on(ui, least);
     let top = ui.cursor().min;
     let row_h = cover_height(grid.width) + caption_height(u8::from(captioned));
     ui.vertical(|ui| {
@@ -126,7 +126,7 @@ fn loading_chip(ui: &mut Ui, room: Rect, words: &str) {
         vec2(14.0 + 2.0 * R + 10.0 + words.size().x + 18.0, H),
     );
     let mut out = Vec::new();
-    glass::control(&mut out, ui.ctx(), rect, H / 2.0);
+    glass::control(&mut out, ui.ctx(), rect, design_tokens::RADIUS_CONTROL);
     ui.painter().extend(out);
     let spinning = Rect::from_min_size(
         pos2(rect.left() + 14.0, rect.center().y - R),

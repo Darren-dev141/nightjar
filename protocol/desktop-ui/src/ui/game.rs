@@ -49,6 +49,8 @@ struct GameRow {
     label: String,
     /// The line under the label, with its ink. It wraps rather than being cut.
     sub: Option<(String, Color32)>,
+    /// The part of that line that matters most, shown alone where all of it would wrap.
+    brief: Option<String>,
     /// What a screen reader gets instead of that line, where it says more.
     said: Option<String>,
     enabled: bool,
@@ -179,7 +181,7 @@ impl Launcher {
             space::XXL
         };
         let about = facts.is_some_and(about::says_something);
-        let beside = about && page.width() >= COLUMNS_FROM;
+        let beside = about && page.width() >= COLUMNS_FROM && !frame::is_narrow(ui.ctx());
         // iPhone Duo open and held sideways: a column at each side of its fold.
         let columns = safe_area::duo_columns(ui.ctx(), page.left(), page.right());
         let (left, right) = match columns {
@@ -203,7 +205,7 @@ impl Launcher {
                 .layout(Layout::top_down(Align::Min))
         };
         ui.scope_builder(room(left), |ui| {
-            ui.set_max_width(if beside { left.width() } else { ROWS_MOST });
+            ui.set_max_width(left.width().min(ROWS_MOST));
             column_heading(ui, tr("Stream & controls"));
             let rows = self.game_rows(host, source, game, &state, &sources);
             self.paint_rows(ui, &rows, host, commands);

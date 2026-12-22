@@ -185,26 +185,27 @@ fn rating(ui: &mut Ui, score: u8, who: &str, count: Option<String>) {
 
 pub(super) fn show(ui: &mut Ui, facts: &Facts, tv: bool) {
     let heading = column_heading(ui, tr("About"));
-    let source = ui.painter().layout_no_wrap(
-        "IGDB.com".to_owned(),
-        regular(t::TYPE_CAPTION_SIZE),
-        *OUTLINE,
-    );
+    let quiet = *ON_SURFACE_VARIANT;
+    let font = regular(t::TYPE_CAPTION_SIZE);
+    let source = ui
+        .painter()
+        .layout_no_wrap("IGDB.com".to_owned(), font, quiet);
     let at = pos2(
         heading.right() - source.size().x,
         heading.center().y - source.size().y / 2.0,
     );
-    ui.painter().galley(at, source, *OUTLINE);
+    ui.painter().galley(at, source, quiet);
     let room = ui.available_width();
     let mut between = 0.0;
     if let Some(summary) = filled(facts.summary.as_ref()) {
         let ink = *ON_SURFACE;
         let font = regular(t::TYPE_BODY_SIZE);
         let mut job = words(summary, font, t::TYPE_BODY_LINE, ink, room.min(TEXT_MOST));
-        job.wrap.max_rows = if tv { 3 } else { 8 };
+        // A TV keeps the facts in sight under it.
+        job.wrap.max_rows = if tv { 2 } else { 8 };
         job.wrap.overflow_character = Some('\u{2026}');
-        let galley = ui.painter().layout_job(job);
-        let cut = galley.elided;
+        let galley = cut_after_a_word(ui, job);
+        let cut = galley.text() != summary;
         let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, summary));
         ui.painter().galley(rect.min, galley, ink);

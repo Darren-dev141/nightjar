@@ -2972,6 +2972,7 @@
 ["Print Screen", "Stamp"]
 ["Num Lock", "Bloc Num"]
 ["Scroll Lock", "Bloc Scorr"]
+["No games here yet. Add them on the PC, then refresh.", "Qui non ci sono ancora giochi. Aggiungili sul PC, poi aggiorna."]
 ["HDR is off for this stream. {}", "L’HDR è disattivato per questo stream. {}"]
 ["{} needs the GPU renderer, which has no HDR output here.", "{} richiede il renderer GPU, che qui non ha un’uscita HDR."]
 ["HDR10 is not available on this display.", "L’HDR10 non è disponibile su questo schermo."]
