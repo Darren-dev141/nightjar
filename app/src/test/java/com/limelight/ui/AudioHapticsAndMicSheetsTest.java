@@ -43,11 +43,8 @@ public class AudioHapticsAndMicSheetsTest {
                 offers, null, Collections.emptyMap(), Collections.emptySet());
 
         assertEquals(ControlCenterModel.AUDIO, dock.moduleOf("audio_haptics"));
-        assertEquals(ControlCenterModel.AUDIO, dock.tabOf("audio_haptics"));
         assertEquals(ControlCenterModel.AUDIO, dock.moduleOf("mic_input_device"));
-        assertEquals(ControlCenterModel.AUDIO, dock.tabOf("mic_input_device"));
         assertEquals(ControlCenterModel.CONTROLLER, dock.moduleOf("waveform_haptics"));
-        assertEquals(ControlCenterModel.CONTROLS_PC, dock.tabOf("waveform_haptics"));
     }
 
     @Test

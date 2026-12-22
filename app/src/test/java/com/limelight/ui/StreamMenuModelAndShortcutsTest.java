@@ -131,7 +131,7 @@ public class StreamMenuModelAndShortcutsTest {
             assertEquals(Arrays.asList(OVERLAY), chosen);
             chosen.clear();
             // LB was turned off, so Shortcuts keeps no cap and LB does nothing; RB defaulted to Overlay and still runs it.
-            assertNull(((TileGrid.Tile) menu.reveal(SHORTCUTS)).hotkey());
+            assertNull(((MenuRow) menu.reveal(SHORTCUTS)).hotkey());
             press(menu, KeyEvent.KEYCODE_BUTTON_L1);
             assertEquals(ControlCenterModel.QUICK, menu.module());
             assertTrue(chosen.isEmpty());
@@ -139,7 +139,7 @@ public class StreamMenuModelAndShortcutsTest {
             assertEquals(ControlCenterModel.QUICK, menu.module());
             assertEquals(Arrays.asList(OVERLAY), chosen);
             chosen.clear();
-            // LT/RT step the 4-pill top tab bar directly without firing tile hotkeys.
+            // LT/RT step through the modules without firing tile hotkeys.
             press(menu, KeyEvent.KEYCODE_BUTTON_R2);
             assertEquals(ControlCenterModel.PICTURE, menu.module());
             assertTrue(chosen.isEmpty());
@@ -189,14 +189,14 @@ public class StreamMenuModelAndShortcutsTest {
                     assertTrue("the cards scroll", inScroll(view));
                 }
             }
-            // Y, X, LB and RB are all card hotkeys (issue #245); LT/RT step the 4-pill top tab bar.
+            // Y, X, LB and RB are all card hotkeys (issue #245); LT/RT step through the modules.
             assertEquals("Y", ((TileGrid.Tile) menu.reveal(KEYBOARD)).hotkey());
             assertFalse("An action carries no state", menu.row(KEYBOARD).isCheckable());
             assertEquals("X", ((TileGrid.Tile) menu.reveal(CONTROLLER_MOUSE)).hotkey());
             assertTrue("A switch carries its state", menu.row(CONTROLLER_MOUSE).isCheckable());
             assertEquals("RB", ((TileGrid.Tile) menu.reveal(OVERLAY)).hotkey());
             assertNull(((TileGrid.Tile) menu.reveal(PC_KEYBOARD)).hotkey());
-            assertEquals("LB", ((TileGrid.Tile) menu.reveal(SHORTCUTS)).hotkey());
+            assertEquals("LB", ((MenuRow) menu.reveal(SHORTCUTS)).hotkey());
             // Quick has one entry for the library regardless of how many chords are saved.
             assertEquals(ControlCenterModel.QUICK, menu.module());
             assertTrue(cards(menu, StreamMenuModel.Cell.Kind.SHORTCUT).isEmpty());
@@ -286,7 +286,7 @@ public class StreamMenuModelAndShortcutsTest {
                 assertEquals(activity.getString(R.string.stream_tile_return), menu.sheet().primary().getText().toString());
 
                 com.google.android.material.button.MaterialButton end = menu.reveal(END_HOST_SESSION);
-                assertEquals(ControlCenterModel.CONTROLS_PC, menu.module());
+                assertEquals(ControlCenterModel.POWER, menu.module());
                 assertEquals(StreamMenu.Page.MAIN, menu.page());
                 assertNotSame("a row of the page, not a way out", footer, end.getParent());
                 assertTrue("it scrolls with its page", inScroll(end));

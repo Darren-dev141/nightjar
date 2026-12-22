@@ -345,10 +345,10 @@ final class StreamMenuCatalog {
         return items;
     }
 
-    // The model's cells that say something about the stream read better as rows with their value than as one more tile.
+    // The model's cells that lead to a page of their own, or say something about the stream, are rows and not one more tile.
     static boolean isStatusRow(String id) {
         return id.equals(id(Item.BITRATE)) || id.equals(id(Item.RATE_CHANGE))
-                || id.equals(id(Item.OVERLAY_PAGE)) || id.equals(id(Item.NATIVE_PAGE));
+                || id.equals(id(Item.OVERLAY_PAGE)) || id.equals(id(Item.NATIVE_PAGE)) || id.equals(id(Item.SHORTCUTS));
     }
 
     static int heading(Page target, Options o) {
@@ -493,19 +493,22 @@ final class StreamMenuCatalog {
         return null;
     }
 
-    // A choice of several: a check on the chosen one, announced as selected.
-    static void markChoice(MaterialButton button, boolean chosen) {
-        if (!chosen) {
-            button.setIconTint(android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
-        }
-        ViewCompat.setStateDescription(button, button.getContext().getString(chosen ?
-                R.string.stream_choice_selected : R.string.stream_choice_not_selected));
-    }
-
-    // A non-QUICK boolean switch row keeps its own feature icon visible while exposing selected state (T9-18).
+    // A switch of a sheet says its state as selected (T9-18).
     static void markToggleRow(MaterialButton button, boolean checked) {
         button.setSelected(checked);
         ViewCompat.setStateDescription(button, button.getContext().getString(checked ?
                 R.string.stream_choice_selected : R.string.stream_choice_not_selected));
+    }
+
+    /** Whether a row leads somewhere: a page, a dialog or a screen. The others act where they stand and have no chevron. */
+    static boolean leadsOn(Item item) {
+        switch (item) {
+            case MOUSE_CURSOR: case KEYBOARD_KEYS: case MIC_BUTTON: case MENU_BUTTON: case FLIP_SCREEN: case ZOOM_RESET:
+            case PICTURE_IN_PICTURE: case IMAGE_CLIPBOARD_SEND: case IMAGE_CLIPBOARD_RECEIVE: case RECONNECT:
+            case NATIVE_RESUME: case DISCONNECT: case END_HOST_SESSION: case CLOSE_GAME: case QUIT_GAME: case OVERLAY_COPY:
+                return false;
+            default:
+                return true;
+        }
     }
 }
