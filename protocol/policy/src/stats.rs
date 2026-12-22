@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 
 use serde_json::Value;
 
+use crate::channel_scan::{Beat, ChannelScan};
 use crate::trace::{Args, Subject};
 
 /// One stats tick, passed by reference to every controller and the stream doctor. A measurement
@@ -173,6 +174,7 @@ pub struct LateFrames {
     /// The host sends timing reports: frames wait for theirs.
     reports: bool,
     count: u32,
+    scan: ChannelScan,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -278,6 +280,8 @@ impl LateFrames {
                     (frame.receive_us - last.receive_us) as i64 - host_us as i64 - host_step_us;
                 if late_us >= 0 && late_us as u64 >= late_threshold_us(frame.fps) {
                     self.count += 1;
+                    let late_us = late_us as u64;
+                    self.scan.stall(frame.receive_us - late_us, late_us);
                 }
             }
         }
@@ -288,7 +292,15 @@ impl LateFrames {
     /// arrivals' clock, first judges the frames that waited [`REPORT_WAIT_US`] for a report.
     pub fn tick(&mut self, now_us: Option<u64>) -> u32 {
         self.settle(now_us);
+        if let Some(now_us) = now_us.or(self.last.map(|last| last.receive_us)) {
+            self.scan.tick(now_us);
+        }
         std::mem::take(&mut self.count)
+    }
+
+    /// The beat of an access point that keeps leaving its Wi-Fi channel, once it is certain.
+    pub fn channel_scan(&self) -> Option<Beat> {
+        self.scan.found()
     }
 
     /// Forgets every frame and report, as when the stream changes mode.
