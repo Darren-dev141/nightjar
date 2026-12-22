@@ -50,4 +50,13 @@
     <string name="stick_calibration_right_stick">右摇杆</string>
     <string name="radial_wheel_screenshot">截图</string>
     <string name="radial_wheel_unavailable">不可用</string>
+    <string name="wheel_places_title">轮盘上的位置</string>
+    <string name="wheel_places_summary">选择八个位置各放什么：轮盘操作、Alt+Tab 等内置快捷键、控制中心磁贴、已保存的快捷键，或留空。</string>
+    <string name="wheel_places_help">选择一个位置，然后选择它执行的操作。“断开连接”和“退出游戏”总会先倒计时两秒，期间仍可取消。</string>
+    <string name="wheel_places_last_way_out">轮盘始终保留一个位置给控制中心或断开连接。</string>
+    <string name="wheel_places_windows">Windows 推荐布局</string>
+    <string name="wheel_places_actions">轮盘操作</string>
+    <string name="wheel_places_built_in">内置快捷键</string>
+    <string name="wheel_place_top">顶部</string>
+    <string name="wheel_place_bottom">底部</string>
 </resources>

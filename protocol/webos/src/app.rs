@@ -138,6 +138,13 @@ pub enum Event {
         uuid: String,
         result: Result<(), String>,
     },
+    /// Update now was sent for the game `title`; true when its `store` was asked.
+    GameUpdate {
+        uuid: String,
+        store: String,
+        title: String,
+        result: Result<bool, String>,
+    },
     /// A detached native session action completed on the PC; refresh host state and game list.
     RefreshHost {
         uuid: String,

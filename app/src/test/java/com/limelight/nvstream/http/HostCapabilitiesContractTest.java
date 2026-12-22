@@ -105,6 +105,7 @@ public class HostCapabilitiesContractTest {
             case CHACHA_CIPHER: return "chacha_cipher";
             case AEAD_AUDIO: return "aead_audio";
             case ACKED_LTR: return "acked_ltr";
+            case INPUT_REPEAT: return "input_repeat";
             case HDR_CALIBRATION: return "hdr_calibration";
             case GAMEPAD_OVERRIDE: return "gamepad_override";
             case WORKSTATION_WORKSPACES: return "workstation_workspaces";
@@ -115,6 +116,7 @@ public class HostCapabilitiesContractTest {
             case MONITOR_SWITCH: return "monitor_switch";
             case DVR_DOWNLOAD: return "dvr_download";
             case WORKSTATION_AGENT: return "workstation_agent";
+            case GAME_UPDATES: return "game_updates";
             default: return null;
         }
     }

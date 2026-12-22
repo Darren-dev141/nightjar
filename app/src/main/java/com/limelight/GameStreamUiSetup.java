@@ -244,10 +244,9 @@ final class GameStreamUiSetup {
         }
 
         ConnectivityManager connMgr = (ConnectivityManager) game.getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (connMgr.isActiveNetworkMetered() && !game.prefConfig.disableWarnings) {
-            String metered = com.limelight.preferences.MeteredNotice.take(game, game.prefConfig);
-            if (metered != null) game.messages.alert(metered, Toast.LENGTH_LONG);
-        }
+        String metered = com.limelight.preferences.MeteredNotice.take(
+                game, game.prefConfig, connMgr.isActiveNetworkMetered());
+        if (metered != null) game.messages.alert(metered, Toast.LENGTH_LONG);
 
         game.pcName = game.getIntent().getStringExtra(Game.EXTRA_PC_NAME);
         String host = game.getIntent().getStringExtra(Game.EXTRA_HOST);
@@ -418,6 +417,7 @@ final class GameStreamUiSetup {
                 : (game.desiredRefreshRate = game.getWindowManager().getDefaultDisplay().getRefreshRate());
         int chosenFrameRate = conn.streamFrameRate(displayRefreshRate);
         if (mediaStream && game.decoderRenderer.applyOutputPacingFallback()
+                && !game.decoderRenderer.willHoldForExternalDisplay(chosenFrameRate, displayRefreshRate)
                 && game.prefConfig.videoFormat != PreferenceConfiguration.FormatOption.FORCE_PYROWAVE) {
             game.messages.note(game.getString(R.string.desktop_pacing_fallback));
         }
@@ -485,6 +485,7 @@ final class GameStreamUiSetup {
                 game.getApplicationContext().createConfigurationContext(game.getResources().getConfiguration()),
                 new ComputerDetails.AddressTuple(host, port), httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(game), serverCert);
+        game.conn.prefetch();
         // From here the stream (connecting) counts as active for the decoder benchmark's
         // deferral, and a call on this device gets the lifecycle's audio/mic watch.
         if (mediaStream) DecoderBenchmark.setStreamActive(game, true);
@@ -499,6 +500,10 @@ final class GameStreamUiSetup {
         game.physicalControllerConnected = game.controllerHandler.hasExternalControllers();
         if (DualScreen.isSecond(game.getIntent())) game.controllerHandler.stop();
         game.controllerHandler.setRadialWheelHost(game.radialWheel);
+        game.controllerHandler.setPadShortcutHost(new ControllerHandler.PadShortcutHost() {
+            @Override public boolean takesPadShortcuts() { return game.keyboardInput.takesPadShortcuts(); }
+            @Override public void sendPadShortcut(int[] keys) { game.keyboardInput.sendPadShortcut(keys); }
+        });
         game.conn.setControllerPreparation(game.controllerHandler::prepareControllersForLaunch);
         game.videoOutput.updateInputPollingRate();
         ((android.hardware.display.DisplayManager) game.getSystemService(Context.DISPLAY_SERVICE))

@@ -7,6 +7,7 @@ use super::native_api::PREFIX;
 use super::native_api::audio::{Audio, AudioWrite};
 use super::native_api::capabilities::Capabilities;
 use super::native_api::error::ErrorBody;
+use super::native_api::library::{UpdateReply, UpdateRequest};
 use super::native_api::monitor_switch::{StreamDisplaysResponse, SwitchDisplayRequest};
 use super::native_api::privacy_curtain::{
     PrivacyCurtainMode, PrivacyCurtainStatus, PrivacyCurtainToggleRequest,
@@ -138,6 +139,22 @@ impl HostClient {
             ACTION_READ_TIMEOUT,
         )?;
         parse_added(&value, game_id).map_err(Error::Malformed)
+    }
+
+    /// Asks the game's store on the PC to update it, without a stream
+    /// (`POST /api/native/v1/library/update`). Only with `Feature::GameUpdates`. The library says
+    /// when the store has taken it up.
+    pub fn update_game(&self, install_id: &str) -> Result<UpdateReply, Error> {
+        let body = serde_json::to_vec(&UpdateRequest {
+            install_id: install_id.to_owned(),
+        })
+        .map_err(|e| Error::InvalidArgument(format!("game update: {e}")))?;
+        self.native(
+            "library/update",
+            Some(&body),
+            MAX_JSON_BYTES,
+            ACTION_READ_TIMEOUT,
+        )
     }
 
     /// The session and the actions this device may run.

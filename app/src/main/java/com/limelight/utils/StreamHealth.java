@@ -45,6 +45,8 @@ public final class StreamHealth {
          * finding judges it when known; display wait (displayP95Ms) ends at Nightjar's hand-off.
          */
         public final float screenP95Ms;
+        /** The router keeps leaving its channel ({@link LateFrames#channelScan}), null when it does not. */
+        public final ChannelScan.Beat channelScan;
         public Sample(long atMs, boolean fresh, int fps, float lossPercent, float jitterMs,
                       float decodeMs, float hostP95Ms, float displayP95Ms,
                       float receivedFps, float releasedFps, float shownFps, int thermal,
@@ -63,6 +65,14 @@ public final class StreamHealth {
                       float decodeMs, float hostP95Ms, float displayP95Ms,
                       float receivedFps, float releasedFps, float shownFps, int thermal,
                       boolean hostIncludesSend, int lateFrames, float screenP95Ms) {
+            this(atMs, fresh, fps, lossPercent, jitterMs, decodeMs, hostP95Ms, displayP95Ms, receivedFps,
+                    releasedFps, shownFps, thermal, hostIncludesSend, lateFrames, screenP95Ms, null);
+        }
+        public Sample(long atMs, boolean fresh, int fps, float lossPercent, float jitterMs,
+                      float decodeMs, float hostP95Ms, float displayP95Ms,
+                      float receivedFps, float releasedFps, float shownFps, int thermal,
+                      boolean hostIncludesSend, int lateFrames, float screenP95Ms, ChannelScan.Beat channelScan) {
+            this.channelScan = channelScan;
             this.lateFrames = lateFrames;
             this.screenP95Ms = screenP95Ms;
             this.atMs = atMs;
@@ -93,9 +103,12 @@ public final class StreamHealth {
         public final boolean hostIncludesSend;
         /** Counted samples with late frames, the evidence of BURSTS. */
         public final int lateSamples;
+        /** The router keeps leaving its Wi-Fi channel, as of the last sample; null when it does not. */
+        public final ChannelScan.Beat channelScan;
         private Report(List<Finding> findings, int samples, boolean recent, float loss,
                        float decode, float host, float display, int stalls, long stallPeriodMs,
-                       boolean hostIncludesSend, int lateSamples) {
+                       boolean hostIncludesSend, int lateSamples, ChannelScan.Beat channelScan) {
+            this.channelScan = channelScan;
             this.findings = Collections.unmodifiableList(findings);
             this.lateSamples = lateSamples;
             this.samples = samples;
@@ -197,10 +210,11 @@ public final class StreamHealth {
             if ((burst ? burstVotes : votes[finding.ordinal()]) >= (burst ? bursts : 2)) findings.add(finding);
         }
         // A rhythm spans minutes, so it stands on its own rather than on the last 30 seconds.
-        if (stallPeriodMs > 0) findings.add(Finding.PERIODIC);
+        ChannelScan.Beat channelScan = samples.isEmpty() ? null : samples.getLast().channelScan;
+        if (stallPeriodMs > 0 || channelScan != null) findings.add(Finding.PERIODIC);
         boolean recent = !samples.isEmpty() && samples.getLast().fresh && nowMs - samples.getLast().atMs <= 2500;
         return new Report(findings, valid, recent, loss, decode, host, display, stallCount, stallPeriodMs,
-                hostIncludesSend, votes[Finding.BURSTS.ordinal()]);
+                hostIncludesSend, votes[Finding.BURSTS.ordinal()], channelScan);
     }
 
     private static boolean valid(float value) { return Float.isFinite(value) && value >= 0; }

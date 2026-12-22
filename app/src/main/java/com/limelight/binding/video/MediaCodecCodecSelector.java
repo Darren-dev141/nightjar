@@ -699,11 +699,13 @@ final class MediaCodecCodecSelector {
     }
 
     void setAnnouncedHdrFormat(int format) {
-        r.announcedHdrFormat = format & ~HdrFormatPolicy.DV_81_FULL_RANGE;
+        r.announcedHdrFormat = format & ~(HdrFormatPolicy.DV_81_FULL_RANGE | HdrFormatPolicy.PACKED_HDR10_PLUS);
+        r.packedHdr10Plus = (format & HdrFormatPolicy.PACKED_HDR10_PLUS) != 0;
         r.dolbyVisionFullRange = (format & HdrFormatPolicy.DV_81_FULL_RANGE) != 0;
         r.dolbyVisionFailed = false;
         if (format != 0) LimeLog.info("HDR format announced: " + HdrFormatPolicy.name(r.announcedHdrFormat) +
-                (r.dolbyVisionFullRange ? " full range" : ""));
+                (r.dolbyVisionFullRange ? " full range" : "") +
+                (r.packedHdr10Plus ? ", HDR10+ with packed 4:4:4" : ""));
     }
 
     MediaCodecInfo dolbyVisionDecoderForStream() {

@@ -2334,6 +2334,7 @@ fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -2512,6 +2513,7 @@ fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -2858,6 +2860,7 @@ fn verify_detached_cancellation(cancel_before_disconnect: bool) {
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -3431,6 +3434,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -3886,6 +3890,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -4128,6 +4133,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -4382,6 +4388,7 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
         &record,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(resumed);
@@ -4603,6 +4610,7 @@ fn presentation_switch_keeps_stable_presentation_and_latest_continuity_tuple() {
         &record,
         &client,
         FakeWindowBackend::default(),
+        false,
     )
     .err()
     .expect("retired token must be rejected");
@@ -4689,6 +4697,7 @@ fn detached_resume_keeps_selection_history_without_a_transfer_and_rejects_retire
         &record,
         &client,
         FakeWindowBackend::default(),
+        false,
     );
     assert_eq!(
         result.err().as_deref(),
@@ -4814,6 +4823,7 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
         &rec_b,
         &client_id,
         FakeWindowBackend::default(),
+        false,
     )
     .unwrap();
     assert!(!resumed);
@@ -5662,6 +5672,174 @@ fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_co
     server_thread.join().unwrap();
 }
 
+/// The device's clipboard. It is refused `busy` more times, as while another app has it open.
+#[derive(Default)]
+struct BusyClipboard {
+    text: String,
+    changes: u64,
+    busy: std::cell::Cell<u32>,
+}
+
+impl BusyClipboard {
+    fn copied_elsewhere(&mut self, text: String, busy: u32) {
+        self.text = text;
+        self.changes += 1;
+        self.busy.set(busy);
+    }
+
+    fn open(&self) -> Result<(), String> {
+        let Some(left) = self.busy.get().checked_sub(1) else {
+            return Ok(());
+        };
+        self.busy.set(left);
+        Err("busy".into())
+    }
+}
+
+impl WorkClipboardBackend for BusyClipboard {
+    fn get_text(&self) -> Result<Option<String>, String> {
+        self.open()?;
+        Ok(Some(self.text.clone()))
+    }
+    fn set_text(&mut self, text: &str) -> Result<(), String> {
+        self.open()?;
+        self.text = text.to_owned();
+        Ok(())
+    }
+    fn local_change_seq(&self) -> u64 {
+        self.changes
+    }
+}
+
+#[test]
+fn a_copy_from_another_app_reaches_work_when_its_window_has_the_focus_again() {
+    use std::time::Duration;
+
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
+    let ticket = test_ticket_on(server.port());
+    let record = test_record(server_id.certificate_pem());
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    let (arrived_tx, arrived) = std::sync::mpsc::channel::<String>();
+
+    let server_thread = std::thread::spawn(move || {
+        let mut transport = server
+            .accept_transport(&token, generation, Duration::from_secs(5))
+            .expect("accept");
+        let track = sample_video_track(10, 1280, 720);
+        let _ = server_accept_video_bind(&mut transport, &token, generation, [1; 16], &[track]);
+        let mut clipboard = None;
+        let mut id = 1u8;
+        while let Ok(raw) = transport.receive() {
+            if raw.starts_with(b"RWBN") {
+                id += 1;
+                transport
+                    .respond(|srv, raw, send| -> Result<(), WireError> {
+                        let kind = raw.get(5).copied();
+                        let verified = srv.receive(&token, generation, raw)?;
+                        match kind {
+                            Some(5 | 6) => {
+                                let track = sample_video_track(10, 1280, 720);
+                                let (_, reply) = verified.video([id; 16], &[track], &[], None)?;
+                                send_reply(send, &reply)
+                            }
+                            Some(3 | 9) => {
+                                let access = ClipboardAccess {
+                                    read: true,
+                                    write: true,
+                                    ..Default::default()
+                                };
+                                let (channel, reply) = verified.clipboard([id; 16], access)?;
+                                clipboard = Some(channel);
+                                send_reply(send, &reply)
+                            }
+                            _ => {
+                                let (_, reply) = verified.input([id; 16])?;
+                                send_reply(send, &reply)
+                            }
+                        }
+                    })
+                    .expect("answer a request");
+            } else if raw.starts_with(b"RWCB") {
+                let channel = clipboard.as_mut().expect("bound clipboard");
+                let copy = channel.open(&raw).expect("open copy");
+                let Item::Text(text) = &copy else {
+                    panic!("expected text");
+                };
+                arrived_tx.send(text.clone()).unwrap();
+            }
+        }
+    });
+
+    let mut rt = WorkSessionRuntime::connect_from_ticket(
+        1,
+        ticket,
+        &record,
+        &client_id,
+        FakeWindowBackend::default(),
+    )
+    .unwrap();
+    let mut sink = NoopVideoSink::default();
+    drain_video_bind(&mut rt, &mut sink);
+    rt.switch_presentation(PresentationMode::AppWindows);
+    rt.sync_clipboard_grant(ClipboardAccess {
+        read: true,
+        write: true,
+        ..Default::default()
+    });
+    let mut os = BusyClipboard::default();
+    os.copied_elsewhere("from before the session".into(), 0);
+    poll_while(&mut rt, &mut sink, |rt| rt.routes.clipboard.is_none());
+    for _ in 0..3 {
+        rt.sync_clipboard_with_os(&mut os, false);
+    }
+
+    let app = sample_surface(10, SurfaceKind::Application, None);
+    for round in 0..20 {
+        let _ = rt.handle_focus_loss(&mut sink);
+        let copy = format!("copy {round}");
+        os.copied_elsewhere(copy.clone(), round % 3);
+        for _ in 0..3 {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            rt.sync_clipboard_with_os(&mut os, false);
+        }
+        assert!(arrived.try_recv().is_err(), "nothing leaves without focus");
+        rt.handle_window_focus(app.key);
+        let mut got = None;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while got.is_none() && Instant::now() < deadline {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            rt.sync_clipboard_with_os(&mut os, false);
+            got = arrived.try_recv().ok();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(got.as_deref(), Some(copy.as_str()), "round {round}");
+    }
+    // Everything arrived once.
+    for _ in 0..5 {
+        rt.sync_clipboard_with_os(&mut os, false);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(arrived.try_recv().is_err());
+
+    // A copy from Work waits for a busy clipboard too.
+    let revision = rt.media_clipboard().current_revision();
+    rt.media_clipboard_mut()
+        .accept_remote_item(revision, Item::Text("from Work".into()))
+        .unwrap();
+    os.busy.set(2);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while os.text != "from Work" && Instant::now() < deadline {
+        rt.sync_clipboard_with_os(&mut os, false);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(os.text, "from Work");
+
+    let _ = rt.handle_disconnect(&mut sink);
+    server_thread.join().unwrap();
+}
+
 #[test]
 fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
     use nightjar_desktop_media::workstation::audio::{NoopWorkMicSource, WORK_MIC_BLOCK_SAMPLES};
@@ -5760,23 +5938,6 @@ fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
     );
 
     server_thread.join().unwrap();
-}
-
-#[test]
-fn keyframe_requests_slow_down_while_a_window_keeps_failing() {
-    let start = Instant::now();
-    let after = |secs| start + Duration::from_secs(secs);
-    let secs = |n| Some(Duration::from_secs(n));
-    assert_eq!(next_keyframe_wait(None, start), secs(1));
-    let mut last = (start, Duration::from_secs(1));
-    let early = last.0 + last.1 - Duration::from_millis(1);
-    assert_eq!(next_keyframe_wait(Some(last), early), None);
-    for (at, wait) in [(1, 2), (3, 4), (7, 8), (15, 16), (31, 30), (61, 30)] {
-        assert_eq!(next_keyframe_wait(Some(last), after(at)), secs(wait));
-        last = (after(at), Duration::from_secs(wait));
-    }
-    // A failure long after the last request starts over.
-    assert_eq!(next_keyframe_wait(Some(last), after(61 + 120)), secs(1));
 }
 
 /// Refuses the next pictures like a decoder that lost its reference.
@@ -5914,7 +6075,7 @@ fn a_refused_picture_requests_a_keyframe_at_most_once_a_second_and_only_for_a_vi
         let _ = rt.poll_channels_or_teardown(&mut sink);
     }
     assert!(rt.media_video().needs_idr(surface));
-    assert!(rt.has_input_route() && rt.keyframe_request.is_none());
+    assert!(rt.has_input_route() && rt.video_revision == 1 && !rt.pending_video_negotiation());
 
     // Once it is back, the first request goes out. Its keyframe is refused too.
     rt.windows.set_local_minimized(surface, false);
@@ -5937,6 +6098,214 @@ fn a_refused_picture_requests_a_keyframe_at_most_once_a_second_and_only_for_a_vi
     let requests = host.join().unwrap();
     assert_eq!(requests.len(), 2, "one request for each refused picture");
     assert!(requests[1] - requests[0] >= Duration::from_millis(900));
+}
+
+#[test]
+fn work_without_a_window_says_so_and_shows_the_next_one() {
+    const HEVC_IDR: &[u8] =
+        include_bytes!("../../../../desktop-media/tests/fixtures/hevc-420-8.bin");
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
+    let ticket = test_ticket_on(server.port());
+    let record = test_record(server_id.certificate_pem());
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+
+    // The only window closes. The next one opens after two refused requests.
+    let host = std::thread::spawn(move || {
+        let mut transport = server
+            .accept_transport(&token, generation, Duration::from_secs(5))
+            .expect("accept");
+        let mut asked = Vec::new();
+        while let Ok(raw) = transport.receive() {
+            if !raw.starts_with(b"RWBN") {
+                continue;
+            }
+            let video = matches!(raw.get(5), Some(5 | 6));
+            if video {
+                asked.push(Instant::now());
+            }
+            if !video || !matches!(asked.len(), 1 | 4) {
+                let _ = transport.respond(|srv, req_raw, _| -> Result<(), WireError> {
+                    let _ = srv.receive(&token, generation, req_raw)?;
+                    Err(WireError::Denied)
+                });
+                continue;
+            }
+            let mut track = sample_video_track(10, 1280, 720);
+            track.incarnation = asked.len() as u64;
+            let key = transport
+                .respond(|srv, req_raw, send| -> Result<[u8; 16], WireError> {
+                    let (streams, reply) = srv.receive(&token, generation, req_raw)?.video(
+                        [0xD1; 16],
+                        &[track],
+                        &[],
+                        None,
+                    )?;
+                    let key = *streams[0].key;
+                    send_reply(send, &reply)?;
+                    Ok(key)
+                })
+                .expect("accept video request");
+            for rec in test_aes_gcm::build_rwvd_idr_records(
+                generation,
+                track.window,
+                track.incarnation,
+                &key,
+                1,
+                HEVC_IDR,
+            ) {
+                transport.send(&rec).unwrap();
+            }
+            if asked.len() == 1 {
+                let mut record = b"RWVD\x01\0\0\0".to_vec();
+                for id in [generation, track.window, track.incarnation] {
+                    record.extend_from_slice(&id.to_le_bytes());
+                }
+                record.extend_from_slice(&nightjar_core::work_video::end_of_track(&key, &track));
+                transport.send(&record).unwrap();
+            }
+        }
+        asked
+    });
+
+    let mut rt = WorkSessionRuntime::connect(
+        1,
+        ticket,
+        &record,
+        &client_id,
+        FakeWindowBackend::default(),
+        true,
+    )
+    .unwrap();
+    let mut sink = NoopVideoSink::default();
+    let mut notices = Vec::new();
+    let mut states = vec![false];
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while sink.presented_count < 2 && Instant::now() < deadline {
+        rt.poll_channels_or_teardown(&mut sink)
+            .unwrap_or_else(|_| panic!("the connection stays"));
+        notices.extend(rt.take_video_negotiation_notice());
+        if states.last() != Some(&rt.no_window_open()) {
+            states.push(rt.no_window_open());
+            assert_eq!(
+                rt.windows.surface_count(),
+                1,
+                "the window stays for the message"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(sink.presented_count, 2, "the next window shows by itself");
+    assert_eq!(states, [false, true, false]);
+    assert!(notices.is_empty(), "{notices:?}");
+    assert!(rt.is_active() && rt.video_negotiation_error().is_none());
+    drop(rt);
+
+    let asked = host.join().unwrap();
+    assert_eq!(asked.len(), 4);
+    for (earlier, later) in [(1, 2), (2, 3)] {
+        let wait = asked[later] - asked[earlier];
+        assert!(wait >= Duration::from_millis(900), "{wait:?}");
+    }
+}
+
+#[test]
+fn a_window_the_host_stopped_is_asked_for_again_and_reported_if_it_keeps_failing() {
+    const HEVC_IDR: &[u8] =
+        include_bytes!("../../../../desktop-media/tests/fixtures/hevc-420-8.bin");
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
+    let ticket = test_ticket_on(server.port());
+    let record = test_record(server_id.certificate_pem());
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+
+    // The window fails right after each of the first three layouts.
+    let host =
+        std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept");
+            let mut layouts = 0u8;
+            while let Ok(raw) = transport.receive() {
+                if !raw.starts_with(b"RWBN") {
+                    continue;
+                }
+                if !matches!(raw.get(5), Some(5 | 6)) {
+                    let _ = transport.respond(|srv, req_raw, _| -> Result<(), WireError> {
+                        let _ = srv.receive(&token, generation, req_raw)?;
+                        Err(WireError::Denied)
+                    });
+                    continue;
+                }
+                assert_eq!(raw[6] & 2, 2, "every request asks to hear about the end");
+                layouts += 1;
+                let mut track = sample_video_track(10, 1280, 720);
+                track.incarnation = u64::from(layouts);
+                let key =
+                    transport
+                        .respond(|srv, req_raw, send| -> Result<[u8; 16], WireError> {
+                            let (streams, reply) = srv
+                                .receive(&token, generation, req_raw)?
+                                .video([0xC0 + layouts; 16], &[track], &[], None)?;
+                            let key = *streams[0].key;
+                            send_reply(send, &reply)?;
+                            Ok(key)
+                        })
+                        .expect("accept video request");
+                if layouts <= 3 {
+                    let end = nightjar_core::work_video::end_of_track(&key, &track);
+                    let mut record = b"RWVD\x01\0\0\0".to_vec();
+                    for id in [generation, track.window, track.incarnation] {
+                        record.extend_from_slice(&id.to_le_bytes());
+                    }
+                    record.extend_from_slice(&end);
+                    transport.send(&record).unwrap();
+                } else {
+                    for rec in test_aes_gcm::build_rwvd_idr_records(
+                        generation,
+                        track.window,
+                        track.incarnation,
+                        &key,
+                        1,
+                        HEVC_IDR,
+                    ) {
+                        let _ = transport.send(&rec);
+                    }
+                }
+            }
+            layouts
+        });
+
+    let mut rt = WorkSessionRuntime::connect(
+        1,
+        ticket,
+        &record,
+        &client_id,
+        FakeWindowBackend::default(),
+        true,
+    )
+    .unwrap();
+    let mut sink = NoopVideoSink::default();
+    let mut notices = Vec::new();
+    // The requests wait 0, 1 and 2 seconds.
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while sink.presented_count == 0 && Instant::now() < deadline {
+        let _ = rt.poll_channels_or_teardown(&mut sink);
+        if let Some(notice) = rt.take_video_negotiation_notice() {
+            notices.push((rt.video_revision, notice));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(sink.presented_count, 1, "the window came back");
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(
+        notices[0].0, 3,
+        "only a window that came back and stopped again gets a message"
+    );
+    drop(rt);
+    assert_eq!(host.join().unwrap(), 4);
 }
 
 #[test]

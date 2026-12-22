@@ -556,6 +556,27 @@ impl Hosts {
         });
     }
 
+    /// Asks the game's store on the PC to update it. No stream starts.
+    pub fn update_game(&self, uuid: &str, install_id: String, store: String, title: String) {
+        let events = self.events.clone();
+        let uuid = uuid.to_owned();
+        let client = self.client(&uuid);
+        std::thread::spawn(move || {
+            let result = client
+                .and_then(|client| client.update_game(&install_id).map_err(|e| e.to_string()))
+                .map(|reply| reply.asked);
+            send_event(
+                &events,
+                Event::GameUpdate {
+                    uuid,
+                    store,
+                    title,
+                    result,
+                },
+            );
+        });
+    }
+
     /// Sends the PC's wake packets on a worker, for wake `run` of the interface's PC `host`.
     pub fn wake(&self, uuid: &str, host: u64, run: u64) {
         let Some(s) = self.manager.get_snapshot(uuid) else {

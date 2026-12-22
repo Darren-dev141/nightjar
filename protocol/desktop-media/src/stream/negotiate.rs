@@ -295,6 +295,14 @@ pub fn plain_formats(codec: CodecPreference, hdr: bool, scm: u32, hardware_decod
     if hdr && base & VIDEO_FORMAT_AV1_MAIN10 == 0 && base & VIDEO_FORMAT_H265_MAIN10 != 0 {
         base &= !VIDEO_FORMAT_AV1_MAIN8;
     }
+    // So does HDR on a PC whose PyroWave has no 10-bit mode: the handshake takes PyroWave before
+    // every other codec, and its 8-bit formats would drop HDR.
+    if hdr
+        && base & VIDEO_FORMAT_MASK_PYROWAVE & VIDEO_FORMAT_MASK_10BIT == 0
+        && base & VIDEO_FORMAT_MASK_10BIT != 0
+    {
+        base &= !VIDEO_FORMAT_MASK_PYROWAVE;
+    }
     base
 }
 
@@ -541,6 +549,36 @@ pub(super) fn color_notice(offer: &color::Offer, negotiated: u32) -> Option<Stri
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+/// HDR was asked for and the stream is 8-bit: the PC and this device share no 10-bit format of the
+/// chosen codec or the ones it falls back to. What to tell the player, as Android does
+/// (`Facts::hdr_lost`). H.264 has no HDR format to lose.
+pub(super) fn hdr_notice(settings: &Settings, negotiated: u32) -> Option<String> {
+    let hdr_formats = video_formats(settings.codec, settings.hdr, 0) & VIDEO_FORMAT_MASK_10BIT != 0;
+    (settings.hdr && hdr_formats && negotiated & VIDEO_FORMAT_MASK_10BIT == 0).then(|| {
+        tr("The PC and this device share no HDR codec, so the stream is in SDR.").to_owned()
+    })
+}
+
+/// The [`hdr_notice`] of a stream (`lost`) once per PC, like [`pyrowave_notice`], until HDR streams
+/// from it again. `hdr` and `format` are the stream's. Returns the text to show and whether
+/// `record` changed.
+pub fn hdr_lost_notice(
+    record: &mut HostRecord,
+    hdr: bool,
+    lost: Option<&str>,
+    format: u32,
+) -> (Option<String>, bool) {
+    const NOTICE: &str = "HDR_UNAVAILABLE";
+    match lost {
+        Some(text) => {
+            let first = record.claim_notice(NOTICE);
+            (first.then(|| text.to_owned()), first)
+        }
+        None if hdr && format & VIDEO_FORMAT_MASK_10BIT != 0 => (None, record.reset_notice(NOTICE)),
+        None => (None, false),
+    }
+}
+
 /// Per-PC keys for the lines of [`color_notice`], one per kind, in Android `HostNotices` style.
 const COLOR_YUV444_GRANTED: &str = "COLOR_YUV444_GRANTED";
 const COLOR_SDR10_GRANTED: &str = "COLOR_SDR10_GRANTED";
@@ -638,7 +676,13 @@ pub(super) fn pyrowave_fallback(
         return None;
     }
     let name = codec_name(negotiated);
-    let why = if offered & VIDEO_FORMAT_MASK_PYROWAVE == 0 {
+    // The PC has PyroWave and the offer left it out for HDR (`plain_formats`).
+    let without_hdr = offered & VIDEO_FORMAT_MASK_PYROWAVE == 0
+        && scm & (SCM_PYROWAVE | SCM_PYROWAVE_444) != 0
+        && negotiated & VIDEO_FORMAT_MASK_10BIT != 0;
+    let why = if without_hdr {
+        "the host has no PyroWave HDR"
+    } else if offered & VIDEO_FORMAT_MASK_PYROWAVE == 0 {
         "the host does not offer it"
     } else if scm == 0 {
         "the host reports no trusted codec support and chose another codec"
@@ -649,10 +693,17 @@ pub(super) fn pyrowave_fallback(
         format!(
             "nightjar: PyroWave was chosen, but {why} (codec support {scm:#x}, reported {reported:#x}); streaming {name}"
         ),
-        trf(
-            "This PC doesn’t offer PyroWave, so Nightjar uses {}.",
-            &[&name],
-        ),
+        if without_hdr {
+            trf(
+                "This PC has no PyroWave HDR, so the HDR stream uses {}.",
+                &[&name],
+            )
+        } else {
+            trf(
+                "This PC doesn’t offer PyroWave, so Nightjar uses {}.",
+                &[&name],
+            )
+        },
     ))
 }
 

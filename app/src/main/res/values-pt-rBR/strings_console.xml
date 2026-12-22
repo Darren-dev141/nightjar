@@ -69,4 +69,13 @@
     <string name="console_running_on">Em execução em %1$s</string>
     <string name="console_suspended_on">Pausado em %1$s</string>
     <string name="console_played_time">%1$s de jogo</string>
+    <string name="game_update_waiting">Atualização pendente</string>
+    <string name="game_update_waiting_size">Atualização pendente, %1$s</string>
+    <string name="game_update_running_percent">Atualizando, %1$d%%</string>
+    <string name="game_update_running">Atualizando…</string>
+    <string name="game_update_paused">Atualização pausada</string>
+    <string name="game_update_paused_percent">Atualização pausada, %1$d%%</string>
+    <string name="game_update_now">Atualizar agora</string>
+    <string name="game_update_asked">Foi pedido a %1$s que atualize %2$s</string>
+    <string name="game_update_failed">Não foi possível atualizar %1$s</string>
 </resources>

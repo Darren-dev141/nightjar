@@ -2486,6 +2486,35 @@ fn more_opened_with_keys_gives_the_focus_back_and_holds_what_has_no_room() {
 }
 
 #[test]
+fn the_work_window_says_when_no_window_is_open() {
+    crate::theme::own_palette();
+    let ctx = egui::Context::default();
+    crate::theme::apply(&ctx);
+    let mut toolbar = WorkToolbar::default();
+    for no_window in [false, true, false] {
+        let state = WorkToolbarState {
+            no_window,
+            ..WorkToolbarState::from(&rich_work_preview_state())
+        };
+        let mut inks = Vec::new();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0))),
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |_| {
+                let _ = toolbar.show(&ctx, &state);
+            });
+            inks.clear();
+            for clipped in &output.shapes {
+                galley_inks(&clipped.shape, "No window open in Work", &mut inks);
+            }
+        }
+        assert_eq!(!inks.is_empty(), no_window);
+    }
+}
+
+#[test]
 fn v2_toolbar_48dp_targets_progress_bar_contrast_and_h7_write_only_share_upload() {
     use crate::config::Theme;
 

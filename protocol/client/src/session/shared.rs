@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{audio, error, net, roam, video, AudioRenderer, Listener, VideoDecoder};
+use crate::connect::jumbo_memory::JumboPath;
 use crate::control::driver::{self, ControlHandle};
 use crate::hang::HangWatch;
 use crate::input::microphone;
@@ -424,6 +425,8 @@ pub(super) struct Parts {
     /// Present when both sides have roaming on.
     pub(super) roamer: Option<Arc<roam::Roamer>>,
     pub(super) roam_poll: Option<JoinHandle<()>>,
+    /// Taken by the first teardown ([`super::SessionConfig::jumbo_path`]).
+    pub(super) jumbo_path: Option<JumboPath>,
 }
 
 impl Parts {
@@ -454,6 +457,7 @@ impl Parts {
             audio_next_socket: Arc::default(),
             roamer: None,
             roam_poll: None,
+            jumbo_path: None,
         }
     }
 
@@ -504,6 +508,13 @@ impl Parts {
         }
         if let Some(thread) = self.video_pinger.take().and_then(net::Pinger::signal_stop) {
             let _ = join_bounded(thread, "VideoPing", deadline, &log);
+        }
+        // Not waited for: only an abandoned video thread could still hold the figures.
+        if let Some(path) = self.jumbo_path.take()
+            && let (Some(video), Some(outcome)) = (&self.video_shared, &self.outcome)
+            && let Some(stats) = video.stats.try_lock().ok().map(|stats| *stats)
+        {
+            path.stream_ended(outcome.config.packet_size, &stats);
         }
         if let Some(thread) = self.audio_pinger.take().and_then(net::Pinger::signal_stop) {
             let _ = join_bounded(thread, "AudioPing", deadline, &log);

@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Khung Jumbo (9000 byte)</string>
     <string name="summary_jumbo_frames">Dùng gói lớn 9000 byte trên mạng dây đã cấu hình khung jumbo. Thêm bước kiểm tra ngắn khi bắt đầu và tự quay về mặc định nếu không hỗ trợ.</string>
     <string name="jumbo_frames_fallback">Khung Jumbo không vượt qua kiểm tra mạng; chuyển sang dùng gói tiêu chuẩn.</string>
+    <string name="jumbo_untested_no_video">Khung Jumbo đã từng vượt qua kiểm tra mạng ở đây nên lần bắt đầu này bỏ qua kiểm tra. Hãy bắt đầu lại stream, Nightjar sẽ kiểm tra mạng trước.</string>
     <string name="game_info_category">Ảnh bìa và thông tin game</string>
     <string name="game_info_sgdb_title">Khóa API SteamGridDB</string>
     <string name="game_info_sgdb_summary">Tải ảnh bìa còn thiếu từ SteamGridDB (gửi tên trò chơi). Để trống nếu chỉ dùng ảnh bìa từ PC của bạn.</string>
@@ -1135,4 +1136,8 @@
     <string name="widget_wake_no_mac">Hãy bật PC và mở Nightjar một lần. Sau đó, nút này có thể đánh thức PC.</string>
     <string name="widget_wake_failed">Chưa gửi được tín hiệu. Hãy kiểm tra xem thiết bị này có ở mạng gia đình không.</string>
     <string name="pc_problem_app_sound_missing">PC được đặt để chỉ gửi âm thanh của một ứng dụng và hiện không thu được âm thanh đó nên luồng không có tiếng. PC vẫn đang thử lại. Nếu vẫn không có tiếng, trên PC hãy mở bảng điều khiển của ứng dụng stream, đặt “Audio source” thành “System audio” rồi kết nối lại.</string>
+    <string name="keyboard_shortcuts_combo">Tổ hợp nút tay cầm</string>
+    <string name="keyboard_shortcuts_combo_none">Tắt</string>
+    <string name="keyboard_shortcuts_combo_help">Giữ nút thứ nhất rồi nhấn nút thứ hai. Khi có phím tắt được gán tổ hợp, PC chỉ nhận lần nhấn ngắn của nút thứ nhất khi bạn thả ra, còn lần nhấn giữ sẽ đến chậm một phần tư giây.</string>
+    <string name="keyboard_shortcuts_combo_taken">Đã dùng cho %1$s</string>
 </resources>

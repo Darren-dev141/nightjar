@@ -2,7 +2,7 @@
 //! is.
 
 use super::design_tokens as t;
-use super::dialogs::hide_keys_of;
+use super::dialogs::{hide_keys_of, open_game_of};
 use super::frame::Form;
 use super::glass;
 use super::home::{Known, MainAction, game_lines, live_running};
@@ -33,10 +33,18 @@ enum RowAct {
         host: u64,
         app: u32,
     },
+    /// A link that opens this page.
+    CopyLink(crate::config::OpenGame),
+    /// A shortcut on this device that starts the game.
+    Shortcut(nightjar_policy::http::App),
     /// The profile the next stream uses: a list of the profiles, or, when the network's rule picks
     /// the profile (`decided`), the Profiles page where the rules are.
     Profile {
         decided: bool,
+    },
+    /// Asks the game's store on the PC to update it.
+    Update {
+        app: u32,
     },
     /// Settings' Controller section, the controller editor every game shares.
     ControllerEditor,
@@ -62,6 +70,17 @@ impl GameRow {
         match self.act {
             RowAct::QuitOnLeave { on, .. } | RowAct::Hide { on, .. } => Some(on),
             _ => None,
+        }
+    }
+
+    /// The mark at the row's end: an act done on the spot has its own, any other leads on.
+    fn mark(&self) -> Option<Icon> {
+        match self.act {
+            RowAct::Nothing => None,
+            RowAct::CopyLink(_) => Some(Icon::Link),
+            RowAct::Shortcut(_) => Some(Icon::Plus),
+            RowAct::Update { .. } => Some(Icon::Download),
+            _ => Some(Icon::Right),
         }
     }
 }
@@ -116,7 +135,10 @@ impl Launcher {
         let minutes = source
             .playtime_minutes
             .and_then(|minutes| minutes.get(&game.install_id).copied());
-        let known = Known::of(game, minutes, view.hosts);
+        let mut known = Known::of(game, minutes, view.hosts);
+        let update = console::update_line(source, game)
+            .filter(|_| state.detail.state == GameState::Idle && !game.running);
+        known.update = update;
         let (status, facts_line) = game_lines(host, &state, running, known, String::new());
         let problem = state.list_problem(host);
         let note = state
@@ -207,7 +229,7 @@ impl Launcher {
         ui.scope_builder(room(left), |ui| {
             ui.set_max_width(left.width().min(ROWS_MOST));
             column_heading(ui, tr("Stream & controls"));
-            let rows = self.game_rows(host, source, game, &state, &sources);
+            let rows = self.game_rows(host, source, game, &state, update, &sources);
             self.paint_rows(ui, &rows, host, commands);
             flush_group_run(ui.ctx());
             let end = ui.cursor().top();

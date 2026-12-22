@@ -167,6 +167,18 @@ impl Launcher {
                         .color(if warn { *WARN } else { *ON_SURFACE_VARIANT }),
                 );
             }
+            if let Some((name, command)) = (crate::platform_hooks::hooks().installed_by)() {
+                ui.add_space(space::XS);
+                ui.label(
+                    RichText::new(installed_by_line(
+                        name,
+                        command,
+                        (crate::platform_hooks::hooks().self_update_checks)(),
+                    ))
+                    .font(regular(text::CAPTION))
+                    .color(ON_SURFACE_VARIANT),
+                );
+            }
             section(ui, "Credits");
             for credit in &CREDITS {
                 credit_row(ui, credit.name, &credit_line(credit));
@@ -183,6 +195,21 @@ impl Launcher {
                     .color(ON_SURFACE_VARIANT),
             );
         });
+    }
+}
+
+/// How a copy from a package manager is updated: `here` when Update now works beside it.
+pub(super) fn installed_by_line(name: &str, command: &str, here: bool) -> String {
+    if here {
+        trf(
+            "Installed with {0}. You can also update it with: {1}",
+            &[&name, &command],
+        )
+    } else {
+        trf(
+            "Installed with {0}. Update it with: {1}",
+            &[&name, &command],
+        )
     }
 }
 

@@ -14,18 +14,20 @@ import com.limelight.preferences.StreamProfilePicker;
 import com.limelight.preferences.StreamSettings;
 import com.limelight.ui.GlassForm;
 import com.limelight.ui.RowGroup;
+import com.limelight.utils.PlayLinks;
 
 /**
  * How a game streams, as rows of one surface on its page: its stream settings, the controller, the active profile, whether leaving
- * quits it, and hiding it. A row shows only where it can do something.
+ * quits it, a link to it, and hiding it. A row shows only where it can do something.
  */
 final class GameDetailRows {
     private final GameDetailActivity activity;
     private final RowGroup group;
-    private final View settings, controller, profile, quitOnLeave, hide;
+    private final View settings, controller, profile, quitOnLeave, link, hide;
     private final Runnable openSettings;
     /** The game the switches are for; null while they are not offered. */
     private GameDetailModel game;
+    private ComputerDetails pc;
 
     GameDetailRows(GameDetailActivity activity, LinearLayout column, Runnable openSettings, Runnable chooseProfile) {
         this.activity = activity;
@@ -40,6 +42,7 @@ final class GameDetailRows {
                 join(text(R.string.detail_every_game), text(R.string.controller_editor_summary))));
         profile = name(page.action(group, text(R.string.detail_active_profile), "", page.open(group), chooseProfile), R.id.detail_profile_choose);
         quitOnLeave = name(page.toggle(group, text(R.string.detail_quit_on_leave), "", false, this::setQuitOnLeave), R.id.detail_quit_on_leave);
+        link = name(page.action(group, text(R.string.play_link_copy), text(R.string.play_link_copy_note), null, this::copyLink), R.id.detail_copy_link);
         hide = name(page.toggle(group, text(R.string.applist_menu_hide_app), null, false, this::setHidden), R.id.detail_hide);
         clear();
     }
@@ -65,6 +68,7 @@ final class GameDetailRows {
         settings.setOnClickListener(null);
         show(profile, false);
         show(quitOnLeave, false);
+        show(link, false);
         show(hide, false);
     }
 
@@ -91,6 +95,8 @@ final class GameDetailRows {
         boolean quits = offersQuitOnLeave(m, computer);
         show(quitOnLeave, quits);
         if (quits) drawQuitOnLeave();
+        pc = computer;
+        show(link, offersLink(m, computer));
         // A TV hides games from Options: its page is low.
         show(hide, offersHide(m) && GlassForm.of(activity) != GlassForm.TELEVISION);
         drawHidden(hidden);
@@ -112,6 +118,18 @@ final class GameDetailRows {
     static boolean offersQuitOnLeave(GameDetailModel m, ComputerDetails computer) {
         return computer != null && computer.hasPermission(ComputerDetails.PERMISSION_LAUNCH)
                 && m.appId > 0 && m.source != null && m.source.added;
+    }
+
+    /** A TV has no other app to paste a link in. */
+    private boolean offersLink(GameDetailModel m, ComputerDetails computer) {
+        return GlassForm.of(activity) != GlassForm.TELEVISION && (m.source != null || activity.classicListCache)
+                && PlayLinks.offered(activity, computer);
+    }
+
+    private void copyLink() {
+        if (game == null || !link.isEnabled()) return;
+        if (game.source == null && !activity.stableId.isEmpty()) PlayLinks.copy(activity, pc, activity.stableId, game.title);
+        else PlayLinks.copy(activity, pc, game.source, game.appId, game.title);
     }
 
     private void drawQuitOnLeave() {

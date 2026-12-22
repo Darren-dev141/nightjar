@@ -11,6 +11,8 @@ import com.limelight.nvstream.jni.Json;
 public final class NativeStreamDoctor {
     public static final String BITRATE_STEPDOWN = "bitrate_stepdown";
     public static final String WIFI_KEEP_AWAKE = "wifi_keep_awake";
+    /** Reads the stream's picture as HDR10, and plays the game on the PC's HDR display: {@link StreamProblems.Colour}. */
+    public static final String HDR10_PICTURE = "hdr10_picture", HDR_DISPLAY = "hdr_display";
 
     /** The host's answer as JSON, for the shared verdict. */
     public final String json;

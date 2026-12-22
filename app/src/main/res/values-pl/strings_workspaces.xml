@@ -50,4 +50,6 @@
     <string name="ws_toolbar_agent_pause">Wstrzymaj</string>
     <string name="ws_toolbar_agent_awaiting_approval">AGENT AI PROSI O KONTROLĘ</string>
     <string name="ws_toolbar_agent_killed">AGENT AI ZATRZYMANY — Wyłącznik awaryjny aktywny</string>
+    <string name="ws_window_failing">Komputer nie może teraz pokazać jednego z okien. Nightjar próbuje dalej.</string>
+    <string name="ws_no_window">Brak otwartego okna w Work</string>
 </resources>

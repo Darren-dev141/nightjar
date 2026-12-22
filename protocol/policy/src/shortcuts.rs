@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::http::HostPlatform;
 
+pub mod pad;
+
 pub const MAX_SHORTCUTS: usize = 32;
 pub const MAX_KEYS: usize = 8;
 pub const MAX_BYTES: usize = 64 * 1024;
@@ -212,7 +214,7 @@ impl Shortcuts {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id

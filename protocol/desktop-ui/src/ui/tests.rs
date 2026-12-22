@@ -22,6 +22,7 @@ mod chrome_and_home_tests;
 mod destination_tests;
 mod first_run_and_focus_tests;
 mod first_run_scan_tests;
+mod from_moonlight_tests;
 mod game_page_tests;
 mod hero_stage_tests;
 mod host_actions_and_details_tests;

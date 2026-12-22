@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_gyro_button">Przycisk żyroskopu</string>
+    <string name="summary_list_gyro_button">Celuj żyroskopem tylko, gdy trzymasz ten przycisk, albo włączaj go i wyłączaj tym przyciskiem. W grze przycisk nadal działa. Jeśli gra nie reaguje na żyroskop, włącz dla niej Steam Input na komputerze.</string>
+    <string name="gyro_button_hold_l2">Przytrzymaj L2 (LT)</string>
+    <string name="gyro_button_hold_r2">Przytrzymaj R2 (RT)</string>
+    <string name="gyro_button_hold_l1">Przytrzymaj L1 (LB)</string>
+    <string name="gyro_button_hold_r1">Przytrzymaj R1 (RB)</string>
+    <string name="gyro_button_hold_l3">Przytrzymaj L3</string>
+    <string name="gyro_button_hold_r3">Przytrzymaj R3</string>
+    <string name="gyro_button_switch_l3">L3 włącza go i wyłącza</string>
+    <string name="gyro_button_switch_r3">R3 włącza go i wyłącza</string>
+</resources>

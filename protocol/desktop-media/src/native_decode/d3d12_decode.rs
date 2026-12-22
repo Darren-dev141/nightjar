@@ -64,8 +64,8 @@ use super::hevc::{hevc_default_scaling_lists, long_term_used};
 #[cfg(any(windows, test))]
 use super::types::Av1SeqParams;
 use super::types::{
-    Av1FilmGrainInfo, Av1FrameType, Av1PictureInfo, Codec, CodecParams, HevcParams,
-    HevcPictureInfo, ParseError, PictureInfo, SliceKind,
+    Av1FilmGrainInfo, Av1FrameType, Av1GlobalMotionInfo, Av1PictureInfo, Codec, CodecParams,
+    HevcParams, HevcPictureInfo, ParseError, PictureInfo, SliceKind,
 };
 use super::vk_decode_av1::Av1SlotMirror;
 #[cfg(windows)]
@@ -268,10 +268,11 @@ pub struct SliceH264Short {
     pub w_bad_slice_chopping: u16,
 }
 
-/// Appends one access unit's slices to a fresh buffer as Annex-B NAL units (fresh start codes,
-/// emulation-prevention bytes inside the copied ranges preserved — the same packing `vk_decode`
-/// uses) and returns each slice's `(offset, length)` in that buffer. DXVA/D3D12VA expects the
-/// bitstream buffer laid out exactly this way; the short slice-control entries point at it.
+/// Appends one access unit's slices to a fresh buffer as Annex-B NAL units (fresh 3-byte start
+/// codes, emulation-prevention bytes inside the copied ranges preserved, as in FFmpeg's
+/// `d3d12va_h264.c`) and returns each slice's `(offset, length)` in that buffer, start code
+/// included. DXVA/D3D12VA expects the bitstream buffer laid out exactly this way; the short
+/// slice-control entries point at it.
 /// `pack_h264_slices` output: the packed Annex-B bytes and each slice's
 /// `(offset, length)` range inside them.
 pub type PackedH264Slices = (Vec<u8>, Vec<(u32, u32)>);
@@ -311,7 +312,7 @@ fn plan_h264_slices<T: From<(u32, u32)>>(
     plan_slices(
         au,
         info.slices.iter().map(|s| s.nal_range.clone()),
-        4,
+        3,
         entries,
     )
 }
@@ -320,8 +321,8 @@ fn write_h264_slices_into(au: &[u8], info: &PictureInfo, dst: &mut [u8]) -> usiz
     let mut offset = 0usize;
     for slice in &info.slices {
         let nal = &au[slice.nal_range.clone()];
-        dst[offset..offset + 4].copy_from_slice(&[0, 0, 0, 1]);
-        offset += 4;
+        dst[offset..offset + 3].copy_from_slice(&[0, 0, 1]);
+        offset += 3;
         dst[offset..offset + nal.len()].copy_from_slice(nal);
         offset += nal.len();
     }
@@ -425,11 +426,14 @@ pub fn build_h264_pic_params(
     // MinLumaBipredSize8x8Flag: level-derived (level >= 3.1, level_idc >= 31), as the
     // reference implementations set it — not derived from weighted_bipred_idc.
     bits = set_bit(bits, 14, info.params.level_idc >= 31);
+    // IntraPicFlag: every slice is intra, as FFmpeg clears it at the first other one.
     bits = set_bit(
         bits,
         15,
-        matches!(info.slice_type, SliceKind::I | SliceKind::Si),
-    ); // IntraPicFlag
+        info.slices
+            .iter()
+            .all(|slice| matches!(slice.slice_type, SliceKind::I | SliceKind::Si)),
+    );
     // num_ref_frames is the SPS max_num_ref_frames (not the populated-entry count),
     // clamped to the DPB capacity the surfaces are indexed by. The reference-list
     // arrays are filled by the loop below; every other field is set here.
@@ -455,8 +459,10 @@ pub fn build_h264_pic_params(
         // ContinuationFlag must be set, or the driver ignores every field after it.
         continuation_flag: 1,
         pic_init_qp_minus26: h264.pic_init_qp_minus26,
-        num_ref_idx_l0_active_minus1: info.num_ref_idx_l0_active.saturating_sub(1),
-        num_ref_idx_l1_active_minus1: info.num_ref_idx_l1_active.saturating_sub(1),
+        // The PPS defaults, as FFmpeg passes them: the driver reads each slice's own override
+        // from its header, and a slice without one falls back to these.
+        num_ref_idx_l0_active_minus1: h264.num_ref_idx_l0_default_active_minus1,
+        num_ref_idx_l1_active_minus1: h264.num_ref_idx_l1_default_active_minus1,
         frame_num: u16::try_from(info.frame_num).map_err(|_| D3d12DecodeError::Overflow)?,
         log2_max_frame_num_minus4: h264.log2_max_frame_num_minus4,
         pic_order_cnt_type: h264.pic_order_cnt_type,
@@ -580,6 +586,25 @@ impl Default for PicParamsHevc {
         // SAFETY: all-zero is the DXVA default for every field of this packed struct.
         unsafe { std::mem::zeroed() }
     }
+}
+
+/// `DXVA_PicParams_HEVC_RangeExt` (SDK `dxva.h` since Windows 11 24H2, packed-1, 253 bytes): the
+/// Main parameters with the range extension fields behind them, which the 4:4:4 profiles take.
+/// `dwRangeExtensionFlags`, a `USHORT` despite its name, is kept as its raw word; the bit
+/// positions are in [`build_hevc_range_ext`].
+#[repr(C, packed(1))]
+#[derive(Clone, Copy)]
+pub struct PicParamsHevcRangeExt {
+    pub params: PicParamsHevc,
+    pub dw_range_extension_flags: u16,
+    pub diff_cu_chroma_qp_offset_depth: u8,
+    pub log2_sao_offset_scale_luma: u8,
+    pub log2_sao_offset_scale_chroma: u8,
+    pub log2_max_transform_skip_block_size_minus2: u8,
+    pub cb_qp_offset_list: [i8; 6],
+    pub cr_qp_offset_list: [i8; 6],
+    pub chroma_qp_offset_list_len_minus1: u8,
+    pub reserved_bits9: u16,
 }
 
 /// `DXVA_Qmatrix_HEVC` (SDK `dxva.h` lines 1315-1325, packed-1, 1000 bytes): the
@@ -1000,6 +1025,109 @@ pub fn build_hevc_pic_params(
     })
 }
 
+/// Pure `DXVA_PicParams_HEVC_RangeExt` builder: `params` with the active parameter sets' range
+/// extensions, in the field mapping of the FFmpeg patch that decodes 4:4:4 with D3D11VA
+/// (`ffmpeg-patches/windows/0001-dxva-hevc-rext.patch`). All zero without the extensions.
+pub fn build_hevc_range_ext(
+    params: PicParamsHevc,
+    source: &HevcParams,
+) -> Result<PicParamsHevcRangeExt> {
+    let narrow = |value: u32| u8::try_from(value).map_err(|_| D3d12DecodeError::Overflow);
+    let mut ext = PicParamsHevcRangeExt {
+        params,
+        dw_range_extension_flags: 0,
+        diff_cu_chroma_qp_offset_depth: 0,
+        log2_sao_offset_scale_luma: 0,
+        log2_sao_offset_scale_chroma: 0,
+        log2_max_transform_skip_block_size_minus2: 0,
+        cb_qp_offset_list: [0; 6],
+        cr_qp_offset_list: [0; 6],
+        chroma_qp_offset_list_len_minus1: 0,
+        reserved_bits9: 0,
+    };
+    let mut flags = 0u16;
+    if let Some(sps) = &source.range_extension {
+        for (bit, set) in [
+            sps.transform_skip_rotation_enabled_flag,
+            sps.transform_skip_context_enabled_flag,
+            sps.implicit_rdpcm_enabled_flag,
+            sps.explicit_rdpcm_enabled_flag,
+            sps.extended_precision_processing_flag,
+            sps.intra_smoothing_disabled_flag,
+            sps.persistent_rice_adaptation_enabled_flag,
+            sps.high_precision_offsets_enabled_flag,
+            sps.cabac_bypass_alignment_enabled_flag,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            flags |= u16::from(set) << bit;
+        }
+    }
+    if let Some(pps) = &source.pps_range_extension {
+        flags |= u16::from(pps.cross_component_prediction_enabled_flag) << 9;
+        flags |= u16::from(pps.chroma_qp_offset_list_enabled_flag) << 10;
+        ext.diff_cu_chroma_qp_offset_depth = narrow(pps.diff_cu_chroma_qp_offset_depth)?;
+        ext.log2_sao_offset_scale_luma = narrow(pps.log2_sao_offset_scale_luma)?;
+        ext.log2_sao_offset_scale_chroma = narrow(pps.log2_sao_offset_scale_chroma)?;
+        ext.log2_max_transform_skip_block_size_minus2 =
+            narrow(pps.log2_max_transform_skip_block_size_minus2)?;
+        if pps.chroma_qp_offset_list_enabled_flag {
+            let last = narrow(pps.chroma_qp_offset_list_len_minus1)?;
+            if last > 5 {
+                return Err(D3d12DecodeError::BadParams(
+                    "HEVC chroma QP offset list exceeds the 6 entries it can have",
+                ));
+            }
+            ext.chroma_qp_offset_list_len_minus1 = last;
+            for index in 0..=usize::from(last) {
+                let offset =
+                    |value: i32| i8::try_from(value).map_err(|_| D3d12DecodeError::Overflow);
+                ext.cb_qp_offset_list[index] = offset(pps.cb_qp_offset_list[index])?;
+                ext.cr_qp_offset_list[index] = offset(pps.cr_qp_offset_list[index])?;
+            }
+        }
+    }
+    ext.dw_range_extension_flags = flags;
+    Ok(ext)
+}
+
+/// Refuses coding tools a session cannot be told about, which it would decode wrongly: range
+/// extensions with 4:2:0, whose profiles take the Main parameters only, and screen content
+/// coding, which has a DXVA profile of its own. Pure.
+#[cfg(any(windows, test))]
+fn refuse_untold_hevc_tools(params: &HevcParams) -> Result<()> {
+    let screen_content = params.scc_extension.as_ref().is_some_and(|scc| {
+        scc.curr_pic_ref_enabled_flag
+            || scc.palette_mode_enabled_flag
+            || scc.motion_vector_resolution_control_idc != 0
+            || scc.intra_boundary_filtering_disabled_flag
+    }) || params.pps_scc_extension.as_ref().is_some_and(|scc| {
+        scc.curr_pic_ref_enabled_flag || scc.residual_adaptive_colour_transform_enabled_flag
+    });
+    if screen_content {
+        return Err(D3d12DecodeError::BadParams(
+            "HEVC screen content coding tools are not in the parameters of this session",
+        ));
+    }
+    if params.chroma_format_idc == 3 {
+        return Ok(());
+    }
+    let ext = build_hevc_range_ext(PicParamsHevc::default(), params)?;
+    let sizes = [
+        ext.diff_cu_chroma_qp_offset_depth,
+        ext.log2_sao_offset_scale_luma,
+        ext.log2_sao_offset_scale_chroma,
+        ext.log2_max_transform_skip_block_size_minus2,
+    ];
+    if ext.dw_range_extension_flags != 0 || sizes != [0; 4] {
+        return Err(D3d12DecodeError::BadParams(
+            "HEVC range extension tools are not in the parameters of a 4:2:0 session",
+        ));
+    }
+    Ok(())
+}
+
 /// Adds the pictures `pp`'s picture keeps for later ones without predicting from them, after
 /// its used references. DXVA's `RefPicList` names every picture still marked for reference,
 /// as FFmpeg fills it: a driver may drop what it holds for a surface missing from the list,
@@ -1070,8 +1198,8 @@ pub fn build_hevc_qmatrix(params: &HevcParams) -> Result<QmatrixHevc> {
 /// One `DXVA_PicEntry_AV1` (SDK `dxva.h`, packed-1, 36 bytes): the surface index of
 /// one reference name (`Index`, 0xFF when that AV1 slot holds no picture), the
 /// referenced picture's extent, and the current picture's global-motion parameters for
-/// that name. `GlobalMotionFlags` packs bit 0 `wminvalid` (identity/absent motion, as
-/// FFmpeg's `gm_invalid`) and bits 1..2 `wmtype`.
+/// that name. `GlobalMotionFlags` packs bit 0 `wminvalid` (no motion, or one the warp filter
+/// cannot follow, [`Av1GlobalMotionInfo::warp_valid`]) and bits 1..2 `wmtype`.
 #[repr(C, packed(1))]
 #[derive(Clone, Copy, Default)]
 pub struct PicEntryAv1 {
@@ -1416,12 +1544,13 @@ fn build_av1_film_grain(grain: &Av1FilmGrainInfo, matrix_coefficients: u8) -> Re
 
 /// Pure `DXVA_PicParams_AV1` builder, mirroring FFmpeg's `dxva2_av1.c` field mapping:
 /// `mirror` maps AV1 slots to DPB images (the `RefFrameMapTextureIndex` table and each
-/// name's surface index), `ref_sizes` keeps each DPB image's coded extent so a
+/// name's surface index), `ref_sizes` keeps each DPB image's extent (after superres) so a
 /// reference entry carries the referenced picture's size, and `curr_slot` is the DPB
 /// image this picture decodes into. Surface indices are 0xFF when an AV1 slot has
 /// never been refreshed. Global motion is the current frame's per-reference-name
 /// `gm_type`/`gm_params` (the parser's mirror of FFmpeg's `cur_frame.gm_*`);
-/// `wminvalid` is set for the identity entry, matching FFmpeg's `gm_invalid`.
+/// `wminvalid` is set for a motion the warp filter cannot follow, as FFmpeg's `gm_invalid`,
+/// and for the identity entry, which has no motion to follow.
 /// `StatusReportFeedbackNumber` stays 0: FFmpeg leaves it 0 too (a non-zero value is
 /// documented to break decoding on some drivers).
 pub fn build_av1_pic_params(
@@ -1454,6 +1583,12 @@ pub fn build_av1_pic_params(
     }
     if frame.frame_width == 0 || frame.frame_height == 0 {
         return Err(D3d12DecodeError::BadParams("AV1 frame size is zero"));
+    }
+    if frame.upscaled_width > params.max_frame_width || frame.frame_height > params.max_frame_height
+    {
+        return Err(D3d12DecodeError::BadParams(
+            "AV1 frame is larger than its sequence allows, which the textures are made for",
+        ));
     }
     let tile = &frame.tile_info;
     if tile.tile_cols == 0 || tile.tile_rows == 0 || tile.tile_cols > 64 || tile.tile_rows > 64 {
@@ -1534,11 +1669,13 @@ pub fn build_av1_pic_params(
                 "AV1 global-motion type exceeds the DXVA 2-bit field",
             ));
         }
+        let wmmat = frame.global_motion.gm_params[gm_index];
         *entry = PicEntryAv1 {
             width,
             height,
-            wmmat: frame.global_motion.gm_params[gm_index],
-            global_motion_flags: u8::from(gm_type == 0) | ((gm_type as u8) << 1),
+            wmmat,
+            global_motion_flags: u8::from(gm_type == 0 || !Av1GlobalMotionInfo::warp_valid(&wmmat))
+                | ((gm_type as u8) << 1),
             index,
             reserved16_bits: 0,
         };
@@ -1715,7 +1852,8 @@ pub fn build_av1_pic_params(
         feature_data: frame.segmentation.feature_data,
     };
     Ok(PicParamsAv1 {
-        width: frame.frame_width,
+        // The width after superres, as FFmpeg passes it; `superres_denom` gives the coded one.
+        width: frame.upscaled_width,
         height: frame.frame_height,
         max_width: params.max_frame_width,
         max_height: params.max_frame_height,
@@ -2104,6 +2242,11 @@ fn h264_open_params(params: &CodecParams) -> Result<(u32, u32, Dpb)> {
             "field pictures are not supported in Phase 3 (DXVA field flags are not mirrored)",
         ));
     }
+    if params.is_full_baseline() {
+        return Err(D3d12DecodeError::BadParams(
+            "of H.264 Baseline only the constrained subset opens",
+        ));
+    }
     Ok((
         params.coded_width,
         params.coded_height,
@@ -2274,15 +2417,16 @@ fn transient_output_count(dpb_slots: usize) -> usize {
 /// The most transient outputs a session makes, as many as the D3D11VA bridge's shared
 /// textures. The presenter caches this many opened ones.
 #[cfg(any(windows, test))]
-pub(crate) const MAX_TRANSIENT_OUTPUTS: usize = 32;
+pub(crate) const MAX_TRANSIENT_OUTPUTS: usize = crate::media::MAX_RING_TEXTURES;
 
 /// How far the transient ring may grow for `waiting` pictures waiting to be shown
-/// (`pipeline::pool_waiting`), plus the ones held beyond them. Pacing by the PC's frame times
-/// holds every picture for up to 50 ms, more than the ring starts with at 60 FPS and up. Pure.
+/// (`pipeline::pool_waiting`), plus the ones held beyond them and the one being decoded. Pacing
+/// by the PC's frame times holds every picture for up to 50 ms, more than the ring starts with
+/// at 60 FPS and up. Pure.
 #[cfg(any(windows, test))]
 fn transient_output_limit(dpb_slots: usize, waiting: usize) -> usize {
     waiting
-        .saturating_add(crate::media::HELD_BEYOND_WAITING)
+        .saturating_add(crate::media::HELD_BEYOND_WAITING + 1)
         .min(MAX_TRANSIENT_OUTPUTS)
         .max(transient_output_count(dpb_slots))
 }
@@ -2767,6 +2911,7 @@ mod session_impl {
     enum PicParamsArg<'a> {
         H264(&'a mut PicParamsH264),
         Hevc(&'a mut PicParamsHevc),
+        HevcRangeExt(&'a mut PicParamsHevcRangeExt),
         Av1(&'a mut PicParamsAv1),
     }
 
@@ -2775,6 +2920,7 @@ mod session_impl {
             match self {
                 Self::H264(params) => frame_argument(*params),
                 Self::Hevc(params) => frame_argument(*params),
+                Self::HevcRangeExt(params) => frame_argument(*params),
                 Self::Av1(params) => frame_argument(*params),
             }
         }
@@ -3109,6 +3255,7 @@ mod session_impl {
                  downconverted)",
             ));
         }
+        refuse_untold_hevc_tools(params)?;
         if params.coded_width == 0 || params.coded_height == 0 {
             return Err(D3d12DecodeError::BadParams("HEVC SPS coded size is zero"));
         }
@@ -3621,6 +3768,7 @@ mod session_impl {
             if free.is_some() || self.transient_count >= self.transient_limit {
                 return free;
             }
+            let started = std::time::Instant::now();
             let made = transient_texture(&self.device, self.width, self.height, self.format)
                 .and_then(|texture| {
                     let fence: ID3D12Fence = win(
@@ -3637,6 +3785,12 @@ mod session_impl {
                     self.presenter_signals
                         .push(Arc::new(PresenterSignal::default()));
                     self.transient_count += 1;
+                    eprintln!(
+                        "nightjar: native D3D12VA made output picture {} of at most {} in {} us, as every other is held",
+                        self.transient_count,
+                        self.transient_limit,
+                        started.elapsed().as_micros()
+                    );
                     Some(self.resources.len() - 1)
                 }
                 Err(error) => {
@@ -4009,11 +4163,20 @@ mod session_impl {
                 }
                 _ => unreachable!("state matched HEVC above"),
             };
+            // The 4:4:4 profiles take the longer structure, the Main ones refuse it.
+            let mut range_ext = if info.params.chroma_format_idc == 3 {
+                Some(build_hevc_range_ext(pic_params, &info.params)?)
+            } else {
+                None
+            };
             let prepared = PreparedPicture {
                 source: BitstreamSource::Hevc { au, info },
                 unpadded,
                 padded,
-                pic_params: PicParamsArg::Hevc(&mut pic_params),
+                pic_params: match &mut range_ext {
+                    Some(range_ext) => PicParamsArg::HevcRangeExt(range_ext),
+                    None => PicParamsArg::Hevc(&mut pic_params),
+                },
                 aux: qmatrix.as_mut().map(AuxArg::Hevc),
                 output_index: slot_index,
                 reference_slots: &reference_slots,
@@ -4141,7 +4304,7 @@ mod session_impl {
                 SessionState::Av1 {
                     mirror, ref_sizes, ..
                 } => {
-                    ref_sizes[setup_dpb] = (info.frame.frame_width, info.frame.frame_height);
+                    ref_sizes[setup_dpb] = (info.frame.upscaled_width, info.frame.frame_height);
                     mirror.apply_refresh(&info.frame, setup_dpb);
                 }
                 _ => unreachable!("state matched AV1 above"),

@@ -10,4 +10,11 @@
     <string name="pc_keyboard_size_title">键盘大小</string>
     <string name="pc_keyboard_opacity_title">键盘不透明度</string>
     <string name="pc_keyboard_layout_fr">法语（AZERTY）</string>
+    <string name="pc_keyboard_function_title">显示功能键</string>
+    <string name="pc_keyboard_function_summary">屏幕电脑键盘上的 Esc 和 F1–F12。关闭后其他按键会变大，Esc 会移到数字行或 Ctrl 旁边。</string>
+    <string name="pc_keyboard_numbers_title">显示数字行</string>
+    <string name="pc_keyboard_numbers_summary">屏幕电脑键盘字母上方的数字和符号。关闭后其他按键会变大，Backspace 会移到最下面一行字母的末尾。</string>
+    <string name="pc_keyboard_navigation_title">显示导航键和方向键</string>
+    <string name="pc_keyboard_navigation_summary">屏幕电脑键盘上的方向键、Home、End、Page Up、Page Down 和 Delete。关闭后其他按键会变大。</string>
+    <string name="pc_keyboard_keys">按键</string>
 </resources>

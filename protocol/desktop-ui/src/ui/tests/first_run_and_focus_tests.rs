@@ -298,6 +298,7 @@ fn glass_page_screenshots() {
                 last_played: None,
                 playtime_minutes: None,
                 collections: Vec::new(),
+                update: None,
             })
             .collect();
         let apps: Vec<nightjar_policy::http::App> = games
@@ -591,6 +592,7 @@ fn polish_screenshots() {
                 last_played: None,
                 playtime_minutes: None,
                 collections: Vec::new(),
+                update: None,
             })
             .collect();
         let apps: Vec<nightjar_policy::http::App> = games
@@ -1018,6 +1020,7 @@ fn polish_screenshots() {
             last_played: None,
             playtime_minutes: None,
             collections: Vec::new(),
+            update: None,
         };
         f.hosts.list[0].native.library = Some(Arc::new(Library {
             revision: "r2".into(),

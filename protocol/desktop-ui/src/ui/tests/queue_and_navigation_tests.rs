@@ -512,6 +512,7 @@ fn the_shoulders_step_through_the_destinations() {
         last_played: None,
         playtime_minutes: None,
         collections: Vec::new(),
+        update: None,
     };
     f.hosts.list[0].native.library = Some(Arc::new(Library {
         revision: "r1".into(),

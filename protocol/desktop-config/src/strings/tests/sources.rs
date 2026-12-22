@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 150] = [
+pub(super) const SOURCES: [(&str, &str); 158] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("clips.rs", include_str!("../../clips.rs")),
@@ -18,6 +18,22 @@ pub(super) const SOURCES: [(&str, &str); 150] = [
     (
         "autostart.rs",
         include_str!("../../../../desktop/src/autostart.rs"),
+    ),
+    (
+        "app/backup.rs",
+        include_str!("../../../../desktop/src/app/backup.rs"),
+    ),
+    (
+        "ui/dialogs/backup_dialogs.rs",
+        include_str!("../../../../desktop-ui/src/ui/dialogs/backup_dialogs.rs"),
+    ),
+    (
+        "play_link.rs",
+        include_str!("../../../../desktop/src/play_link.rs"),
+    ),
+    (
+        "game_shortcut.rs",
+        include_str!("../../../../desktop/src/game_shortcut.rs"),
     ),
     ("ui.rs", include_str!("../../../../desktop-ui/src/ui.rs")),
     (
@@ -137,6 +153,14 @@ pub(super) const SOURCES: [(&str, &str); 150] = [
         include_str!("../../../../desktop-ui/src/ui/game/rows.rs"),
     ),
     (
+        "from_moonlight.rs",
+        include_str!("../../../../desktop/src/from_moonlight.rs"),
+    ),
+    (
+        "ui/from_moonlight.rs",
+        include_str!("../../../../desktop-ui/src/ui/from_moonlight.rs"),
+    ),
+    (
         "ui/first_run.rs",
         include_str!("../../../../desktop-ui/src/ui/first_run.rs"),
     ),
@@ -239,6 +263,10 @@ pub(super) const SOURCES: [(&str, &str); 150] = [
     (
         "ui/dialogs/session_dialogs.rs",
         include_str!("../../../../desktop-ui/src/ui/dialogs/session_dialogs.rs"),
+    ),
+    (
+        "ui/dialogs/shortcut_combo.rs",
+        include_str!("../../../../desktop-ui/src/ui/dialogs/shortcut_combo.rs"),
     ),
     (
         "ui/launch_scene.rs",
@@ -460,6 +488,10 @@ pub(super) const SOURCES: [(&str, &str); 150] = [
     (
         "ui/radial_wheel.rs",
         include_str!("../../../../desktop-ui/src/ui/radial_wheel.rs"),
+    ),
+    (
+        "ui/wheel_page.rs",
+        include_str!("../../../../desktop-ui/src/ui/wheel_page.rs"),
     ),
     (
         "ui/doctor_card.rs",

@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Frame jumbo (9000 byte)</string>
     <string name="summary_jumbo_frames">Usa pacchetti più grandi da 9000 byte su reti cablate configurate per frame jumbo. Aggiunge un breve controllo iniziale e torna al normale se non supportato.</string>
     <string name="jumbo_frames_fallback">I frame jumbo non hanno superato la verifica di rete; verranno usati pacchetti standard.</string>
+    <string name="jumbo_untested_no_video">I frame jumbo avevano già superato qui una verifica di rete, quindi questo avvio l’ha saltata. Avvia di nuovo lo stream e Nightjar verificherà prima la rete.</string>
     <string name="game_info_category">Copertine e informazioni sui giochi</string>
     <string name="game_info_sgdb_title">Chiave API di SteamGridDB</string>
     <string name="game_info_sgdb_summary">Scarica le copertine mancanti da SteamGridDB (invia i nomi dei giochi). Lascia vuoto per usare solo le copertine del PC.</string>
@@ -1137,4 +1138,8 @@
     <string name="widget_wake_no_mac">Accendi il PC e apri Nightjar una volta. Dopo, questo pulsante potrà riattivarlo.</string>
     <string name="widget_wake_failed">Nessun segnale inviato. Controlla che questo dispositivo sia sulla rete di casa.</string>
     <string name="pc_problem_app_sound_missing">Il PC è impostato per inviare solo l’audio di un’app e al momento non riesce a catturarlo, quindi lo stream è muto. Continua a provare. Se l’audio non torna, apri sul PC la console dell’app di streaming, imposta «Audio source» su «System audio» e riconnetti.</string>
+    <string name="keyboard_shortcuts_combo">Combinazione del controller</string>
+    <string name="keyboard_shortcuts_combo_none">Disattivata</string>
+    <string name="keyboard_shortcuts_combo_help">Tieni premuto il primo pulsante, poi premi il secondo. Finché una scorciatoia ha una combinazione, il PC riceve una pressione breve del primo pulsante solo al rilascio e una lunga con un quarto di secondo di ritardo.</string>
+    <string name="keyboard_shortcuts_combo_taken">Già usato da %1$s</string>
 </resources>

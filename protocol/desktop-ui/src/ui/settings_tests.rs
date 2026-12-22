@@ -1712,6 +1712,9 @@ fn a_tv_leaves_out_the_settings_only_the_desktop_uses() {
         "clipboard_sync",
         "right_alt_as_meta",
         "swap_macos_modifiers",
+        "pc_keyboard_function_keys",
+        "pc_keyboard_number_row",
+        "pc_keyboard_navigation_keys",
     ] {
         assert!(
             !mk_keys.contains(&desktop_only),

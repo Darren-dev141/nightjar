@@ -19,7 +19,7 @@ use crate::strings::{tr, trf};
 
 pub use policy::{
     CLASSIC_REVISION, Copy, Detail, EndAction, Entry, FilterChip, GameState, LibraryFilter,
-    Playing, Recently, RowKind, Running, Starred, classic_app, classic_library,
+    Playing, Recently, RowKind, Running, Starred, UpdateLine, classic_app, classic_library,
     effective_sort_for_filter, entry_key_of, fit_row, library_filters, neighbour, offered_groups,
     offered_sorts, recheck_quit, recheck_running, same_collection, saved_classic_app, shown_group,
     store_name, stream_summary,
@@ -196,6 +196,16 @@ pub fn favourite_for(sources: &[Source<'_>], host: u64, app_id: u32) -> Option<F
 
 pub fn detail(source: &Source<'_>, app_id: u32, native: bool) -> Detail {
     policy::detail(&source.as_policy(), app_id, native)
+}
+
+/// [`policy::update_line`].
+pub fn update_line(source: &Source<'_>, game: &Game) -> Option<UpdateLine> {
+    policy::update_line(&source.as_policy(), game)
+}
+
+/// What Update now did: the store has the request, and the game's line says when it acts on it.
+pub fn update_asked(store: &str, title: &str) -> String {
+    trf("{} was asked to update {}", &[&store, &title])
 }
 
 /// [`policy::runs_for_another_device`]: `serverinfo_running` is None before serverinfo was read.

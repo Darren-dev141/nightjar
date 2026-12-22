@@ -1,16 +1,8 @@
-"""Nightjar Decky Loader plugin backend package.
+"""Nightjar's Decky Loader plugin backend.
 
-Discovers Nightjar's paired hosts and identity on SteamOS / Linux, probes host
-reachability and running game status, sends Wake-on-LAN packets, launches or
-resumes Nightjar Flatpak sessions, and checks/applies Flatpak updates.
+`nightjar.py` asks the installed Nightjar in JSON, `copies.py` finds, installs and updates it, and
+`steam.py` keeps the Steam shortcuts the plugin made. The plugin knows nothing of pairing, PCs or
+their protocol: that is Nightjar's.
 
 Architectural reference: punktfunk/punktfunk (clients/decky, MIT/Apache-2.0).
 """
-
-__all__ = [
-    "config",
-    "flatpak",
-    "host_probe",
-    "launcher",
-    "wol",
-]

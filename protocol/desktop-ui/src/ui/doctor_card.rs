@@ -11,6 +11,7 @@ pub mod copy;
 
 use egui::{Color32, Id, Response, RichText, Sense, Ui, WidgetInfo, vec2};
 use nightjar_policy::doctor_v2::{ActiveUpscaler, Diagnosis, Remedy, RootCause};
+use nightjar_policy::stream_problems::{Colour, Press};
 use rubylight_native_api::doctor::DoctorSnapshot;
 
 use super::control_center_cards as cards;
@@ -42,6 +43,8 @@ pub struct View<'a> {
     pub technical: &'a str,
     /// Platform-specific non-blocking advice bullets (e.g. SteamOS Gamescope VRR overlay hint).
     pub extra_advice: &'a [String],
+    /// What the PC says about the picture's colours.
+    pub colour: &'a [Colour],
 }
 
 /// What the player asked for.
@@ -51,6 +54,8 @@ pub enum Action {
     UndoBitrate,
     UndoWifiKeepAwake,
     UndoResolution,
+    /// The button at a line about the picture's colours.
+    Colour(Press),
     /// Copy [`report`] to the clipboard.
     Copy,
 }
@@ -109,6 +114,10 @@ pub fn report(view: &View<'_>) -> String {
     }
     text.push('\n');
     text.push_str(copy::explanation(d));
+    for line in view.colour {
+        text.push('\n');
+        text.push_str(&copy::colour(line));
+    }
     for line in advice_lines(view) {
         text.push_str("\n• ");
         text.push_str(&line);
@@ -159,6 +168,14 @@ fn button(ui: &mut Ui, label: &str) -> Response {
     menu_style::ring(ui, rect, &response, radius::CONTROL);
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, label));
     response
+}
+
+/// The button of a line about the picture's colours, right under its text; what it does when
+/// pressed. One press runs at a time, so it stays usable, and with it the focus.
+pub fn colour_line(ui: &mut Ui, line: &Colour) -> Option<Press> {
+    let press = line.press()?;
+    let label = copy::colour_button(line)?;
+    button(ui, &label).clicked().then_some(press)
 }
 
 /// Wrapped words of the card.
@@ -213,6 +230,13 @@ pub fn show(ui: &mut Ui, view: &View<'_>) -> Option<Action> {
     });
     for note in notes(view) {
         words(ui, note, regular(text::LABEL), quiet);
+    }
+    for line in view.colour {
+        ui.add_space(space::S);
+        words(ui, &copy::colour(line), regular(text::LABEL), ink);
+        if let Some(press) = colour_line(ui, line) {
+            action = Some(Action::Colour(press));
+        }
     }
     for line in advice_lines(view) {
         words(ui, &format!("• {line}"), regular(text::LABEL), quiet);

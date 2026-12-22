@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Ramki jumbo (9000 bajtów)</string>
     <string name="summary_jumbo_frames">Używa większych pakietów 9000 bajtów w sieciach przewodowych skonfigurowanych pod ramki jumbo. Dodaje krótki test na starcie; wraca automatycznie w razie braku wsparcia.</string>
     <string name="jumbo_frames_fallback">Ramki jumbo nie przeszły testu sieci; używanie standardowych pakietów.</string>
+    <string name="jumbo_untested_no_video">Ramki jumbo przeszły tu już wcześniej test sieci, więc przy tym uruchomieniu go pominięto. Uruchom strumień ponownie, a Nightjar najpierw sprawdzi sieć.</string>
     <string name="game_info_category">Okładki i informacje o grach</string>
     <string name="game_info_sgdb_title">Klucz API SteamGridDB</string>
     <string name="game_info_sgdb_summary">Pobieraj brakujące okładki ze SteamGridDB (wysyła nazwy gier). Pozostaw puste, aby używać tylko okładek z komputera.</string>
@@ -1141,4 +1142,8 @@
     <string name="widget_wake_no_mac">Włącz komputer i otwórz raz Nightjar. Potem ten przycisk będzie mógł go wybudzić.</string>
     <string name="widget_wake_failed">Nie wysłano sygnału. Sprawdź, czy to urządzenie jest w sieci domowej.</string>
     <string name="pc_problem_app_sound_missing">Komputer jest ustawiony tak, że wysyła dźwięk tylko jednej aplikacji, i nie może go teraz przechwycić, dlatego w transmisji panuje cisza. Próbuje dalej. Jeśli dźwięk nie wróci, otwórz na komputerze konsolę aplikacji do strumieniowania, ustaw „Audio source” na „System audio” i połącz ponownie.</string>
+    <string name="keyboard_shortcuts_combo">Kombinacja na kontrolerze</string>
+    <string name="keyboard_shortcuts_combo_none">Wyłączone</string>
+    <string name="keyboard_shortcuts_combo_help">Przytrzymaj pierwszy przycisk, a potem naciśnij drugi. Dopóki jakiś skrót ma kombinację, PC otrzymuje krótkie naciśnięcie pierwszego przycisku dopiero po jego puszczeniu, a długie z opóźnieniem ćwierć sekundy.</string>
+    <string name="keyboard_shortcuts_combo_taken">Już używane przez: %1$s</string>
 </resources>

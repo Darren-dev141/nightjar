@@ -66,7 +66,8 @@ impl Target {
 }
 
 impl TextField {
-    pub fn notice_ios(&mut self, notice: &TextInputNotice, duo: bool, rects: bool) {
+    /// `playing`: see [`TextField::over_a_game`]; a tap opens the keyboard all the same.
+    pub fn notice_ios(&mut self, notice: &TextInputNotice, duo: bool, rects: bool, playing: bool) {
         if self
             .ios
             .serial
@@ -106,7 +107,11 @@ impl TextField {
             self.focused = self.ios.host;
         } else if let Some((_, target)) = self.ios.tap.filter(|(at, _)| at.elapsed() < ASKED) {
             self.ask_for(target);
-        } else if !duo && !rects && !(self.away && notice.kind == NoticeKind::Update) {
+        } else if !duo
+            && !rects
+            && !(self.away && notice.kind == NoticeKind::Update)
+            && !self.over_a_game(notice, playing)
+        {
             // Older iPhones and hosts without rectangles retain their original notice policy.
             self.focused = self.ios.host;
             self.away = false;

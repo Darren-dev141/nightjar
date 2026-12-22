@@ -47,6 +47,9 @@ pub const SERVERINFO_FIELD: &str = "NativeApiVersion";
 /// Feature strings in `Capabilities::features`. Clients ignore unknown ones.
 pub mod feature {
     pub const LIBRARY: &str = "library";
+    /// [`crate::library::Game::update`] is filled in where a store's files say it, and
+    /// `POST /library/update` asks the store to update a game without starting a stream.
+    pub const LIBRARY_UPDATES: &str = "library.updates";
     pub const SESSION: &str = "session";
     pub const CLOSE_GAME: &str = "session.close_game";
     pub const RADEON_READ: &str = "radeon.read";

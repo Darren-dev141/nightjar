@@ -70,6 +70,13 @@ final class MediaCodecVsyncPacer {
     private long loggedDeadlineLeadNs = -1;
     private DisplayManager displayManager;
     private long heldPtsUs;
+    /** Balanced was asked for on an external display, which has no vsync here (applyOutputPacingFallback). */
+    private volatile boolean externalBalanced;
+    /** That mode's hold on direct output; null on the built-in display. */
+    volatile ExternalHold externalHold;
+    /** What it added to the last frame; -1 for one it did not time. Decoder thread. */
+    private long externalHoldNs = -1;
+    private boolean externalHoldLogged;
 
     // Immutable cached FramePacingPolicy snapshots so Decoder, Choreographer, and Main threads never
     // tear 64-bit longs or read mismatched key/value pairs.
@@ -266,6 +273,8 @@ final class MediaCodecVsyncPacer {
         pacingFrameRateMilliHz = 0;
         pacingIntervalNs = 0;
         missedDueVsync = false;
+        ExternalHold hold = externalHold;
+        if (hold != null) hold.reset();
         if (r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY) resetLatencyRecovery();
     }
 
@@ -301,7 +310,57 @@ final class MediaCodecVsyncPacer {
             return false;
         }
         r.prefs.framePacing = PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
+        externalBalanced = true;
         return true;
+    }
+
+    /**
+     * Whether Balanced, though the stream runs as Lowest latency on an external display, still keeps two frames
+     * out of one refresh there ({@link ExternalHold}): on direct output at a fixed refresh, the only output that
+     * tells when a frame was shown.
+     */
+    boolean holdsForExternalDisplay() {
+        return externalBalanced && !r.prefs.vrr && !adaptiveInUse() && !r.wantVulkan && r.vulkanRenderer == null &&
+                r.upscaler == null && r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
+    }
+
+    /** The same before the stream starts, for the notice that Balanced does nothing on the external display. */
+    boolean willHoldForExternalDisplay(int fps, float displayHz) {
+        return holdsForExternalDisplay() && !r.prefs.vulkanRender && fps > 0 && displayHz > 0f &&
+                cachedRefreshSlotsApplies(cachedFrameIntervalNs(fps * 1000), (long) (1000000000.0 / displayHz));
+    }
+
+    /** Lowest latency's release time, or on an external display Balanced's. Decoder thread. */
+    long directDisplayNs(long ptsUs, long releaseNs, boolean caughtUp) {
+        externalHoldNs = -1;
+        if (!holdsForExternalDisplay() || !r.session.frameRenderedListenerSet || AvSyncOffset.appliedOffsetMs() != 0) {
+            return latencyDisplayNs(releaseNs, caughtUp);
+        }
+        int fpsMilliHz = r.streamFrameRateMilliHz;
+        long intervalNs = r.vsyncIntervalNs;
+        if (intervalNs <= 0 || fpsMilliHz < 1000 || fpsMilliHz > 1_000_000) return releaseNs;
+        ExternalHold hold = externalHold;
+        if (hold == null) externalHold = hold = new ExternalHold();
+        long displayAtNs = hold.releaseNs(ptsUs, releaseNs, intervalNs, cachedFrameIntervalNs(fpsMilliHz));
+        externalHoldNs = hold.holdNs();
+        if (externalHoldNs != 0 && !externalHoldLogged) {
+            externalHoldLogged = true;
+            LimeLog.info(String.format(Locale.US, "Frame pacing: external display, frames are due %.2f ms before a" +
+                    " refresh of %.2f ms; one that would share a refresh waits for the next, half a refresh on" +
+                    " average at most", hold.limitNs() / 1e6, intervalNs / 1e6));
+        }
+        return displayAtNs;
+    }
+
+    /** When a frame directDisplayNs released goes to the screen, for the latency figures. */
+    long directHandoffNs(long releaseNs, long displayAtNs) {
+        return externalHoldNs >= 0 ? releaseNs + externalHoldNs : refreshSlotHandoffNs(releaseNs, displayAtNs);
+    }
+
+    /** Render callback thread. */
+    void onFrameShown(long ptsUs, long shownNs) {
+        ExternalHold hold = externalHold;
+        if (hold != null) hold.shown(ptsUs, shownNs);
     }
 
     /**
@@ -431,6 +490,8 @@ final class MediaCodecVsyncPacer {
             previousTargetStamped = false;
             r.pyroWaveDisplayClock.reset(r.vsyncIntervalNs);
         }
+        ExternalHold hold = externalHold;
+        if (hold != null) hold.reset();
         if (arrSupported && r.prefs.vrr) {
             MoonBridge.releasePhaseLock();
         } else {

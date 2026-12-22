@@ -371,6 +371,7 @@ fn a_pcs_page_asks_for_the_covers_on_screen_at_the_version_every_page_asks_with(
             last_played: None,
             playtime_minutes: None,
             collections: Vec::new(),
+            update: None,
         })
         .collect();
     f.hosts.list[0].native.library = Some(Arc::new(Library {

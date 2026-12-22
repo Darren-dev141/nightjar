@@ -151,6 +151,7 @@ impl Launcher {
                     id: None,
                     name: String::new(),
                     chord: String::new(),
+                    combo: None,
                     error: None,
                 };
                 self.focus_dialog = true;
@@ -196,6 +197,10 @@ impl Launcher {
                         id: Some(shortcut.id.clone()),
                         name: shortcut.name.clone(),
                         chord: shortcut.keys.join(" + "),
+                        combo: self
+                            .pad_shortcuts
+                            .as_ref()
+                            .and_then(|pads| pads.combo_of((&shortcut).into())),
                         error: None,
                     };
                     self.focus_dialog = true;

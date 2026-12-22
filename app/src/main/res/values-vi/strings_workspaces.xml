@@ -50,4 +50,6 @@
     <string name="ws_toolbar_agent_pause">Tạm dừng</string>
     <string name="ws_toolbar_agent_awaiting_approval">TÁC NHÂN AI ĐANG YÊU CẦU ĐIỀU KHIỂN</string>
     <string name="ws_toolbar_agent_killed">TÁC NHÂN AI ĐÃ DỪNG — Đã kích hoạt ngắt khẩn cấp</string>
+    <string name="ws_window_failing">PC hiện không thể hiển thị một trong các cửa sổ của bạn. Nightjar vẫn tiếp tục thử.</string>
+    <string name="ws_no_window">Không có cửa sổ nào đang mở trong Work</string>
 </resources>

@@ -48,6 +48,7 @@ import com.limelight.update.UpdateFlow;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
 import com.limelight.workstation.JniWorkSessionBridge;
+import com.limelight.workstation.WorkFileStore;
 import com.limelight.workstation.WorkSessionBridge;
 import com.limelight.workstation.WorkSessionController;
 
@@ -1078,6 +1079,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         NativeApiClient client = new NativeApiClient(new JniNativeApiTransport(), endpoint);
         WorkSessionBridge sessionBridge = createWorkSessionBridge(pc, endpoint);
         followWorkspace(sessionBridge, pc.uuid);
+        android.content.Context app = activity.getApplicationContext();
+        WorkFileStore.ioExecutor().execute(() -> WorkFileStore.deleteLeftovers(app));
         return new WorkSessionController(client, sessionBridge, certDer, host);
     }
 

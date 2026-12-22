@@ -235,6 +235,7 @@ fn confirm_audio_quality_and_dolby_sdp_audio_quality_negotiation() {
         high_quality_surround_supported: false,
         pyrowave_records_enabled: false,
         hdr_formats_offered: 0,
+        packed_hdr10_plus_offered: false,
         hdr_format: 0,
         audio_codecs_offered: 0,
         audio_codec: 0,

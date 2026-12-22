@@ -10,4 +10,11 @@
     <string name="pc_keyboard_layout_summary">Key labels shown on the on-screen PC keyboard. Match your PC\'s Windows keyboard layout so typed characters match.</string>
     <string name="pc_keyboard_size_title">Keyboard size</string>
     <string name="pc_keyboard_opacity_title">Keyboard opacity</string>
+    <string name="pc_keyboard_function_title">Show function keys</string>
+    <string name="pc_keyboard_function_summary">Esc and F1–F12 on the on-screen PC keyboard. When off, the other keys are larger and Esc moves to the number row or beside Ctrl.</string>
+    <string name="pc_keyboard_numbers_title">Show number row</string>
+    <string name="pc_keyboard_numbers_summary">Numbers and symbols above the letters of the on-screen PC keyboard. When off, the other keys are larger and Backspace moves to the end of the bottom letter row.</string>
+    <string name="pc_keyboard_navigation_title">Show navigation keys and arrows</string>
+    <string name="pc_keyboard_navigation_summary">Arrows, Home, End, Page Up, Page Down and Delete on the on-screen PC keyboard. When off, the other keys are larger.</string>
+    <string name="pc_keyboard_keys">Keys</string>
 </resources>

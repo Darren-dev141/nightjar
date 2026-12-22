@@ -50,4 +50,13 @@
     <string name="stick_calibration_right_stick">Правий стік</string>
     <string name="radial_wheel_screenshot">Знімок</string>
     <string name="radial_wheel_unavailable">Недоступно</string>
+    <string name="wheel_places_title">Місця в круговому меню</string>
+    <string name="wheel_places_summary">Виберіть, що буде на кожному з восьми місць: дія кругового меню, вбудована комбінація клавіш, як-от Alt+Tab, плитка Центру керування, збережена комбінація клавіш або нічого.</string>
+    <string name="wheel_places_help">Виберіть місце, а потім те, що воно запускає. «Відключити» та «Закрити гру» завжди спочатку відлічують дві секунди, щоб ви ще могли скасувати.</string>
+    <string name="wheel_places_last_way_out">У круговому меню завжди лишається одне місце для Центру керування або «Відключити».</string>
+    <string name="wheel_places_windows">Варіант для Windows</string>
+    <string name="wheel_places_actions">Дії кругового меню</string>
+    <string name="wheel_places_built_in">Вбудовані комбінації клавіш</string>
+    <string name="wheel_place_top">Угорі</string>
+    <string name="wheel_place_bottom">Внизу</string>
 </resources>

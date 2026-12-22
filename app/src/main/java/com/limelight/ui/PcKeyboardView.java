@@ -104,6 +104,11 @@ public final class PcKeyboardView extends View {
         return locked ? focusOnLocked : focus;
     }
 
+    /** The second legends' colour, readable on the tray in every theme. */
+    int secondaryLabel() {
+        return labelSecondary;
+    }
+
     /** Whether a key going down vibrates: the stream's Vibrate on press. */
     public void setHaptics(boolean haptics) {
         this.haptics = haptics;
@@ -145,8 +150,9 @@ public final class PcKeyboardView extends View {
     protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
         PcKeyboardLayout layout = controller.layout();
-        // Keys about as tall as they are wide at most; a short window squeezes them instead of scrolling.
-        int natural = Math.round(width / layout.widthUnits() * layout.rowCount() * 1.1f);
+        // The full keyboard's keys are about as tall as they are wide at most; a short window squeezes them instead of
+        // scrolling. With fewer rows the keyboard keeps that height, so the keys left get taller.
+        int natural = Math.round(width / layout.widthUnits() * PcKeyboardLayout.FULL_ROWS * 1.1f);
         setMeasuredDimension(width, Math.max(1, Math.min(natural, heightLimit)));
     }
 
@@ -216,8 +222,8 @@ public final class PcKeyboardView extends View {
         }
         boolean shift = controller.engine().modifiers().isActive(PcModifier.SHIFT);
         boolean altGr = controller.engine().modifiers().isActive(PcModifier.ALTGR);
-        // The header's close button draws its own ring while it holds the selection.
-        PcKey focused = controller.isFocusVisible() && !controller.isCloseSelected() ? controller.focus().focused() : null;
+        // The header's buttons draw their own ring while one holds the selection.
+        PcKey focused = controller.isFocusVisible() && controller.headerSelection() == null ? controller.focus().focused() : null;
 
         List<List<PcKey>> rows = layout.rows();
         for (int row = 0; row < rows.size(); row++) {
@@ -278,6 +284,9 @@ public final class PcKeyboardView extends View {
 
     private PcKey keyAt(float x, float y) {
         PcKeyboardLayout layout = controller.layout();
+        // The layout may have changed since the last frame without a new size.
+        unitX = getWidth() / layout.widthUnits();
+        unitY = getHeight() / (float) layout.rowCount();
         int row = (int) (y / unitY);
         if (row < 0 || row >= layout.rowCount()) return null;
         List<PcKey> keys = layout.rows().get(row);

@@ -998,9 +998,10 @@ impl Picture {
         }
     }
 
-    /// Coded picture dimensions for plain video surfaces (FFmpeg, direct VideoToolbox,
-    /// native Vulkan Video, or native D3D12VA).
-    pub fn coded_size(&self) -> Option<(i32, i32)> {
+    /// The size of a plain video picture (FFmpeg's, direct VideoToolbox's or a native decoder's) after
+    /// the bitstream's own cropping, as FFmpeg has it. The alignment padding an encoder does not
+    /// mark as such is still in it (`crop::visible_size`), the decoder's own is not.
+    pub fn size(&self) -> Option<(i32, i32)> {
         match self {
             Self::Frame(frame) => {
                 let info = frame.info();
@@ -1008,13 +1009,13 @@ impl Picture {
             }
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
             Self::VtPixelBuffer { meta, .. } => Some((meta.width, meta.height)),
-            Self::VkVideo { meta, .. } => Some((meta.coded_width, meta.coded_height)),
+            Self::VkVideo { meta, .. } => Some((meta.width, meta.height)),
             #[cfg(windows)]
-            Self::D3d12Video { meta, .. } => Some((meta.coded_width, meta.coded_height)),
+            Self::D3d12Video { meta, .. } => Some((meta.width, meta.height)),
             #[cfg(target_os = "linux")]
-            Self::V4l2Video { meta, .. } => Some((meta.coded_width, meta.coded_height)),
-            #[cfg(target_os = "linux")]
-            Self::VaapiVideo { meta, .. } => Some((meta.coded_width, meta.coded_height)),
+            Self::V4l2Video { meta, .. } | Self::VaapiVideo { meta, .. } => {
+                Some((meta.width, meta.height))
+            }
             _ => None,
         }
     }

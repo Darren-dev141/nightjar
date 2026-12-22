@@ -267,6 +267,7 @@
             android:exported="false" />
         <activity android:name=".preferences.KeyboardShortcutsActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name=".preferences.StreamHotkeysActivity" android:exported="false" android:resizeableActivity="true" />
+        <activity android:name=".preferences.RadialWheelActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name=".LatencyBenchmarkActivity" android:exported="false" android:resizeableActivity="true" />
         <activity
             android:name=".HdrCalibrationActivity"
@@ -364,6 +365,7 @@
 
                 <data android:scheme="rubylight" android:host="pair" />
                 <data android:scheme="rubylight" android:host="invite" />
+                <data android:scheme="rubylight" android:host="play" />
             </intent-filter>
         </activity>
         <!-- excludeFromRecents on the stream activities is a deliberate, still-open decision:

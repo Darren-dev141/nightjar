@@ -9,7 +9,7 @@
 
 use super::device_approval::FEATURE_PAIRING_APPROVE;
 use super::native_api::capabilities::Capabilities;
-use super::native_api::library::{Game, Library};
+use super::native_api::library::{Game, GameUpdate, Library};
 pub use super::native_api::session::{MovedTo, PlayingOn};
 use super::native_api::session::{Owner, Session, State};
 use super::session_guests::{FEATURE_GUEST_INVITES, FEATURE_SESSION_GUESTS};
@@ -485,6 +485,13 @@ fn normalize_game_value(
     if fields.get("playtime_minutes").is_some_and(|v| !v.is_u64()) {
         fields.remove("playtime_minutes");
     }
+    // An update this cannot read says nothing; it never costs the whole library.
+    if fields
+        .get("update")
+        .is_some_and(|update| GameUpdate::deserialize(update).is_err())
+    {
+        fields.remove("update");
+    }
     if fields.contains_key("collections") {
         if collections.is_empty() {
             fields.remove("collections");
@@ -662,6 +669,35 @@ mod tests {
         assert!(unadded.get("launchable").is_none());
         assert_eq!(written["games"][2]["added"], true);
         assert_eq!(written["games"][2]["artwork"]["hero"], "/base");
+    }
+
+    #[test]
+    fn a_games_update_survives_the_cache_and_nonsense_is_dropped() {
+        use super::super::native_api::library::UpdateState;
+        let lib = NativeLibrary::from_json(serde_json::json!({
+            "revision": "r1",
+            "games": [
+                {"install_id": "a", "app_id": 1, "title": "A",
+                 "update": {"state": "updating", "bytes_total": 100, "bytes_done": 40}},
+                {"install_id": "b", "app_id": 2, "title": "B", "update": {"state": "unpacking"}},
+                {"install_id": "c", "app_id": 3, "title": "C", "update": null},
+                {"install_id": "d", "app_id": 4, "title": "D", "update": "soon"},
+                {"install_id": "e", "app_id": 5, "title": "E",
+                 "update": {"state": "waiting", "bytes_total": -1}}
+            ]
+        }))
+        .unwrap();
+        let state = |index: usize| lib.library.games[index].update.map(|u| u.state);
+        assert_eq!(state(0), Some(UpdateState::Updating));
+        assert_eq!(state(1), Some(UpdateState::Unknown), "from a newer host");
+        assert_eq!([state(2), state(3), state(4)], [None; 3]);
+        let written = serde_json::to_value(&lib).unwrap();
+        assert_eq!(
+            written["games"][0]["update"],
+            serde_json::json!({"state": "updating", "bytes_total": 100, "bytes_done": 40})
+        );
+        assert!(written["games"][2].get("update").is_none());
+        assert_eq!(NativeLibrary::from_json(written).unwrap(), lib);
     }
 
     #[test]

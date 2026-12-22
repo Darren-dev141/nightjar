@@ -173,6 +173,24 @@ fn connect_attempts_share_the_probe_deadline() {
     assert_eq!(budgets, [Duration::from_secs(3); 2]);
 }
 
+/// Linux, macOS and Android name the interface of a link-local address: `ip`, `ifconfig` and
+/// Android's discovery all give `fe80::1%wlan0`.
+// Linux, Android and Apple: Windows numbers its interfaces.
+#[cfg(unix)]
+#[test]
+fn a_link_local_address_takes_the_name_of_its_interface() {
+    let loopback = if cfg!(any(target_os = "linux", target_os = "android")) {
+        "lo"
+    } else {
+        "lo0"
+    };
+    let host = Host::parse(&format!("fe80::1%{loopback}")).unwrap();
+    assert_eq!(host.url_host(), "[fe80::1]");
+    assert_ne!(host.scope_id, 0);
+    let bracketed = Host::parse(&format!("[fe80::1%{}]", host.scope_id)).unwrap();
+    assert_eq!(host, bracketed);
+}
+
 #[test]
 fn hosts_and_queries() {
     assert_eq!(
@@ -192,7 +210,7 @@ fn hosts_and_queries() {
         "10.0.0.1"
     );
     assert_eq!(Host::parse("pc.local").unwrap().url_host(), "pc.local");
-    assert!(Host::parse("fe80::1%wlan0").is_err());
+    assert!(Host::parse("fe80::1%no-such-link").is_err());
     assert_eq!(encode_query("moto g(60)+"), "moto%20g%2860%29%2B");
     let uuid = random_uuid();
     assert_eq!(

@@ -91,6 +91,8 @@ pub mod ptype {
         rubylight_protocol::launch_curtain::LAUNCH_CURTAIN_STATE_MESSAGE_TYPE;
     /// Rubylight's Couch Party Audio routing & spatial mix (both ways).
     pub const PARTY_AUDIO: u16 = rubylight_protocol::party_audio::PARTY_AUDIO_CONTROL_MESSAGE_TYPE;
+    /// Rubylight's numbered input (client to host) and its confirmation (host to client).
+    pub const INPUT_REPEAT: u16 = rubylight_protocol::input_repeat::INPUT_REPEAT_MESSAGE_TYPE;
 }
 
 /// ENet channels of the control stream (`CTRL_CHANNEL_*`).

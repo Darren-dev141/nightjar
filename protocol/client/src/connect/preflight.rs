@@ -7,6 +7,7 @@ use nightjar_policy::http::{AppControl, AppRole, Feature, ServerInfo};
 use nightjar_policy::pyrowave::{self, LinkNotice};
 use rubylight_protocol::video_packet::{MAX_VIDEO_PACKET, STOCK_MAX_VIDEO_PACKET};
 
+use super::jumbo_memory::{JumboPath, jumbo_packets};
 use crate::http::{
     self, HostClient, JUMBO_PROBE_FPS, JUMBO_PROBE_KBPS, jumbo_probe_passes, jumbo_probe_size,
 };
@@ -227,15 +228,17 @@ pub fn run_jumbo_probe(
     }
 }
 
-/// Runs [`run_jumbo_probe`] directly through a [`HostClient`].
+/// Runs [`jumbo_packets`] directly through a [`HostClient`].
 pub fn run_jumbo_probe_with_client(
     client: &HostClient,
+    path: Option<&mut JumboPath>,
     candidate: u16,
     route_packet_size: i32,
     requested_packet_size: u32,
     jumbo_frames: bool,
 ) -> JumboProbeOutcome {
-    run_jumbo_probe(
+    jumbo_packets(
+        path,
         candidate,
         route_packet_size,
         requested_packet_size,

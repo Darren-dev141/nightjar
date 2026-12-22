@@ -12,4 +12,15 @@
     <string name="pc_problem_games_on_monitor">Les jeux s’ouvrent sur l’écran du PC au lieu de ce stream. Sur le PC, ouvrez la console de l’application de streaming, sélectionnez cet appareil sous « Devices » et réglez « Monitor layout while streaming » sur « Exclusive ». Reconnectez-vous ensuite.</string>
     <string name="stream_problem_sound_off">Le son du stream est coupé sur cet appareil. Réactivez-le sous « Audio ».</string>
     <string name="stream_problem_device_volume">Le volume de cet appareil est à zéro. Augmentez-le pour entendre le stream.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows montre aux jeux quatre manettes Xbox au maximum, et quatre sont déjà utilisées. L’une des vôtres joue donc comme une DualShock 4. Beaucoup de jeux la reconnaissent aussi, mais pas tous.</string>
+    <string name="pc_problem_hdr_picture_unlabelled">L’image de ce jeu ressemble à du HDR10, mais Windows ne le signale pas. Si les couleurs sont délavées, désactivez le HDR dans le jeu.</string>
+    <string name="pc_problem_hdr_needs_real_display">Ce jeu ne propose le HDR que sur un vrai écran HDR. Branchez un moniteur ou un téléviseur HDR, ou un adaptateur qui simule un écran HDR, sur la carte graphique du PC.</string>
+    <string name="pc_colour_looks_like_hdr10">L’image de ce jeu ressemble à du HDR10, mais Windows ne le signale pas. Si les couleurs sont délavées, lisez-la en HDR10. Si elles sont fausses ensuite, annulez.</string>
+    <string name="pc_colour_read_as_hdr10">Le PC lit l’image de ce jeu en HDR10 pour ce stream. Si les couleurs sont fausses maintenant, annulez.</string>
+    <string name="pc_colour_can_play_on">Ce jeu ne propose le HDR que sur un vrai écran HDR, pas sur l’écran virtuel que vous voyez. Le PC peut l’afficher sur %1$s dès son prochain démarrage.</string>
+    <string name="pc_colour_play_on_needs_host_control">Ce jeu ne propose le HDR que sur un vrai écran HDR, pas sur l’écran virtuel que vous voyez. Pour y jouer sur %1$s, activez le contrôle de l’hôte pour cet appareil dans l’interface Web du PC.</string>
+    <string name="pc_colour_play_on_is_the_owners">Ce jeu ne propose le HDR que sur un vrai écran HDR, pas sur l’écran virtuel que vous voyez. L’appareil qui a lancé le stream peut demander au PC de l’afficher sur %1$s dès son prochain démarrage.</string>
+    <string name="pc_colour_plays_on_hdr_display">Dès son prochain démarrage, le PC affiche ce jeu sur son écran HDR. C’est enregistré pour ce jeu.</string>
+    <string name="pc_colour_button_read_as_hdr10">Lire en HDR10</string>
+    <string name="pc_colour_button_play_on">Jouer sur %1$s la prochaine fois</string>
 </resources>

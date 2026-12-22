@@ -28,6 +28,8 @@ pub struct DescribeInfo {
     pub hevc: bool,
     pub packed444_modes: u8,
     pub packed444_layered_modes: u8,
+    /// `a=x-rl-video.packed444Hdr10Plus:1`: a 10-bit packed stream can carry HDR10+.
+    pub packed_hdr10_plus: bool,
     /// A `PYROWAVE/90000` rtpmap and the supported bitstream revision.
     pub pyrowave: bool,
     pub reference_frame_invalidation: bool,
@@ -73,6 +75,8 @@ pub struct DescribeInfo {
     pub hires_pcm: Option<audio_ext::PcmFormat>,
     /// `a=x-rl-cipher:<mask>`: session cipher capabilities (`1` AES-GCM, `2` ChaCha20, `4` AEAD audio/mic).
     pub cipher_mask: u8,
+    /// `a=x-rl-rtsp-parallel:1`: the host takes the SETUP requests together.
+    pub parallel_setup: bool,
 }
 
 /// moonlight-common-c's parseSdpAttributeToUInt: the first occurrence of `name` anywhere,
@@ -234,6 +238,10 @@ impl DescribeInfo {
                 })
                 .unwrap_or(0)
                 & rubylight_protocol::packed444::ALL_MODES,
+            packed_hdr10_plus: attribute(
+                sdp,
+                rubylight_protocol::packed444::HDR10_PLUS_DESCRIBE_ATTRIBUTE,
+            ) == Some("1"),
             reference_frame_invalidation: sdp.contains("x-nv-video[0].refPicInvalidation"),
             sunshine_feature_flags: sdp_attribute_u32(sdp, "x-ss-general.featureFlags")
                 .unwrap_or(0),
@@ -275,6 +283,8 @@ impl DescribeInfo {
             hires_pcm: attribute(sdp, audio_ext::HIRES_PCM_DESCRIBE_ATTRIBUTE)
                 .and_then(audio_ext::PcmFormat::parse),
             cipher_mask: attribute_bits(sdp, session_cipher::DESCRIBE_ATTRIBUTE, session_cipher::MASK_ALL),
+            parallel_setup: attribute(sdp, rubylight_protocol::rtsp_parallel::DESCRIBE_ATTRIBUTE)
+                .is_some_and(rubylight_protocol::rtsp_parallel::offered),
         }
     }
 

@@ -10,4 +10,11 @@
     <string name="pc_keyboard_size_title">Размер клавиатуры</string>
     <string name="pc_keyboard_opacity_title">Прозрачность клавиатуры</string>
     <string name="pc_keyboard_layout_fr">Французская (AZERTY)</string>
+    <string name="pc_keyboard_function_title">Показывать функциональные клавиши</string>
+    <string name="pc_keyboard_function_summary">Esc и F1–F12 на экранной клавиатуре ПК. Если выключить, остальные клавиши станут крупнее, а Esc перейдёт в ряд цифр или к Ctrl.</string>
+    <string name="pc_keyboard_numbers_title">Показывать ряд цифр</string>
+    <string name="pc_keyboard_numbers_summary">Цифры и символы над буквами экранной клавиатуры ПК. Если выключить, остальные клавиши станут крупнее, а Backspace перейдёт в конец нижнего ряда букв.</string>
+    <string name="pc_keyboard_navigation_title">Показывать клавиши навигации и стрелки</string>
+    <string name="pc_keyboard_navigation_summary">Стрелки, Home, End, Page Up, Page Down и Delete на экранной клавиатуре ПК. Если выключить, остальные клавиши станут крупнее.</string>
+    <string name="pc_keyboard_keys">Клавиши</string>
 </resources>

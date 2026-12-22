@@ -157,6 +157,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["emulated_controller"],
         &["stick_outer_deadzone"],
         &["controller_motion"],
+        &["gyro_button"],
         &["swap_face_buttons"],
         &["gamepad_quit_combo"],
         &["controller_mouse"],
@@ -164,6 +165,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["mouse_fixed_step"],
         &["mouse_emulation_sensitivity"],
         &["gamepad_radial_wheel"],
+        &["radial_wheel_slots"],
         &["gamepad_touchpad_as_mouse"],
         &["background_controllers"],
         &["disable_ui_gamepad"],
@@ -191,6 +193,9 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["capture_system_keys", "system_keys_fullscreen_only"],
         &["right_alt_as_meta"],
         &["work_shortcut_mode"],
+        &["pc_keyboard_function_keys"],
+        &["pc_keyboard_number_row"],
+        &["pc_keyboard_navigation_keys"],
         &["swap_macos_modifiers"],
     ],
     &[
@@ -398,9 +403,9 @@ use choices::{
 use frame::Form;
 use row::{LayerState, PreviewSlot, settings_row};
 use rows::{
-    audio_name, drawable_language_name, guide_hold_name, menu_combo_name, mobile_bitrate_name,
-    network_grace_name, offline, reduce_motion_name, start_screen_name, stream_menu_button,
-    test_pc_choice,
+    audio_name, drawable_language_name, guide_hold_name, gyro_button_name, menu_combo_name,
+    mobile_bitrate_name, network_grace_name, offline, reduce_motion_name, start_screen_name,
+    stream_menu_button, test_pc_choice,
 };
 #[cfg(test)]
 use rows::{stream_menu_button_choice, stream_menu_button_name};

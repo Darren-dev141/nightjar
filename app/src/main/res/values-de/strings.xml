@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Jumbo-Frames (9000 Byte)</string>
     <string name="summary_jumbo_frames">Nutzt größere 9000-Byte-Pakete in kabelgebundenen Netzen mit Jumbo-Frame-Konfiguration. Kurzer Starttest; automatischer Rückfall bei fehlender Unterstützung.</string>
     <string name="jumbo_frames_fallback">Jumbo-Frames haben die Netzwerkprüfung nicht bestanden; stattdessen werden Standardpakete genutzt.</string>
+    <string name="jumbo_untested_no_video">Jumbo-Frames haben hier schon einmal eine Netzwerkprüfung bestanden, daher hat dieser Start sie übersprungen. Starte den Stream erneut, dann prüft Nightjar zuerst das Netzwerk.</string>
     <string name="game_info_category">Cover und Spielinfos</string>
     <string name="game_info_sgdb_title">SteamGridDB-API-Schlüssel</string>
     <string name="game_info_sgdb_summary">Lädt fehlende Cover von SteamGridDB (sendet Spielnamen). Leer lassen, um nur Cover von deinem PC zu verwenden.</string>
@@ -1137,4 +1138,8 @@
     <string name="widget_wake_no_mac">Schalte den PC ein und öffne Nightjar einmal. Danach kann diese Taste ihn wecken.</string>
     <string name="widget_wake_failed">Kein Wecksignal gesendet. Prüfe, ob dieses Gerät mit deinem Heimnetz verbunden ist.</string>
     <string name="pc_problem_app_sound_missing">Der PC ist so eingestellt, dass er nur den Ton einer App sendet, und kann ihn gerade nicht aufnehmen, deshalb ist der Stream stumm. Er versucht es weiter. Bleibt der Ton weg, öffne am PC die Konsole der Streaming-App, stelle „Audio source“ auf „System audio“ und verbinde dich neu.</string>
+    <string name="keyboard_shortcuts_combo">Controller-Kombination</string>
+    <string name="keyboard_shortcuts_combo_none">Aus</string>
+    <string name="keyboard_shortcuts_combo_help">Halte die erste Taste und drücke dann die zweite. Solange ein Kurzbefehl eine Kombination hat, erhält der PC einen kurzen Druck der ersten Taste erst beim Loslassen und einen langen eine Viertelsekunde später.</string>
+    <string name="keyboard_shortcuts_combo_taken">Bereits belegt: %1$s</string>
 </resources>

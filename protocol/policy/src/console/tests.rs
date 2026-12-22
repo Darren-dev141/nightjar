@@ -37,6 +37,7 @@ fn game(
         last_played: None,
         playtime_minutes: None,
         collections: Vec::new(),
+        update: None,
     }
 }
 
@@ -116,6 +117,96 @@ fn library_merge_benchmark() {
         lib.games.len(),
         hidden.len(),
         times[times.len() / 2]
+    );
+}
+
+#[test]
+fn an_update_line_says_what_is_left_and_who_can_start_it() {
+    use crate::http::native_api::library::{GameUpdate, UpdateState};
+    let line = |state, total, done| {
+        UpdateLine::of(&GameUpdate {
+            state,
+            bytes_total: total,
+            bytes_done: done,
+        })
+    };
+    let waiting = |bytes| Some(UpdateLine::Waiting { bytes });
+    let updating = |percent| Some(UpdateLine::Updating { percent });
+    assert_eq!(line(UpdateState::Waiting, None, None), waiting(None));
+    assert_eq!(line(UpdateState::Waiting, Some(0), None), waiting(None));
+    assert_eq!(
+        line(UpdateState::Waiting, Some(12), Some(2)),
+        waiting(Some(10))
+    );
+    assert_eq!(line(UpdateState::Updating, None, None), updating(None));
+    assert_eq!(
+        line(UpdateState::Updating, Some(1000), Some(409)),
+        updating(Some(40))
+    );
+    // Nearly there is not there; all of it is here and the store unpacks it.
+    assert_eq!(
+        line(UpdateState::Updating, Some(1000), Some(999)),
+        updating(Some(99))
+    );
+    for done in [1000, 5000] {
+        assert_eq!(
+            line(UpdateState::Updating, Some(1000), Some(done)),
+            updating(None)
+        );
+    }
+    assert_eq!(
+        line(UpdateState::Updating, Some(u64::MAX), Some(u64::MAX / 2)),
+        updating(Some(49))
+    );
+    assert_eq!(
+        line(UpdateState::Paused, Some(100), None),
+        Some(UpdateLine::Paused { percent: Some(0) })
+    );
+    assert_eq!(line(UpdateState::Unknown, Some(100), None), None);
+    assert!(UpdateLine::Waiting { bytes: None }.can_start());
+    assert!(UpdateLine::Paused { percent: None }.can_start());
+    assert!(!UpdateLine::Updating { percent: None }.can_start());
+}
+
+#[test]
+fn only_an_online_pc_with_the_game_installed_has_an_update_to_show() {
+    use crate::http::native_api::library::{GameUpdate, UpdateState};
+    let library = |installed, running| {
+        let mut one = game(
+            "a",
+            1,
+            "Dota 2",
+            Some("steam:570"),
+            None,
+            installed,
+            running,
+        );
+        one.update = Some(GameUpdate {
+            state: UpdateState::Waiting,
+            bytes_total: Some(12),
+            bytes_done: None,
+        });
+        Library {
+            revision: "r".into(),
+            games: vec![one],
+        }
+    };
+    let waiting = Some(UpdateLine::Waiting { bytes: Some(12) });
+    let line =
+        |lib: &Library, online| merge_library(&[source(1, "pc", "PC", online, lib)])[0].update();
+    let there = library(Some(true), false);
+    assert_eq!(line(&there, true), waiting);
+    assert_eq!(line(&there, false), None, "a saved list is old news");
+    assert_eq!(line(&library(None, false), true), waiting);
+    assert_eq!(line(&library(Some(false), false), true), None);
+    assert_eq!(line(&library(Some(true), true), true), None, "it runs");
+
+    // Android reads the copy as JSON.
+    let entries = merge_library(&[source(1, "pc", "PC", true, &there)]);
+    let json = serde_json::to_value(&entries[0].copies[0]).unwrap();
+    assert_eq!(
+        json["update"],
+        serde_json::json!({"kind": "waiting", "bytes": 12})
     );
 }
 

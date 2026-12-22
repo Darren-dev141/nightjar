@@ -137,6 +137,25 @@ pub(in crate::ui) fn dialog_field(ui: &mut Ui, edit: egui::TextEdit<'_>) -> Resp
     )
 }
 
+/// One choice in a dialog: its name with `control` at the right, as in a settings row, and what it
+/// means under both.
+pub(super) fn choice_row(
+    ui: &mut Ui,
+    name: &'static str,
+    note: &str,
+    control: impl FnOnce(&mut Ui) -> Response,
+) -> Response {
+    let sharing = Sharing::of(ui, tr(name), false);
+    let words = |ui: &Ui, width: f32| vec![WordLine::name(ui, tr(name), width)];
+    let response = words_and_control(ui, &sharing, words, control);
+    ui.label(
+        RichText::new(note)
+            .font(regular(text::CAPTION))
+            .color(ON_SURFACE_VARIANT),
+    );
+    response
+}
+
 /// Text with a name in it that can be any length: two rows at most, so what follows stays in the window.
 pub(super) fn two_rows(ui: &mut Ui, shown: String, font_id: egui::FontId) -> Response {
     let mut job = egui::text::LayoutJob::single_section(

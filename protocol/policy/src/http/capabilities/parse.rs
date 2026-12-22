@@ -115,6 +115,7 @@ impl Evidence {
             pairing_pake_version: -1,
             session_ciphers: -1,
             ltr_ack_version: -1,
+            input_repeat_version: -1,
             hdr_calibration_version: -1,
             gamepad_override_version: -1,
             pairing_guide_version: -1,
@@ -227,6 +228,9 @@ impl Evidence {
                 }
                 rubylight_protocol::session_cipher::LTR_ACK_SERVERINFO_FIELD => {
                     e.ltr_ack_version = unsigned(&text, 0xFFFF) as i32
+                }
+                rubylight_protocol::input_repeat::SERVERINFO_FIELD => {
+                    e.input_repeat_version = unsigned(&text, 0xFFFF) as i32
                 }
                 rubylight_protocol::hdr_calibration::SERVERINFO_FIELD => {
                     e.hdr_calibration_version = unsigned(&text, 0xFFFF) as i32

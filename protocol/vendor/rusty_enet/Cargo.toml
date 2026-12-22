@@ -21,6 +21,16 @@
 #   next send instead of up to an outage later; once until the peer acknowledges something
 #   (enet_protocol_handle_acknowledge). src/c/peer.rs adds the three peer fields, cleared on
 #   reset; src/peer.rs the setter. The wire protocol is unchanged.
+# - Early resends (marked "Rubylight", 2026-12-22, off unless `Peer::set_resend_cap` turns them
+#   on): an unacknowledged reliable message goes out again no later than a multiple of round trip
+#   time plus four variances after it last did, instead of after waits that double to two seconds.
+#   They are extra copies: src/c/protocol.rs (enet_protocol_send_early_resends, called from
+#   enet_protocol_send_outgoing_commands) leaves each command's sent time, timeout and attempts
+#   alone, so ENet's own resends and its disconnect test keep their timing; only one of ENet's
+#   resends due right after a copy waits until the copy could be acknowledged. The resend after a
+#   silence then uses these copies too and lowers no timeout. src/c.rs adds three command fields,
+#   src/c/peer.rs four peer fields, cleared on reset; src/peer.rs the setter, and
+#   `Peer::next_service_time` counts them in. The wire protocol is unchanged.
 # - src/c/protocol.rs, enet_protocol_check_timeouts: the `1 << (send_attempts - 1)` disconnect
 #   test saturates instead of overflowing past 32 attempts, which the resends can reach.
 # - src/time.rs `monotonic_time` and src/host.rs: `HostSettings::default().time` is the monotonic

@@ -65,4 +65,13 @@
     <string name="console_running_on">正在 %1$s 上執行</string>
     <string name="console_suspended_on">已在 %1$s 上暫停</string>
     <string name="console_played_time">已玩 %1$s</string>
+    <string name="game_update_waiting">等待更新</string>
+    <string name="game_update_waiting_size">等待更新，%1$s</string>
+    <string name="game_update_running_percent">正在更新，%1$d%%</string>
+    <string name="game_update_running">正在更新…</string>
+    <string name="game_update_paused">更新已暫停</string>
+    <string name="game_update_paused_percent">更新已暫停，%1$d%%</string>
+    <string name="game_update_now">立即更新</string>
+    <string name="game_update_asked">已要求 %1$s 更新 %2$s</string>
+    <string name="game_update_failed">無法更新 %1$s</string>
 </resources>

@@ -130,6 +130,8 @@ pub struct ControlSession {
     motion_cover_on: bool,
     /// Speaker PCM (0x5602) for the controllers the input queue bound, when the ANNOUNCE asked.
     ps_speaker: Option<super::ps_speaker::Receiver>,
+    /// The newest direct-input datagram the host confirmed since the driver last asked.
+    input_confirmed: Option<u32>,
 }
 
 impl ControlSession {
@@ -177,6 +179,7 @@ impl ControlSession {
             frame_warp_on: false,
             motion_cover_on: false,
             ps_speaker: None,
+            input_confirmed: None,
         }
     }
 
@@ -331,10 +334,21 @@ impl ControlSession {
         channel: u8,
         delivery: Delivery,
     ) -> Result<(), SendError> {
+        self.send_input_as(ptype::INPUT_DATA, packet, channel, delivery)
+    }
+
+    /// Queues an input packet as `message_type`: `INPUT_DATA`, or `INPUT_REPEAT` with its number.
+    pub(crate) fn send_input_as(
+        &mut self,
+        message_type: u16,
+        packet: &[u8],
+        channel: u8,
+        delivery: Delivery,
+    ) -> Result<(), SendError> {
         if self.is_stopped() {
             return Err(SendError::Stopped);
         }
-        if self.push(ptype::INPUT_DATA, packet, channel, delivery) {
+        if self.push(message_type, packet, channel, delivery) {
             Ok(())
         } else {
             Err(SendError::Invalid)
@@ -488,6 +502,11 @@ impl ControlSession {
             (Some(ping), Some(report)) => Some(ping.min(report)),
             (ping, report) => ping.or(report),
         }
+    }
+
+    /// The newest direct-input datagram the host confirmed since the last call.
+    pub(crate) fn take_input_confirmed(&mut self) -> Option<u32> {
+        self.input_confirmed.take()
     }
 
     /// The next datagram to send.
@@ -650,6 +669,12 @@ impl ControlSession {
                 if extensions && self.caps.supports_control_message(ptype::PARTY_AUDIO) =>
             {
                 events::party_audio(p)
+            }
+            ptype::INPUT_REPEAT if self.caps.repeats_input() => {
+                if let Ok(seq) = rubylight_protocol::input_repeat::decode_confirmed(p) {
+                    self.input_confirmed = self.input_confirmed.max(Some(seq));
+                }
+                None
             }
             _ => None,
         };

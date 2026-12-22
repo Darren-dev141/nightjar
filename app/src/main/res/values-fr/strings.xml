@@ -458,6 +458,7 @@
     <string name="title_jumbo_frames">Trames Jumbo (9000 octets)</string>
     <string name="summary_jumbo_frames">Utilise des paquets de 9000 octets sur les réseaux filaires configurés pour les trames Jumbo. Ajoute un bref test au démarrage et bascule automatiquement sinon.</string>
     <string name="jumbo_frames_fallback">Les trames Jumbo ont échoué au contrôle réseau ; utilisation de paquets standard.</string>
+    <string name="jumbo_untested_no_video">Les trames Jumbo ont déjà réussi un contrôle réseau ici, ce démarrage l’a donc ignoré. Relancez le stream et Nightjar contrôlera d’abord le réseau.</string>
     <string name="game_info_category">Jaquettes et infos de jeu</string>
     <string name="game_info_sgdb_title">Clé d’API SteamGridDB</string>
     <string name="game_info_sgdb_summary">Récupère les jaquettes manquantes sur SteamGridDB (envoie le nom des jeux). Laissez vide pour n’utiliser que celles du PC.</string>
@@ -1137,4 +1138,8 @@
     <string name="widget_wake_no_mac">Allumez le PC et ouvrez Nightjar une fois. Ensuite, ce bouton pourra le réveiller.</string>
     <string name="widget_wake_failed">Aucun signal envoyé. Vérifiez que cet appareil est sur votre réseau domestique.</string>
     <string name="pc_problem_app_sound_missing">Le PC est réglé pour n’envoyer que le son d’une application et n’arrive pas à le capter pour le moment, le stream est donc muet. Il continue d’essayer. Si le son ne revient pas, ouvrez sur le PC la console de l’application de streaming, réglez « Audio source » sur « System audio » et reconnectez-vous.</string>
+    <string name="keyboard_shortcuts_combo">Combinaison de la manette</string>
+    <string name="keyboard_shortcuts_combo_none">Désactivée</string>
+    <string name="keyboard_shortcuts_combo_help">Maintenez le premier bouton, puis appuyez sur le second. Tant qu’un raccourci a une combinaison, le PC ne reçoit un appui court sur le premier bouton qu’au relâchement, et un appui long avec un quart de seconde de retard.</string>
+    <string name="keyboard_shortcuts_combo_taken">Déjà utilisé par %1$s</string>
 </resources>

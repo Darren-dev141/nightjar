@@ -50,4 +50,6 @@
     <string name="ws_toolbar_agent_pause">Пауза</string>
     <string name="ws_toolbar_agent_awaiting_approval">ШІ-АГЕНТ ЗАПИТУЄ КЕРУВАННЯ</string>
     <string name="ws_toolbar_agent_killed">ШІ-АГЕНТ ЗУПИНЕНИЙ — Аварійна зупинка активна</string>
+    <string name="ws_window_failing">ПК зараз не може показати одне з вікон. Nightjar продовжує спроби.</string>
+    <string name="ws_no_window">У Work немає відкритих вікон</string>
 </resources>

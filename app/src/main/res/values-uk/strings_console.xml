@@ -71,4 +71,13 @@
     <string name="console_running_on">Запущено на %1$s</string>
     <string name="console_suspended_on">Призупинено на %1$s</string>
     <string name="console_played_time">%1$s у грі</string>
+    <string name="game_update_waiting">Очікує оновлення</string>
+    <string name="game_update_waiting_size">Очікує оновлення, %1$s</string>
+    <string name="game_update_running_percent">Оновлення, %1$d%%</string>
+    <string name="game_update_running">Оновлення…</string>
+    <string name="game_update_paused">Оновлення призупинено</string>
+    <string name="game_update_paused_percent">Оновлення призупинено, %1$d%%</string>
+    <string name="game_update_now">Оновити зараз</string>
+    <string name="game_update_asked">Запит надіслано в %1$s: оновити %2$s</string>
+    <string name="game_update_failed">Не вдалося оновити: %1$s</string>
 </resources>

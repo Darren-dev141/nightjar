@@ -50,4 +50,6 @@
     <string name="ws_toolbar_agent_pause">暫停</string>
     <string name="ws_toolbar_agent_awaiting_approval">AI 代理程式正在要求控制權</string>
     <string name="ws_toolbar_agent_killed">AI 代理程式已停止 — 緊急停止已啟用</string>
+    <string name="ws_window_failing">電腦目前無法顯示你的其中一個視窗。Nightjar 會繼續嘗試。</string>
+    <string name="ws_no_window">Work 中沒有開啟的視窗</string>
 </resources>

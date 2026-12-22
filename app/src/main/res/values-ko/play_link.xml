@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_link_copy">링크 복사</string>
+    <string name="play_link_copy_note">메모나 다른 앱에서 Nightjar의 이 게임 페이지를 엽니다. 그다음 플레이를 한 번 누르면 시작됩니다.</string>
+    <string name="play_link_copied">링크를 복사했습니다</string>
+    <string name="play_link_copy_failed">링크를 복사할 수 없습니다</string>
+    <string name="play_link_failed">링크를 열 수 없습니다</string>
+    <string name="play_link_newer">이 링크는 더 최신 버전의 Nightjar에서 만들었습니다. Nightjar를 업데이트한 다음 링크를 다시 여세요.</string>
+    <string name="play_link_invalid">이 게임 링크가 손상되었습니다. 게임 페이지에서 다시 복사하세요.</string>
+    <string name="play_link_not_paired">이 링크의 PC가 페어링되지 않았습니다. 페어링한 다음 링크를 다시 여세요.</string>
+    <string name="play_link_no_pc">이 링크의 PC가 이 기기에 없습니다. 추가한 다음 링크를 다시 여세요.</string>
+    <string name="play_link_no_game">Nightjar가 그 PC에서 이 게임을 찾지 못했습니다. Nightjar에서 PC를 한 번 연 다음 링크를 다시 여세요.</string>
+</resources>

@@ -12,4 +12,15 @@
     <string name="pc_problem_games_on_monitor">Oyunlar bu yayın yerine bilgisayarın kendi monitöründe açılıyor. Bilgisayarda yayın uygulamasının konsolunu açın, “Devices” altında bu cihazı seçin ve “Monitor layout while streaming” ayarını “Exclusive” yapın. Ardından yeniden bağlanın.</string>
     <string name="stream_problem_sound_off">Yayının sesi bu cihazda kapalı. “Ses” altından yeniden açın.</string>
     <string name="stream_problem_device_volume">Bu cihazın ses düzeyi sıfırda. Yayını duymak için sesi açın.</string>
+    <string name="pc_problem_xbox_controllers_full">Windows oyunlara en fazla dört Xbox kumandası gösterir ve dördü de kullanımda. Bu yüzden kumandalarınızdan biri DualShock 4 olarak çalışır. Birçok oyun onu da tanır, ama hepsi değil.</string>
+    <string name="pc_problem_hdr_picture_unlabelled">Bu oyunun görüntüsü HDR10 gibi görünüyor, ancak Windows bunu bildirmiyor. Renkler soluk görünüyorsa oyunda HDR’yi kapatın.</string>
+    <string name="pc_problem_hdr_needs_real_display">Bu oyun HDR’yi yalnızca gerçek bir HDR ekranda sunar. Bilgisayarın ekran kartına bir HDR monitör veya TV ya da HDR bildiren bir sahte ekran fişi bağlayın.</string>
+    <string name="pc_colour_looks_like_hdr10">Bu oyunun görüntüsü HDR10 gibi görünüyor, ancak Windows bunu bildirmiyor. Renkler soluk görünüyorsa HDR10 olarak okuyun. Sonrasında yanlış görünürlerse geri alın.</string>
+    <string name="pc_colour_read_as_hdr10">Bilgisayar bu yayında bu oyunun görüntüsünü HDR10 olarak okuyor. Renkler şimdi yanlış görünüyorsa geri alın.</string>
+    <string name="pc_colour_can_play_on">Bu oyun HDR’yi yalnızca gerçek bir HDR ekranda sunar, şu anda gördüğünüz sanal ekranda sunmaz. Bilgisayar, bir sonraki başlatmadan itibaren oyunu %1$s ekranında oynatabilir.</string>
+    <string name="pc_colour_play_on_needs_host_control">Bu oyun HDR’yi yalnızca gerçek bir HDR ekranda sunar, şu anda gördüğünüz sanal ekranda sunmaz. %1$s ekranında oynamak için bilgisayarın web arayüzünde bu cihaza ana makine denetimini açın.</string>
+    <string name="pc_colour_play_on_is_the_owners">Bu oyun HDR’yi yalnızca gerçek bir HDR ekranda sunar, şu anda gördüğünüz sanal ekranda sunmaz. Yayını başlatan cihaz, bir sonraki başlatmadan itibaren oyunun %1$s ekranında oynatılmasını seçebilir.</string>
+    <string name="pc_colour_plays_on_hdr_display">Bir sonraki başlatmadan itibaren bilgisayar bu oyunu kendi HDR ekranında gösterir. Bu, oyun için kaydedildi.</string>
+    <string name="pc_colour_button_read_as_hdr10">HDR10 olarak oku</string>
+    <string name="pc_colour_button_play_on">Bir dahaki sefere %1$s ekranında oyna</string>
 </resources>

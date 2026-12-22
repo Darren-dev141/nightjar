@@ -304,6 +304,10 @@ impl App {
             self.launcher.hdr_display = capable;
             self.window_changed = true;
         }
+        #[cfg(windows)]
+        {
+            self.calibration_display_hdr = self.window_shows_hdr();
+        }
     }
     /// Whether controller navigation of launcher menus is currently enabled.
     pub(crate) fn ui_gamepad_enabled(&self) -> bool {
@@ -749,6 +753,14 @@ impl App {
         self.follow_steam_overlay();
         let pad_allowed = self.launcher_gamepad_allowed();
         if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id)) {
+            // SAFETY: reading the event type.
+            let kind = SDL_EventType(unsafe { event.r#type });
+            if self.link_refuses_press(event) {
+                return;
+            }
+            if kind != SDL_EVENT_MOUSE_MOTION {
+                self.link_page_used();
+            }
             if matches!(source, input_source::InputSource::Pad(_)) {
                 if pad_allowed {
                     self.screen_awake.active(Instant::now());
@@ -1154,6 +1166,7 @@ impl App {
                 self.launch_ready(host, app, resume, kind);
             }
         }
+        state_changed |= self.backup_step();
         if let Some((export, receiver)) = &self.shortcut_file
             && let Ok(result) = receiver.try_recv()
         {
@@ -1180,6 +1193,27 @@ impl App {
                 },
                 Ok(None) => {}
                 Err(e) => self.launcher.message(tr("File dialog unavailable"), e),
+            }
+        }
+        state_changed |= self.poll_moonlight();
+        if let Some((title, result)) = self
+            .game_shortcut
+            .as_ref()
+            .and_then(|made| Some((made.title.clone(), made.answer.try_recv().ok()?)))
+        {
+            state_changed = true;
+            self.game_shortcut = None;
+            match result {
+                Ok(true) if cfg!(windows) => self
+                    .launcher
+                    .toast(trf("The shortcut to {} is on your desktop.", &[&title])),
+                Ok(true) => self
+                    .launcher
+                    .toast(trf("{} is in your app menu now.", &[&title])),
+                Ok(false) => {}
+                Err(why) => self
+                    .launcher
+                    .notify(tr("Could not create the shortcut"), why),
             }
         }
         if let Some(result) = self
@@ -1356,6 +1390,9 @@ impl App {
                 }
                 HostEvent::Paired { id, result, .. } => {
                     let id = self.hosts.canonical_id(id);
+                    if result.is_ok() {
+                        self.paired_again(id);
+                    }
                     if let Dialog::Pairing { host, .. } = &mut self.launcher.dialog
                         && self.hosts.canonical_id(*host) == id
                     {
@@ -1522,6 +1559,19 @@ impl App {
                     };
                     self.launcher.notify(title, e);
                 }
+                HostEvent::GameUpdate {
+                    store,
+                    title,
+                    result,
+                    ..
+                } => match result {
+                    Ok(true) => self
+                        .launcher
+                        .toast(nightjar_desktop_ui::console::update_asked(&store, &title)),
+                    // Up to date or updating by now: the line on the page says so.
+                    Ok(false) => {}
+                    Err(e) => self.launcher.notify(tr("Could not update the game"), e),
+                },
                 // Nothing changed on the PC: the game keeps running and the prompt says why not. No
                 // stream follows to use the PIN's grant.
                 HostEvent::ContinueHere { result: Err(e), .. } => {
@@ -1639,7 +1689,9 @@ impl App {
             state_changed = true;
         }
         state_changed |= self.pair_added_step();
+        state_changed |= self.take_over_step();
         self.autostream_step();
+        self.link_step();
         self.cli_step();
         let had_second_screen = self.second_screen.is_some();
         self.second_screen_step();
@@ -2096,7 +2148,9 @@ impl App {
             self.recover_after_launcher_present(present_failed);
         }
         for command in commands {
-            self.command(command);
+            if !self.link_keeps_quiet(&command) {
+                self.command(command);
+            }
         }
         // Apply post-frame HDR calibration screen transitions AFTER `paint_if_changed`/present so
         // recreating the swapchain never wipes egui's font atlas mid-frame.

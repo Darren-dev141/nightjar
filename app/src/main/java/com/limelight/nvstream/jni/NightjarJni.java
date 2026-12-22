@@ -123,6 +123,9 @@ public final class NightjarJni {
             boolean receiveCoalescing, int decodeQueueBound,
             boolean wifiKeepAwakeRequested);
 
+    /** {@code list_gyro_button} for the streams started from now on. */
+    public static native void setGyroButton(String button);
+
     public static native void stopConnection();
 
     public static native void interruptConnection();
@@ -570,11 +573,12 @@ public final class NightjarJni {
     public static String workSessionSetCapabilities(
             long handle, boolean securityKey, boolean wheelInput, boolean penInput,
             boolean clipboardImage, boolean filesDownload, boolean fileCancel, boolean multiApp,
-            boolean microphone, boolean desktopPresentation, boolean tabletGranted) {
+            boolean microphone, boolean desktopPresentation, boolean windowEnd,
+            boolean tabletGranted) {
         ensureLibraryLoaded();
         return nativeWorkSessionSetCapabilities(handle, securityKey, wheelInput, penInput,
                 clipboardImage, filesDownload, fileCancel, multiApp, microphone, desktopPresentation,
-                tabletGranted);
+                windowEnd, tabletGranted);
     }
 
     public static boolean workSessionSendWheel(long handle, long windowId, long incarnation,
@@ -788,7 +792,8 @@ public final class NightjarJni {
     private static native String nativeWorkSessionSetCapabilities(
             long handle, boolean securityKey, boolean wheelInput, boolean penInput,
             boolean clipboardImage, boolean filesDownload, boolean fileCancel, boolean multiApp,
-            boolean microphone, boolean desktopPresentation, boolean tabletGranted);
+            boolean microphone, boolean desktopPresentation, boolean windowEnd,
+            boolean tabletGranted);
 
     private static native boolean nativeWorkSessionSendWheel(
             long handle, long windowId, long incarnation, int x, int y, int dx, int dy);

@@ -1147,6 +1147,76 @@ fn removing_a_pc_leaves_nothing_of_it_behind() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+#[test]
+fn a_pc_that_was_set_up_again_takes_the_place_of_its_old_card() {
+    let (store, dir) = temp_store("replace");
+    let pc = |unique_id: &str, name: &str| config::HostRecord {
+        name: name.into(),
+        ..record(unique_id)
+    };
+    let old = config::HostRecord {
+        alias: Some("Living room".into()),
+        own_wake_macs: vec!["00:1a:2b:3c:4d:5e".into()],
+        ..pc("old", "Den")
+    };
+    let records = vec![old, pc("other", "Desk"), pc("new", "Den")];
+    let mut hosts = Hosts::without_discovery(records, Arc::new(|| {}));
+    let ids: Vec<u64> = hosts.list.iter().map(|h| h.id).collect();
+    let mut recents = vec![config::Recent {
+        host: "old".into(),
+        install_id: String::new(),
+        app_id: 1,
+        title: "G".into(),
+        at: 1,
+    }];
+    let mut favourites = vec![config::Favourite {
+        host: "old".into(),
+        install_id: String::new(),
+        app_id: 1,
+        title: "G".into(),
+    }];
+    let mut open_game = None;
+    let mut replace = |hosts: &mut Hosts, new: u64| {
+        let lists = (&mut recents, &mut favourites);
+        replace_host(
+            hosts,
+            &store,
+            lists.0,
+            lists.1,
+            &mut open_game,
+            (ids[0], new),
+        )
+        .unwrap();
+        hosts.list.len()
+    };
+    assert_eq!(replace(&mut hosts, ids[2]), 3, "the old one may be back");
+    hosts.list[0].reach = hosts::Reach::Offline;
+    hosts.list[0].error = Some(hosts::ANOTHER_PC_ANSWERS.into());
+    assert_eq!(replace(&mut hosts, ids[1]), 3, "another PC");
+    assert!(!hosts.adapters_unread(ids[0], ids[2]), "nothing to compare");
+    hosts.list[0].record.wake_macs = vec!["00:1A:2B:3C:4D:5F".into()];
+    assert!(hosts.adapters_unread(ids[0], ids[2]));
+    hosts.list[2].record.wake_macs = vec!["00:1a:2b:3c:4d:60".into()];
+    assert!(!hosts.adapters_unread(ids[0], ids[2]));
+    assert_eq!(replace(&mut hosts, ids[2]), 3, "another PC of that name");
+    hosts.list[2]
+        .record
+        .wake_macs
+        .push("00:1a:2b:3c:4d:5f".into());
+    assert_eq!(replace(&mut hosts, ids[2]), 2);
+
+    let new = &hosts.get(ids[2]).unwrap().record;
+    assert_eq!(new.alias.as_deref(), Some("Living room"));
+    assert_eq!(new.own_wake_macs, ["00:1a:2b:3c:4d:5e"]);
+    assert!(hosts.get(ids[0]).is_none());
+    let saved: Vec<String> = store.hosts().into_iter().map(|h| h.unique_id).collect();
+    assert_eq!(saved, ["other", "new"]);
+    assert_eq!((&*recents[0].host, &*favourites[0].host), ("new", "new"));
+    assert_eq!(store.recents()[0].host, "new");
+    assert_eq!(store.favourites()[0].host, "new");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 // nightjar#115: SDL's Direct3D 11 renderer lost its device while connecting and could not make
 // another, and the window kept the connecting screen for minutes with nothing answering. A lost or
 // remade device makes the renderer again; a resize of its targets alone does not.

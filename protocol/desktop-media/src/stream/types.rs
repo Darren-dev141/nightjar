@@ -249,6 +249,11 @@ pub struct Facts {
     /// Early decode was asked for on a PyroWave stream but the host sent no records, so the
     /// frames arrive whole; the overlay and the log say so.
     pub early_without_records: bool,
+    /// HDR was asked for and the stream has none: what to tell the player, once per PC
+    /// (`hdr_lost_notice`).
+    pub hdr_lost: Option<String>,
+    /// What a packed 4:4:4 HDR stream asked of HDR10+, for the statistics overlay.
+    pub packed_hdr10_plus: super::packed444::tone::Hdr10Plus,
     /// What "Prefer YUV 4:4:4" and "10-bit color (SDR)" came to, told once the stream starts.
     pub color_notice: Option<String>,
     /// PyroWave was chosen and the stream runs another codec: what to tell the player, once per
@@ -263,6 +268,8 @@ pub struct Facts {
     /// Jumbo video packets were asked for but did not pass the pre-flight or the PC's offer, so
     /// the stream uses normal packets: what to tell the player.
     pub jumbo_fallback: Option<String>,
+    /// Jumbo video packets were not tested, because they passed on this network before.
+    pub jumbo_untested: bool,
     /// The chosen codec isn't decoded here and the stream runs another (`codec_fallback`): what
     /// to tell the player.
     pub codec_fallback: Option<String>,
@@ -657,13 +664,17 @@ pub(super) fn overlay_change(
 }
 
 /// The settings the stream menu changes for good, besides the overlay's: the ones Android's menu
-/// saves too (`GameTouchInput`, `GameVideoOutput.setVideoScaling`, `GameHostActions`).
+/// saves too (`GameTouchInput`, `GameVideoOutput.setVideoScaling`, `GameHostActions`), and the groups
+/// of keys chosen in the PC keyboard's header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuSettings {
     touch_mode: nightjar_policy::touch_modes::TouchMode,
     onscreen_controls: bool,
     audio_haptics: bool,
     video_scaling: VideoScaling,
+    pc_keyboard_function_keys: bool,
+    pc_keyboard_number_row: bool,
+    pc_keyboard_navigation_keys: bool,
 }
 
 impl MenuSettings {
@@ -673,6 +684,9 @@ impl MenuSettings {
             onscreen_controls: settings.show_onscreen_controls,
             audio_haptics: settings.audio_haptics,
             video_scaling: settings.video_scaling,
+            pc_keyboard_function_keys: settings.pc_keyboard_function_keys,
+            pc_keyboard_number_row: settings.pc_keyboard_number_row,
+            pc_keyboard_navigation_keys: settings.pc_keyboard_navigation_keys,
         }
     }
 
@@ -681,6 +695,9 @@ impl MenuSettings {
         settings.show_onscreen_controls = self.onscreen_controls;
         settings.audio_haptics = self.audio_haptics;
         settings.video_scaling = self.video_scaling;
+        settings.pc_keyboard_function_keys = self.pc_keyboard_function_keys;
+        settings.pc_keyboard_number_row = self.pc_keyboard_number_row;
+        settings.pc_keyboard_navigation_keys = self.pc_keyboard_navigation_keys;
     }
 
     /// Writes what differs from `kept` into `settings`, and only that: the other values may be this
@@ -697,6 +714,15 @@ impl MenuSettings {
         }
         if self.video_scaling != kept.video_scaling {
             settings.video_scaling = self.video_scaling;
+        }
+        if self.pc_keyboard_function_keys != kept.pc_keyboard_function_keys {
+            settings.pc_keyboard_function_keys = self.pc_keyboard_function_keys;
+        }
+        if self.pc_keyboard_number_row != kept.pc_keyboard_number_row {
+            settings.pc_keyboard_number_row = self.pc_keyboard_number_row;
+        }
+        if self.pc_keyboard_navigation_keys != kept.pc_keyboard_navigation_keys {
+            settings.pc_keyboard_navigation_keys = self.pc_keyboard_navigation_keys;
         }
     }
 }

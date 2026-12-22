@@ -9,6 +9,7 @@ use super::native_api::PREFIX;
 use super::transfers::{discard_partial, move_partial};
 use super::transport::{self, Upload, encode_query};
 use super::{Error, HostClient, READ_TIMEOUT};
+use nightjar_policy::http::transfers::local_name;
 pub use nightjar_policy::http::{
     EntryKind, FolderAccess, FolderEntries, FolderEntry, MAX_FOLDER_DEPTH, PART_SUFFIX,
     SharedFolder, check_id, check_path, child_path, collision_name, file_name, has_part_suffix,
@@ -75,10 +76,12 @@ fn check_local_name(name: &str, windows: bool) -> Result<(), Error> {
 
 /// Picks `<dir>/<name>`, or the first numbered copy, such that neither it nor its `.part` file
 /// exists, and creates the `.part` file. Returns the final path and the open `.part` file.
-/// `name` must have passed [`check_local_name`]; a path that would leave `dir` is refused.
+/// `name` must have passed [`check_local_name`]; a path that would leave `dir` is refused. A name
+/// too long for this system is cut ([`local_name`]).
 fn create_part(dir: &Path, name: &str) -> std::io::Result<(PathBuf, PathBuf, std::fs::File)> {
+    let (whole, numbered) = (local_name(name, false), local_name(name, true));
     for n in 0..10_000 {
-        let candidate = collision_name(name, n);
+        let candidate = collision_name(if n == 0 { &whole } else { &numbered }, n);
         let target = dir.join(&candidate);
         let part = dir.join(format!("{candidate}{PART_SUFFIX}"));
         if target.parent() != Some(dir) || part.parent() != Some(dir) {
@@ -429,6 +432,15 @@ mod tests {
         assert_eq!(part, dir.join("a (2).txt.part"));
         assert!(part.exists() && !target.exists());
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"kept");
+        // 255 UTF-16 units, a whole Windows name, and 506 bytes: twice, so also as a copy.
+        let long = format!("{}.txt", "я".repeat(251));
+        let (first, part, file) = create_part(&dir, &long).unwrap();
+        drop(file);
+        std::fs::rename(&part, &first).unwrap();
+        let (second, _, file) = create_part(&dir, &long).unwrap();
+        drop(file);
+        assert_ne!(first, second);
+        assert!(second.to_str().unwrap().ends_with(" (1).txt"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

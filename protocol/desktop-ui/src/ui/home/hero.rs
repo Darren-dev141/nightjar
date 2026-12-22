@@ -21,6 +21,8 @@ pub(in crate::ui) struct Known {
     pub genres: Vec<String>,
     pub year: Option<String>,
     pub minutes: Option<u64>,
+    /// What its store has to finish first: the game's page says so.
+    pub update: Option<console::UpdateLine>,
 }
 
 impl Known {
@@ -48,6 +50,7 @@ impl Known {
             }),
             year: facts.and_then(|f| f.release_year).map(|y| y.to_string()),
             minutes: minutes.filter(|&m| m > 0),
+            update: None,
         }
     }
 }
@@ -87,7 +90,10 @@ pub(in crate::ui) fn game_lines(
                 let words = format!("{} \u{b7} {pc}", tr("Not installed"));
                 Some(Line::new(words, ink).dot(shade::COLOR_OFFLINE.get()))
             }
-            _ => None,
+            _ => known.update.map(|update| {
+                let words = format!("{} \u{b7} {pc}", update_words(update));
+                Line::new(words, ink).dot(shade::COLOR_OFFLINE.get())
+            }),
         }
     };
     let genres = known.genres.into_iter();
@@ -446,7 +452,7 @@ impl Launcher {
                 label,
                 said: "",
                 icon: match action {
-                    PcAction::Pair => Icon::Lock,
+                    PcAction::Pair | PcAction::PairAgain => Icon::Lock,
                     other => other.icon().unwrap_or(Icon::Refresh),
                 },
                 enabled: !checking,

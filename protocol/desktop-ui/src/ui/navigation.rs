@@ -119,6 +119,7 @@ impl Launcher {
             | Screen::Controllers
             | Screen::Shortcuts
             | Screen::StreamHotkeys
+            | Screen::WheelPlaces
             | Screen::About
             | Screen::LatencyBenchmark
             | Screen::HdrCalibration => self.leave_subpage(),
@@ -525,6 +526,11 @@ impl Launcher {
         }
     }
 
+    /// Whether a pressed Play waits for its PC or for its PC's app list.
+    pub fn play_waits(&self) -> bool {
+        self.pending_play.is_some()
+    }
+
     /// Shows `text` over the launcher for a few seconds, like Android's toasts.
     pub fn toast(&mut self, text: impl Into<String>) {
         self.toast = Some((text.into(), std::time::Instant::now()));
@@ -646,6 +652,7 @@ impl Launcher {
                 Screen::Profiles
                 | Screen::Shortcuts
                 | Screen::StreamHotkeys
+                | Screen::WheelPlaces
                 | Screen::About
                 | Screen::LatencyBenchmark
                 | Screen::HdrCalibration => self.leave_subpage(),
@@ -819,6 +826,7 @@ pub(super) fn page_area(screen: Screen) -> Id {
         Screen::Controllers => Id::unique("controller-mapping"),
         Screen::Shortcuts => Id::unique("shortcuts"),
         Screen::StreamHotkeys => Id::unique("stream-hotkeys"),
+        Screen::WheelPlaces => Id::unique("wheel-places"),
         Screen::Help => Id::unique("help"),
         Screen::About => Id::unique("about"),
         Screen::LatencyBenchmark => Id::unique("latency-benchmark"),

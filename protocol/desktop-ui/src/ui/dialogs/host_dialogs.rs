@@ -190,6 +190,12 @@ impl Launcher {
                             &self.favourites,
                             self.open_game.as_ref(),
                         ));
+                        if self.play_links
+                            && host.paired()
+                            && open_game_of(host, game, &self.favourites).is_some()
+                        {
+                            actions.push(GameAction::CopyLink);
+                        }
                         if self.end_game_prompt(host, game).is_some() {
                             actions.push(GameAction::End);
                         }

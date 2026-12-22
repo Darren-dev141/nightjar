@@ -18,6 +18,13 @@ pub enum Command {
     OpenOnStart(Option<crate::config::OpenGame>),
     /// "Start Nightjar when I sign in".
     SetSignIn(bool),
+    /// Copy a link that opens this game's page.
+    CopyPlayLink(crate::config::OpenGame),
+    /// Put a shortcut that starts this game on the desktop or in the app menu.
+    CreateShortcut {
+        host: u64,
+        app: nightjar_policy::http::App,
+    },
     /// The SteamGridDB and IGDB keys of Settings → Advanced, to keep and use.
     SetGameInfoKeys(nightjar_policy::game_info::job::Keys),
     /// Look up the facts of these games (only the ones not asked for yet are).
@@ -87,6 +94,9 @@ pub enum Command {
         app: i32,
     },
     Pair(u64),
+    /// Pair with the PC that answers in this one's place now, and put it there if it is the same
+    /// PC, set up again.
+    PairAgain(u64),
     PairOtp {
         host: u64,
         pin: String,
@@ -193,6 +203,23 @@ pub enum Command {
     ExportShortcuts,
     /// Show the folder a saved clip went to in the file manager.
     ShowFolder(std::path::PathBuf),
+    /// Settings → App → Save a backup: asks for a password first.
+    Backup,
+    /// Save the backup under this password, where the system's file dialog says.
+    SaveBackup {
+        password: String,
+        pairings: bool,
+    },
+    /// Settings → App → Restore a backup: the system's file dialog finds it.
+    ChooseBackup,
+    /// Open the chosen backup with this password.
+    OpenBackup {
+        password: String,
+    },
+    /// Restore the opened backup and close Nightjar, which takes it over when it opens again.
+    RestoreBackup {
+        pairings: bool,
+    },
     /// Show the folder with Nightjar's log files in the file manager.
     OpenLogs,
     /// Settings → App → Check for updates now: GitHub's latest release, asked once, now.
@@ -267,6 +294,10 @@ pub enum Command {
     CancelPair,
     /// An address, or a QR pairing link to add and pair with (see `hosts::parse_entry`).
     AddHost(String),
+    /// Take over the PCs from the Moonlight on this computer.
+    FromMoonlight,
+    /// The same from a file of Moonlight's the player chooses.
+    ChooseMoonlightFile,
     /// Add PC from a pairing link on the clipboard.
     AddFromClipboard,
     /// iPhone and iPad: add PC from a QR code the camera reads. Add PC stays open behind it.
@@ -291,6 +322,11 @@ pub enum Command {
     },
     /// Close the running game through the PC's native API.
     CloseGame(u64),
+    /// Ask the game's store on the PC to update it, without starting a stream.
+    UpdateGame {
+        host: u64,
+        app: u32,
+    },
     SaveSettings,
     CancelConnect,
     /// The first run: start looking for PCs on the network again, after it could not start.
@@ -356,6 +392,8 @@ pub enum Screen {
     Controllers,
     Shortcuts,
     StreamHotkeys,
+    /// What sits in each place of the Hold Start wheel.
+    WheelPlaces,
     /// Getting started, the keyboard and controller shortcuts, sharing and common problems.
     Help,
     /// Settings → App → About: the version, the licence and the credits (`about`).
@@ -384,6 +422,7 @@ impl Screen {
             | Self::Controllers
             | Self::Shortcuts
             | Self::StreamHotkeys
+            | Self::WheelPlaces
             | Self::About
             | Self::LatencyBenchmark
             | Self::HdrCalibration => Self::Settings,
@@ -410,6 +449,7 @@ impl Screen {
             | Self::Controllers
             | Self::Shortcuts
             | Self::StreamHotkeys
+            | Self::WheelPlaces
             | Self::Help
             | Self::About
             | Self::LatencyBenchmark
@@ -435,6 +475,8 @@ pub enum Dialog {
         text: String,
         error: Option<String>,
     },
+    /// Add PC → From Moonlight: what it does, and where from.
+    FromMoonlight,
     Pairing {
         host: u64,
         pin: String,
@@ -470,6 +512,23 @@ pub enum Dialog {
     },
     /// Settings' Presets: this preset replaces the stream settings it sets, once confirmed.
     ConfirmPreset(nightjar_policy::presets::Preset),
+    /// The password for a new backup, and whether the pairings go along.
+    BackupSave {
+        password: String,
+        pairings: bool,
+        error: Option<String>,
+    },
+    /// The password of the backup to restore.
+    BackupOpen {
+        password: String,
+        error: Option<String>,
+    },
+    /// What the opened backup holds, before it replaces what is here.
+    BackupReview {
+        pcs: usize,
+        has_pairings: bool,
+        pairings: bool,
+    },
     /// Restore the main streaming profile without changing navigation or any PC/game overrides.
     ConfirmStreamReset,
     Otp {
@@ -560,6 +619,7 @@ pub enum Dialog {
         id: Option<String>,
         name: String,
         chord: String,
+        combo: Option<nightjar_policy::controller::pad_shortcut::Combo>,
         error: Option<String>,
     },
     DeleteShortcut {

@@ -73,6 +73,7 @@
     "chacha_cipher": "unsupported",
     "aead_audio": "unsupported",
     "acked_ltr": "unsupported",
+    "input_repeat": "unsupported",
     "hdr_calibration": "unsupported",
     "gamepad_override": "unsupported",
     "workstation_workspaces": "unknown",
@@ -82,6 +83,7 @@
     "privacy_curtain": "unknown",
     "monitor_switch": "unknown",
     "dvr_download": "unknown",
-    "workstation_agent": "unknown"
+    "workstation_agent": "unknown",
+    "game_updates": "unknown"
   }
 }

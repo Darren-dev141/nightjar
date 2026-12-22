@@ -136,6 +136,7 @@ pub fn fill(hosts: &mut Hosts, launcher: &mut Launcher, ctx: &egui::Context) {
             last_played: None,
             playtime_minutes: None,
             collections: Vec::new(),
+            update: None,
         })
         .collect();
     let apps: Vec<App> = games

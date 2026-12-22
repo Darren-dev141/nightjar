@@ -771,6 +771,7 @@ fn the_controller_editor_keeps_every_key_and_default() {
             "emulated_controller",
             "stick_outer_deadzone",
             "controller_motion",
+            "gyro_button",
             "swap_face_buttons",
             "gamepad_quit_combo",
             "controller_mouse",
@@ -778,6 +779,7 @@ fn the_controller_editor_keeps_every_key_and_default() {
             "mouse_fixed_step",
             "mouse_emulation_sensitivity",
             "gamepad_radial_wheel",
+            "radial_wheel_slots",
             "gamepad_touchpad_as_mouse",
             "background_controllers",
             "disable_ui_gamepad",
@@ -810,6 +812,7 @@ fn the_controller_editor_keeps_every_key_and_default() {
             && !d.swap_face_buttons
             && !d.mouse_fixed_step
             && !d.gamepad_radial_wheel
+            && d.radial_wheel_slots.is_empty()
             && !d.gamepad_touchpad_as_mouse
     );
     assert!(
@@ -821,6 +824,10 @@ fn the_controller_editor_keeps_every_key_and_default() {
             && !d.usb_forwarding
     );
     assert_eq!(d.rumble_feel, nightjar_policy::rumble::RumbleFeel::Standard);
+    assert_eq!(
+        d.gyro_button,
+        nightjar_policy::controller::gyro_button::GyroButton::Always
+    );
     assert_eq!(
         d.gamepad_quit_combo,
         crate::config::GamepadQuitCombo::StartSelectLbRb

@@ -65,4 +65,13 @@
     <string name="console_running_on">%1$s で実行中</string>
     <string name="console_suspended_on">%1$s で一時停止中</string>
     <string name="console_played_time">プレイ時間 %1$s</string>
+    <string name="game_update_waiting">更新待ち</string>
+    <string name="game_update_waiting_size">更新待ち、%1$s</string>
+    <string name="game_update_running_percent">更新中、%1$d%%</string>
+    <string name="game_update_running">更新中…</string>
+    <string name="game_update_paused">更新一時停止中</string>
+    <string name="game_update_paused_percent">更新一時停止中、%1$d%%</string>
+    <string name="game_update_now">今すぐ更新</string>
+    <string name="game_update_asked">%1$s に %2$s の更新を依頼しました</string>
+    <string name="game_update_failed">%1$s を更新できませんでした</string>
 </resources>

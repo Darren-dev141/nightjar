@@ -44,6 +44,14 @@ pub enum RemedyId {
     /// Fill idle video-socket gaps with tiny 4-byte keep-awake datagrams so aggressive
     /// Wi-Fi power saving does not batch the stream into choppy bursts.
     WifiKeepAwake,
+    /// Read the game's picture as HDR10 (PQ, BT.2020) although Windows reports an ordinary one:
+    /// the way out of washed-out colours in games that switch HDR on through the graphics
+    /// card's own interface. For this stream; the PC's `hdr_picture` setting keeps it per game.
+    Hdr10Picture,
+    /// Play the running game on the PC's real HDR display from its next start on. The one remedy
+    /// that is saved, as the game's own settings, so it needs the Host control permission; undo
+    /// puts the game's previous settings back.
+    HdrDisplay,
     /// A remedy from a newer host; a request naming it is refused.
     #[serde(other)]
     Unknown,
@@ -80,6 +88,15 @@ pub enum HostProblem {
     InputNotAllowed,
     /// Windows keeps another display as the main one, so games open there.
     GamesOnMonitor,
+    /// Windows' four Xbox controllers are taken, so one of this device's plays as a DualShock 4.
+    XboxControllersFull,
+    /// The game's picture looks like HDR10, but Windows reports an ordinary one, so its colours
+    /// are washed out. A guess from the picture: [`RemedyId::Hdr10Picture`] is the player's call.
+    HdrPictureUnlabelled,
+    /// The running game offers HDR only on a display connected to the graphics card, and this
+    /// stream shows a virtual one: its HDR switch stays grey. [`RemedyId::HdrDisplay`] is on
+    /// offer while the PC has a real HDR display.
+    HdrNeedsRealDisplay,
     /// A problem from a newer host.
     #[serde(other)]
     Unknown,
@@ -184,6 +201,9 @@ pub struct EligibleRemedy {
     /// The bitrate a [`RemedyId::BitrateStepdown`] asks for.
     #[serde(default)]
     pub target_kbps: Option<u32>,
+    /// The display a [`RemedyId::HdrDisplay`] plays the game on, by its name for people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
     /// Why not, by a stable name (`not_owner`, `permission_required`,
     /// `at_minimum`, `trial_active`, `bitrate_unknown`, or one from a newer
     /// host); null when configurable.
@@ -228,6 +248,7 @@ mod tests {
             "problems":["sound_stopped","fan_noise"],"extra":1}"#,
         )
         .unwrap();
+        assert_eq!(snapshot.eligible_remedies[0].display, None);
         let stages = snapshot.host_stages.unwrap();
         assert_eq!(stages.dominant_stage, Some(HostStage::Unknown));
         assert_eq!(snapshot.eligible_remedies[0].id, RemedyId::Unknown);
@@ -246,6 +267,34 @@ mod tests {
         )
         .unwrap();
         assert!(snapshot.problems.is_empty());
+    }
+
+    #[test]
+    fn the_hdr_names_are_the_documented_ones() {
+        let snapshot: DoctorSnapshot = serde_json::from_str(
+            r#"{"schema_version":1,"session_active":true,"caller_is_owner":true,
+            "window_seconds":30,"encoder":null,"host_stages":null,
+            "eligible_remedies":[{"id":"hdr10_picture","configurable":true},
+            {"id":"hdr_display","configurable":true,"display":"Living room TV"}],
+            "problems":["hdr_picture_unlabelled","hdr_needs_real_display"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            snapshot.problems,
+            [
+                HostProblem::HdrPictureUnlabelled,
+                HostProblem::HdrNeedsRealDisplay
+            ]
+        );
+        assert_eq!(snapshot.eligible_remedies[0].id, RemedyId::Hdr10Picture);
+        assert_eq!(snapshot.eligible_remedies[1].id, RemedyId::HdrDisplay);
+        assert_eq!(
+            snapshot.eligible_remedies[1].display.as_deref(),
+            Some("Living room TV")
+        );
+        // Without a display the field stays off the wire, as older hosts send it.
+        let plain = serde_json::to_string(&snapshot.eligible_remedies[0]).unwrap();
+        assert!(!plain.contains("display"), "{plain}");
     }
 
     #[test]

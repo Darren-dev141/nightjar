@@ -162,6 +162,9 @@ pub enum Feature {
     AeadAudio,
     /// Client-acknowledged long-term reference frames (`LtrAckVersion >= 1`, `rlLtrAck=1`).
     AckedLtr,
+    /// Numbered input repeated in every direct datagram (`InputRepeatVersion >= 1`,
+    /// `rlInputRepeat=1`).
+    InputRepeat,
     /// Client-calibrated HDR display luminance volume (`HdrCalibrationVersion >= 1`,
     /// `rlHdrMinMillinits`, `rlHdrPeakNits`, `rlHdrMaxFallNits`).
     HdrCalibration,
@@ -200,10 +203,14 @@ pub enum Feature {
     /// over paired HTTPS. Known only after [`super::HostCapabilities::with_native`], and only
     /// with View, Launch, or Host control.
     WorkstationAgent,
+    /// A game's waiting or running update (`library.updates` in native features): the library
+    /// says it, and `POST /library/update` asks the store to start it. Known only after
+    /// [`super::HostCapabilities::with_native`], and only with Launch.
+    GameUpdates,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 80] = [
+    pub const ALL: [Feature; 82] = [
         Feature::Permissions,
         Feature::OtpPairing,
         Feature::Clipboard,
@@ -274,6 +281,7 @@ impl Feature {
         Feature::ChaChaCipher,
         Feature::AeadAudio,
         Feature::AckedLtr,
+        Feature::InputRepeat,
         Feature::HdrCalibration,
         Feature::GamepadOverride,
         Feature::WorkstationWorkspaces,
@@ -284,6 +292,7 @@ impl Feature {
         Feature::MonitorSwitch,
         Feature::DvrDownload,
         Feature::WorkstationAgent,
+        Feature::GameUpdates,
     ];
 }
 
@@ -487,6 +496,8 @@ pub struct Evidence {
     pub session_ciphers: i32,
     /// -1 without `LtrAckVersion`: the host does not mark LTR frames for `0x0350` acks.
     pub ltr_ack_version: i32,
+    /// -1 without `InputRepeatVersion`: the host does not take numbered input (`0x5554`).
+    pub input_repeat_version: i32,
     /// -1 without `HdrCalibrationVersion`: the host does not accept `rlHdr*` calibration volume launch params.
     pub hdr_calibration_version: i32,
     /// -1 without `GamepadOverrideVersion`: the host does not accept the `rlGamepad` launch param.
@@ -510,4 +521,6 @@ pub struct Evidence {
     pub dvr_download_offered: bool,
     /// `workstation_agent` in native features, with View, Launch, or Host control.
     pub workstation_agent_offered: bool,
+    /// `library.updates` in native features, with Launch.
+    pub game_updates_offered: bool,
 }

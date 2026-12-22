@@ -10,4 +10,11 @@
     <string name="pc_keyboard_size_title">Taille du clavier</string>
     <string name="pc_keyboard_opacity_title">Opacité du clavier</string>
     <string name="pc_keyboard_layout_fr">Français (AZERTY)</string>
+    <string name="pc_keyboard_function_title">Afficher les touches de fonction</string>
+    <string name="pc_keyboard_function_summary">Échap et F1–F12 sur le clavier PC à l’écran. Si désactivé, les autres touches sont plus grandes et Échap passe dans la rangée des chiffres ou à côté de Ctrl.</string>
+    <string name="pc_keyboard_numbers_title">Afficher la rangée des chiffres</string>
+    <string name="pc_keyboard_numbers_summary">Chiffres et symboles au-dessus des lettres du clavier PC à l’écran. Si désactivé, les autres touches sont plus grandes et Retour arrière passe à la fin de la dernière rangée de lettres.</string>
+    <string name="pc_keyboard_navigation_title">Afficher les touches de navigation et les flèches</string>
+    <string name="pc_keyboard_navigation_summary">Flèches, Origine, Fin, Page préc., Page suiv. et Suppr sur le clavier PC à l’écran. Si désactivé, les autres touches sont plus grandes.</string>
+    <string name="pc_keyboard_keys">Touches</string>
 </resources>

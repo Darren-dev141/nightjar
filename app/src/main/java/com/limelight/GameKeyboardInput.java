@@ -972,6 +972,26 @@ final class GameKeyboardInput {
     }
 
     /**
+     * Whether a controller combo may send a shortcut now: the stream has the focus, and neither the menu, the launch
+     * curtain, an on-screen keyboard nor a layout editor is over it. Read from the USB drivers' threads too.
+     */
+    boolean takesPadShortcuts() {
+        return game.foreground && game.connected && game.grabbedInput && game.desktopWindowFocused
+                && game.streamMenu == null && !hostKeyboard.visible() && !isPcKeyboardVisible()
+                && (game.streamConnection == null || !game.streamConnection.launchCurtain.isDown())
+                && (game.gameTouchControls == null || !game.gameTouchControls.isEditing())
+                && (game.modernController == null || !game.modernController.isEditing());
+    }
+
+    /** The shortcut of a controller combo; it says so when the PC cannot take keys now, as the menu's shortcuts do. */
+    void sendPadShortcut(int... keys) {
+        if (!game.foreground || !game.connected) return;
+        if (!sendKeyboardShortcut(keys)) {
+            android.widget.Toast.makeText(game, R.string.stream_shortcut_not_sent, android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /**
      * Presses {@code keys} on the PC, modifiers first whatever order they were saved in (older saved shortcuts kept
      * the typed order), holds them for {@link #SHORTCUT_HOLD_MS} and releases them in reverse; false when the stream
      * cannot take keys now.

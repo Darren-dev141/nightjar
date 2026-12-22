@@ -130,13 +130,77 @@ fn probe(
 /// port is 0; an IPv6 scope (of `remote`, kept by the caller) stays, which link-local
 /// addresses need to connect and bind.
 pub fn local_address_toward(remote: SocketAddr) -> io::Result<SocketAddr> {
+    Ok(with_port(connected_toward(remote)?.local_addr()?, 0))
+}
+
+/// This device's address toward `remote`, and the largest packet in bytes that the route sends in
+/// one piece, where the system tells.
+pub(crate) fn route_toward(remote: SocketAddr) -> io::Result<(IpAddr, Option<u32>)> {
+    let socket = connected_toward(remote)?;
+    Ok((socket.local_addr()?.ip(), mtu(&socket, remote)))
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn mtu(socket: &UdpSocket, remote: SocketAddr) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    let (level, name) = match remote {
+        SocketAddr::V4(_) => (libc::IPPROTO_IP, libc::IP_MTU),
+        SocketAddr::V6(_) => (libc::IPPROTO_IPV6, libc::IPV6_MTU),
+    };
+    let mut mtu: libc::c_int = 0;
+    let mut length = size_of::<libc::c_int>() as libc::socklen_t;
+    // SAFETY: the socket is open, and `mtu` and `length` are live and describe one c_int.
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            level,
+            name,
+            (&raw mut mtu).cast(),
+            &mut length,
+        )
+    };
+    u32::try_from(mtu).ok().filter(|mtu| result == 0 && *mtu > 0)
+}
+
+#[cfg(windows)]
+fn mtu(socket: &UdpSocket, remote: SocketAddr) -> Option<u32> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{
+        IP_MTU, IPPROTO_IP, IPPROTO_IPV6, IPV6_MTU, SOCKET, getsockopt,
+    };
+    let (level, name) = match remote {
+        SocketAddr::V4(_) => (IPPROTO_IP, IP_MTU),
+        SocketAddr::V6(_) => (IPPROTO_IPV6, IPV6_MTU),
+    };
+    let mut mtu = 0u32;
+    let mut length = size_of::<u32>() as i32;
+    // SAFETY: the socket is open, and `mtu` and `length` are live and describe one DWORD.
+    let result = unsafe {
+        getsockopt(
+            socket.as_raw_socket() as SOCKET,
+            level,
+            name,
+            (&raw mut mtu).cast(),
+            &mut length,
+        )
+    };
+    (result == 0 && mtu > 0).then_some(mtu)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
+fn mtu(_: &UdpSocket, _: SocketAddr) -> Option<u32> {
+    None
+}
+
+/// A UDP socket the system has picked the route to `remote` for. Nothing is sent.
+fn connected_toward(remote: SocketAddr) -> io::Result<UdpSocket> {
     let bind: SocketAddr = match remote {
         SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
         SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
     };
     let socket = UdpSocket::bind(bind)?;
     socket.connect(remote)?;
-    Ok(with_port(socket.local_addr()?, 0))
+    Ok(socket)
 }
 
 /// `address` with another port, keeping an IPv6 scope.

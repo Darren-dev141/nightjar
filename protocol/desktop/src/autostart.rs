@@ -11,7 +11,7 @@ use crate::strings::tr;
 
 /// The app id, as the Flatpak and the `.desktop` file name it.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-const APP_ID: &str = "io.github.ramazankara.nightjar";
+pub(crate) const APP_ID: &str = "io.github.ramazankara.nightjar";
 
 /// The Mac app's bundle id (`package-macos.py`), which its launch agent carries too.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -47,17 +47,24 @@ pub fn system(_config_dir: &Path) -> Option<Arc<dyn Writer>> {
 
 #[cfg(target_os = "linux")]
 pub fn system(config_dir: &Path) -> Option<Arc<dyn Writer>> {
-    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
-    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
-    let current = std::env::current_exe().ok();
     linux_writer(
         Path::new("/.flatpak-info").exists(),
         std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
         std::env::var_os("HOME").map(PathBuf::from),
-        linux_exe(appimage.as_deref(), appdir.as_deref(), current.as_deref()),
+        this_program(),
         config_dir,
         portal::request_background,
     )
+}
+
+/// The program an entry of the desktop runs to start this copy: the AppImage's own file, not the
+/// folder it is mounted in.
+#[cfg(target_os = "linux")]
+pub(crate) fn this_program() -> Option<PathBuf> {
+    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+    let current = std::env::current_exe().ok();
+    linux_exe(appimage.as_deref(), appdir.as_deref(), current.as_deref())
 }
 
 /// Validates a Linux executable path for XDG `.desktop` autostart entries: must be absolute and
@@ -263,7 +270,7 @@ fn linux_writer(
 
 /// A path as a `.desktop` file's `Exec` wants it: quoted, its specials escaped, `%` doubled.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn exec_field(exe: &Path) -> String {
+pub(crate) fn exec_field(exe: &Path) -> String {
     let mut quoted = String::from("\"");
     for c in exe.to_string_lossy().chars() {
         match c {
@@ -287,7 +294,7 @@ fn exec_field(exe: &Path) -> String {
 
 /// A path as `TryExec` wants it: no quoting, only the key file format's own escapes.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn try_exec_field(exe: &Path) -> String {
+pub(crate) fn try_exec_field(exe: &Path) -> String {
     let raw = exe.to_string_lossy();
     let mut out = String::with_capacity(raw.len());
     for c in raw.chars() {
@@ -586,7 +593,7 @@ mod run_key {
 }
 
 #[cfg(target_os = "linux")]
-mod portal {
+pub(crate) mod portal {
     use std::collections::HashMap;
     use std::time::Duration;
 
@@ -606,15 +613,37 @@ mod portal {
             .unwrap_or_else(|| Err(tr("The desktop portal did not answer.").to_owned()))
     }
 
-    fn request_once(on: bool) -> Result<(), String> {
-        let failed = |e: zbus::Error| trf("The desktop portal did not answer: {}", &[&e]);
+    pub(crate) fn failed(e: zbus::Error) -> String {
+        trf("The desktop portal did not answer: {}", &[&e])
+    }
+
+    pub(crate) fn proxy(
+        connection: &Connection,
+        interface: &'static str,
+    ) -> zbus::Result<Proxy<'static>> {
+        Proxy::new(
+            connection,
+            DESTINATION,
+            "/org/freedesktop/portal/desktop",
+            interface,
+        )
+    }
+
+    /// Asks `interface` something the desktop may ask the user about first, and waits for the
+    /// answer: its code and what came with it. `call` makes the request with the token it is given;
+    /// `kind` keeps requests of different kinds apart.
+    pub(crate) fn ask(
+        interface: &'static str,
+        kind: &str,
+        call: impl FnOnce(&Proxy<'_>, &str) -> zbus::Result<OwnedObjectPath>,
+    ) -> Result<(Connection, u32, HashMap<String, OwnedValue>), String> {
         let connection = Connection::session().map_err(failed)?;
         let sender = connection
             .unique_name()
             .ok_or_else(|| tr("The desktop portal did not answer.").to_owned())?
             .trim_start_matches(':')
             .replace('.', "_");
-        let token = format!("nightjar{}", std::process::id());
+        let token = format!("nightjar_{kind}{}", std::process::id());
         // Listen before asking, so the answer cannot go by first.
         let path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
         let request = Proxy::new(
@@ -625,29 +654,30 @@ mod portal {
         )
         .map_err(failed)?;
         let mut answers = request.receive_signal("Response").map_err(failed)?;
-        let background = Proxy::new(
-            &connection,
-            DESTINATION,
-            "/org/freedesktop/portal/desktop",
-            "org.freedesktop.portal.Background",
-        )
-        .map_err(failed)?;
-        let mut options: HashMap<&str, Value> = HashMap::new();
-        options.insert("handle_token", Value::from(token.as_str()));
-        options.insert("reason", Value::from(tr("Start Nightjar when you sign in")));
-        options.insert("autostart", Value::from(on));
-        options.insert(
-            "commandline",
-            Value::from(vec!["nightjar", super::SIGN_IN_ARG]),
-        );
-        let _: OwnedObjectPath = background
-            .call("RequestBackground", &("", options))
-            .map_err(failed)?;
+        let portal = proxy(&connection, interface).map_err(failed)?;
+        call(&portal, &token).map_err(failed)?;
         let answer = answers
             .next()
             .ok_or_else(|| tr("The desktop portal did not answer.").to_owned())?;
         let (code, results): (u32, HashMap<String, OwnedValue>) =
             answer.body().deserialize().map_err(failed)?;
+        drop(answers);
+        Ok((connection, code, results))
+    }
+
+    fn request_once(on: bool) -> Result<(), String> {
+        let interface = "org.freedesktop.portal.Background";
+        let (_, code, results) = ask(interface, "sign_in", |background, token| {
+            let mut options: HashMap<&str, Value> = HashMap::new();
+            options.insert("handle_token", Value::from(token));
+            options.insert("reason", Value::from(tr("Start Nightjar when you sign in")));
+            options.insert("autostart", Value::from(on));
+            options.insert(
+                "commandline",
+                Value::from(vec!["nightjar", super::SIGN_IN_ARG]),
+            );
+            background.call("RequestBackground", &("", options))
+        })?;
         let autostart = results
             .get("autostart")
             .and_then(|value| bool::try_from(value).ok());

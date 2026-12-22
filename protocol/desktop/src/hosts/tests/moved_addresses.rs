@@ -412,3 +412,82 @@ fn an_older_failed_check_does_not_take_a_pc_offline_that_answered_as_a_new_one()
         "asked again when due"
     );
 }
+
+/// A router that gives the PC another address every day: each poll and each wake asks all the
+/// addresses that are kept.
+#[test]
+fn a_pc_that_moves_every_day_keeps_its_last_addresses_and_the_ones_typed_for_it() {
+    let mut desk = pc("desk", "192.168.1.1");
+    // A name, Tailscale, and WireGuard with a private network of its own.
+    let typed = ["desk.example.net", "100.101.102.103", "10.8.0.2", "fd12::2"].map(String::from);
+    desk.other_addresses = typed.to_vec();
+    let mut hosts = away(vec![desk]);
+    let id = hosts.list[0].id;
+    for day in 2..=100 {
+        let event = Event::Info {
+            id,
+            seq: hosts.get(id).unwrap().info_seq + 1,
+            address: format!("192.168.1.{day}"),
+            path: InfoPath::Pinned,
+            result: Ok(Box::new(native_info_of("desk", true))),
+        };
+        send(&mut hosts, event);
+    }
+    let record = &hosts.get(id).unwrap().record;
+    assert_eq!(record.address, "192.168.1.100");
+    let last = (96..=99).map(|day| format!("192.168.1.{day}"));
+    let kept: Vec<String> = typed.into_iter().chain(last).collect();
+    assert_eq!(record.other_addresses, kept);
+}
+
+#[test]
+fn a_pc_paired_again_is_compared_once_its_network_adapters_are_read() {
+    let mut old = pc("old", HERE);
+    old.wake_macs = vec!["00:1a:2b:3c:4d:5e".into()];
+    let mut hosts = away(vec![old, pc("new", ELSEWHERE)]);
+    let (old, new) = (hosts.list[0].id, hosts.list[1].id);
+    let answer = |paired: u8| {
+        let xml = format!(
+            "<root status_code=\"200\"><hostname>PC</hostname><uniqueid>new</uniqueid>\
+             <PairStatus>{paired}</PairStatus><state>SUNSHINE_SERVER_FREE</state></root>"
+        );
+        ServerInfo::parse(&xml, 47989).unwrap()
+    };
+    for (info, may) in [
+        (answer(0), true),
+        (answer(1), false),
+        (native_info_of("new", true), true),
+    ] {
+        hosts.list[1].info = Some(info);
+        assert_eq!(hosts.list[1].may_list_adapters(), may);
+    }
+    assert!(hosts.adapters_unread(old, new), "nothing read yet");
+    native_lands(&mut hosts, new, native_caps(&[feature::WAKE], false));
+    assert!(
+        hosts.adapters_unread(old, new),
+        "it lists adapters, but the read failed"
+    );
+    hosts.list[1].record.wake_macs = vec!["00:1a:2b:3c:4d:5f".into()];
+    assert!(!hosts.adapters_unread(old, new));
+
+    hosts.list[1].record.wake_macs.clear();
+    let mut without = native_caps(&[], false);
+    without.capabilities.features.retain(|f| f != feature::WAKE);
+    hosts.list[1].native.capabilities = Some(without);
+    assert!(!hosts.adapters_unread(old, new), "it never lists them");
+}
+
+#[test]
+fn a_pc_that_only_used_the_address_once_does_not_take_the_place_of_its_card() {
+    // Two PCs that swapped addresses: `old` is off, and the other one answers where it is now.
+    let mut other = pc("other", ELSEWHERE);
+    other.other_addresses = vec![HERE.into()];
+    let mut hosts = away(vec![other, pc("old", HERE)]);
+    let (other, old) = (hosts.list[0].id, hosts.list[1].id);
+    assert!(!hosts.answers_at_address_of(other, old), "it is away");
+    hosts.list[0].reach = Reach::Online;
+    assert!(!hosts.answers_at_address_of(other, old), "it is elsewhere");
+
+    hosts.list[0].record.address = HERE.into();
+    assert!(hosts.answers_at_address_of(other, old));
+}

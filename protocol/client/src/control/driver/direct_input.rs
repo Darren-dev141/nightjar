@@ -97,24 +97,24 @@ impl DirectInputSender {
     /// socket. Returns `true` if handled (sent or best-effort UDP dropped), or `false` if the
     /// caller should fall back to `InputQueue` / ENet (contact lost, disconnected, or seq exhausted).
     pub(crate) fn try_send(&self, payload: &[u8], flags: u8) -> bool {
-        if self.contact_lost.load(Ordering::Relaxed) {
-            return false;
-        }
         if payload.is_empty() || payload.len() > MAX_PAYLOAD_BYTES {
             return false;
         }
-        let guard = self
-            .target
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some((socket, remote)) = guard.as_ref() else {
-            return false;
-        };
+        self.next_seq()
+            .is_some_and(|seq| self.send(seq, payload, flags))
+    }
+
+    /// Takes the number of the next datagram, for a payload that depends on it. None when no
+    /// datagram can go out: contact lost, disconnected, or the numbers used up.
+    pub(crate) fn next_seq(&self) -> Option<u32> {
+        if self.contact_lost.load(Ordering::Relaxed) || self.target().is_none() {
+            return None;
+        }
         // Never wrap seq back to 0 (nonce reuse): once exhausted, fall back to ENet.
-        let seq = loop {
+        loop {
             let cur = self.seq.load(Ordering::Relaxed);
             if cur == 0 {
-                return false;
+                return None;
             }
             let next = cur.checked_add(1).unwrap_or(0);
             if self
@@ -122,8 +122,26 @@ impl DirectInputSender {
                 .compare_exchange_weak(cur, next, Ordering::Relaxed, Ordering::Relaxed)
                 .is_ok()
             {
-                break cur;
+                return Some(cur);
             }
+        }
+    }
+
+    fn target(&self) -> std::sync::RwLockReadGuard<'_, Option<(UdpSocket, SocketAddr)>> {
+        self.target
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Seals `payload` as the datagram `seq` from [`Self::next_seq`], which is used only once,
+    /// and sends it. As [`Self::try_send`], true also for a datagram the network lost.
+    pub(crate) fn send(&self, seq: u32, payload: &[u8], flags: u8) -> bool {
+        if payload.is_empty() || payload.len() > MAX_PAYLOAD_BYTES {
+            return false;
+        }
+        let guard = self.target();
+        let Some((socket, remote)) = guard.as_ref() else {
+            return false;
         };
         let header = Header {
             flags,
@@ -494,7 +512,7 @@ mod tests {
         assert!(wake.is_some(), "mouse batching timer armed while window is full");
         // Touch::MOVE (unreliable) drained even while reliable entries waited!
         let mut drained_magics = Vec::new();
-        batch.for_each(|data, _ch, del| {
+        batch.for_each(|_, data, _ch, del| {
             drained_magics.push((u32::from_le_bytes(data[4..8].try_into().unwrap()), del));
         });
         assert_eq!(
@@ -509,7 +527,7 @@ mod tests {
         assert!(waited2);
         assert!(wake2.is_none());
         let mut second_magics = Vec::new();
-        batch.for_each(|data, _, _| second_magics.push(data.len()));
+        batch.for_each(|_, data, _, _| second_magics.push(data.len()));
         assert!(second_magics.is_empty(), "mouse flushed over Direct UDP, not ENet");
         let (n, _) = receiver.recv_from(&mut buf).unwrap();
         let (hdr, plain) = open_wire(&key, &buf[..n]);
@@ -536,7 +554,7 @@ mod tests {
         );
         assert!(waited3);
         let mut count = 0;
-        batch.for_each(|_, _, _| count += 1);
+        batch.for_each(|_, _, _, _| count += 1);
         assert_eq!(count, 0, "MouseMove must stay behind held MouseButton");
 
         // Once the reliable window opens (`hold_reliable = false`), everything drains in order.

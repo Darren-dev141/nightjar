@@ -443,6 +443,26 @@ fn rate_changes_are_asked_for_at_launch_only_when_wanted() {
 }
 
 #[test]
+fn numbered_input_is_asked_only_of_a_host_that_takes_it() {
+    let host = |version: &str| {
+        let field = format!("<InputRepeatVersion>{version}</InputRepeatVersion></root>");
+        let xml = RUBYLIGHT.replace("</root>", &field);
+        ServerInfo::parse(&xml, 47989).unwrap().capabilities
+    };
+    for older in [HostCapabilities::UNKNOWN, rubylight(), host("0")] {
+        assert!(!request().query(&older, false).contains("rlInputRepeat"));
+    }
+    let asked = |role| {
+        let launch = LaunchRequest { role, ..request() };
+        launch
+            .query(&host("1"), false)
+            .contains("&rlInputRepeat=1&")
+    };
+    assert!(asked(AppRole::Stream) && asked(AppRole::InputOnly));
+    assert!(!asked(AppRole::RemoteMonitor), "a picture has no input");
+}
+
+#[test]
 fn only_a_rubylight_host_hears_whether_the_launch_confirms_the_replace() {
     let confirmed = LaunchRequest {
         confirm_replace: true,

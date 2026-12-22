@@ -9,6 +9,7 @@ fn launch(host: &str, app: Option<&str>, quit_on_exit: bool) -> Parsed {
         host: host.into(),
         app: app.map(Into::into),
         quit_on_exit,
+        keep_open: false,
         join: None,
         options: StreamOptions::default(),
     })
@@ -312,6 +313,7 @@ fn launch_of(host: &str, app: &str) -> Launch {
         host: host.into(),
         app: Some(app.into()),
         quit_on_exit: true,
+        keep_open: false,
         join: None,
         options: StreamOptions::default(),
     }
@@ -453,6 +455,14 @@ fn hosts_match_by_uuid_then_name_or_alias() {
     assert_eq!(find_host(hosts(), "desktop-1"), Ok(1));
     assert_eq!(find_host(hosts(), "LIVING ROOM"), Ok(1));
     assert_eq!(find_host(hosts(), "office"), Ok(3));
+    let abroad = || {
+        vec![
+            entry(4, "", "ГОСТИНАЯ", None, true),
+            entry(5, "", "PC", Some("Büro Übergang"), true),
+        ]
+    };
+    assert_eq!(find_host(abroad(), "Гостиная"), Ok(4));
+    assert_eq!(find_host(abroad(), "büro übergang"), Ok(5));
     assert!(
         find_host(hosts(), "").is_err(),
         "an empty UUID matches nothing"
@@ -515,6 +525,10 @@ fn apps_match_by_uuid_then_name() {
     ];
     assert_eq!(found(&apps, "desktop"), Ok(1));
     assert_eq!(found(&apps, "5e1f-77"), Ok(2));
+    // Every alphabet has names typed in lower case.
+    let apps_abroad = [app(4, "", "Ведьмак 3"), app(5, "", "ÖSTERREICH")];
+    assert_eq!(found(&apps_abroad, "ведьмак 3"), Ok(4));
+    assert_eq!(found(&apps_abroad, "österreich"), Ok(5));
     assert!(
         found(&apps, "steam big picture")
             .unwrap_err()
@@ -544,6 +558,7 @@ fn cli(app: Option<&str>, quit_on_exit: bool) -> CliLaunch {
             host: "pc".into(),
             app: app.map(Into::into),
             quit_on_exit,
+            keep_open: false,
             join: None,
             options: StreamOptions::default(),
         },
@@ -789,6 +804,38 @@ fn a_wake_that_fails_or_is_cancelled_ends_the_start() {
     assert_eq!(c.next(&asleep(false)), Step::Close);
 }
 
+/// A shortcut's start (`game_shortcut`) becomes the window's own once the PC answers: another
+/// running game is the window's question there, not an error that closes it.
+#[test]
+fn a_shortcut_hands_the_game_to_the_window_also_beside_a_running_one() {
+    let mut c = cli(Some("Steam"), false);
+    c.launch.keep_open = true;
+    assert_eq!(c.next(&asleep(false)), Step::Wake(7));
+    let apps = vec![app(1, "", "Steam"), app(5, "", "Desktop")];
+    assert_eq!(
+        c.next(&running(apps, Some((5, None)), false)),
+        Step::Play(7, 1)
+    );
+    let mut c = cli(Some("Gone"), false);
+    c.launch.keep_open = true;
+    let apps = vec![app(1, "", "Steam")];
+    assert!(matches!(c.next(&running(apps, None, false)), Step::Fail(_)));
+}
+
+#[test]
+fn keep_open_takes_a_pc_and_a_game_and_nothing_else() {
+    let Ok(Parsed::Launch(start)) = args(&["--host", "pc", "--app", "Steam", "--keep-open"]) else {
+        panic!("a shortcut's command line");
+    };
+    assert!(start.keep_open);
+    // Nobody but the shortcut's box could say why Nightjar did not open.
+    assert!(shows_error_box(Some(&start)));
+    assert!(args(&["--keep-open"]).is_err());
+    assert!(args(&["--host", "pc", "--keep-open", "--quit-on-exit"]).is_err());
+    assert!(args(&["--host", "pc", "--keep-open", "--fps", "60"]).is_err());
+    assert!(args(&["--keep-open", "stream", "pc", "app"]).is_err());
+}
+
 #[test]
 fn a_start_can_be_given_up_before_anything_was_asked_for() {
     let mut c = cli(Some("Steam"), true);
@@ -825,6 +872,7 @@ fn only_a_start_without_a_frontend_shows_an_error_box() {
         host: "pc".into(),
         app: None,
         quit_on_exit: true,
+        keep_open: false,
         join: None,
         options: StreamOptions::default(),
     };
@@ -1079,6 +1127,7 @@ fn second_screen_join_launches_immediately_via_host_seen_without_waiting_for_app
                 host: "uid-1".into(),
                 app: cli_app,
                 quit_on_exit: true,
+                keep_open: false,
                 join: Some(77),
                 options: StreamOptions::default(),
             },

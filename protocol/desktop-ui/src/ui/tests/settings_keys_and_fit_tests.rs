@@ -60,6 +60,10 @@ fn at_150_percent_in_german_a_1280x720_window_clips_no_button() {
         assert_fits(&f, &format!("PCs, {}", state.name), false);
         // Every dialog a PC can open, at the busiest state.
         let id = f.hosts.list[0].id;
+        f.l.from_moonlight = Some(crate::ui::FromMoonlight {
+            found: true,
+            folder: None,
+        });
         let approving = |name: &str, busy: bool| Dialog::ApprovePairing {
             host: id,
             request: "a1".into(),
@@ -82,6 +86,7 @@ fn at_150_percent_in_german_a_1280x720_window_clips_no_button() {
                 error: None,
             },
             Dialog::PairingHelp,
+            Dialog::FromMoonlight,
             Dialog::Rename {
                 host: id,
                 text: String::new(),
@@ -473,6 +478,8 @@ fn a_pcs_options_in_a_short_window_stay_below_the_top_bar() {
 fn at_150_percent_in_german_every_settings_page_fits_the_width() {
     let mut f = Frames::new(record("PC", true, false), Reach::Online);
     fit_150(&mut f);
+    // With the controller row in the shortcut's editor.
+    f.l.pad_shortcuts = Some(Default::default());
     // Every row of every section.
     f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
     let id = f.hosts.list[0].id;
@@ -483,6 +490,7 @@ fn at_150_percent_in_german_every_settings_page_fits_the_width() {
         Screen::Profiles,
         Screen::Controllers,
         Screen::Shortcuts,
+        Screen::WheelPlaces,
     ] {
         f.l.go(screen);
         f.settle();
@@ -516,6 +524,7 @@ fn at_150_percent_in_german_every_settings_page_fits_the_width() {
             id: None,
             name: String::new(),
             chord: String::new(),
+            combo: None,
             error: Some("Use between 1 and 8 keys in each chord.".into()),
         },
         Dialog::DeleteProfile {

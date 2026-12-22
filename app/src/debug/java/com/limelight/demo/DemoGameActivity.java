@@ -149,9 +149,11 @@ public final class DemoGameActivity extends Activity implements SurfaceHolder.Ca
         if (getIntent().getBooleanExtra("pckeyboard", false)) {
             // The production PC keyboard over the sample; what it would send to a host goes to logcat (tag
             // NightjarDemoInput), and D-pad / gamepad key events from adb steer it as on a device.
-            pcKeyboard = new PcKeyboardOverlay(this, "auto", 50, 90,
+            pcKeyboard = new PcKeyboardOverlay(this, "auto",
+                    com.limelight.preferences.PreferenceConfiguration.readPcKeyGroups(this), 50, 90,
                     (vk, down, modifiers) -> Log.i("NightjarDemoInput", "key " + Integer.toHexString(vk) + (down ? " down" : " up")
                             + " modifiers " + modifiers),
+                    groups -> com.limelight.preferences.PreferenceConfiguration.savePcKeyGroups(this, groups),
                     () -> {
                         pcKeyboard.releaseInputs();
                         pcKeyboard.setVisibility(View.GONE);

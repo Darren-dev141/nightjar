@@ -7,10 +7,12 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.limelight.R;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeWorkstation;
@@ -2983,7 +2985,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 state.supportsPenInput(), state.supportsClipboardImages(),
                 state.supportsFilesDownload(), state.supportsFileCancel(), state.supportsMultiApp(),
                 state.supportsMicrophone(), state.supportsDesktopPresentation(),
-                tabletGranted);
+                state.supportsWindowEnd(), tabletGranted);
     }
 
     private void drainPollEvents() {
@@ -3023,6 +3025,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
         } else if ("video_bound".equals(event)) {
             videoHostStopped = false;
+        } else if ("video_waiting".equals(event) && bridge.isNoWindowOpen()
+                && !videoDecoder.isBlanked()) {
+            videoDecoder.clear();
         }
         if (deferred == null) handleSinglePollEvent(event, service);
         else deferred.add(new String[]{event, service});
@@ -3062,6 +3067,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
                         str("ws_err_full_desktop_refused",
                                 "Host presentation could not switch to full desktop."));
             }
+            return;
+        }
+        if ("video_waiting".equals(event)) {
+            // The host has no new picture yet. The native session asks again on its own, and
+            // sound, clipboard and files go on.
+            inputRequested = false;
+            failPendingPresentationOnInterruption();
             return;
         }
         if ("bound".equals(event) && "input".equals(service)) {
@@ -3131,6 +3143,11 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (released || paused) return;
         boolean attached = bridge.isConnected() && state.hasAttachment()
                 && !state.isDetached() && !state.isBlocked() && !state.isEnded();
+        boolean noWindow = attached && bridge.isNoWindowOpen();
+        if (boundPrimarySurface != null) {
+            boundPrimarySurface.setBlankMessage(
+                    noWindow ? str("ws_no_window", "No window open in Work") : null);
+        }
         boolean inputReleased = state.isInputReleased();
         if (!attached) {
             videoRequested = false;
@@ -3154,7 +3171,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
 
         // 2. Focused presented surface input negotiation (BeginInput) — only after rendered frame.
-        if (attached && !inputReleased && state.grants().control && !inputHostStopped
+        if (attached && !noWindow && !inputReleased && state.grants().control && !inputHostStopped
                 && !inputRequested && !bridge.isInputLive() && !bridge.isNegotiationInFlight()) {
             long[] target = resolvePresentedInputTarget();
             if (target != null) {
@@ -3237,6 +3254,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 bridge.controlChannel("{\"op\":\"stop_clipboard\"}");
             }
             clipboardBridge.detach();
+            // The permission went away, not only the focus.
+            if (attached && !inputReleased) clipboardBridge.startSession();
             clipboardRequested = false;
             lastClipboardRead = false;
             lastClipboardWrite = false;
@@ -3272,6 +3291,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 }
             }
             clipboardBridge.updateGrants(read, write);
+            clipboardBridge.catchUp(System.nanoTime() / 1_000_000L);
         }
 
         // 5. Microphone capture (generation-owned and capability-gated).
@@ -3494,7 +3514,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (!state.supportsClipboardImages()) return;
         byte[] rgba = image.rgba();
         try {
-            bridge.copyClipboardImage(image.width, image.height, rgba);
+            if (!bridge.copyClipboardImage(image.width, image.height, rgba)) {
+                clipboardBridge.localCopyNotSent();
+            }
         } finally {
             java.util.Arrays.fill(rgba, (byte) 0);
             image.wipe();
@@ -3506,7 +3528,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (!bridge.isConnected() || state.isInputReleased()) return;
         if (!state.hasLiveControlAttachment() || !state.grants().canClipboardWrite()
                 || !state.clipboardWriteEnabled()) return;
-        bridge.copyClipboardText(text);
+        if (!bridge.copyClipboardText(text)) clipboardBridge.localCopyNotSent();
     }
 
     private void onLocalInputReleased() {
@@ -3564,7 +3586,10 @@ public final class WorkSessionController implements WorkHostState.Listener {
         audioPlayer.clear();
         videoDecoder.clear();
         clipboardBridge.detach();
-        if (boundPrimarySurface != null) boundPrimarySurface.setBlanked(true);
+        if (boundPrimarySurface != null) {
+            boundPrimarySurface.setBlankMessage(null);
+            boundPrimarySurface.setBlanked(true);
+        }
         if (presentation != null) presentation.setBlanked(true);
     }
 
@@ -3680,6 +3705,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     handleFileEvent(ev);
                 }
                 if (paused) return;
+                if (bridge.takeWindowFailing()) showWindowFailing();
                 syncExternalSurfaceIncarnations(surfaces);
                 syncLiveMediaGrants();
                 maybeFlushPendingClipboardFileOp();
@@ -3692,6 +3718,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 maybePollAgentStatus();
             });
         }
+    }
+
+    /** Says why a window stands still. The native session keeps asking for it on its own. */
+    private void showWindowFailing() {
+        Context context = appContext;
+        if (context == null) return;
+        Toast.makeText(context, R.string.ws_window_failing, Toast.LENGTH_LONG).show();
     }
 
     private void stopPollLoop() {
@@ -4080,6 +4113,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
             return;
         }
         attachedTicket = token;
+        clipboardBridge.startSession();
         suppressedTicket = null;
         attachedRevision = state.revision();
         attachedPhase = state.phase();

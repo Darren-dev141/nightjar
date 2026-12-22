@@ -605,6 +605,7 @@ impl<'a> App<'a> {
                                     replaced: doctor.replaced(),
                                     technical: &technical,
                                     extra_advice: &[],
+                                    colour: &[],
                                 },
                             );
                         }

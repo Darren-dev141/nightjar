@@ -203,6 +203,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
     // Java adds the flag when its Dolby Vision decoder takes the stream full range.
     stream.dolby_vision_full_range =
         hdr_format as u8 & rubylight_protocol::hdr::DV_81_FULL_RANGE != 0;
+    // And this one when it hands HDR10+ to the window it draws the unpacked picture into.
+    stream.packed_hdr10_plus = hdr_format as u8 & rubylight_protocol::hdr::PACKED_HDR10_PLUS != 0;
     stream.video_fec = extras::video_fec(video_fec_percentage);
     let config = SessionConfig {
         stream,
@@ -227,6 +229,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
         cursor_shape_large: extras::cursor_shape_large(host_features),
         // HostCapabilities.NATIVE_CURSOR_STATE: CursorShapeVersion 3.
         cursor_state: extras::cursor_state(host_features),
+        jumbo_path: engine::take_jumbo_path(),
+        timeline: engine::launch(),
     };
     engine::start(
         bridge,
@@ -241,6 +245,16 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
             pen_barrel_roll: host_features & 16 != 0,
         },
     )
+}
+
+/// "Gyro button" for the streams started from now on; an unknown value is Always.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_setGyroButton(
+    mut env: JNIEnv,
+    _: JClass,
+    button: JString,
+) {
+    engine::set_gyro_button(&string(&mut env, &button).unwrap_or_default());
 }
 
 #[unsafe(no_mangle)]

@@ -13,8 +13,21 @@ const DIGIT_LINE: f32 = 1.1;
 const BUTTON_GAP: f32 = space::L;
 const BUTTON: Size = Size::CONTROL;
 
-pub(super) fn form_button(ui: &mut Ui, words: &str, tone: Tone, enabled: bool) -> Response {
+pub(in crate::ui) fn form_button(ui: &mut Ui, words: &str, tone: Tone, enabled: bool) -> Response {
     ui.add_enabled(enabled, |ui: &mut Ui| button(ui, None, words, tone, BUTTON))
+}
+
+/// The most rows [`dialog_buttons`] needs for these buttons: one, or one each when they don't fit.
+pub(in crate::ui) fn form_rows<'a>(ui: &Ui, words: impl Iterator<Item = &'a str>) -> usize {
+    let widths: Vec<f32> = words
+        .map(|label| chrome::measure(ui, label, semibold(BUTTON.font)) + 2.0 * BUTTON.pad)
+        .collect();
+    let gaps = widths.len().saturating_sub(1) as f32 * space::S;
+    if widths.iter().sum::<f32>() + gaps > ui.available_width() {
+        widths.len()
+    } else {
+        1
+    }
 }
 
 /// Keep Add and Cancel together. On a narrow window the clipboard shortcut
@@ -84,7 +97,7 @@ pub(super) fn form_pad(
 }
 
 /// The instructions can scroll in landscape. The actions stay on screen.
-fn body(ui: &mut Ui, rows: usize, first: bool, add: impl FnOnce(&mut Ui)) {
+pub(in crate::ui) fn body(ui: &mut Ui, rows: usize, first: bool, add: impl FnOnce(&mut Ui)) {
     let (large, _) = gaps(ui);
     let footer = rows as f32 * (BUTTON.height + BUTTON_GAP);
     let room = ui.ctx().content_rect().height() - 2.0 * (DIALOG_MARGIN + space::M) - footer - large;

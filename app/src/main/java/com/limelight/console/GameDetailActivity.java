@@ -1,5 +1,7 @@
 package com.limelight.console;
 
+import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,6 +16,7 @@ import com.limelight.computers.GameAction;
 import com.limelight.computers.RelaySender;
 import com.limelight.nativeapi.ConsoleRepository;
 import com.limelight.nativeapi.ConsoleSnapshot;
+import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeCapabilities;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
@@ -52,8 +55,14 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     static final String EXTRA_STABLE_ID = "com.limelight.console.STABLE_ID";
     /** Wake up was pressed on Home: the page wakes the PC at once and starts the game when it answers. */
     static final String EXTRA_WAKE_PLAY = "com.limelight.console.WAKE_PLAY";
+    /** A link opened the page: it asks the PC for nothing until the player does something. */
+    static final String EXTRA_QUIET = "com.limelight.console.QUIET";
 
     private static final long DEBOUNCE_MS = 250;
+    /** As long as Pair stays off on a pairing link's question ({@code nightjar_policy::play_link}). */
+    static final long LINK_PRESS_GUARD_MS = 1000;
+    /** A store takes a moment to start the update it was asked for; the page then reads the PC again. */
+    private static final long UPDATE_TAKEN_UP_MS = 3_000;
 
     /** An automatic start: waiting for the PIN screen to clear, then the network, counting down, then going to the game. */
     enum Auto { OFF, WAITING, NETWORK, COUNTING, GOING }
@@ -75,6 +84,10 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     String titleExtra;
     String hostNameExtra;
     private int generation;
+    /** When the page first came to the front, in the time of input events; 0 before that. */
+    private long shownAt;
+    /** A link opened this page, whatever has moved on it since. */
+    private boolean openedByLink;
     String loadedSignature;
     /** What the last reload drew the PC from; a poll that brings nothing else does not reload. */
     private final HostsDrawn drawn = new HostsDrawn();
@@ -102,6 +115,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
 
     /** Whether the game is starred, as last read; the toggle flips it and re-renders without a reload. */
     boolean favouriteCache;
+    /** An Update now is on its way to the PC. */
+    private boolean askingUpdate;
     /** Whether this device hides the game, as last read or chosen. */
     boolean hiddenCache;
     /** Count toggles, so a read that began before one cannot undo it. */
@@ -113,6 +128,33 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
 
     private final Runnable reload = this::reloadNow;
     private final Runnable stopWaiting = () -> feed.stopWaiting();
+
+    /** The page of {@code game} for a link to it. */
+    public static Intent fromLink(Context context, ComputerDetails pc, NvApp game) {
+        return new Intent(context, GameDetailActivity.class)
+                .putExtra(EXTRA_HOST_UUID, pc.uuid)
+                .putExtra(EXTRA_HOST_NAME, pc.displayName())
+                .putExtra(EXTRA_APP_ID, game.getAppId())
+                .putExtra(EXTRA_TITLE, game.getAppName())
+                .putExtra(EXTRA_STABLE_ID, game.getAppUuid())
+                .putExtra(EXTRA_QUIET, true);
+    }
+
+    /**
+     * Any web page can open a link, so what one opened shows what is saved here. It lives in the intent, so that
+     * turning the device does not end it.
+     */
+    boolean quiet() {
+        return getIntent().getBooleanExtra(EXTRA_QUIET, false);
+    }
+
+    /**
+     * Whether a press comes too soon after a link opened the page to be meant for it: a tap on the web page that
+     * opened the link, or a button held since then, must not land on Play.
+     */
+    boolean tooSoon(long pressedAt) {
+        return openedByLink && (shownAt == 0 || pressedAt < shownAt + LINK_PRESS_GUARD_MS);
+    }
 
     /** The data behind the screen; the debug demo overrides this with canned hosts. */
     protected ConsoleRepository createRepository(String uniqueId) {
@@ -171,6 +213,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        openedByLink = quiet();
         hostUuid = getIntent().getStringExtra(EXTRA_HOST_UUID);
         appId = getIntent().getIntExtra(EXTRA_APP_ID, 0);
         titleExtra = getIntent().getStringExtra(EXTRA_TITLE);
@@ -186,7 +229,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         setContentView(R.layout.activity_game_detail);
         UiHelper.notifyNewRootView(this);
         ShellBar.install(this, ShellBar.Destination.HOME);
-        views.bind(this::onEnd, this::onFavourite);
+        views.bind(this::onEnd, this::onFavourite, this::onUpdate);
 
         feed = new HostFeed(this, this);
         feed.bind();
@@ -207,17 +250,26 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     @Override
     public void onUserInteraction() {
         super.onUserInteraction();
+        if (quiet()) {
+            getIntent().removeExtra(EXTRA_QUIET);
+            loadedSignature = null;
+            views.refreshPicture();
+            scheduleReload();
+        }
         views.onInteraction();
     }
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (tooSoon(event.getDownTime())) return true;
         if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) remember(InputSource.of(event), 0);
         return super.dispatchTouchEvent(event);
     }
 
     @Override
     public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        // Back always works.
+        if (event.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK && tooSoon(event.getDownTime())) return true;
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) remember(InputSource.of(event), InputSource.vendorOf(event));
         if (views.onKeyEvent(event)) return true;
         return super.dispatchKeyEvent(event);
@@ -246,6 +298,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     @Override
     protected void onResume() {
         super.onResume();
+        if (shownAt == 0) shownAt = SystemClock.uptimeMillis();
         shown = true;
         followTurn();
         feed.resume();
@@ -372,7 +425,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         drawn.set(drawnFrom(current), feed.checking(hostUuid));
         final String signature = ConsoleHomeActivity.signature(Collections.singletonList(computer));
         // An automatic start acts only on a live page: a redraw of what the page has will not do.
-        final boolean refresh = !signature.equals(loadedSignature) || (auto == Auto.GOING && !modelLive);
+        final boolean refresh = !quiet() && (!signature.equals(loadedSignature) || (auto == Auto.GOING && !modelLive));
         loadedSignature = signature;
         final int mine = ++generation;
         final int starVersion = favouriteVersion, hideVersion = hiddenVersion;
@@ -660,6 +713,49 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         playWhenReady = true;
         waker.start();
         render(model, computer);
+    }
+
+    /** Update now: the PC asks the game's store. No stream starts, and the page's line says when the store acts on it. */
+    private void onUpdate() {
+        ConsoleRepository repo = repository;
+        ComputerDetails computer = currentHost();
+        GameDetailModel asked = model;
+        if (askingUpdate || repo == null || computer == null || asked == null || !asked.offersUpdate()) return;
+        // The button stays enabled: disabling it would throw a controller's focus off it.
+        askingUpdate = true;
+        ComputerDetails pc = new ComputerDetails(computer);
+        String installId = asked.source.installId;
+        String storeName = Stores.name(asked.source.storeSource, asked.source.storeName);
+        worker.execute(() -> {
+            boolean sent = false;
+            NativeApiException refused = null;
+            try {
+                sent = repo.updateGame(pc, installId);
+            } catch (NativeApiException e) {
+                com.limelight.LimeLog.warning("Could not ask for the game's update: " + e);
+                refused = e;
+            }
+            final boolean told = sent;
+            final NativeApiException error = refused;
+            runOnUiThread(() -> {
+                askingUpdate = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (error != null) {
+                    if (shown) {
+                        com.limelight.utils.Dialog.displayDialog(this, getString(R.string.game_update_failed, asked.title),
+                                com.limelight.nativeapi.HostErrorText.of(getResources(), error), false);
+                    }
+                    return;
+                }
+                // Not asked: up to date or updating by now, which the fresh line says.
+                if (told) {
+                    android.widget.Toast.makeText(this, getString(R.string.game_update_asked,
+                            storeName == null ? asked.hostName : storeName, asked.title), android.widget.Toast.LENGTH_LONG).show();
+                }
+                loadedSignature = null;
+                scheduleReloadDelayed(UPDATE_TAKEN_UP_MS);
+            });
+        });
     }
 
     private void onFavourite() {

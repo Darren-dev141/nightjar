@@ -606,6 +606,9 @@ pub(crate) struct StreamOverlay {
     pub(crate) screenshot_after_menu: bool,
     /// Hold-Start 8-sector Radial Quick Wheel state machine (`nightjar_policy::radial_wheel`).
     pub(crate) radial_wheel: nightjar_policy::radial_wheel::RadialWheelState,
+    /// What sits in the wheel's places, read as Start goes down: a change in the settings never
+    /// moves something under a thumb that is already choosing.
+    pub(crate) wheel: nightjar_policy::wheel_slots::Wheel,
     /// Monotonic clock origin for converting `Instant::now()` to millisecond timestamps for the wheel.
     pub(crate) radial_wheel_origin: Option<Instant>,
     /// Controller brand style of the pad currently holding Start on the radial wheel.
@@ -1978,17 +1981,26 @@ pub(crate) fn draw_overlay(
         }
         if radial_visible {
             let now_ms = overlay.radial_now_ms();
+            let toggles = ui::radial_wheel::WheelToggles {
+                controller_mouse_active: pads.mouse_active(),
+                virtual_keyboard_visible: overlay.pc_keyboard.visible,
+                stats_overlay_visible: s.overlay_visible,
+                dvr_available: s.dvr_menu().is_some_and(|entries| entries[0].enabled),
+                mic_available: s.microphone_available(),
+                mic_muted: s.microphone_muted,
+            };
+            let offers = control_center::wheel_offers(s, overlay, pads);
             let view = ui::radial_wheel::View {
                 state: overlay.radial_wheel,
                 now_ms,
-                toggles: ui::radial_wheel::WheelToggles {
-                    controller_mouse_active: pads.mouse_active(),
-                    virtual_keyboard_visible: overlay.pc_keyboard.visible,
-                    stats_overlay_visible: s.overlay_visible,
-                    dvr_available: s.dvr_menu().is_some_and(|entries| entries[0].enabled),
-                    mic_available: s.microphone_available(),
-                    mic_muted: s.microphone_muted,
-                },
+                places: nightjar_policy::radial_wheel::Place::ALL.map(|place| {
+                    let seat = overlay
+                        .wheel
+                        .seat(place, &shortcuts.data, s.facts.host_platform);
+                    ui::radial_wheel::shown(seat, toggles, |id| {
+                        control_center::wheel_tile(&offers, id).is_some()
+                    })
+                }),
                 input: overlay.input,
                 pad_style: overlay.radial_wheel_pad_style,
                 swap_face_buttons: pads.swap_face_buttons,

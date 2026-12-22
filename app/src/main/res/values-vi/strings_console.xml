@@ -65,4 +65,13 @@
     <string name="console_running_on">Đang chạy trên %1$s</string>
     <string name="console_suspended_on">Đã tạm dừng trên %1$s</string>
     <string name="console_played_time">Đã chơi %1$s</string>
+    <string name="game_update_waiting">Đang chờ cập nhật</string>
+    <string name="game_update_waiting_size">Đang chờ cập nhật, %1$s</string>
+    <string name="game_update_running_percent">Đang cập nhật, %1$d%%</string>
+    <string name="game_update_running">Đang cập nhật…</string>
+    <string name="game_update_paused">Đã tạm dừng cập nhật</string>
+    <string name="game_update_paused_percent">Đã tạm dừng cập nhật, %1$d%%</string>
+    <string name="game_update_now">Cập nhật ngay</string>
+    <string name="game_update_asked">Đã yêu cầu %1$s cập nhật %2$s</string>
+    <string name="game_update_failed">Không thể cập nhật %1$s</string>
 </resources>

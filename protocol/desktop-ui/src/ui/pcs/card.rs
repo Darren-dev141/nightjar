@@ -29,6 +29,9 @@ const LOCK: f32 = 15.0;
 const LEAD_GAP: f32 = 8.0;
 const GLYPH: f32 = 24.0;
 
+/// The most rows a status takes that is a sentence: what became of a PC that is no longer itself.
+const STATUS_ROWS: usize = 4;
+
 /// How many cards share a row `width` wide and how wide each is: they fill the row together.
 pub(in crate::ui) fn grid(width: f32) -> (usize, f32) {
     let columns = ((width + CARD_GAP) / (LEAST_W + CARD_GAP)).floor().max(1.0);
@@ -73,9 +76,15 @@ impl Head {
             room,
             2,
         );
-        let quiet = |words: String, room: f32| {
+        let quiet_in = |words: String, room: f32, rows: usize| {
             let font = regular(t::TYPE_BODY_SIZE);
-            set(words, font, *ON_SURFACE_VARIANT, room, 1)
+            set(words, font, *ON_SURFACE_VARIANT, room, rows)
+        };
+        let quiet = |words: String, room: f32| quiet_in(words, room, 1);
+        let status_rows = if super::replaced(host) {
+            STATUS_ROWS
+        } else {
+            1
         };
         let beside_lead = room - lead_width(&line) - LEAD_GAP;
         let (status, place) = match place {
@@ -88,7 +97,7 @@ impl Head {
                     (both, None)
                 }
             }
-            None => (quiet(status.to_owned(), beside_lead), None),
+            None => (quiet_in(status.to_owned(), beside_lead, status_rows), None),
         };
         Self {
             name,
@@ -104,7 +113,7 @@ impl Head {
     }
 
     fn lines(&self) -> f32 {
-        (self.name.rows.len() + 1 + usize::from(self.place.is_some())) as f32
+        (self.name.rows.len() + self.status.rows.len() + usize::from(self.place.is_some())) as f32
     }
 
     fn height(&self) -> f32 {
@@ -219,13 +228,17 @@ pub(in crate::ui) fn paint(ui: &Ui, rect: Rect, host: &Host, head: &Head, lift: 
         *ON_SURFACE,
     ));
     y += name_h;
-    lead(&mut out, pos2(left, y + LINE_H / 2.0), &head.line);
+    // Level with the first row of the status.
+    let rows = head.status.rows.len() as f32;
+    let first = (rows * LINE_H - head.status.size().y * (rows - 1.0) / rows) / 2.0;
+    lead(&mut out, pos2(left, y + first), &head.line);
     let beside = left + lead_width(&head.line) + LEAD_GAP;
     for (x, words) in [(beside, Some(&head.status)), (left, head.place.as_ref())] {
         let Some(words) = words else { continue };
-        let at = pos2(x, y + (LINE_H - words.size().y) / 2.0);
+        let height = words.rows.len() as f32 * LINE_H;
+        let at = pos2(x, y + (height - words.size().y) / 2.0);
         out.push(Shape::galley(at, words.clone(), *ON_SURFACE_VARIANT));
-        y += LINE_H;
+        y += height;
     }
     ui.painter().extend(out);
 }
