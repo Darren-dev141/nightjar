@@ -207,7 +207,7 @@ impl Launcher {
     pub(super) fn help_button(&mut self, ui: &mut Ui, rect: Rect, on: bool) -> bool {
         let tone = if on { Tone::Selected } else { Tone::Bare };
         let face = Face::new(Some(Icon::Help), "", tone, Size::CONTROL).said(tr("Help"));
-        let id = Id::unique(("nav", "Help"));
+        let id = Id::unique(("nav", en("Help")));
         let enabled = ui.is_enabled();
         let response = button_in(ui, rect, id, face, true).on_hover_text(tr("Help"));
         response.widget_info(|| {

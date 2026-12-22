@@ -170,13 +170,13 @@ fn the_game_page_shows_the_facts_of_its_game() {
     f.settle();
     assert!(shows(&f, "About"), "{:?}", f.drawn);
     assert!(
-        shows(&f, "Genres") && shows(&f, "Shooter · Battle royale"),
+        shows(&f, "Genres") && shows(&f, "Shooter, Battle royale"),
         "{:?}",
         f.drawn
     );
     assert!(shows(&f, "Themes") && shows(&f, "Action"), "{:?}", f.drawn);
     assert!(
-        shows(&f, "Time to beat") && shows(&f, "Story 9 h · Story + extras 12 h · Everything 24 h"),
+        shows(&f, "Time to beat") && shows(&f, "Story 9 h\nStory + extras 12 h\nEverything 24 h"),
         "{:?}",
         f.drawn
     );

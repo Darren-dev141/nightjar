@@ -182,7 +182,9 @@ fn rows(f: &Frames) -> Vec<(Rect, Rect, Rect)> {
 
 #[test]
 fn the_limiter_rows_are_one_group_with_each_value_at_its_trailing_edge() {
-    let f = details(Reach::Online, "SUNSHINE_SERVER_FREE", LIMITER);
+    let mut f = details(Reach::Online, "SUNSHINE_SERVER_FREE", LIMITER);
+    f.size = vec2(1280.0, 1400.0);
+    f.settle();
     let heading = f
         .placed
         .iter()

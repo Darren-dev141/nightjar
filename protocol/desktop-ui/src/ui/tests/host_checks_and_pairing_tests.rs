@@ -321,12 +321,10 @@ fn every_cover_has_its_games_name_under_it() {
     );
 }
 
-/// D-5 regression: an online PC game with `artwork.cover == None` renders its Obsidian Ruby
-/// gradient fallback tile immediately instead of `COVER_PLACEHOLDER` across Hero, Game detail,
-/// and shelf rows; and a single-store Home shelf filters out the hero so 8 games don't wrap onto
-/// an orphan clipped row 2.
+/// An online PC's game without a cover to send shows its named tile at once instead of a grey placeholder:
+/// on Home's stage, on the shelf and on its own page. A single shelf keeps its games in one row.
 #[test]
-fn games_without_cover_url_render_named_tiles_and_shelf_omits_duplicate_hero() {
+fn games_without_cover_url_render_named_tiles_in_one_row_at_once() {
     // The toolbar and loading placeholder share a neutral fill. Only a
     // cover-shaped mesh can be a loading cover.
     let no_placeholders = |f: &Frames| {
@@ -344,32 +342,36 @@ fn games_without_cover_url_render_named_tiles_and_shelf_omits_duplicate_hero() {
         no_placeholders(&f),
         "Home must not draw grey COVER_PLACEHOLDER boxes when games have no cover URL"
     );
-    // Game 00 is the hero (cover tile + hero title), so the single-store Shelf row shows Game 01..Game 07 on 1 row.
-    let game07 = f
+    let library = f
         .placed
         .iter()
-        .rev()
-        .find(|(t, ..)| t == "Game 07")
-        .map(|p| p.1)
-        .expect("Game 07");
-    let game01 = f
-        .placed
-        .iter()
-        .rev()
-        .find(|(t, ..)| t == "Game 01")
-        .map(|p| p.1)
-        .expect("Game 01");
+        .find(|(t, ..)| t == "Library")
+        .expect("the shelf's heading")
+        .1;
     assert!(
-        !f.placed
-            .iter()
-            .any(|(t, r, _)| t == "Game 00" && (r.top() - game01.top()).abs() < 40.0),
-        "Game 00 must not be duplicated on the Library shelf row: {:?}",
+        library.bottom() < 720.0 - 48.0,
+        "the shelf starts in the window: {library:?}"
+    );
+    f.size = vec2(1280.0, 1200.0);
+    f.settle();
+    assert!(no_placeholders(&f), "nor on the shelf");
+    // The names under the covers, below the ones their tiles say.
+    let under = |name: &str| {
         f.placed
-    );
-    assert!(
-        (game07.top() - game01.top()).abs() < 0.5 && game07.bottom() <= 720.0,
-        "Game 07 sits on row 1 inside 720p viewport: {game07:?} vs {game01:?}"
-    );
+            .iter()
+            .filter(|(t, ..)| t == name)
+            .map(|p| p.1)
+            .max_by(|a, b| a.top().total_cmp(&b.top()))
+            .unwrap_or_else(|| panic!("{name}: {:?}", f.drawn))
+    };
+    let first = under("Game 00");
+    for name in ["Game 01", "Game 02", "Game 03"] {
+        assert!(
+            (under(name).top() - first.top()).abs() < 0.5 && under(name).left() > first.left(),
+            "{name} stands beside the first: {:?} {first:?}",
+            under(name)
+        );
+    }
 
     // Game detail page for Game 00 also renders gradient tile without COVER_PLACEHOLDER.
     let pc = f.hosts.list[0].id;
@@ -551,7 +553,7 @@ fn dialogs_put_the_primary_action_right_and_cancel_left_and_escape_cancels() {
 #[test]
 fn settings_scroll_beside_their_column_on_a_wide_window() {
     let mut f = Frames::new(record("Desk", true, true), Reach::Online);
-    f.size = vec2(1920.0, 640.0);
+    f.size = vec2(1920.0, 860.0);
     f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
     video_settings(&mut f);
     let top = |f: &Frames| {
@@ -736,8 +738,8 @@ fn the_game_page_says_where_its_game_runs_over_the_title() {
     };
     let (line, title) = (at(&f, "Running on Desk"), at(&f, "Game 00"));
     assert!(
-        line.bottom() <= title.top() && line.left() == title.left(),
-        "over the title: {line:?} {title:?}"
+        line.bottom() <= title.top() && line.left() == title.left() + 16.0,
+        "over the title, after its dot: {line:?} {title:?}"
     );
     assert_eq!(
         f.drawn.iter().filter(|t| t.contains("Running")).count(),

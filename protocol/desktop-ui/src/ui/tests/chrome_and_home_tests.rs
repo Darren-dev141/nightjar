@@ -1170,7 +1170,7 @@ fn a_switched_off_primary_button_is_grey_not_faded_amber() {
 #[test]
 fn a_long_pc_name_ends_in_an_ellipsis_inside_the_card_and_the_tooltip_shows_it_whole() {
     for zoomed in [false, true] {
-        let full = "The Very Long Name Of The Living Room Gaming PC Under The Television";
+        let full = "The Very Long Name Of The Living Room Gaming PC Under The Television Beside The Bookshelf And The Old Record Player";
         let mut f = Frames::new(record(full, true, true), Reach::Online);
         if zoomed {
             fit_150(&mut f);
@@ -1221,4 +1221,28 @@ fn a_short_pc_name_is_drawn_whole_with_no_tooltip() {
         !shown.iter().any(|(t, _)| t.starts_with("Den, ")),
         "no tooltip: {shown:?}"
     );
+}
+
+/// A phone's bar has no place for Help, so its page has a name and a way back, to where it was opened.
+#[test]
+fn a_phones_help_leads_back() {
+    let mut f = home_with_games(4);
+    f.size = vec2(393.0, 852.0);
+    f.l.go(Screen::Settings);
+    f.settle();
+    f.l.open(Screen::Help);
+    f.settle();
+    assert!(shows(&f, "Help"), "{:?}", f.drawn);
+    let back = f
+        .ctx
+        .read_response(Id::unique("back"))
+        .expect("the way back")
+        .rect;
+    f.click_at(back.center(), egui::PointerButton::Primary);
+    assert_eq!(f.l.screen, Screen::Settings);
+    // A wide window's bar marks Help and leads on from there.
+    f.size = vec2(1280.0, 800.0);
+    f.l.open(Screen::Help);
+    f.settle();
+    assert!(f.ctx.read_response(Id::unique("back")).is_none());
 }

@@ -424,10 +424,7 @@ fn an_empty_filter_and_an_empty_library_say_so() {
     f.l.open(Screen::AllGames);
     f.settle();
     assert!(
-        shows(
-            &f,
-            "No games to show yet. They appear here once a PC that shares its game library is online."
-        ),
+        shows(&f, "No games here yet. Add them on the PC, then refresh."),
         "{:?}",
         f.drawn
     );
@@ -438,7 +435,8 @@ fn an_empty_filter_and_an_empty_library_say_so() {
     );
 }
 
-/// An empty library offers the way to games: wake the paired PC that sleeps, else go to the PCs.
+/// An empty library offers the way to games: read it again on the PC that is up, wake the paired one that
+/// sleeps, else go to the PCs.
 #[test]
 fn an_empty_library_offers_a_way_to_games() {
     let mut f = home_with_stores(&[]);
@@ -447,11 +445,17 @@ fn an_empty_library_offers_a_way_to_games() {
     let go = f
         .placed
         .iter()
-        .find(|(t, ..)| t == "Go to PCs")
+        .find(|(t, ..)| t == "Refresh")
         .map(|p| p.1)
         .unwrap_or_else(|| panic!("{:?}", f.drawn));
-    f.click_at(go.center(), egui::PointerButton::Primary);
-    assert!(f.l.screen == Screen::Hosts);
+    let pc = f.hosts.list[0].id;
+    let commands = f.click_at(go.center(), egui::PointerButton::Primary);
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Refresh(id) if *id == pc))
+    );
+    assert!(f.l.screen == Screen::AllGames, "the page stays");
     let mut f = home_with_stores(&[]);
     f.hosts.list[0].reach = Reach::Offline;
     f.l.open(Screen::AllGames);

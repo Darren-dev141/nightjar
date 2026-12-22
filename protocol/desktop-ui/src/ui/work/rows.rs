@@ -89,11 +89,6 @@ impl Line {
         }
     }
 
-    pub(crate) fn ink(mut self, ink: Color32) -> Self {
-        self.ink = ink;
-        self
-    }
-
     pub(crate) fn dot(mut self, dot: Color32) -> Self {
         self.dot = Some(dot);
         self

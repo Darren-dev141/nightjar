@@ -655,9 +655,17 @@ fn homes_play_says_what_stops_it_and_recovers() {
                 at(&f, why).unwrap().bottom() <= at(&f, "Play").unwrap().top() + 1.0,
                 "{screen}: above the buttons"
             );
+            // Its tile says the name too, in smaller letters.
+            let title = f
+                .placed
+                .iter()
+                .filter(|(t, ..)| t == "Game 00")
+                .map(|p| p.1)
+                .max_by(|a, b| a.height().total_cmp(&b.height()))
+                .expect("the title");
             assert!(
-                at(&f, "Game 00").is_none_or(|t| t.bottom() <= at(&f, why).unwrap().top()),
-                "{screen}: under the title"
+                title.bottom() <= at(&f, why).unwrap().top(),
+                "{screen}: under the title: {title:?}"
             );
             // The press reads the list again, also one that came without the game.
             let commands = f.click_at(retry.center(), egui::PointerButton::Primary);

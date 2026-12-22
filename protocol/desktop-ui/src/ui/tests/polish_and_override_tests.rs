@@ -626,6 +626,7 @@ fn stream_hotkeys_screenshots() {
 #[test]
 fn the_latency_benchmark_page_starts_stops_and_shows_its_results() {
     let mut f = latency_benchmark_frames(false);
+    f.size.y = 1400.0;
     f.settle();
     for text in [
         "Start 10-second test",

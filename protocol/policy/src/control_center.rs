@@ -862,6 +862,10 @@ mod tests {
         )
         .unwrap();
         let shown: Vec<Module> = dock.pages.iter().map(|page| page.module).collect();
-        assert_eq!(shown, [Module::Picture, Module::Audio, Module::Pc]);
+        // Quick is always there: its tiles are the player's own to add.
+        assert_eq!(
+            shown,
+            [Module::Quick, Module::Picture, Module::Audio, Module::Pc]
+        );
     }
 }

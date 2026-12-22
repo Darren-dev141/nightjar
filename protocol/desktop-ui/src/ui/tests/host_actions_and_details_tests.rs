@@ -227,8 +227,20 @@ fn offline_recovery_is_readable_on_a_handheld_and_when_zoomed() {
             retry.bottom() <= size.y && advice.bottom() <= size.y,
             "{retry:?} {advice:?}"
         );
+        let page: Vec<String> = f.drawn.clone();
         f.press(Key::F2);
-        assert_fits(&f, "handheld recovery menu", true);
+        assert_fits(&f, "handheld recovery menu", false);
+        // The page goes on under the window's edge as before; the menu over it is whole.
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let menu = |t: &str| !t.trim().is_empty() && !page.iter().any(|was| was == t);
+        for (text, rect, clip) in f.placed.iter().filter(|(t, ..)| menu(t)) {
+            assert!(
+                !must_stay_in_window(*rect, *clip, screen)
+                    || screen.expand(1.0).contains_rect(*rect),
+                "{text:?} leaves the window: {rect:?} in {screen:?}"
+            );
+        }
+        assert!(areas_past_window(&f.ctx, screen).is_empty());
         assert!(focus_shows(&f, tr("Check again")) && !shows(&f, tr("Pair")));
         f.select_pc_option(HostOption::Details);
         assert_eq!(f.l.screen, Screen::HostDetails(id));
@@ -1919,6 +1931,8 @@ fn multiple_copies_on_same_or_other_pc_get_distinct_click_targets_and_labels() {
         ],
     }));
     f.hosts = hosts;
+    // Every copy is in the window, to be clicked.
+    f.size = vec2(1280.0, 1400.0);
     let pc0 = f.hosts.list[0].id;
     let pc1 = f.hosts.list[1].id;
     f.l.go(Screen::Game {

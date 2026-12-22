@@ -10,10 +10,10 @@ impl Launcher {
     pub(in crate::ui) fn way_back(&mut self, ui: &mut Ui, view: &View<'_>, top: f32) -> bool {
         const REACH: f32 = 14.0;
         const WIDEST: f32 = 320.0;
-        if self.tv || !self.has_back() {
+        let ctx = ui.ctx().clone();
+        if self.tv || !self.has_back(&ctx) {
             return false;
         }
-        let ctx = ui.ctx().clone();
         let said = self.back_said();
         let id = Id::unique("back");
         let phone = Form::of(&ctx) == Form::Phone;
@@ -55,7 +55,10 @@ impl Launcher {
 
     /// Whether this page has its way back on a line of its own under the bar.
     pub(in crate::ui) fn back_takes_a_line(&self, ctx: &egui::Context) -> bool {
-        !self.tv && self.has_back() && Form::of(ctx) != Form::Phone && safe_area::duo(ctx).is_none()
+        !self.tv
+            && self.has_back(ctx)
+            && Form::of(ctx) != Form::Phone
+            && safe_area::duo(ctx).is_none()
     }
 
     /// iPhone Duo's Back: it stands under the rail, in an area over the page.

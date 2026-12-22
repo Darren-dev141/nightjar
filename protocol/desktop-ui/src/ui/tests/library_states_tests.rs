@@ -143,7 +143,13 @@ fn loading_is_reserved_for_a_real_online_read_and_recovery_focus_follows_the_ans
     f.hosts.list[0].info = Some(answer(true, 0));
     f.settle();
     assert!(shows(&f, "Refresh") && !shows(&f, "No apps shared yet"));
-    assert!(matches!(f.press(Key::Enter).as_slice(), [Command::Refresh(pc)] if *pc == id));
+    assert!(focused(&f, "library-check", id), "{:?}", f.l.focused_key);
+    let commands = f.press(Key::Enter);
+    let kinds: Vec<_> = commands.iter().map(std::mem::discriminant).collect();
+    assert!(
+        matches!(commands.as_slice(), [Command::Refresh(pc)] if *pc == id),
+        "{kinds:?}"
+    );
     f.hosts.list[0].apps = Apps::Loading;
     no_start(&f.settle());
     assert!(shows(&f, "Loading the library…"));
@@ -235,11 +241,7 @@ fn another_devices_running_game_offers_play_and_quit_not_a_resume_the_pc_refuses
         app: 1000,
     });
     no_start(&f.settle());
-    assert!(
-        !shows(&f, "Resume") && shows(&f, "Play") && shows(&f, "Quit game"),
-        "{:?}",
-        f.drawn
-    );
+    assert!(!shows(&f, "Resume") && shows(&f, "Play"), "{:?}", f.drawn);
     let play = f
         .placed
         .iter()
@@ -259,6 +261,7 @@ fn another_devices_running_game_offers_play_and_quit_not_a_resume_the_pc_refuses
         "Play starts it, not a resume"
     );
     // Its Quit game asks first, then names no running app: the app's recheck lets it go ahead.
+    open_options(&mut f, "game-options");
     let quit = f
         .placed
         .iter()

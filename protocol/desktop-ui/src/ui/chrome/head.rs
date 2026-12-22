@@ -5,7 +5,7 @@ use super::*;
 impl Launcher {
     /// What names a page under the bar, None where a stage or the page itself does.
     fn page_name(&mut self, ctx: &egui::Context, view: &View<'_>) -> Option<PageName> {
-        let title = self.page_title(view)?;
+        let title = self.page_title(ctx, view)?;
         let (count, focused) = match self.screen {
             Screen::AllGames => self.all_games_named(ctx, view),
             Screen::Apps(id) if self.work_host != Some(id) => self.apps_named(view, id),
@@ -51,10 +51,13 @@ impl Launcher {
         })
     }
 
-    fn page_title(&self, view: &View<'_>) -> Option<String> {
+    fn page_title(&self, ctx: &egui::Context, view: &View<'_>) -> Option<String> {
         let pc = |id: u64| view.hosts.get(id).map_or("", |h| h.display_name());
         let said = match self.screen {
-            Screen::Home | Screen::Settings | Screen::Help | Screen::Game { .. } => return None,
+            Screen::Home | Screen::Settings | Screen::Game { .. } => return None,
+            // The bar marks Help where it has a place for it.
+            Screen::Help if !self.has_back(ctx) => return None,
+            Screen::Help => tr("Help"),
             Screen::AllGames if self.search_open => tr("Search"),
             // With no PC yet the page is the first run's.
             Screen::Hosts if first_run::first_run_of(view.hosts).is_some() => return None,
@@ -121,7 +124,7 @@ impl Launcher {
             ui.spacing_mut().item_spacing.y = 0.0;
             if self.way_back(ui, view, top) {
                 ui.add_space(height - above);
-            } else if form == Form::Phone && self.has_back() && safe_area::duo(&ctx).is_none() {
+            } else if form == Form::Phone && self.has_back(&ctx) && safe_area::duo(&ctx).is_none() {
                 if self.search_in_head() {
                     // The field takes the rest of that row. The page needs no other name.
                     let row = self.phone_top(ui, top);

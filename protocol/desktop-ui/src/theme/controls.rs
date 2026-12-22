@@ -228,6 +228,10 @@ pub const VALUE_AFTER_KEY: f64 = 1.5;
 /// What a slider leaves beside its rail for the typed field and the gap before it (`150.0 Mbps`).
 const FIELD_ROOM: f32 = 104.0;
 
+/// A slider in less room than this fills it: a phone's row. What is left beside its full length would only
+/// look like a mistake.
+const NARROW: f32 = 400.0;
+
 /// Whether a slider's value floats over its thumb: while it is dragged, and while it has the focus
 /// within [`VALUE_AFTER_KEY`] of a key step `since_step` seconds ago.
 pub(super) fn value_floats(dragged: bool, focused: bool, since_step: Option<f64>) -> bool {
@@ -282,6 +286,9 @@ fn slider_along<N: egui::emath::Numeric>(
 ) -> egui::Response {
     ui.horizontal(|ui| {
         let (low, high) = (range.start().to_f64(), range.end().to_f64());
+        // Under a narrow row's words nothing stands beside it: there it goes to the row's end too.
+        let below = ui.layout().main_dir() == egui::Direction::LeftToRight;
+        let fills = fills || (below && ui.available_width() < NARROW);
         // Across a column the box takes its longest value's width and the rail all the rest.
         let boxed = fills.then(|| {
             let font = ui.style().drag_value_text_style.resolve(ui.style());

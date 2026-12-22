@@ -1250,7 +1250,7 @@ impl Host<'_> {
                 if menu_style::lead(
                     ui,
                     stream_menu::card_id("help"),
-                    tr("Shortcuts & help"),
+                    tr("Help"),
                     None,
                     Some(shortcuts::Action::StreamShortcuts),
                 )

@@ -234,8 +234,8 @@ fn tile_name(ui: &Ui, title: &str, text_w: f32, room: f32) -> std::sync::Arc<egu
     set(fits.min(t::TILE_TITLE_MIN_SCALE))
 }
 
-/// A cover that shapes itself: the art, or the placeholder while art is on its way, or the tile, and
-/// its hairline.
+/// [`cover_art`], whose tile says its name.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cover_shapes(
     ui: &Ui,
@@ -251,7 +251,8 @@ pub(super) fn cover_shapes(
     cover_art(ui, out, rect, text_w, r, cover_id, title, art, true);
 }
 
-/// [`cover_shapes`], whose tile says its name only when `named`: a small one says nothing.
+/// A cover that shapes itself: the art, or the placeholder while art is on its way, or the tile, and
+/// its hairline. The tile says its name only when `named`: a small one says nothing.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cover_art(
     ui: &Ui,

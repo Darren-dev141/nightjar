@@ -173,7 +173,21 @@ fn essentials_keep_defaults_separate_from_pc_and_game_edits() {
         f.size = vec2(1280.0, 1200.0);
         f.l.go(Screen::Settings);
         f.settle();
-        for _ in 0..2 {
+        let row = f
+            .placed
+            .iter()
+            .find(|(t, ..)| t == "Automatic bitrate")
+            .map(|p| p.1)
+            .expect("the bitrate's row");
+        for _ in 0..12 {
+            let at = f
+                .ctx
+                .memory(|m| m.focused())
+                .and_then(|id| f.ctx.read_response(id))
+                .map(|r| r.rect.center().y);
+            if at.is_some_and(|y| (y - row.center().y).abs() < 24.0) {
+                break;
+            }
             f.press(Key::ArrowDown);
         }
         let toggle = f
@@ -560,9 +574,7 @@ fn row_words<'f>(f: &'f Frames, label: &str) -> Vec<&'f str> {
     let words_for = |at: Rect| -> Vec<&'f str> {
         f.placed
             .iter()
-            .filter(|(t, r, _)| {
-                t != label && r.left() > at.right() && (r.center().y - at.center().y).abs() < 32.0
-            })
+            .filter(|(t, r, _)| t != label && in_row(f, at, *r))
             .map(|(t, ..)| t.as_str())
             .collect()
     };
@@ -581,6 +593,33 @@ fn row_words<'f>(f: &'f Frames, label: &str) -> Vec<&'f str> {
         .unwrap_or_default()
 }
 
+/// Where the words of the row labelled at `label` have their middle: the control stands level with all of
+/// them, the hint, the note and where the value is from included.
+fn row_middle(f: &Frames, label: Rect) -> f32 {
+    let mut words = label;
+    let mut lines: Vec<Rect> = f
+        .placed
+        .iter()
+        .map(|p| p.1)
+        .filter(|r| (r.left() - label.left()).abs() < 1.0 && r.top() >= label.bottom() - 1.0)
+        .collect();
+    lines.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    for line in lines {
+        if line.top() > words.bottom() + 4.0 {
+            break;
+        }
+        words = words.union(line);
+    }
+    words.center().y
+}
+
+/// Whether `value` stands in the row labelled at `label`.
+fn in_row(f: &Frames, label: Rect, value: Rect) -> bool {
+    let y = value.center().y;
+    value.left() > label.right()
+        && ((y - label.center().y).abs() < 32.0 || (y - row_middle(f, label)).abs() < 24.0)
+}
+
 /// Clicks `text` in the row labelled `label`: its value, which opens its list.
 fn click_value(f: &mut Frames, label: &str, text: &str) -> Vec<Command> {
     let rows: Vec<Rect> = f
@@ -596,11 +635,7 @@ fn click_value(f: &mut Frames, label: &str, text: &str) -> Vec<Command> {
         .find_map(|row| {
             f.placed
                 .iter()
-                .find(|(t, r, _)| {
-                    t == text
-                        && r.left() > row.right()
-                        && (r.center().y - row.center().y).abs() < 32.0
-                })
+                .find(|(t, r, _)| t == text && in_row(f, *row, *r))
                 .map(|(_, r, _)| r.center())
         })
         .unwrap_or_else(|| panic!("{text:?} is not in {label}: {:?}", row_words(f, label)));

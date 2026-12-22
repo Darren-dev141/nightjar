@@ -384,6 +384,12 @@ fn a_game_in_two_rows_has_a_focus_key_in_each() {
         "the second card, not the first"
     );
     assert!(f.l.restore_key.is_none());
+    // The row's heading leads to all of its games and is a stop of its own.
+    f.press(Key::ArrowUp);
+    assert_eq!(
+        f.l.focused_key.as_deref(),
+        Some("heading:row:collection:vr")
+    );
     f.press(Key::ArrowUp);
     assert_eq!(
         f.l.focused_key.as_ref(),
@@ -476,7 +482,7 @@ fn hiding_a_game_from_its_menu_focuses_the_next_card() {
 #[test]
 fn hiding_a_favourite_focuses_the_next_game_not_its_own_library_card() {
     let mut f = home_with_stores(&[
-        ("00 Hero", "steam", true),
+        ("Zeta", "steam", true),
         ("Alpha", "steam", true),
         ("Beta", "steam", true),
     ]);
@@ -762,6 +768,16 @@ fn every_page_scrolls_whole_beneath_the_chrome() {
             &mut demo
         };
         demo_page(f, page);
+        // Files lists on a thread of its own, late on a busy machine; what it lists moves the page.
+        if page == Page::Files {
+            for _ in 0..200 {
+                f.settle();
+                if f.l.files.page.as_ref().is_some_and(|page| !page.busy()) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        }
         wheel(f, margin, 4000.0);
         assert!(
             f.l.page_scrolled < 0.5,
@@ -769,16 +785,6 @@ fn every_page_scrolls_whole_beneath_the_chrome() {
         );
         let before = f.placed.clone();
         wheel(f, margin, -160.0);
-        // Files lists on a thread of its own, late on a busy machine; until then the page is short.
-        if page == Page::Files {
-            for _ in 0..200 {
-                if f.l.page_scrolled > 50.0 {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25));
-                wheel(f, margin, -160.0);
-            }
-        }
         let offset = f.l.page_scrolled;
         assert!(
             offset > 50.0,
@@ -830,6 +836,12 @@ fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
         // both settings pages must actually scroll while focus walks down and back up.
         (f.l.settings_view.rail_more, f.l.settings_view.section) = (true, "Video");
         f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
+        // Fewer covers to a row, so the demo's games make enough rows to walk.
+        f.size.x = if page == Page::AllGames {
+            960.0
+        } else {
+            size.x
+        };
         demo_page(&mut f, page);
         let focused = |f: &Frames| {
             let id = f.ctx.memory(|m| m.focused()).expect("something is focused");

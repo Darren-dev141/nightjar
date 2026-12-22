@@ -142,8 +142,9 @@ pub(super) fn has_bottom_bar(ctx: &Context) -> bool {
 const HINTS_H: f32 = 38.0;
 /// Between the hints' line and the window's bottom.
 const HINTS_AT: f32 = 18.0;
-/// The last of the page over the hints, in which what goes on below dissolves.
-pub(super) const HINTS_FADE: f32 = 8.0;
+/// The last of the page over the hints, in which what goes on below dissolves: a line of text, so none is
+/// cut in half right over them.
+pub(super) const HINTS_FADE: f32 = 24.0;
 
 fn hints_id() -> Id {
     Id::unique("frame-hints")

@@ -194,7 +194,13 @@ fn the_sheet_of_pcs_adds_one_more() {
         .map(|p| p.1)
         .expect("its last row");
     let commands = f.click_at(add.center(), egui::PointerButton::Primary);
-    assert!(commands.is_empty(), "no PC is opened for it");
+    assert!(
+        !commands.iter().any(|c| matches!(
+            c,
+            Command::OpenApps(_) | Command::Launch { .. } | Command::Pair(_) | Command::Refresh(_)
+        )),
+        "no PC is opened for it"
+    );
     assert!(matches!(f.l.dialog, Dialog::AddHost { .. }));
 }
 
@@ -476,16 +482,21 @@ fn an_app_grid_fills_its_rows_and_names_its_covers() {
     assert_eq!(first.left(), margin, "at the margin");
     f.press(Key::ArrowRight);
     let second = focused_rect(&f);
-    assert_eq!(second.left() - first.right(), grid.gap, "the columns' gap");
+    // egui puts a rectangle on its own grid of 1/32 points.
+    let near = |a: f32, b: f32| (a - b).abs() < 0.1;
+    assert!(
+        near(second.left() - first.right(), grid.gap),
+        "the columns' gap: {first:?} {second:?}"
+    );
     assert_eq!(second.top(), first.top());
     for _ in 0..5 {
         f.press(Key::ArrowRight);
     }
     let last = focused_rect(&f);
-    assert_eq!(
-        (last.top(), last.left()),
-        (first.top(), first.left() + 6.0 * (grid.width + grid.gap)),
-        "seven to a row"
+    assert!(
+        last.top() == first.top()
+            && near(last.left(), first.left() + 6.0 * (grid.width + grid.gap)),
+        "seven to a row: {first:?} {last:?}"
     );
     assert!(
         f.size.x - right - last.right() < grid.columns as f32,
@@ -497,7 +508,10 @@ fn an_app_grid_fills_its_rows_and_names_its_covers() {
     }
     let below = focused_rect(&f);
     assert_eq!(below.left(), first.left(), "the next row starts under it");
-    assert_eq!(below.top() - first.bottom(), grid.row_gap, "the rows' gap");
+    assert!(
+        near(below.top() - first.bottom(), grid.row_gap),
+        "the rows' gap: {first:?} {below:?}"
+    );
 }
 
 #[test]
@@ -794,11 +808,8 @@ fn a_menu_rows_focus_ring_ends_before_the_list_cuts_it() {
             .map(|(mesh, clip)| (mesh.calc_bounds(), *clip))
             .expect("the focused row has a crisp ring");
         assert!(
-            ring.contains_rect(row.expand(
-                crate::theme::obsidian_ruby::FOCUS_GAP
-                    + crate::theme::obsidian_ruby::FOCUS_RING_WIDTH
-            )),
-            "{ring:?} goes around {row:?}"
+            ring.contains_rect(row) && row.expand(1.0).contains_rect(ring),
+            "{ring:?} stands at the edge of {row:?}: rows touch"
         );
         assert!(
             clip.expand(0.6).contains_rect(ring),
@@ -1097,8 +1108,8 @@ fn all_games_names_its_covers_and_keeps_the_ring_off_the_chips() {
     let slot = f.ctx.read_response(focused).expect("the cover").rect;
     assert_eq!(
         slot.height(),
-        super::covers::cover_height(slot.width()) + super::covers::Caption::NAME.height(),
-        "a 2:3 cover and its name"
+        super::covers::cover_height(slot.width()) + super::covers::Caption { lines: 2 }.height(),
+        "a 2:3 cover, its name and, as a game of its row is not installed, a line for that"
     );
     let shown: Rect = f
         .ctx

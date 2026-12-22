@@ -537,7 +537,7 @@ fn texts_at(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Rect)> {
     out
 }
 
-const HELP: &str = "Shortcuts & help";
+const HELP: &str = "Help";
 
 fn paint(ctx: &Context, demo: &mut Demo) -> crate::shot::Canvas {
     let mut shapes = Vec::new();

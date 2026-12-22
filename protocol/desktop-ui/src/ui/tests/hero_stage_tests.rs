@@ -89,7 +89,7 @@ fn on_a_phone_play_fills_the_row_beside_more() {
     let more = rect_of(&f, Id::unique("hero-options"));
     assert_eq!(play.left(), 16.0);
     assert_eq!(more.right(), 377.0);
-    assert_eq!(more.left() - play.right(), 8.0);
+    assert_eq!(more.left() - play.right(), stage::ACTION_GAP);
     assert!(placed(&f).upright);
 }
 
@@ -203,12 +203,14 @@ fn the_stage_shows_the_best_art_there_is() {
             .iter()
             .any(|(m, _)| m.texture_id == texture && stage.contains(m.calc_bounds().center()))
     };
+    // The stage fades from one picture to the next.
+    let faded = |f: &mut Frames| (0..6).for_each(|_| drop(f.settle()));
     let (wide, cover) = (art(&f, true), art(&f, false));
     assert!(on_stage(&f, wide) && !on_stage(&f, cover));
     assert_eq!(placed(&f).cover, None, "wide art needs no cover beside it");
 
     Arc::make_mut(&mut f.hosts.list[0].hero_art).insert(HERO_APP, Art::Missing);
-    f.settle();
+    faded(&mut f);
     let at = placed(&f);
     let sharp = at.cover.expect("the cover stands on the stage");
     assert!(on_stage(&f, cover), "{at:?}");
@@ -218,13 +220,13 @@ fn the_stage_shows_the_best_art_there_is() {
     );
 
     Arc::make_mut(&mut f.hosts.list[0].art).insert(HERO_APP, Art::Missing);
-    f.settle();
+    faded(&mut f);
     assert!(!on_stage(&f, cover) && placed(&f).cover.is_some(), "a tile");
 
     let mut f = demo_frames(vec2(1280.0, 800.0));
     let with_art = placed(&f).stage.height();
     f.l.settings.home_artwork = false;
-    f.settle();
+    faded(&mut f);
     assert!(!on_stage(&f, wide) && placed(&f).cover.is_none());
     assert!(placed(&f).stage.height() < with_art, "as high as its words");
 }
@@ -503,8 +505,7 @@ fn a_long_title_stays_between_the_bar_and_the_buttons() {
 /// No games: the PC's name, one sentence and the one way on, at the start side under the bar.
 #[test]
 fn with_no_games_home_says_so_and_what_to_do() {
-    let line =
-        "No games to show yet. They appear here once a PC that shares its game library is online.";
+    let line = "No games here yet. Add them on the PC, then refresh.";
     let f = home_with_stores(&[]);
     let at = placed(&f);
     assert!(at.cover.is_none() && f.ctx.read_response(Id::unique("hero-play")).is_none());
@@ -514,7 +515,7 @@ fn with_no_games_home_says_so_and_what_to_do() {
         "said once: {:?}",
         f.drawn
     );
-    let (words, way) = (text_rect(&f, line), text_rect(&f, "Go to PCs"));
+    let (words, way) = (text_rect(&f, line), text_rect(&f, "Refresh"));
     assert_eq!(words.left(), 40.0);
     assert!(at.title.bottom() < words.top() && words.bottom() < way.top());
     assert!(at.stage.height() < 400.0, "as high as its words: {at:?}");

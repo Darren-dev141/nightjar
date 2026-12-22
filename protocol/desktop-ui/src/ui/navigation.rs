@@ -632,12 +632,14 @@ impl Launcher {
         }
     }
 
-    /// Whether the page leads back: anything below the top level.
-    pub(super) fn has_back(&self) -> bool {
-        !matches!(
-            self.screen,
-            Screen::Home | Screen::Hosts | Screen::Settings | Screen::Help
-        )
+    /// Whether the page leads back: anything below the top level. Help is one of the bar's own pages, but a
+    /// phone's bar has no place for it.
+    pub(super) fn has_back(&self, ctx: &egui::Context) -> bool {
+        match self.screen {
+            Screen::Home | Screen::Hosts | Screen::Settings => false,
+            Screen::Help => frame::Form::of(ctx) == frame::Form::Phone,
+            _ => true,
+        }
     }
 
     /// L1 and R1: to the destination left or right of the current one, round from the last to the

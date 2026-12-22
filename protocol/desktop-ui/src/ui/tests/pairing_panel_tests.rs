@@ -310,7 +310,19 @@ fn cancelling_returns_to_the_selected_pc_and_ignores_a_late_success() {
     assert!(!shows(&f, "Paired with Office") && f.no_dialog());
     // A pointer press on the other card changes the target and owns the return focus.
     let id = f.hosts.list[0].id;
-    let commands = f.click_at(at(&f, "Studio").center(), egui::PointerButton::Primary);
+    let card = f
+        .ctx
+        .read_response(Id::unique(("found-card", id)))
+        .expect("its card")
+        .rect;
+    // The bar names a PC too.
+    let name = f
+        .placed
+        .iter()
+        .find(|(t, r, _)| t == "Studio" && card.contains_rect(*r))
+        .map(|p| p.1)
+        .expect("the card's name");
+    let commands = f.click_at(name.center(), egui::PointerButton::Primary);
     assert!(matches!(commands.as_slice(), [Command::Pair(pc)] if *pc == id));
     f.l.ask(Dialog::Pairing {
         host: id,
