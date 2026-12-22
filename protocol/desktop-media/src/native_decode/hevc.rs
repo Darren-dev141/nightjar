@@ -53,8 +53,8 @@
 //! allows more is refused before cros reads a slice ([`max_entry_points`]).
 //!
 //! Malformed-stream abort risk: this parser runs only when a native rung that uses
-//! it is enabled by the environment (`NIGHTJAR_NATIVE_DECODER=1`, opt-in; the
-//! default FFmpeg path never reaches cros HEVC parsing). The workspace builds with
+//! it is enabled in settings or with `NIGHTJAR_NATIVE_DECODER=1`. The default FFmpeg
+//! path never reaches cros HEVC parsing. The workspace builds with
 //! `panic = "abort"`, so any residual cros panic not covered by the guards above
 //! would abort the client process instead of falling back to FFmpeg. That
 //! abort-on-crafted-stream behaviour is the stated residual risk of enabling
