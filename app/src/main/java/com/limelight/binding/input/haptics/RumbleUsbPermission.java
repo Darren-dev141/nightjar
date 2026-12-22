@@ -63,7 +63,7 @@ public final class RumbleUsbPermission {
         Set<String> present = new HashSet<>();
         try {
             for (UsbDevice device : usb.getDeviceList().values()) {
-                if (!GameSirHidRumbleSink.matches(device)) continue;
+                if (!GameSirRumbleChoice.supports(app, device)) continue;
                 present.add(device.getDeviceName());
                 if (!usb.hasPermission(device)) waiting.put(device.getDeviceName(), device);
             }

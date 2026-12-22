@@ -55,4 +55,13 @@
     <string name="usb_switch_pro_denied">USB にアクセスできないため、Switch Pro Controller は Android の入力を使用します。\n再試行するにはケーブルを接続し直してください。</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">コントローラーマウス感度</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">コントローラーのマウスモードでのカーソル速度です。低いほど細かな操作がしやすくなります。</string>
+    <string name="controller_test_rumble_try">振動を試す</string>
+    <string name="controller_test_rumble_try_note">このコントローラーの振動方法は、Nightjarではまだ確認されていません。試すと、コントローラーが0.5秒間弱く振動します。そのあと、振動を感じたかどうかをお聞きします。</string>
+    <string name="controller_test_rumble_try_question">コントローラーは振動しましたか？</string>
+    <string name="controller_test_rumble_try_message">「はい」を選ぶと、この機種のコントローラーはストリーム中も振動します。このページでいつでもオフに戻せます。</string>
+    <string name="controller_test_rumble_try_no">いいえ</string>
+    <string name="controller_test_rumble_try_refused">このコントローラーの振動を試すには、AndroidでUSBアクセスを許可する必要があります。</string>
+    <string name="controller_test_rumble_try_failed">このコントローラーを振動させる方法が見つかりませんでした。振動はオフのままです。</string>
+    <string name="controller_test_rumble_try_not_felt">このコントローラーの振動はオフのままです。コントローラー本体の振動の強さが0になっている場合は、上げてからもう一度お試しください。</string>
+    <string name="controller_test_rumble_forget">振動をオフに戻す</string>
 </resources>
