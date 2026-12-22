@@ -1046,7 +1046,20 @@ public final class ModernController {
      * it was never moved. The editor keeps it on the surface, so a place from a larger screen or a fold still shows.
      */
     int[] panelPosition() {
-        String value = store.getString(PadLayoutKeys.panelKey(landscape), null);
+        return position(PadLayoutKeys.panelKey(landscape));
+    }
+
+    /** Where the editor's Test inputs bar was left in this orientation, or null in its own place. */
+    int[] barPosition() {
+        return position(PadLayoutKeys.barKey(landscape));
+    }
+
+    void saveBarPosition(int left, int top) {
+        store.edit().putString(PadLayoutKeys.barKey(landscape), left + "," + top).apply();
+    }
+
+    private int[] position(String key) {
+        String value = store.getString(key, null);
         if (value == null) return null;
         String[] parts = value.split(",");
         if (parts.length != 2) return null;
