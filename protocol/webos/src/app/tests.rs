@@ -485,6 +485,29 @@ fn disconnect_asks_before_it_quits_the_game() {
 }
 
 #[test]
+fn a_mouse_wheel_scrolls_sideways_too() {
+    use nightjar_core::control::HostCapabilities;
+    use nightjar_core::input::InputQueue;
+
+    let packets = |scroll: &dyn Fn(&mut InputQueue)| {
+        let mut queue = InputQueue::new(&HostCapabilities {
+            app_version: [7, 1, 431, -1],
+            feature_flags: 0x03,
+            ..Default::default()
+        });
+        scroll(&mut queue);
+        let mut out = Vec::new();
+        queue.drain(Instant::now(), false, &mut out);
+        out.into_iter().map(|p| p.data).collect::<Vec<_>>()
+    };
+    let right = packets(&|q| super::input::send_wheel(q, 1, 0));
+    assert!(!right.is_empty());
+    assert_eq!(right, packets(&|q| q.send_hscroll(1).unwrap()));
+    let down = packets(&|q| super::input::send_wheel(q, 0, -1));
+    assert_eq!(down, packets(&|q| q.send_scroll(-1).unwrap()));
+}
+
+#[test]
 fn clamp_abs_mouse_prevents_i16_wraparound() {
     assert_eq!(
         super::input::clamp_abs_mouse(40_000, -40_000, 50_000, 0),

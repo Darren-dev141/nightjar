@@ -250,9 +250,7 @@ impl<'a> App<'a> {
             sdl::MOUSEWHEEL => {
                 let (x, y) = e.wheel();
                 if self.streaming_input() {
-                    self.with_input(|q| {
-                        let _ = q.send_scroll(y.clamp(-127, 127) as i8);
-                    });
+                    self.with_input(|q| send_wheel(q, x, y));
                 } else {
                     self.input.push(egui::Event::MouseWheel {
                         unit: egui::MouseWheelUnit::Line,
@@ -680,6 +678,18 @@ impl StreamInputMode {
             relative_mouse: mouse_mode != MouseMode::Absolute,
             capture_meta: capture_system_keys,
         }
+    }
+}
+
+/// Sends a mouse wheel's clicks to the PC, up and down and sideways. A host that takes no sideways
+/// scrolling refuses that part by itself.
+pub(super) fn send_wheel(q: &mut nightjar_core::input::InputQueue, x: i32, y: i32) {
+    let clicks = |n: i32| n.clamp(-127, 127) as i8;
+    if y != 0 {
+        let _ = q.send_scroll(clicks(y));
+    }
+    if x != 0 {
+        let _ = q.send_hscroll(clicks(x));
     }
 }
 
