@@ -208,6 +208,21 @@ fn a_decoder_blocker_points_to_stream_settings() {
 }
 
 #[test]
+fn a_webos_tv_offers_no_network_test_it_does_not_have() {
+    let (mut f, launch) = launching();
+    f.connecting = None;
+    f.l.tv = true;
+    f.l.start_failed(
+        launch,
+        "The PC did not answer.",
+        Some(settings_line((1920, 1080, 60, 20_000))),
+    );
+    f.settle();
+    assert!(shows(&f, "Try again") && shows(&f, "Stream settings"));
+    assert!(!shows(&f, "Test the network"), "{:?}", f.drawn);
+}
+
+#[test]
 fn a_pending_port_check_is_neither_a_success_nor_a_second_request() {
     let (mut f, launch) = launching();
     f.connecting = None;

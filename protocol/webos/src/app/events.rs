@@ -8,14 +8,14 @@ use nightjar_core::control::ClientMessage;
 use nightjar_core::http::NativeLibrary;
 use nightjar_desktop_config::config::ClassicApps;
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
-use nightjar_desktop_ui::ui::Dialog;
+use nightjar_desktop_ui::ui::{Command, Dialog};
 
 use crate::logf;
 use crate::stream;
 
 use super::overlay::{MenuPage, Overlay};
 use super::session::stream_controls_hint;
-use super::{ART_RETRY_INTERVAL, App, Event, LAUNCHER_AWAKE};
+use super::{ART_RETRY_INTERVAL, AddedPc, App, Event, LAUNCHER_AWAKE};
 
 impl<'a> App<'a> {
     pub fn pump(&mut self) {
@@ -112,6 +112,20 @@ impl<'a> App<'a> {
         }
     }
 
+    /// A PC added by hand is there to be paired: start that at once, unless the player has moved on.
+    fn added(&mut self, pc: &AddedPc) {
+        let unpaired = self
+            .id_of(&pc.uuid)
+            .filter(|id| self.model.get(*id).is_some_and(|host| !host.paired()));
+        let idle = matches!(self.launcher.dialog, Dialog::None)
+            && self.connecting.is_none()
+            && self.running.is_none();
+        match unpaired {
+            Some(host) if idle => self.command(Command::Pair(host)),
+            _ => self.launcher.toast(format!("Added {}.", pc.name)),
+        }
+    }
+
     fn on_event(&mut self, event: Event) {
         if let Some(session_id) = event.stream_session_id()
             && self.is_connecting_session(session_id)
@@ -125,11 +139,15 @@ impl<'a> App<'a> {
         match event {
             Event::HostsChanged => self.sync_model(),
             Event::Panel(display) => self.launcher.display = display,
-            Event::Added { result } => {
+            Event::Added { address, result } => {
                 self.sync_model();
                 match result {
-                    Ok(name) => self.launcher.toast(format!("Added {name}.")),
-                    Err(e) => self.launcher.message("PC not found", e),
+                    Ok(pc) => self.added(&pc),
+                    // The typed address stays: one wrong digit is not the whole address again.
+                    Err(e) => self.launcher.ask_after(Dialog::AddHost {
+                        text: address,
+                        error: Some(e),
+                    }),
                 }
                 self.dirty = true;
             }
@@ -420,17 +438,14 @@ impl<'a> App<'a> {
                 {
                     self.restore_pads();
                     self.failed = Some(connecting.launch);
-                    self.launcher.start_failed(connecting.view, message, None);
+                    self.launcher
+                        .start_failed(connecting.view, message, Some(connecting.mode));
                     self.dirty = true;
                 }
             }
-            Event::StreamEnded {
-                session_id,
-                message,
-            } => {
+            Event::StreamEnded { session_id, reason } => {
                 if self.is_running_session(session_id) {
-                    let graceful = message == stream::termination_text(0);
-                    self.end_stream(false, (!graceful).then_some(message));
+                    self.end_stream(false, reason);
                 }
             }
             Event::Rumble {

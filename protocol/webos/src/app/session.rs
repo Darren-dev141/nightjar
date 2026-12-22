@@ -6,13 +6,14 @@ use std::time::Instant;
 use nightjar_core::control::ClientMessage;
 use nightjar_desktop_ui::session_page::HostExit;
 use nightjar_desktop_ui::stream_menu::{self, Chosen, Leave};
+use nightjar_desktop_ui::ui::{ConnectingView, Dialog, Failure, settings_line};
 use nightjar_policy::http::Feature;
 
 use crate::logf;
-use crate::stream::{self, LaunchIntent};
+use crate::stream;
 
 use super::overlay::MenuPage;
-use super::{App, Event, send_event};
+use super::{App, Event, LaunchSpec, send_event};
 
 impl<'a> App<'a> {
     /// The curtain's Show PC screen: it lifts here, and a host that lifts its own is told.
@@ -218,6 +219,13 @@ impl<'a> App<'a> {
         self.pads.stop_motion(self.sdl);
         self.restore_pads();
         let uuid = running.uuid.clone();
+        let app_name = running.app_name.clone();
+        let mode = settings_line((
+            running.width,
+            running.height,
+            running.fps,
+            self.overlay.bitrate_kbps,
+        ));
         let quit = if quit {
             match self.hosts.client(&uuid) {
                 Ok(client) => {
@@ -237,7 +245,7 @@ impl<'a> App<'a> {
         let quitting = quit.is_some();
         stream::stop(running, quit);
         if let Some(message) = message {
-            self.launcher.message("Stream ended", message);
+            self.show_stream_end(app_name, mode, message);
         }
         // When quitting, the app list is refreshed by the `Event::Quit` answer once the
         // PC has actually closed the game; refreshing here would read the list while the
@@ -249,18 +257,35 @@ impl<'a> App<'a> {
         self.dirty = true;
     }
 
+    /// A stream nobody ended: the card of a failed start says why and leads back into the game.
+    fn show_stream_end(&mut self, app: String, mode: String, message: String) {
+        // The card's button starts what `failed` holds, so it never comes up under another prompt.
+        match self.running_launch.map(LaunchSpec::again) {
+            Some(spec) if matches!(self.launcher.dialog, Dialog::None) => {
+                self.failed = Some(spec);
+                let view = ConnectingView {
+                    app,
+                    host: self.host_name(spec.host),
+                    stage: String::new(),
+                    host_id: spec.host,
+                    app_id: spec.app,
+                    notice: None,
+                };
+                self.launcher
+                    .connection_failed(view, message, Some(mode), Failure::Stream);
+            }
+            _ => self.launcher.ask_after(Dialog::Message {
+                title: "Stream ended".into(),
+                body: message,
+            }),
+        }
+    }
+
     pub(super) fn reconnect(&mut self) {
-        let launch = self.running_launch;
+        let launch = self.running_launch.map(LaunchSpec::again);
         self.end_stream(false, None);
         if let Some(spec) = launch {
-            self.launch(
-                spec.host,
-                spec.app,
-                LaunchIntent {
-                    resume_only: true,
-                    ..Default::default()
-                },
-            );
+            self.launch(spec.host, spec.app, spec.intent);
         }
     }
 
@@ -273,7 +298,7 @@ impl<'a> App<'a> {
             logf!("went to the background: stopping the stream, the game keeps running");
             self.end_stream(
                 false,
-                Some("The stream stopped when Nightjar went to the background. The game is still running on the PC: choose it to continue.".into()),
+                Some("The stream stopped when you left Nightjar. The game is still running on the PC.".into()),
             );
         }
         if let Some(connecting) = self.connecting.take() {

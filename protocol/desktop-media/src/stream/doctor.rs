@@ -10,6 +10,7 @@ use nightjar_policy::health::{BitrateTrial, Finding, Report, StreamHealth, Trial
 use nightjar_policy::stats::{LateFrames, RecentP95, Stats};
 
 use crate::strings::{tr, trf};
+pub use nightjar_desktop_config::failure_text::with_host_reason;
 
 #[derive(Default)]
 pub struct Doctor {
@@ -243,14 +244,6 @@ pub fn after_stream(
         (Some(ended), None) => Some((tr("The stream ended"), tr(&ended).to_owned())),
         (None, Some(health)) => Some((tr("Why did my stream stutter?"), health)),
         (None, None) => None,
-    }
-}
-
-/// The end-of-stream text with the PC's own reason for the failure, when it gave one.
-pub fn with_host_reason(body: String, reason: Option<&str>) -> String {
-    match reason {
-        Some(reason) => format!("{body}\n\n{}", trf("The PC reported: {}", &[&reason])),
-        None => body,
     }
 }
 
