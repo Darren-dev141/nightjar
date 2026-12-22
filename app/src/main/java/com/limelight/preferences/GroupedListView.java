@@ -81,6 +81,12 @@ public final class GroupedListView extends ListView {
         return bottomFade ? super.getBottomFadingEdgeStrength() : 0f;
     }
 
+    /** The platform leaves a row taller than a third of the list where it is, once a part of it shows: its ring stood in the fade. */
+    @Override
+    public int getMaxScrollAmount() {
+        return Math.max(super.getMaxScrollAmount(), getHeight() - 2 * getVerticalFadingEdgeLength());
+    }
+
     /** The group draws its own hairlines; PreferenceFragment sets the theme's full-width divider after onCreateView. */
     @Override
     public void setDivider(Drawable divider) {

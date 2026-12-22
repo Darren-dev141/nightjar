@@ -8,13 +8,17 @@ import android.widget.ScrollView;
 import java.util.function.IntConsumer;
 
 /**
- * The scroll of a page that runs under the frame's bars. What gets focus comes to stand between them, its ring included, and focus on
- * the page's first part brings back its start.
+ * The scroll of a page. What gets focus comes to stand in it with its ring, which the platform's own scroll cut at the edge. Where the
+ * page runs under the frame's bars it stands between them, and focus on the page's first part brings back its start.
  */
 public final class PageScroll extends ScrollView {
     private int over, under, first;
     private final int reach;
     private IntConsumer listener;
+
+    public PageScroll(Context context) {
+        this(context, null);
+    }
 
     public PageScroll(Context context, AttributeSet attrs) {
         super(context, attrs);

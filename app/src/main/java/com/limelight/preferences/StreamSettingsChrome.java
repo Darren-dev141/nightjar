@@ -419,6 +419,7 @@ final class StreamSettingsChrome {
     }
 
     static void stylePreferenceList(View view, Activity activity, boolean contentPane) {
+        StreamSettings settings = (StreamSettings) activity;
         ListView list = GroupedListView.adopt(view);
         com.limelight.ui.UiNavigation.bindPreferencesWhenReady(list);
         View search = activity.findViewById(R.id.settings_search);
@@ -438,19 +439,23 @@ final class StreamSettingsChrome {
                         : yieldsFirstFocus(activity, owner);
                 if (!list.hasFocus() && free && list.isAttachedToWindow()) list.requestFocus();
             });
-        } else if (!((StreamSettings) activity).twoPane) {
-            // Opened with keys, one pane starts on its first row as well; Search over it is the nearest from no focus at all.
+        } else if (!contentPane || !((StreamSettings) activity).twoPane) {
+            // Opened with keys, a handheld starts on the sections as well. The window has picked something over them by then: a tab,
+            // Search or a wide page's empty field. Later only a list that comes back to no focus at all takes it.
+            boolean opening = settings.opening;
+            settings.opening = false;
             list.post(() -> {
-                if (list.isAttachedToWindow() && !list.isInTouchMode() && activity.findViewById(android.R.id.content).findFocus() == null) {
-                    list.requestFocus();
-                }
+                if (!list.isAttachedToWindow() || list.isInTouchMode()) return;
+                View owner = activity.findViewById(android.R.id.content).findFocus();
+                boolean free = search != null && search.hasFocus() ? !searchHolds(settings, search, contentPane)
+                        : owner == null || opening && yieldsFirstFocus(activity, owner);
+                if (free) list.requestFocus();
             });
         }
         list.setDivider(null);
         list.setDividerHeight(0);
         // The selector's inset puts rows on their group's edge; under the last one, what the chrome keeps.
         list.setSelector(R.drawable.settings_pane_focus);
-        StreamSettings settings = (StreamSettings) activity;
         GlassForm form = GlassForm.of(activity);
         int foot = settings.ui.listFoot > 0 ? settings.ui.contentFoot(contentPane && settings.twoPane, form) : 0;
         // A list of sections has no heading that would keep it from what is over it. Beside a page the gap is the first row's ring's too.
