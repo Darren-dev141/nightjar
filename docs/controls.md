@@ -147,7 +147,17 @@ Unplugging the controller releases every button and stops motion on the host; en
 
 Enable **Hold Start radial wheel** in Controller settings (off by default), then hold **Start** for about 0.4 seconds during a stream. Select an action and release **Start** to run it. A short press still goes to the game.
 
-The wheel has eight fixed actions. You can open Control Center, switch mouse mode, open the PC keyboard, change the performance overlay, take a screenshot, save a clip, mute or unmute the mic, or disconnect. To send a [saved keyboard shortcut](#custom-keyboard-shortcuts), choose **Control Center** on the wheel, then select the shortcut on **Quick** or open **Shortcuts** (LB by default).
+The wheel has eight places. Until you change them, you can open Control Center, switch mouse mode, open the PC keyboard, change the performance overlay, take a screenshot, save a clip, mute or unmute the mic, or disconnect.
+
+To choose your own, open **Settings → Controller → Places on the wheel**. Select a place, on the wheel or in the list, and choose what it runs:
+
+- one of the wheel's own actions
+- a built-in shortcut such as Alt+Tab, the Windows key or Task Manager
+- a Control Center tile such as **Quality** or **Quit game**
+- a [saved keyboard shortcut](#custom-keyboard-shortcuts); if you delete the shortcut, its place stays empty
+- nothing
+
+**Suggested for Windows** fills in the keys a Windows PC needs most, and **Reset** brings the usual eight back. What the current stream doesn't offer is dimmed on the wheel. **Disconnect** and **Quit game** count down for two seconds wherever they are, and **B** cancels. One place always leads to Control Center or Disconnect.
 
 ### Controller mouse mode
 
