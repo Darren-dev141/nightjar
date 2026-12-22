@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
-use nightjar_policy::away::{Advice, Readiness};
+use nightjar_policy::away::{Advice, PathFailure, Readiness};
 use nightjar_policy::game_info::cache::Facts;
 use nightjar_policy::game_info::job::Game as FactsGame;
 use nightjar_policy::game_info::names;
@@ -816,7 +816,9 @@ pub const PORT_INVALID: &str =
 pub const CLIPBOARD_NO_LINK: &str = en("Copy a pairing link from the PC, then paste it here.");
 pub const INVITE_INVALID: &str = en("This is not a Nightjar invite link");
 
-pub fn invite_error(error: &str) -> String {
+/// `failure` is what `error` says about the way to the PC. An invite whose PC was not reached is
+/// not spent, so these say what to do before opening it again.
+pub fn invite_error(error: &str, failure: PathFailure) -> String {
     const KNOWN: [&str; 4] = [
         en("This is not a Nightjar invite link"),
         en("This invite has expired. Ask for a new one."),
@@ -828,6 +830,16 @@ pub fn invite_error(error: &str) -> String {
     KNOWN
         .iter()
         .find(|known| **known == error)
+        .copied()
+        .or(match failure {
+            PathFailure::PcSilent => Some(en(
+                "The PC this invite is for didn’t answer. Ask your friend to check that it’s on, awake and online, then open the invite again. It hasn’t been used up.",
+            )),
+            PathFailure::NetworkBlocks => Some(en(
+                "No direct connection to your friend’s PC is possible from this network. Try another network or a phone’s hotspot, then open the invite again. It hasn’t been used up.",
+            )),
+            PathFailure::Unknown => None,
+        })
         .map_or_else(|| error.to_owned(), |known| tr(known).to_owned())
 }
 

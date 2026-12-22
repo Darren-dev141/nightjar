@@ -2953,3 +2953,5 @@
 ["One step is left on the PC: turn on Play over the internet in its web UI, under All settings › Network, and restart its streaming app. Then open Nightjar once at home.", "電腦上還差一步：在其網頁 UI 的「All settings」›「Network」中開啟「Play over the internet」，然後重新啟動串流應用程式。之後在家中開啟一次 Nightjar。"]
 ["Almost ready: open Nightjar once on your home network while the PC is on. After that, this device can reach the PC from other networks.", "就快好了：請在電腦開著時，在家用網路中開啟一次 Nightjar。之後，此裝置就能從其他網路連線到電腦。"]
 ["This PC’s streaming app doesn’t offer Play over the internet. To play away from home, use a VPN such as Tailscale on the PC and on this device.", "這台電腦的串流應用程式不支援「透過網際網路遊玩」。若要在外遊玩，請在電腦和此裝置上使用 Tailscale 等 VPN。"]
+["The PC this invite is for didn’t answer. Ask your friend to check that it’s on, awake and online, then open the invite again. It hasn’t been used up.", "此邀請對應的電腦沒有回應。請讓你的朋友確認電腦已開機、已喚醒且已連上網路，然後再次開啟邀請。邀請尚未被使用。"]
+["No direct connection to your friend’s PC is possible from this network. Try another network or a phone’s hotspot, then open the invite again. It hasn’t been used up.", "無法從此網路直接連線到你朋友的電腦。請嘗試其他網路或手機熱點，然後再次開啟邀請。邀請尚未被使用。"]

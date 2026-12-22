@@ -21,4 +21,6 @@
     <string name="invite_share">Partager l’invitation</string>
     <string name="invite_this_pc">le PC</string>
     <string name="invite_make_failed_generic">Impossible de créer une invitation. Vérifiez que le PC est allumé et en ligne, puis réessayez.</string>
+    <string name="invite_pc_silent">Le PC de cette invitation n’a pas répondu. Demandez à votre ami de vérifier qu’il est allumé, éveillé et en ligne, puis rouvrez l’invitation. Elle n’a pas été consommée.</string>
+    <string name="invite_network_blocks">Aucune connexion directe au PC de votre ami n’est possible depuis ce réseau. Essayez un autre réseau ou le partage de connexion d’un téléphone, puis rouvrez l’invitation. Elle n’a pas été consommée.</string>
 </resources>

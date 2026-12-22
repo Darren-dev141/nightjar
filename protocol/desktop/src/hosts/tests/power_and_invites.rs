@@ -2,6 +2,7 @@
 
 use super::classic_and_links::{INFO, PEM};
 use super::*;
+use nightjar_policy::away::PathFailure;
 
 const TOKEN_A: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const TOKEN_B: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
@@ -130,13 +131,31 @@ fn the_engines_invite_errors_are_the_ones_translated() {
         nightjar_core::invite::INTERNET_OFF,
     ] {
         crate::strings::with_lang(crate::strings::Lang::De, || {
-            assert_ne!(invite_error(known), known, "{known} has a German text");
+            assert_ne!(
+                invite_error(known, PathFailure::Unknown),
+                known,
+                "{known} has a German text"
+            );
         });
     }
     assert_eq!(
-        invite_error("the PC did not answer"),
+        invite_error("the PC did not answer", PathFailure::Unknown),
         "the PC did not answer"
     );
+    // A friend whose invite did not reach the PC reads what to do, not every path that was tried.
+    for reason in [
+        nightjar_core::internet::path_failure(
+            "a direct internet path: the PC did not answer in time",
+        ),
+        PathFailure::NetworkBlocks,
+    ] {
+        assert_ne!(reason, PathFailure::Unknown);
+        let words = invite_error(
+            "The PC could not be reached. Tried IPv6: no answer.",
+            reason,
+        );
+        assert!(words.contains("It hasn’t been used up."), "{words}");
+    }
 }
 
 const OTHER_PEM: &str = "-----BEGIN CERTIFICATE-----

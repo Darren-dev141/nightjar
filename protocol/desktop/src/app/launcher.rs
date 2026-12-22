@@ -1295,10 +1295,14 @@ impl App {
                             );
                         }
                         (Ok(_), None) => {}
-                        (Err(error), _) => self.launcher.notify(
-                            tr("Could not join over the internet"),
-                            crate::hosts::invite_error(&error),
-                        ),
+                        (Err(error), _) => {
+                            eprintln!("nightjar: opening an invite failed: {error}");
+                            let failure = nightjar_core::internet::path_failure(&error);
+                            self.launcher.notify(
+                                tr("Could not join over the internet"),
+                                crate::hosts::invite_error(&error, failure),
+                            );
+                        }
                     }
                 }
                 HostEvent::Paired { id, result, .. } => {
