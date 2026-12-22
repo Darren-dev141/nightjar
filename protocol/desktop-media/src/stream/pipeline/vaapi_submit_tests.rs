@@ -197,7 +197,7 @@ impl Pair {
         let Some(expected) = self.pictures.remove(&i64::from(number)) else {
             return Err(format!("frame {number}: software shows none"));
         };
-        let native = read_nv12(&lease, width, height);
+        let native = read_nv12(&lease, width, height)?;
         if native != expected {
             let mut differing = (0..native.len()).filter(|&at| native[at] != expected[at]);
             let first = differing.next().unwrap_or_default();
@@ -327,7 +327,7 @@ fn compare_stream(clip: &crate::mp4::Clip, expected: &crate::mp4::Clip) -> Resul
     assert_eq!(pair.software.drain(), 0);
     pair.receive();
     let (mut same, mut held_back) = (0, 0);
-    let mut differences = Vec::new();
+    let mut differences: Vec<String> = Vec::new();
     let frames = frames(clip);
     for frame in &frames {
         pair.native.submit(frame);

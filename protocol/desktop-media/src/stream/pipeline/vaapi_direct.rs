@@ -12,6 +12,8 @@
 //! session on a key frame, once for each access unit; surfaces leased from the old session stay
 //! valid until their leases drop.
 //!
+//! Before the first stream the device has to decode a short clip right (`native_check`).
+//!
 //! 8-bit 4:2:0 only: the presenter's DMA-BUF import takes NV12.
 
 use std::sync::Arc;
@@ -26,11 +28,11 @@ use super::native_common::{
     parsed_is_keyframe, record_decode_window, record_pipeline_full_drop, resolve_picture_geometry,
     starts_with_keyframe,
 };
-use super::{Decoded, Shared};
+use super::{Decoded, Shared, native_check};
 use crate::dmabuf::ExportError;
 use crate::linux_video;
 use crate::media::{self, Picture};
-use crate::native_decode::vaapi_decode::{VaSessionParams, VaapiDecodeError};
+use crate::native_decode::vaapi_decode::{VaSessionParams, VaapiDecodeError, read_nv12};
 use crate::native_decode::{Codec, VaapiOutputLease, VaapiSession};
 
 const LABEL: &str = "native VA-API";
@@ -55,6 +57,34 @@ pub(super) fn device_decodes(node: Option<u32>, codec: Codec) -> bool {
     };
     media::vaapi_device(node).is_ok_and(|device| {
         !linux_video::vaapi_plan(Ok(&device.vendor), forced).skip && device.decodes(name)
+    })
+}
+
+/// Whether that driver also decodes the pictures of a short clip right.
+pub(super) fn device_decodes_right(node: Option<u32>, codec: Codec) -> bool {
+    native_check::passed(LABEL, node, codec, |samples| {
+        fn text(error: impl std::fmt::Display) -> String {
+            error.to_string()
+        }
+        let mut parsers = AllCodecParsers::new();
+        let mut session = None;
+        let mut last = None;
+        for data in samples {
+            for parsed in &parsers.parse_access_unit(codec, data).map_err(text)? {
+                if session.is_none() {
+                    let params = session_params(parsed).map_err(text)?;
+                    session = Some(VaapiSession::open_node(node, params, 2).map_err(text)?);
+                }
+                let session = session.as_mut().expect("opened above");
+                let lease = decode(session, data, parsed).map_err(text)?;
+                if is_shown(parsed) {
+                    last = Some(lease);
+                }
+            }
+        }
+        let lease = last.ok_or("it showed no picture")?;
+        lease.finish().map_err(ExportError::into_message)?;
+        read_nv12(&lease, native_check::SIZE.0, native_check::SIZE.1)
     })
 }
 

@@ -55,6 +55,10 @@ use super::types::{
 };
 
 mod av1;
+#[cfg(target_os = "linux")]
+mod readback;
+#[cfg(target_os = "linux")]
+pub(crate) use readback::read_nv12;
 
 // ---- VA constants (va/va.h unless noted; values verified against the headers) ----
 
@@ -2622,7 +2626,6 @@ mod linux {
             self.export.surface()
         }
 
-        #[cfg(test)]
         pub(super) fn display(&self) -> *mut c_void {
             self.inner.display()
         }
@@ -3267,5 +3270,3 @@ mod tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "vaapi_decode_linux_tests.rs"]
 mod linux_gpu_tests;
-#[cfg(all(test, target_os = "linux"))]
-pub(crate) use linux_gpu_tests::read_nv12;

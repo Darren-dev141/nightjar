@@ -31,6 +31,8 @@ mod d3d12_direct;
 mod ffmpeg;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
 mod macos_vt_direct;
+#[cfg(target_os = "linux")]
+mod native_check;
 mod native_common;
 mod shared;
 mod v4l2_direct;
@@ -1245,7 +1247,11 @@ impl Decoder {
         {
             let codec = native_common::native_codec_of(setup);
             let node = media::vaapi_node(self.hardware).minor();
-            if vaapi_direct::device_decodes(node, codec) {
+            if !vaapi_direct::device_decodes(node, codec) {
+                eprintln!(
+                    "nightjar: native VA-API: the device has no VA driver that decodes {codec:?}"
+                );
+            } else if vaapi_direct::device_decodes_right(node, codec) {
                 self.install_native(vaapi_direct::decoder_name(codec));
                 self.vaapi_direct = Some(vaapi_direct::VaapiDirect::new(
                     *setup,
@@ -1255,9 +1261,6 @@ impl Decoder {
                 ));
                 return Ok(());
             }
-            eprintln!(
-                "nightjar: native VA-API: the device has no VA driver that decodes {codec:?}"
-            );
         }
         // Native V4L2 M2M (Linux): only when native decoders are enabled (the
         // `native_decoders` setting, with `NIGHTJAR_NATIVE_DECODER=1` forcing on and `=0`
