@@ -15,7 +15,7 @@ use crate::http::{ClientIdentity, crypto, der};
 const IDENTITY_FILE: &str = "identity.json";
 
 /// In-memory and serialized representation of a loaded or generated client identity.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct LoadedIdentity {
     pub unique_id: String,
     pub certificate_pem: String,
@@ -23,6 +23,16 @@ pub struct LoadedIdentity {
     pub certificate_der: Vec<u8>,
     pub private_key_pkcs8: Vec<u8>,
     pub persisted: bool,
+}
+
+/// Without the key, so no log line can carry it.
+impl std::fmt::Debug for LoadedIdentity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoadedIdentity")
+            .field("unique_id", &self.unique_id)
+            .field("persisted", &self.persisted)
+            .finish_non_exhaustive()
+    }
 }
 
 impl LoadedIdentity {
