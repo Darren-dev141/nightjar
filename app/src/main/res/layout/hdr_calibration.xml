@@ -79,7 +79,7 @@
                     android:layout_marginTop="@dimen/space_xs"
                     android:text="@string/hdr_calibration_sdr_preview"
                     android:textAppearance="@style/TextAppearance.Nightjar.Caption"
-                    android:textColor="#FFF5B041"
+                    android:textColor="@color/nj_color_warn"
                     android:visibility="gone" />
 
                 <TextView

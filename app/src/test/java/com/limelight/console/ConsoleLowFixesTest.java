@@ -20,7 +20,6 @@ import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.HandleReaper;
 import com.limelight.preferences.GlPreferences;
-import com.limelight.ui.HeroStageView;
 import com.limelight.ui.ToolbarIconTintTest;
 
 import org.json.JSONArray;
@@ -42,7 +41,6 @@ import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
@@ -90,51 +88,6 @@ public class ConsoleLowFixesTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(1_000, TimeUnit.MILLISECONDS);
         assertTrue("ONLINE must close WakeLaunch plan", secondClosed.get());
         assertNull(ReflectionHelpers.getField(waker, "plan"));
-    }
-
-    @Test
-    @Config(qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
-    public void aau51_homeHeroStageDeduplicatesNullShowWhileWaitingForArt() {
-        try (ActivityController<HomeHeroStageTest.Home> controller =
-                     Robolectric.buildActivity(HomeHeroStageTest.Home.class).setup()) {
-            HomeHeroStageTest.Home home = controller.get();
-            // Let the TV's initial, empty model settle before measuring clears for the two cards.
-            // Home settles its first poll after SETTLE_MS (1.5s).
-            Shadows.shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS);
-            HomeAmbience ambience = ReflectionHelpers.getField(home, "ambience");
-            HomeHeroStage hero = ReflectionHelpers.getField(ambience, "stage");
-            assertNotNull(hero);
-
-            AtomicInteger showNullCalls = new AtomicInteger();
-            HeroStageView countingStage = new HeroStageView(home) {
-                @Override public void show(android.graphics.Bitmap bitmap, boolean animate) {
-                    if (bitmap == null) showNullCalls.incrementAndGet();
-                    super.show(bitmap, animate);
-                }
-            };
-            ReflectionHelpers.setField(hero, "stage", countingStage);
-
-            HomeModel.GameCard card = new HomeModel.GameCard(
-                    "k", "Halo", "pc", "PC", 10, null, null, 0, true);
-            hero.tvFocus(card);
-            ReflectionHelpers.callInstanceMethod(hero, "applyWanted");
-            int afterFirst = showNullCalls.get();
-            assertEquals(1, afterFirst);
-
-            // Second call for the same card while art is not loaded must not re-clear stage.
-            hero.tvFocus(card);
-            ReflectionHelpers.callInstanceMethod(hero, "applyWanted");
-            assertEquals("repeated waiting calls for the same card must only clear stage once",
-                    1, showNullCalls.get());
-
-            HomeModel.GameCard card2 = new HomeModel.GameCard(
-                    "k2", "Portal", "pc", "PC", 11, null, null, 0, true);
-            hero.tvFocus(card2);
-            ReflectionHelpers.callInstanceMethod(hero, "applyWanted");
-            Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
-            assertEquals("switching to another uncached card clears stage for the new key",
-                    2, showNullCalls.get());
-        }
     }
 
     @Test

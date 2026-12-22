@@ -575,19 +575,4 @@ public class HomeEmptyStateTest {
         View openPcs = home.findViewById(R.id.console_empty_hosts);
         assertTrue("Open PCs action is visible and focusable", openPcs.getVisibility() == View.VISIBLE && openPcs.isFocusable());
     }
-
-    @Test
-    public void footFadeReachesFullCanvasOpacityByFloatingPillTop() {
-        int canvas = 0xFF090A0D;
-        int[] colors = HomeChrome.footColors(canvas);
-        assertEquals(HomeChrome.FOOT_STOPS.length, colors.length);
-        // At or before 50% of the 148dp+ fade height (above the 74dp floating pill top), alpha must be 255.
-        int idx = -1;
-        for (int i = 0; i < HomeChrome.FOOT_STOPS.length; i++) {
-            if (HomeChrome.FOOT_STOPS[i] <= 0.50f) idx = i;
-        }
-        assertTrue("a fade stop exists at or before 0.50f", idx >= 0);
-        assertEquals("foot fade reaches full opacity before the floating pill top (R-2/R-3)",
-                255, android.graphics.Color.alpha(colors[idx]));
-    }
 }

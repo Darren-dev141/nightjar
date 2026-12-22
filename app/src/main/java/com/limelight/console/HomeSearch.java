@@ -83,6 +83,7 @@ final class HomeSearch {
     private String activeQuickFilter = HomeModel.FILTER_ALL;
     private String query = "";
     private int left, right, bottom;
+    private int stageBefore = View.VISIBLE;
 
     HomeSearch(ComponentActivity activity, ShelfAdapter.Env env, Supplier<HomeModel> model, Runnable onOpen, Runnable onClose) {
         this.activity = activity;
@@ -145,7 +146,10 @@ final class HomeSearch {
     private void begin() {
         activeQuickFilter = HomeModel.FILTER_ALL;
         results.scrollToPosition(0);
-        if (stage != null) stage.setVisibility(View.INVISIBLE);
+        if (stage != null) {
+            stageBefore = stage.getVisibility();
+            stage.setVisibility(View.INVISIBLE);
+        }
         list.setVisibility(View.INVISIBLE);
         rebuildQuickFilters();
         for (View part : new View[] {sky, results}) {
@@ -161,7 +165,8 @@ final class HomeSearch {
     private void end() {
         results.getViewTreeObserver().removeOnGlobalLayoutListener(keyboard);
         for (View part : new View[] {sky, filtersScroll, results, none}) part.setVisibility(View.GONE);
-        if (stage != null) stage.setVisibility(View.VISIBLE);
+        // Without a game to show it was not there before either.
+        if (stage != null) stage.setVisibility(stageBefore);
         list.setVisibility(View.VISIBLE);
         onClose.run();
     }

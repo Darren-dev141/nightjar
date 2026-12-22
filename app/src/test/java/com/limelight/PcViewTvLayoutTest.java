@@ -93,7 +93,7 @@ public class PcViewTvLayoutTest {
         }
         Rect card = bounds(tile.findViewById(R.id.grid_ring));
         Rect keys = bounds(hint);
-        TextView title = screen.findViewById(R.id.pc_focus_title);
+        TextView title = screen.findViewById(R.id.pc_title);
         assertTrue(name + ": title clear of ring", bounds(title).bottom < card.top);
         assertTrue(name + ": hints clear of ring", card.bottom < keys.top);
         assertTrue(name + ": keycaps fit", hint.getLayout().getHeight() <= hint.getHeight());
@@ -219,8 +219,9 @@ public class PcViewTvLayoutTest {
             ImageView image = grid.getSelectedView().findViewById(R.id.grid_backdrop);
             assertNotNull(image.getDrawable());
             preview(screen, "running" + suffix);
-            TextView title = screen.findViewById(R.id.pc_focus_title);
-            assertEquals(game.getAppName(), title.getText().toString());
+            TextView title = screen.findViewById(R.id.pc_title);
+            String page = title.getText().toString();
+            assertFalse("the page has its name", page.isEmpty());
             assertEquals(0, title.getLayout().getEllipsisCount(0));
             assertEquals(grid.getWidth() / 2, grid.getSelectedView().getLeft() + grid.getSelectedView().getWidth() / 2);
             if (!suffix.isEmpty()) {
@@ -245,7 +246,7 @@ public class PcViewTvLayoutTest {
             screen.findComputer("studio").runningGame = special;
             screen.pcGridAdapter.notifyDataSetChanged();
             preview(screen, "long-title");
-            assertEquals(special.getAppName(), title.getText().toString());
+            assertEquals("and keeps it whatever a PC runs", page, title.getText().toString());
             assertEquals(0, title.getLayout().getEllipsisCount(0));
             assertEquals(rowHeight, grid.getHeight());
             screen.findComputer("studio").runningGame = game;
@@ -253,7 +254,7 @@ public class PcViewTvLayoutTest {
             support.report(pc("third", "Workstation-Notebook", ONLINE, NOT_PAIRED));
             support.report(pc("fourth", "Büro", OFFLINE, PAIRED));
             preview(screen, "mixed");
-            assertEquals(game.getAppName(), title.getText().toString());
+            assertEquals(page, title.getText().toString());
             assertEquals(normalSize, title.getTextSize(), 1f);
             TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
             TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);

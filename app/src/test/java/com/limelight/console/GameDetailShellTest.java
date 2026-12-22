@@ -83,16 +83,17 @@ public class GameDetailShellTest {
     }
 
     @Test
-    public void phoneDetailShowsCleanTopBackPillInsteadOfShellBarAndStudioCardGroupsRows() {
+    public void aPhonesGamePageHasTheFrameTheWayBackAndItsRowsInOneGroup() {
         ActivityController<Detail> controller = detail();
         try {
             Detail page = controller.get();
-            assertNull("no top [Home | PCs | Settings] bar on Game Detail", page.findViewById(R.id.shell_bar));
-            View back = page.findViewById(R.id.detail_back);
+            assertTrue("the bar marks Games, the page above", page.findViewById(R.id.shell_home).isSelected());
+            assertEquals("the page is no place to search", View.GONE, page.findViewById(R.id.home_search).getVisibility());
+            View back = page.findViewById(R.id.shell_back);
             assertEquals(View.VISIBLE, back.getVisibility());
             float density = page.getResources().getDisplayMetrics().density;
-            assertTrue("touch target >= 48dp", back.getMinimumHeight() >= Math.round(48 * density));
-            assertTrue("touch target >= 48dp", back.getMinimumWidth() >= Math.round(48 * density));
+            assertTrue("touch target >= 48dp", back.getLayoutParams().height >= Math.round(48 * density));
+            assertTrue("touch target >= 48dp", back.getLayoutParams().width >= Math.round(48 * density));
             View studioCard = page.findViewById(R.id.detail_studio_card);
             assertSame(studioCard, page.findViewById(R.id.detail_profile).getParent());
             assertSame(studioCard, page.findViewById(R.id.detail_quit_on_leave).getParent());
@@ -110,11 +111,11 @@ public class GameDetailShellTest {
     }
 
     @Test
-    public void backPillClosesThePageInsteadOfStackingAnotherHome() {
+    public void theWayBackClosesThePageInsteadOfStackingAnotherHome() {
         ActivityController<Detail> controller = detail();
         try {
             Detail page = controller.get();
-            View back = page.findViewById(R.id.detail_back);
+            View back = page.findViewById(R.id.shell_back);
             back.performClick();
             assertEquals(android.view.HapticFeedbackConstants.VIRTUAL_KEY, shadowOf(back).lastHapticFeedbackPerformed());
             assertTrue(page.isFinishing());
@@ -177,12 +178,12 @@ public class GameDetailShellTest {
 
     @Test
     @Config(qualifiers = "television")
-    public void onTelevisionFullPageHasNoNavBarAndDpadWalksPlayThenTheStar() {
+    public void onTelevisionThePageHasTheFramesBarAndDpadWalksPlayThenTheStar() {
         ActivityController<Detail> controller = detail();
         try {
             Detail page = controller.get();
-            assertNull("TV Game Detail has no nav bar (design/README.md)", page.findViewById(R.id.shell_bar));
-            assertNull(page.findViewById(R.id.detail_back));
+            assertTrue("the frame is the same on every page (design/README.md)", page.findViewById(R.id.shell_home).isSelected());
+            assertNull("a remote has a key for the way back", page.findViewById(R.id.shell_back));
             View play = page.findViewById(R.id.detail_play);
             play.setEnabled(true);
             assertSame("then the star, beside Play in the TV action row", page.findViewById(R.id.detail_favourite),
@@ -576,36 +577,6 @@ public class GameDetailShellTest {
             page.render(model, launches);
             assertEquals(View.VISIBLE, row.getVisibility());
         } finally {
-            controller.pause().stop().destroy();
-        }
-    }
-
-    /** Regression (Bug #8): touch-only portrait detail hides controller glyph ("· B") on back pill; gamepad shows it. */
-    @Test
-    public void phoneBackPillOmitsControllerBadgeOnTouchAndShowsItWithGamepad() throws Exception {
-        com.limelight.ui.InputSource.remember(com.limelight.ui.InputSource.NONE);
-        ActivityController<Detail> controller = detail();
-        try {
-            Detail page = loaded(controller);
-            android.widget.TextView back = page.findViewById(R.id.detail_back);
-            assertEquals("touch-only phone shows clean circular back glyph without '· B'", "", back.getText().toString());
-            assertFalse(back.getText().toString().contains("·"));
-
-            // Simulate gamepad input activating the controller glyph on the back pill.
-            android.view.KeyEvent padKey = new android.view.KeyEvent(0L, 0L, android.view.KeyEvent.ACTION_DOWN,
-                    android.view.KeyEvent.KEYCODE_DPAD_DOWN, 0, 0, -1, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD);
-            page.dispatchKeyEvent(padKey);
-            assertTrue("gamepad mode shows Back · B hint: " + back.getText(), back.getText().toString().contains("·"));
-
-            // Returning to touch strips the controller badge cleanly.
-            android.view.MotionEvent touch = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN,
-                    10f, 10f, 0);
-            touch.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-            page.dispatchTouchEvent(touch);
-            touch.recycle();
-            assertEquals("returning to touch removes '· B'", "", back.getText().toString());
-        } finally {
-            com.limelight.ui.InputSource.remember(null);
             controller.pause().stop().destroy();
         }
     }

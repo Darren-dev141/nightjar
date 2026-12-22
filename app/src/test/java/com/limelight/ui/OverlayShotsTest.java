@@ -43,8 +43,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Draws what stands around and over a stream to PNGs, in the app's typeface. Set NIGHTJAR_PREVIEW_OUTPUT to a directory with a
- * scenes.txt. Each line names states, devices, looks, languages, font sizes and the picture behind, and gives one PNG for every
- * combination: {@code connecting,start phone,tv dark,day en,de 1,2 wide}. A state {@code cc-picture} is that module of the Control
+ * scenes.txt that holds its lines as comments ({@code #overlay ...}), beside DesignShotsTest's. Each names states, devices, looks, languages, font sizes and the picture behind, and gives one PNG for every
+ * combination: {@code #overlay connecting,start phone,tv dark,day en,de 1,2 wide}. A state {@code cc-picture} is that module of the Control
  * Center, {@code cc-shortcuts} and {@code cc-overlay} are pages of it, {@code stats-detailed} is that style of the stats,
  * {@code stats-dialog} what sets them up, and {@code wheel} the quick wheel.
  */
@@ -73,8 +73,8 @@ public class OverlayShotsTest {
         int failed = 0;
         try (PrintStream log = new PrintStream(new File(directory, "overlay-shots.log"))) {
             for (String line : Files.readAllLines(list.toPath())) {
-                if (line.isBlank() || line.startsWith("#")) continue;
-                String[] at = line.trim().split("\\s+");
+                if (!line.startsWith("#overlay ")) continue;
+                String[] at = line.substring(9).trim().split("\\s+");
                 for (String state : at[0].split(",")) for (String form : at[1].split(",")) for (String look : at[2].split(","))
                     for (String lang : at[3].split(",")) for (String font : at[4].split(",")) for (String behind : at[5].split(",")) {
                         String name = String.join("-", state, form, look, lang, font, behind);

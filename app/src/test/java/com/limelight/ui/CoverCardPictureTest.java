@@ -62,13 +62,6 @@ public class CoverCardPictureTest {
     }
 
     @Test
-    public void aPictureOfAHerosCoverHasRoundCornersToo() {
-        try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
-            assertRoundInAPicture(controller.get(), R.layout.console_card_hero);
-        }
-    }
-
-    @Test
     @Config(qualifiers = "television-night-xhdpi")
     public void aPictureOfATelevisionsCoverHasRoundCornersToo() {
         try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {

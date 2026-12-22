@@ -273,7 +273,7 @@ public class PcViewFocusAndTvTest {
             GridView grid = screen.findViewById(R.id.fragmentView);
             // Where the two are laid out: the first PC has the focus, and a focused tile is drawn larger around its
             // middle.
-            assertEquals(96, laidOutLeft(screen.findViewById(R.id.pc_focus_title)));
+            assertEquals(96, laidOutLeft(screen.findViewById(R.id.pc_title)));
             assertEquals(96, laidOutLeft(grid.getChildAt(0).findViewById(R.id.grid_card)));
         } finally {
             controller.pause().stop().destroy();
@@ -335,7 +335,6 @@ public class PcViewFocusAndTvTest {
             assertFalse(grid.isInTouchMode());
             assertTrue("the list holds focus", grid.isFocused());
             assertEquals(0, grid.getSelectedItemPosition());
-            assertEquals("Alpha", ((TextView) screen.findViewById(R.id.pc_focus_title)).getText().toString());
             assertTrue("the first tile wears the ring with no key pressed", wearsRing(grid, 0));
             assertFalse(wearsRing(grid, 1));
 

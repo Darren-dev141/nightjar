@@ -201,26 +201,19 @@ public class FavouritesShelvesTest {
     }
 
     @Test
-    public void theHintFollowsTheKeyThatWasPressedLast() throws Exception {
-        android.widget.LinearLayout hero = new android.widget.LinearLayout(context);
-        android.widget.TextView hints = new android.widget.TextView(context);
-        hints.setId(R.id.home_hero_hints);
-        hero.addView(hints);
-        HomeAmbience ambience = new HomeAmbience(context, null, hero, uuid -> null, () -> null, () -> true);
-        ambience.setInput(com.limelight.ui.InputSource.REMOTE, 0);
-        ConsoleHomeAdapter adapter = new ConsoleHomeAdapter(context, null, uuid -> null, recorder);
-        adapter.submit(model());
-        ambience.refresh(adapter.itemAt(new ConsoleHomeAdapter.Cursor(0, 0)));
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS);
-        assertTrue(hints.getText().toString().contains("OK"));
+    public void theHintFollowsTheKeyThatWasPressedLast() {
+        android.widget.TextView line = new android.widget.TextView(context);
+        HomeHints hints = new HomeHints(context, line, com.limelight.ui.InputSource.REMOTE);
+        hints.onFocus(HomeAmbience.goWord(context, true), context.getString(R.string.console_hint_options));
+        assertTrue(line.getText().toString().contains("OK"));
 
-        ambience.setInput(com.limelight.ui.InputSource.of(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
+        hints.onInput(com.limelight.ui.InputSource.of(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
                 android.view.KeyEvent.KEYCODE_BUTTON_A, 0, 0, 0, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD)), 0);
-        assertTrue(hints.getText().toString(), hints.getText().toString().contains("A\u00a0"));
+        assertTrue(line.getText().toString(), line.getText().toString().contains("A\u00a0"));
         // A pad's D-pad arrives as a joystick-source key; it must not flip the hints back to a remote's.
-        ambience.setInput(com.limelight.ui.InputSource.of(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
+        hints.onInput(com.limelight.ui.InputSource.of(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
                 android.view.KeyEvent.KEYCODE_DPAD_DOWN, 0, 0, 0, 0, 0, android.view.InputDevice.SOURCE_JOYSTICK)), 0);
-        assertTrue(hints.getText().toString(), hints.getText().toString().contains("A\u00a0"));
+        assertTrue(line.getText().toString(), line.getText().toString().contains("A\u00a0"));
     }
 
     /** A held key moves focus card to card with no tween: the new card is at its focus scale and the old at rest at once. */
