@@ -24,7 +24,7 @@ If nothing is running, Home offers a recently played game or one from the librar
 - **Favourites.** Games you starred. Open a game card's options (long-press it, or press **Y** or **X** on a controller, **F** or **Menu** on a keyboard) and choose **Add to favourites**, or use the star on the game's page. Favourites belong to one PC, so the same title on two PCs is two entries. A favourite whose PC is offline stays on Home with its saved cover.
 - **Recently played.** Return to another game without searching the whole library. Check its PC if you play the same game on several machines.
 - **Library.** The games of every paired PC, with cover art. A game installed on several PCs appears once, marked with the number of PCs.
-- **PCs.** Select the PC name to switch PCs or open its options. On a phone with one PC, use the picker at the bottom of Home. An offline PC keeps its last known games and offers **Wake**.
+- **PCs.** Select the PC name to switch PCs or open its options. On a phone with one PC, use the picker at the bottom of Home. An offline PC keeps its last known games and offers **Wake up**. On Android, **Wake up** on Home's large game also starts that game once the PC answers.
 
 **Settings → App → When Nightjar opens** defaults to **Home**. Choose **Show my PCs** to start with the PC list. **Continue my last game** and **A chosen game** start a game after a three-second countdown. These explicit choices take priority over the last Games or Work view. Switching views on its own never starts a stream. See the [settings reference](settings.md#app).
 

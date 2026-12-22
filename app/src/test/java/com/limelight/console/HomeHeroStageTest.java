@@ -552,9 +552,8 @@ public class HomeHeroStageTest {
             Home home = controller.get();
             RecyclerView list = show(home);
             HostFeed feed = ReflectionHelpers.getField(home, "feed");
-            ComputerDetails pc = nativeHost("tower", "Tower", false);
-            pc.macAddress = "aa:bb:cc:dd:ee:ff";
-            feed.update(pc);
+            // Without a MAC address there is nothing to wake it with.
+            feed.update(nativeHost("tower", "Tower", false));
             ConsoleSnapshot snapshot = ReflectionHelpers.getField(home, "shownSnapshot");
             HomeModel offline = HomeModel.of(snapshot, Collections.emptySet());
             ReflectionHelpers.setField(home, "model", offline);
@@ -585,6 +584,40 @@ public class HomeHeroStageTest {
             Intent details = shadowOf(home).getNextStartedActivity();
             assertEquals("tower", details.getStringExtra(GameDetailActivity.EXTRA_HOST_UUID));
             assertFalse(details.getBooleanExtra(GameDetailActivity.EXTRA_OPEN_PLAY, false));
+        }
+    }
+
+    @Test
+    public void theHeroOfASleepingPcWakesItAndPlaysOnItsPageUnlessItCannot() throws Exception {
+        try (ActivityController<Home> controller = Robolectric.buildActivity(Home.class).setup().visible()) {
+            Home home = controller.get();
+            RecyclerView list = show(home);
+            ShelfAdapter.Item item = new ShelfAdapter.Item(heroGame(list).key, heroGame(list), null);
+            RecyclerView cards = list.getLayoutManager().findViewByPosition(0).findViewById(R.id.shelf_cards);
+            ShelfAdapter.CardHolder card = (ShelfAdapter.CardHolder) cards.findViewHolderForAdapterPosition(0);
+            ComputerDetails pc = ReflectionHelpers.<HostFeed>getField(home, "feed").host("tower");
+            pc.state = ComputerDetails.State.OFFLINE;
+            pc.macAddress = "aa:bb:cc:dd:ee:ff";
+            card.bindGame(HomeHero.SHELF, item);
+            assertEquals(home.getString(R.string.console_empty_wake_pc), card.heroPlay.getText().toString());
+            assertEquals(home.getString(R.string.console_wake_and_play) + ", " + item.game.title,
+                    card.heroPlay.getContentDescription().toString());
+            assertTrue(card.heroPlay.isEnabled());
+            card.heroPlay.performClick();
+            Intent page = shadowOf(home).getNextStartedActivity();
+            assertEquals("tower", page.getStringExtra(GameDetailActivity.EXTRA_HOST_UUID));
+            assertEquals(item.game.appId, page.getIntExtra(GameDetailActivity.EXTRA_APP_ID, -1));
+            assertTrue(page.getBooleanExtra(GameDetailActivity.EXTRA_WAKE_PLAY, false));
+            assertTrue("no check and no start on Home itself", home.polls.isEmpty() && home.launches.isEmpty());
+
+            card.itemView.performClick();
+            assertFalse("the cover only opens the page",
+                    shadowOf(home).getNextStartedActivity().getBooleanExtra(GameDetailActivity.EXTRA_WAKE_PLAY, false));
+
+            pc.permission = ComputerDetails.PERMISSION_LIST;
+            card.bindGame(HomeHero.SHELF, item);
+            assertEquals("this device may not start games there",
+                    home.getString(R.string.files_refresh), card.heroPlay.getText().toString());
         }
     }
 

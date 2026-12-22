@@ -679,14 +679,21 @@ final class GameDetailView {
         return spoken.length() == 0 ? null : spoken.toString();
     }
 
+    /** The PC is away, can be woken from here and may then start the game: Play is Wake up the PC and play. */
+    boolean offersWake(GameDetailModel m) {
+        ComputerDetails pc = shownComputer;
+        return !m.hostOnline && OfflineLook.isAway(pc) && !activity.checking()
+                && pc.serverCert != null && m.blocked() == GameDetailModel.Blocked.NONE
+                && pc.hasPermission(ComputerDetails.PERMISSION_LAUNCH) && activity.wakeable(m);
+    }
+
     /** A saved game always offers a check. Only a separate, explicit wake can queue a launch. */
     void renderPlay(GameDetailModel m) {
         ComputerDetails pc = shownComputer;
         boolean offline = !m.hostOnline && OfflineLook.isAway(pc) && !activity.checking();
         boolean checking = !m.hostOnline && (!offline || activity.rechecking());
         boolean waking = activity.isWakeWaiting();
-        boolean wake = offline && pc.serverCert != null && m.blocked() == GameDetailModel.Blocked.NONE
-                && pc.hasPermission(ComputerDetails.PERMISSION_LAUNCH) && activity.wakeable(m);
+        boolean wake = offersWake(m);
         boolean check = !m.hostOnline && !wake;
         int checkLabel = checking ? R.string.pc_checking : R.string.files_refresh;
         if (check) {

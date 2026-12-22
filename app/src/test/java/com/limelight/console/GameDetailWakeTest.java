@@ -153,6 +153,11 @@ public class GameDetailWakeTest {
         final TextView note;
 
         Page(String mac) throws Exception {
+            this(mac, false, false);
+        }
+
+        /** {@code pressedOnHome}: opened by Wake up on Home; {@code answers}: Tower came back by itself meanwhile. */
+        Page(String mac, boolean pressedOnHome, boolean answers) throws Exception {
             rig = new ConsoleRig(temporary.newFolder());
             // The PC listed its games once while it was awake; now only that is left of it.
             rig.transport.reply("tower", "library", ok(library("r", game("t-portal", 11, "Portal", "steam:400", false))));
@@ -164,12 +169,13 @@ public class GameDetailWakeTest {
                     .putExtra(GameDetailActivity.EXTRA_HOST_UUID, "tower")
                     .putExtra(GameDetailActivity.EXTRA_APP_ID, 11)
                     .putExtra(GameDetailActivity.EXTRA_TITLE, "Portal")
-                    .putExtra(GameDetailActivity.EXTRA_HOST_NAME, "Tower");
+                    .putExtra(GameDetailActivity.EXTRA_HOST_NAME, "Tower")
+                    .putExtra(GameDetailActivity.EXTRA_WAKE_PLAY, pressedOnHome);
             controller = Robolectric.buildActivity(Detail.class, intent).setup().visible();
             screen = controller.get();
             feed = ReflectionHelpers.getField(screen, "feed");
             ReflectionHelpers.setField(feed, "binder", binder());
-            host(false, mac);
+            host(answers, mac);
             play = screen.findViewById(R.id.detail_play);
             note = screen.findViewById(R.id.detail_note);
         }
@@ -248,6 +254,48 @@ public class GameDetailWakeTest {
             assertEquals("exactly one start", 1, Detail.played.size());
         } finally {
             page.close();
+        }
+    }
+
+    @Test
+    public void wakeUpPressedOnHomeWakesAtOnceAndStartsTheGameOnce() throws Exception {
+        Page page = new Page("aa:bb:cc:dd:ee:ff", true, false);
+        try {
+            await(() -> Detail.woken.size() == 1);
+            assertEquals(page.screen.getString(R.string.wol_waking_pc), page.play.getText().toString());
+            assertTrue("nothing starts while it sleeps", Detail.played.isEmpty());
+            page.host(true, "aa:bb:cc:dd:ee:ff");
+            page.pass(1_100);
+            await(() -> Detail.played.size() == 1);
+
+            // Back from the game, with the PC asleep again: the press on Home was for that one time.
+            page.controller.pause();
+            page.host(false, "aa:bb:cc:dd:ee:ff");
+            page.controller.resume();
+            page.waitForWakeButton();
+            page.pass(5_000);
+            page.readsDone();
+            assertEquals(1, Detail.woken.size());
+            assertEquals(1, Detail.played.size());
+        } finally {
+            page.close();
+        }
+    }
+
+    @Test
+    public void wakeUpPressedOnHomeStartsNothingOnAPcThatAnswersAlreadyOrCannotBeWoken() throws Exception {
+        for (boolean answers : new boolean[] {true, false}) {
+            Page page = new Page(answers ? "aa:bb:cc:dd:ee:ff" : null, true, answers);
+            try {
+                String label = page.screen.getString(answers ? R.string.library_play : R.string.files_refresh);
+                await(() -> page.play.getText().toString().equals(label) && page.play.isEnabled());
+                page.pass(5_000);
+                page.readsDone();
+                assertTrue(Detail.woken.isEmpty());
+                assertTrue(page.screen.plays.isEmpty());
+            } finally {
+                page.close();
+            }
         }
     }
 

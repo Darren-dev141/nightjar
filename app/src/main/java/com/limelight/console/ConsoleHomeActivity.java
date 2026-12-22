@@ -442,6 +442,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
                         .putExtra(AllGamesActivity.EXTRA_FILTER, filter));
             }
             @Override public void onHeroPlay(HomeModel.GameCard card) { playHero(card); }
+            @Override public void onHeroWake(HomeModel.GameCard card) { GameOpener.wakeAndPlay(opener, card); }
             @Override public boolean checking(String uuid) { return feed.checking(uuid) || feed.rechecking(uuid); }
             @Override public boolean runsForOtherDevice(HomeModel.GameCard card) {
                 ComputerDetails pc = feed.host(card.hostUuid);
