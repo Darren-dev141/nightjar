@@ -15,6 +15,7 @@ use crate::http::{
     ServerInfo,
 };
 use crate::internet::{self, Tried};
+use crate::session;
 
 use super::client_pool::HostClientPool;
 
@@ -171,6 +172,24 @@ pub fn is_site_local_host(host: &str) -> bool {
         return false;
     };
     addrs.into_iter().any(|sa| is_site_local_ip(sa.ip()))
+}
+
+/// Whether the PC that answered at `host` is on this device's own network, where it hands out what
+/// this device needs to reach it from elsewhere. Unlike [`is_site_local_host`], a home network with
+/// nothing but link-local or public IPv6 addresses counts too.
+pub(super) fn is_at_home(host: &str) -> bool {
+    is_at_home_with(host, session::is_on_link)
+}
+
+fn is_at_home_with(host: &str, on_link: impl Fn(IpAddr) -> bool) -> bool {
+    let literal = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split('%')
+        .next()
+        .and_then(|address| address.parse::<IpAddr>().ok());
+    is_site_local_host(host) || literal.is_some_and(|ip| session::is_private(ip) || on_link(ip))
 }
 
 /// The host addresses to unicast-probe on `local`'s subnet when mDNS found
@@ -908,6 +927,30 @@ pub fn away_address(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pc_is_at_home_on_every_kind_of_home_network() {
+        // The one public IPv6 address on this device's own link.
+        let neighbour: IpAddr = "2001:db8:1::20".parse().unwrap();
+        for (host, home) in [
+            ("192.168.1.20", true),
+            ("169.254.7.7", true),
+            ("fd12::20", true),
+            ("fe80::20%3", true),
+            ("[fe80::20%wlan0]", true),
+            ("2001:db8:1::20", true),
+            ("[2001:db8:1::20]", true),
+            // Somewhere else on the internet, or through a VPN.
+            ("2001:db8:2::20", false),
+            ("203.0.113.20", false),
+            ("100.101.102.103", false),
+            ("fd7a:115c:a1e0::20", false),
+            // Play over the internet's own tunnel.
+            ("127.77.0.2", false),
+        ] {
+            assert_eq!(is_at_home_with(host, |ip| ip == neighbour), home, "{host}");
+        }
+    }
 
     #[test]
     fn a_subnet_sweep_stays_inside_a_slash24_or_smaller() {
