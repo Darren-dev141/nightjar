@@ -6,7 +6,7 @@ import android.view.WindowManager;
 
 import com.limelight.binding.video.DisplayFrameRatePolicy;
 import com.limelight.computers.HostCapabilityCache;
-import com.limelight.grid.assets.MemoryAssetLoader;
+import com.limelight.grid.assets.ArtMemory;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
@@ -134,7 +134,7 @@ public final class DemoFixtures {
         }
         // Every game of the native library has its own cover, which carries its title. A JPEG under the
         // cache's .png name: the box art loader reads whatever format the file holds.
-        if (noArt) MemoryAssetLoader.trimMemory(true);
+        if (noArt) ArtMemory.trim(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND);
         for (int i = 0; i < DemoConsole.LIBRARY.length; i++) {
             NvApp app = new NvApp(DemoConsole.LIBRARY[i][0], i + 1, true);
             if (noArt) {
