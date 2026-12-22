@@ -908,7 +908,7 @@ fn a_pcs_page_says_before_leaving_home_whether_it_is_ready_for_playing_away() {
     for (readiness, words) in [
         (Readiness::Ready, "Ready to play away from home"),
         (Readiness::TurnOnHere, "that’s off on this device"),
-        (Readiness::TurnOnPc, "All settings › Network"),
+        (Readiness::TurnOnPc, "under Settings › Network"),
         (Readiness::ConnectAtHome, "once on your home network"),
         (Readiness::NotOffered, "such as Tailscale"),
         (
@@ -929,7 +929,7 @@ fn a_pcs_page_says_before_leaving_home_whether_it_is_ready_for_playing_away() {
     f.hosts.list[0].away_readiness = Some(Readiness::TurnOnPc);
     f.hosts.list[0].away_advice = Some(Advice::SetUpAtHome);
     f.settle();
-    assert!(says(&f, "All settings › Network") && !says(&f, "Once you’re home"));
+    assert!(says(&f, "under Settings › Network") && !says(&f, "Once you’re home"));
 }
 
 #[test]

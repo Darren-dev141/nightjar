@@ -185,9 +185,11 @@ fn the_controller_labels_follow_a_pad_connected_later() {
     let mut page = Page::new(Vec::new());
     page.ctx.enable_accesskit();
     page.size = vec2(1600.0, 9000.0);
+    // Off by default, and Off has no buttons to name.
+    let quit = crate::config::GamepadQuitCombo::StartSelectLbRb;
+    page.l.settings.gamepad_quit_combo = quit;
     page.press(egui::Key::F1);
     page.settle();
-    let quit = page.l.settings.gamepad_quit_combo;
     let row = |style: Style| {
         format!(
             "{}: {}",
