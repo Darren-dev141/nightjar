@@ -1935,7 +1935,7 @@ public class WorkViewsTest {
                 views.selectTab(WorkSubViews.TAB_FILES);
                 List<String> filesTexts = texts(views.filesPage());
                 // The tab names the page; its parts have headings of their own.
-                for (String heading : new String[] {"Freigegebene Ordner", "Dateiangebote", "Freigaben & Laufwerke", "Übertragungen"}) {
+                for (String heading : new String[] {"Freigegebene Ordner", "Dateiangebote", "Eingebundene Laufwerke", "Übertragungen"}) {
                     assertTrue(heading + " must be localized in German: " + filesTexts, filesTexts.contains(heading));
                 }
                 assertTrue("Finishing transfer state must render German label",

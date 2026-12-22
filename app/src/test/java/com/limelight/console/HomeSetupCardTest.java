@@ -401,7 +401,6 @@ public class HomeSetupCardTest {
                 com.limelight.tips.TipCardTestSupport.say((com.limelight.tips.TipCard) card, "Tower");
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600));
             }
-            View entry = card.findViewById(tip ? R.id.stream_tip_main : R.id.home_setup_dismiss);
             assertEquals(View.VISIBLE, card.getVisibility());
             android.view.ViewGroup list = home.findViewById(R.id.console_list);
             com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(home);
@@ -438,10 +437,15 @@ public class HomeSetupCardTest {
             if (!fromTheTop[0].equals("tab")) passed.add("tab");
             assertEquals("on the way down", passed, down);
 
-            // The game Up left is gone: Down from the button finds a game or Play all the same.
-            entry.requestFocus();
-            ReflectionHelpers.setField(home, "setupCardCameFrom", new java.lang.ref.WeakReference<>(new View(context)));
-            String next = place(home, press(home, android.view.KeyEvent.KEYCODE_DPAD_DOWN));
+            // Up to the card again, by keys: scrolled away, its buttons take no focus. The game Up left is gone by then, and
+            // Down from the last button finds a game or Play all the same.
+            String next = place(home, home.getWindow().getDecorView().findFocus());
+            for (int i = 0; i < 24 && !next.equals("close"); i++) next = place(home, press(home, android.view.KeyEvent.KEYCODE_DPAD_UP));
+            assertEquals("the keys reach the card again", "close", next);
+            for (int i = 0; i < 3 && next.equals("close"); i++) {
+                ReflectionHelpers.setField(home, "setupCardCameFrom", new java.lang.ref.WeakReference<>(new View(context)));
+                next = place(home, press(home, android.view.KeyEvent.KEYCODE_DPAD_DOWN));
+            }
             assertTrue(next, next.equals("games") || next.equals("stage"));
         } finally {
             controller.pause().stop().destroy();
