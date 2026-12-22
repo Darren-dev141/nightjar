@@ -114,10 +114,11 @@ fn sources() -> Vec<Source> {
 fn read_file(path: &std::path::Path) -> Result<MoonlightSettings, Problem> {
     use std::io::Read;
     let unreadable = |e: std::io::Error| Problem::Unreadable(e.to_string());
-    let file = std::fs::File::open(path).map_err(unreadable)?;
-    if !file.metadata().map_err(unreadable)?.is_file() {
+    // Looked at first: opening a pipe would wait for its other end.
+    if !std::fs::metadata(path).map_err(unreadable)?.is_file() {
         return Err(Problem::NotMoonlights);
     }
+    let file = std::fs::File::open(path).map_err(unreadable)?;
     let mut data = Vec::new();
     file.take(moonlight::MAX_BYTES as u64 + 1)
         .read_to_end(&mut data)

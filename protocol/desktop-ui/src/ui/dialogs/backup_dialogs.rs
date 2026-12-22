@@ -35,7 +35,7 @@ impl Launcher {
                         ui,
                         pairings,
                         tr(
-                            "Your PCs then need no new PIN. Anyone with the file and the password can play on them.",
+                            "Your PCs then need no new PIN. Anyone with the file and the password can play on them until you remove this device on each PC.",
                         ),
                     );
                     if let Some(error) = error {
@@ -100,6 +100,11 @@ impl Launcher {
                     dialog_title(ui, tr("Restore this backup?"));
                     ui.label(
                         RichText::new(tr("It replaces this device’s settings, PCs, profiles, shortcuts and controller buttons. Nightjar closes, and has them when you open it again."))
+                            .color(ON_SURFACE_VARIANT),
+                    );
+                    ui.add_space(space::S);
+                    ui.label(
+                        RichText::new(tr("Restore only a backup you saved yourself."))
                             .color(ON_SURFACE_VARIANT),
                     );
                     ui.add_space(space::S);

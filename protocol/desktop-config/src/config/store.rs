@@ -271,7 +271,7 @@ pub const BACKED_UP_FILES: &[&str] = &[
 ];
 
 /// Which controller combo sends which saved shortcut, this device's own: never in a shortcut export.
-const PAD_SHORTCUTS_FILE: &str = "shortcut-combos.json";
+pub(super) const PAD_SHORTCUTS_FILE: &str = "shortcut-combos.json";
 
 /// Called after a successful write, both here and by the shared host and identity stores.
 pub fn back_up_copy(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

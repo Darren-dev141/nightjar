@@ -1254,7 +1254,7 @@ pub(super) fn draw_controls_sections(
             rows,
             &[],
             "Save a backup",
-            "Settings, PCs, profiles and shortcuts in one file, protected by a password.",
+            "To move to another computer: settings, PCs, profiles and shortcuts in one file, protected by a password.",
             |ui, _| {
                 let button = quiet_button(ui, "Save backup");
                 if button.clicked() {
@@ -1270,7 +1270,7 @@ pub(super) fn draw_controls_sections(
             rows,
             &[],
             "Restore a backup",
-            "Bring back a backup of Nightjar for Windows, Linux or Mac.",
+            "Brings over what Nightjar saved on another Windows, Linux or Mac computer. Backups from Android don’t fit here.",
             |ui, _| {
                 let button = quiet_button(ui, "Choose file");
                 if button.clicked() {

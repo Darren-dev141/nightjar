@@ -8,16 +8,20 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::store::{HOTKEYS_FILE, back_up, back_up_copy, write_private};
+use nightjar_policy::hosts::IdentityFile;
+
+use super::store::{HOTKEYS_FILE, PAD_SHORTCUTS_FILE, back_up, back_up_copy, write_private};
 
 /// The files a backup takes along. Caches, the window's place and the last games stay behind, and so
-/// does the PIN lock: a restore must not lift it.
-const FILES: [&str; 8] = [
+/// does the PIN lock: a restore must not lift it. The keys for game facts, wake relays and links to
+/// other services have files of their own and stay behind too.
+const FILES: [&str; 9] = [
     HOSTS,
     "settings.json",
     "profiles.json",
     "controllers.json",
     "shortcuts.json",
+    PAD_SHORTCUTS_FILE,
     HOTKEYS_FILE,
     "favourites.json",
     "hidden-games.json",
@@ -54,7 +58,7 @@ struct Sections {
 pub struct Contents {
     files: Map<String, Value>,
     certificate: Option<String>,
-    identity: Option<Value>,
+    identity: Option<IdentityFile>,
 }
 
 /// Why an opened backup cannot be used here.
@@ -113,7 +117,9 @@ pub fn collect(
 }
 
 impl Contents {
-    pub fn parse(bytes: &[u8]) -> Result<Self, ContentsError> {
+    /// Reads an opened backup. `fits` says whether a pairing key is whole and belongs to its
+    /// certificate: Nightjar does not start with one that is not, so it must never get that far.
+    pub fn parse(bytes: &[u8], fits: fn(&IdentityFile) -> bool) -> Result<Self, ContentsError> {
         let payload: Payload = serde_json::from_slice(bytes).map_err(|_| ContentsError::Damaged)?;
         if payload.schema_version > SCHEMA {
             return Err(ContentsError::Newer);
@@ -131,13 +137,19 @@ impl Contents {
         if files.is_empty() || !shaped {
             return Err(ContentsError::Damaged);
         }
+        let identity = match payload.sections.desktop_identity {
+            Some(value) => Some(
+                serde_json::from_value(value)
+                    .ok()
+                    .filter(fits)
+                    .ok_or(ContentsError::Damaged)?,
+            ),
+            None => None,
+        };
         Ok(Self {
             files,
             certificate: payload.sections.desktop_certificate,
-            identity: payload
-                .sections
-                .desktop_identity
-                .filter(|identity| certificate_of(identity).is_some()),
+            identity,
         })
     }
 
@@ -169,6 +181,7 @@ impl Contents {
         }
         let mut pending = self.files;
         if let Some(identity) = identity {
+            let identity = serde_json::to_value(&identity).map_err(std::io::Error::other)?;
             pending.insert(IDENTITY.to_owned(), identity);
         }
         let bytes = serde_json::to_vec(&pending).map_err(std::io::Error::other)?;
@@ -265,7 +278,8 @@ mod tests {
     }
 
     fn backup(of: &Folder, with_pairings: bool) -> Contents {
-        Contents::parse(&collect(&of.0, with_pairings, "8.0.2", 1).unwrap()).unwrap()
+        let bytes = collect(&of.0, with_pairings, "8.0.2", 1).unwrap();
+        Contents::parse(&bytes, |_| true).unwrap()
     }
 
     #[test]
@@ -329,6 +343,7 @@ mod tests {
         let of = |sections: &str| {
             Contents::parse(
                 format!(r#"{{"schemaVersion":1,"sections":{{{sections}}}}}"#).as_bytes(),
+                |_| true,
             )
             .map(|contents| contents.files.len())
         };
@@ -347,10 +362,55 @@ mod tests {
         );
         assert_eq!(of(r#""desktopFiles":{}"#), Err(ContentsError::Damaged));
         assert_eq!(
-            Contents::parse(br#"{"schemaVersion":2}"#).err(),
+            Contents::parse(br#"{"schemaVersion":2}"#, |_| true).err(),
             Some(ContentsError::Newer)
         );
-        assert_eq!(Contents::parse(b"x").err(), Some(ContentsError::Damaged));
+        assert_eq!(
+            Contents::parse(b"x", |_| true).err(),
+            Some(ContentsError::Damaged)
+        );
+    }
+
+    #[test]
+    fn a_key_that_does_not_fit_refuses_the_whole_backup() {
+        let of = |identity: &str, fits: fn(&IdentityFile) -> bool| {
+            let text = format!(
+                r#"{{"schemaVersion":1,"sections":{{"desktopFiles":{{"settings.json":{{}}}},"desktopIdentity":{identity}}}}}"#
+            );
+            Contents::parse(text.as_bytes(), fits).map(|contents| contents.has_pairings())
+        };
+        assert_eq!(of(&identity("OLD"), |_| true), Ok(true));
+        assert_eq!(of(&identity("OLD"), |_| false), Err(ContentsError::Damaged));
+        for not_one in [r#""text""#, "[]", r#"{"certificate_pem":"OLD"}"#] {
+            assert_eq!(
+                of(not_one, |_| true),
+                Err(ContentsError::Damaged),
+                "{not_one}"
+            );
+        }
+    }
+
+    /// Whatever a player has set up here, these never leave the device in a backup.
+    #[test]
+    fn the_pin_lock_and_other_secrets_stay_behind() {
+        let old = old_device();
+        for name in [
+            "pin_lock.json",
+            "game_info_keys.json",
+            "wake-relay-keys.json",
+            "open_play.json",
+            "identity.json.before-moonlight",
+        ] {
+            old.put(name, r#"{"x":"STAYS"}"#);
+        }
+        old.put(PAD_SHORTCUTS_FILE, r#"{"version":1}"#);
+        let bytes = collect(&old.0, true, "8.0.3", 1).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(!text.contains("STAYS"));
+        assert!(text.contains(PAD_SHORTCUTS_FILE));
+        for name in ["pin_lock.json", "open_play.json"] {
+            assert!(!FILES.contains(&name));
+        }
     }
 
     #[test]

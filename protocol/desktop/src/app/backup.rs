@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use nightjar_core::backup::{self, BackupError};
+use nightjar_core::hosts::IdentityFile;
+use nightjar_core::http::ClientIdentity;
 
 use super::*;
 use crate::config::backup::{Contents, ContentsError, collect};
@@ -78,15 +80,27 @@ fn read(path: &Path) -> Result<String, String> {
 
 fn unlock(text: &str, password: &str) -> Result<Contents, OpenError> {
     let plain = backup::open(text, password).map_err(OpenError::Envelope)?;
-    Contents::parse(&plain).map_err(OpenError::Contents)
+    Contents::parse(&plain, fits).map_err(OpenError::Contents)
 }
 
-/// The name with the ending Android gives and looks for: some file dialogs leave it off.
+/// Whether Nightjar can start with this pairing key.
+fn fits(identity: &IdentityFile) -> bool {
+    ClientIdentity::from_pem(
+        identity.unique_id.as_str(),
+        &identity.certificate_pem,
+        &identity.private_key_pem,
+    )
+    .is_ok()
+}
+
+/// The name with the ending Android gives and looks for: some file dialogs leave it off. A file of
+/// that longer name is one the dialog never asked about, so it is left alone.
 fn with_ending(path: PathBuf) -> PathBuf {
-    if path.extension().is_some() {
+    let named = path.with_extension("njbackup");
+    if path.extension().is_some() || named.exists() {
         path
     } else {
-        path.with_extension("njbackup")
+        named
     }
 }
 
@@ -271,6 +285,8 @@ mod tests {
         let file = with_ending(root.join("mine"));
         assert!(file.ends_with("mine.njbackup"));
         save(&old, &file, "long enough", false).unwrap();
+        // The dialog asked about "mine", not about the backup that is there now.
+        assert!(with_ending(root.join("mine")).ends_with("mine"));
 
         let text = read(&file).unwrap();
         assert!(!text.contains("fps"));
@@ -288,5 +304,30 @@ mod tests {
         let settings = std::fs::read_to_string(new.join("settings.json")).unwrap();
         assert!(settings.contains("90"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Nightjar refuses to start with a key it cannot use, so a backup must not bring one.
+    #[test]
+    fn a_backup_with_a_key_that_is_none_is_refused() {
+        let sealed = |identity: &IdentityFile| {
+            let plain = serde_json::json!({"schemaVersion": 1, "sections": {
+                "desktopFiles": {"settings.json": {}}, "desktopIdentity": identity}});
+            backup::seal(plain.to_string().as_bytes(), "long enough").unwrap()
+        };
+        let good = ClientIdentity::generate().unwrap();
+        let other = ClientIdentity::generate().unwrap();
+        let file = |certificate: &ClientIdentity, key: &str| IdentityFile {
+            unique_id: certificate.unique_id().to_owned(),
+            certificate_pem: certificate.certificate_pem().to_owned(),
+            private_key_pem: key.to_owned(),
+        };
+        let whole = file(&good, good.private_key_pem());
+        assert!(unlock(&sealed(&whole), "long enough").is_ok_and(|c| c.has_pairings()));
+        for bad in [file(&good, "KEY"), file(&other, good.private_key_pem())] {
+            assert!(matches!(
+                unlock(&sealed(&bad), "long enough"),
+                Err(OpenError::Contents(ContentsError::Damaged))
+            ));
+        }
     }
 }

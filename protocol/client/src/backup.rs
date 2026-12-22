@@ -18,7 +18,8 @@ const FORMAT: &str = "nightjar-backup-v1";
 const VERSION: u32 = 1;
 const KDF: &str = "PBKDF2-HMAC-SHA256";
 const CIPHER: &str = "AES-256-GCM";
-const ITERATIONS: u32 = 210_000;
+/// Android writes 210,000, which its own arithmetic takes about as long for. Both read either.
+const ITERATIONS: u32 = 600_000;
 const MIN_ITERATIONS: u32 = 10_000;
 const MAX_ITERATIONS: u32 = 2_000_000;
 const SALT_BYTES: usize = 16;
@@ -76,7 +77,7 @@ fn key(password: &str, salt: &[u8], iterations: u32) -> Option<LessSafeKey> {
         .map(LessSafeKey::new)
 }
 
-/// `plain` as a backup file's text, for this password. Takes about a tenth of a second on purpose.
+/// `plain` as a backup file's text, for this password. Takes some tenths of a second on purpose.
 pub fn seal(plain: &[u8], password: &str) -> Result<String, BackupError> {
     let mut salt = [0; SALT_BYTES];
     let mut iv = [0; IV_BYTES];
