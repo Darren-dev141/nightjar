@@ -54,7 +54,7 @@ jobs:
           ):
               raise SystemExit(0)
           # A release goes out without these, so their build failure must not cost a required job its retry.
-          optional = ("tvos", "webos44", "desktop-linux (aarch64,")
+          optional = ("tvos", "webos44", "decky", "desktop-linux (aarch64,")
           failed = [j for j in jobs if j["conclusion"] not in ("success", "skipped")
                     and not (j["conclusion"] == "failure" and j["name"].startswith(optional))]
           if not failed:
