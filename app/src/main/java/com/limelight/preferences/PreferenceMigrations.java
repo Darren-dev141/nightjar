@@ -107,8 +107,8 @@ final class PreferenceMigrations {
         prefs.edit().putBoolean(PC_PROFILES_OVERRIDES_PREF_STRING, true).apply();
     }
 
-    // Older installs hold the XML defaults written on first launch (720p60, latency switches off).
-    // Move them once to the phone's native resolution and refresh rate with every latency switch on.
+    // Older installs hold the XML defaults written on first launch (720p60).
+    // Move them once to the phone's native resolution and refresh rate.
     static boolean migrateToNativeDefaults(SharedPreferences prefs, String nativeResolution, float panelMaxHz) {
         int version = prefs.getInt(PREFS_VERSION_PREF_STRING, 0);
         if (nativeResolution == null || version >= FOLLOW_SCREEN_VERSION) {
@@ -127,9 +127,6 @@ final class PreferenceMigrations {
                     // Off was only the default of these installs, not a choice (migrateAv1LowLatencyOff).
                     .remove("checkbox_codec_low_latency")
                     .remove("checkbox_vendor_low_latency");
-            for (String key : StreamPreset.LATENCY_SWITCHES) {
-                if (StreamPreset.setsLatencySwitch(key)) editor.putBoolean(key, true);
-            }
         }
         editor.putBoolean(RESOLUTION_FOLLOWS_SCREEN_PREF_STRING, true)
                 .putInt(PREFS_VERSION_PREF_STRING, FOLLOW_SCREEN_VERSION);

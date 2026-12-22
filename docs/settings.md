@@ -379,8 +379,6 @@ Every preset keeps the selected codec, HDR and Sharper colored text choices. Nam
 | Frame pacing | Lowest latency | Lowest latency | Smoothest video | Balanced | Balanced with FPS limit |
 | Battery-saving refresh rate | Off | Off | Off | Off | On, or On, matched to the game, where that was chosen |
 
-Native and Enthusiast also turn this back on; the other presets leave it as it is: Phone performance hints.
-
 ## Profiles
 
 Profiles (`stream_profiles`), under the presets on the Settings overview: Open to create, rename, duplicate or delete named profiles (sets of stream values such as Home 4K120 or Hotel), pick the profile in use, and optionally let the network pick one when a stream starts. A profile sets only the values chosen in it. See [named profiles](#named-profiles-and-game-settings).
