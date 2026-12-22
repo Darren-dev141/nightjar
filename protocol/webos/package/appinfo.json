@@ -8,7 +8,7 @@
     "icon": "icon.png",
     "largeIcon": "icon_large.png",
     "splashBackground": "splash.png",
-    "iconColor": "#101114",
+    "iconColor": "#0B0A0E",
     "appDescription": "Play games from your PC: a client for Sunshine and other Moonlight hosts",
     "supportTouchMode": "full",
     "useAllMouseButtons": true

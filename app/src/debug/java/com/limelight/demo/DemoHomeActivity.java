@@ -16,7 +16,7 @@ import com.limelight.R;
  * A plain stand-in home screen for the picture-in-picture capture. It is disabled in the manifest and only
  * enabled, and made the preferred home, by scripts/demo/capture-common.ps1 for the duration of a capture, so
  * the floating stream sits on a clean dark background instead of a launcher full of third-party icons.
- * It uses the Nightjar palette: flat night, amber moon rings and ink text.
+ * It uses the Nightjar palette: flat night, ruby rings and ink text.
  */
 public final class DemoHomeActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
@@ -38,11 +38,11 @@ public final class DemoHomeActivity extends Activity {
             float s = w / 1080f;
             canvas.drawColor(ContextCompat.getColor(getContext(), R.color.brand_night));
 
-            // Concentric rings echo the README banner. They are centred where Android parks the picture-in-picture
+            // Concentric rings in the bird's ruby. They are centred where Android parks the picture-in-picture
             // window (bottom right, above the gesture bar), so the floating stream is the focal point.
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(2 * s);
-            paint.setColor(0x36f2a93b);
+            paint.setColor(0x36dc2047);
             for (int ring = 1; ring <= 6; ring++) canvas.drawCircle(w * 0.685f, h * 0.885f, ring * 170 * s, paint);
 
             paint.setStyle(Paint.Style.FILL);

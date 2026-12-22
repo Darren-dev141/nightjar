@@ -47,7 +47,7 @@ README_SHOTS = os.path.join(REPO, "docs", "assets", "readme")
 def readme_shot(name):
     return os.path.join(README_SHOTS, name)
 
-# The moon-and-nightjar mark (app/src/main/res/drawable/ic_nightjar_foreground.xml), 108-unit viewport.
+# The moon-and-nightjar mark, the launcher icon until 8.1, 108-unit viewport.
 BIRD = ("M 51.75,41.24 C 53.31,40.96 54.50,41.92 54.89,43.31 C 55.16,44.00 55.33,44.55 55.55,44.95 "
         "C 58.63,42.95 61.40,40.41 64.45,38.63 C 68.66,39.72 73.12,42.22 78.13,45.72 "
         "C 72.88,44.97 68.19,45.36 64.07,46.82 C 60.97,47.94 58.40,49.93 56.11,51.87 L 56.49,56.49 "

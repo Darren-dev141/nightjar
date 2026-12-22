@@ -2,61 +2,6 @@
 
 use super::*;
 
-/// The brand mark: the nightjar crossing the moon, from `site/assets/og.svg` (a 108-unit
-/// adaptive icon: moon radius 27 around (54, 54)).
-const BIRD: &str = "M 51.75,41.24 C 53.31,40.96 54.50,41.92 54.89,43.31 C 55.16,44.00 55.33,44.55 55.55,44.95 C 58.63,42.95 61.40,40.41 64.45,38.63 C 68.66,39.72 73.12,42.22 78.13,45.72 C 72.88,44.97 68.19,45.36 64.07,46.82 C 60.97,47.94 58.40,49.93 56.11,51.87 L 56.49,56.49 L 59.86,66.49 C 58.86,67.47 57.71,67.97 56.50,68.18 C 55.30,68.39 54.04,68.32 52.77,67.74 L 52.51,57.19 L 51.29,52.72 C 48.47,51.68 45.38,50.70 42.08,50.69 C 37.70,50.73 33.17,51.97 28.50,54.48 C 32.00,49.47 35.34,45.59 38.92,43.13 C 42.40,43.76 45.87,45.20 49.45,46.03 C 49.52,45.58 49.49,45.00 49.51,44.26 C 49.40,42.82 50.19,41.51 51.75,41.24 Z";
-
-/// The bird outline flattened to a polygon in icon units.
-pub(super) fn bird_polygon() -> Vec<(f32, f32)> {
-    let mut points = Vec::new();
-    let mut tokens = BIRD.split([' ', ',']).filter(|t| !t.is_empty()).peekable();
-    let mut current = (0.0f32, 0.0f32);
-    let mut command = 'M';
-    let number = |tokens: &mut std::iter::Peekable<_>| -> f32 {
-        let t: &str = tokens.next().unwrap_or("0");
-        t.parse().unwrap_or(0.0)
-    };
-    while let Some(&token) = tokens.peek() {
-        if let Some(c) = token.chars().next().filter(char::is_ascii_alphabetic) {
-            command = c;
-            tokens.next();
-            if c == 'Z' {
-                break;
-            }
-            continue;
-        }
-        match command {
-            'M' | 'L' => {
-                current = (number(&mut tokens), number(&mut tokens));
-                points.push(current);
-            }
-            'C' => {
-                let c1 = (number(&mut tokens), number(&mut tokens));
-                let c2 = (number(&mut tokens), number(&mut tokens));
-                let end = (number(&mut tokens), number(&mut tokens));
-                for step in 1..=12 {
-                    let t = step as f32 / 12.0;
-                    let u = 1.0 - t;
-                    let x = u * u * u * current.0
-                        + 3.0 * u * u * t * c1.0
-                        + 3.0 * u * t * t * c2.0
-                        + t * t * t * end.0;
-                    let y = u * u * u * current.1
-                        + 3.0 * u * u * t * c1.1
-                        + 3.0 * u * t * t * c2.1
-                        + t * t * t * end.1;
-                    points.push((x, y));
-                }
-                current = end;
-            }
-            _ => {
-                tokens.next();
-            }
-        }
-    }
-    points
-}
-
 pub(super) fn inside(polygon: &[(f32, f32)], x: f32, y: f32) -> bool {
     let mut inside = false;
     let mut j = polygon.len() - 1;
@@ -456,63 +401,49 @@ fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
     center
 }
 
-/// The mark as straight RGBA pixels, `size` square: the ruby moon with the night bird cut out, 4x4
-/// supersampled.
+/// The colour of the folded bird at a point of its 64-unit square; `None` beside it.
+fn mark_at(x: f32, y: f32) -> Option<Color32> {
+    let faces = t::NIGHTJAR.iter().rev();
+    let mut hit = faces.filter(|(_, face)| inside(face, x, y));
+    hit.next().map(|(colour, _)| *colour)
+}
+
+/// The folded bird as straight RGBA pixels, `size` square, 4x4 supersampled: the tray's icon.
 pub fn logo_rgba(size: usize) -> Vec<u8> {
-    let bird = bird_polygon();
-    // The mark keeps the brand colours in every palette.
-    let (brand_moon, brand_night) = (NORMAL[Index::MOON as usize], NORMAL[Index::NIGHT as usize]);
+    let scale = 64.0 / size as f32;
     let mut out = vec![0u8; size * size * 4];
-    let scale = 54.0 / size as f32; // the moon fills the image: 27 units of radius
-    for py in 0..size {
-        for px in 0..size {
-            let (mut moon, mut cut) = (0u32, 0u32);
-            for sy in 0..4 {
-                for sx in 0..4 {
-                    let x = 27.0 + (px as f32 + (sx as f32 + 0.5) / 4.0) * scale;
-                    let y = 27.0 + (py as f32 + (sy as f32 + 0.5) / 4.0) * scale;
-                    let in_moon = (x - 54.0).powi(2) + (y - 54.0).powi(2) <= 27.0 * 27.0;
-                    if in_moon {
-                        moon += 1;
-                        if inside(&bird, x, y) {
-                            cut += 1;
-                        }
-                    }
-                }
+    for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
+        let (px, py) = ((i % size) as f32, (i / size) as f32);
+        let (mut sum, mut hits) = ([0u32; 3], 0u32);
+        for sample in 0..16 {
+            let (sx, sy) = ((sample % 4) as f32, (sample / 4) as f32);
+            let at = |start: f32, step: f32| (start + (step + 0.5) / 4.0) * scale;
+            if let Some(colour) = mark_at(at(px, sx), at(py, sy)) {
+                let [r, g, b, _] = colour.to_array();
+                sum = [
+                    sum[0] + u32::from(r),
+                    sum[1] + u32::from(g),
+                    sum[2] + u32::from(b),
+                ];
+                hits += 1;
             }
-            let i = (py * size + px) * 4;
-            if moon == 0 {
-                continue;
-            }
-            // Bird pixels are the night colour, moon pixels ruby; edges blend.
-            let ruby = (moon - cut) as f32;
-            let night = cut as f32;
-            let total = ruby + night;
-            let mix = |a: u8, n: u8| ((f32::from(a) * ruby + f32::from(n) * night) / total) as u8;
-            out[i] = mix(brand_moon.r(), brand_night.r());
-            out[i + 1] = mix(brand_moon.g(), brand_night.g());
-            out[i + 2] = mix(brand_moon.b(), brand_night.b());
-            out[i + 3] = (moon * 255 / 16) as u8;
+        }
+        if hits > 0 {
+            let [r, g, b] = sum.map(|channel| (channel / hits) as u8);
+            pixel.copy_from_slice(&[r, g, b, (hits * 255 / 16) as u8]);
         }
     }
     out
 }
 
 /// The launcher header caches this texture at four times its display size.
-/// The tray and the OS window icon continue to use the round logo above.
 pub fn logo_image(size: usize) -> egui::ColorImage {
     let mut image = egui::ColorImage::filled([size, size], Color32::TRANSPARENT);
     let scale = 64.0 / size as f32;
     for y in 0..size {
         for x in 0..size {
-            let px = (x as f32 + 0.5) * scale;
-            let py = (y as f32 + 0.5) * scale;
-            if let Some((colour, _)) = t::NIGHTJAR
-                .iter()
-                .rev()
-                .find(|(_, face)| inside(face, px, py))
-            {
-                image[(x, y)] = *colour;
+            if let Some(colour) = mark_at((x as f32 + 0.5) * scale, (y as f32 + 0.5) * scale) {
+                image[(x, y)] = colour;
             }
         }
     }
