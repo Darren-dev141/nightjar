@@ -111,7 +111,10 @@ public class KeyWalkTest {
             height = Math.round(window.screenHeightDp * density);
             settle(screen);
             // A page that still loads has nothing to stand on yet.
-            for (int i = 0; i < 12 && empty(stop(screen)); i++) settle(screen);
+            for (int i = 0; i < 40 && empty(stop(screen)); i++) {
+                Thread.sleep(25);
+                settle(screen);
+            }
             View first = stop(screen);
             if (empty(first) || !within(screen.findViewById(android.R.id.content), first)) {
                 problems.add(page + ": opened with keys, nothing has the focus");
@@ -135,15 +138,19 @@ public class KeyWalkTest {
     }
 
     private void go(Activity screen, String page, int key, List<String> problems, List<String> seen) throws Exception {
-        View last = null;
-        int same = 0;
-        for (int i = 0; i < PRESSES && same < 2; i++) {
+        View last = stop(screen);
+        int[] before = new int[2], at = new int[2];
+        int still = 0;
+        for (int i = 0; i < PRESSES && still < 2; i++) {
+            if (last != null) last.getLocationInWindow(before);
             press(screen, key);
             View now = stop(screen);
-            same = now == last ? same + 1 : 0;
+            boolean moved = now != last;
+            if (now != null) now.getLocationInWindow(at);
+            still = moved || at[1] != before[1] ? 0 : still + 1;
             last = now;
             // A press that finds no further control only scrolls, to read what is left of the page.
-            if (same > 0 || now instanceof ScrollView) continue;
+            if (!moved || now instanceof ScrollView) continue;
             check(screen, page + (key == KeyEvent.KEYCODE_DPAD_DOWN ? " down " : " up ") + (i + 1), problems, seen);
         }
     }

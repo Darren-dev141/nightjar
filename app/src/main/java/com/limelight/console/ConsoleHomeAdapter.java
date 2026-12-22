@@ -512,10 +512,12 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         this.aboveFirst = aboveFirst;
     }
 
-    /** The stage starts at the window's top, behind the bar; every other row under it. */
+    /** The stage starts at the window's top, behind the bar; every other row under it, with room for its heading's ring. */
     @Override
     public int topOf(int position) {
-        return position == 0 && withStage && hero != null ? 0 : barFoot;
+        if (position == 0 && withStage && hero != null || barFoot == 0) return 0;
+        android.content.res.Resources res = env.context.getResources();
+        return barFoot + res.getDimensionPixelSize(R.dimen.glass_ring_gap) + res.getDimensionPixelSize(R.dimen.glass_ring_width);
     }
 
     /** The laid-out card whose centre is the closest across to {@code from}'s. */
