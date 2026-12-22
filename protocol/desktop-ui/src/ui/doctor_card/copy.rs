@@ -9,6 +9,7 @@ use nightjar_policy::doctor_v2::{
     ActiveUpscaler, Advice, Diagnosis, HostStageName, KeyNumber, RecommendedUpscaler, Remedy,
     RootCause, Stage, UpscaleBlocker, UpscalerVerdict,
 };
+use nightjar_policy::stream_problems::Colour;
 use rubylight_native_api::doctor::{DoctorSnapshot, HostProblem};
 
 use crate::strings::{Lang, current, tr, trf};
@@ -248,7 +249,56 @@ pub fn problem(problem: HostProblem) -> Option<&'static str> {
         HostProblem::GamesOnMonitor => tr(
             "Games open on the PC’s own monitor instead of in this stream. On the PC, open the streaming app’s console, select this device under “Devices” and set “Monitor layout while streaming” to “Exclusive”. Then reconnect.",
         ),
+        HostProblem::HdrPictureUnlabelled => tr(
+            "This game’s picture looks like HDR10, but Windows doesn’t say so. If colors look washed out, turn HDR off in the game.",
+        ),
+        HostProblem::HdrNeedsRealDisplay => tr(
+            "This game only offers HDR on a real HDR display. Connect an HDR monitor or TV, or a dummy plug that reports HDR, to the PC’s graphics card.",
+        ),
         HostProblem::Unknown => return None,
+    })
+}
+
+/// A line about the picture's colours, as its button ([`colour_button`]) or the player acts on it.
+pub fn colour(line: &Colour) -> String {
+    match line {
+        Colour::Plain(reported) => problem(*reported).unwrap_or_default().to_owned(),
+        Colour::LooksLikeHdr10 => tr(
+            "This game’s picture looks like HDR10, but Windows doesn’t say so. If colors look washed out, read it as HDR10. If they look wrong afterwards, undo it.",
+        )
+        .to_owned(),
+        Colour::ReadAsHdr10 => tr(
+            "The PC reads this game’s picture as HDR10 for this stream. If colors look wrong now, undo it.",
+        )
+        .to_owned(),
+        Colour::CanPlayOn(display) => trf(
+            "This game only offers HDR on a real HDR display, not on the virtual one you see now. The PC can play it on {} from its next start.",
+            &[display],
+        ),
+        Colour::PlayOnNeedsHostControl(display) => trf(
+            "This game only offers HDR on a real HDR display, not on the virtual one you see now. To play it on {}, turn on Host control for this device in the PC’s web UI.",
+            &[display],
+        ),
+        Colour::PlayOnIsTheOwners(display) => trf(
+            "This game only offers HDR on a real HDR display, not on the virtual one you see now. The device that started the stream can have the PC play it on {} from its next start.",
+            &[display],
+        ),
+        Colour::PlaysOnHdrDisplay => tr(
+            "From its next start, the PC plays this game on its HDR display. This is saved for the game.",
+        )
+        .to_owned(),
+    }
+}
+
+/// The button right at [`colour`]'s text; None for a line without one.
+pub fn colour_button(line: &Colour) -> Option<String> {
+    Some(match line {
+        Colour::LooksLikeHdr10 => tr("Read as HDR10").to_owned(),
+        Colour::CanPlayOn(display) => trf("Play on {} next time", &[display]),
+        Colour::ReadAsHdr10 | Colour::PlaysOnHdrDisplay => tr("Undo").to_owned(),
+        Colour::Plain(_) | Colour::PlayOnNeedsHostControl(_) | Colour::PlayOnIsTheOwners(_) => {
+            return None;
+        }
     })
 }
 
