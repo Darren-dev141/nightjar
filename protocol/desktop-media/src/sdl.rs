@@ -1272,12 +1272,11 @@ fn encode_screenshot(captured: CapturedScreenshot, path: &Path) -> Result<PathBu
     }
     image::save_buffer(path, &pixels, width, height, image::ColorType::Rgba8)
         .map_err(|e| e.to_string())?;
-    if managed_screenshot(path)
+    if !KEEPS_ALL_SCREENSHOTS
+        && managed_screenshot(path)
         && let Some(dir) = path.parent()
     {
-        if !KEEPS_ALL_SCREENSHOTS {
-            trim_screenshots(dir);
-        }
+        trim_screenshots(dir);
     }
     Ok(path.to_path_buf())
 }

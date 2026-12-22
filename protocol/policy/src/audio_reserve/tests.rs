@@ -123,7 +123,7 @@ fn stream(seconds: i64, link: &Link) -> Vec<Packet> {
     }
     let mut out = Vec::new();
     let mut released = 0;
-    for (n, block) in sent.chunks_exact(4).enumerate() {
+    for (n, block) in sent.as_chunks::<4>().0.iter().enumerate() {
         let came: [bool; 6] = std::array::from_fn(|_| random.next() >= link.loss);
         // The block is whole with any four of its six; the parity leaves with the last packet.
         let repaired = (0..6)

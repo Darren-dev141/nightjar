@@ -5,7 +5,7 @@
 use egui::{Color32, CornerRadius, Painter, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
 const DARK: Color32 = Color32::from_black_alpha(0x80);
-const LIGHT: Color32 = Color32::from_white_alpha(0xF2);
+const LIGHT: Color32 = Color32::from_rgba_premultiplied(0xF2, 0xF2, 0xF2, 0xF2);
 const LINE: f32 = 1.5;
 
 /// Draws the frame of the lens at `lens`, whose close button's target is `close`.

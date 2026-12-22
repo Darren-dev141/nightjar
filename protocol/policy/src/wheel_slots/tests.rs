@@ -85,7 +85,7 @@ fn an_unknown_or_missing_text_keeps_that_places_usual_action() {
     }
     for unreadable in [
         "{\"version\":2}".to_owned(),
-        vec!["none"; 9].join(","),
+        ["none"; 9].join(","),
         "x".repeat(MAX_BYTES + 1),
     ] {
         assert_eq!(Wheel::parse(&unreadable), Wheel::default());

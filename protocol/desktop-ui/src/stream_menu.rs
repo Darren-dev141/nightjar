@@ -341,7 +341,7 @@ pub fn icon(id: &str) -> Icon {
         "party_mix" => Icon::Speaker,
         "disconnect" | "quit_game" => Icon::Leave,
         "overlay_page" => Icon::Pulse,
-        "video_output" | "zoom" => Icon::Screen,
+        "zoom" => Icon::Screen,
         _ => Icon::More,
     }
 }
