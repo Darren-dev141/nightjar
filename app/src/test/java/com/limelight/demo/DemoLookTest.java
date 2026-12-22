@@ -37,8 +37,8 @@ public class DemoLookTest {
         try (var screen = org.robolectric.Robolectric.buildActivity(DemoConnecting.class, intent).setup()) {
             android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
             CharSequence message = ((android.widget.TextView) dialog.findViewById(R.id.conn_error_message)).getText();
-            assertTrue(message.toString(), message.toString().startsWith("Stream konnte nicht starten"));
-            assertTrue(message.toString(), message.toString().contains("Fehlercode: 5031"));
+            assertTrue(message.toString(), message.toString().startsWith("Der PC hat geantwortet"));
+            assertTrue(message.toString(), message.toString().endsWith("UDP 47999"));
         }
         assertFalse(DemoConsole.PAIRING_DEVICE, DemoConsole.PAIRING_DEVICE.contains("Fold"));
     }
