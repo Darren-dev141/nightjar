@@ -352,13 +352,14 @@ impl World {
 
     /// What the control thread does with something new: a transition's message goes alone.
     fn send_new(&mut self) {
-        if self.link.enet && self.link.direct && self.sender.left_in_messages() {
+        let follows = self.sender.copies_follow();
+        if !self.link.enet || !self.link.direct || !self.sender.left_in_messages() {
+            self.send_direct();
+        } else if !follows {
             let wait = self.sender.repeat_after_ms().expect("a copy follows");
             // The timer of the datagram before counts no more.
             self.seq += 1;
             self.at(self.now + u64::from(wait) * 1000, Event::Repeat(self.seq));
-        } else {
-            self.send_direct();
         }
     }
 
@@ -563,46 +564,35 @@ fn most_datagrams_make_the_host_current() {
     assert!(world.checked > 600, "{} of {}", world.checked, world.seq);
 }
 
-/// The first datagram of a press waits only while its message is all the host can lack.
 #[test]
-fn a_press_leaves_alone_unless_an_earlier_one_is_still_unconfirmed() {
+fn a_transitions_message_leaves_alone_and_two_copies_follow_soon() {
     let mut sender = Sender::default();
     let (mut message, mut body) = (Vec::new(), Vec::new());
-    let pad = |buttons| pad_packet(0, Pad { buttons, stick: 0 });
-    // A stick report the host has not confirmed is nothing a press waits for.
-    assert!(sender.state(
-        GAMEPAD,
-        &pad_packet(
-            0,
-            Pad {
-                buttons: 0,
-                stick: 9
-            }
-        ),
-        true
-    ));
+    // A stick report has no message.
+    let stick = Pad {
+        buttons: 0,
+        stick: 9,
+    };
+    assert!(sender.state(GAMEPAD, &pad_packet(0, stick), true));
     assert!(!sender.left_in_messages());
     assert!(sender.write(1, &mut body));
-    // Two events of one pass share ENet's datagram.
-    assert!(sender.transition(GAMEPAD, &pad(1), &mut message));
+    assert!(!sender.left_in_messages(), "nothing new");
     assert!(sender.transition(KEYBOARD, &key_packet(65, true), &mut message));
     assert!(sender.left_in_messages());
-    assert!(!sender.left_in_messages(), "nothing new");
     let mut waits = Vec::new();
     for seq in 2..5 {
         waits.extend(sender.repeat_after_ms());
+        assert_eq!(sender.copies_follow(), seq < 4);
         assert!(sender.write(seq, &mut body));
-        assert_eq!(body[0], 2);
+        assert_eq!(body[0], 1);
     }
     assert_eq!(waits, [FIRST_COPY_MS, FIRST_COPY_MS, 4]);
-    // The host may still wait for those, so the release's datagram goes with its message.
-    assert!(sender.transition(GAMEPAD, &pad(0), &mut message));
-    assert!(!sender.left_in_messages());
-    assert!(sender.write(5, &mut body));
-    assert_eq!((body[0], sender.repeat_after_ms()), (3, Some(4)));
-    sender.confirmed(5);
-    assert!(sender.transition(GAMEPAD, &pad(1), &mut message));
+    // Another one, although the first is unconfirmed.
+    assert!(sender.transition(KEYBOARD, &key_packet(66, true), &mut message));
     assert!(sender.left_in_messages());
+    assert_eq!(sender.repeat_after_ms(), Some(FIRST_COPY_MS));
+    assert!(sender.write(5, &mut body));
+    assert_eq!(body[0], 2);
 }
 
 #[test]

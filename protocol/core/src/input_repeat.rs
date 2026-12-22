@@ -304,9 +304,6 @@ pub struct Sender {
     fresh: bool,
     /// Datagrams since then.
     repeats: u32,
-    /// Every transition in the log came since the last datagram: their messages are the first
-    /// copies on their way, not behind ones the host may still wait for.
-    alone: bool,
     /// Copies still to come [`FIRST_COPY_MS`] apart.
     early: u8,
     scratch: Vec<u8>,
@@ -324,7 +321,6 @@ impl Default for Sender {
             total_since: 0,
             fresh: false,
             repeats: 0,
-            alone: false,
             early: 0,
             scratch: Vec::with_capacity(MAX_LOGGED_ENTRY),
         }
@@ -339,7 +335,6 @@ impl Sender {
         if slot >= CHANNELS || packet.is_empty() || packet.len() > MAX_EVENT_BYTES {
             return false;
         }
-        self.alone = self.log.is_empty() || self.alone && self.fresh;
         self.counts[slot] += 1;
         let number = self.counts[slot];
         let entry = Entry {
@@ -452,11 +447,15 @@ impl Sender {
         self.fresh
     }
 
-    /// The messages of the new transitions just left. True if they do for now, and the first
-    /// datagram waits for [`Self::repeat_after_ms`]; false if it must go at once, because the
-    /// host may lack an earlier transition too.
+    /// Whether the first copies of a transition are still to come.
+    pub fn copies_follow(&self) -> bool {
+        self.early != 0
+    }
+
+    /// The messages of the new transitions just left, so their copies can wait for
+    /// [`Self::repeat_after_ms`]. False when there are none: what is new needs a datagram.
     pub fn left_in_messages(&mut self) -> bool {
-        if !self.fresh || !self.alone || self.log.is_empty() {
+        if !self.fresh || self.log.is_empty() {
             return false;
         }
         self.fresh = false;
@@ -469,7 +468,7 @@ impl Sender {
     /// None with nothing to repeat.
     pub fn repeat_after_ms(&self) -> Option<u32> {
         self.pending().then(|| {
-            if self.early != 0 && !self.log.is_empty() {
+            if self.copies_follow() {
                 FIRST_COPY_MS
             } else {
                 repeat_after_ms(self.repeats, !self.log.is_empty())
@@ -546,6 +545,9 @@ impl Sender {
         let held = |since: u32| since != 0 && since <= seq;
         while self.log.front().is_some_and(|logged| held(logged.since)) {
             self.log.pop_front();
+        }
+        if self.log.is_empty() {
+            self.early = 0;
         }
         self.states.retain(|state| !held(state.since));
         if held(self.total_since) {

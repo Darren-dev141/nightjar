@@ -233,9 +233,14 @@ impl InputQueue {
     /// Returns when to call again.
     pub(crate) fn poll_repeat(&mut self, now: Instant, messages_left: bool) -> Option<Instant> {
         let repeat = self.repeat.as_mut()?;
-        if messages_left && repeat.sender.left_in_messages() {
-            repeat.last = Some(now);
-            repeat.refused = false;
+        // A press right after another goes along with that one's copies.
+        let follows = repeat.sender.copies_follow();
+        let due = follows && repeat.due().is_none_or(|due| now >= due);
+        if messages_left && !due && repeat.sender.left_in_messages() {
+            if !follows {
+                repeat.last = Some(now);
+                repeat.refused = false;
+            }
         } else if repeat.sender.pending()
             && (repeat.sender.fresh() || repeat.due().is_none_or(|due| now >= due))
         {

@@ -169,6 +169,49 @@ fn a_press_is_repeated_until_the_host_confirms_it() {
     assert!(pc.nothing_more());
 }
 
+/// A button and a trigger pulled with it come as two events a moment apart. Neither gets a
+/// datagram right behind it, and the first one's copy does not wait any longer.
+#[test]
+fn two_presses_together_leave_as_one_packet_each() {
+    let (mut q, mut pc) = pair(12, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+    let t0 = Instant::now();
+    let ms = Duration::from_millis;
+    let mut out = Vec::new();
+    send_pad(&mut q, 0x1000, 0);
+    q.poll(t0, false, &mut out);
+    assert_eq!(q.poll_repeat(t0, true), Some(t0 + ms(2)));
+    send_pad(&mut q, 0x3000, 0);
+    q.poll(t0 + ms(1), false, &mut out);
+    assert_eq!(q.poll_repeat(t0 + ms(1), true), Some(t0 + ms(2)));
+    assert!(pc.nothing_more());
+    // A third one at the very moment does not put the copy off, or a drum roll had none.
+    send_pad(&mut q, 0x7000, 0);
+    q.poll(t0 + ms(2), false, &mut out);
+    assert!(q.poll_repeat(t0 + ms(2), true).is_some());
+    let datagram = pc.next().unwrap();
+    assert_eq!(
+        pc.direct(datagram),
+        [pad(0x1000, 0), pad(0x3000, 0), pad(0x7000, 0)]
+    );
+    assert!(q.poll_repeat(t0 + ms(4), true).is_some());
+    let _lost = pc.next().unwrap();
+    // Later, with those still unconfirmed, a press leaves alone all the same.
+    send_pad(&mut q, 0, 0);
+    q.poll(t0 + ms(6), false, &mut out);
+    assert_eq!(q.poll_repeat(t0 + ms(6), true), Some(t0 + ms(8)));
+    assert!(pc.nothing_more());
+    // And so does the next after a confirmation that came between the two copies.
+    assert!(q.poll_repeat(t0 + ms(8), true).is_some());
+    let datagram = pc.next().unwrap();
+    assert_eq!(pc.direct(datagram), [pad(0, 0)]);
+    q.repeat_confirmed(pc.receiver.confirmed());
+    assert!(!q.has_work());
+    send_pad(&mut q, 0x1000, 0);
+    q.poll(t0 + ms(60), false, &mut out);
+    assert_eq!(q.poll_repeat(t0 + ms(60), true), Some(t0 + ms(62)));
+    assert!(pc.nothing_more());
+}
+
 /// ENet's window is full, so the message waits there: only a datagram can bring the press now.
 #[test]
 fn a_press_enet_holds_back_leaves_in_a_datagram_at_once() {
