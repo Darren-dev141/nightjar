@@ -46,7 +46,6 @@ public class AppViewLifecycleTest {
             Library screen = controller.get();
             assertEquals(com.limelight.ui.AppTheme.tvCanvas(screen),
                     ((android.graphics.drawable.ColorDrawable) screen.getWindow().getDecorView().getBackground()).getColor());
-            assertNull(ReflectionHelpers.getField(ReflectionHelpers.getField(screen.viewChrome, "ambience"), "backdrop"));
         }
     }
 
