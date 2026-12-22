@@ -1009,7 +1009,7 @@ final class MediaCodecFramePresenter {
             // The epoch-0 branch above is reached before this, so that fallback is never shifted.
             long shiftedNs = AvSyncOffset.shiftedPresentationNs(presentationTimeNs);
             r.videoDecoder.releaseOutputBuffer(index, current == null ? shiftedNs :
-                    current.drawsFrameWarp() ? current.releaseFrame(shiftedNs, r.vulkanHelper.frameWarpPtsUs(index)) :
+                    current.needsPts() ? current.releaseFrame(shiftedNs, r.vulkanHelper.frameWarpPtsUs(index)) :
                             current.releaseFrame(shiftedNs));
         }
     }

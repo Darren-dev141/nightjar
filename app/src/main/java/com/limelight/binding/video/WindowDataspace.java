@@ -107,13 +107,14 @@ public final class WindowDataspace {
         return new Probe(nativeProbe(surface, BT2020_HLG, detail), detail);
     }
 
-    private static synchronized boolean load() {
+    /** Loads libwindow-dataspace, which also holds PackedHdr10Plus's native side. */
+    static synchronized boolean load() {
         if (loaded == null) {
             try {
                 System.loadLibrary("window-dataspace");
                 loaded = true;
             } catch (UnsatisfiedLinkError e) {
-                LimeLog.severe("Window dataspace probe unavailable: " + e.getMessage());
+                LimeLog.severe("libwindow-dataspace unavailable: " + e.getMessage());
                 loaded = false;
             }
         }

@@ -54,13 +54,14 @@ public abstract class VideoDecoderRenderer {
 
     /**
      * {@code hdrFormat} as the engine is asked for it: with HdrFormatPolicy.DV_81_FULL_RANGE
-     * beside it when this renderer takes that Dolby Vision stream full range.
+     * beside it when this renderer takes that Dolby Vision stream full range, and with
+     * PACKED_HDR10_PLUS when it takes HDR10+ with packed 4:4:4.
      */
     public int hdrFormatRequest(int hdrFormat) { return hdrFormat; }
 
     /**
      * What this stream's ANNOUNCE asked for (0 for stock HDR10), DV_81_FULL_RANGE beside a full-range
-     * Dolby Vision stream, set right before setup.
+     * Dolby Vision stream and PACKED_HDR10_PLUS beside packed 4:4:4 with HDR10+, set right before setup.
      */
     public void setAnnouncedHdrFormat(int format) {}
 

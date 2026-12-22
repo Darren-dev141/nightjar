@@ -355,4 +355,55 @@ public class MediaCodecDirectHdr10PlusTest {
             assertEquals("hdr10+ direct (sei/param/profile/out)", MediaCodecOverlayReport.describeDirectHdr10Plus(renderer));
         }
     }
+
+    @Test
+    public void packedFullChromaAsksForHdr10PlusOnlyWhereItCanBeShown() {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            setDisplayHdrTypes(activity.get(),
+                    Display.HdrCapabilities.HDR_TYPE_HDR10, Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS);
+            MediaCodecDecoderRenderer renderer = createRenderer(activity.get(), HdrFormatChoice.AUTO);
+            assertEquals(0, renderer.hdrFormatRequest(0));
+            renderer.setPacked444(true);
+            assertEquals(HdrFormatPolicy.PACKED_HDR10_PLUS, renderer.hdrFormatRequest(0));
+            assertEquals(HdrFormatPolicy.PQ | HdrFormatPolicy.PACKED_HDR10_PLUS,
+                    renderer.hdrFormatRequest(HdrFormatPolicy.PQ));
+            // 10-bit SDR has no HDR metadata.
+            renderer.setSdr10Requested(true);
+            assertEquals(0, renderer.hdrFormatRequest(0));
+
+            MediaCodecDecoderRenderer hdr10Only = createRenderer(activity.get(), HdrFormatChoice.HDR10);
+            hdr10Only.setPacked444(true);
+            assertEquals(0, hdr10Only.hdrFormatRequest(0));
+
+            setDisplayHdrTypes(activity.get(), Display.HdrCapabilities.HDR_TYPE_HDR10);
+            MediaCodecDecoderRenderer plainScreen = createRenderer(activity.get(), HdrFormatChoice.AUTO);
+            plainScreen.setPacked444(true);
+            assertEquals(0, plainScreen.hdrFormatRequest(0));
+
+            // The engine's answer is a flag beside the format, never part of it.
+            renderer.setAnnouncedHdrFormat(HdrFormatPolicy.PQ | HdrFormatPolicy.PACKED_HDR10_PLUS);
+            assertEquals(HdrFormatPolicy.PQ, renderer.getAnnouncedHdrFormat());
+            assertTrue(renderer.packedHdr10Plus);
+            renderer.setAnnouncedHdrFormat(0);
+            assertFalse(renderer.packedHdr10Plus);
+        }
+    }
+
+    @Test
+    public void aPackedFramesHdr10PlusIsTakenFromItsDecoder() {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            MediaCodecDecoderRenderer renderer = createRenderer(activity.get(), HdrFormatChoice.AUTO);
+            ReflectionHelpers.setField(renderer, "videoFormat", MoonBridge.VIDEO_FORMAT_H265_MAIN10);
+            byte[] au = hevcAuWithHdr10Plus(HDR10_PLUS_T35_A);
+            int[] unit = renderer.vulkanHelper.takePackedHdr10Plus(1000, null, au, au.length);
+            assertEquals(0, unit[0]);
+            assertEquals("the slice is all that is left", 6, HdrBitstream.putLength(au.length, unit));
+            byte[] slice = java.util.Arrays.copyOfRange(au, au.length - 6, au.length);
+            assertNull(renderer.vulkanHelper.takePackedHdr10Plus(2000, null, slice, slice.length));
+
+            ReflectionHelpers.setField(renderer, "videoFormat", MoonBridge.VIDEO_FORMAT_AV1_MAIN10);
+            byte[] tu = av1TuWithHdr10Plus(HDR10_PLUS_T35_B);
+            assertNotNull(renderer.vulkanHelper.takePackedHdr10Plus(3000, null, tu, tu.length));
+        }
+    }
 }

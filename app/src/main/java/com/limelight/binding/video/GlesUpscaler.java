@@ -43,6 +43,8 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     private final boolean stretch;
     private boolean hdr;
     private byte[] hdrMetadata;
+    // Set before the first frame, for a packed stream asked for with HDR10+; null otherwise.
+    private volatile PackedHdr10Plus hdr10Plus;
     private final UpscalingFrameQueue frames = new UpscalingFrameQueue();
     private final long[] frame = new long[4];
     private final float[] transform = new float[16];
@@ -238,9 +240,23 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         return frames.release(System.nanoTime(), targetNs);
     }
 
-    /** As releaseFrame(long), with the decoder's presentation time of the frame for Frame Warp. */
+    /** As releaseFrame(long), with the decoder's presentation time of the frame, where {@link #needsPts}. */
     long releaseFrame(long targetNs, long ptsUs) {
         return frames.release(System.nanoTime(), targetNs, ptsUs);
+    }
+
+    /** Whether drawing looks something up by the frame's presentation time: Frame Warp's shift, HDR10+. */
+    boolean needsPts() {
+        return frameWarp || hdr10Plus != null;
+    }
+
+    /** Hands each frame's HDR10+ to the output window; called before the first frame, closed with this. */
+    void setHdr10Plus(PackedHdr10Plus metadata) {
+        hdr10Plus = metadata;
+    }
+
+    PackedHdr10Plus hdr10Plus() {
+        return hdr10Plus;
     }
 
     /** Whether this presenter draws Frame Warp. */
@@ -1007,7 +1023,7 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         }
     }
 
-    /** Draws the latched picture and presents it at presentNs; ptsUs is its decoder time, for Frame Warp. */
+    /** Draws the latched picture and presents it at presentNs; ptsUs is its decoder time ({@link #needsPts}). */
     private void render(long ptsUs, long presentNs) {
         boolean checkErrors = BuildConfig.DEBUG || ++drawnFrames % ERROR_CHECK_INTERVAL == 0;
         drawUpscaled(ptsUs, checkErrors);
@@ -1015,6 +1031,9 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         require(fence != 0, "GPU completion fence");
         require(EGLExt.eglPresentationTimeANDROID(display, window, presentNs), "EGL presentation time");
         if (frameWarp) lastTargetNs = presentNs > 0 ? presentNs : System.nanoTime();
+        PackedHdr10Plus metadata = hdr10Plus;
+        // The LUT changes the PQ values HDR10+ describes, as in VulkanRenderer::passHdr10Plus.
+        if (metadata != null) metadata.present(ptsUs, hdr && !colorLutActive);
         require(EGL14.eglSwapBuffers(display, window), "EGL swap");
         submitDurationNs = System.nanoTime() - gpuStartNs;
         // Pipeline fence retirement 1 frame deep; fallback timer retires static frames before STALL_LIMIT_NS.
@@ -1176,6 +1195,7 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             if (choreographer != null) choreographer.removeFrameCallback(warpRefresh);
             if (inputSurface != null) inputSurface.release();
             if (texture != null) texture.release();
+            if (hdr10Plus != null) hdr10Plus.close();
             if (display != EGL14.EGL_NO_DISPLAY) {
                 if (fence != 0) GLES30.glDeleteSync(fence);
                 // The context owns the programs, textures and framebuffer.
