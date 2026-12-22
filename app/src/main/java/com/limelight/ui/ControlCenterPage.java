@@ -197,6 +197,19 @@ final class ControlCenterPage {
 
     /** A row: its name, a value at its end, the controller button that opens it, a chevron. */
     MenuRow addStatusRow(LinearLayout group, CharSequence label, CharSequence value, String hotkey) {
+        MenuRow row = row(group, label, value, hotkey);
+        claim(row);
+        return row;
+    }
+
+    /** A row that acts where it stands and shows only at times, so never the one D-pad focus starts on. */
+    MenuRow addPassingRow() {
+        MenuRow row = row(content, "", null, null);
+        row.setActs();
+        return row;
+    }
+
+    private MenuRow row(LinearLayout group, CharSequence label, CharSequence value, String hotkey) {
         MenuRow row = new MenuRow(context, label, value);
         row.setHotkey(hotkey, capsShown);
         row.setInsets(spacing / 2, spacing / 2);
@@ -204,7 +217,6 @@ final class ControlCenterPage {
         row.setMinimumHeight(Math.max(row.getMinimumHeight(),
                 context.getResources().getDimensionPixelSize(R.dimen.nj_size_touch_min)));
         group.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        claim(row);
         return row;
     }
 

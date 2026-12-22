@@ -53,7 +53,8 @@ final class StreamMenuModulePage {
     private StepSlider bitrateSlider, volumeSlider;
     private TextView bitrateShown, volumeShown, audioNote, launchNotice, encoderLoad, dvrSaveNote, dvrRecordNote;
     private String hostUpdateShown;
-    private MenuRow bitrateRow, monitorSwitchRow;
+    private MenuRow bitrateRow, monitorSwitchRow, startBitrate;
+    private java.util.function.Supplier<CharSequence> startBitrateText;
     private TileGrid.Tile streamMuteCard, privacyCurtainCard;
     // What Clips shows of Instant Replay's state; null on another page.
     private String dvrShown;
@@ -76,7 +77,8 @@ final class StreamMenuModulePage {
         bitrateSlider = volumeSlider = null;
         bitrateShown = volumeShown = audioNote = launchNotice = encoderLoad = dvrSaveNote = dvrRecordNote = null;
         hostUpdateShown = null;
-        bitrateRow = monitorSwitchRow = null;
+        bitrateRow = monitorSwitchRow = startBitrate = null;
+        startBitrateText = null;
         streamMuteCard = privacyCurtainCard = null;
         dvrShown = null;
         padPresetRowShown = false;
@@ -95,6 +97,11 @@ final class StreamMenuModulePage {
 
     StepSlider bitrateSlider() {
         return bitrateSlider;
+    }
+
+    /** The row under the slider for a bitrate the player set, gone without one; null on a page without the slider. */
+    MaterialButton startBitrateRow() {
+        return startBitrate;
     }
 
     StepSlider volumeSlider() {
@@ -336,6 +343,26 @@ final class StreamMenuModulePage {
         shown[0] = view.addSliderCard(activity.getString(R.string.stream_bitrate), BitrateSlider.text(activity, o.bitrateKbps), bitrateSlider);
         bitrateShown = shown[0];
         bitrateSlider.setEnabled(!o.bitrateWaiting);
+        if (o.startBitrateText == null || o.startBitrateKeep == null) return;
+        startBitrateText = o.startBitrateText;
+        startBitrate = view.addPassingRow();
+        startBitrate.setOnClickListener(pressed -> {
+            o.startBitrateKeep.run();
+            showStartBitrate();
+        });
+        showStartBitrate();
+    }
+
+    /** Pressed, the row stays and says what it did, so the focus keeps its place. */
+    void showStartBitrate() {
+        if (startBitrate == null) return;
+        CharSequence text = startBitrateText.get();
+        if (text == null && startBitrate.hasFocus() && bitrateSlider != null) bitrateSlider.requestFocus();
+        startBitrate.setVisibility(text == null ? View.GONE : View.VISIBLE);
+        if (text == null || android.text.TextUtils.equals(text, startBitrate.getText())) return;
+        startBitrate.setText(text);
+        // What the row says aloud follows its words.
+        startBitrate.setValue(null);
     }
 
     private void addVolumeSlider(Options o) {

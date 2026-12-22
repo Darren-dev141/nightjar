@@ -1117,4 +1117,6 @@
     <string name="tag_unused_fast_vsync_rate">ストリームと画面のレート一致が必要</string>
     <string name="stream_ended_by_pc_error">PC がエラーでストリームを終了しました（%1$s）。PC の画面とストリーミングアプリを確認してから、もう一度接続してください。</string>
     <string name="library_unpaired">%1$s はこのデバイスを認識しなくなりました。ゲームを表示するには、もう一度ペアリングしてください。</string>
+    <string name="stream_bitrate_keep">今後はこのビットレートで開始</string>
+    <string name="stream_bitrate_kept">次のストリームは %1$s で開始します</string>
 </resources>

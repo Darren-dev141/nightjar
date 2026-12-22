@@ -16,6 +16,8 @@ import android.os.Build;
 import android.preference.PreferenceManager;
 import android.util.DisplayMetrics;
 import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import com.limelight.R;
 import com.limelight.nvstream.http.NvApp;
@@ -42,7 +44,9 @@ import java.util.concurrent.TimeUnit;
 /**
  * Draws what stands around and over a stream to PNGs, in the app's typeface. Set NIGHTJAR_PREVIEW_OUTPUT to a directory with a
  * scenes.txt. Each line names states, devices, looks, languages, font sizes and the picture behind, and gives one PNG for every
- * combination: {@code connecting,start phone,tv dark,day en,de 1,2 wide}. A state {@code cc-picture} is that module of the Control Center.
+ * combination: {@code connecting,start phone,tv dark,day en,de 1,2 wide}. A state {@code cc-picture} is that module of the Control
+ * Center, {@code cc-shortcuts} and {@code cc-overlay} are pages of it, {@code stats-detailed} is that style of the stats,
+ * {@code stats-dialog} what sets them up, and {@code wheel} the quick wheel.
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -104,7 +108,8 @@ public class OverlayShotsTest {
         boolean pad = form.equals("handheld") || form.equals("low");
         InputSource.remember(form.equals("tv") ? InputSource.REMOTE : pad ? InputSource.PAD : InputSource.NONE);
         try (var controller = Robolectric.buildActivity(ConnectingScreenTest.Stream.class).setup().visible()) {
-            if (state.startsWith("cc-")) controlCenter(controller.get(), name, state.substring(3), pad);
+            if (state.startsWith("stats-") || state.equals("wheel")) stats(controller.get(), name, state, form);
+            else if (state.startsWith("cc-")) controlCenter(controller.get(), name, state.substring(3), pad);
             else connecting(controller.get(), name, state);
         }
         ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
@@ -217,25 +222,92 @@ public class OverlayShotsTest {
             state.gates = java.util.Collections.singleton("stream_dvr");
             state.dvr = new StreamMenuDvrSection(activity, (id, op, secs) -> true, text -> { }, () -> 0);
             state.quickSuspendOffered = state.quickSuspendPaused = true;
+            state.startBitrateText = () -> activity.getString(R.string.stream_bitrate_keep);
+            state.startBitrateKeep = () -> { };
             StreamMenu menu = ControlCenterTest.open(activity, state, new ArrayList<>(), null);
             ControlCenterTest.layOut(activity, menu);
-            menu.select(module);
+            if (module.equals("shortcuts")) menu.reveal(StreamMenu.Item.SHORTCUTS).performClick();
+            else if (module.equals("overlay")) menu.reveal(StreamMenu.Item.OVERLAY_PAGE).performClick();
+            else menu.select(module);
             ControlCenterTest.layOut(activity, menu);
+            if (pad || name.contains("-tv-")) {
+                ControlCenterTest.byKeys(menu.sheet().panel());
+                menu.sheet().focusFirstAction();
+            }
             if (parts.length > 1) {
                 menu.sheet().page().scroll().scrollTo(0, Math.round(Integer.parseInt(parts[1]) * activity.getResources().getDisplayMetrics().density));
             }
             settle();
-            DisplayMetrics size = activity.getResources().getDisplayMetrics();
-            Bitmap bitmap = Bitmap.createBitmap(size.widthPixels, size.heightPixels, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
-            canvas.drawBitmap(behind(size.widthPixels, size.heightPixels), 0, 0, null);
-            menu.sheet().getWindow().getDecorView().draw(canvas);
-            try (FileOutputStream out = new FileOutputStream(new File(directory, name + ".png"))) {
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
-            }
+            save(menu.sheet().getWindow().getDecorView(), name);
             menu.sheet().dismiss();
         } finally {
             ControlCenterTest.forgetDevice();
+        }
+    }
+
+    /** The stream's own window with the stats and its notices, or what sets the stats up. */
+    private void stats(Activity activity, String name, String state, String form) throws Exception {
+        activity.setTheme(R.style.StreamTheme);
+        AppTheme.applyFace(activity);
+        DisplayMetrics size = activity.getResources().getDisplayMetrics();
+        if (state.equals("stats-dialog")) {
+            var dialog = PerformanceHudDialog.create(activity, com.limelight.binding.video.PerformanceHudConfig.defaults(), config -> { });
+            dialog.show();
+            settle();
+            ScreenShots.capture(activity, dialog, size.widthPixels, size.heightPixels, new File(directory, name + ".png"));
+            dialog.dismiss();
+            return;
+        }
+        FrameLayout window = new FrameLayout(activity);
+        activity.getLayoutInflater().inflate(R.layout.activity_game, window);
+        // The video itself: the picture behind.
+        window.findViewById(R.id.surfaceView).setVisibility(View.GONE);
+        TextView first = window.findViewById(R.id.performanceOverlay), second = window.findViewById(R.id.performanceOverlayColumn2);
+        View panel = window.findViewById(R.id.performanceOverlayScroll);
+        TextView hint = window.findViewById(R.id.streamMenuHint), notice = window.findViewById(R.id.notificationOverlay);
+        StreamGlass.dressHud(panel, hint, notice);
+        if (state.equals("wheel")) {
+            RadialQuickWheelView wheel = window.findViewById(R.id.radialQuickWheel);
+            wheel.setVisibility(View.VISIBLE);
+            wheel.setSelectedSector(2);
+        } else {
+            var style = com.limelight.binding.video.PerformanceHudConfig.Style.parse(state.substring(6));
+            boolean line = style.ordinal() < 2;
+            CharSequence text = com.limelight.binding.video.PerformanceHudConfig.defaults().withStyle(style).format(activity,
+                    new com.limelight.binding.video.PerformanceHudConfig.Snapshot("1920x1080 · 120 FPS · HEVC", 119.9f, 119.9f, 120, 120, 38.4f,
+                            41, .1f, 6, 1, 2.1f, 2.6f, 1.6f, 4.1f, false, null, null, 0), null, "84%", "20:15");
+            if (state.equals("stats-graph")) {
+                line = false;
+                text = "1920x1080 · 120 FPS · HEVC\nNetwork: 6 ms\n\nFrame pacing\n▁▂▁▃▁▁▂▅▁▁.▂▁▁▃▁▁▇▁▁▂▁▁▁▂▁▁▃▁▁▁▂";
+            }
+            panel.setVisibility(View.VISIBLE);
+            StatsPanel.pad(panel, style.ordinal() == 0, first, second);
+            StatsPanel.face(line, style.ordinal() == 3, first, second);
+            StatsPanel.opacity(panel, 1f, 1f, false, first, second);
+            hint.setText(StreamMenuHint.text(activity, form.equals("tv") ? StreamMenuHint.Back.REMOTE : StreamMenuHint.Back.GESTURE, true,
+                    "Ctrl + Alt + Shift + Tab"));
+            hint.setVisibility(line ? View.VISIBLE : View.GONE);
+            ((FrameLayout.LayoutParams) hint.getLayoutParams()).topMargin = Math.round(64 * size.density);
+            notice.setText(R.string.slow_connection_msg);
+            notice.setVisibility(View.VISIBLE);
+            ((FrameLayout.LayoutParams) notice.getLayoutParams()).topMargin = Math.round(180 * size.density);
+            OverlayFit.show(first, second, panel, text, style.ordinal() == 0 ? 10 : line ? 13 : 12, !line, false);
+        }
+        window.measure(View.MeasureSpec.makeMeasureSpec(size.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(size.heightPixels, View.MeasureSpec.EXACTLY));
+        window.layout(0, 0, size.widthPixels, size.heightPixels);
+        save(window, name);
+    }
+
+    /** {@code window} over the picture behind. */
+    private void save(View window, String name) throws Exception {
+        DisplayMetrics size = window.getResources().getDisplayMetrics();
+        Bitmap bitmap = Bitmap.createBitmap(size.widthPixels, size.heightPixels, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.drawBitmap(behind(size.widthPixels, size.heightPixels), 0, 0, null);
+        window.draw(canvas);
+        try (FileOutputStream out = new FileOutputStream(new File(directory, name + ".png"))) {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
         }
     }
 

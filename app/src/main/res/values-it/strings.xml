@@ -1119,4 +1119,6 @@
     <string name="tag_unused_fast_vsync_rate">Richiede FPS dello stream e schermo uguali</string>
     <string name="stream_ended_by_pc_error">Il PC ha terminato lo stream con un errore (%1$s). Controlla lo schermo del PC e la sua app di streaming, poi riconnettiti.</string>
     <string name="library_unpaired">%1$s non riconosce più questo dispositivo. Associalo di nuovo per vedere i giochi.</string>
+    <string name="stream_bitrate_keep">D’ora in poi avvia con questo bitrate</string>
+    <string name="stream_bitrate_kept">Il prossimo stream si avvia con %1$s</string>
 </resources>

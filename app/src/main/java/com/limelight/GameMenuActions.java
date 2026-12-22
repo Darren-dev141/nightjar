@@ -147,6 +147,11 @@ final class GameMenuActions {
         if (streamMenuSheet != null) streamMenuSheet.showBitrate(kbps, usable);
     }
 
+    /** The player's bitrate was applied: an open menu offers to keep it. */
+    void showStartBitrate() {
+        if (streamMenuSheet != null) streamMenuSheet.showStartBitrate();
+    }
+
     /** Toggles host microphone mute when triggered from the radial quick wheel. */
     void toggleMicrophoneMuteFromWheel() {
         hostActions.toggleMicrophoneMute();
@@ -321,6 +326,8 @@ final class GameMenuActions {
         options.bitratePyroWave = game.decoderRenderer != null
                 && (game.decoderRenderer.getActiveVideoFormat() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
         options.bitrateChange = game.adaptation::applyBitrateFromMenu;
+        options.startBitrateText = game.adaptation::startBitrateText;
+        options.startBitrateKeep = game.adaptation::keepStartBitrate;
         options.bitrateWaiting = game.adaptation.bitrateWaiting();
         options.canSendInput = game.conn.canSendInput();
         options.nativeHostControl = game.conn.hasNativeHostControl();

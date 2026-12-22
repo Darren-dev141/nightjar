@@ -1123,4 +1123,6 @@
     <string name="tag_unused_fast_vsync_rate">Потрібен збіг FPS потоку та частоти екрана</string>
     <string name="stream_ended_by_pc_error">ПК завершив трансляцію з помилкою (%1$s). Перевірте екран ПК і його застосунок для трансляції, потім підключіться знову.</string>
     <string name="library_unpaired">%1$s більше не впізнає цей пристрій. Створіть пару знову, щоб побачити ігри.</string>
+    <string name="stream_bitrate_keep">Відтепер починати з цим бітрейтом</string>
+    <string name="stream_bitrate_kept">Наступна трансляція почнеться з %1$s</string>
 </resources>

@@ -2,6 +2,7 @@ package com.limelight;
 
 import com.limelight.binding.video.LinkNoticeStatus;
 import com.limelight.binding.video.MediaCodecDecoderRenderer;
+import com.limelight.computers.HostCapabilityCache;
 import com.limelight.nvstream.AdaptiveBitrateController;
 import com.limelight.nvstream.AdaptiveQualityController;
 import com.limelight.nvstream.NvConnection;
@@ -12,7 +13,12 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.preferences.AppStreamSettings;
 import com.limelight.preferences.AutoBitrateChoice;
+import com.limelight.preferences.HostStreamProfile;
+import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.preferences.StartBitrate;
+import com.limelight.preferences.StreamLayers;
 import com.limelight.ui.BitrateSlider;
 import com.limelight.ui.NavigationDialogBuilder;
 import androidx.appcompat.app.AlertDialog;
@@ -352,6 +358,43 @@ final class GameAdaptation {
         return kbps;
     }
 
+    /** The settings the next start of this game would use, on the network and screen this stream started on. */
+    private PreferenceConfiguration nextStart() {
+        String pc = game.getIntent().getStringExtra(Game.EXTRA_PC_UUID);
+        StreamLayers.Result started = game.prefConfig.layers;
+        return PreferenceConfiguration.readPreferences(game, pc, HostCapabilityCache.load(game, pc),
+                AppStreamSettings.profileUuid(game.app), AppStreamSettings.profileStableId(game.app),
+                AppStreamSettings.profileId(game.app), started == null ? null : started.network,
+                started == null ? null : started.screen);
+    }
+
+    /**
+     * What stands under the slider once the player set the bitrate, as desktop's {@code Streaming::start_bitrate}: the offer
+     * to keep it for the next streams, or that they start with it. Null without a set one, or where a start would not take it.
+     */
+    CharSequence startBitrateText() {
+        int kbps = game.sessionManualBitrate;
+        if (kbps <= 0 || kbps != game.currentBitrate || DualScreen.isSecond(game.getIntent())) return null;
+        PreferenceConfiguration next = nextStart();
+        if (!StartBitrate.keepable(next, pyroWave())) return null;
+        return next.bitrate == kbps ? game.getString(R.string.stream_bitrate_kept, BitrateSlider.text(game, kbps))
+                : game.getString(R.string.stream_bitrate_keep);
+    }
+
+    void keepStartBitrate() {
+        int kbps = game.sessionManualBitrate;
+        PreferenceConfiguration next = nextStart();
+        if (startBitrateText() == null || next.bitrate == kbps) return;
+        StartBitrate.keep(game, next, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), game.app, kbps);
+        LimeLog.info("The next streams start with " + kbps + " kbps, kept in "
+                + next.layers.source(HostStreamProfile.Field.BITRATE));
+    }
+
+    private boolean pyroWave() {
+        return game.decoderRenderer != null
+                && (game.decoderRenderer.getActiveVideoFormat() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
+    }
+
     private void sendManualBitrate(int kbps) {
         // A manual bitrate stops automatic bitrate for this session only; the saved choice stays.
         final boolean restoreAuto = isAdaptiveBitrateEnabled();
@@ -372,6 +415,7 @@ final class GameAdaptation {
                     game.currentBitrate = applied;
                     game.sessionManualBitrate = applied;
                     game.healthOriginalBitrate = game.healthTrialBitrate = 0;
+                    game.menuActions.showStartBitrate();
                     // The open menu's slider shows the rate it asked for; one the host changed is news.
                     boolean onSlider = applied == kbps && game.menuActions.streamMenuOpen();
                     if (game.foreground && generation == game.foregroundGeneration && !onSlider) {

@@ -1119,4 +1119,6 @@
     <string name="tag_unused_fast_vsync_rate">Requer taxa igual no stream e na tela</string>
     <string name="stream_ended_by_pc_error">O PC encerrou a transmissão com um erro (%1$s). Confira a tela do PC e o app de transmissão dele e conecte-se novamente.</string>
     <string name="library_unpaired">%1$s não reconhece mais este dispositivo. Pareie novamente para ver os jogos.</string>
+    <string name="stream_bitrate_keep">Começar com esta taxa de bits de agora em diante</string>
+    <string name="stream_bitrate_kept">A próxima transmissão começa com %1$s</string>
 </resources>

@@ -110,6 +110,21 @@ public final class AppStreamSettings {
         editor.apply();
     }
 
+    /** Changes the bitrate among the values a start of {@code app} reads, where it reads them; nothing without any. */
+    static void saveBitrate(Context context, String pcUuid, NvApp app, int kbps) {
+        String uuid = profileUuid(app), stableId = profileStableId(app);
+        String raw = raw(context, pcUuid, uuid, stableId, profileId(app));
+        if (raw == null) return;
+        HostStreamProfile values = HostStreamProfile.deserializeLenient(raw);
+        values.bitrate = kbps;
+        String stableKey = pcUuid + "/uuid:" + stableId;
+        if ((uuid == null || uuid.isEmpty()) && prefs(context).contains(stableKey)) {
+            prefs(context).edit().putString(stableKey, values.serialize()).apply();
+        } else {
+            save(context, pcUuid, uuid, profileId(app), values);
+        }
+    }
+
     public static void forget(Context context, String pcUuid) {
         if (pcUuid == null) return;
         SharedPreferences prefs = prefs(context);

@@ -1119,4 +1119,6 @@
     <string name="tag_unused_fast_vsync_rate">Erfordert übereinstimmende Stream- und Displayrate</string>
     <string name="stream_ended_by_pc_error">Der PC hat den Stream mit einem Fehler beendet (%1$s). Sieh auf dem Bildschirm des PCs und in seiner Streaming-App nach und verbinde dich dann erneut.</string>
     <string name="library_unpaired">%1$s kennt dieses Gerät nicht mehr. Kopple es erneut, um die Spiele zu sehen.</string>
+    <string name="stream_bitrate_keep">Ab jetzt mit dieser Bitrate starten</string>
+    <string name="stream_bitrate_kept">Der nächste Stream startet mit %1$s</string>
 </resources>

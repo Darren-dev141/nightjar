@@ -1119,4 +1119,6 @@
     <string name="tag_unused_fast_vsync_rate">Nécessite des fréquences de flux et d\'écran identiques</string>
     <string name="stream_ended_by_pc_error">Le PC a arrêté le stream avec une erreur (%1$s). Vérifiez l’écran du PC et son application de streaming, puis reconnectez-vous.</string>
     <string name="library_unpaired">%1$s ne reconnaît plus cet appareil. Associez-le à nouveau pour voir ses jeux.</string>
+    <string name="stream_bitrate_keep">Démarrer avec ce débit à partir de maintenant</string>
+    <string name="stream_bitrate_kept">Le prochain stream démarre avec %1$s</string>
 </resources>
