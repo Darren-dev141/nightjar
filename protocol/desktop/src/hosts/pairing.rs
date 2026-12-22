@@ -355,7 +355,7 @@ impl Hosts {
             host.native = Native::default();
             host.reset_hub_state();
             host.set_classic_apps(None);
-            host.native_epoch += 1;
+            host.invalidate_identity();
             host.record.unique_id.clone()
         };
         if !uid.is_empty()

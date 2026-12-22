@@ -213,7 +213,7 @@ impl Hosts {
                     self.link_claims.remove(&id);
                     if let (Ok(pem), Some(host)) = (&result, self.get_mut(id)) {
                         host.record.server_certificate = Some(pem.clone());
-                        host.native_epoch += 1;
+                        host.invalidate_identity();
                         host.apps = Apps::NotLoaded;
                         changed = true;
                         self.poll_one(id);
@@ -1174,7 +1174,7 @@ impl Hosts {
                     host.reset_hub_state();
                     host.apps = Apps::NotLoaded;
                     host.set_classic_apps(None);
-                    host.native_epoch += 1;
+                    host.invalidate_identity();
                     host.foundation_probe = None;
                 }
                 if host.record.server_id() != info.unique_id || host.record.name != info.hostname {
@@ -1223,7 +1223,7 @@ impl Hosts {
                     host.native = Native::default();
                     host.reset_hub_state();
                     host.set_classic_apps(None);
-                    host.native_epoch += 1;
+                    host.invalidate_identity();
                     changed = true;
                 }
                 host.record.sync_slots_from_shared();

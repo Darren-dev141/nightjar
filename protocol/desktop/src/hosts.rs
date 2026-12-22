@@ -406,6 +406,7 @@ impl Hosts {
             classic_apps: None,
             classic: None,
             native_epoch: 0,
+            internet_polls: Default::default(),
             native_seq: 0,
             interrupted_native_seq: 0,
             action_seq: 0,
@@ -594,7 +595,7 @@ impl Hosts {
                 // Ignore older reads, including the previous internet-play
                 // reply. Their completions can no longer release the busy
                 // flags. Retain the Hub outbox for the next full refresh.
-                host.native_epoch += 1;
+                host.invalidate_identity();
                 host.native.loading = false;
                 host.native.full_at = None;
                 host.hub_inflight = false;
@@ -752,6 +753,7 @@ impl Hosts {
         }
         let uid = self.get(id).map(|h| h.record.unique_id.clone());
         for host in self.list.iter().filter(|h| h.id == id) {
+            host.internet_polls.cancel();
             host.hub_persist_epoch
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             if let Some(dir) = self.store_dir.as_deref()
