@@ -1438,6 +1438,19 @@ unsafe fn enet_protocol_resend_after_silence<S: Socket>(
     {
         return;
     }
+    // With a resend cap the early resends do it, and the timeouts, which also time the test for
+    // giving up on the peer, stay.
+    if (*peer).resend_cap_multiple != 0 {
+        let sentinel = core::ptr::addr_of_mut!((*peer).sent_reliable_commands.sentinel);
+        let mut current = (*sentinel).next;
+        while current != sentinel {
+            let command: *mut ENetOutgoingCommand = current.cast();
+            current = (*current).next;
+            (*command).resend_soon = true;
+            (*peer).resent_since_acknowledge = true;
+        }
+        return;
+    }
     let base = ((*peer).round_trip_time)
         .wrapping_add(4_u32.wrapping_mul((*peer).round_trip_time_variance));
     let mut rearmed = false;
@@ -1529,7 +1542,9 @@ unsafe fn enet_protocol_early_resend_due<S: Socket>(
         return None;
     }
     let base = enet_protocol_resend_base(peer);
-    let wait = if (*command).send_attempts <= 1 && !(*command).resent_early {
+    let wait = if (*command).resend_soon {
+        base
+    } else if (*command).send_attempts <= 1 && !(*command).resent_early {
         // Only overdue when ENet, which looks at the oldest command's timeout, is late.
         (*command).round_trip_timeout.max(base)
     } else {
@@ -1638,6 +1653,7 @@ unsafe fn enet_protocol_send_early_resends<S: Socket>(
             ((*host).header_flags as i32 | ENET_PROTOCOL_HEADER_FLAG_SENT_TIME as i32) as u16;
         (*command).last_sent = now;
         (*command).resent_early = true;
+        (*command).resend_soon = false;
     }
 }
 // Rubylight: ENET_TIME_LESS and ENET_TIME_DIFFERENCE.
@@ -2276,6 +2292,7 @@ unsafe fn enet_protocol_check_outgoing_commands<S: Socket>(
                 (*outgoing_command).sent_time = (*host).service_time;
                 (*outgoing_command).last_sent = (*host).service_time;
                 (*outgoing_command).resent_early = false;
+                (*outgoing_command).resend_soon = false;
                 (*host).header_flags = ((*host).header_flags as i32
                     | ENET_PROTOCOL_HEADER_FLAG_SENT_TIME as i32)
                     as u16;

@@ -738,6 +738,7 @@ pub(crate) unsafe fn enet_peer_setup_outgoing_command<S: Socket>(
     (*outgoing_command).round_trip_timeout = 0_i32 as u32;
     (*outgoing_command).last_sent = 0;
     (*outgoing_command).resent_early = false;
+    (*outgoing_command).resend_soon = false;
     (*outgoing_command).command.header.reliable_sequence_number =
         (*outgoing_command).reliable_sequence_number.to_be();
     (*(*peer).host).total_queued = ((*(*peer).host).total_queued).wrapping_add(1);

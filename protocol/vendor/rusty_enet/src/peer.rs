@@ -145,6 +145,7 @@ impl<S: Socket> Peer<S> {
     /// Rubylight: when the peer is heard from again after a silence of two ping intervals or
     /// more, resend its outstanding reliable commands now instead of after the timeouts that
     /// doubled while it was silent. Off by default, which is stock ENet; a reset turns it off.
+    /// With [`Peer::set_resend_cap`] these are early resends too and leave the timeouts alone.
     pub fn set_resend_after_silence(&mut self, enabled: bool) {
         unsafe { (*self.0).resend_after_silence = enabled }
     }

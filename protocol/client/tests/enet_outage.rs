@@ -124,10 +124,10 @@ impl Net {
             net.tick();
         }
         assert!(net.connected, "the peers did not connect");
-        let mut peer = net.client.peer_mut(net.client_peer);
-        configure_peer(&mut peer, timeout);
+        let peer = net.client.peer_mut(net.client_peer);
+        configure_peer(peer, timeout);
         if resend == Resend::Stock {
-            stock_resend(&mut peer);
+            stock_resend(peer);
         }
         // Enough samples for the round trip time to settle on the link's.
         for i in 0..100_u8 {
@@ -196,6 +196,12 @@ impl Net {
                 self.to_client.push_back((at, datagram));
             }
         }
+        self.send_from_client();
+    }
+
+    /// Puts what the client sent on the wire.
+    fn send_from_client(&mut self) {
+        let now = self.now();
         while let Some((_, datagram)) = self.client.socket_mut().read() {
             self.client_sent.push((now, datagram.clone()));
             let lost = draw(now, 3) % 100 < self.loss_percent;
@@ -219,10 +225,11 @@ impl Net {
 
     /// Sends and flushes, as the driver does with input.
     fn send(&mut self, message: &[u8]) {
-        let mut peer = self.client.peer_mut(self.client_peer);
+        let peer = self.client.peer_mut(self.client_peer);
         if peer.send(0, &Packet::reliable(message)).is_ok() {
             self.client.flush();
         }
+        self.send_from_client();
     }
 
     fn arrival(&self, message: &[u8]) -> Option<u64> {
@@ -236,7 +243,7 @@ impl Net {
     fn sent_since(&self, start: u64) -> usize {
         self.client_sent
             .iter()
-            .filter(|(at, _)| *at > start)
+            .filter(|(at, _)| *at >= start)
             .count()
     }
 }
@@ -552,10 +559,10 @@ fn a_hundred_messages_in_an_outage_resend_no_faster_than_the_link_answers() {
             let sent: Vec<(u64, usize)> = net
                 .client_sent
                 .iter()
-                .filter(|(at, _)| *at > start)
+                .filter(|(at, _)| *at >= start)
                 .map(|(at, data)| (*at, data.len()))
                 .collect();
-            let peak = (start + 1..restored)
+            let peak = (start..restored)
                 .map(|from| {
                     sent.iter()
                         .filter(|(at, _)| (from..from + 100).contains(at))
@@ -626,7 +633,7 @@ fn the_client_gives_up_on_a_dead_link_exactly_when_it_did() {
             }
         }
         // The host is heard for 200 ms of every 1.7 s and never hears the client: the resend
-        // after a silence applies, and may only change when the resends are due.
+        // after a silence applies, and must not move the end either.
         let flapping: Shape = |net, ms| {
             net.to_host_down = true;
             net.to_client_down = ms % 1_700 < 1_500;
@@ -637,10 +644,8 @@ fn the_client_gives_up_on_a_dead_link_exactly_when_it_did() {
             "| the host comes and goes | {} | {TIMEOUT:?} | {before:?} | {after:?} |",
             link.rtt_ms
         );
-        assert!(
-            after.is_some_and(|after| (10_000..=12_500).contains(&after)),
-            "{after:?}"
-        );
+        assert!(before.is_some(), "stock ENet kept a host it never reached");
+        assert_eq!(after, before, "the host comes and goes on {link:?}");
     }
 }
 

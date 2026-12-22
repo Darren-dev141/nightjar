@@ -373,7 +373,7 @@ pub fn connect(
     }
     // Send the verify acknowledgement now.
     host.flush();
-    configure_peer(&mut host.peer_mut(peer), config.peer_timeout());
+    configure_peer(host.peer_mut(peer), config.peer_timeout());
     lock(&shared.session).start(Instant::now());
     let direct_input = if direct_input_enabled {
         host.socket().socket.try_clone().ok().map(|cloned| {
