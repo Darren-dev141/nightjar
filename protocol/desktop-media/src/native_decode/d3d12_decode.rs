@@ -2034,9 +2034,9 @@ fn poison_after_decode(poisoned: bool, is_recovery: bool, submitted: bool) -> bo
 }
 
 /// Maps the shared HEVC POC-table failures onto this session's typed refusals:
-/// a missing used reference and an all-long-term table are both fatal to the
-/// session (the pipeline falls back visibly, nothing was submitted), while the
-/// table's parameter refusal keeps its own message. Pure.
+/// after a missing used reference the pipeline asks for a key frame, a table with
+/// no room for the picture is fatal to the session, and the table's parameter
+/// refusal keeps its own message. Nothing was submitted in any of them. Pure.
 #[cfg(any(windows, test))]
 fn hevc_error(error: VkHevcDecodeError) -> D3d12DecodeError {
     match error {
@@ -4677,7 +4677,7 @@ mod session_impl {
     }
 
     #[cfg(test)]
-    mod tests {
+    pub(in crate::native_decode) mod tests {
         use super::*;
         use crate::latency_bench::H264_CLIP;
         use crate::native_decode::Parser;
@@ -4778,7 +4778,11 @@ mod session_impl {
             }
         }
 
-        fn read_planes(session: &Session, source: &ID3D12Resource) -> Vec<Vec<u8>> {
+        /// The picture's planes as tight rows of the whole texture.
+        pub(in crate::native_decode) fn read_planes(
+            session: &Session,
+            source: &ID3D12Resource,
+        ) -> Vec<Vec<u8>> {
             use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
 
             let desc = unsafe { source.GetDesc() };
@@ -5521,6 +5525,8 @@ mod session_impl {
     }
 }
 
+#[cfg(all(windows, test))]
+pub(super) use session_impl::tests::read_planes;
 #[cfg(windows)]
 pub use session_impl::{OutputLease, Probe, Session, probe_support};
 
