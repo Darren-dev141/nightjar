@@ -173,6 +173,8 @@ impl HostCapabilities {
         evidence.workstation_agent_offered =
             listed(rubylight_native_api::feature::WORKSTATION_AGENT)
                 && (permissions.view || permissions.launch || permissions.host_control);
+        evidence.game_updates_offered =
+            listed(rubylight_native_api::feature::LIBRARY_UPDATES) && permissions.launch;
         Self::from_evidence(evidence)
     }
 

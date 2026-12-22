@@ -261,6 +261,10 @@ impl Evidence {
             "workstationAgentOffered".into(),
             Value::from(self.workstation_agent_offered),
         );
+        map.insert(
+            "gameUpdatesOffered".into(),
+            Value::from(self.game_updates_offered),
+        );
         if let Some(version) = &self.rust_host_version {
             map.insert("rustHostVersion".into(), Value::from(version.as_str()));
         }
@@ -432,6 +436,7 @@ impl Evidence {
             monitor_switch_offered: opt_bool("monitorSwitchOffered")?,
             dvr_download_offered: opt_bool("dvrDownloadOffered")?,
             workstation_agent_offered: opt_bool("workstationAgentOffered")?,
+            game_updates_offered: opt_bool("gameUpdatesOffered")?,
         })
     }
 }
