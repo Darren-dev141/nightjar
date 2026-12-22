@@ -277,7 +277,9 @@ impl Launcher {
             key,
             Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight | Key::Enter
         ) && ctx.memory(|m| m.focused().is_none())
-            && !egui::Popup::is_any_open(ctx);
+            && !egui::Popup::is_any_open(ctx)
+            // Its keys act on the measurement itself, with nothing focused.
+            && self.screen != Screen::HdrCalibration;
         if !lost {
             return crate::gui::tap(key).to_vec();
         }
