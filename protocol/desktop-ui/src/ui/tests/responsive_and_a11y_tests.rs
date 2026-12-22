@@ -114,8 +114,8 @@ fn the_pages_merge_the_library_once_and_again_when_it_changes() {
     assert_eq!(f.l.library.merges(), merges + 2);
 }
 
-/// Only the covers a frame notes are safe from being given up for room: the ones it draws, and
-/// the one a page lights itself from wherever that game's card is.
+/// Only the covers a frame notes are safe from being given up for room: the ones it draws, wherever
+/// on the page that is.
 #[test]
 fn a_frame_notes_the_covers_it_draws_or_needs_as_in_use() {
     let apps: Vec<_> = (1..=150)
@@ -143,10 +143,10 @@ fn a_frame_notes_the_covers_it_draws_or_needs_as_in_use() {
     assert!(noted.contains(&first.id()), "the card on screen");
     assert!(!noted.contains(&last.id()), "not the one far below it");
 
-    // The running game lights the page from its cover, with its card still off screen.
+    // The running game is named in the page's head, without its cover.
     f.hosts.list[0].info = Some(answer(true, 150));
     f.frame(Vec::new());
-    assert!(crate::hosts::covers_noted(&f.ctx).contains(&last.id()));
+    assert!(!crate::hosts::covers_noted(&f.ctx).contains(&last.id()));
 
     // The PCs page draws it on the PC's tile, and no card of the list.
     f.l.go(Screen::Hosts);

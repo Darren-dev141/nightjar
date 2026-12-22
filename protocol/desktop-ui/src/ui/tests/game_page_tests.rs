@@ -297,7 +297,7 @@ fn a_focused_actions_ring_keeps_clear_of_the_next_card() {
     }
 }
 
-/// Ctrl+K still opens the search from PCs, where the field gave way to Add PC.
+/// Add PC stands in the PCs page's head, under the bar, and Ctrl+K opens the search from there too.
 #[test]
 fn ctrl_k_searches_from_pcs_and_add_pc_opens_its_dialog() {
     let mut f = Frames::new(record("Den", true, true), Reach::Online);
@@ -307,7 +307,11 @@ fn ctrl_k_searches_from_pcs_and_add_pc_opens_its_dialog() {
         .find(|(t, ..)| t == "Add PC")
         .map(|p| p.1)
         .expect("Add PC");
-    assert!(add.top() < 68.0, "in the bar: {add:?}");
+    let bar = frame::page_top(&f.ctx);
+    assert!(
+        add.top() >= bar && add.bottom() < pc_card_rect(&f).top(),
+        "between the bar and the cards: {add:?}"
+    );
     f.click_at(add.center(), egui::PointerButton::Primary);
     assert!(matches!(f.l.dialog, Dialog::AddHost { .. }));
     f.press(Key::Escape);
@@ -391,16 +395,14 @@ fn a_pcs_page_asks_for_the_covers_on_screen_at_the_version_every_page_asks_with(
         "only the covers on screen: {:?}",
         page.keys()
     );
-    // The running game lights the page from its cover, wherever its card is: the last one here,
-    // with its neighbour in that row still off screen.
+    // The page names the running game in its head and shows no cover for it there, so one far down the
+    // list is still nobody's to ask for. Its PC's card on the PCs page shows it.
     f.hosts.list[0].info = Some(answer(true, 150));
-    let lit = covers(f.frame(Vec::new()));
-    assert!(
-        lit.get(&150).is_some_and(|v| v == "150") && !lit.contains_key(&149),
-        "{:?}",
-        lit.keys()
-    );
-    page.extend(lit);
+    page.extend(covers(f.frame(Vec::new())));
+    assert!(!page.contains_key(&150), "{:?}", page.keys());
+    let on_card = asked(&mut f, Screen::Hosts);
+    assert_eq!(on_card.get(&150).map(String::as_str), Some("150"));
+    page.extend(on_card);
 
     let elsewhere = [
         asked(&mut f, Screen::AllGames),
@@ -1020,6 +1022,9 @@ fn the_list_lands_where_its_places_were_held() {
         .and_then(|i| f.ctx.read_response(i))
         .unwrap()
         .rect;
+    // The slot holds the name too: its place is the cover's alone.
+    let art = super::covers::cover_height(landed.width());
+    let landed = landed.with_max_y(landed.top() + art);
     f.hosts.get_mut(id).unwrap().apps = Apps::Loading;
     f.settle();
     assert!(shows(&f, "Loading the library\u{2026}"), "{:?}", f.drawn);
@@ -1078,8 +1083,8 @@ fn chip_counts_follow_the_search_and_empty_chips_go() {
     assert!(chips(&f).contains(&"Steam".to_owned()), "{:?}", f.drawn);
 }
 
-/// Edge-to-edge covers on All games keep exact 2:3 height (no unfocused caption row underneath)
-/// and a focused cover's ring stays clear of the floating header controls above it.
+/// Covers on All games keep exact 2:3 height with room for the name alone under them, and a focused
+/// cover's ring stays clear of the floating header controls above it.
 #[test]
 fn all_games_names_its_covers_and_keeps_the_ring_off_the_chips() {
     let mut f = store_mix();
@@ -1092,8 +1097,8 @@ fn all_games_names_its_covers_and_keeps_the_ring_off_the_chips() {
     let slot = f.ctx.read_response(focused).expect("the cover").rect;
     assert_eq!(
         slot.height(),
-        super::covers::cover_height(slot.width()),
-        "edge-to-edge 2:3 cover without unfocused caption slab"
+        super::covers::cover_height(slot.width()) + super::covers::Caption::NAME.height(),
+        "a 2:3 cover and its name"
     );
     let shown: Rect = f
         .ctx

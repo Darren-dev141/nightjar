@@ -474,15 +474,16 @@ fn an_empty_library_offers_a_way_to_games() {
     assert_eq!(f.l.screen, Screen::Hosts);
 }
 
-/// All games is reachable over Home's first shelf even when every row fits and no All tile shows.
-/// It opens on All, whatever chip was chosen last.
+/// Every shelf's heading opens its games, also when every row fits and no All tile shows, and the
+/// first one ends in View. All games opens on the heading's own games, whatever chip was chosen last.
 #[test]
-fn home_opens_all_games_from_its_top_row_when_every_row_fits() {
+fn home_opens_all_games_from_a_shelfs_heading_when_every_row_fits() {
     let mut f = home_with_stores(&[
         ("Portal", "steam", true),
         ("Celeste", "steam", true),
         ("Fortnite", "epic", true),
     ]);
+    f.l.settings.home_group = HomeGroup::None;
     f.l.library_filter = console::LibraryFilter::Store("epic".into());
     f.settle();
     assert!(
@@ -495,18 +496,13 @@ fn home_opens_all_games_from_its_top_row_when_every_row_fits() {
     let action = f
         .placed
         .iter()
-        .find(|(t, ..)| t == "All games")
+        .find(|(t, ..)| t == "Library")
         .map(|p| p.1)
-        .expect("All games over the first shelf");
-    let view = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "View")
-        .map(|p| p.1)
-        .expect("View beside it");
+        .expect("the shelf's heading");
+    let view = at_id(&f, "home-view");
     assert!(
         action.right() <= view.left() && 1280.0 - view.right() < 80.0,
-        "All games, then View, at the right edge: {action:?} {view:?}"
+        "the heading, then View at the right edge: {action:?} {view:?}"
     );
     f.click_at(action.center(), egui::PointerButton::Primary);
     assert_eq!(f.l.screen, Screen::AllGames);
@@ -520,9 +516,7 @@ fn home_opens_all_games_from_its_top_row_when_every_row_fits() {
     let mut f = home_with_stores(&[]);
     f.settle();
     assert!(
-        !f.placed
-            .iter()
-            .any(|(t, ..)| t == "All games" || t == "View"),
+        f.ctx.read_response(Id::unique("home-view")).is_none() && !shows(&f, "Library"),
         "{:?}",
         f.drawn
     );
@@ -534,12 +528,7 @@ fn home_opens_all_games_from_its_top_row_when_every_row_fits() {
 #[test]
 fn home_view_changes_layout_grouping_and_card_size_in_place() {
     let mut f = store_mix();
-    let view = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "View")
-        .map(|p| p.1)
-        .expect("View in the top row");
+    let view = at_id(&f, "home-view");
     f.click_at(view.center(), egui::PointerButton::Primary);
     assert!(matches!(f.l.dialog, Dialog::HomeView), "the menu opens");
     for row in ["Layout", "Group by", "Card size", "Rows", "Store", "Medium"] {
@@ -740,7 +729,7 @@ fn home_view_changes_layout_grouping_and_card_size_in_place() {
     f.press(Key::Escape);
     assert!(matches!(f.l.dialog, Dialog::None));
     // The hero grew with the window: View is where the taller page draws it now.
-    let view = row(&f, "View");
+    let view = at_id(&f, "home-view");
     let focused = f
         .ctx
         .memory(|m| m.focused())

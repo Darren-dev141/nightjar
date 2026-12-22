@@ -155,7 +155,8 @@ fn mark(out: &mut Vec<Shape>, ctx: &egui::Context, rect: Rect) {
 }
 
 /// The running game: its wide art when that is here, else its cover, cut to the square lower down, where
-/// a cover rarely has its title.
+/// a cover rarely has its title. An app's own picture (Desktop, Steam) has its label in the middle and is
+/// cut there.
 fn picture_of(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, host: &Host, app: i32) {
     const LOWER: f32 = 0.85;
     let ctx = ui.ctx();
@@ -178,7 +179,12 @@ fn picture_of(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, host: &Host, app: i32) 
         }
     };
     let uv = cover_uv(texture.size_vec2(), rect.size());
-    let uv = uv.translate(vec2(0.0, (1.0 - uv.height()) * LOWER - uv.top()));
+    let along = if crate::ambient::is_app_cover(ctx, texture) {
+        0.5
+    } else {
+        LOWER
+    };
+    let uv = uv.translate(vec2(0.0, (1.0 - uv.height()) * along - uv.top()));
     glass::image(
         out,
         ctx,

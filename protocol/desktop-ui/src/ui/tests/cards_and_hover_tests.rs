@@ -239,12 +239,7 @@ fn home_groups_by_collection_only_when_the_pc_names_any() {
         &mut f,
         &[("install-0", &["VR", "Couch"]), ("install-12", &["Couch"])],
     );
-    let view = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "View")
-        .map(|p| p.1)
-        .expect("View in the top row");
+    let view = at_id(&f, "home-view");
     f.click_at(view.center(), egui::PointerButton::Primary);
     let row = |f: &Frames, label: &str| {
         f.placed
@@ -327,12 +322,7 @@ fn home_groups_by_installation_and_sorts_from_the_view_menu() {
         "{:?}",
         f.drawn
     );
-    let view = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "View")
-        .map(|p| p.1)
-        .expect("View in the top row");
+    let view = at_id(&f, "home-view");
     f.click_at(view.center(), egui::PointerButton::Primary);
     let row = |f: &Frames, label: &str| {
         f.placed

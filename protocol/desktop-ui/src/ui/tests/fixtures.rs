@@ -611,17 +611,6 @@ pub(super) fn read_out(f: &Frames) -> Vec<(String, egui::accesskit::Rect)> {
         .collect()
 }
 
-/// The screen's share of the live chain's first region in the last frame.
-pub(super) fn blurred_share(f: &Frames) -> f32 {
-    let boundary = f.shapes.iter().find_map(|c| match &c.shape {
-        egui::Shape::Callback(call) => (call.callback.as_ref() as &dyn std::any::Any)
-            .downcast_ref::<crate::live_glass::Boundary>(),
-        _ => None,
-    });
-    let regions = &boundary.expect("the live tier paints a boundary").regions;
-    regions[0].area() / (f.size.x * f.size.y)
-}
-
 /// The first full-window fill under the page, before any controls or dialogs.
 pub(super) fn canvas_fill(f: &Frames) -> Color32 {
     f.shapes
@@ -717,6 +706,11 @@ pub(super) fn click_in_dialog(f: &mut Frames, text: &str) -> Vec<Command> {
         .1
         .center();
     f.click_at(at, egui::PointerButton::Primary)
+}
+
+/// Where the control `id` stands. What is an icon has no words to find it by.
+pub(super) fn at_id(f: &Frames, id: &str) -> egui::Rect {
+    f.ctx.read_response(Id::unique(id)).expect(id).rect
 }
 
 /// Opens the menu under a stage's More, where what is done seldom is: the game page's or Home's.
