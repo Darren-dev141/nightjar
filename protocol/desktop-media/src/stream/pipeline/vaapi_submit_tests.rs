@@ -344,7 +344,7 @@ fn compare_stream(clip: &crate::mp4::Clip, expected: &crate::mp4::Clip) -> Resul
     // A stream that reorders its pictures leaves the last ones in the decoder.
     assert_eq!(pair.software.drain(), 0);
     pair.receive();
-    let (mut same, mut held_back) = (0, 0);
+    let (mut same, mut held_back, mut unknown) = (0, 0, 0);
     let mut differences: Vec<String> = Vec::new();
     let frames = frames(clip);
     for frame in &frames {
@@ -359,13 +359,16 @@ fn compare_stream(clip: &crate::mp4::Clip, expected: &crate::mp4::Clip) -> Resul
             held_back += 1;
             continue;
         }
+        // FFmpeg's low delay drops some pictures of a stream that reorders them.
+        let shown = pair.pictures.contains_key(&i64::from(frame.number));
         match pair.compare_picture(frame.number) {
             Ok(_) => same += 1,
+            Err(_) if !shown => unknown += 1,
             Err(difference) => differences.push(difference),
         }
     }
     let report = format!(
-        "{same} of {} pictures as in software, {held_back} held back, {} errors",
+        "{same} of {} pictures as in software, {unknown} it does not show, {held_back} held back, {} errors",
         frames.len(),
         pair.errors()
     );
