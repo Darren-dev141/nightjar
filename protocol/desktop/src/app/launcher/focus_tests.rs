@@ -131,6 +131,30 @@ fn launcher_focus_cancels_queued_keys_until_gain() {
     )));
 }
 
+/// Escape, Enter or Space still held as the stream drops: its repeats come up under the reconnecting
+/// scene, where egui would take the first one for a new press.
+#[test]
+fn a_key_held_since_the_game_presses_nothing() {
+    for key in [SDLK_ESCAPE, SDLK_RETURN, SDLK_SPACE] {
+        let mut gui = Gui::new();
+        for (repeat, arrives) in [(true, false), (false, true)] {
+            // SAFETY: zero is valid for this SDL union and the keyboard payload.
+            let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+            event.r#type = SDL_EVENT_KEY_DOWN.0;
+            event.key.which = SDL_KeyboardID(1);
+            event.key.key = key;
+            event.key.down = true;
+            event.key.repeat = repeat;
+            gui.handle(&event, SCALE);
+            let pressed = gui
+                .take_events()
+                .iter()
+                .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }));
+            assert_eq!(pressed, arrives, "{key:?} repeat {repeat}");
+        }
+    }
+}
+
 #[test]
 fn launcher_focus_after_stream_follows_the_window_without_another_gain_event() {
     let mut gui = Gui::new();

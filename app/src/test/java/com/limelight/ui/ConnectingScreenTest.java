@@ -337,6 +337,30 @@ public class ConnectingScreenTest {
         }
     }
 
+    /** A stick that drifts sends D-pad presses without end, a held button or key its repeats. */
+    @Test
+    public void aDriftingStickAndHeldButtonsDoNotShutTheWayOut() {
+        InputSource.remember(InputSource.PAD);
+        try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
+            AtomicInteger cancelled = new AtomicInteger();
+            ConnectingScreen screen = reconnecting(controller.get(), cancelled);
+            key(screen, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_L2, PAD);
+            for (int i = 0; i < 12; i++) {
+                long now = android.os.SystemClock.uptimeMillis();
+                for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+                    screen.dialog().dispatchKeyEvent(new KeyEvent(now, now, action, KeyEvent.KEYCODE_DPAD_LEFT, 0, 0, 1, 0,
+                            KeyEvent.FLAG_FALLBACK, android.view.InputDevice.SOURCE_JOYSTICK));
+                }
+                screen.dialog().dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_L2,
+                        i + 1, 0, 1, 0, 0, PAD));
+                ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+            assertTrue(screen.dialog().findViewById(R.id.conn_cancel).isFocused());
+            press(screen, KeyEvent.KEYCODE_BUTTON_B, PAD);
+            assertEquals(1, cancelled.get());
+        }
+    }
+
     @Test
     public void aRemotesBackTouchAndAFirstEscapeLeaveAReconnectAtOnce() {
         for (int way = 0; way < 3; way++) {

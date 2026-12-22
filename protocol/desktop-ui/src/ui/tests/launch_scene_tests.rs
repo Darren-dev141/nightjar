@@ -71,6 +71,39 @@ fn steady_tapping_never_stops_the_reconnect() {
     ));
 }
 
+/// A stick that drifts steps the focus without end, and a trigger held near its edge turns pages.
+#[test]
+fn a_drifting_stick_and_a_held_trigger_do_not_shut_the_way_out() {
+    let (mut f, _) = interrupted();
+    f.l.pad_pressed = true;
+    for i in 0..30 {
+        let key = [Key::ArrowLeft, Key::PageUp][i % 2];
+        assert!(f.frame(tap_key(key).to_vec()).is_empty());
+    }
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelConnect]
+    ));
+}
+
+/// A key held in the game repeats for as long as it is held: it neither stops the reconnect nor
+/// keeps anybody from stopping it.
+#[test]
+fn a_held_key_neither_stops_the_reconnect_nor_blocks_it() {
+    for held in [Key::Space, Key::Enter] {
+        let (mut f, _) = interrupted();
+        f.l.input_source = InputSource::Keyboard;
+        for _ in 0..60 {
+            let [down, _] = tap_key(held);
+            assert!(f.frame(vec![down]).is_empty(), "{held:?} is only held");
+        }
+        assert!(matches!(
+            f.press(Key::Escape).as_slice(),
+            [Command::CancelConnect]
+        ));
+    }
+}
+
 #[test]
 fn a_remotes_back_and_a_fresh_escape_stop_the_reconnect_at_once() {
     for source in [InputSource::Remote, InputSource::Keyboard] {

@@ -1129,7 +1129,7 @@ impl Gui {
                         }
                         // A key held since the game presses nothing that comes up under it.
                         // Typed spaces arrive as text.
-                        if !(k.repeat && matches!(key, Key::Enter | Key::Space)) {
+                        if !(k.repeat && matches!(key, Key::Enter | Key::Space | Key::Escape)) {
                             self.events.push(Event::Key {
                                 key,
                                 physical_key: None,

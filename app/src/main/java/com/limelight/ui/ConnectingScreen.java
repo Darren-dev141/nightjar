@@ -306,7 +306,8 @@ public final class ConnectingScreen {
             // A keyboard's first Escape here is a wish to leave; one among other keys is the game's.
             if (fresh || event.getAction() == KeyEvent.ACTION_UP) return false;
         }
-        if (fresh) {
+        // A stick comes as D-pad presses Android made up: one that drifts must not shut the way out for good.
+        if (fresh && !(DpadEchoFilter.isDpadKey(key) && (event.getFlags() & KeyEvent.FLAG_FALLBACK) != 0)) {
             pressedForTheGame = true;
             waitForQuiet();
         }

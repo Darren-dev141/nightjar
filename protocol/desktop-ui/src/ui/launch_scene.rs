@@ -218,27 +218,24 @@ impl Launcher {
         });
         // egui draws a frame twice when its layout changed: the second time it means the same.
         if presses.drawn != now {
-            let (escape, pressed, any) = ctx.input(|i| {
-                let escape = i.key_pressed(Key::Escape);
-                let ok = i.key_pressed(Key::Enter) || i.key_pressed(Key::Space);
-                // A held stick comes as arrows too; the D-pad's are buttons of the controller.
-                let any = i.events.iter().any(|e| {
-                    let egui::Event::Key {
-                        key,
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    } = e
-                    else {
-                        return false;
-                    };
-                    !matches!(
-                        key,
-                        Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight
-                    )
-                });
-                (escape, escape || ok, any)
-            });
+            // A repeat is a key still held from the game, never an answer.
+            let fresh = |wanted: &dyn Fn(Key) -> bool| {
+                ctx.input(|i| {
+                    i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::Key { key, pressed: true, repeat: false, .. } if wanted(*key)
+                        )
+                    })
+                })
+            };
+            let escape = fresh(&|key| key == Key::Escape);
+            let pressed = fresh(&meant);
+            // A controller tells of its buttons itself: its keys here may come from a drifting
+            // stick or a half-held trigger. A remote has no button of a game.
+            let any = pressed
+                || matches!(self.input_source, InputSource::Keyboard | InputSource::None)
+                    && fresh(&|_| true);
             let leaves = escape
                 && match self.input_source {
                     InputSource::Remote => true,
@@ -262,13 +259,16 @@ impl Launcher {
             presses.drawn = now;
         }
         ctx.data_mut(|d| d.insert_temp(id, presses));
-        if presses.for_the_game {
-            ctx.input_mut(|i| {
-                i.events.retain(
-                    |e| !matches!(e, egui::Event::Key { key, pressed: true, .. } if meant(*key)),
+        let for_the_game = presses.for_the_game;
+        ctx.input_mut(|i| {
+            i.events.retain(|e| {
+                !matches!(
+                    e,
+                    egui::Event::Key { key, pressed: true, repeat, .. }
+                        if meant(*key) && (for_the_game || *repeat)
                 )
-            });
-        }
+            })
+        });
     }
 
     /// The scene, over the whole window. Escape (B) cancels the start, or closes the failure page.
