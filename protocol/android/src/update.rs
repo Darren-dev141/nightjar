@@ -171,49 +171,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_release
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_releaseInfoApkAsset(
-    mut env: JNIEnv,
-    _: JClass,
-    release_json: JString,
-    root: jboolean,
-) -> jstring {
-    let Some(raw) = jstr(&mut env, &release_json) else {
-        return std::ptr::null_mut();
-    };
-    let Some(release) = parse_release_payload(&raw) else {
-        return std::ptr::null_mut();
-    };
-    let Some(asset) = release.apk_asset(root != JNI_FALSE) else {
-        return std::ptr::null_mut();
-    };
-    match serde_json::to_string(&asset) {
-        Ok(out) => new_jstring(&env, &out),
-        Err(_) => std::ptr::null_mut(),
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_releaseInfoChecksumAsset(
-    mut env: JNIEnv,
-    _: JClass,
-    release_json: JString,
-) -> jstring {
-    let Some(raw) = jstr(&mut env, &release_json) else {
-        return std::ptr::null_mut();
-    };
-    let Some(release) = parse_release_payload(&raw) else {
-        return std::ptr::null_mut();
-    };
-    let Some(asset) = release.checksum_asset() else {
-        return std::ptr::null_mut();
-    };
-    match serde_json::to_string(&asset) {
-        Ok(out) => new_jstring(&env, &out),
-        Err(_) => std::ptr::null_mut(),
-    }
-}
-
-#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_checksumFileFind(
     mut env: JNIEnv,
     _: JClass,
@@ -288,16 +245,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_updateP
         &cur,
         skipped.as_deref(),
     ))
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_updatePolicyIsManagedByStore(
-    mut env: JNIEnv,
-    _: JClass,
-    installer_package: JString,
-) -> jboolean {
-    let pkg = jstr(&mut env, &installer_package);
-    jbool(UpdatePolicy::is_managed_by_store(pkg.as_deref()))
 }
 
 #[unsafe(no_mangle)]
