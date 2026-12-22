@@ -1580,9 +1580,10 @@ impl Streaming {
         &self.plan.app
     }
 
-    /// Whether this stream joined the game the PC runs, another device's too (`LaunchPlan::join`).
+    /// Whether this stream began by joining the game the PC runs, another device's too. A reconnect
+    /// keeps it (`LaunchPlan::joined`).
     pub fn joined(&self) -> bool {
-        self.plan.join
+        self.plan.joined
     }
 
     /// Input-only through a small ordinary stream: video and audio arrive and are discarded.
