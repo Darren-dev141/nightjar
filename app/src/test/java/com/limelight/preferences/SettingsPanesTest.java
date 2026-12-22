@@ -322,9 +322,10 @@ public class SettingsPanesTest {
             android.preference.PreferenceScreen results0 = ((StreamSettings.SettingsFragment) results).getPreferenceScreen();
             Preference result = firstLeaf(results0);
             assertNotNull(result);
+            assertEquals("the setting of that name comes first", "search_result_seekbar_bitrate_kbps", result.getKey());
             result.getOnPreferenceClickListener().onPreferenceClick(result);
             settle(screen);
-            assertEquals("simple", shownSection(screen));
+            assertEquals("video", shownSection(screen));
             assertEquals("", view.getQuery().toString());
         } finally { controller.pause().stop().destroy(); }
     }
@@ -529,7 +530,7 @@ public class SettingsPanesTest {
             result.getOnPreferenceClickListener().onPreferenceClick(result);
             settle(screen);
             assertEquals("", view.getQuery().toString());
-            assertEquals("simple", shownSection(screen));
+            assertEquals("video", shownSection(screen));
             screen.getOnBackPressedDispatcher().onBackPressed();
             settle(screen);
             assertEquals("the query is back", "bitrate", view.getQuery().toString());

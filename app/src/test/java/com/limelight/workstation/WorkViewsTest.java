@@ -428,7 +428,7 @@ public class WorkViewsTest {
                         STATUS_JSON.replace("\"terminal\":true", "\"terminal\":false")));
                 assertNull(findButton(views.terminalSection(), "Open Terminal"));
                 assertTrue(texts(views.terminalSection()).stream()
-                        .anyMatch(text -> text.contains("terminal grant is required")));
+                        .anyMatch(text -> text.contains("“Integrated terminal” must be on for this device")));
                 state.applyStatusJson(Json.parseObject(STATUS_JSON));
                 assertNotNull(findButton(views.terminalSection(), "Open Terminal"));
                 int before = transport.calls.size();
