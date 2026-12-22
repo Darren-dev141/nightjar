@@ -739,6 +739,27 @@ fn reject_before_actions(native: Option<&'static str>, https: Option<&'static st
     assert!(counters.actions.lock().unwrap().is_empty());
 }
 
+/// The connection broke while the page opened: Quit game says so as it did before the page asked
+/// which PC answers, not in the system's words.
+#[test]
+fn a_page_that_reaches_nobody_says_it_in_the_players_words() {
+    let timed_out = Error::Io(std::io::Error::from(std::io::ErrorKind::TimedOut));
+    assert_eq!(setup_failure_text(&timed_out), "Cannot reach the PC.");
+    assert_eq!(
+        setup_failure_text(&Error::CertificateMismatch),
+        crate::hosts::ANOTHER_PC_ANSWERS
+    );
+    assert_eq!(
+        setup_failure_text(&Error::NotPaired),
+        "This PC is not paired."
+    );
+    let other = crate::config::verify_server_id("x", "y").unwrap_err();
+    assert_eq!(
+        setup_failure_text(&other),
+        "A different PC answered at this address."
+    );
+}
+
 #[test]
 fn classic_host_can_still_quit_without_native_capabilities() {
     let (mut fake, counters) = fake(false);
