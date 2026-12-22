@@ -295,7 +295,7 @@ impl Streaming {
     /// As the stream ends: has the PC forget what following the output wrote, which Rubylight up
     /// to 8.0.2 starts the game's next stream with. What to do before the session stops, if
     /// anything; it is short.
-    pub(super) fn put_back_surround(&self) -> Option<impl FnOnce() + Send + 'static> {
+    pub(super) fn put_back_surround(&self) -> Option<impl FnOnce() + Send + use<>> {
         let on = policy::put_back(self.spatial_sound.wrote, self.spatial_sound.chosen)?;
         // The stream's own client is cancelled with it.
         let client = self.audio_client()?.detached();
