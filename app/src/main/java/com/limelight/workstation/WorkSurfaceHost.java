@@ -178,10 +178,6 @@ public final class WorkSurfaceHost extends FrameLayout {
         return surfaceAvailable ? currentSurface : null;
     }
 
-    public boolean isSurfaceAvailable() {
-        return surfaceAvailable && currentSurface != null;
-    }
-
     /**
      * Shows or removes the opaque black cover over the surface. The screen stays on while a
      * picture shows, as in a stream: screen timeout would pause the session under its viewer.

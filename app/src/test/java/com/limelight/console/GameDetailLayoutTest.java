@@ -415,9 +415,7 @@ public class GameDetailLayoutTest {
                 R.style.TextAppearance_Nightjar_CardChip_Small,
                 R.style.TextAppearance_Nightjar_Stage_Phone,
                 R.style.TextAppearance_Nightjar_RowName,
-                R.style.TextAppearance_Nightjar_Tile,
                 R.style.TextAppearance_Nightjar_StreamMenuTitle,
-                R.style.TextAppearance_Nightjar_TileDetail,
         });
     }
 
@@ -433,8 +431,6 @@ public class GameDetailLayoutTest {
                 R.style.TextAppearance_Nightjar_Supporting,
                 R.style.TextAppearance_Nightjar_Label,
                 R.style.TextAppearance_Nightjar_Caption,
-                R.style.TextAppearance_Nightjar_Tile,
-                R.style.TextAppearance_Nightjar_TileDetail,
                 R.style.TextAppearance_Nightjar_StreamMenuTitle,
                 R.style.TextAppearance_Nightjar_Display,
         });

@@ -21,7 +21,7 @@ import java.util.List;
  * words in their middle begins at 26 dp and stays readable on a TV that cuts 5%; only the top of a focus ring would be lost there.
  */
 public final class TvAudit {
-    /** The TV caption size: the smallest role in the TV type scale (values-television/styles.xml). */
+    /** The TV caption size: the smallest role in the TV type scale. */
     public static final float MIN_TEXT_SP = 14f;
     /** The 13 sp chip labels (CardChip, TvChip) sit on their own scrim or pill and are the one deliberate exception. */
     public static final float MIN_CHIP_SP = 13f;

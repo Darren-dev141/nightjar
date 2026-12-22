@@ -5,7 +5,6 @@ import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.util.AttributeSet;
-import android.view.ViewParent;
 import android.widget.FrameLayout;
 
 import com.google.android.material.color.MaterialColors;
@@ -19,8 +18,6 @@ import com.limelight.R;
 public class GlassSurface extends FrameLayout {
     private final boolean panel;
     private float radius;
-    private GlassHost host;
-    private GlassTier tier;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int rest;
@@ -70,39 +67,6 @@ public class GlassSurface extends FrameLayout {
         if (this.radius == radius) return;
         this.radius = radius;
         invalidate();
-    }
-
-    /** The current tier as this surface draws it. */
-    public GlassTier tier() {
-        return tier;
-    }
-
-    private GlassHost findHost() {
-        ViewParent parent = getParent();
-        while (parent != null) {
-            if (parent instanceof GlassHost) return (GlassHost) parent;
-            parent = parent.getParent();
-        }
-        return null;
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        host = findHost();
-        if (host != null) host.register(this);
-        onTierChanged();
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        if (host != null) host.unregister(this);
-        host = null;
-    }
-
-    void onTierChanged() {
-        tier = host != null ? host.tier() : AppTheme.isHighContrast(getContext()) ? GlassTier.SOLID : GlassTier.BAKED;
     }
 
     private float cornerRadius() {

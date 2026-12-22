@@ -24,17 +24,12 @@ final class ActionSheetRows {
         final TextView heading;
         final TextView subtitle;
         final ImageButton back;
-        final android.widget.ImageView cover;
-        final MaterialButton panelClose;
 
-        HeaderViews(LinearLayout header, TextView heading, TextView subtitle, ImageButton back,
-                    android.widget.ImageView cover, MaterialButton panelClose) {
+        HeaderViews(LinearLayout header, TextView heading, TextView subtitle, ImageButton back) {
             this.header = header;
             this.heading = heading;
             this.subtitle = subtitle;
             this.back = back;
-            this.cover = cover;
-            this.panelClose = panelClose;
         }
     }
 
@@ -73,25 +68,8 @@ final class ActionSheetRows {
         LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(spacing * 6, spacing * 6);
         backParams.setMarginEnd(spacing);
         header.addView(back, backParams);
-        android.widget.ImageView cover = null;
         if (panel) {
-            android.content.res.Resources res = context.getResources();
-            int coverRadius = spacing;
-            cover = new android.widget.ImageView(context);
-            cover.setId(R.id.stream_menu_cover);
-            cover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            cover.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            android.graphics.drawable.GradientDrawable coverShape = new android.graphics.drawable.GradientDrawable();
-            coverShape.setCornerRadius(coverRadius);
-            coverShape.setColor(MaterialColors.getColor(context, R.attr.glassPlaceholder, 0));
-            cover.setBackground(coverShape);
-            cover.setClipToOutline(true);
-            cover.setVisibility(android.view.View.GONE);
-            LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(res.getDimensionPixelSize(R.dimen.stream_menu_cover_width),
-                    res.getDimensionPixelSize(R.dimen.stream_menu_cover_height));
-            coverParams.setMarginEnd(spacing * 3 / 2);
-            header.addView(cover, coverParams);
-            int disc = res.getDimensionPixelSize(R.dimen.stream_menu_close);
+            int disc = context.getResources().getDimensionPixelSize(R.dimen.stream_menu_close);
             back.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.CONTROL, disc));
             backParams.width = backParams.height = disc;
         }
@@ -110,12 +88,11 @@ final class ActionSheetRows {
         close.setContentDescription(context.getString(R.string.sheet_close));
         close.setOnClickListener(view -> onDismiss.run());
         header.addView(close, new LinearLayout.LayoutParams(spacing * 6, spacing * 6));
-        // A panel's way back to the stream is its round X, in the header on every page.
-        MaterialButton panelClose = null;
+        // A panel's way out is its round X, in the header on every page.
         if (panel) {
             close.setVisibility(android.view.View.GONE);
             int disc = context.getResources().getDimensionPixelSize(R.dimen.stream_menu_close);
-            panelClose = new MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+            MaterialButton panelClose = new MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle);
             panelClose.setId(R.id.stream_menu_close);
             panelClose.setIconResource(R.drawable.ic_close);
             panelClose.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
@@ -138,7 +115,7 @@ final class ActionSheetRows {
             header.addView(panelClose, closeParams);
             TouchTargets.apply(header, back, panelClose);
         }
-        return new HeaderViews(header, heading, subtitle, back, cover, panelClose);
+        return new HeaderViews(header, heading, subtitle, back);
     }
 
     static void addGrabber(LinearLayout body, Context context, int spacing) {
@@ -193,17 +170,6 @@ final class ActionSheetRows {
         button.setStateListAnimator(Motion.press(context));
         row.addView(button, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
         return button;
-    }
-
-    static TileGrid addTileGrid(LinearLayout content, Context context, int spacing, boolean television) {
-        TileGrid grid = new TileGrid(context);
-        // Room around the tiles for the focus ring.
-        grid.setPadding(spacing, spacing / 2, spacing, spacing / 2);
-        grid.setClipToPadding(false);
-        grid.setClipChildren(false);
-        content.addView(grid, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        return grid;
     }
 
     static MaterialButton addFooterAction(Context context, android.view.ViewGroup footer, int icon, CharSequence label,

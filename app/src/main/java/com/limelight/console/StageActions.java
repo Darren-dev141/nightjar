@@ -26,10 +26,6 @@ public final class StageActions extends LinearLayout {
         forceLayout();
     }
 
-    boolean isUnder() {
-        return under;
-    }
-
     private int quiet() {
         int count = 0;
         for (int i = 1; i < getChildCount(); i++) if (getChildAt(i).getVisibility() != GONE) count++;

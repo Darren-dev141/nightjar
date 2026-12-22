@@ -6,7 +6,6 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 
 /**
@@ -15,20 +14,10 @@ import com.limelight.R;
  * four on a TV), at least two.
  */
 public final class TileGrid extends ViewGroup {
-    /** Desktop Nightjar's columns; a TV's grid keeps them. */
-    public static final int COLUMNS = 4;
     private final int gap;
     private final int maxColumns;
     private final int minTile;
-    private int columns = COLUMNS;
-    private boolean capsShown = true;
-
-    /** The stream menu's grid, sized by {@code dimens_stream_menu} for this device. */
-    public TileGrid(Context context) {
-        this(context, context.getResources().getDimensionPixelSize(R.dimen.stream_tile_gap),
-                context.getResources().getInteger(R.integer.stream_tile_columns),
-                Math.round(context.getResources().getDimension(R.dimen.stream_tile_min_width) / context.getResources().getDisplayMetrics().density));
-    }
+    private int columns = 4;
 
     /** {@code maxColumns} tiles to a row while each stays at least {@code minTileDp} wide at this font size. */
     public TileGrid(Context context, int gap, int maxColumns, int minTileDp) {
@@ -318,74 +307,5 @@ public final class TileGrid extends ViewGroup {
             if (keyUnder) key.draw(canvas, hotkey, middle, top + iconSize + below - key.height() / 2f, alpha);
             else key.draw(canvas, hotkey, rtl ? in : getWidth() - in, getHeight() / 2f, alpha);
         }
-    }
-
-    /** Draws the controller caps on the tiles added from here on. */
-    public void setCapsShown(boolean shown) {
-        capsShown = shown;
-    }
-
-    /** A tile in this grid: the glass control fill, the selected tint while on, the ring on focus. */
-    public Tile addTile(int icon, CharSequence label, CharSequence detail, Boolean on, String hotkey) {
-        Context context = getContext();
-        android.content.res.Resources res = context.getResources();
-        Tile tile = new Tile(context);
-        tile.setText(detail == null ? label : withDetail(context, label, detail));
-        tile.setAllCaps(false);
-        tile.setTextAppearance(context, R.style.TextAppearance_Nightjar_Tile);
-        tile.setSingleLine(false);
-        // A name on two lines leaves its keys two more, so Ctrl + Shift + Esc wraps instead of being cut.
-        tile.setMaxLines(detail == null ? 2 : 4);
-        tile.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        // Layout's constant (API 23) is LineBreaker's (API 29) by value; lint knows only the newer one.
-        //noinspection WrongConstant
-        tile.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
-        tile.setIconResource(icon);
-        tile.setIconGravity(MaterialButton.ICON_GRAVITY_TOP);
-        tile.setIconSize(res.getDimensionPixelSize(R.dimen.stream_tile_icon));
-        tile.setIconPadding(res.getDimensionPixelSize(R.dimen.stream_tile_icon_gap));
-        int minHeight = res.getDimensionPixelSize(R.dimen.stream_tile_min_height);
-        tile.setMinHeight(minHeight);
-        tile.setMinimumHeight(minHeight);
-        tile.setMinWidth(0);
-        tile.setMinimumWidth(0);
-        tile.setInsetTop(0);
-        tile.setInsetBottom(0);
-        int side = res.getDimensionPixelSize(R.dimen.stream_tile_pad_side);
-        tile.setPaddingRelative(side, res.getDimensionPixelSize(R.dimen.stream_tile_pad_top), side,
-                res.getDimensionPixelSize(R.dimen.stream_tile_pad_bottom));
-        int[][] states = {new int[] {android.R.attr.state_checked}, new int[] {}};
-        android.content.res.ColorStateList ink = new android.content.res.ColorStateList(states, new int[] {
-                MaterialColors.getColor(context, R.attr.glassOnSelected, 0),
-                MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0)});
-        tile.setTextColor(ink);
-        tile.setIconTint(ink);
-        tile.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.CONTROL, res.getDimension(R.dimen.stream_tile_corner)));
-        tile.setCapShown(capsShown);
-        tile.setOn(on);
-        tile.setHotkey(hotkey);
-        // On a TV the ring grows the tile a little, as the sheet's toggles do.
-        if ((res.getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
-                == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
-            tile.setStateListAnimator(Motion.press(context));
-        }
-        if (hotkey != null) {
-            tile.setContentDescription(label + (detail == null ? "" : ", " + detail) + ", " + hotkey);
-        } else if (detail != null) {
-            tile.setContentDescription(label + ", " + detail);
-        }
-        addView(tile);
-        return tile;
-    }
-
-    private static CharSequence withDetail(Context context, CharSequence label, CharSequence detail) {
-        android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder(label).append('\n');
-        int start = text.length();
-        text.append(detail);
-        text.setSpan(new android.text.style.TextAppearanceSpan(context, R.style.TextAppearance_Nightjar_TileDetail),
-                start, text.length(), 0);
-        text.setSpan(new android.text.style.ForegroundColorSpan(MaterialColors.getColor(context,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0)), start, text.length(), 0);
-        return text;
     }
 }

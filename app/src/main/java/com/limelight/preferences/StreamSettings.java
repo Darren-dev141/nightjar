@@ -562,10 +562,6 @@ public class StreamSettings extends NightjarActivity {
         return nav.handlePaneKeyAfterSuper(event);
     }
 
-    static boolean hasRail(Activity activity) {
-        return StreamSettingsChrome.hasRail(activity);
-    }
-
     static boolean showsValueAtEnd(Preference preference) {
         return StreamSettingsChrome.showsValueAtEnd(preference);
     }

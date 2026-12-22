@@ -332,11 +332,6 @@ final class StreamSettingsChrome {
         SimpleProfile.forgetCapabilities();
     }
 
-    /** Whether this is TV Settings with its rail, whose mark slides (SettingsRail). */
-    static boolean hasRail(Activity activity) {
-        return activity != null && activity.findViewById(R.id.settings_rail) != null;
-    }
-
     /** The layout of a group's heading; a page's first group stands nearer to the title, and one without a heading only keeps a gap. */
     static int headingLayout(CharSequence title, boolean first) {
         if (TextUtils.isEmpty(title)) return first ? R.layout.settings_category_spacer_first : R.layout.settings_category_spacer;

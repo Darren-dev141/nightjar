@@ -150,8 +150,7 @@ public class PartyAudioSheetTest {
         PartyAudioSheet sheet = new PartyAudioSheet(activity, null, btGuard);
         sheet.showState(sampleState(true, true));
         ActionSheet dialog = sheet.dialog();
-        assertFalse("PartyAudioSheet must use non-panel ActionSheet with zero blur window", dialog.isPanel());
-        assertNull("PartyAudioSheet must never create a live MenuBlurWindow", dialog.blurWindow());
+        assertFalse("PartyAudioSheet must use a non-panel ActionSheet", dialog.isPanel());
     }
 
     @Test

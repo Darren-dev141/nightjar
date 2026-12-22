@@ -353,11 +353,11 @@ public class StreamMenuGlassTest {
     public void longWordsSendTheLastWayOutToItsOwnLine() {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();
-            ActionSheet sheet = new ActionSheet(activity, "Skybound", true);
-            sheet.addFooterAction(R.drawable.ic_stream_leave, "Verbindung trennen nach langer Zeit", false);
-            sheet.addFooterAction(R.drawable.ic_stream_leave, "Sitzung beenden nach langer Zeit", false);
-            MaterialButton red = sheet.addFooterAction(R.drawable.ic_glass_power, "Spiel schliessen nach langer Zeit", true);
-            ActionSheet.FooterBar footer = (ActionSheet.FooterBar) red.getParent();
+            int spacing = Math.round(8 * activity.getResources().getDisplayMetrics().density);
+            ActionSheet.FooterBar footer = new ActionSheet.FooterBar(activity, spacing);
+            ActionSheetRows.addFooterAction(activity, footer, R.drawable.ic_stream_leave, "Verbindung trennen nach langer Zeit", false, null, spacing, true, false);
+            ActionSheetRows.addFooterAction(activity, footer, R.drawable.ic_stream_leave, "Sitzung beenden nach langer Zeit", false, null, spacing, true, false);
+            MaterialButton red = ActionSheetRows.addFooterAction(activity, footer, R.drawable.ic_glass_power, "Spiel schliessen nach langer Zeit", true, null, spacing, true, false);
             int width = (int) (360 * activity.getResources().getDisplayMetrics().density);
             footer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             footer.layout(0, 0, width, footer.getMeasuredHeight());
