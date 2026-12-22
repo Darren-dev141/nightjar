@@ -1517,6 +1517,7 @@
 ["The PC did not answer in time.", "PC から時間内に応答がありませんでした。"]
 ["The PC refused the connection.", "PC が接続を拒否しました。"]
 ["The PC did not finish starting the stream.", "PC がストリームの開始を完了しませんでした。"]
+["The previous stream is still closing. Try again in a few seconds.", "前のストリームがまだ終了処理中です。数秒後にもう一度お試しください。"]
 ["Automatic reconnecting stopped. Your game was not quit; check the connection and try again.", "自動再接続を停止しました。ゲームは終了していません。接続を確認してから、もう一度お試しください。"]
 ["The PC could not be reached.", "PC に接続できませんでした。"]
 ["The PC did not apply the new size or frame rate.", "PC は新しいサイズまたはフレームレートを適用しませんでした。"]

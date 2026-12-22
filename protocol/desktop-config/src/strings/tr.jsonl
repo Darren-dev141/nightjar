@@ -1517,6 +1517,7 @@
 ["The PC did not answer in time.", "Bilgisayar zamanında yanıt vermedi."]
 ["The PC refused the connection.", "Bilgisayar bağlantıyı reddetti."]
 ["The PC did not finish starting the stream.", "Bilgisayar yayını başlatmayı tamamlamadı."]
+["The previous stream is still closing. Try again in a few seconds.", "Önceki yayın hâlâ kapanıyor. Birkaç saniye sonra tekrar deneyin."]
 ["Automatic reconnecting stopped. Your game was not quit; check the connection and try again.", "Otomatik yeniden bağlanma durdu. Oyununuz kapatılmadı; bağlantıyı kontrol edip tekrar deneyin."]
 ["The PC could not be reached.", "Bilgisayara ulaşılamadı."]
 ["The PC did not apply the new size or frame rate.", "Bilgisayar yeni boyutu veya kare hızını uygulamadı."]

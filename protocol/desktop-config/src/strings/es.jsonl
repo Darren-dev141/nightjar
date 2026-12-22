@@ -1517,6 +1517,7 @@
 ["The PC did not answer in time.", "El PC no respondió a tiempo."]
 ["The PC refused the connection.", "El PC rechazó la conexión."]
 ["The PC did not finish starting the stream.", "El PC no terminó de iniciar la transmisión."]
+["The previous stream is still closing. Try again in a few seconds.", "La transmisión anterior aún se está cerrando. Vuelve a intentarlo en unos segundos."]
 ["Automatic reconnecting stopped. Your game was not quit; check the connection and try again.", "Se detuvo la reconexión automática. Tu juego no se cerró; comprueba la conexión y vuelve a intentarlo."]
 ["The PC could not be reached.", "No se pudo contactar con el PC."]
 ["The PC did not apply the new size or frame rate.", "El PC no aplicó el nuevo tamaño o la nueva tasa de fotogramas."]

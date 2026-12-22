@@ -98,12 +98,15 @@ fn start_cause(stage: Stage) -> Option<&'static str> {
     }
 }
 
+/// `nightjar_policy::recovery::HOST_STILL_CLOSING`, which stays English to compare with the PC's words.
+const STILL_CLOSING: &str = en("The previous stream is still closing. Try again in a few seconds.");
+
 /// A refusal of a PC that is still closing the previous stream (`host_still_closing`): a recovery
 /// tries again, and names this if it gives up. A start without a recovery shows the refusal.
 fn retried_while_closing(refusal: ConnectError) -> ConnectError {
     ConnectError {
         retryable: true,
-        cause: Some(nightjar_policy::recovery::HOST_STILL_CLOSING),
+        cause: Some(STILL_CLOSING),
         ..refusal
     }
 }

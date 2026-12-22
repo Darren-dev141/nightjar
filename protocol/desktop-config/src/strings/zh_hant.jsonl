@@ -1517,6 +1517,7 @@
 ["The PC did not answer in time.", "電腦未及時回應。"]
 ["The PC refused the connection.", "電腦拒絕了連線。"]
 ["The PC did not finish starting the stream.", "電腦未能完成串流的啟動。"]
+["The previous stream is still closing. Try again in a few seconds.", "上一個串流仍在關閉。請過幾秒再試。"]
 ["Automatic reconnecting stopped. Your game was not quit; check the connection and try again.", "自動重新連線已停止。你的遊戲沒有結束；請檢查連線後重試。"]
 ["The PC could not be reached.", "無法連線到電腦。"]
 ["The PC did not apply the new size or frame rate.", "電腦未套用新的尺寸或畫面更新率。"]
