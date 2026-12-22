@@ -551,7 +551,7 @@ impl App {
     fn add_entry(&mut self, text: &str) {
         match hosts::parse_entry(text) {
             Ok(hosts::Entry::Address(address, port)) => {
-                let id = self.hosts.add_manual(&address, port);
+                let id = self.hosts.add_typed(&address, port);
                 self.pair_when_answered(id);
                 self.save_hosts();
             }

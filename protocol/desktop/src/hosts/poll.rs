@@ -1,8 +1,8 @@
 //! Host worker events (`Event`), per-PC background worker lanes, mDNS discovery, STUN lookup and polling.
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
 use std::sync::mpsc::channel;
-use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use nightjar_core::http::native_api::session::{ActionId, Session};
@@ -1060,13 +1060,13 @@ impl Hosts {
         let record = host.record.clone();
         let internet_polls = host.internet_polls.clone();
         let announced = host.announced.clone();
+        let strangers = Arc::clone(&host.strangers);
         let likely_online = host.reach == Reach::Online;
         let away = host.reach == Reach::Offline;
         let mut selected = self.selection(self.get(id), record.server_id());
         let blocked: Vec<_> = selected.peers.iter().filter_map(Target::primary).collect();
         let manual = record.manual;
         let probe_identity = identity.clone();
-        let strangers = Arc::new(Mutex::new(Vec::new()));
         let met = Arc::clone(&strangers);
         let sighted = announced.clone();
         let poll = move || {
@@ -1200,11 +1200,11 @@ impl Hosts {
         };
         let accepted = self.run_on(id, lane, move || {
             poll().map(|event| {
-                let met = strangers.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let met = std::mem::take(&mut *strangers.lock().unwrap_or_else(|e| e.into_inner()));
                 // As announced, not in the order they answered: IPv4 comes first.
                 selected.strangers = sighted
                     .iter()
-                    .filter_map(|a| met.iter().find(|s: &&Stranger| s.address == *a).cloned())
+                    .filter_map(|a| met.iter().rfind(|s| s.address == *a).cloned())
                     .collect();
                 selected.finish(event, manual, |server, probe, cert| {
                     try_poll_ip(

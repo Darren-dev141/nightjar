@@ -106,6 +106,9 @@ const RECHECK_INTERVAL: Duration = Duration::from_secs(1);
 /// How often a PC's internet play reply is read again while it is reached on its network.
 const INTERNET_READ_INTERVAL: Duration =
     Duration::from_millis(nightjar_policy::hosts::INTERNET_PLAY_READ_INTERVAL_MS);
+/// A listed PC can be met elsewhere while another one still starts at the address that was
+/// announced, or answers slowly there. mDNS doesn't repeat itself, so that many more polls look.
+const ANNOUNCED_POLLS: u8 = 3;
 const RECHECK_WINDOW: Duration = Duration::from_secs(15);
 const RECHECK_LIBRARY_INTERVAL: Duration = Duration::from_secs(3);
 /// The native library and permissions are read this often; the session on every poll.
@@ -420,6 +423,9 @@ impl Hosts {
             asked_poll: None,
             asked_again: false,
             announced: Vec::new(),
+            announced_left: 0,
+            passed_on: false,
+            strangers: Arc::default(),
             instead_of: None,
             recheck_until: None,
             pinned_check: false,
@@ -642,30 +648,41 @@ impl Hosts {
     }
 
     /// Adds a host by address and checks it at once. Returns its ID. No port is the default one,
-    /// as a PC is an address and a port: a PC listed there under another port is another PC.
+    /// as a PC is an address and a port: a PC listed there under another port is another PC. A PC
+    /// that was not asked yet since Nightjar started is taken to be there.
     pub fn add_manual(&mut self, address: &str, port: Option<u16>) -> u64 {
-        self.add_at(address, port, |_| false)
+        self.add_at(address, port, |h, answers| {
+            answers || h.reach == Reach::Unknown
+        })
+    }
+
+    /// [`Self::add_manual`] for an address typed just now: only a PC that answers there claims it.
+    pub fn add_typed(&mut self, address: &str, port: Option<u16>) -> u64 {
+        self.add_at(address, port, |_, answers| answers)
     }
 
     /// [`Self::add_manual`] at the address of a pairing link, which names its PC's certificate and
     /// ID. A PC listed there with others was set up again or has left, so the link's PC gets a card
     /// of its own, unless the paired one has just answered there.
     pub fn add_linked(&mut self, link: &PairingUri) -> u64 {
-        self.add_at(&link.host, Some(link.port), |known| {
-            if known.server_certificate.is_some() {
-                pins_another(known, &link.cert_sha256)
+        self.add_at(&link.host, Some(link.port), |h, answers| {
+            if h.record.server_certificate.is_some() {
+                answers
+                    || (h.reach == Reach::Unknown && !pins_another(&h.record, &link.cert_sha256))
             } else {
-                !link.unique_id.is_empty() && known.server_id() != link.unique_id
+                (link.unique_id.is_empty() || h.record.server_id() == link.unique_id)
+                    && (answers || h.reach == Reach::Unknown)
             }
         })
     }
 
-    /// `another`: a listed PC known not to be the one that is added.
+    /// `claims`: whether a listed PC of this address is the one that is added, by itself and by
+    /// whether it answered there last.
     fn add_at(
         &mut self,
         address: &str,
         port: Option<u16>,
-        another: impl Fn(&HostRecord) -> bool,
+        claims: impl Fn(&Host, bool) -> bool,
     ) -> u64 {
         let wanted = http_port(port.unwrap_or(DEFAULT_HTTP_PORT));
         let here = |h: &Host| {
@@ -688,12 +705,7 @@ impl Hosts {
         let there = |h: &Host| {
             let answers =
                 h.reach == Reach::Online && h.connect_address().eq_ignore_ascii_case(address);
-            h.record.unique_id.is_empty()
-                || if another(&h.record) {
-                    answers && h.record.server_certificate.is_some()
-                } else {
-                    answers || h.reach == Reach::Unknown
-                }
+            h.record.unique_id.is_empty() || claims(h, answers)
         };
         let listed = self
             .list

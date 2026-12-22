@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nightjar_core::http::native_api::library::Library;
@@ -107,6 +107,13 @@ pub struct Host {
     /// Latest mDNS hints, accumulated across partial replies until the first
     /// serverinfo identifies this PC. Never saved as a group.
     pub(super) announced: Vec<String>,
+    /// How many more answers from other addresses leave [`Self::announced`] as it is.
+    pub(super) announced_left: u8,
+    /// Another PC's check sent the hints here, which then go no further.
+    pub(super) passed_on: bool,
+    /// Who was met at announced addresses. A check ends with the first good answer, so the next
+    /// one takes in who came too late for it.
+    pub(super) strangers: Arc<Mutex<Vec<super::Stranger>>>,
     /// The listed PC that was known by the address this one was added by. Nobody knows yet whether
     /// it is that PC or another one, so it is not saved, and it goes if nothing answers.
     pub(super) instead_of: Option<u64>,
@@ -469,6 +476,16 @@ pub struct Target {
 }
 
 impl Host {
+    /// Takes in where a known PC was announced, or, `passed_on`, where another PC's check met it.
+    /// True when that is news.
+    pub(super) fn announce(&mut self, addresses: Vec<String>, passed_on: bool) -> bool {
+        let fresh = self.announced != addresses;
+        self.announced = addresses;
+        self.announced_left = super::ANNOUNCED_POLLS;
+        self.passed_on = passed_on;
+        fresh
+    }
+
     pub(super) fn target(&self) -> Target {
         let r = &self.record;
         let mut entry = nightjar_core::hosts::HostEntry {

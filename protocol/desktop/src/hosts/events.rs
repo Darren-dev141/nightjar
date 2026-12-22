@@ -1179,7 +1179,13 @@ impl Hosts {
                     && host.record.pinned_address.is_none())
                 .then(|| address.clone());
                 if !remote {
-                    host.announced.clear();
+                    // Met where it was announced, the PC announced itself. Met elsewhere, another
+                    // PC may have.
+                    if host.announced_left == 0 || host.announced.contains(&address) {
+                        host.announced.clear();
+                    } else {
+                        host.announced_left -= 1;
+                    }
                     changed |= move_to(&mut host.record, &address);
                 }
                 if host.record.server_id() != info.unique_id {
@@ -1327,7 +1333,14 @@ impl Hosts {
             .map(|s| s.address)
             .collect();
         if let Some(host) = self.get_mut(from) {
-            host.announced.retain(|a| !texts.contains(a));
+            // All of one announcement is one PC's.
+            if host.announced.iter().any(|a| texts.contains(a)) {
+                host.announced.clear();
+            }
+            // A device that gives each check another ID would keep both PCs busy without a pause.
+            if host.passed_on {
+                return false;
+            }
         }
         self.sighted(name, texts, port, Some((from, &server)))
     }
@@ -1401,15 +1414,24 @@ impl Hosts {
             // has changed its IPv4 address. Try the announcement before the
             // stale addresses, but only a verified reply can change the card.
             // A pinned PC keeps its address, but another one may be there by now.
-            if record
+            let hint = record
                 .pinned_address
                 .as_ref()
                 .is_none_or(|pinned| texts.contains(pinned))
-                && http_port(record.http_port) == port
-                && (host.reach != Reach::Online
-                    || host.via_remote.is_some()
-                    || !texts.contains(&record.address))
+                && http_port(record.http_port) == port;
+            if hint
+                && host.reach == Reach::Online
+                && host.via_remote.is_none()
+                && texts.contains(&record.address)
             {
+                // It answered there, so this is nearly always its own announcement. On another
+                // network it can be another PC's, before this one reads as away: the next poll
+                // looks who is there.
+                if answered.is_none() && !record.unique_id.is_empty() && host.announced.is_empty() {
+                    let address = record.address.clone();
+                    host.announce(vec![address], false);
+                }
+            } else if hint {
                 for address in &texts {
                     nightjar_core::report::redact::add_secret(address);
                 }
@@ -1427,9 +1449,7 @@ impl Hosts {
                     }
                     before != host.announced.len()
                 } else {
-                    let fresh = host.announced != texts;
-                    host.announced = texts;
-                    fresh
+                    host.announce(texts, answered.is_some())
                 };
                 let id = host.id;
                 if host.asked_poll.is_none()
