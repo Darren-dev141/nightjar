@@ -82,7 +82,7 @@ thread_local! {
     static LAUNCHER_WAKE_EVENTS: Cell<u64> = const { Cell::new(0) };
     /// True once the launcher UI has rendered at least one visible frame.
     static LAUNCHER_DRAWN_ONCE: Cell<bool> = const { Cell::new(false) };
-    /// When the launcher last drew, for [`App::hold_full_rate`].
+    /// When the launcher last drew, for [`App::pace_display`].
     #[cfg(target_os = "ios")]
     static LAUNCHER_DREW: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -263,9 +263,17 @@ pub(crate) fn refreshes_hdr_display(kind: SDL_EventType) -> bool {
 impl App {
     /// Keeps the screen at its full refresh rate in a stream above 60 fps. iPhone Duo: also while a
     /// page is under a finger, coasts or animates (the launcher drew within the last moment), and in
-    /// any stream without a display link of its own.
+    /// any stream without a display link of its own. Lets it rest while the home screen stands still.
     #[cfg(target_os = "ios")]
-    pub(crate) fn hold_full_rate(&self) {
+    pub(crate) fn pace_display(&self) {
+        let ms_ago = |at: Option<Instant>| at.map(|at| at.elapsed().as_millis() as u64);
+        let home = nightjar_policy::power::HomeScreen {
+            streaming: self.streaming.is_some() || self.attempts.is_busy(),
+            controllers: !self.pads.pads.is_empty(),
+            drawn_ms_ago: ms_ago(LAUNCHER_DREW.with(Cell::get)),
+            touched_ms_ago: ms_ago(ios_bridge::last_input()),
+        };
+        ios_bridge::rest_display(home.rests());
         let duo = ios_bridge::known_foldable();
         let moving = duo
             && LAUNCHER_DREW

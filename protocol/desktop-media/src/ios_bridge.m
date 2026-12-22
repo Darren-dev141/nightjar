@@ -277,6 +277,26 @@ void nj_ios_hold_full_rate(bool hold) {
     holder.link.paused = !hold;
 }
 
+// Lets the screen rest while the home screen stands still, and wakes it. `callback_link` is SDL's display
+// link for the app's callbacks (patches/ios-display-rest.patch), which asks for 80 Hz at least on a
+// ProMotion screen, whether a pixel changes or not. Main thread only; cheap when nothing changes.
+void nj_ios_rest_display(void *callback_link, bool rest) {
+    static bool resting = false;
+    static CAFrameRateRange awake;
+    CADisplayLink *link = (__bridge CADisplayLink *)callback_link;
+    if (!link || rest == resting) {
+        return;
+    }
+    if (rest) {
+        awake = link.preferredFrameRateRange;
+        // 30 callbacks a second still show a PC that comes online at once.
+        link.preferredFrameRateRange = CAFrameRateRangeMake(10.0f, 30.0f, 30.0f);
+    } else {
+        link.preferredFrameRateRange = awake;
+    }
+    resting = rest;
+}
+
 // iPhone Duo: the window takes the keyboard focus again when a fold left the app in front without it.
 // SDL follows the key window's notifications only, so one is sent again where UIKit still counts the
 // window as key. Does nothing while the app is not active or another window (an alert) is key.

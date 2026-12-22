@@ -49,6 +49,7 @@ mod ffi {
         pub fn nj_ios_match_screen_scale(ui_window: *mut c_void) -> bool;
         pub fn nj_ios_touch_radius(touch: *mut c_void) -> f32;
         pub fn nj_ios_hold_full_rate(hold: bool);
+        pub fn nj_ios_rest_display(callback_link: *mut c_void, rest: bool);
         pub fn nj_ios_fold_division(ui_window: *mut c_void, out_rect: *mut f32) -> bool;
         pub fn nj_ios_orientations_changed(ui_window: *mut c_void, stay_sideways: bool);
         pub fn nj_ios_window_turned(ui_window: *mut c_void);
@@ -239,12 +240,19 @@ unsafe fn delivered_finger(event: *const sdl3_sys::everything::SDL_Event) -> Opt
     (finger.touchID == SDL_TouchID(1) && finger.fingerID.0 != 0).then_some(finger.fingerID.0)
 }
 
-/// Records contact sizes while UIKit still owns the touch. Always lets the event through.
+/// Wakes a resting screen as soon as somebody uses the app, and records contact sizes while UIKit
+/// still owns the touch. Always lets the event through.
 ///
 /// # Safety
 /// Register only as an SDL event watch on iOS. The pinned UIKit backend pushes direct
 /// touches synchronously on the main thread with a live UITouch pointer as the finger ID.
-pub unsafe extern "C" fn watch_finger(_: *mut c_void, event: *mut sdl3_sys::everything::SDL_Event) -> bool {
+pub unsafe extern "C" fn watch_events(_: *mut c_void, event: *mut sdl3_sys::everything::SDL_Event) -> bool {
+    #[cfg(target_os = "ios")]
+    // SAFETY: a live event; the display link is touched on the main thread only.
+    if is_use(unsafe { (*event).r#type }) && unsafe { sdl3_sys::everything::SDL_IsMainThread() } {
+        LAST_INPUT.set(Some(std::time::Instant::now()));
+        rest_display(false);
+    }
     // SAFETY: SDL supplies the live event and the watch runs on the thread pushing it.
     if let Some(id) = unsafe { delivered_finger(event) }
         && unsafe { sdl3_sys::everything::SDL_IsMainThread() }
@@ -281,7 +289,7 @@ unsafe fn note_finger(id: u64) {
     let _ = id;
 }
 
-/// The last radius [`watch_finger`] kept for a finger, in points.
+/// The last radius [`watch_events`] kept for a finger, in points.
 pub fn finger_radius(id: u64) -> Option<f32> {
     let fingers = FINGERS.lock().ok()?;
     fingers.iter().find(|(known, _)| *known == id).map(|(_, radius)| *radius)
@@ -297,6 +305,40 @@ pub fn hold_full_rate(hold: bool) {
     }
     #[cfg(not(target_os = "ios"))]
     let _ = hold;
+}
+
+/// Lets a ProMotion screen rest while the home screen stands still
+/// ([`nightjar_policy::power::HomeScreen`]). An input event wakes it by itself. Main thread only.
+#[cfg(target_os = "ios")]
+pub fn rest_display(rest: bool) {
+    // SAFETY: SDL keeps its display link as long as the app lives; null without the SDL patch.
+    unsafe {
+        let link = sdl3_sys::everything::SDL_GetPointerProperty(
+            sdl3_sys::everything::SDL_GetGlobalProperties(),
+            c"SDL.ios.main_callbacks.display_link".as_ptr(),
+            std::ptr::null_mut(),
+        );
+        ffi::nj_ios_rest_display(link, rest);
+    }
+}
+
+#[cfg(target_os = "ios")]
+thread_local! {
+    /// The last touch, key or pointer event, on the main thread.
+    static LAST_INPUT: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// When the last touch, key or pointer event came. Main thread only.
+#[cfg(target_os = "ios")]
+pub fn last_input() -> Option<std::time::Instant> {
+    LAST_INPUT.get()
+}
+
+/// Whether an event of this type says that somebody uses the app: SDL numbers its windows' events
+/// from 0x200, keys from 0x300, the pointer's from 0x400, fingers from 0x700 and pens from 0x1300.
+#[cfg(any(target_os = "ios", test))]
+fn is_use(kind: u32) -> bool {
+    matches!(kind >> 8, 0x02..=0x04 | 0x07 | 0x13)
 }
 
 /// iPhone Duo: the active fold across the window (the division reserved region, active only while
@@ -948,6 +990,32 @@ pub fn parse_bonjour_poll_lines(raw: &str) -> Vec<(String, Vec<std::net::IpAddr>
 mod tests {
     use super::*;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn a_touch_a_key_and_a_pointer_wake_the_screen_and_a_sensor_does_not() {
+        use sdl3_sys::everything::*;
+        for kind in [
+            SDL_EVENT_WINDOW_RESIZED,
+            SDL_EVENT_WINDOW_FOCUS_GAINED,
+            SDL_EVENT_KEY_DOWN,
+            SDL_EVENT_TEXT_INPUT,
+            SDL_EVENT_MOUSE_MOTION,
+            SDL_EVENT_MOUSE_WHEEL,
+            SDL_EVENT_FINGER_DOWN,
+            SDL_EVENT_FINGER_MOTION,
+            SDL_EVENT_PEN_DOWN,
+        ] {
+            assert!(is_use(kind.0), "{:#x}", kind.0);
+        }
+        for kind in [
+            SDL_EVENT_SENSOR_UPDATE,
+            SDL_EVENT_JOYSTICK_BATTERY_UPDATED,
+            SDL_EVENT_POLL_SENTINEL,
+            SDL_EVENT_USER,
+        ] {
+            assert!(!is_use(kind.0), "{:#x}", kind.0);
+        }
+    }
 
     #[test]
     fn only_direct_uikit_finger_events_supply_a_live_touch() {

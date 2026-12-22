@@ -364,7 +364,7 @@ mod ios_main {
                 unsafe {
                     *appstate = Box::into_raw(state).cast();
                     #[cfg(target_os = "ios")]
-                    SDL_AddEventWatch(Some(ios_bridge::watch_finger), std::ptr::null_mut());
+                    SDL_AddEventWatch(Some(ios_bridge::watch_events), std::ptr::null_mut());
                 }
                 SDL_APP_CONTINUE
             }
@@ -484,7 +484,7 @@ mod ios_main {
         }
         app.step();
         #[cfg(target_os = "ios")]
-        app.hold_full_rate();
+        app.pace_display();
         let keep_running = app.running;
         drop(app);
         // Drain any background suspend deferred while `app.step()` held the `RefCell` borrow,
@@ -516,7 +516,7 @@ mod ios_main {
             #[cfg(target_os = "ios")]
             // SAFETY: unregister the same callback and userdata installed by app_init.
             unsafe {
-                SDL_RemoveEventWatch(Some(ios_bridge::watch_finger), std::ptr::null_mut())
+                SDL_RemoveEventWatch(Some(ios_bridge::watch_events), std::ptr::null_mut())
             };
             ios_bridge::hold_full_rate(false);
             eprintln!("nightjar: leaving");
