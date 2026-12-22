@@ -670,6 +670,44 @@ public class AddComputerInputTest {
         LinkGate.reset();
     }
 
+    /** A second link opens a screen over the first: back on that one, the first link's failure is old news. */
+    @Test public void anOldFailureIsNotTakenForTheAnswerToANewerLink() throws Exception {
+        for (boolean closedMeanwhile : new boolean[] {false, true}) {
+            LinkGate.reset();
+            android.os.Bundle state = new android.os.Bundle();
+            var first = Robolectric.buildActivity(Screen.class).setup();
+            try {
+                ((TextView) first.get().findViewById(R.id.hostTextView)).setText(INVITE);
+                first.get().findViewById(R.id.addPcButton).performClick();
+                first.get().addFailed("Could not join", "It was used already.");
+                ReflectionHelpers.callInstanceMethod(first.get(), "setSubmitting",
+                        ReflectionHelpers.ClassParameter.from(boolean.class, false));
+                awaitMessage("It was used already.");
+                first.pause().stop().saveInstanceState(state);
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+
+                LinkGate.confirm(LINK);
+                try (var second = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
+                    assertEquals(LINK, queue(second.get()).peek());
+                }
+                org.robolectric.shadows.ShadowDialog.reset();
+                if (closedMeanwhile) {
+                    first.destroy();
+                    first = Robolectric.buildActivity(Screen.class).setup(state);
+                } else {
+                    first.restart().resume();
+                }
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                assertNull(org.robolectric.shadows.ShadowDialog.getLatestDialog());
+                assertNull(((TextInputLayout) first.get().findViewById(R.id.host_input)).getError());
+                assertTrue(queue(first.get()).isEmpty() || !closedMeanwhile);
+            } finally {
+                first.close();
+            }
+        }
+        LinkGate.reset();
+    }
+
     /** The PC is in the list by now: closing the message leaves the form, trying again does not. */
     @Test public void closingAFailedPairingLeavesTheForm() {
         try (var controller = Robolectric.buildActivity(Screen.class).setup().visible()) {

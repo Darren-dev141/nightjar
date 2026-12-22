@@ -84,6 +84,9 @@ public class AddComputerManually extends NightjarActivity {
     private ComputerDetails addedInBackground;
     /** What was last asked for: an address, a pairing link or an invite. */
     private String requested;
+    private long request;
+    /** This screen came back to an answer: a link that is gone needs no word any more. */
+    private boolean answered;
     /** A link holds a PIN or a secret: only memory takes it to the screen Android puts in this one's place. */
     public static final class KeptLink extends ViewModel {
         String text;
@@ -92,6 +95,14 @@ public class AddComputerManually extends NightjarActivity {
         /** Why adding a PC failed, until that message is answered. */
         String failedTitle;
         String failed;
+        /** The request that failed, and the last one any screen made: a link opens a screen of its own over this one. */
+        long failedRequest;
+        private static long lastRequest;
+
+        /** Numbered by the clock, so a message kept while Android closed the app still tells which came later. */
+        static long nextRequest() {
+            return lastRequest = Math.max(lastRequest + 1, System.currentTimeMillis());
+        }
         /** The tries at invites nobody was told the end of, for the whole app: leaving a screen does not stop one. */
         private static final Map<String, Redeem> REDEEMS = new HashMap<>();
         private Redeem redeem;
@@ -414,6 +425,7 @@ public class AddComputerManually extends NightjarActivity {
     void addFailed(String title, String words) {
         kept.failedTitle = title;
         kept.failed = words;
+        kept.failedRequest = request;
         if (started) showFailed();
     }
 
@@ -641,6 +653,8 @@ public class AddComputerManually extends NightjarActivity {
         super.onStart();
         started = true;
         if (kept.accepted != null) showAccepted();
+        // The player went on to another request meanwhile: this message would read as the answer to that one.
+        if (kept.failedRequest < KeptLink.lastRequest) kept.failed = null;
         if (kept.failed != null) showFailed();
     }
 
@@ -795,6 +809,7 @@ public class AddComputerManually extends NightjarActivity {
         state.putString("accepted", kept.accepted);
         state.putString("failedTitle", kept.failedTitle);
         state.putString("failed", kept.failed);
+        state.putLong("failedRequest", kept.failedRequest);
         state.putBoolean("adding", open && address && requested.equals(entered.trim()));
         // Only that there was a link: its PIN or secret stays out of the saved state.
         state.putBoolean("link", open && parseHostInput(requested) == null);
@@ -807,7 +822,7 @@ public class AddComputerManually extends NightjarActivity {
     protected void onPostCreate(Bundle state) {
         super.onPostCreate(state);
         // Not in onCreate: the field restores its own error after that.
-        if (state != null && state.getBoolean("link") && !submitting && kept.accepted == null && kept.failed == null) {
+        if (state != null && state.getBoolean("link") && !submitting && !answered) {
             hostInput.setError(getString(R.string.addpc_link_ended));
         }
     }
@@ -818,7 +833,9 @@ public class AddComputerManually extends NightjarActivity {
         if (kept.failed == null) {
             kept.failedTitle = state.getString("failedTitle");
             kept.failed = state.getString("failed");
+            kept.failedRequest = state.getLong("failedRequest");
         }
+        answered = kept.accepted != null || kept.failed != null;
         String link = kept.text;
         kept.text = null;
         // The link just confirmed brought this screen back: onResume takes it, and one request runs at a time.
@@ -881,6 +898,7 @@ public class AddComputerManually extends NightjarActivity {
             Dialog.closeDialogs(this);
         }
         requested = hostAddress;
+        request = KeptLink.nextRequest();
         setSubmitting(true);
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(hostText.getWindowToken(), 0);
