@@ -10,7 +10,7 @@
 //!   also in a log at the front of every direct datagram until the host confirms it.
 //! - Each state carries how many transitions of its channel came before it. The host applies it
 //!   only after exactly those, so an old state never undoes a release and a new one never
-//!   overtakes a press.
+//!   overtakes a press. A repeated report is applied once: it names itself by a small count.
 //! - Relative mouse motion travels as a running total. A lost datagram loses no motion, and a
 //!   click carries the total at its time.
 //!
@@ -29,7 +29,7 @@
 //! | 0 | 1 | bytes after this one |
 //! | 1 | 1 | channel, below [`CHANNELS`] |
 //! | 2 | 4 | a transition's number (from 1), or the transitions before a state |
-//! | 6 | 1 | flags: bit 0 ([`FLAG_TOTAL`]) for the mouse total next |
+//! | 6 | 1 | bit 0 ([`FLAG_TOTAL`]): the mouse total is next; bits 1 to 7: a state's report, counted from 1 to 127 and again, 0 for a transition |
 //! | 7 | 8 | with the flag: relative mouse total, x and y as wrapping i32 |
 //! | .. | N | the `NV_INPUT_*` packet; empty only for a state that is the total alone |
 //!
@@ -66,6 +66,11 @@ pub const CHANNELS: usize = 0x30;
 pub const MOUSE_CHANNEL: u8 = 0x03;
 /// The entry carries the relative mouse total.
 pub const FLAG_TOTAL: u8 = 1 << 0;
+/// From here a trigger counts as pulled, which is a transition like a button's.
+pub const TRIGGER_PULLED: u8 = 128;
+/// Below this it counts as let go. In between it stays what it was: one held near half pull
+/// jitters by a step or two, and must not be pulled and let go all the time.
+pub const TRIGGER_LET_GO: u8 = 96;
 /// The longest packet the log repeats; a longer transition travels over ENet alone.
 pub const MAX_LOGGED_BYTES: usize = 48;
 /// The longest packet a message can carry.
@@ -93,7 +98,8 @@ pub enum DecodeError {
     Length,
     Version,
     Kind,
-    /// A channel input does not use, an unknown flag, number 0, or no packet where one belongs.
+    /// A channel input does not use, a transition with number 0 or a report, or no packet where
+    /// one belongs.
     Entry,
 }
 
@@ -102,6 +108,9 @@ pub enum DecodeError {
 struct Entry<'a> {
     channel: u8,
     number: u32,
+    /// Which report a state is, 1 to 127: the same in every repeat of it. 0 for a transition, a
+    /// sensor's reading and the mouse total alone.
+    report: u8,
     total: Option<(i32, i32)>,
     packet: &'a [u8],
 }
@@ -116,7 +125,8 @@ impl<'a> Entry<'a> {
         out.push((self.wire_len() - 1) as u8);
         out.push(self.channel);
         out.extend_from_slice(&self.number.to_le_bytes());
-        out.push(if self.total.is_some() { FLAG_TOTAL } else { 0 });
+        let total = if self.total.is_some() { FLAG_TOTAL } else { 0 };
+        out.push(total | (self.report << 1));
         if let Some((x, y)) = self.total {
             out.extend_from_slice(&x.to_le_bytes());
             out.extend_from_slice(&y.to_le_bytes());
@@ -136,7 +146,7 @@ impl<'a> Entry<'a> {
         let channel = fields[0];
         let number = u32::from_le_bytes([fields[1], fields[2], fields[3], fields[4]]);
         let flags = fields[5];
-        if usize::from(channel) >= CHANNELS || flags & !FLAG_TOTAL != 0 {
+        if usize::from(channel) >= CHANNELS {
             return Err(DecodeError::Entry);
         }
         let total = if flags & FLAG_TOTAL != 0 {
@@ -155,13 +165,14 @@ impl<'a> Entry<'a> {
         Ok(Self {
             channel,
             number,
+            report: flags >> 1,
             total,
             packet,
         })
     }
 
     fn transition(self) -> Result<Self, DecodeError> {
-        if self.number == 0 || self.packet.is_empty() {
+        if self.number == 0 || self.report != 0 || self.packet.is_empty() {
             return Err(DecodeError::Entry);
         }
         Ok(self)
@@ -178,6 +189,16 @@ impl<'a> Entry<'a> {
 /// Whether a launch's [`LAUNCH_PARAMETER`] asks for numbered input.
 pub fn requested(value: Option<&str>) -> bool {
     value.is_some_and(|value| value.trim() == "1")
+}
+
+/// Whether a trigger at `value` counts as pulled, when it did or did not `before`.
+pub const fn trigger_pulled(value: u8, before: bool) -> bool {
+    value
+        >= if before {
+            TRIGGER_LET_GO
+        } else {
+            TRIGGER_PULLED
+        }
 }
 
 /// Encodes the host's confirmation of the datagram `seq`.
@@ -226,6 +247,7 @@ struct State {
     key: StreamKey,
     channel: u8,
     number: u32,
+    report: u8,
     packet: [u8; MAX_LOGGED_BYTES],
     len: u8,
     since: u32,
@@ -238,6 +260,7 @@ impl State {
         Entry {
             channel: self.channel,
             number: self.number,
+            report: self.report,
             total: None,
             packet: &self.packet[..usize::from(self.len)],
         }
@@ -265,6 +288,8 @@ pub struct Sender {
     counts: [u32; CHANNELS],
     log: VecDeque<Logged>,
     states: Vec<State>,
+    /// The last state's report.
+    report: u8,
     /// Relative mouse motion since the connection began.
     total: (i32, i32),
     /// The total has motion the host has not confirmed, and the first datagram that carried it.
@@ -283,6 +308,7 @@ impl Default for Sender {
             counts: [0; CHANNELS],
             log: VecDeque::with_capacity(LOG_ENTRIES),
             states: Vec::with_capacity(8),
+            report: 0,
             total: (0, 0),
             moved: false,
             total_since: 0,
@@ -306,6 +332,7 @@ impl Sender {
         let entry = Entry {
             channel,
             number,
+            report: 0,
             total: (channel == MOUSE_CHANNEL).then_some(self.total),
             packet,
         };
@@ -352,10 +379,14 @@ impl Sender {
         }
         let mut bytes = [0; MAX_LOGGED_BYTES];
         bytes[..packet.len()].copy_from_slice(packet);
+        if repeat {
+            self.report = self.report % 127 + 1;
+        }
         let state = State {
             key,
             channel,
             number: self.counts[usize::from(channel)],
+            report: if repeat { self.report } else { 0 },
             packet: bytes,
             len: packet.len() as u8,
             since: 0,
@@ -444,6 +475,7 @@ impl Sender {
             Entry {
                 channel: MOUSE_CHANNEL,
                 number: self.counts[usize::from(MOUSE_CHANNEL)],
+                report: 0,
                 total: Some(self.total),
                 packet: &[],
             }
@@ -500,7 +532,17 @@ pub enum Confirm {
     Now,
 }
 
-/// The host's end: applies each transition once, in order, and only the newest states.
+/// The report of a state the host applied last.
+#[derive(PartialEq, Eq)]
+struct Applied {
+    key: StreamKey,
+    report: u8,
+    packet: [u8; MAX_LOGGED_BYTES],
+    len: u8,
+}
+
+/// The host's end: applies each transition once, in order, and only the newest states, each
+/// report once.
 pub struct Receiver {
     counts: [u32; CHANNELS],
     /// The newest datagram so far. It had every state the client still held on to, so one that
@@ -508,6 +550,8 @@ pub struct Receiver {
     newest: u32,
     /// The newest datagram with a reading of each sensor, by [`sensor_slot`].
     sensors: [u32; 32],
+    /// The other states applied, one for each key.
+    applied: Vec<Applied>,
     total: (i32, i32),
     confirmed: u32,
     /// A transition was applied since the last datagram with a log.
@@ -520,6 +564,7 @@ impl Default for Receiver {
             counts: [0; CHANNELS],
             newest: 0,
             sensors: [0; 32],
+            applied: Vec::with_capacity(8),
             total: (0, 0),
             confirmed: 0,
             owed: false,
@@ -594,12 +639,14 @@ impl Receiver {
             if let Some(total) = entry.total {
                 self.move_to(total, &mut apply);
             }
-            if !entry.packet.is_empty() {
+            if !entry.packet.is_empty() && !self.has_applied(key, &entry) {
                 apply(entry.packet);
             }
         }
-        if complete {
-            self.confirmed = self.confirmed.max(seq);
+        // An older one may be complete only because ENet filled its gap since, with its states
+        // passed over: the next datagram confirms them.
+        if complete && newest {
+            self.confirmed = seq;
         }
         if log != 0 && core::mem::take(&mut self.owed) {
             confirm = Confirm::Now;
@@ -627,6 +674,40 @@ impl Receiver {
             self.transition(&entry, &mut apply);
         }
         Ok(())
+    }
+
+    /// Everything held was let go, as after a silence: a state the client still repeats is
+    /// applied again.
+    pub fn released(&mut self) {
+        self.applied.clear();
+    }
+
+    /// Whether this report of the state `key` was applied before; notes it if not. The bytes are
+    /// compared as well, as the count starts again after 127 reports.
+    fn has_applied(&mut self, key: StreamKey, entry: &Entry<'_>) -> bool {
+        let len = entry.packet.len();
+        if entry.report == 0 || key == StreamKey::Other || len > MAX_LOGGED_BYTES {
+            return false;
+        }
+        let mut packet = [0; MAX_LOGGED_BYTES];
+        packet[..len].copy_from_slice(entry.packet);
+        let state = Applied {
+            key,
+            report: entry.report,
+            packet,
+            len: len as u8,
+        };
+        match self.applied.iter_mut().find(|applied| applied.key == key) {
+            Some(applied) if *applied == state => true,
+            Some(applied) => {
+                *applied = state;
+                false
+            }
+            None => {
+                self.applied.push(state);
+                false
+            }
+        }
     }
 
     /// The highest datagram applied completely, for the confirmation; 0 before the first.

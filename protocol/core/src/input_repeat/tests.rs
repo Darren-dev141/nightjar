@@ -29,6 +29,10 @@ fn pad_packet(id: u8, pad: Pad) -> Vec<u8> {
     p
 }
 
+fn is_pad(packet: &[u8]) -> bool {
+    packet[4..8] == [12, 0, 0, 0]
+}
+
 fn key_packet(key: u8, down: bool) -> Vec<u8> {
     let mut p = packet(if down { 3 } else { 4 }, 14);
     p[9] = key;
@@ -193,6 +197,10 @@ struct World {
     early: BTreeSet<(u8, usize)>,
     seen: BTreeSet<u32>,
     soon: bool,
+    /// Controller packets the client counted as sent, and those the host counted. Frame Warp
+    /// pairs a picture with a stick position by these counts.
+    pads_sent: u32,
+    pads_applied: u32,
     /// Datagrams after which the PC was found to have the player's hands.
     checked: u32,
 }
@@ -217,6 +225,8 @@ impl World {
             early: BTreeSet::new(),
             seen: BTreeSet::new(),
             soon: false,
+            pads_sent: 0,
+            pads_applied: 0,
             checked: 0,
         }
     }
@@ -289,12 +299,14 @@ impl World {
                 let id = self.rng.below(2) as u8;
                 let mut pad = self.hands.pads[usize::from(id)];
                 pad.buttons ^= 1 << self.rng.below(4);
+                self.pads_sent += 1;
                 let packet = pad_packet(id, pad);
                 self.transition(GAMEPAD + id, &packet);
             }
             3..=5 => {
                 let id = self.rng.below(2) as u8;
                 let stick = self.rng.below(4) as i16 * 1000;
+                self.pads_sent += 1;
                 let pad = &mut self.hands.pads[usize::from(id)];
                 pad.stick = stick;
                 let packet = pad_packet(id, *pad);
@@ -344,10 +356,13 @@ impl World {
             return;
         }
         let newest = seq > self.receiver.newest;
-        let host = &mut self.host;
+        let (host, pads) = (&mut self.host, &mut self.pads_applied);
         let confirm = self
             .receiver
-            .datagram(seq, body, |packet| host.apply(packet))
+            .datagram(seq, body, |packet| {
+                *pads += u32::from(is_pad(packet));
+                host.apply(packet);
+            })
             .expect("a valid datagram");
         // The promise: once the newest datagram is in, the PC has the player's hands as they
         // were when it left, unless ENet already brought something newer.
@@ -382,9 +397,12 @@ impl World {
             }
             let payload = self.messages[&channel][*next].clone();
             *next += 1;
-            let host = &mut self.host;
+            let (host, pads) = (&mut self.host, &mut self.pads_applied);
             self.receiver
-                .message(&payload, |packet| host.apply(packet))
+                .message(&payload, |packet| {
+                    *pads += u32::from(is_pad(packet));
+                    host.apply(packet);
+                })
                 .expect("a valid message");
         }
         // A copy ENet has already delivered.
@@ -450,6 +468,7 @@ proptest! {
         prop_assert_eq!(&world.host, &world.hands);
         prop_assert!(!world.sender.pending(), "the client still repeats something");
         prop_assert!(world.events.is_empty());
+        prop_assert!(world.pads_applied <= world.pads_sent, "a stick report counted twice");
         for (channel, sent) in &world.messages {
             let count = world.receiver.counts[usize::from(*channel)];
             prop_assert_eq!(count as usize, sent.len(), "channel {}", channel);
@@ -543,11 +562,142 @@ fn a_lost_press_and_its_release_come_with_the_next_datagram() {
     assert!(sender.write(3, &mut body));
     let confirm = receiver.datagram(3, &body, |p| seen.push(p.to_vec()));
     assert_eq!(confirm, Ok(Confirm::Soon));
-    assert_eq!(seen.len(), 1, "only the state, which is the same: {seen:?}");
+    assert_eq!(seen, Vec::<Vec<u8>>::new());
     sender.confirmed(receiver.confirmed());
     assert!(!sender.pending());
     assert_eq!(sender.repeat_after_ms(), None);
     assert!(!sender.write(4, &mut body));
+}
+
+/// Gyro readings, other controllers and repeats carry an unconfirmed stick along. The host must
+/// not count it again: Frame Warp pairs a picture with the stick by the number of reports.
+#[test]
+fn a_state_is_applied_once_however_often_it_travels() {
+    let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
+    let mut body = Vec::new();
+    let held = pad_packet(
+        0,
+        Pad {
+            buttons: 0,
+            stick: 700,
+        },
+    );
+    let (mut sticks, mut gyros) = (0, 0);
+    let mut deliver = |sender: &mut Sender, receiver: &mut Receiver, seq: u32| {
+        assert!(sender.write(seq, &mut body));
+        let mut stick = 0;
+        receiver
+            .datagram(seq, &body, |p| {
+                stick += u32::from(is_pad(p));
+                gyros += u32::from(!is_pad(p));
+            })
+            .unwrap();
+        sticks += stick;
+        (stick, sticks, gyros)
+    };
+    assert!(sender.state(GAMEPAD, &held, true));
+    assert_eq!(deliver(&mut sender, &mut receiver, 1), (1, 1, 0));
+    for seq in 2..5 {
+        assert!(sender.state(SENSOR, &gyro_packet(seq), false));
+        assert_eq!(deliver(&mut sender, &mut receiver, seq), (0, 1, seq - 1));
+    }
+    // The player's next report counts, also with the same bytes: the client counted it too.
+    assert!(sender.state(GAMEPAD, &held, true));
+    assert_eq!(deliver(&mut sender, &mut receiver, 5), (1, 2, 3));
+    // After a silence the host let go of everything, so a repeat brings the stick back.
+    receiver.released();
+    assert_eq!(deliver(&mut sender, &mut receiver, 6), (1, 3, 3));
+    sender.confirmed(receiver.confirmed());
+    assert!(!sender.pending());
+}
+
+/// The count of reports starts again after 127. A different stick with the same number is not
+/// taken for a repeat.
+#[test]
+fn a_report_number_used_again_hides_nothing() {
+    let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
+    let mut body = Vec::new();
+    let mut host = Hands::default();
+    for n in 1..=128 {
+        let pad = Pad {
+            buttons: 0,
+            stick: n,
+        };
+        assert!(sender.state(GAMEPAD, &pad_packet(0, pad), true));
+        assert!(sender.write(n as u32, &mut body));
+        // Only the first and the last arrive: both are report 1.
+        if n == 1 || n == 128 {
+            receiver
+                .datagram(n as u32, &body, |p| host.apply(p))
+                .unwrap();
+            assert_eq!(host.pads[0], pad);
+        }
+    }
+}
+
+/// An event ENet alone carries, two datagrams with the stick after it that swap places, and the
+/// event between them: the later one is passed over, so it must not be confirmed.
+#[test]
+fn a_datagram_that_was_overtaken_confirms_nothing() {
+    let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
+    let mut host = Hands::default();
+    let mut body = Vec::new();
+    let mut last = Vec::new();
+    for n in 0..=LOG_ENTRIES as u16 {
+        last.clear();
+        let press = Pad {
+            buttons: 1 + n % 2,
+            stick: 0,
+        };
+        assert!(sender.transition(GAMEPAD, &pad_packet(0, press), &mut last));
+    }
+    let mut seq = 0;
+    while sender.pending() {
+        seq += 1;
+        assert!(sender.write(seq, &mut body));
+        receiver.datagram(seq, &body, |p| host.apply(p)).unwrap();
+        sender.confirmed(receiver.confirmed());
+    }
+    let done = seq;
+    let held = Pad {
+        buttons: 1,
+        stick: 900,
+    };
+    assert!(sender.state(GAMEPAD, &pad_packet(0, held), true));
+    let (mut early, mut late) = (Vec::new(), Vec::new());
+    assert!(sender.write(done + 1, &mut late));
+    assert!(sender.write(done + 2, &mut early));
+    receiver
+        .datagram(done + 2, &early, |p| host.apply(p))
+        .unwrap();
+    receiver.message(&last, |p| host.apply(p)).unwrap();
+    receiver
+        .datagram(done + 1, &late, |p| host.apply(p))
+        .unwrap();
+    assert_eq!(host.pads[0].stick, 0);
+    assert_eq!(receiver.confirmed(), done);
+    sender.confirmed(receiver.confirmed());
+    // So the client repeats it.
+    assert!(sender.write(done + 3, &mut body));
+    receiver
+        .datagram(done + 3, &body, |p| host.apply(p))
+        .unwrap();
+    assert_eq!(host.pads[0], held);
+    assert_eq!(receiver.confirmed(), done + 3);
+}
+
+#[test]
+fn a_trigger_near_half_pull_stays_what_it_was() {
+    let mut pulled = false;
+    let mut changes = 0;
+    for value in [
+        0, 127, 128, 127, 129, 126, 128, 97, 96, 128, 95, 96, 127, 128,
+    ] {
+        let now = trigger_pulled(value, pulled);
+        changes += u32::from(now != pulled);
+        pulled = now;
+    }
+    assert_eq!((changes, pulled), (3, true));
 }
 
 #[test]
@@ -644,6 +794,7 @@ fn numbers_at_the_end_of_their_range_are_harmless() {
     let last = Entry {
         channel: KEYBOARD,
         number: u32::MAX,
+        report: 0,
         total: None,
         packet: &key_packet(65, true),
     };
