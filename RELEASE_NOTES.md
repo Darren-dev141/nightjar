@@ -14,7 +14,7 @@ When `release.yml` publishes a tag `vX.Y.Z`, `scripts/extract_release_notes.py` 
 
 For the smoothest games, update your PC too: Rubylight 8.0.2 no longer holds back frames when a game's frame rate doesn't quite match the display. [More about it](https://github.com/RamazanKara/Rubylight/releases/tag/v8.0.2)
 
-The Mac, iPhone, iPad and Apple TV versions follow shortly and will then be on this page. Until then, [Nightjar 8.0.1](https://github.com/RamazanKara/nightjar/releases/tag/v8.0.1) keeps working on Mac, iPhone and iPad.
+The Mac, iPhone, iPad and Apple TV versions will follow later. Until then, [Nightjar 8.0.1](https://github.com/RamazanKara/nightjar/releases/tag/v8.0.1) keeps working on Mac, iPhone and iPad.
 
 ### What's new
 

@@ -778,7 +778,9 @@ jobs:
         env:
           CERTUM_USERNAME: ${{ secrets.CERTUM_USERNAME }}
           CERTUM_TOTP_SECRET: ${{ secrets.CERTUM_TOTP_SECRET }}
-        run: ./scripts/certum-login.ps1
+        # Release candidates and dry runs start by themselves after a push, so they try once: Certum can
+        # lock the account.
+        run: ./scripts/certum-login.ps1 -Attempts ${{ (contains(env.VERSION, '-rc.') || inputs.dry_run) && 1 || 2 }}
       - name: Sign
         if: ${{ env.SIGN == 'true' }}
         run: |
