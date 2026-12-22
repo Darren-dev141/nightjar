@@ -87,6 +87,10 @@ pub struct LaunchRequest {
     /// Asks a host that offers [`Feature::MotionCover`] for the picture's moves
     /// (`rlMotionCover=1`, control message 0x5559). Only a stream with a picture asks.
     pub motion_cover: bool,
+    /// The PC's headphone surround for this stream (`audioHeadphoneSurround=on` or `off`), for a
+    /// host with [`Feature::HeadphoneSurround`]; `None` leaves it to the PC
+    /// (`nightjar_policy::spatial_sound`).
+    pub headphone_surround: Option<bool>,
     /// A foldable's screen that is not in use now, in the stream's orientation: asks a host with
     /// [`Feature::ScreenChange`] to give its virtual display that size too
     /// (`rlScreenChange=1&rlOtherScreen=WxH`, control message 0x555E). `width` x `height` is the
@@ -152,6 +156,7 @@ impl Default for LaunchRequest {
             launch_curtain: false,
             party_audio: false,
             motion_cover: false,
+            headphone_surround: None,
             other_screen: None,
             display_luminance: None,
             hdr_calibration: None,
@@ -518,6 +523,15 @@ impl LaunchRequest {
             q.push_str(&format!(
                 "&{}=1",
                 rubylight_protocol::motion_cover::LAUNCH_PARAMETER
+            ));
+        }
+        if let Some(on) = self
+            .headphone_surround
+            .filter(|_| self.role == AppRole::Stream && caps.has(Feature::HeadphoneSurround))
+        {
+            q.push_str(&format!(
+                "&audioHeadphoneSurround={}",
+                if on { "on" } else { "off" }
             ));
         }
         if let Some(other) = self.screen_pair(caps) {

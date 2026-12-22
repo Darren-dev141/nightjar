@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">Пространственный звук</string>
+    <string name="summary_checkbox_spatial_sound">Располагает объёмный звук вокруг вас в наушниках: это делает само устройство, если умеет, иначе — ваш ПК. Если это делает само устройство, звук запаздывает. Действует со следующей трансляции.</string>
+    <string name="spatial_sound_device">Пространственный звук: это делает устройство</string>
+    <string name="spatial_sound_head_tracking">Пространственный звук: это делает устройство и следит за движением головы</string>
+    <string name="spatial_sound_pc">Пространственный звук: это делает ваш ПК</string>
+    <string name="spatial_sound_not_here">Пространственный звук: не на этом выходе</string>
+    <string name="spatial_sound_next_stream">Пространственный звук: со следующей трансляции</string>
+</resources>

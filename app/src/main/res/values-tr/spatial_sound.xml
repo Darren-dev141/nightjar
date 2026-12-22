@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">Uzamsal ses</string>
+    <string name="summary_checkbox_spatial_sound">Kulaklıkta çevresel sesi etrafınıza yerleştirir: yapabiliyorsa bu cihaz, yapamıyorsa bilgisayarınız. Bunu bu cihaz yaptığında ses gecikir. Sonraki yayından itibaren geçerlidir.</string>
+    <string name="spatial_sound_device">Uzamsal ses: bu cihaz yapıyor</string>
+    <string name="spatial_sound_head_tracking">Uzamsal ses: bu cihaz yapıyor ve başınızı takip ediyor</string>
+    <string name="spatial_sound_pc">Uzamsal ses: bilgisayarınız yapıyor</string>
+    <string name="spatial_sound_not_here">Uzamsal ses: bu çıkışta yok</string>
+    <string name="spatial_sound_next_stream">Uzamsal ses: sonraki yayından itibaren</string>
+</resources>

@@ -492,6 +492,14 @@ public class AudioBufferPolicyTest {
                 4080 * frameBytes, 3844 * frameBytes, frameBytes));
     }
 
+    @Test public void placedTrackStartsWithFortyMillisecondsWithinItsCapacity() {
+        // Fold 7, 7.1: a framework minimum of 120 ms, all of which was heard as delay.
+        assertEquals(1920, AudioBufferPolicy.placedTrackFrames(5760, 48000, 192));
+        assertEquals("two bursts of a mixer with a long period", 2400, AudioBufferPolicy.placedTrackFrames(5760, 48000, 1200));
+        assertEquals("never above what the track holds", 1000, AudioBufferPolicy.placedTrackFrames(1000, 48000, 192));
+        assertEquals("an unknown burst is no reason for a shorter one", 1920, AudioBufferPolicy.placedTrackFrames(5760, 48000, 0));
+    }
+
     @Test public void audioTrackDropLateNeverLatchesWhenQueuedExceedsReserveAndPendingIsSmall() {
         // Stalled/lagging getPlaybackHeadPosition() reporting 500 ms queued on an 80 ms 5.1 track must
         // not drop packets while pendingMs is below LATE_BOUND_MS.

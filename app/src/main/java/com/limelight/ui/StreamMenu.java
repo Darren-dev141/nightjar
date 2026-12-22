@@ -177,6 +177,10 @@ public final class StreamMenu {
         public NativeAudio hostAudio;
         /** The host offers them but GET /audio failed: the first page says so in a line. */
         public boolean hostAudioUnread;
+        /** Who places the sound around the player, on Audio; null with Spatial sound off. */
+        public String spatialSound;
+        /** This device places it: the PC's own switch for headphones would place it twice. */
+        public boolean spatialSoundByDevice;
         /** Host, codec, size, bitrate and link for the native page; null leaves the connection facts out. */
         public ConnectionInfo connection;
         /** What the stream said when it started (the launch notice), in its own words; null or empty for nothing. */
@@ -930,6 +934,11 @@ public final class StreamMenu {
         if (!android.text.TextUtils.equals(dock.heading(), header[0])) dock.setHeading(header[0]);
         CharSequence wantedSub = header[1] != null ? header[1] : "";
         if (!android.text.TextUtils.equals(dock.subtitle().getText(), wantedSub)) dock.setSubtitle(header[1]);
+    }
+
+    /** Audio's line with who places the sound around the player, or null without one or on another page. */
+    TextView spatialSoundNote() {
+        return modulePage.spatialSoundNote();
     }
 
     /** The line saying the host's audio settings could not be read, or null when the page has none. */

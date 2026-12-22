@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">空間音訊</string>
+    <string name="summary_checkbox_spatial_sound">戴耳機時讓環繞音效分布在你四周：此裝置支援時由此裝置處理，否則由你的電腦處理。由此裝置處理時聲音會延遲。從下次串流起生效。</string>
+    <string name="spatial_sound_device">空間音訊：由此裝置處理</string>
+    <string name="spatial_sound_head_tracking">空間音訊：由此裝置處理，並追蹤頭部動作</string>
+    <string name="spatial_sound_pc">空間音訊：由你的電腦處理</string>
+    <string name="spatial_sound_not_here">空間音訊：此輸出不支援</string>
+    <string name="spatial_sound_next_stream">空間音訊：從下次串流起</string>
+</resources>

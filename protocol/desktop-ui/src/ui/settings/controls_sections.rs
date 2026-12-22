@@ -454,6 +454,15 @@ pub(super) fn draw_controls_sections(
         ui,
         s,
         rows,
+        &["spatial_sound"],
+        "Spatial sound",
+        "Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Applies to the next stream.",
+        |ui, s| toggle(ui, &mut s.spatial_sound),
+    );
+    setting_row(
+        ui,
+        s,
+        rows,
         &["play_audio_on_host"],
         "Keep PC audio playing",
         "Keep game audio playing on the PC's speakers as well as this device.",

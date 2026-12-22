@@ -176,6 +176,8 @@ typedef struct {
     void (*setDeviceId)(AAudioStreamBuilder*, int32_t);
     int32_t (*getDeviceId)(AAudioStream*);
     void (*setUsage)(AAudioStreamBuilder*, aaudio_usage_t);
+    void (*setIsContentSpatialized)(AAudioStreamBuilder*, bool);
+    void (*setSpatializationBehavior)(AAudioStreamBuilder*, int32_t);
 } AAudioLibrary;
 
 static AAudioLibrary aaudioLibrary;
@@ -195,6 +197,8 @@ static void loadAAudioLibrary(void) {
     aaudioLibrary.setDeviceId = dlsym(library, "AAudioStreamBuilder_setDeviceId");
     aaudioLibrary.getDeviceId = dlsym(library, "AAudioStream_getDeviceId");
     aaudioLibrary.setUsage = dlsym(library, "AAudioStreamBuilder_setUsage");
+    aaudioLibrary.setIsContentSpatialized = dlsym(library, "AAudioStreamBuilder_setIsContentSpatialized");
+    aaudioLibrary.setSpatializationBehavior = dlsym(library, "AAudioStreamBuilder_setSpatializationBehavior");
     aaudioLibrary.loaded = true;
 }
 
@@ -591,7 +595,7 @@ static void closeAudio(AudioOutput* output) {
 
 JNIEXPORT jlong JNICALL
 Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeOpenAudio(JNIEnv* env, jclass clazz, jint rate,
-        jint channels, jint channelMask, jlong concealer, jint preferredDeviceId) {
+        jint channels, jint channelMask, jlong concealer, jint preferredDeviceId, jboolean placed) {
     (void)env;
     (void)clazz;
     AudioOutput* output = calloc(1, sizeof(*output));
@@ -633,6 +637,11 @@ Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeOpenAudio(JNIEnv* en
     else setChannelMask(builder, channelMask);
     output->AAudioStreamBuilder_setSampleRate(builder, rate);
     if (aaudioLibrary.setUsage) aaudioLibrary.setUsage(builder, AAUDIO_USAGE_GAME);
+    // API 32: the PC placed this stereo for headphones, and Android must not do it again.
+    if (placed && aaudioLibrary.setIsContentSpatialized) aaudioLibrary.setIsContentSpatialized(builder, true);
+    if (placed && aaudioLibrary.setSpatializationBehavior) {
+        aaudioLibrary.setSpatializationBehavior(builder, 2 /* AAUDIO_SPATIALIZATION_BEHAVIOR_NEVER */);
+    }
     output->AAudioStreamBuilder_setDataCallback(builder, audioData, output);
     output->AAudioStreamBuilder_setErrorCallback(builder, audioError, output);
     // When a preferred device ID is requested (nightjar#285), do not fall back to AAUDIO_UNSPECIFIED:

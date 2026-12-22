@@ -91,6 +91,7 @@ fn feature_key(feature: Feature) -> &'static str {
         Feature::StreamDvr => "stream_dvr",
         Feature::StreamDoctorV2 => "stream_doctor_v2",
         Feature::LaunchCurtain => "launch_curtain",
+        Feature::HeadphoneSurround => "headphone_surround",
         Feature::HubSync => "hub_sync",
         Feature::PartyAudio => "party_audio",
         Feature::Gf16Fec => "gf16_fec",

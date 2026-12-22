@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">Audio spaziale</string>
+    <string name="summary_checkbox_spatial_sound">Distribuisce l’audio surround intorno a te in cuffia: lo fa questo dispositivo se può, altrimenti il tuo PC. Se lo fa questo dispositivo, l’audio arriva più tardi. Vale dal prossimo stream.</string>
+    <string name="spatial_sound_device">Audio spaziale: lo fa questo dispositivo</string>
+    <string name="spatial_sound_head_tracking">Audio spaziale: lo fa questo dispositivo e segue la testa</string>
+    <string name="spatial_sound_pc">Audio spaziale: lo fa il tuo PC</string>
+    <string name="spatial_sound_not_here">Audio spaziale: non su questa uscita</string>
+    <string name="spatial_sound_next_stream">Audio spaziale: dal prossimo stream</string>
+</resources>

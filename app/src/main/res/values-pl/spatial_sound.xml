@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">Dźwięk przestrzenny</string>
+    <string name="summary_checkbox_spatial_sound">Rozmieszcza dźwięk surround wokół ciebie na słuchawkach: zajmuje się tym to urządzenie, jeśli potrafi, a w przeciwnym razie komputer. Gdy robi to to urządzenie, dźwięk jest opóźniony. Działa od następnego strumienia.</string>
+    <string name="spatial_sound_device">Dźwięk przestrzenny: zajmuje się tym to urządzenie</string>
+    <string name="spatial_sound_head_tracking">Dźwięk przestrzenny: zajmuje się tym to urządzenie i podąża za ruchem głowy</string>
+    <string name="spatial_sound_pc">Dźwięk przestrzenny: zajmuje się tym komputer</string>
+    <string name="spatial_sound_not_here">Dźwięk przestrzenny: nie na tym wyjściu</string>
+    <string name="spatial_sound_next_stream">Dźwięk przestrzenny: od następnego strumienia</string>
+</resources>

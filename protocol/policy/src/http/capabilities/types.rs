@@ -211,10 +211,14 @@ pub enum Feature {
     /// 0x555E): the host's virtual display takes the size of the screen the device is used on.
     /// Only Android asks for it.
     ScreenChange,
+    /// The PC renders surround for headphones (native `audio.headphone_surround`) and takes the
+    /// launch's choice of it (`audioHeadphoneSurround`), which a host reads as long as it lists
+    /// the feature.
+    HeadphoneSurround,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 83] = [
+    pub const ALL: [Feature; 84] = [
         Feature::Permissions,
         Feature::OtpPairing,
         Feature::Clipboard,
@@ -298,6 +302,7 @@ impl Feature {
         Feature::WorkstationAgent,
         Feature::GameUpdates,
         Feature::ScreenChange,
+        Feature::HeadphoneSurround,
     ];
 }
 
@@ -482,6 +487,8 @@ pub struct Evidence {
     pub launch_curtain_version: i32,
     /// `session.launch_curtain` in native features.
     pub launch_curtain_offered: bool,
+    /// `audio.headphone_surround` in native features.
+    pub headphone_surround_offered: bool,
     /// `hub.sync` in native features.
     pub hub_sync_offered: bool,
     /// -1 without `PartyAudioVersion`: the host does not offer Couch Party Audio.

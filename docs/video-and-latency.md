@@ -242,6 +242,23 @@ Nightjar plays stereo, 5.1 and 7.1 Opus, and 7.1.4 from a Rubylight 3.0 PC on a 
 
 On Windows, macOS, Linux, iPhone, iPad, Apple TV and older LG TVs, Nightjar learns how late audio packets really come on your network and keeps that much sound waiting. A single hiccup is filled in and costs no delay afterwards. Jitter that keeps coming back is held for, up to 35 ms, and the delay goes away again about 20 seconds after the network calms down. Older LG TVs cannot fill in what is missing, so there Nightjar holds sound for up to 55 ms and remembers late packets for ten minutes. On Windows, Nightjar asks for a 5 ms audio period, which shortens the sound's way only where the driver offers one below 10 ms; set the environment variable `NIGHTJAR_WASAPI_LOW_PERIOD=0` if a sound driver crackles with it.
 
+### Spatial sound
+
+**Spatial sound** (**Settings → Audio**, off by default) puts a game's surround sound around you. One side does it, never both:
+
+- **This device**, where its system does it on the output in use. Nightjar then asks the PC for 7.1 instead of your **Audio channels** choice, or for 7.1.4 where both sides have height channels.
+  - Android 12L or newer, with the system's own spatial audio switched on for those headphones. It follows your head when the headphones report it to Android.
+  - Windows, with a format picked under **Spatial sound** in Windows' sound settings: Windows Sonic, Dolby Atmos for Headphones or DTS Headphone:X. With Windows' Dolby Atmos for home theater, Windows sends the channels, height included, to your receiver or soundbar through your PC's own Dolby setting. These are fixed channels, not moving sound objects.
+  - Mac, iPhone, iPad and Apple TV with headphones, in 7.1. Nightjar doesn't follow your head there. On iOS and tvOS 18 or later the system can add its own spatial audio to a game: switch that off for Nightjar in Control Center if the sound seems doubled. With the microphone on, your PC does it on iPhone and iPad.
+- **Your PC**, for any other headphones: Rubylight's headphone surround (3.0 or newer), sent as stereo. On Linux, Steam Deck and with a picked **Audio output device** on Apple devices only the PC can do it.
+- **Nobody** on loudspeakers the device doesn't do it for, and without a Rubylight PC on headphones the device can't do it for. The stream then sounds as it does with the setting off.
+
+The Control Center's **Audio** section says who does it. When the sound moves between headphones and loudspeakers, the PC's headphone surround switches on or off with it. It also goes off on headphones this device can do it for: from the PC's to this device's own spatial sound takes a new stream, and the Control Center says so. Bluetooth and USB don't always tell headphones from speakers; Nightjar then takes them for headphones.
+
+Android's own spatial sound costs time, because Android places surround only from its slower sound path. On a Galaxy Z Fold 7 that path needs about 130 ms, the low-latency one that stereo and the PC's headphone surround use about 10 ms (measured 2026-12-22 on the built-in speaker, Android's spatial audio off; Bluetooth headphones add their own delay to both). What Windows' and Apple's rendering add isn't measured. For games where you play by ear, leave **Spatial sound** off and switch on the PC's **Headphone surround** in the Control Center.
+
+**Audio passthrough** is off in such a stream. LG TVs and the browser don't have this setting; use the PC's headphone surround there.
+
 **Mute audio** (**Settings → Audio**, off by default, on Android and desktop) streams without sound on this device; the microphone and **Play audio on the PC too** keep working.
 
 **Mute in background** (**Settings → Audio**, off by default, on Android and desktop) silences the stream while another app or window is in front and brings the sound back the moment you return. On desktop that is when the stream's window loses focus; on Android, when another app is in front in split screen or a freeform window, or the stream is in picture-in-picture. The stream keeps running, so the sound comes back in step, and what played meanwhile is not heard later. The desktop's `--mute-on-focus-loss` sets it for one run.

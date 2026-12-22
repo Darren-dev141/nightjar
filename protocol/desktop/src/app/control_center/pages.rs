@@ -1036,7 +1036,15 @@ impl Host<'_> {
             }
             // The PC's night mode and headphone surround, as it answered when the Control Center opened.
             "night_mode" => {
+                let spatial = s.spatial_sound_text();
+                if !spatial.is_empty() {
+                    menu_style::note(ui, tr(spatial));
+                }
                 for switch in s.host_audio.switches() {
+                    // Placed twice, sound loses its direction.
+                    if s.device_places_sound() && stream::menu_extras::places_sound(switch.id) {
+                        continue;
+                    }
                     let mut on = switch.on;
                     let label = stream::menu_extras::audio_label(switch.id);
                     if ui

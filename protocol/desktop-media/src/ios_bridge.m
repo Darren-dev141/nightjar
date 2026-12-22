@@ -746,6 +746,24 @@ uint64_t nj_ios_audio_route_generation(void) {
     return atomic_load(&g_audio_route_gen);
 }
 
+// The numbers of `ios_bridge::audio_route`.
+int32_t nj_ios_audio_route(void) {
+    @autoreleasepool {
+        AVAudioSessionPortDescription *port =
+            [AVAudioSession sharedInstance].currentRoute.outputs.firstObject;
+        if (!port) return 0;
+        AVAudioSessionPort type = port.portType;
+        if ([type isEqualToString:AVAudioSessionPortHeadphones]) return 1;
+        if ([type isEqualToString:AVAudioSessionPortBuiltInSpeaker] ||
+            [type isEqualToString:AVAudioSessionPortBuiltInReceiver]) return 2;
+        if ([type isEqualToString:AVAudioSessionPortBluetoothA2DP] ||
+            [type isEqualToString:AVAudioSessionPortBluetoothLE] ||
+            [type isEqualToString:AVAudioSessionPortBluetoothHFP] ||
+            [type isEqualToString:AVAudioSessionPortUSBAudio]) return 0;
+        return 3;
+    }
+}
+
 bool nj_ios_audio_is_interrupted(void) {
     return atomic_load(&g_audio_interrupted);
 }

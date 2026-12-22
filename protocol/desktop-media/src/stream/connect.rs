@@ -657,6 +657,15 @@ pub(super) fn audio_configuration(
     core_lifecycle::audio_configuration(req, host_714, output_714)
 }
 
+/// The channels Spatial sound asks for.
+pub(super) fn placed_audio(channels: u8) -> AudioConfiguration {
+    match channels {
+        12 => audio_configuration(AudioChannels::Surround714, true, true),
+        8 => audio_configuration(AudioChannels::Surround71, false, false),
+        _ => audio_configuration(AudioChannels::Stereo, false, false),
+    }
+}
+
 pub use super::host_client_for;
 
 pub(super) fn not_paired_text() -> String {

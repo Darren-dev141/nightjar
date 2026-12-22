@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">Son spatial</string>
+    <string name="summary_checkbox_spatial_sound">Place le son surround tout autour de vous au casque : cet appareil s’en charge s’il le peut, sinon votre PC. Si cet appareil s’en charge, le son arrive plus tard. S’applique au prochain stream.</string>
+    <string name="spatial_sound_device">Son spatial : cet appareil s’en charge</string>
+    <string name="spatial_sound_head_tracking">Son spatial : cet appareil s’en charge et suit votre tête</string>
+    <string name="spatial_sound_pc">Son spatial : votre PC s’en charge</string>
+    <string name="spatial_sound_not_here">Son spatial : pas sur cette sortie</string>
+    <string name="spatial_sound_next_stream">Son spatial : dès le prochain stream</string>
+</resources>

@@ -267,6 +267,39 @@ public class StreamMenuNavigationTest {
     }
 
     @Test
+    public void spatialSoundSaysWhoDoesItOnAudio() throws Exception {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = controller.get();
+            activity.setTheme(R.style.StreamTheme);
+            StreamMenu.Options state = options(nativeApiHost(), NvApp.Role.STREAM);
+            state.headphoneSurroundOffered = state.nightModeOffered = true;
+            state.hostAudio = NativeApiFixtures.audio(NativeApiFixtures.audioJson(false, false));
+            StreamMenu menu = new StreamMenu(activity, () -> state, item -> { });
+            menu.show();
+            assertNotNull(menu.reveal(HEADPHONE_SURROUND));
+            assertNull("Nothing with the setting off", spatialLine(menu));
+
+            // This device places the sound: the PC's switch would place it twice.
+            state.spatialSound = activity.getString(R.string.spatial_sound_device);
+            state.spatialSoundByDevice = true;
+            menu.refresh();
+            assertNull(menu.row(HEADPHONE_SURROUND));
+            assertNotNull(menu.reveal(NIGHT_MODE));
+            assertEquals(state.spatialSound, spatialLine(menu));
+
+            // Headphones pulled out: the open page follows.
+            state.spatialSound = activity.getString(R.string.spatial_sound_not_here);
+            menu.refresh();
+            assertEquals(state.spatialSound, spatialLine(menu));
+        }
+    }
+
+    private static String spatialLine(StreamMenu menu) {
+        android.widget.TextView line = menu.spatialSoundNote();
+        return line == null ? null : line.getText().toString();
+    }
+
+    @Test
     public void aFailedAudioReadSaysSoInTheMenu() throws Exception {
         try (var controller = Robolectric.buildActivity(Activity.class).setup()) {
             Activity activity = controller.get();

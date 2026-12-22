@@ -85,6 +85,7 @@
     "dvr_download": "unknown",
     "workstation_agent": "unknown",
     "game_updates": "unknown",
-    "screen_change": "unsupported"
+    "screen_change": "unsupported",
+    "headphone_surround": "unknown"
   }
 }

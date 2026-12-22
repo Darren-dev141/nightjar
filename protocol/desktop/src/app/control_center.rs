@@ -226,7 +226,9 @@ fn available_now(
         // Only commands with a name are listed: none leaves the page with Back alone.
         commands: s.facts.server_commands.iter().any(|name| !name.is_empty()),
         session: s.session_page_available(),
-        host_audio: !s.host_audio.switches().is_empty() || s.host_audio.problem().is_some(),
+        host_audio: !s.host_audio.switches().is_empty()
+            || s.host_audio.problem().is_some()
+            || !s.spatial_sound_text().is_empty(),
         controller_audio: s.controller_audio_available(),
         usb: s.usb.is_some() || s.usb_refused.is_some(),
         controller_settings: !s.closes_app,

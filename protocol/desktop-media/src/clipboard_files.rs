@@ -191,7 +191,7 @@ pub fn configure_wayland_data_control() {
 /// helper exited but a grandchild still holds the pipe open) is abandoned with a warning instead
 /// of blocking the caller past the timeout, and the bytes it already read are kept.
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
-fn run_with_timeout(
+pub(crate) fn run_with_timeout(
     mut cmd: std::process::Command,
     timeout: std::time::Duration,
 ) -> Option<std::process::Output> {

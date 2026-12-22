@@ -150,6 +150,7 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | Pause sound and microphone during a call | Yes | N/A | N/A | A phone call always pauses both. **During calls** keeps them on for calls in other apps, and **Keep playing** does so for one call. Desktop systems have no call state. |
 | Microphone gain | Yes | Yes | Yes | |
 | Noise suppression, automatic gain, microphone button | Yes | No | No | |
+| Spatial sound | Yes | Yes | Yes | Off by default. Rendered by Android's spatial audio (12L or newer), Windows' spatial sound (up to 7.1.4) or Apple's spatial mixer (7.1, headphones); otherwise by the PC's headphone surround, always on Linux. Head tracking on Android only. |
 | The PC's night mode and headphone surround | Yes | Yes | Yes | In the Control Center's **Audio** section, on hosts that offer them. |
 
 ## Controls

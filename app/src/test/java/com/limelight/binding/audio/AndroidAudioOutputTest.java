@@ -138,6 +138,23 @@ public class AndroidAudioOutputTest {
         renderer.cleanup();
     }
 
+    @Test @Config(sdk = 33) public void soundAndroidPlacesGoesPastLowLatencyAudio() {
+        com.limelight.nvstream.jni.MoonBridge.AudioConfiguration surround =
+                new com.limelight.nvstream.jni.MoonBridge.AudioConfiguration(8, 0x63F);
+        UnavailableOutput renderer = new UnavailableOutput(RuntimeEnvironment.getApplication());
+        renderer.rate = 48000;
+        // Without spatial sound this Android opens AAudio, which has no native library here.
+        assertThrows(UnsatisfiedLinkError.class, () -> renderer.setup(surround, 48000, 240));
+        SpatialSound sound = new SpatialSound(() -> SpatialSound.HEADPHONES | SpatialSound.RENDERS);
+        sound.plan(surround, com.limelight.nvstream.http.TestHosts.fixture("sunshine-serverinfo.xml"));
+        renderer.setSpatialSound(sound);
+        assertTrue(renderer.isSoundPlaced());
+        assertEquals(0, renderer.setup(surround, 48000, 240));
+        renderer.cleanup();
+        // Stereo keeps the low-latency way.
+        assertThrows(UnsatisfiedLinkError.class, () -> renderer.setup(STEREO, 48000, 240));
+    }
+
     @Test public void noTrackLeavesNoReserveForTheLateBound() {
         UnavailableOutput renderer = new UnavailableOutput(RuntimeEnvironment.getApplication());
         assertEquals(0, renderer.setup(STEREO, 48000, 240));
@@ -225,6 +242,8 @@ public class AndroidAudioOutputTest {
     private static final class RecordingTrack extends AudioTrack {
         final int capacityFrames;
         int setBufferSizeCalls;
+        int bufferFrames, startThreshold, underruns;
+        boolean refusesSize;
         int playbackHead;
         int writes;
 
@@ -238,16 +257,21 @@ public class AndroidAudioOutputTest {
                     bufferBytes,
                     AudioTrack.MODE_STREAM,
                     AudioManager.AUDIO_SESSION_ID_GENERATE);
-            this.capacityFrames = bufferBytes / (channels * 2);
+            this.capacityFrames = bufferFrames = bufferBytes / (channels * 2);
         }
 
         @Override public int setBufferSizeInFrames(int bufferSizeInFrames) {
             setBufferSizeCalls++;
-            return bufferSizeInFrames;
+            if (refusesSize) return AudioTrack.ERROR_INVALID_OPERATION;
+            return bufferFrames = bufferSizeInFrames;
+        }
+
+        @Override public int setStartThresholdInFrames(int startThresholdInFrames) {
+            return startThreshold = startThresholdInFrames;
         }
 
         @Override public int getBufferSizeInFrames() {
-            return capacityFrames;
+            return bufferFrames;
         }
 
         @Override public int getBufferCapacityInFrames() {
@@ -259,7 +283,7 @@ public class AndroidAudioOutputTest {
         }
 
         @Override public int getUnderrunCount() {
-            return 0;
+            return underruns;
         }
 
         @Override public int write(short[] audioData, int offsetInShorts, int sizeInShorts) {
@@ -278,6 +302,7 @@ public class AndroidAudioOutputTest {
         int pendingMs;
         long now = 1000;
         int recreations;
+        boolean refusesSize;
 
         MultichannelProbeRenderer(Context context) {
             super(context, false, null);
@@ -294,6 +319,7 @@ public class AndroidAudioOutputTest {
             requestedLowLatency.add(lowLatency);
             requestedBufferBytes.add(bufferSize);
             RecordingTrack created = new RecordingTrack(channelConfig, sampleRate, bufferSize, channels);
+            created.refusesSize = refusesSize;
             createdTracks.add(created);
             return created;
         }
@@ -325,6 +351,43 @@ public class AndroidAudioOutputTest {
             renderer.playDecodedAudio(packet, packet.length);
         }
         assertEquals("tuneBuffer() must never shrink multichannel tracks", 0, track.setBufferSizeCalls);
+        renderer.cleanup();
+    }
+
+    private static MultichannelProbeRenderer placedSurround() {
+        MultichannelProbeRenderer renderer = new MultichannelProbeRenderer(RuntimeEnvironment.getApplication());
+        renderer.setSpatialSound(SpatialSoundFakes.on(() -> SpatialSound.HEADPHONES | SpatialSound.RENDERS));
+        return renderer;
+    }
+
+    @Test @Config(sdk = 33) public void soundAndroidPlacesWaitsBehindAShortBufferThatGrowsOnUnderruns() {
+        MultichannelProbeRenderer renderer = placedSurround();
+        assertEquals(0, renderer.setup(SURROUND_51, 48000, 240));
+        RecordingTrack track = renderer.createdTracks.get(0);
+        assertEquals(1920, track.bufferFrames);
+        assertEquals("the track must start once the short buffer is full", 1920, track.startThreshold);
+        assertEquals(1920, (int) ReflectionHelpers.getField(renderer, "reserveFrames"));
+
+        track.playbackHead = 240;
+        short[] packet = new short[240 * 6];
+        for (int i = 0; i < 10; i++) {
+            track.underruns++;
+            renderer.now += 1000;
+            renderer.playDecodedAudio(packet, packet.length);
+        }
+        assertEquals("grows up to what the track holds", 3844, track.bufferFrames);
+        assertEquals(3844, (int) ReflectionHelpers.getField(renderer, "reserveFrames"));
+        renderer.cleanup();
+    }
+
+    @Test @Config(sdk = 33) public void aTrackThatKeepsItsBufferStillPlaysPlacedSound() {
+        MultichannelProbeRenderer renderer = placedSurround();
+        renderer.refusesSize = true;
+        assertEquals(0, renderer.setup(SURROUND_51, 48000, 240));
+        RecordingTrack track = renderer.createdTracks.get(0);
+        assertEquals(3844, (int) ReflectionHelpers.getField(renderer, "reserveFrames"));
+        assertEquals(0, track.startThreshold);
+        assertNull(ReflectionHelpers.getField(renderer, "bufferPolicy"));
         renderer.cleanup();
     }
 

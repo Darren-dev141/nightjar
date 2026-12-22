@@ -78,7 +78,7 @@ final class StreamMenuCatalog {
                 entries.add(entry(Section.QUICK, Item.NIGHT_MODE, R.string.stream_night_mode, R.drawable.ic_night_mode, night.value));
             }
             NativeAudio.Setting surround = o.hostAudio.get(NativeCapabilities.HEADPHONE_SURROUND);
-            if (o.headphoneSurroundOffered && surround != null && surround.switchable()) {
+            if (o.headphoneSurroundOffered && !o.spatialSoundByDevice && surround != null && surround.switchable()) {
                 entries.add(entry(Section.QUICK, Item.HEADPHONE_SURROUND, R.string.stream_headphone_surround,
                         R.drawable.ic_headphones, surround.value));
             }

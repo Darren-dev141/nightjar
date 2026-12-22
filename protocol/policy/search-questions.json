@@ -39,6 +39,7 @@
   {"ask": "5.1", "android": ["list_audio_config"], "desktop": ["audio"], "console": ["virtual_sink", "audio_headphone_surround"]},
   {"ask": "voice chat", "android": ["checkbox_enable_mic"], "desktop": ["microphone"], "console": ["stream_mic"]},
   {"ask": "headphones", "android": ["audio_output_device"], "desktop": ["audio_output_device"], "console": ["audio_headphone_surround"]},
+  {"ask": "3d sound", "android": ["checkbox_spatial_sound"], "desktop": ["spatial_sound"]},
   {"ask": "too loud at night", "console": ["audio_night_mode"]},
   {"ask": "swap a and b", "android": ["checkbox_flip_face_buttons"], "desktop": ["swap_face_buttons"]},
   {"ask": "stick drift", "android": ["seekbar_deadzone", "controller_stick_calibration"], "desktop": ["deadzone"]},

@@ -81,6 +81,7 @@ final class GameConnection {
     static final long STOP_REPORT_MS = 10_000;
     static final long USB_DETACH_WAIT_MS = 500;
     static final long BLE_CLOSE_WAIT_MS = 3000;
+    static final long PUT_BACK_WAIT_MS = 400;
     static final long CONTROLLER_BACK_MS = 1500;
     private final Runnable sayControllerLost = this::sayControllerLost;
     @VisibleForTesting static final int MOVE_WATCH_READS = 50;
@@ -366,6 +367,7 @@ final class GameConnection {
         if (game.connecting || game.connected || endedWithError) game.streamTips.stop(endedWithError);
         destroyMoveWatch();
         endPlayback();
+        game.menuActions.hostActions.stopSpatialSound();
         if (hostLossWatch != null) hostLossWatch.stop();
         if (openPlaySettled != null) game.bitrateHandler.removeCallbacks(openPlaySettled);
         game.adaptation.stopFoundationAbr();
@@ -431,6 +433,8 @@ final class GameConnection {
             UiHelper.notifyStreamEnded(game);
             com.limelight.nvstream.NvConnection stoppingConn = game.conn;
             Thread stopping = new Thread(() -> {
+                GameHostActions.putBackHeadphoneSurround(stoppingConn.spatialSound(), on -> stoppingConn.writeHostAudio(
+                        com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND, on), PUT_BACK_WAIT_MS);
                 if (pendingSleepSuspend != null) {
                     try {
                         if (!pendingSleepSuspend.await(AutoQuickSuspendPolicy.STOP_WAIT_MS,
@@ -617,6 +621,7 @@ final class GameConnection {
                 startStreamGuests();
                 startStreamDvr();
             }));
+            game.menuActions.hostActions.watchSpatialSound();
             game.getIntent().removeExtra(Game.EXTRA_RECOVERY_MEDIA_FAILURE);
             game.bitrateHandler.removeCallbacks(game.adaptation.sampleStreamHealth);
             game.bitrateHandler.postDelayed(game.adaptation.sampleStreamHealth, 1000);

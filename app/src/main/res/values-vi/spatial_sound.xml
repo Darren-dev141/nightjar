@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">Âm thanh không gian</string>
+    <string name="summary_checkbox_spatial_sound">Đặt âm thanh vòm quanh bạn khi dùng tai nghe: thiết bị này tự làm nếu được, nếu không thì PC của bạn làm. Khi thiết bị này làm, âm thanh đến trễ hơn. Áp dụng từ lần stream sau.</string>
+    <string name="spatial_sound_device">Âm thanh không gian: thiết bị này đang xử lý</string>
+    <string name="spatial_sound_head_tracking">Âm thanh không gian: thiết bị này đang xử lý và theo chuyển động đầu</string>
+    <string name="spatial_sound_pc">Âm thanh không gian: PC của bạn đang xử lý</string>
+    <string name="spatial_sound_not_here">Âm thanh không gian: không dùng được với đầu ra này</string>
+    <string name="spatial_sound_next_stream">Âm thanh không gian: từ lần stream sau</string>
+</resources>

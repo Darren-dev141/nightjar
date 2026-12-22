@@ -82,6 +82,7 @@ This page lists every feature with a link to its guide. Features available on on
 - **Couch Party Audio.** In the Control Center's **Audio** section, every streaming device can balance game and party voice volume, pick voice ducking (Off, Subtle -6 dB, Clear -12 dB), adjust per-guest volume, mute and stereo pan without hearing its own microphone echoed back, and let the session owner mirror game audio to the PC's speakers. Solo streams with default settings bypass the mixer with zero added latency. Needs a host advertising Party Audio (`0x554C` / `audio.party`, Rubylight 7.0 and later).
 - **Per-game "Play audio on the PC too".** Keep audio playing on your PC's speakers or AV receiver per game, per profile or per PC on both Android and desktop without changing the global setting.
 - **Microphone.** Echo cancellation on Android and the desktop; noise suppression, automatic gain, a gain slider and a one-tap mute button on Android. With classic Bluetooth headphones, Android records from the phone's own microphone, so game sound stays in stereo. [Microphone](controls.md#microphone)
+- **Spatial sound** for headphones: this device places a game's surround around you where its system can, with head tracking on Android headphones that report it; otherwise the PC does. [Spatial sound](video-and-latency.md#spatial-sound)
 - **Night mode and headphone surround** in the Control Center's Audio section, when the PC's host offers them.
 
 ## Controls

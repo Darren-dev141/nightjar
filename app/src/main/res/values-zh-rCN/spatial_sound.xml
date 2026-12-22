@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">空间音频</string>
+    <string name="summary_checkbox_spatial_sound">用耳机时让环绕声分布在你四周：本设备支持时由本设备处理，否则由你的电脑处理。由本设备处理时声音会延迟。从下次串流起生效。</string>
+    <string name="spatial_sound_device">空间音频：由本设备处理</string>
+    <string name="spatial_sound_head_tracking">空间音频：由本设备处理，并跟踪头部动作</string>
+    <string name="spatial_sound_pc">空间音频：由你的电脑处理</string>
+    <string name="spatial_sound_not_here">空间音频：此输出不支持</string>
+    <string name="spatial_sound_next_stream">空间音频：从下次串流起</string>
+</resources>

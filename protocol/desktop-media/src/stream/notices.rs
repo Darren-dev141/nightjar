@@ -158,11 +158,15 @@ impl Streaming {
                     self.needs_redraw = true;
                 }
                 Notice::HostAudio(answer) => {
+                    if let Some(on) = self.host_audio.chose_surround(&answer) {
+                        self.spatial_sound.chose(on);
+                    }
                     if let Err(error) = self.host_audio.answered(answer) {
                         self.show_toast(error);
                     }
                     self.needs_redraw = true;
                 }
+                Notice::SpatialSound(look) => self.looked_at_output(look),
                 Notice::PartyAudio(answer) => self.party_audio_answered(answer),
                 Notice::NetworkChanged(hint, after_loss) => {
                     // A session without roaming (off, or a host that does not roam) never roams,
@@ -301,6 +305,7 @@ impl Streaming {
         }
         self.poll_guests();
         self.poll_party_audio();
+        self.poll_spatial_sound();
         // A controller forwarded over USB pauses here and comes back once that stops.
         if pads.arbitration_due() {
             let audio = self.controller_audio_available();

@@ -405,16 +405,18 @@ pub fn resolve_playback_device(
 
 /// The stream's audio renderer: [`Audio`] on this device's output, or with Mute audio one that
 /// opens none and plays nothing (`session::SilentAudio`). The audio is received either way.
+/// `place`: this device places the surround around the player (`spatial_sound`).
 pub fn audio_renderer(
     shared: Arc<Shared>,
     passthrough: u8,
     mute: bool,
     output_device: String,
+    place: bool,
 ) -> Box<dyn AudioRenderer> {
     if mute {
         Box::new(session::SilentAudio)
     } else {
-        Box::new(Audio::new(shared, passthrough, output_device))
+        Box::new(Audio::new(shared, passthrough, output_device).placing(place))
     }
 }
 
@@ -492,9 +494,11 @@ const DIRECT_STALLED_US: u64 = 3_000_000;
 struct DirectOutput {
     /// iOS and tvOS, where the audio session owns the route.
     mobile: bool,
+    /// The spatial mixer renders for the kind of output it was opened on.
+    placed: bool,
     /// The app is in the background, or a call or Siri has the sound.
     held: bool,
-    /// The route or the devices changed.
+    /// The route or the devices changed; for placed surround on a Mac, the kind of output.
     changed: bool,
     /// SDL opened a microphone in this stream.
     microphone: bool,
@@ -515,14 +519,15 @@ enum Direct {
 /// output then would take the sound back from a call or another app. A microphone hands the sound
 /// to SDL, which else gives iOS' audio session a category for recording alone, and ends the
 /// session with the microphone. On iOS and tvOS a new route, the end of a call and the way back
-/// from the background need a new output; macOS moves it to a new default output itself.
+/// from the background need a new output; macOS moves it to a new default output itself, but
+/// placed surround is made for headphones or for speakers, so it opens again there too.
 #[cfg(any(target_vendor = "apple", test))]
 fn direct_output(output: DirectOutput) -> Direct {
     if output.held {
         Direct::Keep
     } else if output.mobile && output.microphone {
         Direct::GiveUp
-    } else if output.mobile && output.changed {
+    } else if (output.mobile || output.placed) && output.changed {
         Direct::Reopen
     } else if output.silent_us >= DIRECT_STALLED_US {
         Direct::GiveUp
@@ -660,10 +665,14 @@ pub struct Audio {
     sample_rate: u32,
     /// Last observed `shared.audio_devices_changed` generation.
     last_device_gen: u64,
-    /// 7.1.4's output instead of `stream`: SDL opens at most 8 channels.
+    /// The system places the channels around the player, where it can.
+    #[cfg_attr(not(any(windows, target_vendor = "apple")), allow(dead_code))]
+    place: bool,
+    /// 7.1.4's output, and that of placed surround, instead of `stream`: SDL opens at most 8
+    /// channels and places none.
     #[cfg(windows)]
     wasapi: Option<super::super::wasapi::Output>,
-    /// Stereo on Apple devices, instead of `stream`: SDL queues 25 ms ahead of the device.
+    /// Stereo and placed 7.1 on Apple devices, instead of `stream`: SDL queues 25 ms ahead of the device.
     #[cfg(target_vendor = "apple")]
     core_audio: Option<super::super::coreaudio::Output>,
     /// Until when `core_audio` had a reason not to ask for sound.
@@ -708,6 +717,7 @@ impl Audio {
             channels: 0,
             sample_rate: 48_000,
             last_device_gen,
+            place: false,
             #[cfg(windows)]
             wasapi: None,
             #[cfg(target_vendor = "apple")]
@@ -722,6 +732,11 @@ impl Audio {
             haptics_mono_scratch: Vec::new(),
             last_sdl_gain_bits: 1.0_f32.to_bits(),
         }
+    }
+
+    fn placing(mut self, place: bool) -> Self {
+        self.place = place;
+        self
     }
 
     /// Reads the current effective local playback gain from `shared.stream_gain` / `stream_muted`.
@@ -836,6 +851,17 @@ impl Audio {
             .store(self.channels as u64, Ordering::Relaxed);
     }
 
+    /// Opens the picked output through SDL. Without one the stream goes on without sound, said
+    /// once as a toast.
+    fn open_sdl(&mut self) {
+        let device = if self.output_device.trim().is_empty() {
+            SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK
+        } else {
+            resolve_playback_device(&self.output_device, &playback_devices())
+        };
+        self.open_sdl_stream(device);
+    }
+
     /// Re-evaluates SDL playback device routing when an audio device was added or removed.
     fn maybe_reopen_on_hotplug(&mut self) {
         #[cfg(windows)]
@@ -938,16 +964,20 @@ impl Audio {
         }
     }
 
-    /// 7.1.4 through WASAPI (`wasapi`); without an output the stream goes on without sound, as
-    /// it does on SDL.
+    /// 7.1.4, or 7.1 for Windows' spatial sound, through WASAPI (`wasapi`). Without an output
+    /// 7.1 is left to SDL (false), and 7.1.4 goes on without sound, as a stream on SDL does.
     #[cfg(windows)]
-    fn init_wasapi(&mut self, decoder: AudioDecoder, frame_samples: usize) {
+    fn init_wasapi(&mut self, decoder: AudioDecoder, frame_samples: usize) -> bool {
         let decoder = decoder.with_target_rate(self.sample_rate, WASAPI_RATE);
         let playout_frame_samples =
             scaled_frame_samples(self.sample_rate, WASAPI_RATE, frame_samples);
         // The picked output device too: WASAPI resolves its name, falling back to the default
         // output (said in the log) when no active endpoint has that name.
-        match super::super::wasapi::Output::open_named(&self.output_device) {
+        match super::super::wasapi::Output::open_named(
+            &self.output_device,
+            self.channels,
+            self.place.then(|| self.shared.sound_placed.clone()),
+        ) {
             Ok(output) => {
                 let period = output.period_frames();
                 let playout = Arc::new(Mutex::new(Playout::with_sample_rate(
@@ -963,43 +993,59 @@ impl Audio {
                     q.stream_muted = self.shared.stream_muted.clone();
                 }
                 eprintln!(
-                    "nightjar: audio: 7.1.4 through WASAPI ({} Hz -> {} Hz), {} frames a period",
-                    self.sample_rate, WASAPI_RATE, period
+                    "nightjar: audio: {} channels through WASAPI ({} Hz -> {} Hz), {} frames a period",
+                    self.channels, self.sample_rate, WASAPI_RATE, period
                 );
                 self.playout = Some(playout);
                 self.wasapi = Some(output);
                 self.output_open(true);
             }
             Err(e) => {
-                eprintln!("nightjar: no 7.1.4 audio output ({e})");
-                self.say_no_output();
+                eprintln!(
+                    "nightjar: no WASAPI output for {} channels ({e})",
+                    self.channels
+                );
                 self.playout = Some(Arc::new(Mutex::new(Playout::with_sample_rate(
                     decoder,
                     WASAPI_RATE,
                     playout_frame_samples,
                     0,
                 ))));
+                if self.channels != super::super::wasapi::CHANNELS {
+                    // The decoder now gives WASAPI's rate, whatever plays it.
+                    self.sample_rate = WASAPI_RATE;
+                    return false;
+                }
+                self.say_no_output();
             }
         }
+        true
     }
 
     /// Plays `self.playout` through CoreAudio directly. False leaves it to SDL.
     #[cfg(target_vendor = "apple")]
     fn open_core_audio(&mut self) -> bool {
-        use super::super::coreaudio::{CHANNELS, Output, RATE};
+        use super::super::coreaudio::{CHANNELS, Output, PLACED_CHANNELS, RATE};
+        self.shared.sound_placed.store(false, Ordering::Release);
+        let place = self.place && self.channels == PLACED_CHANNELS;
         let Some(playout) = self.playout.clone() else {
             return false;
         };
-        if self.channels != CHANNELS
+        if (self.channels != CHANNELS && !place)
             || self.sample_rate != RATE
             || !self.output_device.trim().is_empty()
-            || std::env::var("NIGHTJAR_AUDIO_UNIT").is_ok_and(|v| v.trim() == "0")
+            || super::super::coreaudio::switched_off()
         {
             return false;
         }
         // The old one first: it stops its callback before the playout starts over.
         self.core_audio = None;
-        match Output::open() {
+        let opened = if place {
+            Output::open_placed()
+        } else {
+            Output::open()
+        };
+        match opened {
             Ok(output) => {
                 {
                     let mut playout = lock(&playout);
@@ -1012,13 +1058,21 @@ impl Audio {
                     queue.stream_muted = self.shared.stream_muted.clone();
                     queue.playout = Some(playout);
                 }
-                eprintln!("nightjar: audio: stereo through CoreAudio, {RATE} Hz");
+                match output.placed() {
+                    None => eprintln!("nightjar: audio: stereo through CoreAudio, {RATE} Hz"),
+                    Some(placed) => {
+                        eprintln!("nightjar: audio: 7.1 through Apple's spatial mixer, {placed}");
+                        self.shared
+                            .sound_placed
+                            .store(placed.around_the_player(), Ordering::Release);
+                    }
+                }
                 self.core_audio = Some(output);
                 self.output_open(true);
                 self.shared
                     .counters
                     .audio_channels
-                    .store(CHANNELS as u64, Ordering::Relaxed);
+                    .store(self.channels as u64, Ordering::Relaxed);
                 true
             }
             Err(e) => {
@@ -1035,15 +1089,18 @@ impl Audio {
             return false;
         };
         let mobile = !cfg!(target_os = "macos");
+        let news = generation != self.last_device_gen;
         let held = crate::ios_bridge::audio_is_interrupted()
             || (mobile && self.shared.background_muted.load(Ordering::Relaxed));
-        let changed = generation != self.last_device_gen;
+        // SDL and the output watch both tell of the same headphones: one new output does.
+        let changed = news && (mobile || output.placed().is_none_or(|placed| placed.outdated()));
         let now = now_us();
-        if held || changed {
+        if held || news {
             self.core_audio_excused_us = now;
         }
         let next = direct_output(DirectOutput {
             mobile,
+            placed: output.placed().is_some(),
             held,
             changed,
             microphone: self.shared.sdl_microphone.load(Ordering::Acquire),
@@ -1061,6 +1118,7 @@ impl Audio {
         }
         eprintln!("nightjar: audio: playing through SDL instead of CoreAudio directly");
         self.core_audio = None;
+        self.shared.sound_placed.store(false, Ordering::Release);
         self.open_sdl_stream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
         true
     }
@@ -1349,6 +1407,7 @@ unsafe extern "C" fn conceal(
 impl AudioRenderer for Audio {
     fn init(&mut self, setup: &AudioSetup) -> Result<(), i32> {
         self.cleanup();
+        self.shared.sound_placed.store(false, Ordering::Release);
         use rubylight_protocol::audio_ext::{CODEC_OPUS, CODEC_PCM};
         let opus = &setup.opus;
         let channels = setup.configuration.channel_count;
@@ -1416,12 +1475,15 @@ impl AudioRenderer for Audio {
         self.sample_rate = sample_rate;
         self.last_device_gen = self.shared.audio_devices_changed.load(Ordering::Acquire);
         #[cfg(windows)]
-        if channels == super::super::wasapi::CHANNELS {
-            self.init_wasapi(decoder, setup.samples_per_frame as usize);
-            self.shared
-                .counters
-                .audio_channels
-                .store(channels as u64, Ordering::Relaxed);
+        if channels == super::super::wasapi::CHANNELS || (self.place && channels == 8) {
+            if self.init_wasapi(decoder, setup.samples_per_frame as usize) {
+                self.shared
+                    .counters
+                    .audio_channels
+                    .store(channels as u64, Ordering::Relaxed);
+            } else {
+                self.open_sdl();
+            }
             return Ok(());
         }
         // Before the output: it asks the playout for sound as soon as it is open, and tells it
@@ -1436,13 +1498,7 @@ impl AudioRenderer for Audio {
         if self.open_core_audio() {
             return Ok(());
         }
-        let device = if self.output_device.trim().is_empty() {
-            SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK
-        } else {
-            resolve_playback_device(&self.output_device, &playback_devices())
-        };
-        // Without an output the stream goes on without sound, said once as a toast.
-        self.open_sdl_stream(device);
+        self.open_sdl();
         Ok(())
     }
 
@@ -1518,6 +1574,7 @@ mod direct_output_tests {
 
     const PHONE: DirectOutput = DirectOutput {
         mobile: true,
+        placed: false,
         held: false,
         changed: false,
         microphone: false,
@@ -1562,6 +1619,21 @@ mod direct_output_tests {
             };
             assert_eq!(direct_output(mac), Direct::Keep);
         }
+    }
+
+    #[test]
+    fn placed_surround_is_made_again_for_a_new_output_on_a_mac_too() {
+        let mac = |placed, changed| {
+            direct_output(DirectOutput {
+                mobile: false,
+                placed,
+                changed,
+                ..PHONE
+            })
+        };
+        assert_eq!(mac(true, true), Direct::Reopen);
+        assert_eq!(mac(true, false), Direct::Keep);
+        assert_eq!(mac(false, true), Direct::Keep);
     }
 
     #[test]

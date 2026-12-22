@@ -73,6 +73,7 @@ public class SettingsCatalogGen {
     static final String USB_DRIVER_PREF_SRING = "checkbox_usb_driver";
     static final String USB_DUALSENSE_PREF_STRING = "checkbox_usb_dualsense";
     static final String USB_SWITCH_PRO_PREF_STRING = "checkbox_usb_switch_pro";
+    static final String SPATIAL_SOUND_PREF_STRING = "checkbox_spatial_sound";
     static final String USB_FORWARDING_PREF_STRING = "checkbox_usb_forwarding";
     static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
@@ -428,6 +429,7 @@ public class SettingsCatalogGen {
             {"checkbox_usb_dualsense_haptics", "ps5 controller", "adaptive triggers", "controller speaker"},
             {"checkbox_usb_forwarding", "steering wheel", "racing wheel", "flight stick", "usb passthrough"},
             {"list_audio_config", "surround sound", "5.1", "7.1", "stereo", "home theater"},
+            {"checkbox_spatial_sound", "3d sound", "3d audio", "head tracking", "virtual surround", "airpods", "galaxy buds"},
             {"checkbox_host_audio", "no sound on pc", "mute pc", "pc speakers", "sound on both"},
             {"checkbox_enable_mic", "voice chat", "headset", "discord", "talk"},
             {"list_mic_echo_cancel", "hear myself", "feedback"},
