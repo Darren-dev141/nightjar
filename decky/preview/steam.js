@@ -56,7 +56,7 @@
   const answers = {
     get_nightjar: () => ({ copy: scene === "install" ? null : { kind: "flatpak", version: "8.0.2" } }),
     get_hosts: () => ({ hosts: scene === "home" ? hosts : hosts.map((pc) => ({ ...pc, state: pc.id === "u1" ? "on" : pc.state, running: null })) }),
-    get_settings: () => ({ settings: { width: 0, height: 0, fps: 90, bitrate_kbps: 0, hdr: true } }),
+    get_settings: () => ({ settings: { width: 0, height: 0, native_scale: 100, fps: 90, bitrate_kbps: 0, hdr: true } }),
     get_games: () => ({ host: "u1", live: true, games }),
     get_cover: (name) => ({ url: drawing(name) }),
   };

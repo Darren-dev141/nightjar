@@ -8,6 +8,7 @@ import { Note, useWork } from "./ui";
 
 // The handhelds' own sizes and rates, then what a dock's screen may want.
 const SIZES = ["1280x800", "1280x720", "1920x1200", "1920x1080", "2560x1600", "2560x1440", "3840x2160"];
+const SCALED = "scaled";
 const RATES = [30, 40, 45, 60, 90, 120, 144];
 const MBPS = [5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 150];
 
@@ -55,8 +56,12 @@ export function SettingsSection() {
       </PanelSection>
     );
   }
-  const size = settings.width && settings.height ? `${settings.width}x${settings.height}` : "0x0";
-  const sizeLabel = (value: string) => value.replace("x", "×");
+  const own = settings.width > 0 && settings.height > 0;
+  // Nightjar can also stream a part of this screen's size, which only its own settings page sets.
+  const scaled = !own && settings.native_scale !== 100;
+  const size = own ? `${settings.width}x${settings.height}` : scaled ? SCALED : "0x0";
+  const sizeLabel = (value: string) =>
+    value === SCALED ? `${settings.native_scale}% of this screen's` : value.replace("x", "×");
   return (
     <PanelSection title="Stream settings">
       <PanelSectionRow>
@@ -72,6 +77,9 @@ export function SettingsSection() {
             { data: size, label: sizeLabel(size) },
           )}
           onChange={({ data }: Choice<string>) => {
+            if (data === SCALED) {
+              return;
+            }
             const [width, height] = data.split("x").map((part) => parseInt(part, 10));
             change({ width, height });
           }}

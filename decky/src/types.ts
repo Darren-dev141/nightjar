@@ -75,6 +75,8 @@ export interface NightjarState {
 export interface StreamSettings {
   width: number;
   height: number;
+  /** The percentage of this screen's size that 0 stands for. */
+  native_scale: number;
   fps: number;
   bitrate_kbps: number;
   hdr: boolean;

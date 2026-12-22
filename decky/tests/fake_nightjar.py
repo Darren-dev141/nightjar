@@ -51,7 +51,7 @@ def main(args):
                     time.sleep(0.02)
             return 0
         case ["settings", *change]:
-            return say(settings={"width": 0, "height": 0, "fps": 90, "bitrate_kbps": 0, "hdr": True}, change=change)
+            return say(settings={"width": 0, "height": 0, "native_scale": 100, "fps": 90, "bitrate_kbps": 0, "hdr": True}, change=change)
         case ["quit", "u1", game] if game not in ("app-7", "7"):
             return say(error={"code": "other_game", "message": "another game runs now; nothing was quit"})
         case ["wake" | "disconnect" | "quit", *_]:
