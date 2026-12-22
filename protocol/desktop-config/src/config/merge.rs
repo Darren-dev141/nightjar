@@ -56,6 +56,10 @@ pub(super) fn merge(
     let (Some(new), Some(saved)) = (now, saved) else {
         return now.cloned();
     };
+    // Of something new here, what is written as not set was never this window's to take away.
+    if was.is_none() && new.is_null() {
+        return Some(saved.clone());
+    }
     let merged = match rule {
         Rule::Given if new.is_null() && was != Some(saved) => Some(saved.clone()),
         Rule::Whole | Rule::Given => None,
@@ -278,6 +282,19 @@ mod tests {
             ),
             json!({"width": 1920, "height": 1200}),
         );
+        // Both windows added the same one, each with another half of it set.
+        let displays = Rule::Each(&Rule::Fields {
+            named: &[],
+            together: &[],
+        });
+        let (sdr, hdr) = (
+            json!({"tv": {"sdr": "A", "hdr": null}}),
+            json!({"tv": {"sdr": null, "hdr": "B"}}),
+        );
+        let both = json!({"tv": {"sdr": "A", "hdr": "B"}});
+        assert_eq!(merged(&displays, json!({}), hdr, sdr.clone()), both);
+        // Taken away here on purpose, it goes.
+        assert_eq!(merged(&displays, both.clone(), sdr.clone(), both), sdr);
         // Nothing changed here: the file stays, whatever it holds.
         assert_eq!(
             merged(&rule, json!({"fps": 60}), json!({"fps": 60}), json!([1])),
