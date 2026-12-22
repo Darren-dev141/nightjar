@@ -1150,21 +1150,27 @@ fn a_card_whose_pc_was_set_up_again_offers_pair_again_and_remove() {
     assert!(shows(&f, WHY) && f.ctx.read_response(remove).is_some());
 }
 
-/// Home's PC card's halo may leave the scroll area, whose edge would cut it: it is deferred, in a clip
-/// wider than the area's.
+/// The ring of a line of Home's list may leave the scroll area, whose edge would cut it: it is deferred, in a
+/// clip wider than the area's.
 #[test]
-fn a_host_cards_halo_is_deferred_past_the_scroll_edge() {
+fn a_lines_ring_is_deferred_past_the_scroll_edge() {
     crate::theme::own_palette();
     let ctx = egui::Context::default();
     crate::theme::apply(&ctx);
-    let hosts = Hosts::without_discovery(vec![record("Den", true, true)], Arc::new(|| {}));
     let mut deferred = None;
     for pass in 0..2 {
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let area = ui.clip_rect();
-            let card = host_card(ui, &hosts.list[0], "Online", 300.0);
+            let line = crate::ui::cards::list_row(
+                ui,
+                Id::unique("line"),
+                "Portal",
+                "Steam",
+                None,
+                crate::ui::covers::Badge::None,
+            );
             if pass == 0 {
-                card.request_focus();
+                line.request_focus();
             } else {
                 deferred = Some((area, glass::take_deferred(ui)));
             }
@@ -1173,7 +1179,7 @@ fn a_host_cards_halo_is_deferred_past_the_scroll_edge() {
         delta.clear();
     }
     let (area, deferred) = deferred.expect("two passes");
-    assert_eq!(deferred.len(), 1, "the halo");
+    assert_eq!(deferred.len(), 1, "the ring");
     assert!(
         deferred[0].0.width() > area.width() && !deferred[0].1.is_empty(),
         "{:?}",
