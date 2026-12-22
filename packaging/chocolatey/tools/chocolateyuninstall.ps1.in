@@ -1,0 +1,16 @@
+$ErrorActionPreference = 'Stop'
+
+# Settings and paired PCs stay in %APPDATA%\Nightjar, as after any uninstall of Nightjar.
+$installed = Get-UninstallRegistryKey -SoftwareName 'Nightjar' | Select-Object -First 1
+if (-not $installed) {
+  Write-Host 'Nightjar is already uninstalled.'
+  return
+}
+$packageArgs = @{
+  packageName    = $env:ChocolateyPackageName
+  fileType       = 'exe'
+  file           = $installed.UninstallString.Trim('"')
+  silentArgs     = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+  validExitCodes = @(0)
+}
+Uninstall-ChocolateyPackage @packageArgs
