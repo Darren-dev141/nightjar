@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 pub const PRESENT_LEAD_US: i64 = 3_000;
 const LEAST_LEAD_US: i64 = 500;
 /// A picture needed this much of a refresh early more likely takes a whole refresh longer: phase lock
-/// asks for none earlier than that (`OneWaiting::deadline_us`). A display that does need 6 ms at 120 Hz
+/// could hardly ask for it in time (`OneWaiting::deadline_us`). A display that does need 6 ms at 120 Hz
 /// is below it. Taken for a refresh more, it was corrected in small steps for the rest of a stream,
 /// with pictures giving way meanwhile.
 const WHOLE_REFRESH_PERCENT: i64 = 80;

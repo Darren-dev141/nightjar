@@ -285,8 +285,10 @@ mod registry {
             // Qt stores text with a NUL inside as binary, still UTF-16.
             REG_SZ | REG_BINARY => {
                 let mut text: Vec<u16> = data
-                    .chunks_exact(2)
-                    .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                    .as_chunks()
+                    .0
+                    .iter()
+                    .map(|pair| u16::from_le_bytes(*pair))
                     .collect();
                 if kind == REG_SZ
                     && let Some(end) = text.iter().position(|&unit| unit == 0)
