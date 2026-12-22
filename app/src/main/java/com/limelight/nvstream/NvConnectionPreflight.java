@@ -362,19 +362,28 @@ final class NvConnectionPreflight {
         }
     }
 
-    static boolean startApp(NvConnection conn, VideoDecoderRenderer renderer)
-            throws XmlPullParserException, IOException {
-        Context appContext = conn.appContext;
+    /** The stream's own client for its PC, which {@link NvConnection#stop} cancels. `ahead`: before the start. */
+    static NvHTTP openHost(NvConnection conn, boolean ahead) throws IOException {
         ConnectionContext context = conn.context;
-        NightjarSessionJni.beginLaunchTiming();
         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, conn.uniqueId,
                 context.serverCert, conn.cryptoProvider);
         h.expectPairedHost(context.streamConfig.hostKey, context.streamConfig.serverId);
         synchronized (conn) {
-            conn.http = h;
+            // One asked for ahead that comes late never replaces the start's own.
+            if (!ahead || conn.http == null) conn.http = h;
             if (conn.stopRequested) h.cancelPendingRequests();
         }
-        String serverInfo = h.getServerInfo(true);
+        return h;
+    }
+
+    static boolean startApp(NvConnection conn, VideoDecoderRenderer renderer)
+            throws XmlPullParserException, IOException, InterruptedException {
+        Context appContext = conn.appContext;
+        ConnectionContext context = conn.context;
+        NightjarSessionJni.beginLaunchTiming();
+        NvConnectionPrefetch.Answer asked = conn.takePrefetched();
+        NvHTTP h = asked != null ? asked.http : openHost(conn, false);
+        String serverInfo = asked != null ? asked.serverInfo : h.getServerInfo(true);
         context.serverAppVersion = h.getServerVersion(serverInfo);
         if (context.serverAppVersion == null) {
             conn.reportStartupFailure(R.string.startup_invalid_host);
@@ -591,6 +600,7 @@ final class NvConnectionPreflight {
             if (conn.stopRequested) return;
             context.videoCapabilities = videoDecoderRenderer.getCapabilities();
             context.connListener.stageStarting(appName);
+            boolean waits = NvConnection.anotherConnects();
             if (!NvConnection.acquireConnection()) {
                 if (!conn.stopRequested) {
                     conn.reportStartupFailure(R.string.stream_stop_timeout);
@@ -599,6 +609,8 @@ final class NvConnectionPreflight {
                 return;
             }
             acquired = true;
+            // Asked for before the last stream ended, the PC's state may still name its game.
+            if (waits) conn.dropPrefetched();
             if (!startApp(conn, videoDecoderRenderer)) {
                 if (!conn.stopRequested && !context.launchActionCompleted) {
                     context.connListener.stageFailed(appName, 0, 0);

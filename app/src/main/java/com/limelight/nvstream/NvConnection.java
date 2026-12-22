@@ -7,6 +7,7 @@ package com.limelight.nvstream;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.os.SystemClock;
 
 import com.limelight.LimeLog;
 import com.limelight.R;
@@ -97,6 +98,7 @@ public class NvConnection {
     private volatile PermissionCache permissionCache;
     NvHTTP http;
     NvHTTP foundationAbrHttp;
+    private NvConnectionPrefetch prefetch;
     private Thread connectionThread;
     volatile boolean stopRequested;
     boolean nativeStarted;
@@ -204,6 +206,11 @@ public class NvConnection {
         return closed;
     }
 
+    /** Whether another connection still runs or ends, so that a start has to wait for it. */
+    static boolean anotherConnects() {
+        return connectionAllowed.availablePermits() == 0;
+    }
+
     static void releaseConnection() {
         connectionAllowed.release();
     }
@@ -227,6 +234,32 @@ public class NvConnection {
             }
         }
         return interrupted;
+    }
+
+    /**
+     * Asks the PC for its state now, while the app still waits for its video surface, so that {@link #start} need not.
+     * Not while another stream runs or ends: the answer could name a game that is gone when this one starts.
+     */
+    public synchronized void prefetch() {
+        if (connectionThread != null || stopRequested || prefetch != null || anotherConnects()) return;
+        prefetch = new NvConnectionPrefetch(() -> {
+            NvHTTP h = NvConnectionPreflight.openHost(this, true);
+            return new NvConnectionPrefetch.Answer(h, h.getServerInfo(true));
+        }, SystemClock::elapsedRealtime);
+    }
+
+    /** What {@link #prefetch} got, once; null when the start has to ask itself. */
+    NvConnectionPrefetch.Answer takePrefetched() throws IOException, XmlPullParserException, InterruptedException {
+        NvConnectionPrefetch asked;
+        synchronized (this) {
+            asked = prefetch;
+            prefetch = null;
+        }
+        return asked != null ? asked.take() : null;
+    }
+
+    synchronized void dropPrefetched() {
+        prefetch = null;
     }
 
     public synchronized void start(final AudioRenderer audioRenderer,
