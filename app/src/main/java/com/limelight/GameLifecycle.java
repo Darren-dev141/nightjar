@@ -42,6 +42,8 @@ final class GameLifecycle {
     // The newest stream's screen, whose state the engine's one mute follows. A reconnect's hand-off
     // destroys the old screen only after the new one started, so the old one must leave the mute alone.
     private static GameLifecycle soundOwner;
+    // The engine's one mute as the stream screens last set it, for tests: unlike backgroundMuted it outlives a screen.
+    static boolean engineMuted;
     // The other two reasons the stream's sound is silenced, combined with focus loss in
     // followFocusForAudio: a call on this device, and an audio-focus loss. lastInFront is what
     // that method last heard, so the call/focus paths can re-apply the combined state.
@@ -604,6 +606,7 @@ final class GameLifecycle {
         if (muted != backgroundMuted) LimeLog.info("Mute in background: " + (muted ? "silenced" : "sound back"));
         backgroundMuted = muted;
         com.limelight.nvstream.jni.NightjarJni.setBackgroundAudioMuted(muted);
+        engineMuted = muted;
     }
 
     /** Whether a call on this device keeps the stream silent, which has its own words and way out. */
