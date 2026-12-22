@@ -223,6 +223,11 @@ public class OverlayShotsTest {
             StreamMenu.Options state = ControlCenterTest.everything(NvApp.Role.STREAM);
             state.rateChange = true;
             state.overlayShown = true;
+            state.streamWidth = 1920;
+            state.streamHeight = 1080;
+            state.streamFps = 120;
+            state.videoFormat = com.limelight.nvstream.jni.MoonBridge.VIDEO_FORMAT_H265;
+            state.connection = new com.limelight.console.ConnectionInfo("Studio PC", state.videoFormat, 1920, 1080, 120, 20000, null, 4);
             state.encoderLoad = "37.5";
             state.gates = java.util.Collections.singleton("stream_dvr");
             state.dvr = new StreamMenuDvrSection(activity, (id, op, secs) -> true, text -> { }, () -> 0);
