@@ -6,6 +6,8 @@
 
 use std::ffi::c_void;
 
+pub mod monitor;
+
 /// Live iOS/iPadOS display capabilities and safe-area geometry in logical points / physical pixels.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

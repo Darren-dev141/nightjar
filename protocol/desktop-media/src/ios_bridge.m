@@ -64,6 +64,12 @@ typedef struct {
 // Display, ProMotion, EDR, Safe Area, Brightness & Orientation
 // ---------------------------------------------------------------------------
 
+// A scene with the app's own window. A connected monitor's scene (ios_bridge/monitor.m) is none.
+static bool nj_ios_is_app_scene(UIScene *scene) {
+    return [scene isKindOfClass:[UIWindowScene class]] &&
+        [scene.session.role isEqualToString:UIWindowSceneSessionRoleApplication];
+}
+
 static UIScreen *nj_ios_screen_for_window(void *ui_window) {
     if (ui_window) {
         UIWindow *win = (__bridge UIWindow *)ui_window;
@@ -73,7 +79,7 @@ static UIScreen *nj_ios_screen_for_window(void *ui_window) {
         }
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
+        if (nj_ios_is_app_scene(scene)) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             if (ws.activationState == UISceneActivationStateForegroundActive && ws.screen) {
                 return ws.screen;
@@ -81,7 +87,7 @@ static UIScreen *nj_ios_screen_for_window(void *ui_window) {
         }
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
+        if (nj_ios_is_app_scene(scene)) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             if (ws.screen) {
                 return ws.screen;
@@ -96,7 +102,7 @@ static UIWindow *nj_ios_active_window(void *ui_window) {
         return (__bridge UIWindow *)ui_window;
     }
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
+        if (nj_ios_is_app_scene(scene)) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             for (UIWindow *w in ws.windows) {
                 if (w.isKeyWindow) {

@@ -177,6 +177,7 @@ fn main() {
             ("macos_activity", "src/stream/macos_activity.m", true),
             ("vt444_presenter", "src/metal/vt444_presenter.m", false),
             ("ios_bridge", "src/ios_bridge.m", true),
+            ("ios_monitor", "src/ios_bridge/monitor.m", true),
         ];
         let mut objects = Vec::with_capacity(objc_sources.len());
         for (name, rel, strict) in objc_sources {
