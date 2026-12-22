@@ -244,13 +244,23 @@ fn silent_packets_while_inactive_are_not_queued_and_short_tails_flush_with_fade(
 }
 
 /// A HID device that records the reports it takes: `refuse(n)` says whether its `n`th write
-/// (0 being the probe) fails, and each write takes `delay`.
+/// (0 being the probe) fails.
 struct Recorder {
     sent: Sender<Vec<u8>>,
     refuse: fn(usize) -> bool,
     writes: usize,
-    delay: Duration,
+    held: Option<Held>,
 }
+
+/// Writes from the `from`th on say they started, then wait until the test lets them go.
+struct Held {
+    from: usize,
+    entered: Sender<()>,
+    release: Receiver<()>,
+}
+
+/// Ends a held call that nothing released, so a caller that waited for it fails its test.
+const HANG: Duration = Duration::from_secs(30);
 
 impl Recorder {
     fn new(sent: Sender<Vec<u8>>, refuse: fn(usize) -> bool) -> Self {
@@ -258,8 +268,26 @@ impl Recorder {
             sent,
             refuse,
             writes: 0,
-            delay: Duration::ZERO,
+            held: None,
         }
+    }
+
+    /// A recorder whose writes are held from the `from`th on, with the word that one started
+    /// and the sender that lets them go when dropped.
+    fn held(
+        sent: Sender<Vec<u8>>,
+        refuse: fn(usize) -> bool,
+        from: usize,
+    ) -> (Self, Receiver<()>, Sender<()>) {
+        let (entered, started) = channel();
+        let (release, released) = channel();
+        let mut recorder = Self::new(sent, refuse);
+        recorder.held = Some(Held {
+            from,
+            entered,
+            release: released,
+        });
+        (recorder, started, release)
     }
 }
 
@@ -267,7 +295,10 @@ impl Output for Recorder {
     fn write(&mut self, report: &[u8]) -> bool {
         let n = self.writes;
         self.writes += 1;
-        std::thread::sleep(self.delay);
+        if let Some(held) = self.held.as_ref().filter(|held| n >= held.from) {
+            let _ = held.entered.send(());
+            let _ = held.release.recv_timeout(HANG);
+        }
         if (self.refuse)(n) {
             return false;
         }
@@ -277,11 +308,16 @@ impl Output for Recorder {
 }
 
 /// Feeds `audio` a speaker block per 5 ms, as a host does however late the worker runs, until
-/// it stops or `until` passes: the reports it took meanwhile.
-fn play(audio: &BtAudio, reports: &Receiver<Vec<u8>>, until: Duration) -> Vec<Vec<u8>> {
+/// it stops, `until` passes or `want` reports arrived: the reports it took meanwhile.
+fn play(
+    audio: &BtAudio,
+    reports: &Receiver<Vec<u8>>,
+    until: Duration,
+    want: usize,
+) -> Vec<Vec<u8>> {
     let (mut sequence, mut played) = (0, Vec::new());
     let deadline = Instant::now() + until;
-    while audio.alive() && Instant::now() < deadline {
+    while audio.alive() && played.len() < want && Instant::now() < deadline {
         audio.offer(&pcm(sequence, 2000), true);
         sequence += 1;
         if let Ok(out) = reports.recv_timeout(Duration::from_millis(5)) {
@@ -308,7 +344,7 @@ fn the_worker_probes_plays_and_stops_after_a_second_of_refused_writes() {
         (REPORT_BYTES, 0x36, 0x93)
     );
     let started = Instant::now();
-    let played = play(&audio, &reports, Duration::from_secs(10));
+    let played = play(&audio, &reports, Duration::from_secs(10), usize::MAX);
     assert_eq!(played.len(), 2, "two accepted reports");
     for out in played {
         let mut check = out.clone();
@@ -322,15 +358,10 @@ fn the_worker_probes_plays_and_stops_after_a_second_of_refused_writes() {
 #[test]
 fn start_runs_probe_on_worker_thread_without_blocking_caller() {
     let (sent, reports) = channel();
-    let mut slow = Recorder::new(sent, |_| false);
-    slow.delay = Duration::from_millis(250);
-    let at = Instant::now();
+    let (slow, _started, release) = Recorder::held(sent, |_| false, 0);
     let audio = BtAudio::start(slow).unwrap();
-    assert!(
-        at.elapsed() < Duration::from_millis(100),
-        "start blocked caller for {:?}",
-        at.elapsed()
-    );
+    assert!(reports.try_recv().is_err(), "start waited for the probe");
+    drop(release);
     let probe = reports
         .recv_timeout(Duration::from_secs(2))
         .expect("worker sent probe");
@@ -347,7 +378,7 @@ fn a_moment_of_refused_writes_leaves_it_playing() {
     let (sent, reports) = channel();
     let audio = BtAudio::start(Recorder::new(sent, |n| (2..=6).contains(&n))).unwrap();
     reports.recv().unwrap();
-    let played = play(&audio, &reports, Duration::from_millis(400));
+    let played = play(&audio, &reports, Duration::from_secs(10), 3);
     assert!(
         audio.alive(),
         "five refused writes in a row are a busy link"
@@ -362,20 +393,15 @@ fn a_moment_of_refused_writes_leaves_it_playing() {
 #[test]
 fn dropping_it_never_waits_for_a_write_in_progress() {
     let (sent, reports) = channel();
-    let mut slow = Recorder::new(sent, |_| false);
-    slow.delay = Duration::from_millis(300);
+    let (slow, started, release) = Recorder::held(sent, |_| false, 1);
     let audio = BtAudio::start(slow).unwrap();
     reports.recv().unwrap();
     audio.offer(&pcm(0, 2000), true);
-    // The worker's next tick starts a write that takes 300 ms.
-    std::thread::sleep(Duration::from_millis(60));
-    let at = Instant::now();
+    // The worker's next tick starts a write that stays in progress.
+    started.recv_timeout(HANG).expect("a write in progress");
     drop(audio);
-    assert!(
-        at.elapsed() < Duration::from_millis(100),
-        "dropped in {:?}",
-        at.elapsed()
-    );
+    assert!(reports.try_recv().is_err(), "drop waited for the write");
+    drop(release);
     settle(Duration::from_secs(2));
 }
 
@@ -578,15 +604,16 @@ fn macos_bt_hid_selection_filters_bus_serial_pid_and_collection() {
 
 struct LifecycleOutput {
     prepare_ok: bool,
-    prepare_delay: Duration,
+    /// What `prepare` waits for before it answers.
+    prepare_gate: Option<Receiver<()>>,
     events: Sender<&'static str>,
     drains: Arc<AtomicUsize>,
 }
 
 impl Output for LifecycleOutput {
     fn prepare(&mut self) -> bool {
-        if !self.prepare_delay.is_zero() {
-            std::thread::sleep(self.prepare_delay);
+        if let Some(gate) = &self.prepare_gate {
+            let _ = gate.recv_timeout(HANG);
         }
         let _ = self.events.send("prepare");
         self.prepare_ok
@@ -606,18 +633,19 @@ impl Output for LifecycleOutput {
 fn prepare_runs_before_probe_on_worker_and_failure_aborts_without_probing() {
     let (tx, rx) = channel();
     let drains = Arc::new(AtomicUsize::new(0));
-    let at = Instant::now();
+    let (release, gate) = channel();
     let failed = BtAudio::start(LifecycleOutput {
         prepare_ok: false,
-        prepare_delay: Duration::from_millis(80),
+        prepare_gate: Some(gate),
         events: tx.clone(),
         drains: drains.clone(),
     })
     .unwrap();
     assert!(
-        at.elapsed() < Duration::from_millis(50),
+        rx.try_recv().is_err(),
         "prepare must run on worker thread, not block start()"
     );
+    drop(release);
     assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "prepare");
     let deadline = Instant::now() + Duration::from_secs(2);
     while failed.alive() && Instant::now() < deadline {
@@ -633,7 +661,7 @@ fn prepare_runs_before_probe_on_worker_and_failure_aborts_without_probing() {
     // Successful prepare runs before probe and drains even while idle.
     let ok = BtAudio::start(LifecycleOutput {
         prepare_ok: true,
-        prepare_delay: Duration::ZERO,
+        prepare_gate: None,
         events: tx,
         drains: drains.clone(),
     })

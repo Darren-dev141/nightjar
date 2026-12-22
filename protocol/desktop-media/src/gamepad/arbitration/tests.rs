@@ -1021,7 +1021,7 @@ fn slow_sc26_worker_does_not_stall_main_thread_or_mark_applied_before_handle_clo
         }
         fn send_feature_report(&mut self, report: &[u8]) -> Result<usize, String> {
             // Simulate a slow lizard-mode restore on close/drop while `allow_close` is false.
-            let deadline = Instant::now() + Duration::from_secs(2);
+            let deadline = Instant::now() + Duration::from_secs(30);
             while !self.0.lock().unwrap().allow_close && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -1079,13 +1079,14 @@ fn slow_sc26_worker_does_not_stall_main_thread_or_mark_applied_before_handle_clo
         Forwarded::new(VALVE_VENDOR_ID, SC26_USB_PRODUCT_ID, "1-11"),
     );
 
-    let started = Instant::now();
     assert!(pads.arbitration_due());
     let _ = pads.arbitrate(None, false);
-    assert!(
-        started.elapsed() < Duration::from_millis(100),
-        "arbitrate must not block main thread waiting on slow SC26 worker ({:?})",
-        started.elapsed()
+    // An `arbitrate` that waited for the worker would return only after the stall gave up
+    // and the device closed.
+    assert_eq!(
+        st.lock().unwrap().closes,
+        0,
+        "arbitrate must not block main thread waiting on slow SC26 worker"
     );
     assert!(
         pads.arbitration_due(),
