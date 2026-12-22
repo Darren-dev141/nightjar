@@ -520,6 +520,25 @@ impl HostManager {
             .removal_lock
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        self.reload_locked();
+    }
+
+    /// Runs `save`, another writer's change to `hosts.json`, then loads the file as
+    /// [`Self::reload_from_store`] does. A poll that ends meanwhile waits: it would write what it
+    /// knew before over the change. `save` must not call this manager.
+    pub fn save_and_reload(&self, save: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        let _guard = self
+            .inner
+            .removal_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        save()?;
+        self.reload_locked();
+        Ok(())
+    }
+
+    /// [`Self::reload_from_store`] for a caller that holds `removal_lock`.
+    fn reload_locked(&self) {
         let saved = self.inner.store.all();
         for mut entry in saved {
             if entry.shared.unique_id.is_empty() {

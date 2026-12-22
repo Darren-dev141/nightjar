@@ -521,9 +521,11 @@ impl<'a> App<'a> {
             _ => {}
         }
         let records: Vec<_> = self.model.list.iter().map(|h| h.record.clone()).collect();
-        match self.store.save_hosts(&records) {
-            Ok(()) => self.hosts.reload(),
-            Err(e) => self.save_failed("the PCs", &e),
+        let saved = self
+            .hosts
+            .save_and_reload(|| self.store.save_hosts(&records));
+        if let Err(e) = saved {
+            self.save_failed("the PCs", &e);
         }
     }
 

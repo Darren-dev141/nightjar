@@ -397,9 +397,13 @@ impl Hosts {
         self.manager.snapshots()
     }
 
-    /// Takes in what another writer saved to `hosts.json` (per-PC settings from the interface).
-    pub fn reload(&self) {
-        self.manager.reload_from_store();
+    /// Runs `save`, the interface's change to `hosts.json` (per-PC settings), and takes it in. No
+    /// poll writes the file in between.
+    pub fn save_and_reload(
+        &self,
+        save: impl FnOnce() -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        self.manager.save_and_reload(save)
     }
 
     pub fn rename(&self, uuid: &str, alias: &str) {
