@@ -4852,6 +4852,13 @@ override_allowed = true
 android_key = "checkbox_disable_warnings"
 
 [[desktop_setting]]
+key = "stream_tips"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+
+[[desktop_setting]]
 key = "client_roaming"
 rust_type = "bool"
 default_expr = "true"
