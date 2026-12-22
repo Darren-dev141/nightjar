@@ -9,6 +9,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
@@ -533,6 +534,99 @@ public class HomeDestinationsTest extends HomeShellCase {
         } finally {
             allowPauseToFinish[0].countDown();
             bgPoller.shutdownNow();
+        }
+    }
+
+    private static final NativeApiTransport WORKSTATION = (host, op, arg) -> {
+        if ("workstation.status".equals(op)) {
+            return ok("{\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
+                    + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":false,"
+                    + "\"clipboard_read\":false,\"clipboard_write\":false,\"files_read\":false,\"files_write\":false,"
+                    + "\"notifications\":true,\"approval_required\":false,\"peripherals\":[]},"
+                    + "\"displays\":1,\"apps\":1}");
+        }
+        if ("workstation.session".equals(op)) {
+            return ok("{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
+                    + "\"attachment_token\":\"opaque-attachment\",\"generation\":2,\"role\":\"control\","
+                    + "\"scope\":\"e3f9c2a1b6d548e0\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
+        }
+        throw new AssertionError("unexpected op " + op);
+    };
+
+    /** The Work pages of this screen; each session they open is added to {@code opened}. */
+    private static HomeDestinations workPages(HomeShellTest.Home screen, List<WorkSessionController> opened) {
+        HomeDestinations pages = WorkDestinationTest.destinationsOf(screen);
+        pages.setSessionFactory((act, target, host) -> {
+            opened.add(new WorkSessionController(
+                    new NativeApiClient(WORKSTATION, HostEndpoint.of(target, "unique", NativeApiFixtures.crypto())),
+                    WorkspaceBindings.sessionBridge(), new byte[]{1, 2, 3}, host, Runnable::run, Runnable::run));
+            return opened.get(opened.size() - 1);
+        });
+        return pages;
+    }
+
+    private WorkSessionController attachedSession(HomeShellTest.Home screen, ComputerDetails pc,
+                                                  List<WorkSessionController> opened) throws Exception {
+        HomeDestinations pages = workPages(screen, opened);
+        show(screen, pc);
+        screen.findViewById(R.id.home_work).performClick();
+        WorkSessionController session = pages.sessionController();
+        assertNotNull(session);
+        session.start();
+        assertTrue(session.isConnected());
+        return session;
+    }
+
+    /** Dark mode, another font or language and a phone that unfolds recreate Home. */
+    @Test public void aWorkstationSessionGoesOnOverARecreatedHome() throws Exception {
+        ComputerDetails pc = nativeHost("work-pc", "Work PC", true);
+        agentCapabilities(pc, false, true, true);
+        List<WorkSessionController> opened = new ArrayList<>();
+        try (ActivityController<HomeShellTest.Home> controller = home()) {
+            WorkSessionController session = attachedSession(controller.get(), pc, opened);
+            controller.recreate();
+            assertTrue("it waits for the new screen", session.isConnected());
+            assertTrue("and shows, plays and records nothing meanwhile", session.isPaused());
+
+            HomeDestinations pages = workPages(controller.get(), opened);
+            show(controller.get(), pc);
+            assertSame(session, pages.sessionController());
+            assertEquals("no second one was opened", 1, opened.size());
+            assertTrue(session.isConnected());
+            assertFalse(session.isPaused());
+            assertSame(session.state(), pages.workView().hostState());
+
+            controller.pause();
+            assertFalse("leaving Home still ends it", session.isConnected());
+            controller.resume();
+        }
+    }
+
+    @Test public void aKeptWorkstationSessionEndsWhenNoScreenComesForIt() throws Exception {
+        ComputerDetails pc = nativeHost("work-pc", "Work PC", true);
+        ComputerDetails other = nativeHost("other-pc", "Other PC", true);
+        agentCapabilities(pc, false, true, true);
+        agentCapabilities(other, false, true, true);
+        context.getSharedPreferences("home_destinations", Context.MODE_PRIVATE).edit()
+                .putBoolean(other.uuid, true).commit();
+        for (String end : new String[] {"the PC stays away", "another PC's Work", "Home left"}) {
+            List<WorkSessionController> opened = new ArrayList<>();
+            try (ActivityController<HomeShellTest.Home> controller = home()) {
+                WorkSessionController session = attachedSession(controller.get(), pc, opened);
+                controller.recreate();
+                assertTrue(end, session.isConnected());
+                if (end.equals("the PC stays away")) {
+                    shadowOf(Looper.getMainLooper()).idleFor(KeptWorkSession.WAIT_MS + 1, TimeUnit.MILLISECONDS);
+                } else if (end.equals("another PC's Work")) {
+                    HomeDestinations pages = workPages(controller.get(), opened);
+                    show(controller.get(), other);
+                    assertSame(opened.get(1), pages.sessionController());
+                } else {
+                    controller.pause();
+                }
+                assertFalse(end, session.isConnected());
+                if (end.equals("Home left")) controller.resume();
+            }
         }
     }
 

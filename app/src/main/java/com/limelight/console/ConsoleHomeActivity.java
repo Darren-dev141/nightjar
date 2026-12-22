@@ -351,7 +351,14 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
                 }
             }
         });
-        destinations.setSessionFactory(this::createWorkSessionController);
+        destinations.setSessionFactory(new HomeDestinations.SessionFactory() {
+            @Override public WorkSessionController create(Activity activity, ComputerDetails pc, WorkSessionController.Host host) {
+                return createWorkSessionController(activity, pc, host);
+            }
+            @Override public void moved(WorkSessionController session, ComputerDetails pc) {
+                followWorkspace(session.bridge(), pc.uuid);
+            }
+        });
         chrome = new HomeChrome(this, list, view.layout == HomeView.Layout.ROWS, destinations);
         capsule = new HostCapsule(this, findViewById(R.id.glass_host), findViewById(R.id.home_pc), new HostCapsule.Screen() {
             @Override public HomeModel model() { return model; }
@@ -1053,16 +1060,18 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
         NativeApiClient client = new NativeApiClient(new JniNativeApiTransport(), endpoint);
         WorkSessionBridge sessionBridge = createWorkSessionBridge(pc, endpoint);
+        followWorkspace(sessionBridge, pc.uuid);
+        return new WorkSessionController(client, sessionBridge, certDer, host);
+    }
+
+    private void followWorkspace(WorkSessionBridge sessionBridge, String uuid) {
         if (sessionBridge instanceof JniWorkSessionBridge) {
-            JniWorkSessionBridge jniBridge = (JniWorkSessionBridge) sessionBridge;
-            String uuid = pc.uuid;
-            jniBridge.setWorkspaceListener(handle -> handler.post(() -> {
+            ((JniWorkSessionBridge) sessionBridge).setWorkspaceListener(handle -> handler.post(() -> {
                 if (destinations != null && uuid != null) {
                     destinations.workspaceChanged(uuid, handle);
                 }
             }));
         }
-        return new WorkSessionController(client, sessionBridge, certDer, host);
     }
 
     /**

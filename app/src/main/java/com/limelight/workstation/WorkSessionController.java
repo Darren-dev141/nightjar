@@ -569,11 +569,21 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
         });
         this.webAuthnBridge = webAuthnBridge != null ? webAuthnBridge
-                : new WorkWebAuthnBridge(bridge,
-                        new WorkWebAuthnBridge.AndroidAuthenticator(context), host.hostName());
+                : new WorkWebAuthnBridge(bridge, new WorkWebAuthnBridge.Authenticator() {
+                    // Asked for each time: the session outlives an activity that is recreated.
+                    @Override public void perform(@NonNull WorkWebAuthnBridge.Request request,
+                                                  @NonNull Callback callback) {
+                        new WorkWebAuthnBridge.AndroidAuthenticator(host.context())
+                                .perform(request, callback);
+                    }
+
+                    @Override public void cancel() {
+                        WorkWebAuthnPlatformAuthenticator.cancel();
+                    }
+                }, host.hostName());
         this.state.setWebAuthnBridge(this.webAuthnBridge);
-        this.microphoneCapture = context == null ? null
-                : new WorkMicrophoneCapture(context, this::sendMicrophoneBlock);
+        this.microphoneCapture = appContext == null ? null
+                : new WorkMicrophoneCapture(appContext, this::sendMicrophoneBlock);
         this.state.setPresentationTransitionHandler(this::beginPresentationTransition);
         this.state.setFileTransferHandler(new WorkHostState.FileTransferHandler() {
             @Override public void startDownload(long shareId,
@@ -1694,6 +1704,14 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (presentation != null) {
             presentation.setBlanked(true);
             presentation.stop();
+        }
+    }
+
+    /** The activity {@link Host#context} named was recreated while this session was paused; {@link #onResume} follows. */
+    public void onHostRecreated() {
+        Context context = host.context();
+        if (presentation != null && context instanceof Activity) {
+            presentation.moveTo((Activity) context);
         }
     }
 
