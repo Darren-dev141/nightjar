@@ -76,6 +76,7 @@ public class AddComputerManually extends NightjarActivity {
     private volatile String spinnerTitle;
     private volatile String spinnerMessage;
     private boolean managerServiceBound;
+    private boolean started;
     private boolean foreground;
     /** A PC that answered while this screen was in the background, to go on with once it is back. */
     private ComputerDetails addedInBackground;
@@ -84,6 +85,8 @@ public class AddComputerManually extends NightjarActivity {
     /** A link holds a PIN or a secret: only memory takes it to the screen Android puts in this one's place. */
     public static final class KeptLink extends ViewModel {
         String text;
+        /** The PC of an accepted invite, until its message is answered. */
+        String accepted;
         private String invite;
         private FutureTask<ComputerDetails> redeem;
 
@@ -341,11 +344,7 @@ public class AddComputerManually extends NightjarActivity {
         }
         if (added != null) {
             String shown = added.name == null || added.name.isEmpty() ? name : added.name;
-            forAttempt(attempt, () -> {
-                kept.told();
-                Dialog.displayDialog(this, getString(R.string.invite_accepted_title),
-                        getString(R.string.invite_accepted, shown), true);
-            });
+            forAttempt(attempt, () -> inviteAccepted(shown));
         } else {
             String words = failure;
             forAttempt(attempt, () -> {
@@ -353,6 +352,19 @@ public class AddComputerManually extends NightjarActivity {
                 Dialog.displayDialog(this, getString(R.string.invite_failed_title), words, false);
             });
         }
+    }
+
+    /** Its OK closes the form. Until then the message comes back with the screen: an empty form would say nothing. */
+    @androidx.annotation.VisibleForTesting
+    void inviteAccepted(String name) {
+        kept.told();
+        kept.accepted = name;
+        if (started) showAccepted();
+    }
+
+    private void showAccepted() {
+        Dialog.displayDialog(this, getString(R.string.invite_accepted_title),
+                getString(R.string.invite_accepted, kept.accepted), true);
     }
 
     /** The screen that asked may be gone by the answer. Without the service the PC of a spent invite could not be kept. */
@@ -564,6 +576,13 @@ public class AddComputerManually extends NightjarActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        if (kept.accepted != null) showAccepted();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         foreground = true;
@@ -593,6 +612,7 @@ public class AddComputerManually extends NightjarActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        started = false;
 
         Dialog.closeDialogs(AddComputerManually.this);
         SpinnerDialog.closeDialogs(this);
@@ -710,6 +730,7 @@ public class AddComputerManually extends NightjarActivity {
         if (address) state.putString("address", entered);
         // The PIN or the search on screen ends with this screen; the one in its place asks again.
         boolean open = requested != null && (submitting || addedInBackground != null || hostActions.hasPairingPanel());
+        state.putString("accepted", kept.accepted);
         state.putBoolean("adding", open && address && requested.equals(entered.trim()));
         // A link's PIN is used up by the time its pairing begins, so the link goes on only while its PC is looked for.
         kept.text = submitting && parseHostInput(requested) == null ? requested : null;
@@ -717,6 +738,7 @@ public class AddComputerManually extends NightjarActivity {
 
     /** Recreated, as when the dark theme comes on, or back after Android closed the app: what was running starts again. */
     private void goOn(Bundle state) {
+        if (kept.accepted == null) kept.accepted = state.getString("accepted");
         String link = kept.text;
         kept.text = null;
         // The link just confirmed brought this screen back: onResume takes it, and one request runs at a time.
@@ -772,6 +794,11 @@ public class AddComputerManually extends NightjarActivity {
         }
 
         hostInput.setError(null);
+        if (kept.accepted != null) {
+            // Another link came while the message was up: its OK must not end this request.
+            kept.accepted = null;
+            Dialog.closeDialogs(this);
+        }
         requested = hostAddress;
         setSubmitting(true);
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);

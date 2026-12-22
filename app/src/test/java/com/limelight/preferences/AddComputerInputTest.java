@@ -464,6 +464,58 @@ public class AddComputerInputTest {
         LinkGate.reset();
     }
 
+    /** Home, a dark screen or the dark theme close the message without its OK: it comes back until it is answered. */
+    @Test public void anAcceptedInviteIsToldUntilAnswered() throws Exception {
+        LinkGate.reset();
+        android.os.Bundle state = new android.os.Bundle();
+        String told = RuntimeEnvironment.getApplication().getString(R.string.invite_accepted, "Desk");
+        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+            controller.get().inviteAccepted("Desk");
+            awaitMessage(told);
+            controller.pause().stop();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertFalse(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing());
+            controller.restart().resume();
+            awaitMessage(told);
+            controller.recreate();
+            awaitMessage(told);
+            controller.saveInstanceState(state);
+        }
+        try (var restored = Robolectric.buildActivity(Screen.class).setup(state)) {
+            Screen activity = restored.get();
+            awaitMessage(told);
+            assertFalse(activity.isFinishing());
+            ((androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog())
+                    .getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertTrue(activity.isFinishing());
+        }
+        LinkGate.reset();
+    }
+
+    /** Accepted while the screen is away: said when it is back, and a link that came meanwhile takes over. */
+    @Test public void anInviteAcceptedInTheBackgroundIsToldOnReturn() throws Exception {
+        LinkGate.reset();
+        try (var controller = Robolectric.buildActivity(Screen.class, fromLink()).setup()) {
+            Screen activity = controller.get();
+            controller.pause().stop();
+            activity.inviteAccepted("Desk");
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertNull(org.robolectric.shadows.ShadowDialog.getLatestDialog());
+            controller.restart().resume();
+            awaitMessage(activity.getString(R.string.invite_accepted, "Desk"));
+
+            controller.pause();
+            LinkGate.confirm(LINK);
+            controller.resume();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertFalse(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing());
+            assertFalse(activity.isFinishing());
+            assertEquals(LINK, queue(activity).peek());
+        }
+        LinkGate.reset();
+    }
+
     /** The PC is in the list by now: closing the message leaves the form, trying again does not. */
     @Test public void closingAFailedPairingLeavesTheForm() {
         try (var controller = Robolectric.buildActivity(Screen.class).setup().visible()) {
