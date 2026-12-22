@@ -348,15 +348,25 @@ final class MediaCodecFramePresenter {
         return outIndex;
     }
 
+    /** What the last full look at the output format was for: a new decoder or upscaler gets one of its own. */
+    private MediaCodec checkedDecoder;
+    private GlesUpscaler checkedUpscaler;
+
     void onOutputFormatChanged() {
         onOutputFormatChanged(r.videoDecoder.getOutputFormat());
     }
 
     void onOutputFormatChanged(MediaFormat format) {
-        LimeLog.info("Output format changed");
+        MediaFormat last = r.outputFormat;
+        boolean sameOutput = checkedDecoder == r.videoDecoder && checkedUpscaler == r.upscaler;
         r.outputFormat = format;
-        LimeLog.info("New output format: " + r.outputFormat);
         MediaCodecHdrControl.checkOutputHdr10Plus(r, format);
+        // MediaTek's TV decoders announce each picture's HDR10+ data as a new format, up to 60 times a second.
+        if (sameOutput && MediaCodecHdrControl.onlyHdr10PlusDiffers(last, format)) return;
+        checkedDecoder = r.videoDecoder;
+        checkedUpscaler = r.upscaler;
+        LimeLog.info("Output format changed");
+        LimeLog.info("New output format: " + r.outputFormat);
         r.vulkanHelper.checkUpscalingOutputFormat();
         checkFullRangeOutputFormat(true, null);
         r.reconfigure.updateShownSize();
