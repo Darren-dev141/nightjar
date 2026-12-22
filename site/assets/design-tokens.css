@@ -64,7 +64,7 @@
   --nj-size-switch-w: 52px;
   --nj-size-switch-h: 32px;
   --nj-size-slider-track: 8px;
-  --nj-size-slider-thumb: 26px;
+  --nj-size-slider-thumb: 22px;
   --nj-size-grabber-w: 38px;
   --nj-size-grabber-h: 5px;
   --nj-layout-safe-tv: 48px;
@@ -98,6 +98,10 @@
   --nj-type-body-line: 22px;
   --nj-type-body-track: 0;
   --nj-type-body-weight: 400;
+  --nj-type-control-size: 15px;
+  --nj-type-control-line: 20px;
+  --nj-type-control-track: 0;
+  --nj-type-control-weight: 600;
   --nj-type-sub-size: 14px;
   --nj-type-sub-line: 19px;
   --nj-type-sub-track: 0;

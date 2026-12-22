@@ -65,7 +65,7 @@
     <dimen name="nj_size_switch_w">52dp</dimen>
     <dimen name="nj_size_switch_h">32dp</dimen>
     <dimen name="nj_size_slider_track">8dp</dimen>
-    <dimen name="nj_size_slider_thumb">26dp</dimen>
+    <dimen name="nj_size_slider_thumb">22dp</dimen>
     <dimen name="nj_size_grabber_w">38dp</dimen>
     <dimen name="nj_size_grabber_h">5dp</dimen>
     <dimen name="nj_layout_safe_tv">48dp</dimen>
@@ -99,6 +99,10 @@
     <dimen name="nj_type_body_line">22sp</dimen>
     <item name="nj_type_body_track" type="dimen" format="float">0.0</item>
     <integer name="nj_type_body_weight">400</integer>
+    <dimen name="nj_type_control_size">15sp</dimen>
+    <dimen name="nj_type_control_line">20sp</dimen>
+    <item name="nj_type_control_track" type="dimen" format="float">0.0</item>
+    <integer name="nj_type_control_weight">600</integer>
     <dimen name="nj_type_sub_size">14sp</dimen>
     <dimen name="nj_type_sub_line">19sp</dimen>
     <item name="nj_type_sub_track" type="dimen" format="float">0.0</item>

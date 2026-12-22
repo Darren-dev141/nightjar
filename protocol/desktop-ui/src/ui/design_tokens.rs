@@ -58,7 +58,7 @@ mod values {
     pub const SIZE_SWITCH_W: f32 = 52.0;
     pub const SIZE_SWITCH_H: f32 = 32.0;
     pub const SIZE_SLIDER_TRACK: f32 = 8.0;
-    pub const SIZE_SLIDER_THUMB: f32 = 26.0;
+    pub const SIZE_SLIDER_THUMB: f32 = 22.0;
     pub const SIZE_GRABBER_W: f32 = 38.0;
     pub const SIZE_GRABBER_H: f32 = 5.0;
     pub const LAYOUT_SAFE_TV: f32 = 48.0;
@@ -92,6 +92,10 @@ mod values {
     pub const TYPE_BODY_LINE: f32 = 22.0;
     pub const TYPE_BODY_TRACK: f32 = 0.0;
     pub const TYPE_BODY_WEIGHT: u32 = 400;
+    pub const TYPE_CONTROL_SIZE: f32 = 15.0;
+    pub const TYPE_CONTROL_LINE: f32 = 20.0;
+    pub const TYPE_CONTROL_TRACK: f32 = 0.0;
+    pub const TYPE_CONTROL_WEIGHT: u32 = 600;
     pub const TYPE_SUB_SIZE: f32 = 14.0;
     pub const TYPE_SUB_LINE: f32 = 19.0;
     pub const TYPE_SUB_TRACK: f32 = 0.0;
