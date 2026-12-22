@@ -462,8 +462,10 @@ public class MediaCodecDolbyVisionTest {
             assertFalse("base-layer recovery leaves Dolby Vision inactive", renderer.dolbyVisionActive);
             assertNull(name(ReflectionHelpers.callInstanceMethod(renderer, "dolbyVisionDecoderForStream")));
 
-            // Once on the base layer without remaining vendor-key retries, a subsequent hang gives up normally.
+            // Once on the base layer with no low-latency key left to leave out, neither the vendor's nor
+            // Android's own flag (nightjar#243), a subsequent hang gives up normally.
             renderer.lowLatencyKeysVendor = java.util.Collections.emptyList();
+            renderer.session.lowLatencyKeysApplied = java.util.Collections.emptyList();
             renderer.framesOutAtHangReset = 0;
             assertFalse(renderer.recovery.resetHungDecoder(2000));
             renderer.stopping = true;

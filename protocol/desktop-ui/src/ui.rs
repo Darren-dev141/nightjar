@@ -257,6 +257,9 @@ pub struct Launcher {
     pending_play: Option<library::PendingPlay>,
     /// The display's tearing support, for the VRR setting's note.
     pub tearing_supported: bool,
+    /// A stream since the start was paced by Lowest latency, so its display runs at a fixed refresh
+    /// whatever the VRR setting says.
+    pub lowest_latency_paced: bool,
     /// A display of this computer shows HDR, read once when SDL starts (`sdl::any_display_hdr`).
     /// The simple layer's HDR Auto turns HDR on only when this is true; a test's launcher has none.
     pub hdr_display: bool,
@@ -470,6 +473,7 @@ impl Launcher {
             found_shown: false,
             pending_play: None,
             tearing_supported: false,
+            lowest_latency_paced: false,
             hdr_display: false,
             hdr_display_probe: None,
             setup_card_probed: false,

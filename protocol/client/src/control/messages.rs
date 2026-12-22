@@ -129,6 +129,8 @@ pub enum ClientMessage {
     ClipboardSync(rubylight_protocol::clipboard_sync::Frame),
     /// Starts or stops Frame Warp (0x5543): the host's model, tags, HUD mask and meta.
     FrameWarpRequest(rubylight_protocol::frame_warp_v2::RequestV2),
+    /// Starts or stops motion cover (0x5559): the host's messages about how each picture moved.
+    MotionCoverRequest(rubylight_protocol::motion_cover::Request),
     /// When each video packet arrived, for the host's congestion control (0x5547).
     TransportFeedback(rubylight_protocol::transport_feedback::TransportFeedback),
     /// Asks the host to pause or resume the running game, or for its state (0x554B). The host
@@ -173,6 +175,7 @@ impl ClientMessage {
             Self::Usb(_) => ptype::USB,
             Self::ClipboardSync(_) => ptype::CLIPBOARD_SYNC,
             Self::FrameWarpRequest(_) => ptype::FRAME_WARP_REQUEST,
+            Self::MotionCoverRequest(_) => ptype::MOTION_COVER,
             Self::TransportFeedback(_) => ptype::TRANSPORT_FEEDBACK,
             Self::QuickSuspend(_) => ptype::QUICK_SUSPEND,
             Self::StreamDvr(_) => ptype::STREAM_DVR,
@@ -254,6 +257,7 @@ impl ClientMessage {
                 }
             }
             Self::FrameWarpRequest(request) => out.extend_from_slice(&request.encode()),
+            Self::MotionCoverRequest(request) => out.extend_from_slice(&request.encode()),
             // `is_valid` refused what does not encode.
             Self::TransportFeedback(report) => {
                 let _ = report.encode_into(out);
@@ -330,7 +334,8 @@ impl ClientMessage {
             | Self::TransportFeedback(_)
             | Self::QuickSuspend(_)
             | Self::StreamDvr(_)
-            | Self::PartyAudio(_) => Some(self.message_type()),
+            | Self::PartyAudio(_)
+            | Self::MotionCoverRequest(_) => Some(self.message_type()),
             Self::CursorShapeRequest {
                 enabled: true,
                 want_position: true,

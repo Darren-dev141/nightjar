@@ -1431,3 +1431,85 @@ fn repeat_tracks_homography_cross_terms_and_clears_stale_deferral_on_fresh_prese
     assert_eq!(repeat.due_us(10_000), Some(22_000));
     assert!(repeat.decide(22_000, [5.0, 0.0], TIMING));
 }
+
+/// With motion cover, a picture that is late has the held one moved on in its place, a refresh at
+/// a time, until it comes or a quarter of a second is over; without a message about it, nothing.
+#[test]
+fn a_held_picture_moves_on_while_the_next_ones_are_missing() {
+    use rubylight_protocol::motion_cover::{Move, Moves, Step};
+    const FRAME_US: u64 = 16_666;
+    const DELAY_US: u64 = 10_000;
+    let turn = Step::Moved(Move([1.0, 0.0, 0.01, 0.0, 1.0, 0.0, 0.0, 0.0]));
+    let warp = FrameWarp::asking(None, MASK_EDGE, false, true);
+    warp.set_fps(60.0);
+    warp.set_picture(1000, 500);
+    let epoch = Instant::now();
+    let at = |us: u64| epoch + Duration::from_micros(us);
+    let mut presenter = Presenter::new(warp.clone());
+    let message = |frame: u32| {
+        let moves = Moves {
+            frame,
+            skip: 0,
+            steps: vec![turn; 6],
+        };
+        warp.on_moves_at(&moves, at(u64::from(frame) * FRAME_US));
+    };
+    for frame in 1..=20u32 {
+        message(frame);
+        let ready = u64::from(frame) * FRAME_US + DELAY_US;
+        presenter.picture(frame, ready);
+        assert!(presenter.draw_at(at(ready)).is_identity(), "frame {frame}");
+        presenter.presented(ready);
+    }
+    let last = 20 * FRAME_US + DELAY_US;
+    assert_eq!(
+        presenter.repeat_due_us(8_333),
+        Some(last + FRAME_US),
+        "it looks once the next picture is late"
+    );
+    // The game stopped drawing: the PC says nothing, and the picture stays.
+    let mut now = last + FRAME_US;
+    assert!(!presenter.repeat_at(now, at(now), TIMING, FRAME_US));
+    // Pictures 21 to 40 are sent and never come.
+    let mut shifts = Vec::new();
+    for frame in 21..=40 {
+        message(frame);
+    }
+    while let Some(due) = presenter.repeat_due_us(8_333) {
+        now = now.max(due);
+        if presenter.repeat_at(now, at(now), TIMING, FRAME_US) {
+            let drawn = presenter.draw_at(at(now));
+            assert!(!drawn.is_identity());
+            shifts.push(drawn.shift[0]);
+            presenter.presented(now);
+        }
+        now += 1_000;
+        assert!(now < last + 400_000, "the looks end");
+    }
+    // The scene moves on with the turn, one picture at a time, and never back.
+    assert!(shifts.len() >= 10, "{shifts:?}");
+    assert!(
+        shifts.windows(2).all(|pair| pair[1] < pair[0]),
+        "{shifts:?}"
+    );
+    assert!(
+        (shifts[shifts.len() - 1] + 0.15).abs() < 0.011,
+        "{shifts:?}"
+    );
+    // The next picture that comes is drawn as it is, and the looks begin again.
+    message(41);
+    let ready = 41 * FRAME_US + DELAY_US;
+    presenter.picture(41, ready);
+    assert!(presenter.draw_at(at(ready)).is_identity());
+    presenter.presented(ready);
+    assert!(presenter.repeat_due_us(8_333).is_some());
+    let status = presenter.status();
+    assert!(!status.warps);
+    let cover = status.cover.unwrap();
+    assert_eq!(cover.gaps, 1);
+    assert_eq!(
+        cover_line(Some(cover)),
+        format!("{} covered in 1 gaps", cover.pictures)
+    );
+    assert_eq!(cover_line(None), "not offered by the PC");
+}

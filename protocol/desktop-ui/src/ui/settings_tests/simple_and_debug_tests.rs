@@ -214,7 +214,7 @@ fn the_simple_layer_writes_and_reads_the_settings_it_stands_for() {
         (0, 0, 0),
         "the screen's own size and rate"
     );
-    assert_eq!(s.frame_pacing, FramePacing::Latency);
+    assert_eq!(s.frame_pacing, FramePacing::STANDARD);
     assert!(s.vrr);
     assert_eq!(s.bitrate_kbps, 0, "the bitrate for the size and rate");
     assert!(!s.hdr);
@@ -656,14 +656,57 @@ fn a_hand_change_that_equals_another_profile_reads_as_custom() {
     let caps = simple_caps(&display, false, true);
     let mut s = Settings::default();
     simple_apply(&mut s, &display, &caps, simple::recommended(&caps));
-    // Auto writes the newest frame at Latency with VRR; Balanced's pacing + VRR off matches the
-    // Balanced profile, but the stored choice is still Auto, so the rows must not claim Balanced.
+    // Auto writes the default pacing with VRR; Balanced's pacing + VRR off matches the Balanced
+    // profile, but the stored choice is still Auto, so the rows must not claim Balanced.
     s.frame_pacing = FramePacing::Balanced;
     s.vrr = false;
     assert!(
         simple_state(&s, &display, &caps, true).1,
         "a hand change equal to another profile is Custom"
     );
+}
+
+/// An install from before Balanced was the default keeps Lowest latency, and its row still reads Auto.
+#[test]
+fn a_lowest_latency_kept_from_before_reads_as_auto() {
+    use crate::ui::settings::{SimpleRow, simple_row_custom};
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 120.0,
+        refresh_reported: true,
+    };
+    let caps = simple::Capabilities {
+        standard_pacing: simple::Pacing::Balanced,
+        ..simple_caps(&display, false, true)
+    };
+    let mut s = Settings::default();
+    simple_apply(&mut s, &display, &caps, simple::recommended(&caps));
+    for (pacing, custom) in [
+        (FramePacing::Balanced, false),
+        (FramePacing::Latency, false),
+        (FramePacing::Smoothness, true),
+        (FramePacing::CapFps, true),
+    ] {
+        s.frame_pacing = pacing;
+        let row = simple_row_custom(&s, &display, &caps, true, SimpleRow::Smoothness);
+        assert_eq!(row, custom, "the row with {pacing:?}");
+        assert_eq!(
+            simple_state(&s, &display, &caps, true).1,
+            custom,
+            "{pacing:?}"
+        );
+    }
+    // Another choice than Auto has its own pacing only.
+    s.simple_smoothness = simple::Smoothness::Smoothest;
+    s.frame_pacing = FramePacing::Latency;
+    assert!(simple_row_custom(
+        &s,
+        &display,
+        &caps,
+        true,
+        SimpleRow::Smoothness
+    ));
 }
 
 #[test]
@@ -707,7 +750,7 @@ fn the_setup_section_shows_the_simple_layer_and_back_applies_it() {
     let _ = click_value(&mut f, "Stream smoothness", "Custom");
     let _ = click_last(&mut f, "Auto (recommended)");
     f.settle();
-    assert_eq!(FramePacing::Latency, f.l.settings.frame_pacing);
+    assert_eq!(FramePacing::STANDARD, f.l.settings.frame_pacing);
     f.l.settings.frame_pacing = FramePacing::CapFps;
     f.settle();
     let before = f.l.settings.clone();
@@ -733,7 +776,7 @@ fn the_setup_section_shows_the_simple_layer_and_back_applies_it() {
     let saved = click_last(&mut f, "Reset");
     assert!(saved.iter().any(|c| matches!(c, Command::SaveSettings)));
     f.settle();
-    assert_eq!(f.l.settings.frame_pacing, FramePacing::Latency);
+    assert_eq!(f.l.settings.frame_pacing, FramePacing::STANDARD);
     assert!(
         !row_words(&f, "Stream smoothness").contains(&"Custom"),
         "{:?}",
@@ -783,7 +826,7 @@ fn recommended_row_reset_reapplies_simple_profile_without_corrupting_to_custom()
     click_value(&mut f, "Stream smoothness", "Reset");
     f.settle();
     assert_eq!(f.l.settings.simple_smoothness, simple::Smoothness::Auto);
-    assert_eq!(f.l.settings.frame_pacing, FramePacing::Latency);
+    assert_eq!(f.l.settings.frame_pacing, FramePacing::STANDARD);
     assert!(
         !row_words(&f, "Stream smoothness").contains(&"Custom"),
         "{:?}",
@@ -1016,11 +1059,11 @@ fn row_counts_at_defaults() {
 /// Each platform lists only the rows its build can use, so the number is its own: macOS has none of
 /// Linux' renderer and display output rows; Windows has rows of its own in their place.
 const ROWS_AT_DEFAULTS: usize = if cfg!(windows) {
-    126
-} else if cfg!(target_os = "macos") {
-    125
-} else {
     127
+} else if cfg!(target_os = "macos") {
+    126
+} else {
+    128
 };
 
 /// Debug is listed only with "Show debug settings", while one of its settings is changed, while it

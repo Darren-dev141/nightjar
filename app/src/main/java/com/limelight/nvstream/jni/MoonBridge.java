@@ -10,6 +10,7 @@ import com.limelight.nvstream.RateChangeResult;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.HostTimingReport;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
+import com.limelight.nvstream.http.HostCapabilities;
 
 import java.nio.ByteBuffer;
 import java.util.function.BooleanSupplier;
@@ -55,6 +56,7 @@ public class MoonBridge implements MoonBridgeConstants {
     static volatile boolean frameWarpWanted;
     static volatile boolean frameWarpRequested;
     static volatile boolean frameWarpHostTooOld;
+    static volatile boolean motionCoverRequested;
     static volatile boolean wifiKeepAwakeRequested;
 
     static {
@@ -546,10 +548,12 @@ public class MoonBridge implements MoonBridgeConstants {
             }
         }
         if (!RustBridge.initStream()) return -1;
+        if (motionCoverRequested) hostFeatures |= HostCapabilities.NATIVE_MOTION_COVER;
         return NightjarJni.startConnection(address, appVersion, rtspSessionUrl, serverCodecModeSupport,
                 width, height, fps, bitrate, packetSize, streamingRemotely, audioConfiguration,
                 supportedVideoFormats, clientRefreshRateX100, riAesKey, riAesIv, videoCapabilities,
-                colorSpace, colorRange, hostFeatures, inputOnly, enableMic, hapticsPcm,
+                colorSpace, colorRange,
+                hostFeatures, inputOnly, enableMic, hapticsPcm,
                 pyrowaveLinkMbps, pyrowavePaceMbps, clientWireless, networkGracePeriodMs, packed444Requested, packedModes,
                 remoteMonitor, unbatchedInput, networkPriority, roamingRequested, roamingMeteredRequested,
                 audioPassthroughRequested, hdrFormatRequested, videoFecRequested, pyrowaveEarlyRequested,
@@ -769,6 +773,14 @@ public class MoonBridge implements MoonBridgeConstants {
     }
 
     /**
+     * Call before startConnection(): "Smooth over lost frames" for the next stream, on and offered by the PC. It is
+     * drawn as Frame Warp is, with it or alone, so everything below about Frame Warp's drawing holds for it too.
+     */
+    public static void requestMotionCover(boolean requested) {
+        motionCoverRequested = requested;
+    }
+
+    /**
      * Call before startConnection(): "Keep Wi-Fi awake" for the next stream (only true when the
      * user opted in and the route to the PC is Wi-Fi).
      */
@@ -793,7 +805,8 @@ public class MoonBridge implements MoonBridgeConstants {
      * renderer declined it. Known from the end of the RTSP handshake, so while the renderers start.
      */
     public static boolean isFrameWarpStream() {
-        return frameWarpRequested && NightjarJni.isAvailable() && NightjarJni.frameWarpOffered();
+        return (frameWarpRequested || motionCoverRequested) && NightjarJni.isAvailable() &&
+                NightjarJni.frameWarpOffered();
     }
 
     /** The address of the table the native renderers take (jni/frame_warp_api.h), 0 without Frame Warp. */
@@ -825,7 +838,7 @@ public class MoonBridge implements MoonBridgeConstants {
 
     /** The renderer cannot draw Frame Warp for this stream: the host stops its work for it. */
     public static void frameWarpDecline() {
-        if (frameWarpRequested && NightjarJni.isAvailable()) NightjarJni.frameWarpDecline();
+        if ((frameWarpRequested || motionCoverRequested) && NightjarJni.isAvailable()) NightjarJni.frameWarpDecline();
     }
 
     public static int frameWarpStatus(float[] out) {

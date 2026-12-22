@@ -109,7 +109,7 @@ by 10 to 12 ms for 45 seconds with nothing behind the held output. A stream a li
 the panel filled the display's queue at 45-50 ppm, about 0.05 ms a second, on the Shield captures.
 Replayed with a frame of room per drop, which the replay assumes and cannot show, input-to-output above 2 ms lasted 12 to 18 seconds instead of 130, with the drop at about 3.4 ms instead of 8.7, and steady parts dropped nothing.
 
-## PC's frame times on a fixed-refresh panel
+## Follow PC frame timing on a fixed-refresh panel
 
 Measured on a Retroid Pocket 6 (120 Hz panel), median time from receipt to SurfaceFlinger's present time, two 60-second runs per arm:
 

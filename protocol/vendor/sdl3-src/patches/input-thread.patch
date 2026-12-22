@@ -1,0 +1,608 @@
+--- a/src/events/SDL_keyboard.c
++++ b/src/events/SDL_keyboard.c
+@@ -345,6 +345,8 @@
+         }
+     }
+ 
++    SDL_ParkInputThread();
++
+     if (keyboard->focus && !window) {
+         // We won't get anymore keyboard messages, so reset keyboard state
+         SDL_ResetKeyboard();
+--- a/src/events/SDL_mouse.c
++++ b/src/events/SDL_mouse.c
+@@ -578,6 +578,8 @@
+         return;
+     }
+ 
++    SDL_ParkInputThread();
++
+     /* Actually, this ends up being a bad idea, because most operating
+        systems have an implicit grab when you press the mouse button down
+        so you can drag things out of the window and then get the mouse up
+--- a/src/video/kmsdrm/SDL_kmsdrmevents.c
++++ b/src/video/kmsdrm/SDL_kmsdrmevents.c
+@@ -41,4 +41,28 @@
+ #endif
+ }
+ 
++#ifdef SDL_INPUT_LINUXEV
++bool KMSDRM_OpenInput(SDL_VideoDevice *_this)
++{
++    return true;
++}
++
++void KMSDRM_CloseInput(SDL_VideoDevice *_this)
++{
++}
++
++void KMSDRM_WaitInput(SDL_VideoDevice *_this, Sint64 timeoutNS)
++{
++    // The devices are read without waiting, and their list belongs to the main thread.
++    SDL_DelayNS(SDL_NS_PER_MS);
++}
++
++bool KMSDRM_DispatchInput(SDL_VideoDevice *_this)
++{
++    // Devices come and go in SDL_UDEV_Poll() only, which the main thread calls when it pumps events.
++    SDL_EVDEV_Poll();
++    return true;
++}
++#endif
++
+ #endif // SDL_VIDEO_DRIVER_KMSDRM
+--- a/src/video/kmsdrm/SDL_kmsdrmevents.h
++++ b/src/video/kmsdrm/SDL_kmsdrmevents.h
+@@ -25,5 +25,11 @@
+ #define SDL_kmsdrmevents_h_
+ 
+ extern void KMSDRM_PumpEvents(SDL_VideoDevice *_this);
++#ifdef SDL_INPUT_LINUXEV
++extern bool KMSDRM_OpenInput(SDL_VideoDevice *_this);
++extern void KMSDRM_CloseInput(SDL_VideoDevice *_this);
++extern void KMSDRM_WaitInput(SDL_VideoDevice *_this, Sint64 timeoutNS);
++extern bool KMSDRM_DispatchInput(SDL_VideoDevice *_this);
++#endif
+ 
+ #endif // SDL_kmsdrmevents_h_
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c
+@@ -707,6 +707,12 @@
+ #endif
+ 
+     device->PumpEvents = KMSDRM_PumpEvents;
++#ifdef SDL_INPUT_LINUXEV
++    device->OpenInput = KMSDRM_OpenInput;
++    device->CloseInput = KMSDRM_CloseInput;
++    device->WaitInput = KMSDRM_WaitInput;
++    device->DispatchInput = KMSDRM_DispatchInput;
++#endif
+     device->free = KMSDRM_DeleteDevice;
+ 
+     return device;
+@@ -1900,6 +1906,8 @@
+     SDL_VideoData *viddata = _this->internal;
+     int i;
+ 
++    SDL_ParkInputThread();
++
+     for (i = 0; i < viddata->num_windows; i++) {
+         SDL_Window *window = viddata->windows[i];
+         if (!(window->flags & SDL_WINDOW_VULKAN)) {
+@@ -1915,6 +1923,8 @@
+     SDL_VideoData *viddata = _this->internal;
+     int i;
+ 
++    SDL_ParkInputThread();
++
+     KMSDRM_drmSetMaster(viddata->drm_fd);
+     for (i = 0; i < viddata->num_windows; i++) {
+         SDL_Window *window = viddata->windows[i];
+--- a/src/video/SDL_sysvideo.h
++++ b/src/video/SDL_sysvideo.h
+@@ -359,6 +359,12 @@
+     void (*SendWakeupEvent)(SDL_VideoDevice *_this, SDL_Window *window);
+     void (*PumpEvents)(SDL_VideoDevice *_this);
+ 
++    // Reading the input devices on a thread of the app's (SDL_InputThreadInterface in SDL_video.c)
++    bool (*OpenInput)(SDL_VideoDevice *_this);
++    void (*CloseInput)(SDL_VideoDevice *_this);
++    void (*WaitInput)(SDL_VideoDevice *_this, Sint64 timeoutNS);
++    bool (*DispatchInput)(SDL_VideoDevice *_this);
++
+     // Suspend/resume the screensaver
+     bool (*SuspendScreenSaver)(SDL_VideoDevice *_this);
+ 
+@@ -574,6 +580,10 @@
+ extern void SDL_SetWindowHDRProperties(SDL_Window *window, const SDL_HDROutputProperties *HDR, bool send_event);
+ extern void SDL_SetWindowSafeAreaInsets(SDL_Window *window, int left, int right, int top, int bottom);
+ 
++/* Called before anything the main thread must not run beside, such as a focus change: on the app's
++ * input thread it returns once the main thread stands still. Elsewhere it does nothing. */
++extern void SDL_ParkInputThread(void);
++
+ extern void SDL_GL_DeduceMaxSupportedESProfile(int *major, int *minor);
+ 
+ extern bool SDL_RecreateWindow(SDL_Window *window, SDL_WindowFlags flags);
+--- a/src/video/SDL_video.c
++++ b/src/video/SDL_video.c
+@@ -614,6 +614,98 @@
+ /*
+  * Initialize the video and event subsystems -- determine native pixel format
+  */
++/* Nightjar: the input devices on a thread of the app's while the main thread waits in a present,
++ * for the backends that read them on the main thread (Wayland, X11 and KMSDRM). The app finds this
++ * in the global property SDL_PROP_GLOBAL_VIDEO_INPUT_THREAD_POINTER, which is not set elsewhere.
++ *
++ * Between Open() and Close(), both on the main thread, the keyboard and mouse events belong to the
++ * input thread, and the main thread must not pump events. The input thread calls Wait(), which runs
++ * no event handler and may outlast Close(), and then Dispatch(), which does run them; the app keeps
++ * Close() from being called before Dispatch() has returned.
++ */
++#define SDL_PROP_GLOBAL_VIDEO_INPUT_THREAD_POINTER "SDL.video.input_thread"
++
++typedef struct SDL_InputThreadInterface
++{
++    int version; // 1
++
++    // False: the main thread keeps the events this time, as without the input thread.
++    bool (SDLCALL *Open)(void);
++
++    // Gives the events back; what came for the input thread and is not handled yet is handled here.
++    void (SDLCALL *Close)(void);
++
++    // Returns when there may be input, after timeoutNS at the latest.
++    void (SDLCALL *Wait)(Sint64 timeoutNS);
++
++    // Handles the input that is there. False: the main thread has to go first, so there is nothing more until the next Open().
++    bool (SDLCALL *Dispatch)(void);
++
++    /* Dispatch() calls park() before a handler that must not run beside the main thread. It has to
++     * return once the main thread waits in Close()'s caller for Dispatch() to return. */
++    void (SDLCALL *SetPark)(void (SDLCALL *park)(void *userdata), void *userdata);
++} SDL_InputThreadInterface;
++
++static void (SDLCALL *input_thread_park)(void *userdata);
++static void *input_thread_park_data;
++static SDL_ThreadID input_thread_dispatching;
++
++void SDL_ParkInputThread(void)
++{
++    // Only set while the input thread dispatches, when the main thread runs no event handler.
++    if (input_thread_dispatching && input_thread_park && SDL_GetCurrentThreadID() == input_thread_dispatching) {
++        input_thread_park(input_thread_park_data);
++    }
++}
++
++static bool SDLCALL SDL_OpenInputThread(void)
++{
++    return _this && _this->OpenInput && _this->OpenInput(_this);
++}
++
++static void SDLCALL SDL_CloseInputThread(void)
++{
++    if (_this && _this->CloseInput) {
++        _this->CloseInput(_this);
++    }
++}
++
++static void SDLCALL SDL_WaitInputThread(Sint64 timeoutNS)
++{
++    if (_this && _this->WaitInput) {
++        _this->WaitInput(_this, timeoutNS);
++    } else {
++        SDL_DelayNS(SDL_NS_PER_MS);
++    }
++}
++
++static bool SDLCALL SDL_DispatchInputThread(void)
++{
++    bool more = false;
++
++    if (_this && _this->DispatchInput) {
++        input_thread_dispatching = SDL_GetCurrentThreadID();
++        more = _this->DispatchInput(_this);
++        input_thread_dispatching = 0;
++    }
++    return more;
++}
++
++static void SDLCALL SDL_SetInputThreadPark(void (SDLCALL *park)(void *userdata), void *userdata)
++{
++    input_thread_park = park;
++    input_thread_park_data = userdata;
++}
++
++static const SDL_InputThreadInterface input_thread_interface = {
++    1,
++    SDL_OpenInputThread,
++    SDL_CloseInputThread,
++    SDL_WaitInputThread,
++    SDL_DispatchInputThread,
++    SDL_SetInputThreadPark
++};
++
+ bool SDL_VideoInit(const char *driver_name)
+ {
+     SDL_VideoDevice *video;
+@@ -700,6 +792,9 @@
+     /* From this point on, use SDL_VideoQuit to cleanup on error, rather than
+     pre_driver_error. */
+     _this = video;
++    if (_this->OpenInput) {
++        SDL_SetPointerProperty(SDL_GetGlobalProperties(), SDL_PROP_GLOBAL_VIDEO_INPUT_THREAD_POINTER, (void *)&input_thread_interface);
++    }
+     _this->name = bootstrap[i]->name;
+     _this->thread = SDL_GetCurrentThreadID();
+ 
+@@ -4680,6 +4775,8 @@
+ 
+     _this->is_quitting = true;
+ 
++    SDL_ClearProperty(SDL_GetGlobalProperties(), SDL_PROP_GLOBAL_VIDEO_INPUT_THREAD_POINTER);
++
+     // Halt event processing before doing anything else
+ #if 0 // This was moved to the end to fix a memory leak
+     SDL_QuitPen();
+--- a/src/video/wayland/SDL_waylandevents.c
++++ b/src/video/wayland/SDL_waylandevents.c
+@@ -675,6 +675,92 @@
+     }
+ }
+ 
++// The queue the events of every keyboard and pointer go to from now on; NULL is the main thread's.
++static void Wayland_SetInputQueue(SDL_VideoData *d, struct wl_event_queue *queue)
++{
++    SDL_WaylandSeat *seat;
++
++    wl_list_for_each (seat, &d->seat_list, link) {
++        struct wl_proxy *proxies[] = {
++            (struct wl_proxy *)seat->keyboard.wl_keyboard,
++            (struct wl_proxy *)seat->keyboard.timestamps,
++            (struct wl_proxy *)seat->pointer.wl_pointer,
++            (struct wl_proxy *)seat->pointer.relative_pointer,
++            (struct wl_proxy *)seat->pointer.timestamps
++        };
++
++        for (int i = 0; i < SDL_arraysize(proxies); ++i) {
++            if (proxies[i]) {
++                WAYLAND_wl_proxy_set_queue(proxies[i], queue);
++            }
++        }
++    }
++}
++
++bool Wayland_OpenInput(SDL_VideoDevice *_this)
++{
++    SDL_VideoData *d = _this->internal;
++
++    if (!d->input_queue) {
++        d->input_queue = Wayland_DisplayCreateQueue(d->display, "SDL Input Queue");
++        if (!d->input_queue) {
++            return false;
++        }
++    }
++
++    /* While this thread is prepared to read, no thread can queue an event, so all the objects change
++     * queues at one point of the event stream. That succeeds only with nothing in the main thread's
++     * queue: a key or click waiting there would otherwise be handled after the ones that follow it.
++     */
++    if (WAYLAND_wl_display_prepare_read(d->display) != 0) {
++        return false;
++    }
++    Wayland_SetInputQueue(d, d->input_queue);
++    WAYLAND_wl_display_cancel_read(d->display);
++    return true;
++}
++
++void Wayland_CloseInput(SDL_VideoDevice *_this)
++{
++    SDL_VideoData *d = _this->internal;
++    bool prepared;
++
++    // The same the other way: the input queue is empty when the objects leave it.
++    while (!(prepared = (WAYLAND_wl_display_prepare_read_queue(d->display, d->input_queue) == 0))) {
++        if (WAYLAND_wl_display_dispatch_queue_pending(d->display, d->input_queue) < 0) {
++            break; // The connection is lost, which Wayland_PumpEvents() handles.
++        }
++    }
++    Wayland_SetInputQueue(d, NULL);
++    if (prepared) {
++        WAYLAND_wl_display_cancel_read(d->display);
++    }
++}
++
++void Wayland_WaitInput(SDL_VideoDevice *_this, Sint64 timeoutNS)
++{
++    SDL_VideoData *d = _this->internal;
++
++    if (WAYLAND_wl_display_prepare_read_queue(d->display, d->input_queue) != 0) {
++        return; // There are events already.
++    }
++
++    /* Prepared to read during the wait: when another thread waits for the same socket, neither can
++     * take this one's events off it unseen. */
++    WAYLAND_wl_display_flush(d->display);
++    if (SDL_IOReady(WAYLAND_wl_display_get_fd(d->display), SDL_IOR_READ, timeoutNS) > 0) {
++        WAYLAND_wl_display_read_events(d->display);
++    } else {
++        WAYLAND_wl_display_cancel_read(d->display);
++    }
++}
++
++bool Wayland_DispatchInput(SDL_VideoDevice *_this)
++{
++    SDL_VideoData *d = _this->internal;
++    return WAYLAND_wl_display_dispatch_queue_pending(d->display, d->input_queue) >= 0;
++}
++
+ static void pointer_dispatch_absolute_motion(SDL_WaylandSeat *seat)
+ {
+     SDL_WindowData *window_data = seat->pointer.focus;
+@@ -690,6 +776,7 @@
+ 
+         // If the pointer should be confined, but wasn't for some reason, keep trying until it is.
+         if (!SDL_RectEmpty(&window->mouse_rect) && !seat->pointer.is_confined) {
++            SDL_ParkInputThread();
+             Wayland_SeatUpdatePointerGrab(seat);
+         }
+ 
+@@ -803,6 +890,8 @@
+         return;
+     }
+ 
++    SDL_ParkInputThread();
++
+     SDL_WindowData *window = Wayland_GetWindowDataForOwnedSurface(surface);
+     if (!window) {
+         // Not a surface owned by SDL.
+@@ -859,6 +948,8 @@
+         return;
+     }
+ 
++    SDL_ParkInputThread();
++
+     SDL_WindowData *window = Wayland_GetWindowDataForOwnedSurface(surface);
+     if (!window) {
+         // Not a surface owned by SDL.
+@@ -1244,6 +1335,10 @@
+ {
+     SDL_WaylandSeat *seat = data;
+ 
++    if (seat->pointer.pending_frame.have_enter) {
++        SDL_ParkInputThread();
++    }
++
+     if (seat->pointer.pending_frame.have_absolute) {
+         pointer_dispatch_absolute_motion(seat);
+ 
+@@ -1648,6 +1743,8 @@
+         return;
+     }
+ 
++    SDL_ParkInputThread();
++
+     map_str = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+     if (map_str == MAP_FAILED) {
+         close(fd);
+@@ -2036,6 +2133,8 @@
+         return;
+     }
+ 
++    SDL_ParkInputThread();
++
+     Wayland_UpdateImplicitGrabSerial(seat, serial);
+ 
+     SDL_WindowData *window = Wayland_GetWindowDataForOwnedSurface(surface);
+@@ -2110,6 +2209,8 @@
+         return;
+     }
+ 
++    SDL_ParkInputThread();
++
+     // Stop key repeat before clearing keyboard focus
+     keyboard_repeat_clear(&seat->keyboard.repeat);
+ 
+--- a/src/video/wayland/SDL_waylandevents_c.h
++++ b/src/video/wayland/SDL_waylandevents_c.h
+@@ -271,6 +271,10 @@
+ extern void Wayland_PumpEvents(SDL_VideoDevice *_this);
+ extern void Wayland_SendWakeupEvent(SDL_VideoDevice *_this, SDL_Window *window);
+ extern int Wayland_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS);
++extern bool Wayland_OpenInput(SDL_VideoDevice *_this);
++extern void Wayland_CloseInput(SDL_VideoDevice *_this);
++extern void Wayland_WaitInput(SDL_VideoDevice *_this, Sint64 timeoutNS);
++extern bool Wayland_DispatchInput(SDL_VideoDevice *_this);
+ 
+ extern void Wayland_DisplayInitInputTimestampManager(SDL_VideoData *display);
+ extern void Wayland_DisplayInitCursorShapeManager(SDL_VideoData *display);
+--- a/src/video/wayland/SDL_waylandvideo.c
++++ b/src/video/wayland/SDL_waylandvideo.c
+@@ -632,6 +632,10 @@
+     device->PumpEvents = Wayland_PumpEvents;
+     device->WaitEventTimeout = Wayland_WaitEventTimeout;
+     device->SendWakeupEvent = Wayland_SendWakeupEvent;
++    device->OpenInput = Wayland_OpenInput;
++    device->CloseInput = Wayland_CloseInput;
++    device->WaitInput = Wayland_WaitInput;
++    device->DispatchInput = Wayland_DispatchInput;
+ 
+ #ifdef SDL_VIDEO_OPENGL_EGL
+     device->GL_SwapWindow = Wayland_GLES_SwapWindow;
+@@ -1564,6 +1568,11 @@
+         Wayland_SeatDestroy(seat, true);
+     }
+ 
++    if (data->input_queue) {
++        WAYLAND_wl_event_queue_destroy(data->input_queue);
++        data->input_queue = NULL;
++    }
++
+     Wayland_FiniMouse(data);
+ 
+     if (data->pointer_constraints) {
+--- a/src/video/wayland/SDL_waylandvideo.h
++++ b/src/video/wayland/SDL_waylandvideo.h
+@@ -88,6 +88,8 @@
+ 
+     struct xkb_context *xkb_context;
+ 
++    struct wl_event_queue *input_queue; // Keyboard and pointer events while the input thread has them.
++
+     struct wl_list seat_list;
+     struct SDL_WaylandSeat *last_implicit_grab_seat;
+     struct SDL_WaylandSeat *last_incoming_data_offer_seat;
+--- a/src/video/x11/SDL_x11events.c
++++ b/src/video/x11/SDL_x11events.c
+@@ -2428,6 +2428,83 @@
+     }
+ }
+ 
++typedef struct
++{
++    SDL_VideoData *videodata;
++    bool blocked;
++} X11_InputSearch;
++
++// Whether a handler of this event may run on the input thread: keys, buttons, motion and what comes with them.
++static bool X11_IsInputThreadEvent(SDL_VideoData *videodata, const XEvent *ev)
++{
++    switch (ev->type) {
++    case KeyPress:
++    case KeyRelease:
++    case ButtonPress:
++    case ButtonRelease:
++    case MotionNotify:
++        return true;
++    case PropertyNotify:
++        // Each key and button press sets this one on the window, and nothing handles it.
++        return ev->xproperty.atom == videodata->atoms._NET_WM_USER_TIME;
++#ifdef SDL_VIDEO_DRIVER_X11_SUPPORTS_GENERIC_EVENTS
++    case GenericEvent:
++        return X11_Xinput2IsInputThreadEvent(&ev->xcookie);
++#endif
++    default:
++#ifdef SDL_VIDEO_DRIVER_X11_HAS_XKBLIB
++        // The modifiers and the layout group, after the key that changed them.
++        if (videodata->keyboard.xkb_enabled && ev->type == videodata->keyboard.xkb.event) {
++            return ((const XkbEvent *)ev)->any.xkb_type == XkbStateNotify;
++        }
++#endif
++        return false;
++    }
++}
++
++// Takes the first event only: nothing may overtake one that is left to the main thread.
++static Bool X11_FirstIfInput(Display *display, XEvent *ev, XPointer arg)
++{
++    X11_InputSearch *search = (X11_InputSearch *)arg;
++
++    if (!search->blocked) {
++        search->blocked = !X11_IsInputThreadEvent(search->videodata, ev);
++    }
++    return search->blocked ? False : True;
++}
++
++bool X11_OpenInput(SDL_VideoDevice *_this)
++{
++    return true;
++}
++
++void X11_CloseInput(SDL_VideoDevice *_this)
++{
++}
++
++void X11_WaitInput(SDL_VideoDevice *_this, Sint64 timeoutNS)
++{
++    /* A thread that waits for the server's answer to a present may take an input event off the
++     * socket before this one sees it. It is in Xlib's queue then, so look there every millisecond.
++     * No Xlib call here: this may outlast X11_CloseInput(). */
++    SDL_IOReady(ConnectionNumber(_this->internal->display), SDL_IOR_READ, SDL_min(timeoutNS, SDL_NS_PER_MS));
++}
++
++bool X11_DispatchInput(SDL_VideoDevice *_this)
++{
++    SDL_VideoData *data = _this->internal;
++    X11_InputSearch search;
++    XEvent xevent;
++
++    SDL_zero(xevent);
++    search.videodata = data;
++    search.blocked = false;
++    while (X11_XCheckIfEvent(data->display, &xevent, X11_FirstIfInput, (XPointer)&search)) {
++        X11_DispatchEvent(_this, &xevent);
++    }
++    return !search.blocked;
++}
++
+ bool X11_SuspendScreenSaver(SDL_VideoDevice *_this)
+ {
+ #ifdef SDL_VIDEO_DRIVER_X11_XSCRNSAVER
+--- a/src/video/x11/SDL_x11events.h
++++ b/src/video/x11/SDL_x11events.h
+@@ -26,6 +26,10 @@
+ extern void X11_PumpEvents(SDL_VideoDevice *_this);
+ extern int X11_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS);
+ extern void X11_SendWakeupEvent(SDL_VideoDevice *_this, SDL_Window *window);
++extern bool X11_OpenInput(SDL_VideoDevice *_this);
++extern void X11_CloseInput(SDL_VideoDevice *_this);
++extern void X11_WaitInput(SDL_VideoDevice *_this, Sint64 timeoutNS);
++extern bool X11_DispatchInput(SDL_VideoDevice *_this);
+ extern bool X11_SuspendScreenSaver(SDL_VideoDevice *_this);
+ extern void X11_ReconcileKeyboardState(SDL_VideoDevice *_this);
+ extern void X11_GetBorderValues(SDL_WindowData *data);
+--- a/src/video/x11/SDL_x11video.c
++++ b/src/video/x11/SDL_x11video.c
+@@ -158,6 +158,10 @@
+     device->PumpEvents = X11_PumpEvents;
+     device->WaitEventTimeout = X11_WaitEventTimeout;
+     device->SendWakeupEvent = X11_SendWakeupEvent;
++    device->OpenInput = X11_OpenInput;
++    device->CloseInput = X11_CloseInput;
++    device->WaitInput = X11_WaitInput;
++    device->DispatchInput = X11_DispatchInput;
+ 
+     device->CreateSDLWindow = X11_CreateWindow;
+     device->SetWindowTitle = X11_SetWindowTitle;
+--- a/src/video/x11/SDL_x11xinput2.c
++++ b/src/video/x11/SDL_x11xinput2.c
+@@ -532,6 +532,29 @@
+ }
+ #endif
+ 
++// Keys, buttons and motion; not devices that come or go, touches, gestures or the pointer entering.
++bool X11_Xinput2IsInputThreadEvent(const XGenericEventCookie *cookie)
++{
++#ifdef SDL_VIDEO_DRIVER_X11_XINPUT2
++    if (cookie->extension == xinput2_opcode) {
++        switch (cookie->evtype) {
++        case XI_KeyPress:
++        case XI_KeyRelease:
++        case XI_ButtonPress:
++        case XI_ButtonRelease:
++        case XI_Motion:
++        case XI_RawMotion:
++        case XI_RawButtonPress:
++        case XI_RawButtonRelease:
++            return true;
++        default:
++            break;
++        }
++    }
++#endif
++    return false;
++}
++
+ void X11_HandleXinput2Event(SDL_VideoDevice *_this, XGenericEventCookie *cookie)
+ {
+ #ifdef SDL_VIDEO_DRIVER_X11_XINPUT2
+--- a/src/video/x11/SDL_x11xinput2.h
++++ b/src/video/x11/SDL_x11xinput2.h
+@@ -34,6 +34,7 @@
+ extern void X11_QuitXinput2(SDL_VideoDevice *_this);
+ extern void X11_InitXinput2Multitouch(SDL_VideoDevice *_this);
+ extern void X11_HandleXinput2Event(SDL_VideoDevice *_this, XGenericEventCookie *cookie);
++extern bool X11_Xinput2IsInputThreadEvent(const XGenericEventCookie *cookie);
+ extern bool X11_Xinput2IsInitialized(void);
+ extern void X11_Xinput2Select(SDL_VideoDevice *_this, SDL_Window *window);
+ extern void X11_Xinput2GrabTouch(SDL_VideoDevice *_this, SDL_Window *window);

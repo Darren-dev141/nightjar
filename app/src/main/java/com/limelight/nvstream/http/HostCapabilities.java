@@ -63,6 +63,8 @@ public final class HostCapabilities {
         /** CursorShapeVersion 3: the PC reports its cursor's state, so the mouse switches modes by itself. */
         AUTOMATIC_MOUSE(R.string.host_feature_automatic_mouse),
         FRAME_WARP(R.string.host_feature_frame_warp),
+        /** MotionCoverVersion: the PC says how each picture moved, to bridge missing ones. */
+        MOTION_COVER(0),
         NATIVE_API(0),
         SLEEP(0),
         FILE_UPLOAD(0),
@@ -195,6 +197,8 @@ public final class HostCapabilities {
     public static final int NATIVE_CURSOR_SHAPE_LARGE = 4;
     /** The host advertised CursorShapeVersion 3 (cursor state for automatic mouse mode). */
     public static final int NATIVE_CURSOR_STATE = 8;
+    /** Not from serverinfo: MoonBridge adds it to the engine's bits for a stream that asks for motion cover. */
+    public static final int NATIVE_MOTION_COVER = 32;
     public static final String NVIDIA_ENHANCEMENTS_FIELD = "NvidiaEnhancements";
     public static final String MAX_VIDEO_PACKET_FIELD = "MaxVideoPacket";
     public static final int MAX_VIDEO_PACKET = 8192;

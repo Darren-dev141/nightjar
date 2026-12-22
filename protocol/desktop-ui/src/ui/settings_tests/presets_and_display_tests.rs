@@ -215,9 +215,10 @@ fn a_preset_sets_and_reads_the_desktops_settings() {
         Settings {
             codec: CodecPreference::Av1,
             prefer_yuv444: true,
+            frame_pacing: crate::config::FramePacing::Latency,
             ..Settings::default()
         },
-        "the rest are the defaults"
+        "Native's Lowest latency, and the rest are the defaults"
     );
     assert_eq!(
         presets::chosen(&preset_current(&Settings::default(), true)),

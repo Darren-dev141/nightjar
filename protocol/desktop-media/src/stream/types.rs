@@ -273,7 +273,7 @@ pub struct Facts {
     /// Host version, OS, GPU, and driver metadata when advertised by the host.
     pub host_diagnostics: HostDiagnostics,
     /// Frame Warp's state, shared with the session, while the PC offered it to a stream with the
-    /// setting on (`connect::frame_warp_for`).
+    /// setting on, or motion cover's, which draws through it (`connect::frame_warp_for`).
     pub frame_warp: Option<Arc<nightjar_core::frame_warp::FrameWarp>>,
     /// Why a played stream with the setting on runs without Frame Warp: the PC does not offer
     /// it, or its streaming app needs updating (`Refusal::None` otherwise).

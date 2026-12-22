@@ -421,13 +421,24 @@ pub(super) fn session_config(
     }
 }
 
+/// The shift for the stream's presents: Frame Warp, motion cover or both, as far as the settings ask
+/// and the PC offers.
 pub(super) fn frame_warp_for(
     settings: &Settings,
     role: AppRole,
     capabilities: &nightjar_core::http::HostCapabilities,
 ) -> Option<Arc<nightjar_core::frame_warp::FrameWarp>> {
-    (settings.frame_warp && role == AppRole::Stream && capabilities.has(Feature::FrameWarp))
-        .then(|| nightjar_core::frame_warp::FrameWarp::new(Some(0), super::frame_warp::MASK_EDGE))
+    let asks = |on: bool, feature| on && role == AppRole::Stream && capabilities.has(feature);
+    let warps = asks(settings.frame_warp, Feature::FrameWarp);
+    let covers = asks(settings.motion_cover, Feature::MotionCover);
+    (warps || covers).then(|| {
+        nightjar_core::frame_warp::FrameWarp::asking(
+            warps.then_some(0),
+            super::frame_warp::MASK_EDGE,
+            warps,
+            covers,
+        )
+    })
 }
 
 pub(super) fn roaming_config(settings: &Settings, watching: bool) -> RoamingConfig {

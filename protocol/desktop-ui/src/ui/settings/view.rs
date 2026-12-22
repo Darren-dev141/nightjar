@@ -210,6 +210,10 @@ pub(crate) fn simple_caps(display: &Display, hdr_display: bool, vrr: bool) -> si
             hdr: true,
         },
         host: simple::Host::default(),
+        standard_pacing: match FramePacing::STANDARD {
+            FramePacing::Balanced => simple::Pacing::Balanced,
+            _ => simple::Pacing::Latency,
+        },
     }
 }
 
@@ -461,7 +465,7 @@ pub(crate) fn simple_row_custom(
         picture: s.simple_picture,
         hdr: simple_effective_hdr(s),
     };
-    let wanted = simple::values(stored, caps);
+    let wanted = simple::values_beside(stored, caps, current.pacing);
     match row {
         SimpleRow::Smoothness => {
             current.pacing != Some(wanted.pacing)

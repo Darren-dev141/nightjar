@@ -3,6 +3,10 @@
     <string name="title_packed_444">Sắc độ đầy đủ</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">Dịch khung hình mới nhất khi xoay camera bằng chuột hoặc cần phải để phản hồi tức thì. Cần PC hỗ trợ (dùng HDR10 trên màn hình Dolby Vision).</string>
+    <string name="title_motion_cover">Bù khung hình bị mất</string>
+    <string name="summary_motion_cover">Khi mất khung hình, khung hình cuối vẫn chuyển động theo camera thay vì đứng yên. Nhân vật giữ nguyên tư thế và phần rìa có thể bị mờ. Cần PC hỗ trợ.</string>
+    <string name="motion_cover_unavailable">“Bù khung hình bị mất” đang tắt cho luồng này: %1$s</string>
+    <string name="motion_cover_replaces_upscaling">“Bù khung hình bị mất” vẽ hình ảnh mà không nâng tỷ lệ.</string>
     <string name="frame_warp_overlay_mouse">Frame Warp: đã khóa %1$s px/đơn vị, độ trễ %2$s ms, dịch %3$s px (đỉnh %4$s)</string>
     <string name="frame_warp_overlay_stick">Frame Warp: đã khóa %1$s px/giây, độ trễ %2$s ms, dịch %3$s px (đỉnh %4$s)</string>
     <string name="frame_warp_overlay_learning">Frame Warp: đang học</string>

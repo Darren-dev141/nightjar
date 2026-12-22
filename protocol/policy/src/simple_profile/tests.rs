@@ -23,6 +23,7 @@ fn hdr_device() -> Capabilities {
             hevc: Some(true),
             av1: Some(true),
         },
+        ..Capabilities::default()
     }
 }
 
@@ -130,6 +131,38 @@ fn smoother_choices_pace_and_use_vrr_where_the_screen_has_it() {
         assert!(values.latency_switches, "the low-latency switches stay on");
         assert!(values.drop_late_frames && !values.host_frame_times);
         assert!(!values.reduce_refresh && !values.content_rate);
+    }
+}
+
+/// A client whose default pacing is Balanced (Windows): Auto follows it and keeps VRR, and Lowest
+/// delay still means the lowest latency.
+#[test]
+fn auto_uses_the_clients_default_pacing_and_lowest_delay_never_does() {
+    for device in [plain_device(), hdr_device()] {
+        let capabilities = Capabilities {
+            standard_pacing: Pacing::Balanced,
+            ..device
+        };
+        let auto = values(Choices::default(), &capabilities);
+        assert_eq!(auto.pacing, Pacing::Balanced);
+        assert_eq!(auto.vrr, device.display.vrr);
+        let lowest = values(
+            Choices {
+                smoothness: Smoothness::LowestDelay,
+                ..Choices::default()
+            },
+            &capabilities,
+        );
+        assert_eq!(lowest.pacing, Pacing::Latency);
+        // A Lowest latency kept from before still reads as Auto; any other pacing is Custom.
+        let auto_shown = recommended(&capabilities);
+        let mut current = current_of(auto_shown, &capabilities);
+        let shown = chosen(&current, &capabilities);
+        assert!(shown.is_some());
+        current.pacing = Some(Pacing::Latency);
+        assert_eq!(chosen(&current, &capabilities), shown);
+        current.pacing = Some(Pacing::Smoothest);
+        assert_eq!(chosen(&current, &capabilities), None);
     }
 }
 
@@ -280,6 +313,7 @@ fn picture_quality_never_forces_a_codec_the_pc_may_not_send() {
             av1: Some(false),
             ..hdr_device().host
         },
+        ..Capabilities::default()
     };
     for capabilities in [hdr_device(), hevc_only, plain_device()] {
         for picture in Picture::ALL {

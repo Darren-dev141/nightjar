@@ -52,6 +52,10 @@ impl Evidence {
             Value::from(self.frame_warp_protocol),
         );
         map.insert(
+            "motionCoverVersion".into(),
+            Value::from(self.motion_cover_version),
+        );
+        map.insert(
             "nativeApiVersion".into(),
             Value::from(self.native_api_version),
         );
@@ -349,6 +353,7 @@ impl Evidence {
             cursor_shape_version: opt_i32("cursorShapeVersion", -1)?,
             frame_warp_version: opt_i32("frameWarpVersion", -1)?,
             frame_warp_protocol: opt_i32("frameWarpProtocol", -1)?,
+            motion_cover_version: opt_i32("motionCoverVersion", -1)?,
             native_api_version: opt_i32("nativeApiVersion", -1)?,
             power_action_version: opt_i32("powerActionVersion", -1)?,
             sleep_supported: opt_bool("sleepSupported")?,

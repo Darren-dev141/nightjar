@@ -1,6 +1,6 @@
 //! Tests for direct mouse motion, event-ordering marks and adaptive controller polling.
 
-use super::sc26_warp_echo_tests::test_shared;
+use super::sc26_warp_echo_tests::{TestInput, motion_event, test_shared};
 use super::*;
 
 #[test]
@@ -178,7 +178,10 @@ const KEYS: KeyRules = KeyRules {
 };
 const PRESENTING: Rules = Rules {
     keys: Some(KEYS),
-    clicks: Some(ClickRules { nav_buttons: true }),
+    clicks: Some(ClickRules {
+        nav_buttons: true,
+        pointer: None,
+    }),
     pads: true,
     pads_local_actions: true,
 };
@@ -200,9 +203,9 @@ fn keys_clicks_and_controllers_leave_from_the_filter_only_during_the_present() {
         key_input(SDL_SCANCODE_A, SDL_KMOD_NONE, false, false, false),
         "mapped as the main loop maps it"
     );
-    assert!(direct_click(Some(PRESENTING), (0, 0), true, false).is_some());
+    assert!(direct_click(Some(PRESENTING), (0, 0), true, false, false).is_some());
     assert!(
-        direct_click(Some(PRESENTING), (0, 0), true, true).is_none(),
+        direct_click(Some(PRESENTING), (0, 0), true, true, false).is_none(),
         "MCP agent banner isolation must prevent direct clicks from bypassing the main loop"
     );
     assert!(direct_pad(Some(PRESENTING), (0, 0)));
@@ -210,7 +213,7 @@ fn keys_clicks_and_controllers_leave_from_the_filter_only_during_the_present() {
         direct_key(None, (0, 0), SDL_SCANCODE_A, SDL_KMOD_NONE, true),
         None
     );
-    assert_eq!(direct_click(None, (0, 0), true, false), None);
+    assert_eq!(direct_click(None, (0, 0), true, false, false), None);
     assert!(!direct_pad(None, (0, 0)));
     let menu = Rules {
         keys: None,
@@ -223,7 +226,7 @@ fn keys_clicks_and_controllers_leave_from_the_filter_only_during_the_present() {
         None,
         "the menu's"
     );
-    assert_eq!(direct_click(Some(menu), (0, 0), true, false), None);
+    assert_eq!(direct_click(Some(menu), (0, 0), true, false, false), None);
     assert!(!direct_pad(Some(menu), (0, 0)));
 }
 
@@ -239,7 +242,7 @@ fn anything_queued_holds_the_direct_events_after_it() {
             "{held:?}"
         );
         assert_eq!(
-            direct_click(Some(PRESENTING), held, true, false),
+            direct_click(Some(PRESENTING), held, true, false, false),
             None,
             "{held:?}"
         );
@@ -328,7 +331,10 @@ fn shortcuts_and_keys_without_a_code_stay_on_the_main_loop() {
 
 #[test]
 fn touch_pen_and_touchpad_clicks_stay_on_the_main_loop() {
-    assert_eq!(direct_click(Some(PRESENTING), (0, 0), false, false), None);
+    assert_eq!(
+        direct_click(Some(PRESENTING), (0, 0), false, false, false),
+        None
+    );
 }
 
 /// A sent key or click is the main loop's to keep track of, never to send again, and holds
@@ -485,7 +491,10 @@ fn focus_lost_barrier_blocks_direct_input_until_dispatched() {
         direct_key(Some(PRESENTING), held, SDL_SCANCODE_A, SDL_KMOD_NONE, true),
         None
     );
-    assert_eq!(direct_click(Some(PRESENTING), held, true, false), None);
+    assert_eq!(
+        direct_click(Some(PRESENTING), held, true, false, false),
+        None
+    );
     assert!(!direct_pad(Some(PRESENTING), held));
     release(&ordered, &queued, &queued_pads, &focus_lost);
     let held = (
@@ -505,7 +514,7 @@ fn focus_lost_barrier_blocks_direct_input_until_dispatched() {
         Verdict::Sent
     );
     assert!(direct_key(Some(PRESENTING), held, SDL_SCANCODE_A, SDL_KMOD_NONE, true).is_some());
-    assert!(direct_click(Some(PRESENTING), held, true, false).is_some());
+    assert!(direct_click(Some(PRESENTING), held, true, false, false).is_some());
     assert!(direct_pad(Some(PRESENTING), held));
 }
 
@@ -1099,4 +1108,159 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
         !packets.is_empty(),
         "second due tick at t2 must emit a fresh relative mouse motion packet"
     );
+}
+
+/// Desktop pointer mode on a 1920x1080 picture filling a window of its size.
+fn pointing() -> Rules {
+    Rules {
+        clicks: Some(ClickRules {
+            nav_buttons: true,
+            pointer: Some(PointerMap {
+                rect: (0.0, 0.0, 1920.0, 1080.0),
+                flipped: false,
+                density: 1.0,
+                window: (1920.0, 1080.0),
+                picture: (1920, 1080),
+            }),
+        }),
+        ..PRESENTING
+    }
+}
+
+fn left(down: bool) -> SDL_Event {
+    let mut event = event(if down {
+        SDL_EVENT_MOUSE_BUTTON_DOWN
+    } else {
+        SDL_EVENT_MOUSE_BUTTON_UP
+    });
+    event.button.which = SDL_MouseID(1);
+    event.button.button = SDL_BUTTON_LEFT as u8;
+    event.button.down = down;
+    event
+}
+
+fn moved(x: f32, y: f32) -> SDL_Event {
+    motion_event(SDL_MouseID(1), x, y, 1.0, 1.0)
+}
+
+/// Runs `event` through the filter; the mark it leaves on it.
+fn through(shared: &Shared<TestInput>, event: &mut SDL_Event) -> u32 {
+    // SAFETY: a complete event of its kind.
+    let kept = unsafe { route_with_now(shared, event, std::time::Instant::now) };
+    assert!(kept, "the main loop keeps the pointer's state");
+    // SAFETY: every event starts with the common header.
+    unsafe { event.common.reserved }
+}
+
+/// Desktop pointer mode: the pointer's way to a click, the click, its release and the move after it
+/// leave during the present as the main loop would have sent them, in their order, and reach the
+/// main loop marked so it sends none of them again.
+#[test]
+fn a_desktop_pointers_moves_and_clicks_leave_in_their_order() {
+    let shared = test_shared(false);
+    lock(&shared.frozen).rules = Some(pointing());
+    for mut event in [
+        moved(10.0, 20.0),
+        moved(100.0, 50.0),
+        left(true),
+        moved(300.0, 60.0),
+        left(false),
+        moved(500.0, 70.0),
+    ] {
+        assert!(through(&shared, &mut event) != 0 && sent(&event));
+    }
+    let main_loop = TestInput::new();
+    main_loop.with_input(|q| {
+        let _ = q.send_mouse_position(10, 20, 1920, 1080);
+        let _ = q.send_mouse_position(100, 50, 1920, 1080);
+        let _ = q.send_mouse_button(1, true);
+        let _ = q.send_mouse_position(300, 60, 1920, 1080);
+        let _ = q.send_mouse_button(1, false);
+        let _ = q.send_mouse_position(500, 70, 1920, 1080);
+    });
+    let late = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let packets = shared.input.drain_packets(late);
+    assert!(packets.len() >= 4, "{packets:?}");
+    assert_eq!(packets, main_loop.drain_packets(late));
+    let positions: Vec<_> = lock(&shared.sent_positions).iter().copied().collect();
+    let norm = |x, y| super::super::mouse_mode::sent_norm((x, y, 1920, 1080));
+    assert_eq!(
+        positions,
+        [norm(10, 20), norm(100, 50), norm(300, 60), norm(500, 70)],
+        "automatic mouse mode knows every one as its own"
+    );
+}
+
+/// A move the main loop has not sent holds every later position and click back: sent first, the
+/// click would land where the pointer was, and the older position would come last.
+#[test]
+fn a_waiting_move_holds_a_desktop_pointers_clicks_back() {
+    let shared = test_shared(false);
+    // Before the present: nothing is lent.
+    let mut before = moved(10.0, 20.0);
+    assert_eq!(through(&shared, &mut before), 0);
+    lock(&shared.frozen).rules = Some(pointing());
+    for (mut event, marked) in [
+        (moved(100.0, 50.0), 0),
+        (left(true), ORDERED),
+        (left(false), ORDERED),
+        (moved(300.0, 60.0), 0),
+    ] {
+        assert_eq!(through(&shared, &mut event), marked);
+    }
+    let late = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    assert!(shared.input.drain_packets(late).is_empty());
+    assert!(lock(&shared.sent_positions).is_empty());
+}
+
+/// A key the main loop keeps (a stream shortcut) holds the click after it back, and the click holds
+/// the moves after it; the move between the two is the pointer's alone and goes.
+#[test]
+fn a_waiting_key_holds_a_desktop_pointers_click_and_the_moves_after_it() {
+    let shared = test_shared(false);
+    lock(&shared.frozen).rules = Some(pointing());
+    shared.queued.store(1, Ordering::Release);
+    assert_eq!(through(&shared, &mut moved(100.0, 50.0)), SENT);
+    let mut click = left(true);
+    assert_eq!(through(&shared, &mut click), ORDERED);
+    assert_eq!(through(&shared, &mut moved(300.0, 60.0)), 0);
+    let late = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    assert_eq!(shared.input.drain_packets(late).len(), 1, "the first move");
+}
+
+/// Touch, a pen and the banner's pointer stay on the main loop in desktop pointer mode too, and
+/// without a map (something of ours under the pointer) so does every move.
+#[test]
+fn only_the_mouses_own_moves_leave_in_desktop_pointer_mode() {
+    let at = (100.0, 50.0);
+    let position = |rules, own, banner| direct_position(rules, 0, own, banner, false, at);
+    assert_eq!(
+        position(pointing(), true, false),
+        Some((100, 50, 1920, 1080))
+    );
+    assert_eq!(position(pointing(), false, false), None);
+    assert_eq!(position(pointing(), true, true), None);
+    assert_eq!(position(PRESENTING, true, false), None);
+    assert_eq!(
+        direct_position(pointing(), 0, true, false, false, (f32::NAN, 50.0)),
+        None
+    );
+    let shared = test_shared(false);
+    lock(&shared.frozen).rules = Some(pointing());
+    let mut touch = motion_event(SDL_TOUCH_MOUSEID, 100.0, 50.0, 1.0, 1.0);
+    assert_eq!(through(&shared, &mut touch), 0);
+}
+
+/// The switch to relative input adds up the motion waiting in SDL's queue: a move that went as a
+/// position is not in it, but leaves the queue with the rest.
+#[test]
+fn the_switch_to_relative_input_leaves_sent_positions_out() {
+    use super::super::{automatic_mouse::classify_queued_event, mouse_mode::Queued};
+    let mut event = moved(100.0, 50.0);
+    assert_eq!(
+        classify_queued_event(&event, false),
+        (Queued::Motion(1.0, 1.0), true)
+    );
+    mark(&mut event, SENT, None);
+    assert_eq!(classify_queued_event(&event, false), (Queued::Other, true));
 }

@@ -101,25 +101,25 @@ fn refresh_grid_computes_quarter_lead_and_half_slack() {
     );
 }
 
-/// A picture of the PC's frame times goes out on the refresh grid: the deadline plus the lead
-/// before the refresh the clock picked for it (the clock sees it ready the deadline later), never
-/// before it is ready; every refresh gets one picture of a stream at the display's rate.
+/// Balanced at the display's own rate: a picture goes out the deadline plus the lead before the
+/// refresh the clock picked for it (the clock sees it ready the deadline later), never before it is
+/// ready, and every refresh gets one.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn the_pcs_frame_times_place_pictures_on_the_refresh_grid() {
+fn balanced_gives_each_picture_a_refresh_by_the_pcs_clock() {
     let interval = 8_333;
     let deadline = 5_000;
-    let mut pacer = Pacer::new(PacingMode::Vsync, interval)
-        .with_frame_pacing(FramePacing::Smoothness, 120)
-        .with_host_frame_times(true);
+    let mut pacer =
+        Pacer::new(PacingMode::Vsync, interval).with_frame_pacing(FramePacing::Balanced, 120);
     assert!(pacer.host_grid());
-    let grid = refresh_grid(0, interval * 1000);
-    pacer.set_grid(Some(grid), deadline);
     let mut reference = pacer.clock.clone();
     let mut refreshes = Vec::new();
     for i in 1..=240u64 {
         // Pictures from the PC every refresh, arriving with up to 3 ms of jitter.
         let host = i * interval as u64;
         let ready = 50_000 + host + (i * 7 % 4) * 1_000;
+        let grid = refresh_grid(host as i64, interval * 1000);
+        pacer.set_grid(grid, deadline);
         let mut picture = decoded(ready);
         picture.rtp = (host * 9 / 100) as u32;
         let rtp = picture.rtp;
@@ -128,11 +128,11 @@ fn the_pcs_frame_times_place_pictures_on_the_refresh_grid() {
             .pop_back()
             .unwrap();
         let s = reference.schedule_on_grid_queued(rtp, ready + deadline as u64, grid, 0);
-        assert_eq!(
-            p.present_us,
-            s.release_us.saturating_sub(deadline as u64).max(ready),
-            "picture {i}"
-        );
+        if !reference.on_cadence() {
+            assert_eq!(p.present_us, ready, "picture {i}: still learning");
+            continue;
+        }
+        assert_eq!(p.present_us, s.release_us - deadline as u64, "picture {i}");
         assert!(p.present_us >= ready, "never before it is ready");
         if s.release_us > ready + deadline as u64 {
             // Held: it goes out the lead and the deadline before its refresh.
@@ -143,7 +143,7 @@ fn the_pcs_frame_times_place_pictures_on_the_refresh_grid() {
             );
         }
         if i > 128 {
-            refreshes.push(s.vsync_index);
+            refreshes.push(s.vsync_us);
         }
     }
     refreshes.dedup();
@@ -152,44 +152,100 @@ fn the_pcs_frame_times_place_pictures_on_the_refresh_grid() {
         112,
         "one picture a refresh once the delay is learnt"
     );
-    // The lowest latency's newest picture: the in-order pacing under it is not used.
+    // A picture the display has no room for gives way to the next one.
+    assert!(!pacer.keeps_every_picture());
     assert!(pacer.skips_instead_of_waiting(120.0));
-    assert!(!pacer.paced(FramePacing::Smoothness));
 }
 
-/// Without the display's timing the picture goes out at its time and V-Sync takes the refresh
-/// after; the clock still sees it the deadline later, so the delay it learns does not jump when
-/// the timing comes and goes.
+/// Only Balanced at V-Sync and the display's own rate has the grid, and not under KMS or on Apple's
+/// displays, which the tests around this one leave out.
 #[test]
-fn the_pcs_frame_times_without_display_timing_present_at_their_time() {
-    let mut pacer = Pacer::new(PacingMode::Vsync, 8_333).with_host_frame_times(true);
-    pacer.set_grid(None, 5_000);
-    let mut reference = pacer.clock.clone();
-    let mut picture = decoded(20_000);
-    picture.rtp = 900;
-    pacer.accept(picture);
-    let p = crate::stream::pipeline::lock(&pacer.pending)
-        .pop_back()
-        .unwrap();
-    let s = reference.schedule_queued(900, 25_000, 0);
-    assert_eq!(p.present_us, s.present_us.saturating_sub(5_000).max(20_000));
-    // Off, or a VRR stream: no grid.
-    assert!(!Pacer::new(PacingMode::Vsync, 8_333).host_grid());
-    assert!(
-        !Pacer::new(PacingMode::HostTimes, 8_333)
-            .with_host_frame_times(true)
+fn only_balanced_at_the_displays_own_rate_uses_the_grid() {
+    let grid = |mode, interval_us, pacing, fps| {
+        Pacer::new(mode, interval_us)
+            .with_frame_pacing(pacing, fps)
             .host_grid()
+    };
+    let balanced = FramePacing::Balanced;
+    for (interval_us, fps) in [(16_667, 60), (16_683, 60), (11_125, 90)] {
+        assert_eq!(
+            grid(PacingMode::Vsync, interval_us, balanced, fps),
+            !cfg!(target_vendor = "apple"),
+            "{fps} fps on {interval_us} us"
+        );
+    }
+    for (interval_us, fps) in [(16_667, 50), (13_333, 60), (8_333, 60)] {
+        assert!(
+            !grid(PacingMode::Vsync, interval_us, balanced, fps),
+            "{fps} fps on {interval_us} us"
+        );
+    }
+    assert!(
+        !grid(PacingMode::Vsync, 0, balanced, 60),
+        "a display that tells no refresh rate"
+    );
+    for mode in [PacingMode::HostTimes, PacingMode::Immediate] {
+        assert!(!grid(mode, 16_667, balanced, 60), "{mode:?}");
+    }
+    for pacing in [
+        FramePacing::Latency,
+        FramePacing::CapFps,
+        FramePacing::Smoothness,
+    ] {
+        assert!(!grid(PacingMode::Vsync, 16_667, pacing, 60), "{pacing:?}");
+    }
+    let kms = Pacer::new(PacingMode::Vsync, 16_667)
+        .with_frame_pacing(balanced, 60)
+        .with_kms(true);
+    assert!(!kms.host_grid());
+}
+
+/// A display that has told no refresh yet, or none for a second, gets each picture at once, and so
+/// does one with no cadence to keep.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn balanced_shows_a_picture_at_once_without_a_refresh_or_a_cadence() {
+    let mut pacer =
+        Pacer::new(PacingMode::Vsync, 10_000).with_frame_pacing(FramePacing::Balanced, 100);
+    let held_us = |pacer: &mut Pacer, pc_us: u64| {
+        let mut picture = decoded(pc_us + 1_000);
+        picture.rtp = (pc_us * 9 / 100) as u32;
+        pacer.accept(picture);
+        let picture = crate::stream::pipeline::lock(&pacer.pending)
+            .pop_back()
+            .unwrap();
+        picture.present_us - picture.decoded.ready_us
+    };
+    assert_eq!(held_us(&mut pacer, 990_000), 0);
+    pacer.set_grid(refresh_grid(1_000_000, 10_000_000), 3_000);
+    // The delay is learnt for a quarter of a second.
+    for pc_us in (1_000_000..1_250_000).step_by(10_000) {
+        assert_eq!(held_us(&mut pacer, pc_us), 0, "{pc_us} us");
+    }
+    // Then a picture goes out the deadline and the lead, 5.5 ms, before its refresh.
+    assert_eq!(held_us(&mut pacer, 1_250_000), 3_500);
+    // Half a second later, as after a still screen.
+    assert_eq!(held_us(&mut pacer, 1_750_000), 0);
+    for pc_us in (1_760_000..2_000_000).step_by(10_000) {
+        assert_eq!(held_us(&mut pacer, pc_us), 3_500, "{pc_us} us");
+    }
+    assert_eq!(
+        held_us(&mut pacer, 2_000_000),
+        0,
+        "a second after the last refresh told"
     );
 }
 
-/// A VRR stream with the PC's frame times that the display check turns to V-Sync learns its
-/// delay on the grid from the start, and learns Real VRR's again when the check brings VRR back.
+/// A Balanced VRR stream that the display check turns to V-Sync learns its delay on the grid from
+/// the start, and learns Real VRR's again when the check brings VRR back.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn the_pcs_frame_times_start_their_delay_again_between_vrr_and_the_grid() {
+fn balanced_starts_its_delay_again_between_vrr_and_the_grid() {
     let interval = 8_333;
-    let grid = refresh_grid(0, interval * 1000);
-    let mut pacer = Pacer::new(PacingMode::HostTimes, interval).with_host_frame_times(true);
-    pacer.set_grid(Some(grid), 0);
+    let grid = refresh_grid(500_000, interval * 1000);
+    let mut pacer =
+        Pacer::new(PacingMode::HostTimes, interval).with_frame_pacing(FramePacing::Balanced, 120);
+    pacer.set_grid(grid, 0);
     let mut i = 0u64;
     let mut next = |pacer: &mut Pacer| {
         i += 1;
@@ -210,27 +266,58 @@ fn the_pcs_frame_times_start_their_delay_again_between_vrr_and_the_grid() {
     for _ in 0..60 {
         next(&mut pacer);
     }
-    // Fallen back to V-Sync: the first picture is scheduled as by a clock that saw nothing.
+    // Fallen back to V-Sync: scheduled as by a clock that saw nothing.
     pacer.mode = PacingMode::Vsync;
     let mut fresh = pacer.clock.clone();
     fresh.reset();
-    let (present, rtp, ready) = next(&mut pacer);
-    assert_eq!(
-        present,
-        fresh
-            .schedule_on_grid_queued(rtp, ready, grid, 0)
-            .release_us
-            .max(ready)
-    );
     for _ in 0..60 {
-        next(&mut pacer);
+        let (present, rtp, ready) = next(&mut pacer);
+        let s = fresh.schedule_on_grid_queued(rtp, ready, grid, 0);
+        assert_eq!(
+            present,
+            if fresh.on_cadence() {
+                s.release_us
+            } else {
+                ready
+            }
+        );
     }
+    assert!(fresh.on_cadence());
     // VRR back: the same again, with Real VRR's schedule.
     pacer.mode = PacingMode::HostTimes;
     let mut fresh = pacer.clock.clone();
     fresh.reset();
     let (present, rtp, ready) = next(&mut pacer);
     assert_eq!(present, fresh.schedule_queued(rtp, ready, 0).present_us);
+}
+
+/// The tighter values of a wired link are for VRR.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn balanceds_grid_gives_late_pictures_the_most_room_on_every_link() {
+    let mut pacer =
+        Pacer::new(PacingMode::Vsync, 16_667).with_frame_pacing(FramePacing::Balanced, 60);
+    for link in [LinkProfile::Lan, LinkProfile::Default, LinkProfile::WanWifi] {
+        pacer.mode = PacingMode::Vsync;
+        pacer.set_link_profile(link);
+        assert_eq!(pacer.link_profile(), LinkProfile::WanWifi);
+        pacer.mode = PacingMode::HostTimes;
+        pacer.set_link_profile(link);
+        assert_eq!(pacer.link_profile(), link);
+    }
+}
+
+/// A steering PC aims pictures on the grid at the time they go out, not at the deadline.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn the_phase_lock_aims_at_the_time_a_picture_on_the_grid_goes_out() {
+    let mut pacer =
+        Pacer::new(PacingMode::Vsync, 16_667).with_frame_pacing(FramePacing::Balanced, 60);
+    pacer.set_grid(refresh_grid(0, 16_667_000), 7_166);
+    assert_eq!(pacer.grid_aim_us(), Some(7_166 + 4_166));
+    assert_eq!(pacer.with_kms(true).grid_aim_us(), None);
+    let latency = Pacer::new(PacingMode::Vsync, 16_667).with_frame_pacing(FramePacing::Latency, 60);
+    assert_eq!(latency.grid_aim_us(), None);
 }
 
 #[test]
@@ -250,41 +337,21 @@ fn lowest_and_balanced_pacing_show_the_newest_due_picture() {
 }
 
 #[test]
-fn balanced_without_keep_only_the_newest_frame_shows_each_picture_in_turn() {
-    let mut pacer = Pacer::new(PacingMode::Vsync, 8_333)
-        .with_frame_pacing(FramePacing::Balanced, 60)
-        .with_drop_late_frames(false);
-    for ready in [1_000, 9_000, 17_000] {
-        pacer.accept(decoded(ready));
-    }
-    let (picture, dropped) = pacer.take_due(17_000);
-    assert_eq!(
-        (picture.unwrap().decoded.ready_us, dropped),
-        (1_000, 0),
-        "the oldest due one, as Android's queue"
-    );
-    assert!(
-        !pacer.skips_instead_of_waiting(60.0),
-        "a kept picture waits its turn"
-    );
-    // The switch is Balanced's: the lowest latency pacing and VRR always take the newest.
-    for (mode, pacing) in [
-        (PacingMode::Vsync, FramePacing::Latency),
-        (PacingMode::Immediate, FramePacing::Balanced),
-    ] {
-        let mut pacer = Pacer::new(mode, 8_333)
-            .with_frame_pacing(pacing, 60)
-            .with_drop_late_frames(false);
+fn balanced_under_kms_shows_each_picture_in_turn_at_the_displays_own_rate() {
+    let newest = |pacing, fps, kms| {
+        let mut pacer = Pacer::new(PacingMode::Vsync, 16_667)
+            .with_frame_pacing(pacing, fps)
+            .with_kms(kms);
         for ready in [1_000, 9_000, 17_000] {
             pacer.accept(decoded(ready));
         }
-        assert_eq!(pacer.take_due(17_000).1, 2, "{mode:?} {pacing:?}");
-    }
-    let on = Pacer::new(PacingMode::Vsync, 8_333).with_frame_pacing(FramePacing::Balanced, 60);
-    assert!(
-        on.skips_instead_of_waiting(60.0),
-        "on, the default, keeps today's skip"
-    );
+        let (picture, dropped) = pacer.take_due(17_000);
+        (picture.unwrap().decoded.ready_us, dropped)
+    };
+    assert_eq!(newest(FramePacing::Balanced, 60, true), (1_000, 0));
+    assert_eq!(newest(FramePacing::Balanced, 60, false), (17_000, 2));
+    assert_eq!(newest(FramePacing::Balanced, 30, true), (17_000, 2));
+    assert_eq!(newest(FramePacing::Latency, 60, true), (17_000, 2));
 }
 
 #[test]
@@ -678,44 +745,30 @@ fn balanced_paces_newest_frame_to_stream_cadence_on_faster_displays() {
 }
 
 #[test]
-fn in_order_pacing_is_the_pacers_keep_every_picture_at_v_sync() {
-    let pacings = [
-        FramePacing::Latency,
-        FramePacing::Balanced,
-        FramePacing::CapFps,
-        FramePacing::Smoothness,
-    ];
-    for pacing in pacings {
-        for drop_late in [false, true] {
-            for host_times in [false, true] {
-                let in_order = in_order_pacing(pacing, drop_late, host_times);
-                for mode in [
-                    PacingMode::Vsync,
-                    PacingMode::Immediate,
-                    PacingMode::HostTimes,
-                ] {
-                    let pacer = Pacer::new(mode, 8_333)
-                        .with_frame_pacing(pacing, 60)
-                        .with_drop_late_frames(drop_late)
-                        .with_host_frame_times(host_times);
-                    assert_eq!(
-                        pacer.in_order(),
-                        in_order,
-                        "{pacing:?} drop {drop_late} host {host_times}"
-                    );
-                    assert_eq!(
-                        pacer.keeps_every_picture(),
-                        mode == PacingMode::Vsync && in_order,
-                        "{mode:?} {pacing:?} drop {drop_late} host {host_times}"
-                    );
-                }
-            }
+fn an_in_order_pacing_keeps_every_picture_at_v_sync_only() {
+    for (pacing, kms, in_order) in [
+        (FramePacing::Latency, true, false),
+        (FramePacing::Balanced, false, false),
+        (FramePacing::Balanced, true, true),
+        (FramePacing::CapFps, false, true),
+        (FramePacing::Smoothness, false, true),
+    ] {
+        for mode in [
+            PacingMode::Vsync,
+            PacingMode::Immediate,
+            PacingMode::HostTimes,
+        ] {
+            let pacer = Pacer::new(mode, 16_667)
+                .with_frame_pacing(pacing, 60)
+                .with_kms(kms);
+            assert_eq!(pacer.in_order(), in_order, "{pacing:?} KMS {kms}");
+            assert_eq!(
+                pacer.keeps_every_picture(),
+                mode == PacingMode::Vsync && in_order,
+                "{mode:?} {pacing:?} KMS {kms}"
+            );
         }
     }
-    assert!(
-        !in_order_pacing(FramePacing::Smoothness, true, true),
-        "the PC's frame times take the newest picture"
-    );
 }
 
 #[test]

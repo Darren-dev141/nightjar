@@ -648,6 +648,10 @@ final class GameVideoRefresh {
             // Plain words, once per PC, for what the Vulkan renderer cannot show of this screen's HDR.
             boolean forFrameWarp = game.decoderRenderer.vulkanForFrameWarp();
             int limit = Game.vulkanHdrLimitText(game.decoderRenderer.takeVulkanHdrLimit(), forFrameWarp);
+            // Motion cover brings the renderer the same way.
+            if (limit != 0 && forFrameWarp && !game.prefConfig.frameWarp) {
+                limit = R.string.stream_hdr_motion_cover_no_dolby_vision;
+            }
             if (limit != 0) {
                 game.overlays.hostNotice(forFrameWarp ? HostNotices.Notice.FRAME_WARP_HDR_LIMIT :
                         HostNotices.Notice.VULKAN_HDR_LIMIT, limit);

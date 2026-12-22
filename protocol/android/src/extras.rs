@@ -36,6 +36,14 @@ pub(crate) fn cursor_state(host_features: i32) -> bool {
     host_features & HOST_FEATURE_CURSOR_STATE != 0
 }
 
+/// `HostCapabilities.NATIVE_MOTION_COVER`: "Smooth over lost frames" is on and the host offers it.
+pub(crate) const HOST_FEATURE_MOTION_COVER: i32 = 32;
+
+/// Whether `hostFeatures` has [`HOST_FEATURE_MOTION_COVER`].
+pub(crate) fn motion_cover(host_features: i32) -> bool {
+    host_features & HOST_FEATURE_MOTION_COVER != 0
+}
+
 /// `LI_ERR_UNSUPPORTED`: the Java side falls back (touch to mouse, for example).
 pub const LI_ERR_UNSUPPORTED: i32 = -5501;
 

@@ -62,6 +62,7 @@ public class HostCapabilitiesContractTest {
             case CURSOR_SHAPE: return "cursor_shape";
             case AUTOMATIC_MOUSE: return "automatic_mouse";
             case FRAME_WARP: return "frame_warp";
+            case MOTION_COVER: return "motion_cover";
             case NATIVE_API: return "native_api";
             case SLEEP: return "sleep";
             case FILE_UPLOAD: return "file_upload";

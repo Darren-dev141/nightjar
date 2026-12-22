@@ -20,6 +20,13 @@ fn scanout_display(desktop: Display, kms_hz: Option<f32>) -> Display {
     }
 }
 
+/// Whether nothing composes the stream's pictures: Windows' exclusive fullscreen, and straight to the
+/// display (KMS), on a video plane or drawn by the renderer.
+fn uncomposed(renderer: *mut SDL_Renderer) -> bool {
+    crate::kms::active()
+        || present::uncomposed_fullscreen(exclusive_fullscreen(renderer), cfg!(windows))
+}
+
 impl Streaming {
     pub(in crate::stream) fn active_display(&self) -> Display {
         #[cfg(target_os = "linux")]
@@ -50,7 +57,6 @@ impl Streaming {
         let vrr = present::fractional_vsync_stands_aside(
             self.plan.vrr && !self.vrr.fell_back,
             self.pacer.mode,
-            false,
         );
         // Respect the user's Fractional V-Sync setting directly (Recommended and Presets enable it
         // by default for Auto/Balanced/Smoothest, and the user can override it in Display & image).
@@ -78,12 +84,18 @@ impl Streaming {
         }
     }
 
-    /// The sync interval the renderer gets for `interval`, the pacing's: under gamescope a V-Sync
-    /// stream whose presents were found held in gamescope's FIFO queue asks for MAILBOX with V-Sync
-    /// off (`watch_gamescope_fifo`, Nightjar #181), and the other modes take IMMEDIATE again
-    /// (`present::prefers_immediate`). Elsewhere, and until then, it is `interval`.
+    /// The sync interval the renderer gets for `interval`, the pacing's. Balanced's grid hands over
+    /// one picture a refresh: V-Sync's queue would keep a late one, and all after it, a refresh
+    /// behind, so where it can, the display takes the newest picture instead (`sdl::shows_newest`).
+    /// Under gamescope a V-Sync stream whose presents were found held in gamescope's FIFO queue asks
+    /// for MAILBOX with V-Sync off (`watch_gamescope_fifo`, Nightjar #181), and the other modes take
+    /// IMMEDIATE again (`present::prefers_immediate`). Elsewhere, and until then, it is `interval`.
     #[cfg(target_os = "linux")]
-    pub(super) fn gamescope_interval(&self, renderer: *mut SDL_Renderer, interval: i32) -> i32 {
+    pub(super) fn linux_interval(&self, renderer: *mut SDL_Renderer, interval: i32) -> i32 {
+        if self.pacer.host_grid() && crate::sdl::shows_newest(renderer) {
+            crate::sdl::prefer_mailbox(renderer);
+            return 0;
+        }
         let gamescope = crate::handheld::gamescope();
         if !gamescope {
             return interval;
@@ -132,6 +144,7 @@ impl Streaming {
     ) {
         let gamescope = crate::handheld::gamescope();
         if !gamescope
+            || self.pacer.host_grid()
             || self.gamescope_fifo.settled()
             || !present::gamescope_fifo_watched(
                 self.pacer.mode,
@@ -220,6 +233,21 @@ impl Streaming {
         }
     }
 
+    /// How long before its refresh a picture has to be ready here (`present::path_deadline_us`), or
+    /// what `NIGHTJAR_PRESENT_DEADLINE_US` sets.
+    pub(super) fn deadline_us(&self, renderer: *mut SDL_Renderer, refresh_hz: f32) -> i64 {
+        #[cfg(target_os = "linux")]
+        let commit_us = self
+            .kms
+            .as_ref()
+            .and_then(kms_scanout::Scanout::commit_margin_us);
+        #[cfg(not(target_os = "linux"))]
+        let commit_us = None;
+        self.present_deadline_us.unwrap_or_else(|| {
+            present::path_deadline_us(uncomposed(renderer), commit_us, refresh_hz)
+        })
+    }
+
     /// The deadline a held picture's turn must make: the desktop's, or 2 ms in Windows' exclusive
     /// fullscreen, which nothing composes (`NIGHTJAR_HELD_MARGIN_US` sets this base for a
     /// measurement). It only says which turn a picture that comes late takes: the present itself
@@ -233,9 +261,8 @@ impl Streaming {
         if self.kms_engaged() {
             return present::held_base_margin_us(self.held_margin_us, true, refresh_hz);
         }
-        let uncomposed =
-            present::uncomposed_fullscreen(exclusive_fullscreen(renderer), cfg!(windows));
-        let base_us = present::held_base_margin_us(self.held_margin_us, uncomposed, refresh_hz);
+        let base_us =
+            present::held_base_margin_us(self.held_margin_us, uncomposed(renderer), refresh_hz);
         let draw_us = if self.frame_warp.is_some() {
             self.held_draw.p90_us()
         } else {
@@ -286,8 +313,7 @@ impl Streaming {
         if wait_us > 0 {
             // Kernel high-resolution timer sleep (no CPU busy-spin): fractional V-Sync still has
             // the rest of the opening refresh minus HELD_LATCH_GUARD_US to latch the flip.
-            // SAFETY: a plain wait.
-            unsafe { SDL_DelayNS(wait_us * 1000) };
+            direct_motion::delay_ns(wait_us * 1000);
         }
     }
 
@@ -452,12 +478,12 @@ impl Streaming {
         // plus `SCAN_WAIT_SLACK_NS`, since a reading can be wrong (`scan_sync::wait_out`).
         let begun = Instant::now();
         let probe = self.race_probe.as_ref();
-        // SAFETY: SDL_DelayNS is a plain high-resolution timer sleep (0.5 ms granularity on Windows).
+        // A high-resolution timer sleep (0.5 ms granularity on Windows).
         let Some(waited) = scan_sync::wait_out(
             &beam,
             sample,
             || probe.and_then(race_probe::RaceProbe::before),
-            |ns| unsafe { SDL_DelayNS(ns) },
+            direct_motion::delay_ns,
             || begun.elapsed().as_nanos() as u64,
         ) else {
             return false;
@@ -514,13 +540,12 @@ impl Streaming {
         let Some(probe) = &self.race_probe else {
             return sample;
         };
-        // SAFETY: SDL_DelayNS is a plain high-resolution timer sleep.
         let (last, waited, landed) = scan_sync::wait_landing(
             beam,
             sample,
             Duration::from_nanos(scan_sync::LANDING_LIMIT_NS - since_present_ns),
             || probe.before(),
-            |ns| unsafe { SDL_DelayNS(ns) },
+            direct_motion::delay_ns,
         );
         if landed {
             let took = scan_sync::landing_ns(beam.since_scan_ns(&last), since_present_ns + waited);
@@ -609,22 +634,18 @@ impl Streaming {
         Some(unsafe { present::present_adaptive(renderer, latched) || SDL_RenderPresent(renderer) })
     }
 
-    /// The PC's frame times at V-Sync: the display's refresh grid and the desktop's deadline before
-    /// a refresh, for the pictures accepted next (`Pacer::set_grid`). Exclusive fullscreen, which
-    /// nothing composes, has no deadline before the refresh.
+    /// Balanced's grid: the display's refreshes and how long before one a picture has to be there,
+    /// for the pictures accepted next (`Pacer::set_grid`).
     pub(super) fn sync_host_grid(&mut self, renderer: *mut SDL_Renderer) {
         let refresh_hz = self.active_refresh_hz();
-        let deadline_us = if exclusive_fullscreen(renderer) {
-            0
-        } else {
-            self.present_deadline_us
-                .unwrap_or_else(|| present::deadline_before_refresh(refresh_hz))
-        };
+        let deadline_us = self.deadline_us(renderer, refresh_hz);
         // The refresh grid itself: a hold of 1 never reads the anchor.
-        let grid = self
-            .display_timing(renderer, session::now_us(), refresh_hz, 1, false)
-            .map(|(refresh_us, period_ns)| present::refresh_grid(refresh_us, period_ns));
-        self.pacer.set_grid(grid, deadline_us);
+        if let Some((refresh_us, period_ns)) =
+            self.display_timing(renderer, session::now_us(), refresh_hz, 1, false)
+        {
+            self.pacer
+                .set_grid(present::refresh_grid(refresh_us, period_ns), deadline_us);
+        }
     }
 
     /// When the next picture that already waits is due.

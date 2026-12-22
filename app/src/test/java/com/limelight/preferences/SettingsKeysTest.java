@@ -440,6 +440,7 @@ public class SettingsKeysTest {
         reads.put("conntest_auto", new Read(true, false, c -> c.conntestAuto));
         reads.put("checkbox_wake_on_lan", new Read(true, false, c -> c.wakeOnLan));
         reads.put("checkbox_frame_warp", new Read(false, true, c -> c.frameWarp));
+        reads.put("checkbox_motion_cover", new Read(false, true, c -> c.motionCover));
         return reads;
     }
 

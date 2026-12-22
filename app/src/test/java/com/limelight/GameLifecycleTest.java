@@ -1,6 +1,7 @@
 package com.limelight;
 
 import android.app.Application;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -12,6 +13,7 @@ import android.view.View;
 import android.view.WindowManager;
 
 import com.limelight.binding.input.KeyboardTranslator;
+import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.video.UpscalingPolicy;
 import com.limelight.preferences.AutoBitrateChoice;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -773,7 +775,7 @@ public class GameLifecycleTest {
     /** A reconnect during a call: the old screen is destroyed after the new one silenced the sound for the call. */
     @Test
     @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
-    public void aReplacedStreamLeavesTheSoundToItsSuccessor() {
+    public void aReplacedStreamLeavesTheSoundToItsSuccessor() throws Exception {
         AudioManager audio = org.robolectric.RuntimeEnvironment.getApplication().getSystemService(AudioManager.class);
         audio.setMode(AudioManager.MODE_IN_CALL);
         try {
@@ -784,6 +786,10 @@ public class GameLifecycleTest {
             assertTrue("the old screen gave no sound back",
                     ReflectionHelpers.<Boolean>getField(replaced.get().lifecycle, "backgroundMuted"));
             successor.destroy();
+            // After a call the sound waits for the stream's end, which a thread of its own brings.
+            Thread stopping = successor.get().connectionStopThread;
+            if (stopping != null) stopping.join();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
             assertFalse("the last one does",
                     ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
         } finally {
@@ -888,6 +894,11 @@ public class GameLifecycleTest {
 
     /** The real stream screen through its onCreate, which opens its connection. */
     private static ActivityController<Game> openedStream(boolean microphoneMuted) {
+        // Robolectric answers a binding without a binder, which Android never does: no controller service runs here.
+        Application app = org.robolectric.RuntimeEnvironment.getApplication();
+        org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(new ComponentName(app, UsbDriverService.class));
+        org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(
+                new ComponentName("com.nvidia.blakepairing", "com.nvidia.blakepairing.AccessoryService"));
         Intent intent = new Intent(org.robolectric.RuntimeEnvironment.getApplication(), Game.class)
                 .putExtra(Game.EXTRA_HOST, "192.0.2.1")
                 .putExtra(Game.EXTRA_UNIQUEID, "device")

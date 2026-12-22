@@ -218,13 +218,11 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
         decode_queue_bound: usize::try_from(decode_queue_bound).unwrap_or(0),
         roaming: extras::roaming_config(roaming == JNI_TRUE, roaming_metered == JNI_TRUE),
         // Shifts pictures, so not for a stream without them or one that sends no input.
-        frame_warp: (frame_warp_requested == JNI_TRUE && !input_only && remote_monitor != JNI_TRUE)
-            .then(|| {
-                nightjar_core::frame_warp::FrameWarp::new(
-                    Some(frame_warp::CONTROLLER),
-                    frame_warp::MASK_MAX_WIDTH,
-                )
-            }),
+        frame_warp: frame_warp::for_stream(
+            frame_warp_requested == JNI_TRUE,
+            extras::motion_cover(host_features),
+        )
+        .filter(|_| !input_only && remote_monitor != JNI_TRUE),
         // HostCapabilities.NATIVE_CURSOR_SHAPE_LARGE: CursorShapeVersion 2.
         cursor_shape_large: extras::cursor_shape_large(host_features),
         // HostCapabilities.NATIVE_CURSOR_STATE: CursorShapeVersion 3.

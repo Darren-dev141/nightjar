@@ -651,6 +651,8 @@ pub enum Dialog {
     ConfirmUsbGiveBack {
         count: usize,
     },
+    /// Once after an update: frame pacing was Lowest latency when Balanced became the default.
+    BalancedPacing,
     /// How to pair, for a PC that is not paired yet.
     PairingHelp,
     /// Home's View, under its button: layout, grouping and card size, each changed in place.

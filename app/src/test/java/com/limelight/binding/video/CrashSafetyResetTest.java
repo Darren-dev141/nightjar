@@ -112,6 +112,7 @@ public class CrashSafetyResetTest {
                 .putString("upscaling_mode", "fsr1")
                 .putInt("upscaling_sharpness", 90)
                 .putBoolean("checkbox_frame_warp", true)
+                .putBoolean("checkbox_motion_cover", true)
                 .putBoolean("checkbox_yuv444", true)
                 .putBoolean("experimental_packed_444", true)
                 .putString(HdrFormatChoice.PREF_KEY, HdrFormatChoice.HDR10.value)
@@ -146,6 +147,7 @@ public class CrashSafetyResetTest {
         assertFalse(prefs.contains("checkbox_pyrowave_preacquire"));
         assertEquals(UpscalingPolicy.Mode.OFF, after.upscalingMode);
         assertFalse(after.frameWarp);
+        assertFalse(after.motionCover);
         assertFalse(after.enableYuv444);
         assertFalse(after.packed444);
         assertEquals(HdrFormatChoice.AUTO, after.hdrFormat);

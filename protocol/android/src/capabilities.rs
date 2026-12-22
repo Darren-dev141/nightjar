@@ -57,6 +57,7 @@ fn feature_key(feature: Feature) -> &'static str {
         Feature::CursorShape => "cursor_shape",
         Feature::AutomaticMouse => "automatic_mouse",
         Feature::FrameWarp => "frame_warp",
+        Feature::MotionCover => "motion_cover",
         Feature::NativeApi => "native_api",
         Feature::Sleep => "sleep",
         Feature::PcRestart => "pc_restart",

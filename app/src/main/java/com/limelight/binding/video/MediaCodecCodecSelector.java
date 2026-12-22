@@ -563,7 +563,7 @@ final class MediaCodecCodecSelector {
     static boolean vulkanPresents(PreferenceConfiguration prefs, boolean frameWarpListed, boolean colorLut) {
         return VideoRendererChoice.choose(prefs.vulkanRender, false, Build.VERSION.SDK_INT,
                 VulkanRendererBridge::isSupported, false, prefs.upscalingMode,
-                prefs.frameWarp && frameWarpListed,
+                (prefs.frameWarp || prefs.motionCover) && frameWarpListed,
                 true, colorLut).renderer == VideoRendererChoice.Renderer.VULKAN;
     }
 
@@ -634,7 +634,8 @@ final class MediaCodecCodecSelector {
             pyroWave = true;
         } else if (vulkanPresents(r.prefs, frameWarpListed, hdr10Lut)) {
             // Without "Render through Vulkan", Frame Warp or an HDR10 color LUT brings the Vulkan renderer.
-            r.vulkanHelper.vulkanForFrameWarp = !r.prefs.vulkanRender && (r.prefs.frameWarp && frameWarpListed);
+            r.vulkanHelper.vulkanForFrameWarp = !r.prefs.vulkanRender &&
+                    (r.prefs.frameWarp || r.prefs.motionCover) && frameWarpListed;
             drawer = r.vulkanHelper.vulkanForFrameWarp ? "the Vulkan renderer for Frame Warp" : "the Vulkan renderer";
             surface = vulkanSurface(r.prefs, frameWarpListed, hdr10Lut);
             if (HdrFormatPolicy.vulkanNeedsHlgProbe(hostHdrFormats, displayTypes, surface)) {

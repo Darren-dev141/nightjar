@@ -97,6 +97,18 @@ public class FrameWarpHdrFormatTest {
     }
 
     @Test
+    public void motionCoverIsDrawnThroughVulkanToo() {
+        PreferenceConfiguration prefs = prefs(false, false);
+        prefs.motionCover = true;
+        MediaCodecDecoderRenderer renderer = renderer(prefs);
+        assertEquals("the picture is drawn moved: HDR10, never Dolby Vision", 0,
+                renderer.pickHdrFormat(OFFERED, MoonBridge.VIDEO_FORMAT_H265_MAIN10, false, true));
+        assertTrue(renderer.vulkanForFrameWarp());
+        assertEquals("the PC does not offer it", HdrFormatPolicy.DV_81,
+                renderer(prefs).pickHdrFormat(OFFERED, MoonBridge.VIDEO_FORMAT_H265_MAIN10, false, false));
+    }
+
+    @Test
     public void dolbyVisionStaysWhereNothingDrawsThroughVulkan() {
         assertEquals("the PC does not list Frame Warp", HdrFormatPolicy.DV_81,
                 renderer(prefs(true, false)).pickHdrFormat(OFFERED, MoonBridge.VIDEO_FORMAT_H265_MAIN10, false, false));

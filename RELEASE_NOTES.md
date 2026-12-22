@@ -8,6 +8,161 @@ When `release.yml` publishes a tag `vX.Y.Z`, `scripts/extract_release_notes.py` 
 - Structure each `## New in X.Y.Z` section into three tiers: a 1–2 sentence upgrade summary, `## What's new` / `## Fixes` (with contributor credits `Thanks to **Name** (@login, #N).` above the fold), and `<details><summary>Under the hood</summary>`.
 - Use full GitHub URLs (`https://github.com/RamazanKara/Rubylight/issues/N`) whenever referencing an issue or PR in the Rubylight host repository.
 
+## New in 8.0.2
+
+**Nightjar 8.0.2 makes motion smoother on Windows, gets you back into a dropped stream sooner, and wakes your PC and starts your game with one button.** On Android you can now aim by turning your device. There are many fixes for Android TV, desktop, iPhone and iPad, and LG TVs.
+
+For the smoothest games, update your PC too: Rubylight 8.0.2 no longer holds back frames when a game's frame rate doesn't quite match the display. [More about it](https://github.com/RamazanKara/Rubylight/releases/tag/v8.0.2)
+
+### What's new
+
+- **Smoother motion on Windows, for a little more delay:** New installations now start with **Balanced** as their **Frame pacing**. When the stream runs at your screen's own rate, motion should be more even, but pictures show about half a screen refresh later: about 8 ms at 60 Hz, 4 ms at 120 Hz. This applies when **Variable refresh rate** is off or your screen doesn't have it. For the quickest response, open **Settings → Display & image**, turn **Variable refresh rate** off if it is on, and set **Frame pacing** to **Lowest latency**. If you already use Nightjar, your setting stays, and Nightjar asks you once if it can't tell whether you chose it and the answer would change something. Linux, Mac and Android stay on Lowest latency; on Linux and Android you can choose Balanced yourself. On an external HDMI display connected to an Android device, it changes nothing.
+- **Keys and clicks reach your PC sooner (Windows and Linux):** With V-Sync, they could wait for the next screen refresh, up to 16.7 ms at 60 Hz. On Linux, keys, clicks and mouse movements now mostly go out at once; on Wayland some still wait, more often while the mouse moves. On Windows, this helps keys with **Send system keys** off, and moves and clicks of the desktop pointer.
+- **Back into the game after a dropped connection:** The first automatic reconnect starts at once, and it keeps trying while the PC is still closing the old stream. Mac, iPhone, iPad and Apple TV now also reconnect when the network itself goes away, and LG TVs now reconnect by themselves.
+- **Play wakes your PC:** When the PC is asleep, the big button on Home (Android) and **Play** on a game (desktop) wake it and then start the game. So does a game you start on desktop from Steam, Playnite, ES-DE or the command line.
+- **Nightjar says what is wrong:** No sound, a controller the game ignores or a picture that stands still? The first page of the Control Center names the problem (for problems only the PC can see, update Rubylight to 8.0.2). A stream that fails says what happened and, in most cases, what to do next instead of only showing a code. Each PC says whether you can play it away from home.
+- **Aim by turning your device (Android):** In a Look (Mouse) or Look (Stick) touch zone, turn on gyro aiming for all play or only while you hold a custom button.
+
+### Also new
+
+- **Smooth over lost frames (Android and desktop, off by default):** When Wi-Fi drops frames, the last whole picture should keep moving with the game's camera for up to a quarter of a second instead of freezing. Characters hold their pose meanwhile, and edges may blur. Turn it on under **Settings → Video → More**. It needs Rubylight 8.0.2 on the PC.
+- **Take your touch presets with you (Android):** Send saved presets to a paired Rubylight PC or save them to a password-protected file, and import them on another device. Your existing layouts stay as they are.
+- **More devices, easier updates:** Apple TV 4K has its own download, and so do LG TVs from 2018 and 2019 and the Decky plugin for Steam Deck. iPhone and iPad updates can come from a Nightjar source in AltStore Classic. They are listed under **New downloads** below.
+- **Dolby format of your choice (Android):** With **Audio passthrough** on, pick Dolby Digital (AC3) or Dolby Digital Plus (E-AC3) for stereo or 5.1, even when your TV also offers PCM. If a stream uses Opus instead, its status line says why.
+- **Two streaming hosts on one PC (Android, desktop, LG TVs):** Hosts that share an ID but use different ports keep separate pairings. Thanks to **harleybong** (@harleybong, https://github.com/RamazanKara/nightjar/pull/406).
+- **HEVC without copying on a Raspberry Pi 5:** With a custom Raspberry Pi FFmpeg build, `NIGHTJAR_HEVC_DRM_PRIME=1` should show 8-bit HEVC directly on the screen when Linux runs without a desktop. Thanks to **ouryuk** (@ouryuk, https://github.com/RamazanKara/Rubylight/pull/323).
+- **Keep a bitrate you changed during a stream:** Choose **Start with this bitrate from now on** under the slider in the Control Center.
+- **During a call (Android):** The stream says that it paused the game's sound and your microphone. **Keep playing** turns both on again, for example when you use voice chat on the same device. A phone call always pauses them.
+- **Playing with others:** Nightjar says that you are waiting to be let in, and why it didn't work out. Before you take over or quit a game on another device, it says what happens to the stream there.
+- **iPhone and iPad:** Pair with the QR code on the PC's Devices page and send files to the PC. Clips, screenshots and downloads are in Nightjar's folder in the Files app.
+- **Battery and heat:** The statistics show what a stream takes from the battery and how long the charge lasts (charge and heat only on iPhone and iPad). Nightjar tells you once when heat slows the device down.
+- **No controller connected (Android TV and LG TVs):** The connecting screen says so and where to pair one, and Nightjar tells you when the last one disconnects.
+- **`nightjar json` (desktop):** Other launchers can read your PCs, games, stream and settings.
+
+### Fixes
+
+#### All platforms
+- **A broken picture stayed while nothing on the PC moved:** With **Keep Wi-Fi awake** on, Nightjar now asks for it again within about half a second.
+- **Still pictures and the connection warning:** Rubylight 8.0.2 sends a still picture as rarely as twice a second. One lost frame of it doesn't turn the performance overlay's dot red or lower the bitrate.
+- **Controllers could wait for other work:** On Android, a slow controller's rumble no longer holds up what else the PC sends. On desktop, a controller whose button you hold is read every millisecond instead of every four.
+- **One late packet turned off early loss recovery for five minutes:** It no longer does, so a later loss is repaired sooner. With some older Sunshine hosts, a wrong guess even turned it off for the rest of the stream.
+- **Lossless sound stayed off after a long network outage:** With lossless surround or Hi-Res sound, and with **Disconnect timeout** on the PC and **Network dropout timeout** raised, it now comes back within about half a second.
+- **A saved PC lost its pairing or was not found:** A PC that Nightjar is connected to keeps its pairing when a clone of it or a second host on it refuses this device. On desktop, a PC is also found again after it got another saved PC's old address.
+- **A click landed where the pointer went after it on a poor connection:** It now lands where you clicked.
+- **Motion after a still screen started up to 8 ms late with variable refresh rate:** It should now start without that delay.
+- **Everyday settings were hard to find:** Video codec, Adaptive bitrate and Frame pacing are on the first Settings page (Frame pacing only while variable refresh rate is not in use).
+- **When a PC refuses to pair,** you see its own reason.
+
+<details>
+<summary><b>Android & Android TV</b></summary>
+
+- **Coming back to a stream from another app closed it after 10 seconds when the PC didn't answer:** It now reconnects, or stays open with the reason and **Reconnect**.
+- **The stream ended when you changed to a screen with or without HDR,** or turned on bold text in the small window. It goes on now.
+- **A TV remote took a player slot:** With separate players, a remote that also calls itself a gamepad waits for a gamepad button first.
+- **The phone's gyro stayed off after a controller disconnected:** With on-screen controls, it now comes back at once.
+- **Steam Controller (2026) went back to moving the mouse, or stopped vibrating after half a second:** Both should be fixed, and several controllers on one puck should each get their own player.
+- **Clicks landed beside the pointer with a mouse attached:** With **Mouse mode** on **Automatic**, the pointer now keeps up when you move it slowly with a finger or a controller.
+- **Quit game did nothing for a game another device had left running:** It works now, and the question says when another device has the game open.
+- **Settings and touch layouts for one game did not always apply:** They now hold wherever you start the game. If you chose the settings with an earlier version, open the game's page once.
+- **Calls left the microphone off or let the game's sound in after a reconnect:** Sound and microphone now follow the call.
+- **Workstation's picture stayed smeared or black, or the session ended for small reasons:** The picture catches up after a network hiccup, the screen stays on, and the session goes on when the theme changes, you unfold the phone or Android asks for the microphone.
+- **AV1 with sound but no picture on some boxes ([#243](https://github.com/RamazanKara/nightjar/issues/243)):** After a decoder hangs, Nightjar sets it up without any low-latency option, which should bring the picture back. You can also turn them off yourself with **AV1 low-latency flags** in **Settings → Advanced**.
+- **120 fps looked like 60 on TVs that report 60 Hz ([#231](https://github.com/RamazanKara/nightjar/issues/231)):** **Render through Vulkan** and PyroWave should no longer skip every other picture with **Balanced** or **Smoothest video** once you unlocked the higher frame rate.
+- **Sharper colored text was called unsupported on devices with an NVIDIA decoder:** The check now uses a picture size these decoders should accept.
+- **Phone performance hints were on although Settings said off:** They are now really off after a new installation. If they are on for you, they stay on.
+- **HDR10+ data got through with HDR10 only:** It is now blocked with Vulkan and Frame Warp too.
+- **Dead ends when adding a PC, updating or restoring a backup:** Adding a PC goes straight to pairing, invites show their result again after an interruption, a stopped update can be tried again, and a mistyped backup password can be corrected.
+- **Large text, TalkBack and turning the phone:** Long choices take a second line, HDR calibration keeps its buttons on the screen, TalkBack names the sliders, and Home keeps your search.
+- **Questions before playing:** The first stream no longer starts with a battery question whose button did nothing, and the mobile data warning comes once a day instead of at every start.
+
+</details>
+
+<details>
+<summary><b>Desktop & SteamOS</b></summary>
+
+- **Pictures missed their screen refresh although a Rubylight PC timed them (Wayland; Windows and X11 with Balanced with FPS limit or Smoothest video):** The PC now sends them earlier, so far fewer should miss it.
+- **Even motion got lost on Linux:** Fractional V-Sync keeps its rhythm on Wayland after a second without a new picture, and pictures are timed to your screen again two seconds after its clock failed for a moment.
+- **The launcher ignored keyboard and controller after a stream:** It responds again, and switching away lets go of held buttons, so nothing opens by accident when you return.
+- **The last stream never finished closing and blocked the next one:** Nightjar now says to close and reopen the app. On Windows, a 7.1.4 sound output that stops answering no longer blocks a new stream.
+- **Buttons you still held for the game stopped a reconnect:** They no longer do.
+- **Friends who wanted to join were not always announced:** They are again, and the Control Center has its **Guests** page and the invite, also when the PC lets devices join without asking.
+- **An HDR stream ended when the display stopped showing HDR:** It goes on in SDR, and bright parts are no longer cut off there.
+- **Changes in the Control Center were lost:** Touch input, on-screen controls, audio haptics and video scaling now stay for the next stream.
+- **First start did not find a PC you allowed a little later:** Nightjar keeps looking and offers **Search again**.
+- **A minimized stream kept drawing:** It rests now, while sound and input go on.
+- **Updates:** Starting without a network no longer puts off the check for 12 hours, and **Update now** works again after an update that did not install.
+- **Controller navigation:** The D-pad gets out of text fields again, and closing a dialog returns to the row you came from.
+- **Covers and the stream menu did not fit a TV:** The PC cards show the whole game cover, and the menu leaves more of the picture visible.
+- **Start did nothing in Work > Overview on an idle PC:** It now sends its request. Resume, Watch, Continue here and Refresh status also work before you connect.
+- **Steam Controller (2026):** It should vibrate with every host and controller type, and trackpad clicks in menus should no longer move the pointer.
+- **Motion controls did nothing on the Steam Deck:** Nightjar now says when Steam has switched the motion sensor off, and what to change.
+- **Nightjar opened on the wrong one of two identical monitors:** It returns to the one it was closed on.
+- **Fullscreen lowered an external monitor's resolution or refresh rate (Mac):** It should stay as it is when it already shows the whole stream evenly.
+- **Linux without a desktop:** **Fill (crop)** crops instead of squeezing the picture, HDR at Auto no longer stops a start, touches land where you touch, and the PC learns that your display shows HDR. A graphics driver that refuses video planes no longer makes Nightjar crash when a stream ends.
+- **Native decoders (off by default):** On Linux they now decode AV1 too and no longer show wrong blocks and colors in some streams. On Windows they lose fewer pictures after a network hiccup on a VRR screen.
+
+</details>
+
+<details>
+<summary><b>iPhone, iPad & Mac</b></summary>
+
+- **HDR streams in AV1 looked gray:** That should be fixed on devices that decode AV1 in the chip.
+- **Use device motion sensor needed a PlayStation controller first (iPhone and iPad):** It should now work with the on-screen controller and controllers without a gyro, and turn the right way however you hold the device.
+- **The keyboard covered the text field (iPhone and iPad):** With a Rubylight PC, the stream should now move up to keep the field visible.
+- **The search for PCs did not start again (iPhone, iPad and Apple TV):** It now should when you come back to Nightjar and right after you allow Local Network access.
+- **The screen could slow down during a stream above 60 fps, and stayed fast on a still home screen (iPhone and iPad with 120 Hz):** Nightjar now asks iOS for the full rate only while you play.
+- **The Work tab showed programs that can't open here (iPhone, iPad and Apple TV):** It is gone for a PC in Workstation Mode, because its programs need several windows.
+- **The video decoder was allowed to run slowly to save power:** Nightjar no longer allows that.
+
+</details>
+
+<details>
+<summary><b>LG TVs</b></summary>
+
+- **Frozen picture when the TV's decoder stopped:** Nightjar should now say so and try to bring the picture back. On webOS 4.4 the stream ends and Nightjar offers **Reconnect**.
+- **Cancel, Resume and Quit did not do what they said:** Cancelling a slow start should no longer start the game anyway, Resume should work for a game the PC doesn't list, and **Quit game when I leave** should really close it, after asking.
+- **Waking a PC sent one signal and said nothing:** Nightjar now shows that it is waiting and tries again for up to 90 seconds.
+- **A game played on another device started without asking:** The TV now asks whether to continue here, join or stream here too.
+- **Buttons that did nothing or only said "not available":** Search again, pairing with a one-time PIN, testing the connection and joining a co-op session should work now.
+- **Missing settings:** **PC display**, **Emulated controller**, **Network dropout timeout** and **Mouse speed** are now on the TV too.
+- **Messages in English only, and named after keyboard keys:** They now follow your language and say **OK** and **Back**. Holding **OK** on a game or PC opens its options.
+- **Full storage or a damaged pairing key:** Nightjar keeps your paired PCs when the storage is full, and offers to pair again instead of closing at every start.
+- **Buttons reached the wrong app:** A controller used in another app should no longer operate Nightjar.
+
+</details>
+
+### New downloads
+
+- **Apple TV 4K:** `nightjar-tvos-8.0.2-arm64.ipa`. You sign it yourself with a sideloading tool.
+- **LG TVs from 2018 and 2019 (webOS 4):** Add `https://ramazankara.github.io/nightjar/webos44/repo.json` in the Homebrew Channel. The package from the usual address does not start on these TVs, so uninstall that one first.
+- **Decky plugin for Steam Deck:** `nightjar-decky.zip`. Install it with Decky's **Install Plugin from URL**.
+- **iPhone and iPad:** The address of the update source is in the [iOS guide](https://github.com/RamazanKara/nightjar/blob/v8.0.2/docs/ios.md).
+
+### Still open: please try again with 8.0.2
+
+- **“Bad Image” error when Nightjar starts on Windows with Smart App Control ([#430](https://github.com/RamazanKara/nightjar/issues/430)):** The DLLs in the ZIP and installer are now signed, because Smart App Control can block unsigned ones. If the error is still there, please tell us the name of the blocked file.
+- **Steam's sidebar and the game react to the same button in the Steam Deck's Game Mode ([#429](https://github.com/RamazanKara/nightjar/issues/429)):** Nightjar now leaves the controller to Steam while its sidebar, menu or on-screen keyboard is open. Please tell us how it goes on your Deck.
+
+<details>
+<summary>Under the hood</summary>
+
+- **Balanced on Windows and on Linux with X11:** Each picture is shown at the refresh its time on the PC falls on, when the stream is within 2 % of the screen's rate.
+- **What Balanced costs on Windows:** Where Windows shows Nightjar's window directly, as it often does in borderless fullscreen, the default, a picture shows about 8 ms later than with Lowest latency at 60 Hz, 4 ms at 120 Hz and 2.5 ms at 240 Hz. With a Rubylight PC that times its pictures to your screen, it can be 6 to 10 ms at 60 Hz. Where the desktop puts the picture together, as in a window, it is only about 1 to 2.5 ms. On a screen faster than the stream, such as 60 fps on 144 Hz, it should add almost nothing. The **Native** and **Enthusiast** presets and `--no-frame-pacing` still use Lowest latency.
+- **Why Linux stays on Lowest latency:** On Wayland and with Vulkan, Lowest latency queues pictures for the screen, and Balanced no longer does. There, Balanced should show them sooner, but more of them come out uneven.
+- **Linux without a desktop (KMS):** Balanced shows every picture in turn. With a PC that times pictures, every pacing but Lowest latency should now miss far fewer refreshes. Lowest latency is timed as before.
+- **Balanced on Android (not the default):** With a PC that times pictures, such as Rubylight, each picture takes the next free refresh. Motion should be more even, for about one refresh more delay.
+- **Smooth over lost frames:** The PC sends the camera's movement with every frame, under 0.1 Mbit/s at 60 fps. While it is on, Android upscaling and Dolby Vision give way, as with Frame Warp.
+- **Frame processing:** Fewer frame and packet copies, shared decoder state and error correction work, and separate decode and presentation dependencies.
+- **AV1:** The native parser reads tile sizes and skips tile data by checked offsets, rejects incomplete groups and recovers at the next sequence. iPhone, iPad and Apple TV without AV1 in the chip use a decoder made for ARM processors.
+- **Still pictures:** A PC may send only two frames a second while nothing moves. Loss is now judged once 24 frames of a moving picture or five lost frames have come together.
+- **Shared hosts:** Pairing is bound to the selected address, port and certificate from handshake to save.
+- **Problem reports:** They say when a button, key, touch or mouse move left late or never reached the PC, never which key or where.
+- **Video planes (Linux without a desktop):** When a driver refuses them, the renderer draws an 8-bit stream and a notice says so. A 10-bit or HDR stream ends with a message.
+
+</details>
+
+Something doesn't work, or motion looks worse than before? Please [open an issue](https://github.com/RamazanKara/nightjar/issues/new/choose), attach Nightjar's problem report, and say which device and which **Frame pacing** you use. Thank you!
+
 ## New in 8.0.1
 
 **Nightjar 8.0.1 delivers a major upgrade for MediaTek Android TVs, fixes Desktop 5.1/7.1 surround sound downmixing, adds a unified lowest-latency release method selector with Follow PC frame timing, unlocks 256-button virtual controller presets with History & Undo, adds Apple Silicon macOS Game Mode and wakeup fixes, polishes Desktop overlays & Steam Deck controls, and includes a webOS 4.4 legacy testing build in CI!**

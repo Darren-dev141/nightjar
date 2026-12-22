@@ -351,7 +351,7 @@ fn the_old_default_zoom_moves_to_auto_once() {
     std::fs::write(dir.join("settings.json"), r#"{"ui_zoom":100}"#).unwrap();
     let mut old = store.settings();
     assert_eq!(old.ui_zoom, 0, "the old default 100 % becomes Auto");
-    assert_eq!(old.settings_version, 3);
+    assert_eq!(old.settings_version, 4);
     old.ui_zoom = 100;
     store.save_settings(&old).unwrap();
     assert_eq!(
@@ -377,7 +377,7 @@ fn the_old_default_zoom_moves_to_auto_once() {
     assert_eq!(Settings::default().ui_zoom, 0, "new installs start on Auto");
     assert_eq!(
         Settings::default().settings_version,
-        3,
+        4,
         "and do not migrate their choice later"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -402,7 +402,7 @@ fn the_old_default_captured_mouse_mode_moves_to_automatic_once() {
         MouseMode::Automatic,
         "the old default Captured becomes Automatic"
     );
-    assert_eq!(old.settings_version, 3);
+    assert_eq!(old.settings_version, 4);
     old.mouse_mode = MouseMode::Capture;
     store.save_settings(&old).unwrap();
     assert_eq!(
@@ -448,7 +448,7 @@ fn the_old_default_hide_connection_warnings_moves_to_on_once() {
         old.hide_connection_warnings,
         "the old default false becomes true once on upgrade"
     );
-    assert_eq!(old.settings_version, 3);
+    assert_eq!(old.settings_version, 4);
     old.hide_connection_warnings = false;
     store.save_settings(&old).unwrap();
     assert!(
@@ -460,7 +460,94 @@ fn the_old_default_hide_connection_warnings_moves_to_on_once() {
         Settings::default().hide_connection_warnings,
         "new installs hide automatic stream warnings by default"
     );
-    assert_eq!(Settings::default().settings_version, 3);
+    assert_eq!(Settings::default().settings_version, 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Balanced is the default on Windows, Lowest latency elsewhere. On Windows a saved Lowest latency
+/// stays, and only one that nothing explains is asked about.
+#[test]
+fn a_saved_lowest_latency_stays_and_is_asked_about_once_unless_it_was_chosen() {
+    use crate::config::FramePacing;
+    let asks = cfg!(windows);
+    let new = Settings::default();
+    assert_eq!(
+        new.frame_pacing,
+        if asks {
+            FramePacing::Balanced
+        } else {
+            FramePacing::Latency
+        }
+    );
+    assert!(!new.balanced_pacing_notice, "a new install is never asked");
+
+    let dir = std::env::temp_dir().join(format!("nightjar-pacing-migrate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Store::at(dir.clone()).unwrap();
+    let load = |json: &str| {
+        std::fs::write(dir.join("settings.json"), json).unwrap();
+        let settings = store.settings();
+        assert_eq!(settings.settings_version, 4, "{json}");
+        (settings.frame_pacing, settings.balanced_pacing_notice)
+    };
+    let latency = FramePacing::Latency;
+    for (json, wanted) in [
+        // Never saved: the new default.
+        (
+            r#"{"settings_version":3,"fps":90}"#,
+            (new.frame_pacing, false),
+        ),
+        // The old default or a choice, which the file can't tell.
+        (
+            r#"{"settings_version":3,"frame_pacing":"Latency"}"#,
+            (latency, asks),
+        ),
+        (
+            r#"{"settings_version":3,"frame_pacing":"Latency","vsync":true,"simple_smoothness":"auto"}"#,
+            (latency, asks),
+        ),
+        (r#"{"frame_pacing":"Latency"}"#, (latency, asks)),
+        // Chosen: Lowest delay, V-Sync off, or picked by hand after another smoothness.
+        (
+            r#"{"settings_version":3,"frame_pacing":"Latency","simple_smoothness":"lowest-delay"}"#,
+            (latency, false),
+        ),
+        (
+            r#"{"settings_version":3,"frame_pacing":"Latency","vsync":false}"#,
+            (latency, false),
+        ),
+        (
+            r#"{"settings_version":3,"frame_pacing":"Latency","simple_smoothness":"smoothest"}"#,
+            (latency, false),
+        ),
+        (
+            r#"{"settings_version":3,"frame_pacing":"Smoothness"}"#,
+            (FramePacing::Smoothness, false),
+        ),
+        // Chosen in this version, where Lowest latency is no default.
+        (
+            r#"{"settings_version":4,"frame_pacing":"Latency"}"#,
+            (latency, false),
+        ),
+    ] {
+        assert_eq!(load(json), wanted, "{json}");
+    }
+
+    // Unanswered it stays, over a save and a start; answered it never comes back.
+    assert_eq!(
+        load(r#"{"settings_version":3,"frame_pacing":"Latency"}"#),
+        (latency, asks)
+    );
+    let mut settings = store.settings();
+    store.save_settings(&settings).unwrap();
+    assert_eq!(store.settings().balanced_pacing_notice, asks);
+    settings.balanced_pacing_notice = false;
+    store.save_settings(&settings).unwrap();
+    let kept = store.settings();
+    assert_eq!(
+        (kept.frame_pacing, kept.balanced_pacing_notice),
+        (latency, false)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -592,6 +679,20 @@ fn hdr_brightness_is_the_pcs_by_default_and_a_pc_can_follow_the_desktop() {
         "a PC's own setting"
     );
     assert!(!overrides.needs_gpu(), "the renderer HDR takes is enough");
+}
+
+#[test]
+fn motion_cover_is_off_by_default_and_a_pc_may_have_its_own() {
+    assert!(!Settings::default().motion_cover);
+    let old: Settings = serde_json::from_str("{\"frame_warp\": true}").unwrap();
+    assert!(!old.motion_cover, "an older file gets the default");
+    let on: Settings = serde_json::from_str("{\"motion_cover\": true}").unwrap();
+    assert!(on.motion_cover && !on.frame_warp);
+    let mut overrides = Overrides::default();
+    overrides
+        .0
+        .insert("motion_cover".into(), serde_json::json!(true));
+    assert!(overrides.apply(&Settings::default()).motion_cover);
 }
 
 #[test]
@@ -755,7 +856,7 @@ fn files_round_trip() {
     // A settings file from an older version keeps the new fields' defaults.
     std::fs::write(dir.join("settings.json"), r#"{"fps": 90}"#).unwrap();
     assert_eq!(store.settings().fps, 90);
-    assert_eq!(store.settings().settings_version, 3);
+    assert_eq!(store.settings().settings_version, 4);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -2,7 +2,9 @@
 
 use serde::Deserialize;
 
-use super::{DEADZONE, DISPLAY_SCALES, MIC_GAIN, MIC_GAIN_STEP, RENDER_SCALE, Settings};
+use super::{
+    DEADZONE, DISPLAY_SCALES, FramePacing, MIC_GAIN, MIC_GAIN_STEP, RENDER_SCALE, Settings,
+};
 
 pub(super) fn render_scale<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -39,7 +41,7 @@ pub(super) fn mcp_max_actions_per_sec<'de, D: serde::Deserializer<'de>>(
 impl Settings {
     /// What every load does to settings saved by an earlier version. Idempotent.
     pub(crate) fn migrate(&mut self) {
-        self.settings_version = self.settings_version.max(3);
+        self.settings_version = self.settings_version.max(4);
         normalize_values(&mut SettingsValues(self));
     }
 }
@@ -48,8 +50,9 @@ impl Settings {
 /// [`Settings`]: folds pre-7.2 retired keys (`adaptive_bitrate`/`client_hint_bitrate`/`keep_bitrate`
 /// -> `lower_bitrate`, `experimental_packed_444` -> `prefer_yuv444`), runs one-time default
 /// transitions (`auto_reconnect`, `ui_zoom` 100% -> Auto, `mouse_mode` Capture -> Automatic, and
-/// `hide_connection_warnings` false -> true) using `settings_version`, and drops retired keys so
-/// old files load cleanly without `.bad` backups.
+/// `hide_connection_warnings` false -> true) using `settings_version`, notes a Lowest latency frame
+/// pacing that may only be the old default, and drops retired keys so old files load cleanly
+/// without `.bad` backups.
 pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_json::Value>) {
     let version = values
         .get("settings_version")
@@ -98,9 +101,28 @@ pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_js
         }
         values.insert("settings_version".to_owned(), 3.into());
     }
+    if version < 4 {
+        // Balanced replaced Lowest latency as the default on Windows. Every save wrote all
+        // settings, so a saved Lowest latency may be a choice or only the old default: it stays,
+        // and the launcher asks once.
+        if FramePacing::STANDARD != FramePacing::Latency && lowest_latency_unexplained(values) {
+            values.insert("balanced_pacing_notice".to_owned(), true.into());
+        }
+        values.insert("settings_version".to_owned(), 4.into());
+    }
     fold_sharp_color(values);
     fold_lower_bitrate(values);
     drop_retired_keys(values);
+}
+
+/// Whether the file holds Lowest latency without another setting that shows it was chosen: V-Sync
+/// off, or a Stream smoothness other than Auto (Lowest delay writes Lowest latency; the others write
+/// another pacing, so it was picked after them).
+fn lowest_latency_unexplained(values: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let text = |key: &str| values.get(key).and_then(serde_json::Value::as_str);
+    text("frame_pacing") == Some("Latency")
+        && values.get("vsync").and_then(serde_json::Value::as_bool) != Some(false)
+        && text("simple_smoothness").is_none_or(|smoothness| smoothness == "auto")
 }
 
 /// Folds the retired `experimental_packed_444` key into `prefer_yuv444` (either key true -> true).

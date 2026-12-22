@@ -23,4 +23,5 @@
     <string name="stream_hdr_pq_on_hlg_screen_host_update">Ten ekran pokazuje HDR tylko jako HLG, ale komputer wysyła HDR10 przez PyroWave, więc jasność i kolory mogą wyglądać źle. Aktualizacja aplikacji do strumieniowania na komputerze dodaje HLG w PyroWave.</string>
     <string name="stream_hdr_pq_on_hlg_screen_display_refused">Ten ekran pokazuje HDR tylko jako HLG, ale odrzucił HLG z PyroWave, więc PC wysyła HDR10, a jasność i kolory mogą wyglądać źle.</string>
     <string name="stream_hdr_pyrowave_hlg_lost">Ten ekran przyjął HLG z PyroWave przed transmisją, ale potem nie pokazał transmisji jako HLG.</string>
+    <string name="stream_hdr_motion_cover_no_dolby_vision">Dolby Vision wymaga wyłączenia opcji „Wygładzaj utracone klatki”, więc strumień używa HDR10.</string>
 </resources>

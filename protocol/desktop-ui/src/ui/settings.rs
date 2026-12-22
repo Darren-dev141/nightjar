@@ -112,6 +112,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["sdr_10bit"],
         &["native_decoders"],
         &["frame_warp"],
+        &["motion_cover"],
         &["adaptive_quality"],
         &["quality_min_short_edge"],
         &["quality_min_fps"],

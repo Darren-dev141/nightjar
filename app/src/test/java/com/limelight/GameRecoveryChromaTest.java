@@ -57,7 +57,10 @@ public class GameRecoveryChromaTest {
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void packedChromaFailureThatCannotReconnectEndsTheStreamOffTheUiThread() throws Exception {
-        Game game = recoveryGame();
+        // It showed video: a stream that waits for its first picture stays open with Reconnect (nightjar#366).
+        Game game = establishedGame();
+        // Nor does it reconnect as after a lost connection.
+        game.prefConfig.autoReconnect = false;
         // This session already runs without packed chroma, so a failure has nothing left to turn off.
         game.setIntent(new Intent().putExtra("PackedChromaOff", true));
         java.util.concurrent.CountDownLatch ended = new java.util.concurrent.CountDownLatch(1);

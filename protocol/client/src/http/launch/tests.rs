@@ -240,6 +240,37 @@ fn launch_curtain_is_asked_only_of_a_host_that_offers_it_for_a_picture() {
 }
 
 #[test]
+fn motion_cover_is_asked_only_by_a_picture_stream_of_a_host_that_offers_it() {
+    let xml = RUBYLIGHT.replace(
+        "</root>",
+        "<MotionCoverVersion>1</MotionCoverVersion></root>",
+    );
+    let offered = ServerInfo::parse(&xml, 47989).unwrap().capabilities;
+    let asked = LaunchRequest {
+        motion_cover: true,
+        ..request()
+    };
+    assert_eq!(
+        asked.query(&offered, false),
+        request()
+            .query(&offered, false)
+            .replace("&corever=1", "&rlMotionCover=1&corever=1")
+    );
+    for role in [AppRole::InputOnly, AppRole::RemoteMonitor] {
+        let launch = LaunchRequest {
+            role,
+            ..asked.clone()
+        };
+        assert!(!launch.query(&offered, false).contains("rlMotionCover"));
+    }
+    // An older host, and a player who did not turn it on.
+    for caps in [rubylight(), HostCapabilities::UNKNOWN] {
+        assert_eq!(asked.query(&caps, false), request().query(&caps, false));
+    }
+    assert!(!request().query(&offered, false).contains("rlMotionCover"));
+}
+
+#[test]
 fn party_audio_is_asked_when_serverinfo_advertises_version_even_without_native_caps() {
     let xml = RUBYLIGHT.replace("</root>", "<PartyAudioVersion>1</PartyAudioVersion></root>");
     // XML-only capabilities (matching Android preflight before `/capabilities` merge):

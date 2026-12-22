@@ -326,8 +326,7 @@ impl Streaming {
             facts,
             pacer: Pacer::with_backlog(connecting.pacing, min_interval, backlog)
                 .with_frame_pacing(settings.frame_pacing, stream_fps)
-                .with_drop_late_frames(true)
-                .with_host_frame_times(false),
+                .with_kms(crate::kms::active()),
             texture: VideoTexture::new(connecting.settings.upscaling == config::Upscaling::Bilinear, hdr_stream),
             upscaler: None,
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
@@ -377,12 +376,16 @@ impl Streaming {
             held_logged: 1,
             held_stats: phase::StatsWatch::default(),
             no_wait_present: false,
-            skipped: present::SkippedPicture::new(std::env::var("NIGHTJAR_PRESENT_HOLD_US").ok().and_then(|us| us.parse().ok()).map_or(present::REFUSED_HOLD, Duration::from_micros)),
+            reading_wait: Default::default(),
+            skipped: present::SkippedPicture::new(std::env::var("NIGHTJAR_PRESENT_HOLD_US").ok().and_then(|us| us.parse().ok()).map_or(present::REFUSED_HOLD, Duration::from_micros))
+                .with_frame_pacing(settings.frame_pacing),
             skipped_picture: None,
             uploaded_epoch: 0,
             miss_watch: present::MissWatch::default(),
             #[cfg(target_os = "linux")]
             gamescope_fifo: present::FifoWatch::default(),
+            #[cfg(target_os = "linux")]
+            grid_presents: false,
             phase_steady_windows: std::env::var("NIGHTJAR_PHASE_STEADY_WINDOWS").ok().and_then(|windows| windows.parse().ok()).unwrap_or(phase::STEADY_WINDOWS),
             scan_waits: (0, 0),
             scan_tally: scan_sync::Tally::default(),
@@ -518,6 +521,8 @@ impl Streaming {
             timing_csv: open_timing_csv(reconnect_recovery),
             #[cfg(target_os = "linux")]
             glass: wl_presentation::Glass::default(),
+            #[cfg(target_os = "linux")]
+            glass_row: crate::timing_csv::Glass::default(),
             #[cfg(target_os = "linux")]
             window_target: WindowTargetCount::default(),
             #[cfg(target_os = "linux")]

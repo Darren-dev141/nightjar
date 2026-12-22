@@ -9,8 +9,6 @@ import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
 import android.os.Build;
 
-import androidx.core.content.ContextCompat;
-
 import com.limelight.LimeLog;
 import com.limelight.preferences.PreferenceConfiguration;
 
@@ -36,13 +34,19 @@ public final class RumbleUsbPermission {
     }
 
     /** The page is in front: asks now, and for a controller plugged in while it stays there. */
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
     public void resume() {
         if (attached != null) return;
         attached = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) { askOnce(); }
         };
-        ContextCompat.registerReceiver(app, attached, new IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED),
-                ContextCompat.RECEIVER_NOT_EXPORTED);
+        // Only Android itself sends this. ContextCompat would ask for a permission of its own before Android 13.
+        IntentFilter filter = new IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            app.registerReceiver(attached, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            app.registerReceiver(attached, filter);
+        }
         askOnce();
     }
 

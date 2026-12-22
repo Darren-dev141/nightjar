@@ -149,6 +149,38 @@ fn a_disabled_queue_sends_nothing() {
     assert!(out.is_empty());
 }
 
+/// While ENet waits for the PC, moves gather behind the click they follow, never in front of it:
+/// the press and the release land where the pointer was.
+#[test]
+fn a_waiting_click_keeps_the_position_it_was_made_at() {
+    let at = |x, y| Input::Absolute {
+        x,
+        y,
+        width: 1919,
+        height: 1079,
+    };
+    let left = |down| Input::MouseButton { button: 1, down };
+    let mut q = queue(&sunshine());
+    let t0 = Instant::now();
+    q.send_mouse_position(10, 20, 1920, 1080).unwrap();
+    q.send_mouse_position(100, 50, 1920, 1080).unwrap();
+    q.send_mouse_button(1, true).unwrap();
+    q.send_mouse_position(200, 55, 1920, 1080).unwrap();
+    q.send_mouse_position(300, 60, 1920, 1080).unwrap();
+    q.send_mouse_button(1, false).unwrap();
+    q.send_mouse_position(500, 70, 1920, 1080).unwrap();
+    assert_eq!(
+        take(&mut q, t0 + MOTION_BATCHING_INTERVAL),
+        [at(100, 50), left(true), at(300, 60), left(false)],
+        "the last move still gathers"
+    );
+    q.send_mouse_position(600, 80, 1920, 1080).unwrap();
+    assert_eq!(
+        take(&mut q, t0 + MOTION_BATCHING_INTERVAL * 2),
+        [at(600, 80)]
+    );
+}
+
 #[test]
 fn absolute_motion_sends_the_latest_position() {
     let mut q = queue(&sunshine());

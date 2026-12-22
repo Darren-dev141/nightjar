@@ -360,6 +360,38 @@ impl Launcher {
         }
     }
 
+    /// Asks once whether to move to Balanced where nothing says that Lowest latency was chosen
+    /// (`Settings::balanced_pacing_notice`) and the answer changes something, once no other dialog
+    /// is open or waits. The flag stays until an answer, so a question that another dialog replaced
+    /// or a quit left open comes back. Returns whether it opened.
+    pub fn ask_balanced_pacing(&mut self) -> bool {
+        use crate::config::FramePacing;
+        // VRR is on by default and replaces the pacing where the display has it, which only a
+        // stream finds out.
+        let applies = self.settings.vsync
+            && (!self.settings.vrr || !self.tearing_supported || self.lowest_latency_paced);
+        let ask = self.settings.balanced_pacing_notice
+            && self.settings.frame_pacing == FramePacing::Latency
+            && applies
+            && !self.tv
+            && matches!(self.dialog, Dialog::None)
+            && self.queued.is_empty()
+            && matches!(self.screen, Screen::Home | Screen::Hosts);
+        if ask {
+            self.ask(Dialog::BalancedPacing);
+        }
+        ask
+    }
+
+    /// Either answer ends the question for good.
+    pub(super) fn answer_balanced_pacing(&mut self, balanced: bool, commands: &mut Vec<Command>) {
+        if balanced {
+            self.settings.frame_pacing = crate::config::FramePacing::Balanced;
+        }
+        self.settings.balanced_pacing_notice = false;
+        commands.push(Command::SaveSettings);
+    }
+
     /// The "Now playing on ..." that is open or waits, if any.
     pub fn moved_prompt(&self) -> Option<(u64, i32)> {
         std::iter::once(&self.dialog)
@@ -628,6 +660,11 @@ impl Launcher {
             }
             Dialog::Pairing { .. } => {
                 commands.push(Command::CancelPair);
+                self.close_dialog();
+            }
+            // Escape or B keeps what was set, as the button does.
+            Dialog::BalancedPacing => {
+                self.answer_balanced_pacing(false, commands);
                 self.close_dialog();
             }
             _ => self.close_dialog(),

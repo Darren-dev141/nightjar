@@ -169,7 +169,11 @@ fn each_card_stays_collapsed_until_opened_and_shows_the_value_and_legend() {
 
 #[test]
 fn a_card_opens_and_shows_the_new_value_in_the_frame_that_chose_it() {
-    let mut f = cards_page(Settings::default());
+    let start = Settings {
+        frame_pacing: FramePacing::Latency,
+        ..Settings::default()
+    };
+    let mut f = cards_page(start.clone());
     in_section(&mut f, "Display & image");
     assert!(
         !shows(&f, "Hide details") && !shows(&f, "Frames shown"),
@@ -181,11 +185,7 @@ fn a_card_opens_and_shows_the_new_value_in_the_frame_that_chose_it() {
     assert_eq!(f.l.settings.video_scaling, VideoScaling::Stretch);
     assert_eq!(card_words(&f, "Video scaling")[0], "Stretch");
     // Frame pacing: changing its choice contextualizes the preview on the same frame.
-    click_value(
-        &mut f,
-        "Frame pacing",
-        Preview::FramePacing.caption(&Settings::default()),
-    );
+    click_value(&mut f, "Frame pacing", Preview::FramePacing.caption(&start));
     click_last(&mut f, "Balanced");
     assert_eq!(f.l.settings.frame_pacing, FramePacing::Balanced);
     assert_eq!(card_words(&f, "Frame pacing")[0], "Balanced");

@@ -740,6 +740,31 @@ impl Launcher {
                     });
                 });
             }
+            Dialog::BalancedPacing => {
+                modal(ctx, "balanced-pacing", |ui| {
+                    dialog_width(ui, 440.0);
+                    dialog_title(ui, tr("Smoother motion"));
+                    ui.label(
+                        RichText::new(tr(
+                            "Balanced is now the default on new installations. Motion is more even, and the picture comes up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz).",
+                        ))
+                        .color(ON_SURFACE_VARIANT),
+                    );
+                    dialog_buttons(ui, |ui| {
+                        let balanced = primary_button(ui, "Use Balanced");
+                        let keep = quiet_button(ui, "Keep Lowest latency");
+                        // A press meant for the page behind must not add the delay.
+                        if focus_first {
+                            keep.request_focus();
+                            focused = true;
+                        }
+                        if balanced.clicked() || keep.clicked() {
+                            self.answer_balanced_pacing(balanced.clicked(), commands);
+                            close = true;
+                        }
+                    });
+                });
+            }
             _ => return false,
         }
         flow.close |= close;

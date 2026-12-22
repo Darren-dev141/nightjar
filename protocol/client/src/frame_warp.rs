@@ -13,6 +13,10 @@
 //! silent and then dropped) would leave them apart for good. So whenever the client has sent
 //! no mouse motion (or no controller packet) for [`REBASE_IDLE`], everything it sent has
 //! reached the picture, and the next tag sets the difference to zero again.
+//!
+//! The same object draws motion cover ([`crate::motion_cover`]), with Frame Warp or alone
+//! ([`FrameWarp::asking`]): a picture that stands in for a later one is moved there and, with
+//! Frame Warp on, shifted by the input the later one does not show yet.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -20,11 +24,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::frame_warp_v2::{DEFAULT_ROW, FrameWarpV2Meta, GyroAxes, RequestV2, V2, YawSource};
+use crate::motion_cover::{Cover, Placed};
 pub use rubylight_protocol::frame_warp::{
     FRAME_WARP_MASK_MESSAGE_TYPE, FRAME_WARP_MODEL_MESSAGE_TYPE, FRAME_WARP_REQUEST_MESSAGE_TYPE,
     FRAME_WARP_TAGS_MESSAGE_TYPE, FrameWarpRequest, Mask, Model, Tag, Tags,
 };
 use rubylight_protocol::frame_warp::{HELD_NONE, stick_curve};
+use rubylight_protocol::motion_cover::{MOTION_COVER_MESSAGE_TYPE, Move, Moves};
 
 /// Input idle this long has reached the picture: the next tag rebases the sums.
 pub const REBASE_IDLE: Duration = Duration::from_millis(600);
@@ -166,6 +172,8 @@ pub fn destination(at: [f32; 2], shift: [f32; 2], lens: [f32; 4]) -> Option<[f32
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Warp {
     /// How far to move the content at the picture's centre, in picture pixels (x right, y down).
+    /// For a picture that stands in for a later one, how far it moves where it moves most: it can
+    /// grow around a still centre, and this is what a presenter draws it again by.
     pub pixels: [f32; 2],
     /// The same as fractions of the picture's width and height.
     pub uv: [f32; 2],
@@ -201,6 +209,60 @@ impl Default for Warp {
     }
 }
 
+impl Warp {
+    /// The homography the shaders draw this shift with, as motion cover writes one.
+    fn as_move(&self) -> Move {
+        if !self.active {
+            return Move::STILL;
+        }
+        let ([kx, ky, h00, h11], [_, _, h01, h10]) = (self.lens, self.v2);
+        Move([h00, h01, -self.uv[0], h10, h11, -self.uv[1], kx, ky])
+    }
+
+    /// This shift of a later picture, drawn with one that is moved on to it (`placed`). `row` is
+    /// the shader row and `size` the picture's.
+    fn on(self, placed: &Placed, row: [f32; 4], size: (u16, u16)) -> Self {
+        // Too far together: the cover alone.
+        let whole = self.as_move().then(&placed.by).unwrap_or(placed.by);
+        if whole == Move::STILL {
+            return Self {
+                armed: self.armed,
+                ..Self::default()
+            };
+        }
+        let [h00, h01, x, h10, h11, y, kx, ky] = whole.0;
+        // The shaders skip a picture whose centre does not move, but one can grow around it.
+        let x = if (x, y, h01, h10) == (0.0, 0.0, 0.0, 0.0) {
+            1e-6
+        } else {
+            x
+        };
+        let size = [f32::from(size.0), f32::from(size.1)];
+        let pixels = [
+            [0.0, 0.0],
+            [-0.5, -0.5],
+            [0.5, -0.5],
+            [-0.5, 0.5],
+            [0.5, 0.5],
+        ]
+        .map(|p| {
+            let from = whole.apply(p);
+            [(p[0] - from[0]) * size[0], (p[1] - from[1]) * size[1]]
+        })
+        .into_iter()
+        .max_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])))
+        .unwrap_or_default();
+        Self {
+            pixels,
+            uv: [-x, -y],
+            lens: [kx, ky, h00, h11],
+            active: true,
+            v2: [row[0], row[1], h01, h10],
+            ..self
+        }
+    }
+}
+
 /// What the statistics overlay shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Status {
@@ -218,6 +280,10 @@ pub struct Status {
     pub mask_cells: usize,
     /// The confidence envelope, the host's latest meta and the gyro packets counted.
     pub v2: crate::frame_warp_v2::Status,
+    /// Whether the stream runs Frame Warp: with motion cover alone, all of the above is empty.
+    pub warps: bool,
+    /// Motion cover's counts, while the stream runs it.
+    pub cover: Option<crate::motion_cover::Status>,
 }
 
 /// Frame Warp for one stream (see the module documentation).
@@ -243,6 +309,12 @@ pub struct FrameWarp {
     stick_deadzone: AtomicU32,
     /// Configured stream frame rate in Hz (`f32` bits; 0 when unknown), preserved across resets.
     fps: AtomicU32,
+    /// Whether the stream asks for Frame Warp, and for motion cover.
+    warps: AtomicBool,
+    covers: AtomicBool,
+    cover: Mutex<Cover>,
+    /// The stream's picture, width in the high half and height in the low.
+    picture: AtomicU32,
 }
 
 impl FrameWarp {
@@ -250,6 +322,17 @@ impl FrameWarp {
     /// masks up to `mask_max_width` cells wide (0 for none, as a presenter that cannot draw
     /// them asks).
     pub fn new(controller: Option<u8>, mask_max_width: u16) -> Arc<Self> {
+        Self::asking(controller, mask_max_width, true, false)
+    }
+
+    /// [`Self::new`] for a stream that asks for Frame Warp (`warps`), motion cover (`covers`) or
+    /// both.
+    pub fn asking(
+        controller: Option<u8>,
+        mask_max_width: u16,
+        warps: bool,
+        covers: bool,
+    ) -> Arc<Self> {
         Arc::new(Self {
             epoch: Instant::now(),
             controller: std::sync::atomic::AtomicU8::new(controller.unwrap_or(u8::MAX)),
@@ -263,7 +346,100 @@ impl FrameWarp {
             stick: AtomicU32::new(0),
             stick_deadzone: AtomicU32::new(0.0f32.to_bits()),
             fps: AtomicU32::new(0),
+            warps: AtomicBool::new(warps),
+            covers: AtomicBool::new(covers),
+            cover: Mutex::new(Cover::default()),
+            picture: AtomicU32::new(0),
         })
+    }
+
+    /// Whether the stream asks for Frame Warp.
+    pub fn warps(&self) -> bool {
+        self.warps.load(Ordering::Acquire)
+    }
+
+    /// Whether the stream asks for motion cover.
+    pub fn covers(&self) -> bool {
+        self.covers.load(Ordering::Acquire)
+    }
+
+    /// Gives up what a host that lists the control messages `ids` does not offer; whether
+    /// anything is left.
+    pub fn keep_offered(&self, ids: &[u16]) -> bool {
+        for (asks, id) in [
+            (&self.warps, FRAME_WARP_REQUEST_MESSAGE_TYPE),
+            (&self.covers, MOTION_COVER_MESSAGE_TYPE),
+        ] {
+            if !ids.contains(&id) {
+                asks.store(false, Ordering::Release);
+            }
+        }
+        self.warps() || self.covers()
+    }
+
+    /// The time from one picture to the next.
+    pub fn period_us(&self) -> u64 {
+        self.cover().period_us()
+    }
+
+    /// The size of the stream's picture.
+    pub fn set_picture(&self, width: u16, height: u16) {
+        self.picture.store(
+            (u32::from(width) << 16) | u32::from(height),
+            Ordering::Release,
+        );
+    }
+
+    fn cover(&self) -> MutexGuard<'_, Cover> {
+        self.cover.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The host's message about how the pictures moved (0x5559).
+    pub fn on_moves(&self, moves: &Moves) {
+        self.on_moves_at(moves, Instant::now());
+    }
+
+    /// [`Self::on_moves`] for a message that arrived at `at`.
+    pub fn on_moves_at(&self, moves: &Moves, at: Instant) {
+        self.cover().on_moves(moves, self.us(at));
+    }
+
+    /// Whether the picture on the screen may still have to stand in for a later one: worth a look
+    /// ([`Self::peek_at`]) at every refresh.
+    pub fn cover_watches(&self) -> bool {
+        self.covers() && self.cover().watches(self.us(Instant::now()))
+    }
+
+    /// How long after a picture motion cover can move it on ([`Cover::longest_us`]).
+    pub fn longest_cover_us(&self) -> u64 {
+        self.cover().longest_us()
+    }
+
+    /// The shift of `frame` at `now`: its own, or for a picture that is overdue the one of the
+    /// picture it stands in for.
+    fn look(&self, frame: u32, now: u64, drawn: bool) -> Warp {
+        let covers = self.covers();
+        let placed = covers
+            .then(|| self.cover().place(frame, now, drawn))
+            .flatten();
+        let target = placed.map_or(frame, |placed| placed.target);
+        let mut predictor = self.predictor();
+        let mut warp = if drawn {
+            predictor.warp(target, now)
+        } else {
+            predictor.peek(target, now)
+        };
+        warp.armed |= covers;
+        let Some(placed) = placed else { return warp };
+        warp.mask_generation = predictor.mask_generation;
+        let row = predictor.v2.row_with_cross(target, [0.0, 0.0]);
+        let packed = self.picture.load(Ordering::Acquire);
+        let size = match predictor.model {
+            _ if packed != 0 => ((packed >> 16) as u16, packed as u16),
+            Some(model) => (model.picture_width, model.picture_height),
+            None => (1920, 1080),
+        };
+        warp.on(&placed, row, size)
     }
 
     fn tracked_controller(&self) -> Option<u8> {
@@ -289,6 +465,7 @@ impl FrameWarp {
         if fps.is_finite() && fps > 0.0 {
             self.fps.store(fps.to_bits(), Ordering::Release);
             self.predictor().set_fps(fps);
+            self.cover().set_fps(fps);
         }
     }
 
@@ -458,8 +635,7 @@ impl FrameWarp {
 
     /// The shift for picture `frame` drawn at `at`.
     pub fn warp_at(&self, frame: u32, at: Instant) -> Warp {
-        let now = self.us(at);
-        self.predictor().warp(frame, now)
+        self.look(frame, self.us(at), true)
     }
 
     /// The shift picture `frame` would get if drawn now, without counting it in the
@@ -475,8 +651,7 @@ impl FrameWarp {
 
     /// [`FrameWarp::peek`] at `at`.
     pub fn peek_at(&self, frame: u32, at: Instant) -> Warp {
-        let now = self.us(at);
-        self.predictor().peek(frame, now)
+        self.look(frame, self.us(at), false)
     }
 
     /// The HUD mask when its generation is not `known` (`None` asks for whatever there is).
@@ -489,7 +664,11 @@ impl FrameWarp {
 
     pub fn status(&self) -> Status {
         let now = self.us(Instant::now());
-        self.predictor().status(now)
+        Status {
+            warps: self.warps(),
+            cover: self.covers().then(|| self.cover().status()),
+            ..self.predictor().status(now)
+        }
     }
 }
 
@@ -1067,6 +1246,8 @@ impl Predictor {
             untagged: self.untagged,
             mask_cells: self.mask_cells,
             v2: self.v2.status(),
+            warps: true,
+            cover: None,
         }
     }
 }

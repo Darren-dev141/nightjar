@@ -210,6 +210,68 @@ impl SourceHysteresis {
     }
 }
 
+/// The longest wait before a display clock that stopped answering is opened again, µs.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const CLOCK_RETRY_MAX_US: u64 = 64_000_000;
+
+/// A display clock kept open for the display `K`. One that has answered there and then fails is
+/// opened again `STATS_RETRY_US` later, and each time it still fails after twice the wait: the
+/// screen may be asleep. To open it reads every graphics card and its outputs, so a clock that never
+/// answered on the display is left alone.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) struct Reopened<K, T> {
+    display: Option<K>,
+    clock: Option<T>,
+    /// How long to wait after a failure, once the clock has answered, µs.
+    wait_us: Option<u64>,
+    /// When a clock that failed is opened again (session clock, µs).
+    retry_us: Option<u64>,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+impl<K: PartialEq, T> Reopened<K, T> {
+    pub(crate) const NONE: Self = Self {
+        display: None,
+        clock: None,
+        wait_us: None,
+        retry_us: None,
+    };
+
+    pub(crate) fn get(
+        &mut self,
+        display: K,
+        now_us: u64,
+        open: impl FnOnce() -> Option<T>,
+    ) -> Option<&T> {
+        if self.display.as_ref() != Some(&display) {
+            *self = Self {
+                display: Some(display),
+                clock: open(),
+                ..Self::NONE
+            };
+        } else if self.retry_us.is_some_and(|at| now_us >= at) {
+            self.retry_us = None;
+            self.clock = open();
+            if self.clock.is_none() {
+                self.failed(now_us);
+            }
+        }
+        self.clock.as_ref()
+    }
+
+    pub(crate) fn answered(&mut self) {
+        self.wait_us = Some(super::STATS_RETRY_US);
+    }
+
+    pub(crate) fn failed(&mut self, now_us: u64) {
+        self.clock = None;
+        if let Some(wait_us) = &mut self.wait_us {
+            self.retry_us = Some(now_us + *wait_us);
+            *wait_us = (*wait_us * 2).min(CLOCK_RETRY_MAX_US);
+        }
+    }
+}
+
 /// Exact whitespace-delimited extension token check (matching `dmabuf.rs`).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn has_extension(extensions: &str, name: &str) -> bool {
@@ -327,8 +389,8 @@ mod os {
     use sdl3_sys::everything::*;
 
     use super::{
-        EGL_STALE_GRACE_US, EglSwapTracker, SourceHysteresis, TimingSource, choose_period_ns,
-        drm_period_ns, has_extension, monotonic_ns_age_us, monotonic_ust_age_us,
+        EGL_STALE_GRACE_US, EglSwapTracker, Reopened, SourceHysteresis, TimingSource,
+        choose_period_ns, drm_period_ns, has_extension, monotonic_ns_age_us, monotonic_ust_age_us,
         monotonic_ust_age_within_us, rate_period_ns,
     };
 
@@ -395,15 +457,10 @@ mod os {
         refresh_hz: f64,
     }
 
-    struct DrmCache {
-        key: Option<DisplayKey>,
-        vblank: Option<DrmVblank>,
-    }
-
     thread_local! {
         static EGL_CACHE: RefCell<Option<(usize, Option<EglProcs>)>> = const { RefCell::new(None) };
         static GLX_CACHE: RefCell<Option<Option<GlxProcs>>> = const { RefCell::new(None) };
-        static DRM_CACHE: RefCell<DrmCache> = const { RefCell::new(DrmCache { key: None, vblank: None }) };
+        static DRM_CACHE: RefCell<Reopened<DisplayKey, DrmVblank>> = const { RefCell::new(Reopened::NONE) };
         static SWAP_TRACKER: RefCell<EglSwapTracker> = RefCell::new(EglSwapTracker::default());
         static SOURCE_HYSTERESIS: RefCell<SourceHysteresis> = RefCell::new(SourceHysteresis::default());
     }
@@ -632,41 +689,35 @@ mod os {
         };
         DRM_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
-            if cache.key != Some(key) {
-                cache.key = Some(key);
-                cache.vblank = super::super::super::drm_vrr::outputs()
-                    .ok()
-                    .and_then(|outputs| {
-                        let output = super::super::super::drm_vrr::select_for_vblank(
-                            &outputs,
-                            &display,
-                            crate::handheld::gamescope(),
-                        )
-                        .ok()?;
-                        let file = super::super::super::drm_vrr::open_card_non_master(&output.card)
-                            .ok()?;
-                        Some(DrmVblank {
-                            file,
-                            crtc_id: output.crtc_id,
-                            refresh_hz: output.refresh_hz,
-                        })
-                    });
-            }
-            let vblank = cache.vblank.as_ref()?;
-            let seq = match query_crtc_sequence(&vblank.file, vblank.crtc_id) {
-                Ok(seq) => seq,
-                Err(_) => {
-                    // Drop the cached handle on hard ioctl errors so we don't retry every frame.
-                    cache.vblank = None;
-                    return None;
-                }
+            let now_us = nightjar_core::session::now_us();
+            let vblank = cache.get(key, now_us, || {
+                let outputs = super::super::super::drm_vrr::outputs().ok()?;
+                let output = super::super::super::drm_vrr::select_for_vblank(
+                    &outputs,
+                    &display,
+                    crate::handheld::gamescope(),
+                )
+                .ok()?;
+                let file = super::super::super::drm_vrr::open_card_non_master(&output.card).ok()?;
+                Some(DrmVblank {
+                    file,
+                    crtc_id: output.crtc_id,
+                    refresh_hz: output.refresh_hz,
+                })
+            })?;
+            let vblank_hz = vblank.refresh_hz as f32;
+            let Ok(seq) = query_crtc_sequence(&vblank.file, vblank.crtc_id) else {
+                // Not asked again for every picture after a hard error, but after a while.
+                cache.failed(now_us);
+                return None;
             };
+            cache.answered();
             if seq.active == 0 {
                 return None;
             }
             let now_ns = clock_monotonic_ns()?;
             let age_us = monotonic_ns_age_us(now_ns, seq.sequence_ns)?;
-            let period_ns = drm_period_ns(vblank.refresh_hz as f32, refresh_hz)?;
+            let period_ns = drm_period_ns(vblank_hz, refresh_hz)?;
             Some((nightjar_core::session::now_us() as i64 - age_us, period_ns))
         })
     }
@@ -741,11 +792,7 @@ mod os {
 
     pub fn reset_display_timing() {
         clear_frame_egl_sync();
-        DRM_CACHE.with(|cache| {
-            let mut cache = cache.borrow_mut();
-            cache.key = None;
-            cache.vblank = None;
-        });
+        DRM_CACHE.with(|cache| *cache.borrow_mut() = Reopened::NONE);
         EGL_CACHE.with(|cache| *cache.borrow_mut() = None);
         SWAP_TRACKER.with(|tracker| tracker.borrow_mut().reset());
         SOURCE_HYSTERESIS.with(|h| h.borrow_mut().reset());

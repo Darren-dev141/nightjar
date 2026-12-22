@@ -53,6 +53,8 @@ public class StreamConfiguration {
     // The video FEC to ask a PC that lets the client choose; null sends nothing.
     private FecChoice fecChoice;
     private boolean hdrStaticOnly;
+    private boolean frameWarp;
+    private boolean motionCover;
     private boolean rateChange;
     private HdrBrightness displayLuminance;
     private HdrCalibrationStore.Volume hdrCalibration;
@@ -185,6 +187,13 @@ public class StreamConfiguration {
         /** "HDR10 only": asks a PC that can for a stream without HDR10+ and HDR Vivid. */
         public StreamConfiguration.Builder setHdrStaticOnly(boolean staticOnly) {
             config.hdrStaticOnly = staticOnly;
+            return this;
+        }
+
+        /** Frame Warp and "Smooth over lost frames": what draws the picture moved, with a PC that offers it. */
+        public StreamConfiguration.Builder setMovedPicture(boolean frameWarp, boolean motionCover) {
+            config.frameWarp = frameWarp;
+            config.motionCover = motionCover;
             return this;
         }
 
@@ -388,6 +397,15 @@ public class StreamConfiguration {
 
     public boolean getHdrStaticOnly() {
         return hdrStaticOnly;
+    }
+
+    public boolean getMotionCover() {
+        return motionCover;
+    }
+
+    /** Whether the picture will be drawn moved, by a PC that offers Frame Warp and motion cover as given. */
+    public boolean movesPicture(boolean frameWarpOffered, boolean motionCoverOffered) {
+        return (frameWarp && frameWarpOffered) || (motionCover && motionCoverOffered);
     }
 
     public FecChoice getFecChoice() {
