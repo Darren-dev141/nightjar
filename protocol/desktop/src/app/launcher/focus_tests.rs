@@ -62,6 +62,20 @@ fn unfocused_launcher_rejects_mouse_and_trackpad_clicks_before_same_batch_gain()
     );
 }
 
+/// The player reads the list beside another window and turns the wheel over it.
+#[test]
+fn an_unfocused_launcher_still_scrolls_under_the_pointer() {
+    let mut gui = Gui::new();
+    dispatch(&mut gui, SDL_EVENT_WINDOW_FOCUS_LOST);
+    dispatch(&mut gui, SDL_EVENT_MOUSE_WHEEL);
+    assert!(!gui.window_focused());
+    assert!(
+        gui.take_events()
+            .iter()
+            .any(|e| matches!(e, egui::Event::MouseWheel { .. }))
+    );
+}
+
 #[test]
 fn launcher_focus_cancels_queued_keys_until_gain() {
     let mut gui = Gui::new();

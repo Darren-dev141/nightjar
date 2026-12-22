@@ -15,7 +15,8 @@ pub(crate) use helpers::{
 };
 use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motion};
 
-/// Dispatch focus before launcher shortcuts and the normal egui fallback.
+/// Dispatch focus before launcher shortcuts and the normal egui fallback. The wheel turns the window
+/// under the pointer, focused or not, as every desktop does.
 fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
     // SAFETY: the type is the common SDL event discriminant.
     match SDL_EventType(unsafe { event.r#type }) {
@@ -29,7 +30,6 @@ fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
         | SDL_EVENT_TEXT_EDITING
         | SDL_EVENT_MOUSE_BUTTON_DOWN
         | SDL_EVENT_MOUSE_BUTTON_UP
-        | SDL_EVENT_MOUSE_WHEEL
         | SDL_EVENT_FINGER_DOWN
         | SDL_EVENT_FINGER_MOTION
         | SDL_EVENT_FINGER_UP
