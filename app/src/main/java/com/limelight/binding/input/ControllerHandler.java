@@ -312,11 +312,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     @Override public synchronized void onInputDeviceAdded(int deviceId) { slots.onInputDeviceAdded(deviceId); }
-    @Override public synchronized void onInputDeviceRemoved(int deviceId) {
-        heldRemoteKeys.remove(deviceId);
-        remoteKeyHeld = heldRemoteKeys.size() != 0;
-        slots.onInputDeviceRemoved(deviceId);
-    }
+    // heldRemoteKeys stays: Android cancels a gone remote's held keys after this, and those releases must still
+    // reach the PC. One that never comes changes no later device's keys: Android gives each a new number.
+    @Override public synchronized void onInputDeviceRemoved(int deviceId) { slots.onInputDeviceRemoved(deviceId); }
     @Override public synchronized void onInputDeviceChanged(int deviceId) { slots.onInputDeviceChanged(deviceId); }
 
     public synchronized void setPresenceListener(PresenceListener listener) {

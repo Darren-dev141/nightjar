@@ -223,6 +223,38 @@ public class GameRemoteControlTest {
         } finally { controller.destroy(); }
     }
 
+    /** Android tells of the removal first and cancels the held keys afterwards, then without a device. */
+    @Test public void remoteThatDisconnectsWithAKeyHeldStillReleasesItOnThePc() {
+        InputDevice remote = gamepadDevice(InputDevice.SOURCE_DPAD | InputDevice.SOURCE_GAMEPAD);
+        ReflectionHelpers.setField(remote, "mIsExternal", true);
+        InputManager im = (InputManager) RuntimeEnvironment.getApplication().getSystemService(Context.INPUT_SERVICE);
+        Shadows.shadowOf(im).addInputDeviceKeys(remote.getId(), new int[] {
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN});
+        RecordingConnection connection = new RecordingConnection();
+        RemoteGame game = game(connection);
+        PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
+        prefs.multiController = true;
+        ControllerHandler controller = new ControllerHandler(game, connection, null, prefs);
+        ReflectionHelpers.setField(game, "controllerHandler", controller);
+        int source = InputDevice.SOURCE_KEYBOARD | InputDevice.SOURCE_DPAD | InputDevice.SOURCE_GAMEPAD;
+        try {
+            assertTrue(game.handleKeyDown(event(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER,
+                    remote.getId(), source)));
+            controller.onInputDeviceRemoved(remote.getId());
+            attached = null;
+            // While that release is out, the same key of another device keeps its own way.
+            assertFalse(controller.routeAsRemoteKey(event(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER,
+                    remote.getId() + 1, source)));
+            assertTrue(game.handleKeyUp(event(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER,
+                    remote.getId(), source)));
+            assertEquals(java.util.Arrays.asList("13:" + KeyboardPacket.KEY_DOWN, "13:" + KeyboardPacket.KEY_UP),
+                    connection.keys);
+            assertFalse("nothing stays behind", controller.routeAsRemoteKey(event(KeyEvent.ACTION_UP,
+                    KeyEvent.KEYCODE_DPAD_CENTER, remote.getId(), source)));
+        } finally { controller.destroy(); }
+    }
+
     @Test public void missingDeviceStillUsesRemoteSourceForLocalMenus() {
         RemoteGame game = game(new RecordingConnection());
         assertTrue(game.handleKeyDown(event(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, -123, InputDevice.SOURCE_DPAD)));
