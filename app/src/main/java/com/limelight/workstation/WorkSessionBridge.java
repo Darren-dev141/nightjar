@@ -378,6 +378,11 @@ public interface WorkSessionBridge {
         return false;
     }
 
+    /** Whether Work goes on without a window. The next one that opens shows by itself. */
+    default boolean isNoWindowOpen() {
+        return false;
+    }
+
     /** True when a negotiated {@code RWBN} kind 5/6 video receiver is active. */
     default boolean isVideoLive() {
         return false;

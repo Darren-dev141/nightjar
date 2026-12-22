@@ -15,7 +15,7 @@ use rand_core::{OsRng, RngCore};
 use rubylight_native_api::workspace::{Application, Topology};
 use rubylight_wire::work_video::{END_LEN, PACKET_SIZE, Stream, is_end_of_track};
 pub use rubylight_wire::work_video::{Error, Invitation, Request, Track, end_of_track};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -24,11 +24,15 @@ const KEYFRAME_REQUEST_MIN: Duration = Duration::from_secs(1);
 const KEYFRAME_REQUEST_MAX: Duration = Duration::from_secs(30);
 /// A window that the host stops again within this time after it came back keeps failing.
 const WINDOW_KEEPS_FAILING: Duration = Duration::from_secs(120);
+/// A program often closes its splash window a moment before its main window opens.
+const LAST_WINDOW_SETTLE: Duration = Duration::from_millis(250);
+/// How often to ask for a window while none is open.
+const NO_WINDOW_RETRY: Duration = Duration::from_secs(1);
 
 /// How long to wait after a keyframe request sent `now`, or `None` while the last one
 /// still has to wait. A request briefly releases input in every window, so a window that
 /// fails again right after its fresh keyframe is asked for less and less often.
-pub fn next_keyframe_wait(last: Option<(Instant, Duration)>, now: Instant) -> Option<Duration> {
+fn next_keyframe_wait(last: Option<(Instant, Duration)>, now: Instant) -> Option<Duration> {
     let Some((at, wait)) = last else {
         return Some(KEYFRAME_REQUEST_MIN);
     };
@@ -42,41 +46,115 @@ pub fn next_keyframe_wait(last: Option<(Instant, Duration)>, now: Instant) -> Op
     }
 }
 
-/// Tells a window that keeps failing from one that was closed or resized.
+/// Follows the windows that the host stopped and says when to ask for a new layout. Work
+/// goes on without any window, and the next one that opens shows by itself.
 #[derive(Default)]
-pub struct EndedWindows(Option<EndedWindow>);
+pub struct LayoutRenewal {
+    /// Windows of the current layout that the host stopped.
+    ended: BTreeSet<SurfaceKey>,
+    last_end: Option<WindowEnd>,
+    /// The only window stopped again. Whether it was closed shows with the next layout.
+    maybe_failing: bool,
+    /// Time of the last request and the wait after it.
+    asked: Option<(Instant, Duration)>,
+    not_before: Option<Instant>,
+    no_window: bool,
+}
 
-/// The last window that the host stopped.
-struct EndedWindow {
+/// When the host last stopped a window.
+struct WindowEnd {
     at: Instant,
-    /// The layout it was in, and how many windows that had.
-    layout: u64,
+    /// How many windows the layout had.
     windows: usize,
     reported: bool,
 }
 
-impl EndedWindows {
-    /// Note that the host stopped a window of this layout. A closed window is gone from
-    /// the next one, and any other comes back. True if one came back and stopped again
+impl LayoutRenewal {
+    /// Note that the host stopped a window of the current layout. A closed window is gone
+    /// from the next one, and any other comes back. True if one came back and stopped again
     /// and the player hasn't heard of it yet.
     #[must_use]
-    pub fn note(&mut self, layout: u64, windows: usize, now: Instant) -> bool {
-        let last = self.0.as_ref();
-        if last.is_some_and(|last| last.layout == layout) {
+    pub fn window_ended(
+        &mut self,
+        window: SurfaceKey,
+        controller: &WindowController,
+        now: Instant,
+    ) -> bool {
+        let another_ended = !self.ended.is_empty();
+        self.ended.insert(window);
+        let none_left = self.none_left(controller);
+        if none_left {
+            self.not_before = Some(now + LAST_WINDOW_SETTLE);
+        }
+        if another_ended {
             return false;
         }
-        let failing = last.filter(|last| {
+        let windows = controller
+            .snapshot()
+            .map_or(0, |layout| layout.surfaces.len());
+        let failing = self.last_end.as_ref().filter(|last| {
             last.windows == windows && now.saturating_duration_since(last.at) < WINDOW_KEEPS_FAILING
         });
         let tell = failing.is_some_and(|last| !last.reported);
-        let reported = failing.is_some();
-        self.0 = Some(EndedWindow {
+        self.last_end = Some(WindowEnd {
             at: now,
-            layout,
             windows,
-            reported,
+            reported: failing.is_some(),
         });
-        tell
+        self.maybe_failing = tell && none_left;
+        tell && !none_left
+    }
+
+    /// The host sent a new layout. True if the player has to hear that its only window
+    /// keeps failing.
+    #[must_use]
+    pub fn accepted(&mut self) -> bool {
+        self.ended.clear();
+        self.not_before = None;
+        self.no_window = false;
+        std::mem::take(&mut self.maybe_failing)
+    }
+
+    /// The host refused a layout. True if no window is left, so Work waits for one.
+    pub fn refused(&mut self, controller: &WindowController, now: Instant) -> bool {
+        self.no_window = self.none_left(controller);
+        if self.no_window {
+            self.not_before = Some(now + NO_WINDOW_RETRY);
+            // It was closed, so the next one is another window.
+            self.last_end = None;
+            self.maybe_failing = false;
+        }
+        self.no_window
+    }
+
+    /// Whether the host has no window to show.
+    pub fn no_window(&self) -> bool {
+        self.no_window
+    }
+
+    /// Whether to ask for a layout or keyframe now. True counts as a request.
+    pub fn ask(&mut self, now: Instant) -> bool {
+        if self.not_before.is_some_and(|at| now < at) {
+            return false;
+        }
+        if self.no_window {
+            self.not_before = Some(now + NO_WINDOW_RETRY);
+            return true;
+        }
+        let Some(wait) = next_keyframe_wait(self.asked, now) else {
+            return false;
+        };
+        self.asked = Some((now, wait));
+        true
+    }
+
+    fn none_left(&self, controller: &WindowController) -> bool {
+        controller.snapshot().is_none_or(|layout| {
+            layout
+                .surfaces
+                .iter()
+                .all(|surface| self.ended.contains(&surface.key))
+        })
     }
 }
 
@@ -774,20 +852,107 @@ mod tests {
     }
 
     #[test]
+    fn keyframe_requests_slow_down_while_a_window_keeps_failing() {
+        let start = Instant::now();
+        let after = |secs| start + Duration::from_secs(secs);
+        let secs = |n| Some(Duration::from_secs(n));
+        assert_eq!(next_keyframe_wait(None, start), secs(1));
+        let mut last = (start, Duration::from_secs(1));
+        let early = last.0 + last.1 - Duration::from_millis(1);
+        assert_eq!(next_keyframe_wait(Some(last), early), None);
+        for (at, wait) in [(1, 2), (3, 4), (7, 8), (15, 16), (31, 30), (61, 30)] {
+            assert_eq!(next_keyframe_wait(Some(last), after(at)), secs(wait));
+            last = (after(at), Duration::from_secs(wait));
+        }
+        // A failure long after the last request starts over.
+        assert_eq!(next_keyframe_wait(Some(last), after(61 + 120)), secs(1));
+    }
+
+    fn shown(window: u64) -> SurfaceKey {
+        SurfaceKey::new(WindowId::new(window), Incarnation::new(1))
+    }
+
+    #[test]
     fn only_a_window_that_comes_back_and_stops_again_is_reported_and_once() {
         let start = Instant::now();
         let after = |secs| start + Duration::from_secs(secs);
-        let mut ended = EndedWindows::default();
-        assert!(!ended.note(1, 2, start));
+        let (mut controller, stamp) = attached();
+        let mut renewal = LayoutRenewal::default();
+        let three = [track(10), track(20), track(30)];
+        let two = [track(10), track(20)];
+        let _first = accept_tracks(&mut controller, stamp, 1, &three);
+        assert!(!renewal.window_ended(shown(10), &controller, start));
         assert!(
-            !ended.note(1, 2, after(1)),
+            !renewal.window_ended(shown(20), &controller, after(1)),
             "the other window of one layout"
         );
-        assert!(!ended.note(2, 1, after(2)), "the closed window is gone");
-        assert!(ended.note(3, 1, after(3)), "this one came back");
-        assert!(!ended.note(4, 1, after(5)), "the player knows");
-        assert!(!ended.note(5, 1, after(200)), "it held for a while");
-        assert!(ended.note(6, 1, after(201)));
+        let mut round = |revision, at| {
+            let _layout = accept_tracks(&mut controller, stamp, revision, &two);
+            assert!(!renewal.accepted(), "another window is open");
+            renewal.window_ended(shown(10), &controller, after(at))
+        };
+        assert!(!round(2, 2), "the closed window is gone");
+        assert!(round(3, 3), "this one came back");
+        assert!(!round(4, 5), "the player knows");
+        assert!(!round(5, 200), "it held for a while");
+        assert!(round(6, 201));
+    }
+
+    #[test]
+    fn the_only_window_is_reported_when_it_comes_back_and_not_when_it_was_closed() {
+        let now = Instant::now();
+        let (mut controller, stamp) = attached();
+        let only = [track(10)];
+        let mut renewal = LayoutRenewal::default();
+        let _splash = accept_tracks(&mut controller, stamp, 1, &only);
+        assert!(!renewal.window_ended(shown(10), &controller, now));
+        let _main = accept_tracks(&mut controller, stamp, 2, &only);
+        assert!(!renewal.accepted());
+        assert!(!renewal.window_ended(shown(10), &controller, now));
+        // Closed: nothing is said, and the next window starts afresh.
+        assert!(renewal.refused(&controller, now));
+        let _next = accept_tracks(&mut controller, stamp, 3, &only);
+        assert!(!renewal.accepted());
+        assert!(!renewal.window_ended(shown(10), &controller, now));
+        // It came back and stopped again.
+        let _back = accept_tracks(&mut controller, stamp, 4, &only);
+        assert!(!renewal.accepted());
+        assert!(!renewal.window_ended(shown(10), &controller, now));
+        let _again = accept_tracks(&mut controller, stamp, 5, &only);
+        assert!(renewal.accepted());
+    }
+
+    #[test]
+    fn work_without_a_window_waits_for_the_next_one() {
+        let start = Instant::now();
+        let (mut controller, stamp) = attached();
+        let two = [track(10), track(20)];
+        let _video = accept_tracks(&mut controller, stamp, 1, &two);
+        let mut renewal = LayoutRenewal::default();
+
+        // With another window left, ask at once and then less and less often.
+        let _ = renewal.window_ended(shown(10), &controller, start);
+        assert!(renewal.ask(start) && !renewal.ask(start));
+        assert!(!renewal.refused(&controller, start) && !renewal.no_window());
+        assert!(!renewal.ask(start) && renewal.ask(start + KEYFRAME_REQUEST_MIN));
+
+        // The last one gets a moment. Nothing says yet that no window is open.
+        let last = start + Duration::from_secs(60);
+        let _ = renewal.window_ended(shown(20), &controller, last);
+        assert!(!renewal.ask(last) && !renewal.no_window());
+        assert!(renewal.ask(last + LAST_WINDOW_SETTLE));
+
+        // Without any window keep asking at a steady pace.
+        let mut now = last + LAST_WINDOW_SETTLE;
+        for _ in 0..50 {
+            assert!(renewal.refused(&controller, now) && renewal.no_window());
+            assert!(!renewal.ask(now));
+            now += NO_WINDOW_RETRY;
+            assert!(renewal.ask(now));
+        }
+        let _video = accept_tracks(&mut controller, stamp, 2, &[track(30)]);
+        assert!(!renewal.accepted() && !renewal.no_window());
+        assert!(!renewal.refused(&controller, now), "a window is open");
     }
 
     #[test]
