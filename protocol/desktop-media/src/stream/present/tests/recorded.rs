@@ -326,6 +326,19 @@ fn balanced_is_evener_than_lowest_latency_for_at_most_2_5_ms() {
     }
 }
 
+/// Where Windows shows a borderless window directly, Lowest latency makes an earlier refresh while
+/// Balanced keeps to the composed desktop's deadline: still the evener one, for up to 8 ms more.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn balanced_takes_up_to_8_ms_longer_where_nothing_composes() {
+    for (fps, more_us) in [(60, 8_500), (120, 4_500), (240, 3_000)] {
+        let [latency, balanced] = [FramePacing::Latency, FramePacing::Balanced]
+            .map(|pacing| at_the_displays_rate(without_waiting, pacing, fps, 1_500));
+        assert!(balanced.badly_timed * 4 <= latency.badly_timed * 3);
+        assert!(balanced.mean_delay_us() <= latency.mean_delay_us() + more_us);
+    }
+}
+
 /// On a display faster than the stream one late picture does not hold the ones after it back:
 /// Balanced takes at most a millisecond longer than Lowest latency.
 #[cfg(not(target_vendor = "apple"))]
