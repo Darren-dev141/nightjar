@@ -154,11 +154,14 @@ fn auto_uses_the_clients_default_pacing_and_lowest_delay_never_does() {
             &capabilities,
         );
         assert_eq!(lowest.pacing, Pacing::Latency);
-        // A kept Lowest latency under Auto is no longer Auto's own.
+        // A Lowest latency kept from before still reads as Auto; any other pacing is Custom.
         let auto_shown = recommended(&capabilities);
         let mut current = current_of(auto_shown, &capabilities);
-        assert!(chosen(&current, &capabilities).is_some());
+        let shown = chosen(&current, &capabilities);
+        assert!(shown.is_some());
         current.pacing = Some(Pacing::Latency);
+        assert_eq!(chosen(&current, &capabilities), shown);
+        current.pacing = Some(Pacing::Smoothest);
         assert_eq!(chosen(&current, &capabilities), None);
     }
 }
@@ -310,6 +313,7 @@ fn picture_quality_never_forces_a_codec_the_pc_may_not_send() {
             av1: Some(false),
             ..hdr_device().host
         },
+        ..Capabilities::default()
     };
     for capabilities in [hdr_device(), hevc_only, plain_device()] {
         for picture in Picture::ALL {

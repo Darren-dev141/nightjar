@@ -449,7 +449,7 @@ pub(crate) fn simple_row_custom(
         picture: s.simple_picture,
         hdr: simple_effective_hdr(s),
     };
-    let wanted = simple::values(stored, caps);
+    let wanted = simple::values_beside(stored, caps, current.pacing);
     match row {
         SimpleRow::Smoothness => {
             current.pacing != Some(wanted.pacing)

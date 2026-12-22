@@ -437,12 +437,26 @@ pub fn values(choices: Choices, capabilities: &Capabilities) -> Values {
     }
 }
 
+/// The values to compare settings with `pacing` against. Settings stored while Lowest latency was the
+/// default keep it, and still read as Auto.
+pub fn values_beside(
+    choices: Choices,
+    capabilities: &Capabilities,
+    pacing: Option<Pacing>,
+) -> Values {
+    let mut wanted = values(choices, capabilities);
+    if choices.smoothness == Smoothness::Auto && pacing == Some(Pacing::Latency) {
+        wanted.pacing = Pacing::Latency;
+    }
+    wanted
+}
+
 /// Whether a stream's settings are exactly what these choices write on this device and PC.
 pub fn matches(choices: Choices, capabilities: &Capabilities, current: &Current) -> bool {
     let (Some(pacing), Some(adaptive_quality)) = (current.pacing, current.adaptive_quality) else {
         return false;
     };
-    let wanted = values(choices, capabilities);
+    let wanted = values_beside(choices, capabilities, Some(pacing));
     let expected = Values {
         native_resolution: current.native_resolution,
         fps: current.fps,

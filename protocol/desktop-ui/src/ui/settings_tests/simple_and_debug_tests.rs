@@ -666,6 +666,49 @@ fn a_hand_change_that_equals_another_profile_reads_as_custom() {
     );
 }
 
+/// An install from before Balanced was the default keeps Lowest latency, and its row still reads Auto.
+#[test]
+fn a_lowest_latency_kept_from_before_reads_as_auto() {
+    use crate::ui::settings::{SimpleRow, simple_row_custom};
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 120.0,
+        refresh_reported: true,
+    };
+    let caps = simple::Capabilities {
+        standard_pacing: simple::Pacing::Balanced,
+        ..simple_caps(&display, false, true)
+    };
+    let mut s = Settings::default();
+    simple_apply(&mut s, &display, &caps, simple::recommended(&caps));
+    for (pacing, custom) in [
+        (FramePacing::Balanced, false),
+        (FramePacing::Latency, false),
+        (FramePacing::Smoothness, true),
+        (FramePacing::CapFps, true),
+    ] {
+        s.frame_pacing = pacing;
+        let row = simple_row_custom(&s, &display, &caps, true, SimpleRow::Smoothness);
+        assert_eq!(row, custom, "the row with {pacing:?}");
+        assert_eq!(
+            simple_state(&s, &display, &caps, true).1,
+            custom,
+            "{pacing:?}"
+        );
+    }
+    // Another choice than Auto has its own pacing only.
+    s.simple_smoothness = simple::Smoothness::Smoothest;
+    s.frame_pacing = FramePacing::Latency;
+    assert!(simple_row_custom(
+        &s,
+        &display,
+        &caps,
+        true,
+        SimpleRow::Smoothness
+    ));
+}
+
 #[test]
 fn the_setup_section_shows_the_simple_layer_and_back_applies_it() {
     let mut f = settings_with(Settings::default());
