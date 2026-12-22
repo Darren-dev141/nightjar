@@ -171,6 +171,12 @@ pub fn cap_mobile_bitrate(
     }
 }
 
+/// Whether the phone itself plays the game's rumble: the setting is on and none of the connected
+/// controllers (`pads`: whether each can rumble) plays it.
+pub fn device_rumbles(fallback: bool, mut pads: impl Iterator<Item = bool>) -> bool {
+    fallback && !pads.any(|rumbles| rumbles)
+}
+
 /// The device's motion as a controller held in front of its picture reports it, whichever way
 /// round the device is: turning rates in degrees per second and the acceleration in m/s².
 fn as_controller_motion(motion: crate::ios_bridge::DeviceMotion) -> ([f32; 3], [f32; 3]) {
@@ -839,6 +845,16 @@ impl MobileRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "when no rumble-capable controller is connected": a controller without motors leaves the
+    /// rumble to the phone.
+    #[test]
+    fn the_phone_rumbles_unless_a_controller_can() {
+        assert!(device_rumbles(true, [].into_iter()));
+        assert!(device_rumbles(true, [false, false].into_iter()));
+        assert!(!device_rumbles(true, [false, true].into_iter()));
+        assert!(!device_rumbles(false, [].into_iter()));
+    }
 
     #[test]
     fn half_open_touch_matches_the_picture_before_and_after_a_redraw() {

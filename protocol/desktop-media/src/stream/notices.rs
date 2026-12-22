@@ -461,7 +461,10 @@ impl Streaming {
                         .rumble_mixer
                         .set_device_host_amplitude(dev_amp, now_ms);
                     #[cfg(any(target_os = "ios", target_os = "tvos"))]
-                    if self.settings.device_haptics_fallback && pads.pads.is_empty() {
+                    if super::mobile_runtime::device_rumbles(
+                        self.settings.device_haptics_fallback,
+                        pads.pads.iter().map(|pad| pad.rumble_supported()),
+                    ) {
                         crate::ios_bridge::set_haptics_rumble(
                             f32::from(low_frequency) / 65535.0,
                             f32::from(high_frequency) / 65535.0,
