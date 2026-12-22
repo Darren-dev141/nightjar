@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn a_stream_without_the_setting_or_without_sound_asks_for_nothing() {
-        let capabilities = HostCapabilities::default();
+        let capabilities = HostCapabilities::UNKNOWN;
         let mut settings = Settings::default();
         assert!(!settings.spatial_sound, "off by default");
         let untouched = |settings: &Settings, role| {
