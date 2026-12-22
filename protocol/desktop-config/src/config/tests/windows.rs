@@ -1,0 +1,148 @@
+//! Two Nightjar windows on one config folder: each has a store of its own, as two processes do, and
+//! neither loses what the other saved.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::config::files::LOCK_FILE;
+
+/// A new folder with the stores of two windows.
+fn windows(name: &str) -> (PathBuf, Store, Store) {
+    let dir = std::env::temp_dir().join(format!("nightjar-windows-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let open = || Store::at(dir.clone()).unwrap();
+    (dir.clone(), open(), open())
+}
+
+fn read(dir: &std::path::Path, name: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap()
+}
+
+#[test]
+fn a_setting_changed_in_one_window_survives_a_save_in_the_other() {
+    let (dir, launcher, stream) = windows("settings");
+    let (mut ours, mut theirs) = (launcher.settings(), stream.settings());
+    ours.fps = 90;
+    launcher.save_settings(&ours).unwrap();
+    theirs.overlay_opacity = 40;
+    stream.save_settings(&theirs).unwrap();
+    // Both go on with what they have; a change back to the old value is a change too.
+    ours.hdr = !ours.hdr;
+    launcher.save_settings(&ours).unwrap();
+    theirs.overlay_opacity = Settings::default().overlay_opacity;
+    theirs.mute_audio = true;
+    stream.save_settings(&theirs).unwrap();
+
+    let saved = Store::at(dir.clone()).unwrap().settings();
+    let expected = Settings {
+        fps: 90,
+        hdr: ours.hdr,
+        mute_audio: true,
+        ..Settings::default()
+    };
+    assert_eq!(saved, expected);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn an_unreadable_or_newer_settings_file_is_not_replaced() {
+    let (dir, old, newer) = windows("newer");
+    let path = dir.join("settings.json");
+    let mut settings = old.settings();
+    old.save_settings(&settings).unwrap();
+    // An update runs beside the window from before it, with a value and a key that one cannot read.
+    let mut file = read(&dir, "settings.json");
+    file["settings_version"] = json!(99);
+    file["codec"] = json!("a newer version's codec");
+    file["from_a_newer_version"] = json!(1);
+    std::fs::write(&path, file.to_string()).unwrap();
+    settings.fps = 90;
+    old.save_settings(&settings).unwrap();
+    file["fps"] = json!(90);
+    assert_eq!(read(&dir, "settings.json"), file);
+
+    // Not readable at all: the save says so, in a window that has not read the file yet as well.
+    for (store, bytes) in [(&old, [0xff, 0xfe]), (&newer, [0xfe, 0xff])] {
+        std::fs::write(&path, bytes).unwrap();
+        assert!(store.save_settings(&settings).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+    // No JSON any more: what it held is kept beside it.
+    std::fs::write(&path, "{ cut off").unwrap();
+    old.save_settings(&settings).unwrap();
+    let copy = std::fs::read_to_string(dir.join("settings.json.bad")).unwrap();
+    assert_eq!(copy, "{ cut off");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A window in the middle of a write holds the lock; the other's save neither waits for it for long
+/// nor is lost.
+#[test]
+fn a_save_that_waits_for_another_window_is_written_later() {
+    let (dir, launcher, stream) = windows("lock");
+    let mut settings = stream.settings();
+    launcher.save_settings(&Settings::default()).unwrap();
+    let hold = || {
+        let lock = std::fs::File::options()
+            .write(true)
+            .open(dir.join(LOCK_FILE))
+            .unwrap();
+        lock.lock().unwrap();
+        lock
+    };
+
+    let held = hold();
+    settings.fps = 30;
+    stream.save_settings(&settings).unwrap();
+    settings.fps = 90;
+    stream.save_settings(&settings).unwrap();
+    assert_eq!(read(&dir, "settings.json")["fps"], 0, "not written yet");
+    // The one that has the lock saves meanwhile.
+    let mut file = read(&dir, "settings.json");
+    file["overlay_opacity"] = json!(40);
+    std::fs::write(dir.join("settings.json"), file.to_string()).unwrap();
+    drop(held);
+    let until = Instant::now() + Duration::from_secs(20);
+    while read(&dir, "settings.json")["fps"] != 90 {
+        assert!(Instant::now() < until, "the waiting save is written");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(read(&dir, "settings.json")["overlay_opacity"], 40);
+
+    // The end of Nightjar does not lose it either, even if the other window never lets go.
+    let held = hold();
+    settings.fps = 120;
+    stream.save_settings(&settings).unwrap();
+    stream.finish_saves();
+    assert_eq!(read(&dir, "settings.json")["fps"], 120);
+    drop(held);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn windows_that_save_at_the_same_time_lose_nothing() {
+    let (dir, launcher, stream) = windows("same-time");
+    let (mut ours, mut theirs) = (launcher.settings(), stream.settings());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for fps in 31..=50 {
+                ours.fps = fps;
+                launcher.save_settings(&ours).unwrap();
+            }
+        });
+        scope.spawn(|| {
+            for opacity in 31..=50 {
+                theirs.overlay_opacity = opacity;
+                stream.save_settings(&theirs).unwrap();
+            }
+        });
+    });
+    launcher.finish_saves();
+    stream.finish_saves();
+    let saved = Store::at(dir.clone()).unwrap().settings();
+    assert_eq!((saved.fps, saved.overlay_opacity), (50, 50));
+    std::fs::remove_dir_all(dir).ok();
+}

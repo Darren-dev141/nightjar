@@ -1,0 +1,231 @@
+//! The config files that several Nightjar windows write: the launcher, and a stream a frontend or a
+//! second start opened beside it. A save puts this window's changes into the file as it is now
+//! (`merge.rs`), under a lock between the windows. It never waits long for that lock: a save that
+//! does not get it stays in memory, and a thread tries it again.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{File, TryLockError};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use super::merge::{Rule, merge};
+use super::store::{back_up, back_up_copy, write_private};
+
+/// The file whose lock a window holds while it reads, changes and writes a file of the folder.
+pub(super) const LOCK_FILE: &str = "nightjar.lock";
+/// How long a save waits for another window, on the thread that asked for it.
+const WAIT: Duration = Duration::from_millis(20);
+const POLL: Duration = Duration::from_millis(4);
+/// The pause before saves that did not get the lock are tried again.
+const AGAIN: Duration = Duration::from_millis(250);
+/// How long the end of Nightjar waits for another window. After it the saves are written without
+/// the lock: losing them for certain is worse than two windows writing in the same moment.
+const LAST_WAIT: Duration = Duration::from_secs(1);
+
+/// One of the shared files.
+pub(super) struct Kind {
+    pub name: &'static str,
+    pub rule: Rule,
+    /// Brings the file as another window left it onto what this version writes.
+    pub tidy: fn(&mut Value),
+    /// Puts what `saved` holds and this version doesn't know into the value that replaces it.
+    pub keep: fn(saved: &Value, now: &mut Value),
+}
+
+/// What this window last read or saved of a file.
+struct Seen {
+    value: Value,
+    /// The file's text while it says nothing more than `value`; None once it also holds changes of
+    /// another window that this one goes on without.
+    text: Option<String>,
+}
+
+/// What this window last saw of each file, by name.
+type AllSeen = BTreeMap<&'static str, Seen>;
+
+/// Saves that did not get the lock.
+#[derive(Default)]
+struct Waiting {
+    /// The latest of each file.
+    saves: BTreeMap<&'static str, (&'static Kind, Value)>,
+    /// Whether a thread tries them again.
+    trying: bool,
+}
+
+/// Another window holds the lock.
+struct Busy;
+
+/// The shared files of one folder, as one window has them.
+pub(super) struct Files {
+    dir: PathBuf,
+    /// Files a read failed on for a reason other than "there is none": they are left as they are
+    /// this run, so a default that stood in for their contents never replaces them.
+    unreadable: Mutex<BTreeSet<PathBuf>>,
+    /// Held while a file is written.
+    seen: Mutex<AllSeen>,
+    /// Never held while a file is written, so a save can always be put here at once.
+    waiting: Mutex<Waiting>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn left_as_it_is(path: &Path) -> io::Error {
+    io::Error::other(format!(
+        "{} could not be read, so it is left as it is to keep what it holds",
+        path.display()
+    ))
+}
+
+impl Files {
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            unreadable: Mutex::default(),
+            seen: Mutex::default(),
+            waiting: Mutex::default(),
+        }
+    }
+
+    /// Records that `path` could not be read and must not be replaced.
+    pub fn leave_as_it_is(&self, path: &Path) {
+        lock(&self.unreadable).insert(path.to_owned());
+    }
+
+    /// Refuses a file that could not be read.
+    pub fn check_writable(&self, path: &Path) -> io::Result<()> {
+        if lock(&self.unreadable).contains(path) {
+            return Err(left_as_it_is(path));
+        }
+        Ok(())
+    }
+
+    /// Notes what this window goes on with after reading `kind`, whose file held `text`: a later
+    /// save writes what differs from it.
+    pub fn has_read(&self, kind: &'static Kind, value: &impl Serialize, text: Option<String>) {
+        if let Ok(value) = serde_json::to_value(value) {
+            lock(&self.seen).insert(kind.name, Seen { value, text });
+        }
+    }
+
+    /// Saves this window's changes to `kind`, whose whole contents here are `now`. A save that
+    /// waits for another window counts as done: [`Self::try_again`] writes it.
+    pub fn save(self: &Arc<Self>, kind: &'static Kind, now: Value) -> io::Result<()> {
+        let Ok(_turn) = self.turn(WAIT) else {
+            let mut waiting = lock(&self.waiting);
+            waiting.saves.insert(kind.name, (kind, now));
+            self.try_again(&mut waiting);
+            return Ok(());
+        };
+        lock(&self.waiting).saves.remove(kind.name);
+        self.write(&mut lock(&self.seen), kind, now)
+    }
+
+    /// Writes the saves that still wait for another window, before Nightjar ends or hands over.
+    pub fn finish(&self) {
+        let idle = lock(&self.waiting).saves.is_empty();
+        let _turn = (!idle).then(|| self.turn(LAST_WAIT));
+        // With nothing waiting this still lets a write that is under way end.
+        self.write_waiting();
+    }
+
+    fn try_again(self: &Arc<Self>, waiting: &mut Waiting) {
+        if waiting.trying {
+            return;
+        }
+        let files = Arc::clone(self);
+        let thread = std::thread::Builder::new().name("nightjar-saves".into());
+        let spawned = thread.spawn(move || {
+            let _turn = loop {
+                std::thread::sleep(AGAIN);
+                if let Ok(turn) = files.turn(WAIT) {
+                    break turn;
+                }
+            };
+            files.write_waiting();
+        });
+        // Without a thread the next save of the file or the end of Nightjar writes it.
+        waiting.trying = spawned.is_ok();
+    }
+
+    /// A save that fails here stays a change of this window, so the next save of its file tries it
+    /// once more.
+    fn write_waiting(&self) {
+        let mut seen = lock(&self.seen);
+        let waiting = std::mem::take(&mut *lock(&self.waiting));
+        for (kind, now) in waiting.saves.into_values() {
+            if let Err(e) = self.write(&mut seen, kind, now) {
+                eprintln!("nightjar: saving {} failed: {e}", kind.name);
+            }
+        }
+    }
+
+    /// The lock between the windows, held until the file is dropped. None where the folder takes
+    /// no lock: a network share without them, or a folder nothing can be written to, which the
+    /// save itself then says.
+    fn turn(&self, wait: Duration) -> Result<Option<File>, Busy> {
+        let mut options = File::options();
+        options.create(true).truncate(false).write(true);
+        let Ok(file) = options.open(self.dir.join(LOCK_FILE)) else {
+            return Ok(None);
+        };
+        let until = Instant::now() + wait;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(file)),
+                Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                    std::thread::sleep(POLL);
+                }
+                Err(TryLockError::WouldBlock) => return Err(Busy),
+                Err(TryLockError::Error(_)) => return Ok(None),
+            }
+        }
+    }
+
+    fn write(&self, all: &mut AllSeen, kind: &'static Kind, now: Value) -> io::Result<()> {
+        let path = self.dir.join(kind.name);
+        self.check_writable(&path)?;
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(_) => return Err(left_as_it_is(&path)),
+        };
+        let seen = all.get(kind.name);
+        let as_seen = seen.is_some_and(|seen| seen.text == text);
+        let saved = text.as_deref().map(serde_json::from_str::<Value>);
+        let (value, whole) = match (saved, seen) {
+            (Some(Ok(mut saved)), Some(seen)) if !as_seen => {
+                (kind.tidy)(&mut saved);
+                let merged = merge(&kind.rule, Some(&seen.value), Some(&now), Some(&saved));
+                (merged.unwrap_or_else(|| now.clone()), false)
+            }
+            (Some(Ok(saved)), _) => {
+                let mut value = now.clone();
+                (kind.keep)(&saved, &mut value);
+                (value, true)
+            }
+            (Some(Err(e)), _) => {
+                // The read that saw it so has kept its copy already.
+                if !as_seen {
+                    eprintln!("nightjar: {} can't be read: {e}", path.display());
+                    back_up(&path, "bad")?;
+                }
+                (now.clone(), true)
+            }
+            (None, _) => (now.clone(), true),
+        };
+        let text = serde_json::to_string_pretty(&value).map_err(io::Error::other)?;
+        std::fs::create_dir_all(&self.dir)?;
+        write_private(&path, text.as_bytes())?;
+        let kept = back_up_copy(&path, text.as_bytes());
+        let text = whole.then_some(text);
+        all.insert(kind.name, Seen { value: now, text });
+        kept
+    }
+}

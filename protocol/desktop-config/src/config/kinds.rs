@@ -1,0 +1,65 @@
+//! What the shared config files are made of: which of their fields are one choice, how the entries of
+//! their lists are told apart, and what another version may have left in them.
+
+use serde_json::Value;
+
+use super::files::Kind;
+use super::merge::Rule;
+use super::migrate::tidy_settings;
+
+/// Settings that one choice writes together, which two windows' changes must not mix. The rows of
+/// the settings page with several keys are all here (a test in `settings.rs` holds them to it).
+pub const SETTINGS_TOGETHER: &[&[&str]] = &[
+    &["width", "height", "native_scale"],
+    &["vrr", "vrr_tear_free"],
+    &["host_display", "virtual_display"],
+    &["controllers", "multi_controller"],
+    &["disable_rumble", "rumble_feel"],
+    &["back_opens_menu", "back_as_guide"],
+    &["capture_system_keys", "system_keys_fullscreen_only"],
+    &["overlay", "overlay_mode"],
+    &["client_roaming", "roaming_metered"],
+    &["second_screen_width", "second_screen_height"],
+    &["open_on_start", "console_home"],
+];
+
+/// Settings, or a layer of them.
+const SETTINGS_RULE: Rule = Rule::Fields {
+    named: &[],
+    together: SETTINGS_TOGETHER,
+};
+
+pub(super) static SETTINGS: Kind = Kind {
+    name: "settings.json",
+    rule: SETTINGS_RULE,
+    tidy: tidy_settings,
+    keep: keep_newer_settings,
+};
+
+/// Downgrade retention, as the stream hotkeys keep unread entries (`save_hotkeys`): keys a newer
+/// Nightjar wrote that this version's `Settings` does not know are carried through the save instead
+/// of being dropped, and a newer `settings_version` is kept. Retired keys are not carried:
+/// `migrate_raw_settings` already folds or drops them at load.
+fn keep_newer_settings(saved: &Value, now: &mut Value) {
+    let (Some(map), Some(raw_map)) = (now.as_object_mut(), saved.as_object()) else {
+        return;
+    };
+    let retired: std::collections::BTreeSet<&str> =
+        nightjar_policy::settings_catalog_gen::DESKTOP_RETIRED_KEYS
+            .iter()
+            .map(|entry| entry.key)
+            .collect();
+    for (key, entry) in raw_map {
+        if !map.contains_key(key) && !retired.contains(key.as_str()) {
+            map.insert(key.clone(), entry.clone());
+        }
+    }
+    let kept_version = raw_map.get("settings_version").and_then(Value::as_u64);
+    let written_version = map
+        .get("settings_version")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if let Some(kept) = kept_version.filter(|kept| *kept > written_version) {
+        map.insert("settings_version".into(), kept.into());
+    }
+}

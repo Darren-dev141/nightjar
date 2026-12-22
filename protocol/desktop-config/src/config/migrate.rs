@@ -103,6 +103,14 @@ pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_js
     drop_retired_keys(values);
 }
 
+/// Brings a settings file another version may have written onto what this one saves, as a load does.
+pub(super) fn tidy_settings(saved: &mut serde_json::Value) {
+    if let Some(values) = saved.as_object_mut() {
+        migrate_raw_settings(values);
+        normalize_values(values);
+    }
+}
+
 /// Folds the retired `experimental_packed_444` key into `prefer_yuv444` (either key true -> true).
 pub(super) fn fold_sharp_color(values: &mut serde_json::Map<String, serde_json::Value>) {
     if let Some(packed) = values

@@ -70,6 +70,7 @@ impl App {
     pub(crate) fn save_for_next_run(&mut self) {
         self.save_edits();
         self.save_hosts_and_place();
+        self.store.finish_saves();
     }
 
     pub(crate) fn should_sync_wake_relay(
@@ -303,6 +304,7 @@ impl App {
             self.push_teardown(ended);
         }
         self.save_hosts_and_place();
+        self.store.finish_saves();
         self.pads.close_all();
         self.hdr_cal_painter.release();
         self.gui.destroy();

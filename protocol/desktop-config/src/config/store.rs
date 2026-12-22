@@ -2,10 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use nightjar_policy::http::NativeLibrary;
 use serde::{Deserialize, Serialize};
 
+use super::files::{Files, Kind};
+use super::kinds::SETTINGS;
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
 pub use crate::{downloads_dir, register_internet_hook};
@@ -14,14 +17,17 @@ pub use nightjar_policy::console::{
     RECENT_LIMIT, Recent, parse_favourites, remember, set_hidden, toggle_favourite,
 };
 
+/// The config files as one window has them. Another window may write the same files, so a save of
+/// a shared one (`files.rs`) writes what changed since this store last read or saved it: what a read
+/// returns is what the window goes on with. To only look, open another store. Clones are the same
+/// window.
+#[derive(Clone)]
 pub struct Store {
     dir: PathBuf,
+    files: Arc<Files>,
     /// The second screen's process (`second_screen.rs`) reads the files and leaves them as the
     /// first screen's process writes them.
     read_only: bool,
-    /// Files a read failed on for a reason other than "there is none": they are left as they are
-    /// this run, so a default that stood in for their contents never replaces them.
-    unreadable: std::sync::Mutex<std::collections::BTreeSet<PathBuf>>,
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
@@ -153,7 +159,7 @@ fn read_hotkeys(path: &Path) -> Result<Option<HotkeysFile>, String> {
 
 /// Copies `path` to `<path>.<suffix>` (`.<suffix>.2` and on beside earlier, different copies),
 /// unless a copy already holds the same bytes.
-fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
+pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
     let bytes = std::fs::read(path)?;
     let name = path
         .file_name()
@@ -332,9 +338,9 @@ impl Store {
         std::fs::create_dir_all(&dir)?;
         restore_backups(&dir)?;
         Ok(Self {
+            files: Arc::new(Files::new(dir.clone())),
             dir,
             read_only: false,
-            unreadable: std::sync::Mutex::new(std::collections::BTreeSet::new()),
         })
     }
 
@@ -354,12 +360,7 @@ impl Store {
         if self.read_only {
             return Ok(());
         }
-        if self.left_as_it_is(path) {
-            return Err(std::io::Error::other(format!(
-                "{} could not be read, so it is left as it is to keep what it holds",
-                path.display()
-            )));
-        }
+        self.files.check_writable(path)?;
         let text = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
         write_private(path, text.as_bytes())?;
         back_up_copy(path, text.as_bytes())
@@ -367,17 +368,22 @@ impl Store {
 
     /// Records that `path` could not be read and must not be replaced.
     fn leave_as_it_is(&self, path: &Path) {
-        self.unreadable
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(path.to_owned());
+        self.files.leave_as_it_is(path);
     }
 
-    fn left_as_it_is(&self, path: &Path) -> bool {
-        self.unreadable
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(path)
+    /// Saves this window's changes to a shared file.
+    fn save(&self, kind: &'static Kind, now: &impl Serialize) -> std::io::Result<()> {
+        if self.read_only {
+            return Ok(());
+        }
+        let now = serde_json::to_value(now).map_err(std::io::Error::other)?;
+        self.files.save(kind, now)
+    }
+
+    /// Writes the saves that waited for another window's to end. Call it before the process ends,
+    /// or hands over to one that reads the files.
+    pub fn finish_saves(&self) {
+        self.files.finish();
     }
 
     pub fn dir(&self) -> &Path {
@@ -434,8 +440,9 @@ impl Store {
 
     pub fn settings(&self) -> Settings {
         let path = self.dir.join("settings.json");
-        let mut settings = match std::fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+        let text = std::fs::read_to_string(&path);
+        let mut settings = match text.as_deref() {
+            Ok(text) => match serde_json::from_str::<serde_json::Value>(text) {
                 Ok(mut value) => {
                     if let Some(map) = value.as_object_mut() {
                         super::migrate::migrate_raw_settings(map);
@@ -481,6 +488,7 @@ impl Store {
             }
         };
         settings.migrate();
+        self.files.has_read(&SETTINGS, &settings, text.ok());
         notify_internet_enabled(settings.internet_play);
         settings
     }
@@ -488,59 +496,7 @@ impl Store {
     pub fn save_settings(&self, settings: &Settings) -> std::io::Result<()> {
         // Every change of the settings passes here: the tunnels follow Play over the internet.
         notify_internet_enabled(settings.internet_play);
-        let path = self.dir.join("settings.json");
-        let mut value = serde_json::to_value(settings).map_err(std::io::Error::other)?;
-        // Downgrade retention, as the stream hotkeys keep unread entries
-        // (`save_hotkeys`): keys a newer Nightjar wrote that this version's
-        // `Settings` does not know are carried through the save instead of
-        // being dropped, and a newer `settings_version` is kept. Retired
-        // keys are not carried: `migrate_raw_settings` already folds or
-        // drops them at load.
-        if let Ok(text) = std::fs::read_to_string(&path)
-            && let Ok(raw) = serde_json::from_str::<serde_json::Value>(&text)
-            && let (Some(map), Some(raw_map)) = (value.as_object_mut(), raw.as_object())
-        {
-            let retired: std::collections::BTreeSet<&str> =
-                nightjar_policy::settings_catalog_gen::DESKTOP_RETIRED_KEYS
-                    .iter()
-                    .map(|entry| entry.key)
-                    .collect();
-            for (key, entry) in raw_map {
-                if !map.contains_key(key) && !retired.contains(key.as_str()) {
-                    map.insert(key.clone(), entry.clone());
-                }
-            }
-            let kept_version = raw_map
-                .get("settings_version")
-                .and_then(serde_json::Value::as_u64);
-            let written_version = map
-                .get("settings_version")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0);
-            if let Some(kept) = kept_version.filter(|kept| *kept > written_version) {
-                map.insert("settings_version".into(), kept.into());
-            }
-        }
-        self.write(&path, &value)
-    }
-
-    /// Notes that the Control Center was opened once and leaves the other settings as the file has
-    /// them: another Nightjar may have changed them since this one read them.
-    pub fn note_control_center_opened(&self) -> std::io::Result<()> {
-        let path = self.dir.join("settings.json");
-        let mut saved = match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str::<serde_json::Value>(&text)?,
-            // Nothing was saved yet: the defaults, with their version.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                serde_json::to_value(Settings::default())?
-            }
-            Err(e) => return Err(e),
-        };
-        let Some(map) = saved.as_object_mut() else {
-            return Err(std::io::ErrorKind::InvalidData.into());
-        };
-        map.insert("control_center_opened".into(), true.into());
-        self.write(&path, &saved)
+        self.save(&SETTINGS, settings)
     }
 
     pub fn profiles(&self) -> Profiles {
