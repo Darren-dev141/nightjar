@@ -5,8 +5,9 @@
 //! GitHub for the latest release and, when that is a stable version newer than this one, the
 //! launcher says so. A copy the setup installed, an AppImage and a Mac's app bundle that its user
 //! can replace also get Update now, which starts the download only when clicked (self_update.rs
-//! does the work); a portable Windows copy and any other Mac copy keep the link to the release
-//! page. A deb, rpm, Flatpak or archive gets updates from elsewhere, so it doesn't check.
+//! does the work); a portable Windows copy, any other Mac copy, an iPhone and an iPad keep the link
+//! to the release page, and an Apple TV, which has no browser, only says so. A deb, rpm, Flatpak or
+//! archive gets updates from elsewhere, so it doesn't check.
 //!
 //! The launcher holds the update back for a stream: a stream starting cancels a running download
 //! and nothing is handed over until the launcher is back.
@@ -631,6 +632,7 @@ impl Updates {
                 .as_ref()
                 .map(|f| failure_text(f, &release.version)),
             can_install: self.steps.is_some() && !refused,
+            opens_page: !cfg!(target_os = "tvos"),
             held: self.held,
         };
         match crate::update_banner::show(ctx, &state) {

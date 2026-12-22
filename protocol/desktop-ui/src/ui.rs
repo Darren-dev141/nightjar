@@ -78,7 +78,7 @@ use crate::theme::*;
 pub use about::SOURCE as ABOUT_SOURCE;
 pub use cards::focus_has_options;
 use cards::*;
-pub(crate) use chrome::{BACK_SIZE, PAGE_TITLE};
+pub(crate) use chrome::{BACK_SIZE, BOTTOM_TAB_BAR_ROOM, PAGE_TITLE};
 use dialogs::*;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
 pub use launch_scene::{Failure, settings_line};

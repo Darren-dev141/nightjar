@@ -88,9 +88,9 @@ impl Failure {
 pub enum CopyKind {
     /// The setup installed this folder.
     Installed,
-    /// Windows, anywhere else: an unpacked zip or a build. A Mac copy that cannot be replaced, and
-    /// a Linux copy whose program path cannot be read (`unknown_copy`): the release page's link,
-    /// nothing replaced in place.
+    /// Windows, anywhere else: an unpacked zip or a build. A Mac copy that cannot be replaced, an
+    /// iPhone, iPad or Apple TV, and a Linux copy whose program path cannot be read
+    /// (`unknown_copy`): the release page's link, nothing replaced in place.
     Portable,
     AppImage(PathBuf),
     /// A Mac's app bundle that this user can replace (mac_app.rs).
@@ -244,7 +244,9 @@ pub fn detect_for_os(
     match os {
         "windows" => windows_copy(exe, install_location),
         "macos" => mac_app::copy(exe, mac_app::replaceable),
-        "ios" | "tvos" => CopyKind::Managed,
+        // Sideloaded: the system replaces no app that a store did not install, and only AltStore
+        // looks for updates itself.
+        "ios" | "tvos" => CopyKind::Portable,
         _ => appimage_copy(appimage, appdir, exe),
     }
 }

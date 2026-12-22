@@ -31,9 +31,7 @@ const HIDDEN: &[&str] = &[
     "dual_screen",
     "second_screen_width",
     "wake_relay",
-    // App: desktop window/tray/autostart/self-update controls.
-    "check_updates_now",
-    "check_updates",
+    // App: desktop window/tray/autostart controls.
     "sign_in",
     "windowed_launcher",
     "minimize_to_tray",
@@ -152,6 +150,8 @@ mod tests {
         assert!(hides("minimize_to_tray"));
         assert!(hides("native_decoders"));
         assert!(!hides("hdr"));
+        // A sideloaded copy asks for new versions itself.
+        assert!(!hides("check_updates") && !hides("check_updates_now"));
         assert!(!hides("touch_mode"));
         assert!(is_ios_only("touch_mode"));
         assert!(is_ios_only("show_onscreen_controls"));

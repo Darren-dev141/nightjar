@@ -15,6 +15,7 @@ fn update_banner_shows_the_available_and_installed_versions() {
         progress: None,
         failure_text: None,
         can_install: true,
+        opens_page: true,
         held: false,
     };
     let mut placed = Vec::new();
@@ -42,6 +43,90 @@ fn update_banner_shows_the_available_and_installed_versions() {
                 .iter()
                 .any(|(text, rect, clip)| text.contains(version) && clip.contains_rect(*rect)),
             "missing or clipped version {version} in {placed:?}"
+        );
+    }
+}
+
+/// An upright iPhone's notice stands above its tab bar and home indicator, and between its edges; an
+/// Apple TV, which has no browser, is offered no page to open.
+#[test]
+fn update_banner_fits_an_iphone_and_an_apple_tv() {
+    use crate::update_banner::{UpdateBannerState, show};
+    use safe_area::{MobileContext, SafeAreaInsets, set_mobile_context};
+
+    crate::theme::own_palette();
+    let insets = |sides, bottom| SafeAreaInsets {
+        top: bottom,
+        bottom,
+        left: sides,
+        right: sides,
+    };
+    for (size, touch, safe, bar) in [
+        (
+            vec2(320.0, 568.0),
+            true,
+            insets(0.0, 0.0),
+            BOTTOM_TAB_BAR_ROOM,
+        ),
+        (
+            vec2(393.0, 852.0),
+            true,
+            insets(0.0, 34.0),
+            BOTTOM_TAB_BAR_ROOM,
+        ),
+        (vec2(1920.0, 1080.0), false, insets(80.0, 60.0), 0.0),
+    ] {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        set_mobile_context(
+            &ctx,
+            MobileContext {
+                safe,
+                touch_device: touch,
+                ..MobileContext::default()
+            },
+        );
+        let state = UpdateBannerState {
+            version: "99.88.77".into(),
+            url: String::new(),
+            progress: None,
+            failure_text: None,
+            can_install: false,
+            opens_page: touch,
+            held: false,
+        };
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let mut placed = Vec::new();
+        for frame in 0..4 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(frame as f64 * 0.1),
+                    ..Default::default()
+                },
+                |ui| {
+                    show(ui.ctx(), &state);
+                },
+            );
+            output.textures_delta.clear();
+            placed.clear();
+            for clipped in &output.shapes {
+                collect_placed(&clipped.shape, clipped.clip_rect, &mut placed);
+            }
+        }
+        let mut free = safe.inset_rect(screen);
+        free.max.y -= bar;
+        let banner = ctx
+            .memory(|m| m.area_rect(Id::unique("update-notice")))
+            .expect("the notice");
+        assert!(
+            free.contains_rect(banner),
+            "{size:?}: {banner:?} in {free:?}"
+        );
+        assert_eq!(
+            placed.iter().any(|(text, ..)| text == "Open download page"),
+            touch,
+            "{size:?}: {placed:?}"
         );
     }
 }
