@@ -439,8 +439,9 @@ impl Launcher {
         if let Some(version) = host.update_offer() {
             let at = pos2(end + space::S, foot.start.y);
             let room = foot.more.left() - space::S - at.x;
-            if let Some(right) = self.pc_update_button(ui, host, version, at, room, &whole) {
-                end = right;
+            if let Some((right, menu)) = self.pc_update_button(ui, host, version, at, room, &whole)
+            {
+                (end, asked) = (right, menu);
             }
         }
         // An update keeps priority on a narrow card: its menu always leads to the settings too.
@@ -459,7 +460,7 @@ impl Launcher {
             });
             let settings_key = format!("pc-settings:{}", host.id);
             self.focus_item(&whole(&settings), &settings_key, false);
-            asked = menu_request_going(ui, &settings, None, label);
+            asked = asked.or_else(|| menu_request_going(ui, &settings, None, label));
             if clicked_for(&settings, (host.id, &host.record.unique_id)) {
                 commands.push(Command::HostSettings(host.id));
             }
@@ -499,7 +500,8 @@ impl Launcher {
     }
 
     /// Updates the streaming app on a PC that offers it: in words where `room` lets it, else as an
-    /// icon. Says where the button ends, or nothing when there is no room for one.
+    /// icon. Says where the button ends and where the card's options open if they were asked for on it,
+    /// or nothing when there is no room for one.
     fn pc_update_button(
         &mut self,
         ui: &mut Ui,
@@ -508,7 +510,7 @@ impl Launcher {
         at: Pos2,
         room: f32,
         whole: &impl Fn(&Response) -> Response,
-    ) -> Option<f32> {
+    ) -> Option<(f32, Option<Anchor>)> {
         let words = trf("Update to {}", &[&version]);
         let said = trf(
             "Update the streaming app on {} to {}?",
@@ -525,9 +527,7 @@ impl Launcher {
         let update = button_in(ui, rect, id, face, true).on_hover_text(&said);
         let key = format!("update:{}", host.id);
         self.focus_item(&whole(&update), &key, false);
-        if update.has_focus() {
-            hint_here(ui.ctx(), tr("Update host"));
-        }
+        let asked = menu_request_going(ui, &update, None, tr("Update host"));
         if update.clicked() {
             self.focused_key = Some(key);
             self.dialog = Dialog::ConfirmUpdate {
@@ -537,6 +537,6 @@ impl Launcher {
             };
             self.focus_dialog = true;
         }
-        Some(rect.right())
+        Some((rect.right(), asked))
     }
 }

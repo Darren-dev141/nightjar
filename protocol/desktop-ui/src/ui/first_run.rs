@@ -363,9 +363,10 @@ impl Launcher {
             ui.painter()
                 .layout(hint.to_owned(), font, *ON_SURFACE_VARIANT, plan.width)
         });
-        // The search could not start (no network yet, or its port held): it can be tried again. A live
-        // browse can keep running indefinitely and never asks for it.
-        let retry = !view.hosts.discovering && self.identity_ready && self.identity_error.is_none();
+        // A search that could not start (no network yet, or its port held) or found nothing can start
+        // over: after allowing Nightjar on the network, as the words above ask on Apple's systems, or
+        // after starting the PC's streaming app.
+        let retry = !searching && self.identity_ready && self.identity_error.is_none();
         let actions = self.first_run_actions(retry);
         let places = rows(ui, &actions, plan.width);
         let actions_h = places.iter().map(|r| r.bottom()).fold(0.0, f32::max);
@@ -393,7 +394,18 @@ impl Launcher {
                 self.focused_key = Some(action.key.to_owned());
                 match action.key {
                     "first-run-add" => self.add_host_dialog(),
-                    "first-run-search-again" => commands.push(Command::SearchAgain),
+                    "first-run-search-again" => {
+                        // The page searches again too, from its first second.
+                        ui.data_mut(|d| {
+                            d.remove_temp::<Option<std::time::Instant>>(Id::unique(
+                                "first-run-search-since",
+                            ))
+                        });
+                        // This button goes while it searches: the focus moves to the page's first.
+                        self.focused_key = None;
+                        self.focus_screen = true;
+                        commands.push(Command::SearchAgain);
+                    }
                     _ => self.ask(Dialog::PairingHelp),
                 }
             }
@@ -401,8 +413,8 @@ impl Launcher {
         y + actions_h
     }
 
-    /// Add by address, restart a stopped search, or open instructions in Nightjar. Add PC steps down
-    /// once there is a PC to pair with.
+    /// Add by address, search again once the search has ended, or open instructions in Nightjar. Add PC
+    /// steps down once there is a PC to pair with.
     fn first_run_actions(&self, retry: bool) -> Vec<Action> {
         let (id, tone, size) = if self.found_shown {
             ("first-run-add-small", Tone::Quiet, Size::STAGE)
