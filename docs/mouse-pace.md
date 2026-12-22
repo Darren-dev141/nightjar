@@ -10,9 +10,7 @@ push mouse events on the main thread while it pumps events; during the present a
 Nightjar's own reads them ([below](#linux-reading-the-devices-during-the-present)).
 
 Keys, clicks, wheel turns and controllers leave the same filter while V-Sync holds the main loop
-in the present ([below](#keys-clicks-and-controllers)): on Windows clicks, wheel turns,
-controllers and, with "Capture system keys", keys; on Linux keys, clicks, wheel turns, mouse motion
-and controllers.
+in the present ([below](#keys-clicks-and-controllers)), on Windows and on Linux.
 
 ## Why
 
@@ -62,10 +60,12 @@ themselves. Meanwhile a
 thread calls `SDL_UpdateJoysticks` every millisecond, as SDL does while the loop waits for events,
 so controller events go through the filter on that thread; `Gamepads::handle` turns them into what
 the PC gets, the same code the loop runs. Clicks of a captured mouse already come from SDL's raw
-input thread. Keys come from there only while "Capture system keys" grabs the keyboard
-(`SDL_HINT_WINDOWS_RAW_KEYBOARD`, set by `DirectMotion::keyboard_grab`): without the grab Windows
-keeps the second key of its own shortcuts (Tab of Alt+Tab, D of Win+D) from the window, but raw
-input still reports it, so the PC would get it too. Without the grab keys stay on the loop.
+input thread. While "Send system keys" grabs the keyboard, keys come from the thread of the
+keyboard hook (`system_keys.rs`). SDL's raw keyboard input stays off: with it the hook sees no key
+(nightjar#71), and without the grab it reports the second key of Windows' own shortcuts (Tab of
+Alt+Tab, D of Win+D), which Windows keeps from the window, so the PC would get it too. Without the
+grab keys come through the window, on the main thread
+([below](#windows-reading-the-window-in-the-loops-own-waits)).
 
 - No double sends: a key, click or wheel turn the filter sent still reaches the loop, marked, so the
   loop keeps track of held keys and buttons (to let them go when focus leaves) and sends nothing. A
@@ -89,9 +89,30 @@ input still reports it, so the PC would get it too. Without the grab keys stay o
 - Locks: the filter may run under SDL's joystick lock, so it only tries the lent state's lock and
   leaves the event to the loop when it is taken (while the loop draws with its controllers).
 
-Not measured yet (the laptop's input-to-wire A/B in the hardware queue decides): with the grab,
-SDL's low-level keyboard hook runs on the main loop's thread, which takes no messages while the
-present waits, so keys may still reach the raw input thread only after the present.
+Not measured yet: the laptop's input-to-wire A/B is in the hardware queue.
+
+### Windows: reading the window in the loop's own waits
+
+Windows hands a window's messages to the thread that made it. Keys without the grab and the desktop
+pointer's moves and clicks come that way, so they waited for the main loop. Most of the time V-Sync
+holds the loop, Nightjar waits by itself: for the scan, for a picture's turn, and between two tries
+of a present that does not wait. `direct_motion/waits.rs` makes these waits read the window's input
+(`MsgWaitForMultipleObjectsEx` on a high-resolution timer); SDL makes events of it and the filter
+sends them, on the main thread. A present that would wait inside DXGI (Smoothest, or Balanced after
+many refused presents) then tries again like the others (`present::ReadingWait`), for up to three
+refreshes; after three presents in a row that were refused all that time the stream goes back to
+DXGI's own wait and the log says so.
+
+- Only while such input can come: with the grab and a captured mouse nothing changes, neither the
+  waits nor the presents.
+- Keys and the pointer's messages only, from the front of the queue. The first other message (a
+  click on the window's frame, Alt+Space, a pen) ends the reading for this wait, so nothing is
+  overtaken and no move or resize loop starts inside the present.
+- Messages other threads send, a focus change among them, wait for the main loop as before. The keys
+  read before one were pressed before it.
+
+By calculation such a key or click waited up to a refresh before (16.7 ms at 60 Hz, 8.3 ms on
+average); it has not been measured.
 
 ### Linux: reading the devices during the present
 

@@ -660,9 +660,7 @@ pub unsafe fn finish_drawing(
     limit: std::time::Duration,
     cache: &mut DrawQuery,
 ) -> Option<std::time::Duration> {
-    use sdl3_sys::everything::{
-        SDL_DelayNS, SDL_FlushRenderer, SDL_PROP_RENDERER_D3D11_DEVICE_POINTER,
-    };
+    use sdl3_sys::everything::{SDL_FlushRenderer, SDL_PROP_RENDERER_D3D11_DEVICE_POINTER};
     use windows::Win32::Graphics::Direct3D11::{
         D3D11_ASYNC_GETDATA_DONOTFLUSH, D3D11_QUERY_DESC, D3D11_QUERY_EVENT, ID3D11Device,
     };
@@ -733,7 +731,7 @@ pub unsafe fn finish_drawing(
             } else {
                 let remaining_ns = limit.saturating_sub(elapsed).as_nanos().min(250_000) as u64;
                 if remaining_ns > 0 {
-                    SDL_DelayNS(remaining_ns);
+                    super::direct_motion::delay_ns(remaining_ns);
                 }
             }
         }

@@ -313,8 +313,7 @@ impl Streaming {
         if wait_us > 0 {
             // Kernel high-resolution timer sleep (no CPU busy-spin): fractional V-Sync still has
             // the rest of the opening refresh minus HELD_LATCH_GUARD_US to latch the flip.
-            // SAFETY: a plain wait.
-            unsafe { SDL_DelayNS(wait_us * 1000) };
+            direct_motion::delay_ns(wait_us * 1000);
         }
     }
 
@@ -479,12 +478,12 @@ impl Streaming {
         // plus `SCAN_WAIT_SLACK_NS`, since a reading can be wrong (`scan_sync::wait_out`).
         let begun = Instant::now();
         let probe = self.race_probe.as_ref();
-        // SAFETY: SDL_DelayNS is a plain high-resolution timer sleep (0.5 ms granularity on Windows).
+        // A high-resolution timer sleep (0.5 ms granularity on Windows).
         let Some(waited) = scan_sync::wait_out(
             &beam,
             sample,
             || probe.and_then(race_probe::RaceProbe::before),
-            |ns| unsafe { SDL_DelayNS(ns) },
+            direct_motion::delay_ns,
             || begun.elapsed().as_nanos() as u64,
         ) else {
             return false;
@@ -541,13 +540,12 @@ impl Streaming {
         let Some(probe) = &self.race_probe else {
             return sample;
         };
-        // SAFETY: SDL_DelayNS is a plain high-resolution timer sleep.
         let (last, waited, landed) = scan_sync::wait_landing(
             beam,
             sample,
             Duration::from_nanos(scan_sync::LANDING_LIMIT_NS - since_present_ns),
             || probe.before(),
-            |ns| unsafe { SDL_DelayNS(ns) },
+            direct_motion::delay_ns,
         );
         if landed {
             let took = scan_sync::landing_ns(beam.since_scan_ns(&last), since_present_ns + waited);

@@ -754,6 +754,21 @@ impl Streaming {
                     self.skipped.hold(),
                     self.plan.display.refresh_hz,
                 )
+            } else if let Some(limit) = self
+                .reading_wait
+                .limit(self.plan.display.refresh_hz)
+                .filter(|_| {
+                    blank.is_none()
+                        && !latch
+                        && direct_motion::reads_input()
+                        && present::presents_at_vsync(renderer)
+                })
+            {
+                // Windows gives this thread keys and clicks the filter would send: it waits for its
+                // turn itself, reading them, where DXGI's own wait would keep them.
+                let done =
+                    present::present_without_waiting(renderer, limit, self.plan.display.refresh_hz);
+                self.reading_wait.done(done)
             } else {
                 present::NoWait::Failed
             };

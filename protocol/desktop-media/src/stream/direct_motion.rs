@@ -21,8 +21,10 @@
 //! decides on itself (a stream shortcut, an event from before the present, a new controller, a
 //! controller chord's action) holds the keys, clicks and controller events after it back, so
 //! none overtakes it. In desktop pointer mode the pointer's positions leave the same way, each
-//! before the click that follows it. On Linux SDL reads keys, clicks and moves on the main thread; there a
-//! thread of its own takes them while the loop waits ([`input_thread`]).
+//! before the click that follows it. On Linux SDL reads keys, clicks and moves on the main thread;
+//! there a thread of its own takes them while the loop waits ([`input_thread`]). Windows gives keys
+//! the hook does not take and the desktop pointer to the main thread as well, which reads them in
+//! its own waits around the present ([`waits`]).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
@@ -36,10 +38,12 @@ use sdl3_sys::everything::*;
 
 #[cfg(any(target_os = "linux", test))]
 mod input_thread;
+mod waits;
 
 use super::input::{KeyInput, key_input, mouse_button_code, send_wheel};
 use super::mouse_mode::PointerMap;
 use crate::gamepad::{Action, Gamepads};
+pub(super) use waits::{delay_ns, reads_input};
 
 /// Marks a click or wheel event that motion waits behind until the main loop has sent it.
 const ORDERED: u32 = 0x4E4A_4D4F;
@@ -1565,6 +1569,9 @@ pub struct DirectMotion {
     /// Takes the keyboard from Windows while it is grabbed, the shell's shortcuts included.
     #[cfg(windows)]
     shell_keys: Option<super::system_keys::ShellKeyHook>,
+    /// The hook takes the keyboard now, so its keys come through the hook's thread.
+    #[cfg(windows)]
+    keys_hooked: bool,
     #[cfg(windows)]
     tab_guard: bool,
     /// Gives the Mac's global shortcuts back when the stream or this filter drops.
@@ -1645,6 +1652,8 @@ impl DirectMotion {
             #[cfg(windows)]
             shell_keys: None,
             #[cfg(windows)]
+            keys_hooked: false,
+            #[cfg(windows)]
             tab_guard: false,
             #[cfg(target_os = "macos")]
             mac_system_keys: None,
@@ -1671,6 +1680,7 @@ impl DirectMotion {
                     ),
                 }
             }
+            self.keys_hooked = grab && self.shell_keys.is_some();
             if let Some(hook) = &mut self.shell_keys {
                 let (hwnd, id) = window_ids(window);
                 hook.set(grab, hwnd, id);
@@ -1814,6 +1824,23 @@ impl DirectMotion {
         #[cfg(target_os = "linux")]
         if let (Some(thread), Some(Rules { keys: Some(_), .. })) = (&self.input_thread, rules) {
             thread.open();
+        }
+        #[cfg(windows)]
+        self.read_in_waits(rules);
+    }
+
+    /// Whether this thread reads the window's input in its waits until the rules come back: only
+    /// where it brings some the filter sends, so a wait stays a plain sleep for everyone else.
+    #[cfg(windows)]
+    fn read_in_waits(&self, rules: Option<Rules>) {
+        let touchpad = self.shared.touchpad.load(Ordering::Acquire);
+        let pointer =
+            rules.and_then(|rules| waits::through_main_thread(rules, self.keys_hooked, touchpad));
+        // SAFETY: on the main thread; keys are lent only while the stream's window has them.
+        let window = unsafe { SDL_GetKeyboardFocus() };
+        match pointer {
+            Some(pointer) if !window.is_null() => waits::queue::open(window_ids(window).0, pointer),
+            _ => waits::queue::close(),
         }
     }
 
@@ -1983,6 +2010,7 @@ impl Drop for DirectMotion {
         }
         #[cfg(windows)]
         {
+            waits::queue::close();
             self.shell_keys = None;
         }
         #[cfg(target_os = "macos")]

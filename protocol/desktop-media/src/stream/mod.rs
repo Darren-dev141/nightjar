@@ -409,6 +409,8 @@ pub struct Streaming {
     /// Whether the last present that tried it could go without waiting: not on Linux, nor on a
     /// renderer without a DXGI swap chain.
     no_wait_present: bool,
+    /// Presents that wait here, reading this thread's input (`present::ReadingWait`).
+    reading_wait: present::ReadingWait,
     /// The picture skipped last, drawn after all if no newer one comes, and how long a refused
     /// present tries again (from `NIGHTJAR_PRESENT_HOLD_US` for measurement runs).
     skipped: present::SkippedPicture,
