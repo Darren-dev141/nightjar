@@ -3057,3 +3057,4 @@
 ["This PC has no PyroWave HDR, so the HDR stream uses {}.", "Ce PC n’a pas PyroWave HDR : le stream HDR utilise donc {}."]
 ["The PC and this device share no HDR codec, so the stream is in SDR.", "Le PC et cet appareil n’ont aucun codec HDR en commun : le stream est donc en SDR."]
 ["This PC was set up again, or another PC has its address.", "Ce PC a été réinstallé, ou un autre PC a son adresse."]
+["The PC can’t show one of your windows right now. Nightjar keeps trying.", "Le PC ne peut pas afficher l’une de vos fenêtres pour le moment. Nightjar continue d’essayer."]

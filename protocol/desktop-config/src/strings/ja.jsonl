@@ -3057,3 +3057,4 @@
 ["This PC has no PyroWave HDR, so the HDR stream uses {}.", "この PC には PyroWave HDR がないため、HDR ストリームは {} を使用します。"]
 ["The PC and this device share no HDR codec, so the stream is in SDR.", "PC とこのデバイスに共通の HDR コーデックがないため、SDR でストリーミングします。"]
 ["This PC was set up again, or another PC has its address.", "この PC をセットアップし直したか、別の PC がこのアドレスを使っています。"]
+["The PC can’t show one of your windows right now. Nightjar keeps trying.", "PC は現在、ウィンドウの 1 つを表示できません。Nightjar が再試行を続けます。"]

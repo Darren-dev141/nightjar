@@ -485,6 +485,7 @@ impl Decoder {
                 eprintln!(
                     "nightjar: the video decoder failed {frames} frames in a row over {for_ms} ms with no picture; opening it again on its device"
                 );
+                self.log_decoder_failure();
                 let setup = self.setup.expect("decoder setup precedes frames");
                 // The codec context is what a failed decoder needs anew; its hardware device (a
                 // VA-API, Vulkan, D3D11VA or VideoToolbox device costs what the start did) is kept.
@@ -513,6 +514,7 @@ impl Decoder {
                     "nightjar: {} failed {frames} frames in a row over {for_ms} ms after it was opened again, without a picture; trying the next decoder",
                     backend.label()
                 );
+                self.log_decoder_failure();
                 self.replace_refused(backend);
                 // The next decoder gets its own second and its own reopen.
                 self.failing = Failing::default();
@@ -624,6 +626,13 @@ impl Decoder {
         self.decode_frame(frame)
     }
 
+    /// Logs what stopped the stream's decoder while it is still there to ask (`log_why`).
+    fn log_decoder_failure(&self) {
+        if let Some(decoder) = &self.decoder {
+            decoder.log_why();
+        }
+    }
+
     /// Drops the decoder, its device with it, and makes it anew; the stream ends saying why when
     /// that fails.
     fn rebuild(&mut self, setup: &VideoSetup) {
@@ -675,6 +684,7 @@ impl Decoder {
     /// Responds immediately when D3D11 device removal/hang/reset breaks decoding instead of
     /// waiting through a 1-second retry storm and a futile same-device `reopen`.
     fn d3d11_device_failed(&mut self, removed: media::D3d11Removal) {
+        self.log_decoder_failure();
         if removed == media::D3d11Removal::RendererLost || self._device.is_removed() {
             eprintln!("nightjar: D3D11 device was lost; stopping decoder for renderer recovery");
             self.decoder = None;

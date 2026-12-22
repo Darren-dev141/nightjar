@@ -3057,3 +3057,4 @@
 ["This PC has no PyroWave HDR, so the HDR stream uses {}.", "У этого ПК нет PyroWave HDR, поэтому HDR-трансляция использует {}."]
 ["The PC and this device share no HDR codec, so the stream is in SDR.", "У ПК и этого устройства нет общего HDR-кодека, поэтому трансляция идёт в SDR."]
 ["This PC was set up again, or another PC has its address.", "Этот ПК настроили заново, или его адрес занял другой ПК."]
+["The PC can’t show one of your windows right now. Nightjar keeps trying.", "ПК сейчас не может показать одно из окон. Nightjar продолжает попытки."]

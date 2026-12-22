@@ -13,14 +13,77 @@ use nightjar_policy::workstation::{
 };
 use rand_core::{OsRng, RngCore};
 use rubylight_native_api::workspace::{Application, Topology};
-pub use rubylight_wire::work_video::{Error, Invitation, Request, Track};
-use rubylight_wire::work_video::{PACKET_SIZE, Stream};
+use rubylight_wire::work_video::{END_LEN, PACKET_SIZE, Stream, is_end_of_track};
+pub use rubylight_wire::work_video::{Error, Invitation, Request, Track, end_of_track};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, Weak};
+use std::time::{Duration, Instant};
+
+/// Shortest and longest wait between two requests for a new keyframe or layout.
+const KEYFRAME_REQUEST_MIN: Duration = Duration::from_secs(1);
+const KEYFRAME_REQUEST_MAX: Duration = Duration::from_secs(30);
+/// A window that the host stops again within this time after it came back keeps failing.
+const WINDOW_KEEPS_FAILING: Duration = Duration::from_secs(120);
+
+/// How long to wait after a keyframe request sent `now`, or `None` while the last one
+/// still has to wait. A request briefly releases input in every window, so a window that
+/// fails again right after its fresh keyframe is asked for less and less often.
+pub fn next_keyframe_wait(last: Option<(Instant, Duration)>, now: Instant) -> Option<Duration> {
+    let Some((at, wait)) = last else {
+        return Some(KEYFRAME_REQUEST_MIN);
+    };
+    let elapsed = now.saturating_duration_since(at);
+    if elapsed < wait {
+        None
+    } else if elapsed < wait * 4 {
+        Some((wait * 2).min(KEYFRAME_REQUEST_MAX))
+    } else {
+        Some(KEYFRAME_REQUEST_MIN)
+    }
+}
+
+/// Tells a window that keeps failing from one that was closed or resized.
+#[derive(Default)]
+pub struct EndedWindows(Option<EndedWindow>);
+
+/// The last window that the host stopped.
+struct EndedWindow {
+    at: Instant,
+    /// The layout it was in, and how many windows that had.
+    layout: u64,
+    windows: usize,
+    reported: bool,
+}
+
+impl EndedWindows {
+    /// Note that the host stopped a window of this layout. A closed window is gone from
+    /// the next one, and any other comes back. True if one came back and stopped again
+    /// and the player hasn't heard of it yet.
+    #[must_use]
+    pub fn note(&mut self, layout: u64, windows: usize, now: Instant) -> bool {
+        let last = self.0.as_ref();
+        if last.is_some_and(|last| last.layout == layout) {
+            return false;
+        }
+        let failing = last.filter(|last| {
+            last.windows == windows && now.saturating_duration_since(last.at) < WINDOW_KEEPS_FAILING
+        });
+        let tell = failing.is_some_and(|last| !last.reported);
+        let reported = failing.is_some();
+        self.0 = Some(EndedWindow {
+            at: now,
+            layout,
+            windows,
+            reported,
+        });
+        tell
+    }
+}
 
 pub struct Pending {
     request: Request,
     reservation: VideoReservation,
+    window_end: bool,
 }
 
 impl Pending {
@@ -47,7 +110,16 @@ impl Pending {
         Ok(Self {
             request,
             reservation,
+            window_end: false,
         })
+    }
+
+    /// Ask the host to say when it stops a window. `supported` is its `window_end`
+    /// capability: an older host refuses a request that asks.
+    #[must_use]
+    pub fn with_window_end(mut self, supported: bool) -> Self {
+        self.window_end = supported;
+        self
     }
 
     pub fn request(&self) -> Request {
@@ -104,6 +176,7 @@ impl Pending {
         let (wire, bytes) = tls.begin(rubylight_wire::work_bind::Request::Video {
             request: self.request,
             workspace,
+            window_end: self.window_end,
         })?;
         Ok((
             Negotiation {
@@ -179,6 +252,7 @@ impl Pending {
                 WindowId::new(track.window),
                 Incarnation::new(track.incarnation),
             );
+            let end = end_of_track(&key, &track);
             let mut receiver = VideoReceiver::new(VideoConfig {
                 format: track.format,
                 packet_size: PACKET_SIZE,
@@ -197,6 +271,7 @@ impl Pending {
                     track,
                     application,
                     receiver,
+                    end,
                     pending: None,
                     last: None,
                     in_flight: None,
@@ -292,6 +367,8 @@ struct Slot {
     track: Track,
     application: Option<Application>,
     receiver: VideoReceiver,
+    // What the host sends when it stops this window.
+    end: [u8; END_LEN],
     // At most one decode submission per surface. Tickets held by an old
     // renderer never keep the payload or the decryptor alive.
     pending: Option<Frame>,
@@ -328,6 +405,8 @@ impl Picture {
 pub struct Received {
     pub picture: Option<Picture>,
     pub request_keyframe: bool,
+    /// The host has stopped this window. Only a new subscription can bring it back.
+    pub ended: bool,
 }
 
 impl Video {
@@ -402,12 +481,22 @@ impl Video {
         let resources = self.slots.upgrade().ok_or(Error::Stale)?;
         let mut slots = resources.data.lock().map_err(|_| Error::Unavailable)?;
         let slot = slots.get_mut(&key).ok_or(Error::Stale)?;
+        if packet.len() == END_LEN {
+            if !is_end_of_track(&slot.end, packet) {
+                return Err(Error::Invalid);
+            }
+            return Ok(Received {
+                ended: true,
+                ..Received::default()
+            });
+        }
         if packet.len() < 64 || packet.len() > slot.receiver.max_datagram_size() {
             return Err(Error::Invalid);
         }
         let before = slot.receiver.stats().decrypt_failures;
         events.clear();
-        slot.receiver.receive_in_batch(packet, now_us, false, events);
+        slot.receiver
+            .receive_in_batch(packet, now_us, false, events);
         if slot.receiver.stats().decrypt_failures != before {
             events.clear();
             return Err(Error::Invalid);
@@ -659,10 +748,19 @@ mod tests {
         revision: u64,
         tracks: &[Track],
     ) -> Video {
+        accept_streams(controller, stamp, revision, tracks).0
+    }
+
+    fn accept_streams(
+        controller: &mut WindowController,
+        stamp: FrameStamp,
+        revision: u64,
+        tracks: &[Track],
+    ) -> (Video, Vec<Stream>) {
         let pending = Pending::new(controller, stamp, revision).unwrap();
         let request = pending.request();
         let mut secret = [0x5A; 32];
-        let (_streams, invitation) = rubylight_wire::work_video::Invitation::issue(
+        let (streams, invitation) = rubylight_wire::work_video::Invitation::issue(
             &mut secret,
             [0x33; 16],
             "work_tok",
@@ -671,10 +769,46 @@ mod tests {
             tracks,
         )
         .unwrap();
-        pending
-            .accept(controller, "work_tok", invitation)
-            .map(|(video, _)| video)
-            .unwrap()
+        let (video, _) = pending.accept(controller, "work_tok", invitation).unwrap();
+        (video, streams)
+    }
+
+    #[test]
+    fn only_a_window_that_comes_back_and_stops_again_is_reported_and_once() {
+        let start = Instant::now();
+        let after = |secs| start + Duration::from_secs(secs);
+        let mut ended = EndedWindows::default();
+        assert!(!ended.note(1, 2, start));
+        assert!(
+            !ended.note(1, 2, after(1)),
+            "the other window of one layout"
+        );
+        assert!(!ended.note(2, 1, after(2)), "the closed window is gone");
+        assert!(ended.note(3, 1, after(3)), "this one came back");
+        assert!(!ended.note(4, 1, after(5)), "the player knows");
+        assert!(!ended.note(5, 1, after(200)), "it held for a while");
+        assert!(ended.note(6, 1, after(201)));
+    }
+
+    #[test]
+    fn only_the_host_of_this_subscription_can_end_a_window() {
+        let (mut controller, stamp) = attached();
+        let (mut video, streams) =
+            accept_streams(&mut controller, stamp, 1, &[track(10), track(20)]);
+        let key = |window| SurfaceKey::new(WindowId::new(window), Incarnation::new(1));
+        let [first, second] = [0, 1].map(|i| end_of_track(&streams[i].key, &streams[i].track));
+
+        let mut receive = |window, payload: &[u8]| {
+            video
+                .receive(&controller, key(window), payload, 0)
+                .map(|received| (received.ended, received.request_keyframe))
+        };
+        assert_eq!(receive(10, &second), Err(Error::Invalid));
+        assert_eq!(receive(10, &[0; END_LEN]), Err(Error::Invalid));
+        assert_eq!(receive(10, &first[1..]), Err(Error::Invalid));
+        assert_eq!(receive(10, &first), Ok((true, false)));
+        assert_eq!(receive(20, &second), Ok((true, false)));
+        assert_eq!(receive(30, &second), Err(Error::Stale));
     }
 
     #[test]

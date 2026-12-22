@@ -3057,3 +3057,4 @@
 ["This PC has no PyroWave HDR, so the HDR stream uses {}.", "此电脑不支持 PyroWave HDR，因此 HDR 串流改用 {}。"]
 ["The PC and this device share no HDR codec, so the stream is in SDR.", "电脑和此设备没有共同支持的 HDR 编解码器，因此串流使用 SDR。"]
 ["This PC was set up again, or another PC has its address.", "这台电脑重新安装过，或者另一台电脑占用了它的地址。"]
+["The PC can’t show one of your windows right now. Nightjar keeps trying.", "电脑目前无法显示你的其中一个窗口。Nightjar 会继续尝试。"]
