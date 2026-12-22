@@ -35,6 +35,6 @@
     <string name="wifi_line_rhythm">Ritmo degli scatti: circa ogni %1$s</string>
     <string name="wifi_period_seconds">%1$d s</string>
     <string name="wifi_period_minutes">%1$s min</string>
-    <string name="stream_wifi_direct_stopped">Questo televisore restava sempre in ascolto di condivisioni dello schermo e altoparlanti wireless, e questo interrompeva il suo Wi-Fi. Nightjar lo ha fermato.</string>
-    <string name="stream_wifi_direct_miracast">Finché il televisore non riprende, i telefoni (Miracast) e i nuovi altoparlanti wireless potrebbero non trovarlo.</string>
+    <string name="stream_wifi_direct_stopped">La ricerca di dispositivi del televisore interrompeva il Wi-Fi. Nightjar l’ha fermata.</string>
+    <string name="stream_wifi_direct_miracast">Per ora telefoni (Miracast) e nuovi altoparlanti wireless potrebbero non trovarlo.</string>
 </resources>

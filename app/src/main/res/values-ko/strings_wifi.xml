@@ -35,6 +35,6 @@
     <string name="wifi_line_rhythm">끊김 주기: 약 %1$s마다</string>
     <string name="wifi_period_seconds">%1$d초</string>
     <string name="wifi_period_minutes">%1$s분</string>
-    <string name="stream_wifi_direct_stopped">이 TV가 화면 공유와 무선 스피커를 계속 기다리느라 Wi-Fi가 끊겼습니다. Nightjar가 이를 멈췄습니다.</string>
-    <string name="stream_wifi_direct_miracast">TV가 다시 기다리기 시작할 때까지 휴대폰(Miracast)과 새 무선 스피커가 TV를 찾지 못할 수 있습니다.</string>
+    <string name="stream_wifi_direct_stopped">TV의 기기 검색 때문에 Wi-Fi가 끊겼습니다. Nightjar가 검색을 멈췄습니다.</string>
+    <string name="stream_wifi_direct_miracast">당분간 휴대폰(Miracast)과 새 무선 스피커가 TV를 찾지 못할 수 있습니다.</string>
 </resources>
