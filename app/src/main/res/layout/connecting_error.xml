@@ -12,7 +12,7 @@
         <!-- The art shows through here; ConnectingScreen.fitFailure sets how much. -->
         <Space android:id="@+id/conn_error_gap" android:layout_width="match_parent" android:layout_height="0dp" />
         <LinearLayout android:id="@+id/conn_error_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:gravity="center_vertical">
+            android:orientation="horizontal">
             <View android:layout_width="8dp" android:layout_height="8dp" android:layout_marginEnd="8dp"
                 android:background="@drawable/connecting_dot" android:backgroundTint="?attr/nightjarDangerText" />
             <TextView android:id="@+id/conn_error_what" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end"

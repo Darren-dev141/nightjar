@@ -401,6 +401,40 @@ public class ConnectingScreenTest {
         return bounds;
     }
 
+    /** Large type on a small phone: a name wider than the line ends it behind its hyphen, never inside a word. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "de-w360dp-h640dp-port-xhdpi")
+    public void aLongNameBreaksAtItsHyphen() {
+        RuntimeEnvironment.setFontScale(2f);
+        try (var controller = Robolectric.buildActivity(Stream.class).setup().visible()) {
+            String game = "Landwirtschafts-Simulator 25";
+            ConnectingScreen screen = ConnectingScreen.failure(controller.get(), game, "Studio-PC", null, "Verbindung", "Nein.",
+                    new ConnectingScreen.Failure() {
+                        @Override public void onTryAgain() { }
+
+                        @Override public CharSequence testNetwork() {
+                            return "";
+                        }
+
+                        @Override public void onBack() { }
+                    });
+            screen.showFailure();
+            ShadowLooper.idleMainLooper();
+            TextView what = screen.dialog().findViewById(R.id.conn_error_what);
+            android.text.Layout lines = what.getLayout();
+            assertTrue("too wide for one line", lines.getLineCount() > 1);
+            for (int i = 0; i < lines.getLineCount() - 1; i++) {
+                char last = what.getText().charAt(lines.getLineEnd(i) - 1);
+                assertFalse("line " + i + " ends inside a word", Character.isLetterOrDigit(last));
+            }
+            assertEquals("read aloud it is one name", game + ", Studio-PC", what.getContentDescription().toString());
+            screen.dismiss();
+        } finally {
+            RuntimeEnvironment.setFontScale(1f);
+        }
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "de-w360dp-h640dp-port-notnight-xhdpi")

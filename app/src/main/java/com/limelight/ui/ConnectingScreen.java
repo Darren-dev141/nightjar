@@ -65,6 +65,9 @@ public final class ConnectingScreen {
 
     /** Wide art fills the window as it is; a cover is taller than wide. */
     private static final float WIDE_ART = 1.2f;
+    /** A hyphen inside a word, and the sign without a width after which a line may end. */
+    private static final java.util.regex.Pattern HYPHEN = java.util.regex.Pattern.compile("(?<=\\p{L})-(?=\\p{L})");
+    private static final String BREAK = "\u200B";
     private static final float[] TITLE_STEPS = {1f, .85f, .7f, .6f, .5f};
     private static final long FADE_MS = 220;
     /** A phone's words end this far below a failure's art. */
@@ -92,7 +95,7 @@ public final class ConnectingScreen {
     private Bitmap picture;
     private int pictures;
     private float titleSize;
-    private int safeLeft, safeTop, safeRight, safeBottom;
+    private int safeLeft, safeTop, safeRight, safeBottom, clock;
     private boolean drawn;
     private Runnable onMenu;
     private boolean failed;
@@ -140,6 +143,8 @@ public final class ConnectingScreen {
             safeTop = safe.top;
             safeRight = safe.right;
             safeBottom = safe.bottom;
+            // Nothing where the stream hides the status bar.
+            clock = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top;
             v.post(this::fit);
             return insets;
         });
@@ -591,6 +596,8 @@ public final class ConnectingScreen {
         metrics = now;
         if (art != null) host.removeView(art);
         art = new StageArt(context);
+        // There is no bar here: the picture goes up to the window's edge.
+        art.setBar(false);
         host.addView(art, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (pictures > 0) showArt(false);
         int type = metrics.phone() ? R.style.TextAppearance_Nightjar_Stage_Phone
@@ -619,7 +626,7 @@ public final class ConnectingScreen {
         int height = host.getHeight();
         if (width == 0 || height == 0 || dismissed) return;
         setForm();
-        art.setTopInset(safeTop);
+        art.setTopInset(clock);
         boolean rtl = host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
         int start = (rtl ? safeRight : safeLeft) + metrics.marginPx();
         int end = (rtl ? safeLeft : safeRight) + metrics.marginPx();
@@ -660,8 +667,22 @@ public final class ConnectingScreen {
         view.setLayoutParams(p);
     }
 
+    /** Android breaks a word wider than its line at any letter. One with a hyphen breaks behind that instead; read aloud it stays one. */
+    private static void breakAtHyphens(TextView view, float textSize, int width) {
+        String plain = view.getText().toString().replace(BREAK, "");
+        TextPaint paint = new TextPaint(view.getPaint());
+        paint.setTextSize(textSize);
+        boolean fits = true;
+        for (String word : plain.split("\\s+")) fits &= paint.measureText(word) <= width;
+        String shown = fits ? plain : HYPHEN.matcher(plain).replaceAll("-" + BREAK);
+        if (shown.contentEquals(view.getText())) return;
+        view.setText(shown);
+        view.setContentDescription(fits ? null : plain);
+    }
+
     /** The largest step of the title that breaks no word and stays on the lines a stage has for it: two, and three on a phone. */
     private void fitTitle(TextView view, int width) {
+        breakAtHyphens(view, titleSize, width);
         CharSequence text = view.getText();
         int lines = metrics.phone() ? 3 : 2;
         TextPaint paint = new TextPaint(view.getPaint());
@@ -670,7 +691,7 @@ public final class ConnectingScreen {
             size = titleSize * step;
             paint.setTextSize(size);
             boolean whole = true;
-            for (String part : text.toString().split("\\s+")) whole &= paint.measureText(part) <= width;
+            for (String part : text.toString().split("[\\s" + BREAK + "]+")) whole &= paint.measureText(part) <= width;
             if (whole && StaticLayout.Builder.obtain(text, 0, text.length(), paint, width).build().getLineCount() <= lines) break;
         }
         if (view.getTextSize() != size) view.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
@@ -795,7 +816,8 @@ public final class ConnectingScreen {
         boolean phone = metrics.phone();
         LinearLayout body = dialog.findViewById(R.id.conn_error_body);
         View back = dialog.findViewById(R.id.conn_back);
-        View status = dialog.findViewById(R.id.conn_error_status);
+        LinearLayout status = dialog.findViewById(R.id.conn_error_status);
+        TextView what = dialog.findViewById(R.id.conn_error_what);
         TextView heading = dialog.findViewById(R.id.conn_error_title);
         View message = dialog.findViewById(R.id.conn_error_message);
         View retry = dialog.findViewById(R.id.conn_retry);
@@ -813,7 +835,14 @@ public final class ConnectingScreen {
         if (backIsAll) resize(back, phone ? ViewGroup.LayoutParams.MATCH_PARENT : wrap, wrap);
         margins(action, 0, px(action == rows ? 20 : metrics.large ? 24 : 16), 0, 0);
 
-        int statusHigh = status.getVisibility() == View.VISIBLE ? measured(status, words, false) : 0;
+        int statusHigh = 0;
+        if (status.getVisibility() == View.VISIBLE) {
+            int dot = px(8);
+            breakAtHyphens(what, what.getTextSize(), words - 2 * dot);
+            statusHigh = measured(status, words, false);
+            // The dot belongs to the first line, however many there are.
+            margins(status.getChildAt(0), 0, (what.getLayout().getLineBottom(0) - dot) / 2, dot, 0);
+        }
         int titleHigh = measured(heading, words, true) + px(metrics.titleTop);
         int messageHigh = measured(message, words, true) + px(metrics.factsTop);
         int actionHigh = action == rows ? measured(rows, surface, true) : measured(action, room, phone);
