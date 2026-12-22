@@ -418,6 +418,69 @@ pub fn audio_renderer(
     }
 }
 
+/// The period the stream's own output asks for at 48 kHz, 5 ms, where the system's default costs
+/// more: WASAPI takes its 10 ms period up to twice, and SDL queues 30 ms of 480-frame buffers
+/// ahead of CoreAudio, 25 of these. A driver with a longer shortest period keeps that one.
+#[cfg(any(windows, target_vendor = "apple"))]
+const SHORT_PERIOD: Option<&std::ffi::CStr> = Some(c"240");
+#[cfg(not(any(windows, target_vendor = "apple")))]
+const SHORT_PERIOD: Option<&std::ffi::CStr> = None;
+
+/// [`SHORT_PERIOD`] for a stream at `rate`, unless the player turned it off. Hi-Res rates do
+/// without: 480 frames are 5 ms or less there.
+fn short_period(rate: u32) -> Option<&'static std::ffi::CStr> {
+    #[cfg(windows)]
+    let allowed = super::super::wasapi::low_period_enabled();
+    #[cfg(not(windows))]
+    let allowed = true;
+    SHORT_PERIOD.filter(|_| allowed && rate <= 48_000)
+}
+
+/// Opens the stream's playback on `device`, at [`SHORT_PERIOD`] where there is one. SDL reads the
+/// period from a hint; the microphone and controllers open with [`crate::sdl::AUDIO_FRAMES`]. SDL
+/// cannot initialise a WASAPI client again after it refused a period, so a failed open is tried
+/// again with that too. Null when no output opens.
+///
+/// # Safety
+/// SDL's audio subsystem is active.
+unsafe fn open_output(device: SDL_AudioDeviceID, spec: &SDL_AudioSpec) -> *mut SDL_AudioStream {
+    // SAFETY: the caller's; `spec` outlives the calls.
+    let open = || unsafe { SDL_OpenAudioDeviceStream(device, spec, None, std::ptr::null_mut()) };
+    if let Some(period) = short_period(spec.freq.max(0) as u32) {
+        crate::sdl::set_hint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, period);
+        let stream = open();
+        crate::sdl::set_hint(
+            SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES,
+            crate::sdl::AUDIO_FRAMES,
+        );
+        if !stream.is_null() {
+            return stream;
+        }
+        eprintln!(
+            "nightjar: audio: no output with a 5 ms period ({}); trying 10 ms",
+            crate::sdl::error()
+        );
+    }
+    open()
+}
+
+/// The name of the device SDL has the stream on.
+///
+/// # Safety
+/// `stream` must be a live, non-null `SDL_AudioStream`.
+unsafe fn sdl_device_name(stream: *mut SDL_AudioStream) -> String {
+    // SAFETY: caller guarantees `stream` is live; SDL's string is copied at once.
+    unsafe {
+        let name = SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(stream));
+        if name.is_null() {
+            return String::new();
+        }
+        std::ffi::CStr::from_ptr(name)
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
 /// How many stream-rate frames the SDL stream's bound output device pulls at once (0 when unknown).
 ///
 /// Never call it holding the stream's lock (`StreamLock`): `SDL_GetAudioDeviceFormat` takes the
@@ -539,6 +602,8 @@ pub struct Audio {
     stream: *mut SDL_AudioStream,
     /// SDL device ID that `stream` was opened against (default or explicit device ID).
     opened_device_id: SDL_AudioDeviceID,
+    /// The name of the device SDL opened for it.
+    opened_device_name: String,
     /// Stream channel count once initialized, for reopening SDL output on hotplug.
     channels: usize,
     /// Stream sample rate in Hz once initialized, for reopening SDL output on hotplug.
@@ -583,6 +648,7 @@ impl Audio {
             output_device,
             stream: std::ptr::null_mut(),
             opened_device_id: SDL_AudioDeviceID(0),
+            opened_device_name: String::new(),
             channels: 0,
             sample_rate: 48_000,
             last_device_gen,
@@ -669,7 +735,7 @@ impl Audio {
         };
         // SAFETY: SDL audio subsystem is active; `spec` outlives the call.
         unsafe {
-            self.stream = SDL_OpenAudioDeviceStream(device_id, &spec, None, std::ptr::null_mut());
+            self.stream = open_output(device_id, &spec);
             if self.stream.is_null() {
                 self.note_no_output();
                 self.shared
@@ -680,6 +746,7 @@ impl Audio {
             }
             self.opened_device_id = device_id;
             self.output_open(true);
+            self.opened_device_name = sdl_device_name(self.stream);
             log_sdl_audio_device(self.stream, self.channels, self.sample_rate);
             let device_frames = sdl_device_frames(self.stream, self.sample_rate);
             {
@@ -739,8 +806,16 @@ impl Audio {
         {
             // SDL3 migrates `SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK` transparently on OS default
             // output or format changes (e.g. macOS speakers <-> Bluetooth), which can change
-            // the device period without detaching the stream.
-            self.refresh_device_frames();
+            // the device period without detaching the stream. It opens the new device with the
+            // period every other stream asks for, so ours opens again for its shorter one.
+            // SAFETY: `self.stream` is non-null and open until cleanup, which runs on this thread.
+            let moved = unsafe { sdl_device_name(self.stream) } != self.opened_device_name;
+            if moved && short_period(self.sample_rate).is_some() {
+                eprintln!("nightjar: audio: the output moved; opening it with a 5 ms period");
+                self.open_sdl_stream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
+            } else {
+                self.refresh_device_frames();
+            }
             return;
         }
         let wanted = if named {
@@ -1199,62 +1274,21 @@ impl AudioRenderer for Audio {
                 .store(channels as u64, Ordering::Relaxed);
             return Ok(());
         }
-        let spec = SDL_AudioSpec {
-            format: SDL_AUDIO_F32,
-            channels: channels as i32,
-            freq: sample_rate as i32,
-        };
-        // SAFETY: SDL's audio subsystem is initialised; the spec outlives the call. The
-        // callback's reference is released in cleanup, after the stream is destroyed.
-        let device_id = if self.output_device.trim().is_empty() {
+        // Before the output: it asks the playout for sound as soon as it is open, and tells it
+        // how much it takes at once.
+        self.playout = Some(Arc::new(Mutex::new(Playout::with_sample_rate(
+            decoder,
+            sample_rate,
+            setup.samples_per_frame as usize,
+            0,
+        ))));
+        let device = if self.output_device.trim().is_empty() {
             SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK
         } else {
             resolve_playback_device(&self.output_device, &playback_devices())
         };
-        unsafe {
-            self.stream = SDL_OpenAudioDeviceStream(device_id, &spec, None, std::ptr::null_mut());
-            if self.stream.is_null() {
-                // No audio device: keep streaming without sound, said once as a toast.
-                self.note_no_output();
-                self.playout = Some(Arc::new(Mutex::new(Playout::with_sample_rate(
-                    decoder,
-                    sample_rate,
-                    setup.samples_per_frame as usize,
-                    0,
-                ))));
-                return Ok(());
-            }
-            self.opened_device_id = device_id;
-            self.output_open(true);
-            log_sdl_audio_device(self.stream, channels, sample_rate);
-            // How much the device takes at once: the cushion led with must cover it.
-            let playout = Arc::new(Mutex::new(Playout::with_sample_rate(
-                decoder,
-                sample_rate,
-                setup.samples_per_frame as usize,
-                sdl_device_frames(self.stream, sample_rate),
-            )));
-            self.playout = Some(playout.clone());
-            self.callback = Arc::into_raw(playout);
-            if !SDL_SetAudioStreamGetCallback(
-                self.stream,
-                Some(conceal),
-                self.callback as *mut c_void,
-            ) {
-                eprintln!(
-                    "nightjar: late audio plays silence, not concealment ({})",
-                    crate::sdl::error()
-                );
-                lock(&*self.callback).without_requests();
-            }
-            SDL_ResumeAudioStreamDevice(self.stream);
-        }
-        self.last_sdl_gain_bits = 1.0_f32.to_bits();
-        self.sync_sdl_gain();
-        self.shared
-            .counters
-            .audio_channels
-            .store(channels as u64, Ordering::Relaxed);
+        // Without an output the stream goes on without sound, said once as a toast.
+        self.open_sdl_stream(device);
         Ok(())
     }
 

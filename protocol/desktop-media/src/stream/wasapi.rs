@@ -55,7 +55,8 @@ fn low_period_enabled_from(value: Option<&str>) -> bool {
     value.is_none_or(|v| v.trim() != "0")
 }
 
-fn low_period_enabled() -> bool {
+/// `NIGHTJAR_WASAPI_LOW_PERIOD=0` keeps Windows' default period, for a driver that crackles.
+pub(super) fn low_period_enabled() -> bool {
     low_period_enabled_from(std::env::var(LOW_PERIOD_ENV).ok().as_deref())
 }
 
