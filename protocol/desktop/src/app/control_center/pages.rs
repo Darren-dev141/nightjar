@@ -4,12 +4,13 @@
 //! question before a way out). Every action is the one the 6.x stream menu ran, and each stands in
 //! one module.
 
+use nightjar_desktop_ui::glyphs::Icon;
+use nightjar_desktop_ui::stream_menu::AppTile;
 use nightjar_desktop_ui::ui::control_center_cards as cards;
 use nightjar_policy::control_center::{Dock, Module};
 use nightjar_policy::stream_menu::{Cell, Hotkey};
 
 use super::*;
-use nightjar_desktop_ui::stream_menu::AppTile;
 
 /// The app's own tiles, by what choosing one gives.
 const SCREENSHOT: &str = "screenshot";
@@ -528,7 +529,6 @@ impl Host<'_> {
 
     /// The live bitrate's slider; returns true if `change_rates` should run.
     fn bitrate_card(&mut self, ui: &mut egui::Ui) -> bool {
-        use glyphs::Icon;
         use nightjar_desktop_ui::stream_overlay_widgets::{bitrate_slider_bar_for, slider_ceiling};
         let s = &mut *self.s;
         let controls = s.menu_controls();
@@ -720,7 +720,6 @@ impl Host<'_> {
     /// The bitrate's slider, and under it what the 6.x Quality page held: the adaptive bitrate, Keep my bitrate, the rates, the stutter report and the stream's
     /// size.
     fn quality(&mut self, ui: &mut egui::Ui) {
-        use glyphs::Icon;
         use nightjar_core::http::AppRole;
         let window = self.window;
         let mut apply = self.bitrate_card(ui);
@@ -875,7 +874,6 @@ impl Host<'_> {
     /// A row the 6.x menu kept under More, by its ID in the model's order
     /// (`nightjar_policy::stream_menu::TILES`): one row or group for each.
     fn row(&mut self, ui: &mut egui::Ui, id: &'static str) {
-        use glyphs::Icon;
         // iPhone Duo: the touch rows, which do what their tiles do.
         let touched = match id {
             _ if !ios_bridge::known_foldable() => None,
@@ -1384,7 +1382,7 @@ fn show_usb_section(ui: &mut egui::Ui, panel: &mut usb::Panel) {
 fn screenshot_tile() -> AppTile<'static> {
     AppTile {
         id: SCREENSHOT,
-        icon: glyphs::Icon::Image,
+        icon: Icon::Image,
         label: tr(strings::en("Screenshot")),
         state: None,
         on: None,
@@ -1395,7 +1393,7 @@ fn screenshot_tile() -> AppTile<'static> {
 fn mute_tile(muted: bool) -> AppTile<'static> {
     AppTile {
         id: MUTE_AUDIO,
-        icon: glyphs::Icon::Speaker,
+        icon: Icon::Speaker,
         label: tr(strings::en("Mute audio")),
         state: Some(if muted {
             tr(strings::en("Muted"))
@@ -1428,7 +1426,7 @@ fn curtain_tile(
     };
     AppTile {
         id: PRIVACY_CURTAIN,
-        icon: glyphs::Icon::Screen,
+        icon: Icon::Screen,
         label: tr(strings::en("Privacy curtain")),
         state: Some(state),
         on: status.map(|status| {
@@ -1463,7 +1461,7 @@ fn draw_stream_volume(ui: &mut egui::Ui, volume: &mut f32, muted: bool) -> bool 
     let before = pct;
     cards::wide(
         ui,
-        glyphs::Icon::Speaker,
+        Icon::Speaker,
         tr(strings::en("Stream volume")),
         muted.then(|| tr(strings::en("Muted"))),
         |ui| {
@@ -1519,7 +1517,7 @@ fn draw_monitors(
 /// The PC did not say which monitors it has: a tile asks again. True when it was pressed.
 fn draw_monitors_error(ui: &mut egui::Ui, loading: bool, error: &str) -> bool {
     let card = cards::Card {
-        icon: Some(glyphs::Icon::Screen),
+        icon: Some(Icon::Screen),
         label: tr(strings::en("Active monitor")),
         state: Some(if loading {
             tr("Checking…")

@@ -826,7 +826,7 @@ fn add_pc_takes_a_pasted_pairing_link_or_one_from_the_clipboard() {
     let mut f = Frames::new(record("PC", false, false), Reach::Online);
     // A link that reads: Add PC keeps one that does not.
     let link = format!(
-        "rubylight://pair?v=1&host=192.168.4.2&port=47989&otp=4821&fp={}",
+        "rubylight://pair?v=1&host=192.168.1.2&port=47989&otp=4821&fp={}",
         "00".repeat(32)
     );
     f.l.dialog = Dialog::AddHost {
@@ -923,7 +923,7 @@ fn only_an_iphone_offers_to_scan_a_code_and_add_pc_stays_behind_the_camera() {
 fn a_scanned_code_is_taken_for_a_link_only() {
     use crate::hosts::{CODE_INVALID, NOT_A_PAIRING_CODE, scanned_code_refusal};
     let link = format!(
-        "rubylight://pair?v=1&host=192.168.4.2&port=47989&otp=4821&fp={}",
+        "rubylight://pair?v=1&host=192.168.1.2&port=47989&otp=4821&fp={}",
         "00".repeat(32)
     );
     assert_eq!(scanned_code_refusal(&link), None);
@@ -933,7 +933,7 @@ fn a_scanned_code_is_taken_for_a_link_only() {
     );
     for other in [
         "gaming-pc",
-        "192.168.4.2",
+        "192.168.1.2",
         "WIFI:S:home;T:WPA;;",
         "https://example.com/a",
     ] {
