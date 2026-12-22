@@ -36,7 +36,10 @@ pub struct Measures {
     /// The host timing reports' present to last packet sent: never in `host_ms`.
     pub host_to_network_ms: Option<f32>,
     pub decode_ms: Option<f32>,
+    /// Nightjar's own drawing of a frame.
     pub render_ms: Option<f32>,
+    /// A decoded frame's other time until the display has it: its turn and the present call.
+    pub display_wait_ms: Option<f32>,
     /// Frames dropped because the decode queue overflowed: this device's, never in `loss_percent`.
     pub decoder_drops: Option<u64>,
     /// Negotiated video codec short label (e.g. `"HEVC"`, `"AV1"`, `"H.264"`, `"PyroWave"`).
@@ -45,7 +48,7 @@ pub struct Measures {
     pub chroma: Option<&'static str>,
     /// Video bit depth (e.g. `8`, `10`).
     pub bit_depth: Option<u8>,
-    /// Host capture stage time in milliseconds, when reported.
+    /// The host's time from a picture's present to the capture holding it, when reported.
     pub capture_ms: Option<f32>,
     /// True when the active decoder is software, false when hardware, `None` when unknown.
     pub decoder_sw: Option<bool>,
@@ -238,6 +241,12 @@ pub fn statistics(stream: &str, m: &Measures) -> Vec<(String, String)> {
         value(m.decode_ms, 2),
         value(m.render_ms, 2)
     );
+    if m.display_wait_ms.is_some() {
+        client.push_str(&format!(
+            " · {} ms display wait",
+            value(m.display_wait_ms, 2)
+        ));
+    }
     match m.decoder_sw {
         Some(true) => client.push_str(" · SW"),
         Some(false) => client.push_str(" · HW"),
@@ -476,6 +485,7 @@ mod tests {
             host_to_network_ms: None,
             decode_ms: Some(1.234),
             render_ms: Some(0.5),
+            display_wait_ms: None,
             decoder_drops: None,
             codec: None,
             chroma: None,
@@ -751,6 +761,18 @@ mod tests {
                 "3.2 ms",
                 "1.23 ms decode · 0.50 ms render",
             ]
+        );
+        let waited = statistics(
+            "s",
+            &Measures {
+                display_wait_ms: Some(4.1),
+                decoder_sw: Some(false),
+                ..measured()
+            },
+        );
+        assert_eq!(
+            waited.last().unwrap().1,
+            "1.23 ms decode · 0.50 ms render · 4.10 ms display wait · HW"
         );
         let reported = statistics(
             "s",

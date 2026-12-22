@@ -623,13 +623,6 @@ impl Streaming {
         let decoder_sw = (!decoder_name.is_empty()).then(|| {
             self.decoder_fallback_notice.is_some() || is_software_decoder_name(&decoder_name)
         });
-        let capture_ms = self
-            .doctor_v2
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.host_stages.as_ref())
-            .filter(|stages| stages.pictures > 0 && stages.lost_us.capture > 0)
-            .map(|stages| (stages.lost_us.capture as f64 / stages.pictures as f64 / 1000.0) as f32);
         let chroma = (f.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_YUV444 != 0)
             .then_some("4:4:4")
             .or(Some("4:2:0"));
@@ -679,11 +672,15 @@ impl Streaming {
                 .then(|| (avg(w.timing_host_us as f64, w.timing_n) / 1000.0) as f32),
             decode_ms: (decode_samples > 0).then_some(decode_ms as f32),
             render_ms: (w.shown > 0).then(|| (avg(w.render_us as f64, w.shown) / 1000.0) as f32),
+            display_wait_ms: (w.display_wait_n > 0)
+                .then(|| (avg(w.display_wait_us as f64, w.display_wait_n) / 1000.0) as f32),
             decoder_drops: (decoder_drops > 0).then_some(decoder_drops),
             codec: Some(codec_name(f.format)),
             chroma,
             bit_depth,
-            capture_ms,
+            // The stutter report's capture figure is the time late pictures lost there, not this.
+            capture_ms: (w.capture_n > 0)
+                .then(|| (avg(w.capture_us as f64, w.capture_n) / 1000.0) as f32),
             decoder_sw,
         };
         self.last_measures = measures;
@@ -1145,6 +1142,8 @@ mod behind_tests {
 
 #[cfg(test)]
 mod host_line_tests {
+    use rubylight_protocol::control::{HostTiming, HostTimingExtra};
+
     use super::*;
 
     #[test]
@@ -1168,6 +1167,28 @@ mod host_line_tests {
             host_lines(&w),
             vec![("Host processing".to_owned(), "0.8 ms".to_owned())]
         );
+    }
+
+    #[test]
+    fn capture_is_the_reports_capture_time_of_every_picture() {
+        let mut w = Window::default();
+        let timing = HostTiming {
+            host_us: 8_300,
+            encode_us: 2_300,
+            ..Default::default()
+        };
+        for capture_us in [80, 120] {
+            let extra = HostTimingExtra {
+                capture_us,
+                ..Default::default()
+            };
+            w.host_timing(&timing, Some(&extra));
+        }
+        // A PC with the short report: its pictures count for the host lines and not for this one.
+        w.host_timing(&timing, None);
+        assert_eq!((w.capture_us, w.capture_n), (200, 2));
+        assert_eq!((w.timing_host_us, w.timing_n), (24_900, 3));
+        assert_eq!(w.timing_encode_us, 6_900);
     }
 
     #[test]
