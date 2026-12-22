@@ -133,10 +133,8 @@ impl Streaming {
             plan
         };
         plan.microphone_muted = self.microphone_muted;
-        if crate::ios_bridge::known_foldable() {
-            // The touch mode the player picked during the stream holds after a reconnect.
-            plan.settings.touch_mode = self.settings.touch_mode;
-        }
+        // What the player picked in the stream menu holds after a reconnect.
+        MenuSettings::of(&self.settings).apply(&mut plan.settings);
         // The packets the running session negotiated: a resume of it asks for the same size and
         // probes nothing while the old one may still be live.
         plan.negotiated_packet_size =
@@ -1531,6 +1529,18 @@ impl Streaming {
         let change = overlay_change(self.overlay_kept, now)?;
         self.overlay_kept = now;
         Some(change)
+    }
+
+    /// Writes what the user changed in the stream menu since the settings last kept it (touch input,
+    /// on-screen controls, audio haptics, video scaling) into `settings`; whether anything was.
+    pub fn keep_menu_changes(&mut self, settings: &mut config::Settings) -> bool {
+        let now = MenuSettings::of(&self.settings);
+        if now == self.menu_kept {
+            return false;
+        }
+        now.store_changes(self.menu_kept, settings);
+        self.menu_kept = now;
+        true
     }
 
     /// The overlay opacity the user chose in the Control Center since the settings last kept it.

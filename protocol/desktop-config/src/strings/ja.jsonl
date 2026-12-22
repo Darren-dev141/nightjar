@@ -2924,3 +2924,4 @@
 ["Audio could not start on this device. Check its sound output, then try again.", "このデバイスで音声を開始できませんでした。音声出力を確認してから、もう一度お試しください。"]
 ["Uses the default settings", "デフォルト設定を使用"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "アップデートを確認できませんでした。インターネット接続を確認するか、しばらくしてからもう一度お試しください。"]
+["The bitrate, frame rate and size you set here are for this session only.", "ここで設定したビットレート、フレームレート、サイズはこのセッションだけに適用されます。"]

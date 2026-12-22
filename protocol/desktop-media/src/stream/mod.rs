@@ -472,6 +472,8 @@ pub struct Streaming {
     overlay_opacity_kept: u32,
     /// The overlay as last kept in the settings; see `take_overlay_change`.
     overlay_kept: (bool, OverlayMode, OverlayCorner),
+    /// The stream menu's other settings as last kept; see `keep_menu_changes`.
+    menu_kept: MenuSettings,
     pub overlay: Overlay,
     /// Structured measurements from the most recent overlay window.
     pub last_measures: overlay::Measures,

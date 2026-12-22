@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Alterar taxa de bits / taxa de quadros</string>
-    <string name="stream_rate_change_help">O PC altera a transmissão em andamento. Um valor deixado como está não muda.</string>
+    <string name="stream_rate_change_help">A taxa de bits e a taxa de quadros valem só para esta sessão. Um valor deixado como está não muda.</string>
     <string name="stream_rate_change_fps">Taxa de quadros (fps)</string>
     <string name="stream_rate_change_fps_invalid">Insira uma taxa de quadros de 10 a 500 fps</string>
     <string name="stream_rate_change_nothing">Altere primeiro a taxa de bits ou a taxa de quadros</string>

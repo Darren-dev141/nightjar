@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Cambiar tasa de bits / velocidad de fotogramas</string>
-    <string name="stream_rate_change_help">El PC cambia la transmisión en curso. Un valor que no cambies se mantiene.</string>
+    <string name="stream_rate_change_help">La tasa de bits y la de fotogramas solo valen para esta sesión. Un valor que no cambies se mantiene.</string>
     <string name="stream_rate_change_fps">Velocidad de fotogramas (fps)</string>
     <string name="stream_rate_change_fps_invalid">Introduce una velocidad de fotogramas de 10 a 500 fps</string>
     <string name="stream_rate_change_nothing">Cambia primero la tasa de bits o la velocidad de fotogramas</string>

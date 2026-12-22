@@ -2924,3 +2924,4 @@
 ["Audio could not start on this device. Check its sound output, then try again.", "Não foi possível iniciar o áudio neste dispositivo. Verifique a saída de som e tente novamente."]
 ["Uses the default settings", "Usa as configurações padrão"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "Não foi possível buscar atualizações. Verifique sua conexão com a internet ou tente mais tarde."]
+["The bitrate, frame rate and size you set here are for this session only.", "A taxa de bits, a taxa de quadros e o tamanho definidos aqui valem só para esta sessão."]

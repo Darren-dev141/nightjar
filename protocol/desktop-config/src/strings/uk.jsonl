@@ -2924,3 +2924,4 @@
 ["Audio could not start on this device. Check its sound output, then try again.", "Не вдалося запустити звук на цьому пристрої. Перевірте аудіовихід і спробуйте ще раз."]
 ["Uses the default settings", "Використовуються типові налаштування"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "Не вдалося перевірити оновлення. Перевірте з’єднання з інтернетом або спробуйте пізніше."]
+["The bitrate, frame rate and size you set here are for this session only.", "Задані тут бітрейт, частота кадрів і розмір діють лише в цьому сеансі."]

@@ -2924,3 +2924,4 @@
 ["Audio could not start on this device. Check its sound output, then try again.", "Không thể bắt đầu âm thanh trên thiết bị này. Hãy kiểm tra đầu ra âm thanh rồi thử lại."]
 ["Uses the default settings", "Dùng cài đặt mặc định"]
 ["Couldn’t check for updates. Check your internet connection, or try again later.", "Không thể kiểm tra bản cập nhật. Hãy kiểm tra kết nối Internet hoặc thử lại sau."]
+["The bitrate, frame rate and size you set here are for this session only.", "Tốc độ bit, tốc độ khung hình và kích thước đặt ở đây chỉ áp dụng cho phiên này."]
