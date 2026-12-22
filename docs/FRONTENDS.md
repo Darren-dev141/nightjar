@@ -117,6 +117,8 @@ The parser is [FrontendEntry.java](../app/src/main/java/com/limelight/utils/Fron
 
 ## Windows and Linux
 
+To start a game from the desktop, open its page in Nightjar and choose **Create shortcut**. On Windows the shortcut goes on the desktop, on Linux in the app menu; from there Steam can add it to its library. It wakes the PC first if needed. On Linux the Flatpak asks before it adds the entry, and Steam's Game Mode has no place for one, so create it in Desktop Mode. Delete the shortcut like any other.
+
 Frontends such as ES-DE, Pegasus and Playnite start a game with:
 
 ```text
@@ -126,7 +128,7 @@ nightjar --host <PC name or UUID> [--app <app name or UUID>] [--quit-on-exit]
 - The PC must be saved and paired in Nightjar. Names match the PC's own name or the name you gave it, ignoring case.
 - With `--app`, a PC that is asleep is woken first, when Nightjar knows its MAC address and **Wake-on-LAN** is on. Nightjar then waits up to 90 seconds for it, longer through a wake relay.
 - Without `--app`, the PC's app list opens. A running app is resumed; a different running app is an error unless the PC asks its user itself.
-- `--quit-on-exit` closes Nightjar when the stream ends.
+- `--quit-on-exit` closes Nightjar when the stream ends. `--keep-open`, which Nightjar's own shortcuts use, starts the game as **Play** in the window does: it asks before it closes another game, and says there why a start failed.
 - Exit codes: 0 when you cancel the start, 1 when the PC or app is unknown, ambiguous or unreachable or the stream cannot start (the reason goes to stderr and the log), and 64 for a wrong command line.
 
 Tools written for moonlight-qt, such as MoonDeck, can use its form instead:

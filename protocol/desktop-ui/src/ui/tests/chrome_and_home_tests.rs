@@ -755,6 +755,36 @@ fn rows_keep_a_readable_width_on_a_wide_window() {
     );
 }
 
+/// Where the system has a place for one, a game's page makes a shortcut to exactly that game.
+#[test]
+fn a_games_page_makes_its_shortcut_only_where_there_is_a_place_for_one() {
+    let mut f = home_with_games(1);
+    let pc = f.hosts.list[0].id;
+    f.hosts.list[0].apps = Apps::Loaded(Arc::new(vec![nightjar_policy::http::App {
+        name: "Game 00".into(),
+        uuid: "install-0".into(),
+        ..game(1000)
+    }]));
+    f.l.go(Screen::Game {
+        host: pc,
+        app: 1000,
+    });
+    f.settle();
+    assert!(!shows(&f, "Create shortcut"), "{:?}", f.drawn);
+    f.l.game_shortcuts = true;
+    f.settle();
+    let row = f
+        .placed
+        .iter()
+        .rfind(|(text, ..)| text == "Create shortcut")
+        .map(|placed| placed.1)
+        .expect("the row is there");
+    let commands = f.click_at(row.center(), egui::PointerButton::Primary);
+    assert!(commands.iter().any(
+        |c| matches!(c, Command::CreateShortcut { host, app } if *host == pc && app.uuid == "install-0")
+    ));
+}
+
 /// The game page's quit on leave switch, now a row like every setting, still sends the choice.
 #[test]
 fn the_quit_on_leave_switch_sends_the_choice() {

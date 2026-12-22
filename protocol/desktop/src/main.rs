@@ -22,6 +22,7 @@ mod demo_driver;
 mod font_loader;
 mod from_moonlight;
 mod game_info;
+mod game_shortcut;
 mod gui;
 mod hdr_calibration_render;
 mod hosts;
@@ -228,6 +229,8 @@ struct App {
     running: bool,
     autostream: Option<autostream::Autostream>,
     cli: Option<cli::CliLaunch>,
+    /// The shortcut to a game being made (`game_shortcut`).
+    game_shortcut: Option<game_shortcut::Pending>,
     /// Dual screen mode: the second screen's process, for as long as this stream runs.
     second_screen: Option<second_screen::Companion>,
     /// The 4:4:4 and 10-bit decoder check for a decoder and the formats it checked, done at the
@@ -967,6 +970,7 @@ fn init_app_inner(
     } else {
         pin_ui::PinLock::open(store.dir())
     });
+    launcher.game_shortcuts = game_shortcut::offered();
     launcher.favourites = store.favourites();
     launcher.hidden_games = store.hidden_games();
     launcher.system_languages = sdl::preferred_languages();
@@ -979,7 +983,7 @@ fn init_app_inner(
     }
     // A frontend's start ends with its stream, and a link waiting behind it would be lost: the
     // link starts its own window then.
-    if launch.is_none()
+    if launch.as_ref().is_none_or(|launch| launch.keep_open)
         && !cfg!(feature = "demo-library")
         && let Err(e) = link_channel::listen(links.clone(), waker.clone())
     {
@@ -1021,11 +1025,28 @@ fn init_app_inner(
         Hosts::new(records, waker.clone())
     };
     hosts.set_wake_on_lan(launcher.wake_enabled_for(None));
+    let mut by_command_line = false;
     let cli = match launch {
         Some(_) if std::env::var_os("NIGHTJAR_AUTOSTREAM").is_some() => {
             return Err("--host and NIGHTJAR_AUTOSTREAM both ask for a stream; give one".into());
         }
-        Some(launch) => Some(cli::CliLaunch::new(launch, &hosts)?),
+        Some(launch) => {
+            by_command_line = true;
+            let keep_open = launch.keep_open;
+            match cli::CliLaunch::new(launch, &hosts) {
+                Ok(start) => Some(start),
+                // A shortcut to a PC that was removed or unpaired since.
+                Err(why) if keep_open => {
+                    eprintln!("nightjar: the shortcut cannot start: {why}");
+                    launcher.message(
+                        tr("The stream could not start"),
+                        tr("This PC is no longer in your list, or it is not paired."),
+                    );
+                    None
+                }
+                Err(why) => return Err(why),
+            }
+        }
         None => None,
     };
     hosts.load_cached_libraries(&store);
@@ -1137,7 +1158,7 @@ fn init_app_inner(
         &mut launcher,
         &hosts,
         open_play::opened_by_player(
-            cli.is_some(),
+            by_command_line,
             std::env::var_os("NIGHTJAR_AUTOSTREAM").is_some(),
             opened_by_link,
         ),
@@ -1233,6 +1254,7 @@ fn init_app_inner(
         moonlight_read: None,
         latency_csv_file: None,
         backup: Default::default(),
+        game_shortcut: None,
         color_lut_file: None,
         folder_pick: None,
         network_query: None,

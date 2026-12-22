@@ -162,6 +162,8 @@ pub struct Launcher {
     pub open_game: Option<crate::config::OpenGame>,
     /// Whether Nightjar starts at sign-in; None hides the row (no way to set it here).
     pub sign_in: Option<bool>,
+    /// Whether this system has a desktop or an app menu to put a game's shortcut in.
+    pub game_shortcuts: bool,
     /// The games hidden on this device (hidden-games.json).
     pub hidden_games: Vec<crate::config::Favourite>,
     /// A PC's library page lists its hidden games too.
@@ -420,6 +422,7 @@ impl Launcher {
             favourites: Vec::new(),
             open_game: None,
             sign_in: None,
+            game_shortcuts: false,
             hidden_games: Vec::new(),
             show_hidden_apps: false,
             logo: None,

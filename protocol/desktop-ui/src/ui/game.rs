@@ -108,6 +108,8 @@ enum RowAct {
         host: u64,
         app: u32,
     },
+    /// A shortcut on this device that starts the game.
+    Shortcut(nightjar_policy::http::App),
     /// The profile the next stream uses: a list of the profiles, or, when the network's rule picks
     /// the profile (`decided`), the Profiles page where the rules are.
     Profile {

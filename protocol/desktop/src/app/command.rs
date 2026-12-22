@@ -81,6 +81,22 @@ impl App {
             Command::Quit => self.running = false,
             Command::OpenOnStart(game) => self.open_play_choose(game),
             Command::SetSignIn(on) => self.sign_in_set(on),
+            Command::CreateShortcut { host, app } => {
+                if let Some(pc) = self.hosts.get(host) {
+                    let target = crate::game_shortcut::Target {
+                        pc: pc.display_name().to_owned(),
+                        host: pc.record.unique_id.clone(),
+                        app: if app.uuid.is_empty() {
+                            app.name.clone()
+                        } else {
+                            app.uuid
+                        },
+                        title: app.name,
+                    };
+                    self.game_shortcut =
+                        Some(crate::game_shortcut::create(target, self.waker.clone()));
+                }
+            }
             Command::SetGameInfoKeys(keys) => {
                 if keys != self.hosts.game_info_keys() {
                     // Never the keys themselves in the log.

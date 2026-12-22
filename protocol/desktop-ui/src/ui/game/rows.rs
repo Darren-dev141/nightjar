@@ -188,6 +188,26 @@ impl Launcher {
                 },
             });
         }
+        if self.game_shortcuts
+            && host.paired()
+            && !host.record.unique_id.is_empty()
+            && let Some(app) = classic
+        {
+            let note = if cfg!(windows) {
+                tr("On your desktop. It wakes the PC first if needed.")
+            } else {
+                tr("In your app menu. It wakes the PC first if needed.")
+            };
+            rows.push(ArtRow {
+                key: "shortcut".into(),
+                label: tr("Create shortcut").to_owned(),
+                sub: Some((note.to_owned(), *ON_SURFACE_VARIANT)),
+                said: None,
+                wrap: true,
+                enabled: true,
+                act: RowAct::Shortcut(app.clone()),
+            });
+        }
         if let Some(app) = classic
             && let Some(blocker) =
                 small_stream_offer(host, app, state.resumes, self.settings.input_only_any_host)
@@ -510,6 +530,10 @@ impl Launcher {
                 }
                 match &row.act {
                     RowAct::Settings(app) => commands.push(Command::AppSettings {
+                        host: host.id,
+                        app: app.clone(),
+                    }),
+                    RowAct::Shortcut(app) => commands.push(Command::CreateShortcut {
                         host: host.id,
                         app: app.clone(),
                     }),

@@ -18,6 +18,11 @@ pub enum Command {
     OpenOnStart(Option<crate::config::OpenGame>),
     /// "Start Nightjar when I sign in".
     SetSignIn(bool),
+    /// Put a shortcut that starts this game on the desktop or in the app menu.
+    CreateShortcut {
+        host: u64,
+        app: nightjar_policy::http::App,
+    },
     /// The SteamGridDB and IGDB keys of Settings → Advanced, to keep and use.
     SetGameInfoKeys(nightjar_policy::game_info::job::Keys),
     /// Look up the facts of these games (only the ones not asked for yet are).

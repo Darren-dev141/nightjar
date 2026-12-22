@@ -1184,6 +1184,26 @@ impl App {
             }
         }
         state_changed |= self.poll_moonlight();
+        if let Some((title, result)) = self
+            .game_shortcut
+            .as_ref()
+            .and_then(|made| Some((made.title.clone(), made.answer.try_recv().ok()?)))
+        {
+            state_changed = true;
+            self.game_shortcut = None;
+            match result {
+                Ok(true) if cfg!(windows) => self
+                    .launcher
+                    .toast(trf("The shortcut to {} is on your desktop.", &[&title])),
+                Ok(true) => self
+                    .launcher
+                    .toast(trf("{} is in your app menu now.", &[&title])),
+                Ok(false) => {}
+                Err(why) => self
+                    .launcher
+                    .notify(tr("Could not create the shortcut"), why),
+            }
+        }
         if let Some(result) = self
             .latency_csv_file
             .as_ref()
