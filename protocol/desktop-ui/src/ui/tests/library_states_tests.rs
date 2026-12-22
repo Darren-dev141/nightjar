@@ -131,6 +131,11 @@ fn wake_needs_a_mac_and_the_effective_pc_and_profile_setting() {
 #[test]
 fn loading_is_reserved_for_a_real_online_read_and_recovery_focus_follows_the_answer() {
     let (mut f, id) = offline();
+    // An accepted invite opens the library while this device's own tunnel is still on its way.
+    f.hosts.list[0].checking = true;
+    no_start(&f.settle());
+    assert!(shows(&f, "Connecting") && !shows(&f, "PC unreachable"));
+    f.hosts.list[0].checking = false;
     f.hosts.list[0].reach = Reach::Unknown;
     no_start(&f.settle());
     assert!(shows(&f, "Connecting") && !shows(&f, "Loading the library…"));

@@ -636,7 +636,8 @@ impl Hosts {
         {
             host.reach = Reach::Offline;
         }
-        self.poll_one(id);
+        // The library opens on this PC next: it is being checked, not found to be unreachable.
+        self.check_now(id);
         Ok(id)
     }
 

@@ -232,6 +232,44 @@ fn a_punched_invite_keeps_the_lan_address_and_supersedes_an_old_internet_read() 
     );
 }
 
+/// The library opens right after the invite, before the device's own tunnel is up.
+#[test]
+fn a_pc_reads_as_being_checked_right_after_a_punched_invite() {
+    // Takes the connection and never answers, so the real check stays out.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for listed in [false, true] {
+        let mut known = paired_record("HOST-1");
+        known.server_certificate = Some(PEM.into());
+        known.address = "127.0.0.1".into();
+        let records = if listed { vec![known] } else { Vec::new() };
+        let mut hosts = Hosts::without_discovery(records, Arc::new(|| {}));
+        hosts.identity = Some(Arc::new(ClientIdentity::generate().unwrap()));
+        let mut redeemed = redeemed_as("HOST-1", PEM);
+        redeemed.path = nightjar_core::internet::InternetPath::Punched;
+        redeemed.address = silent.local_addr().unwrap();
+        redeemed.https_port = redeemed.address.port();
+        let id = hosts.apply_invite(&redeemed).unwrap();
+        let host = hosts.get(id).unwrap();
+        assert_eq!(hosts.list.len(), 1);
+        assert_eq!(host.reach, Reach::Offline, "the first check may punch");
+        assert!(host.checking, "listed before: {listed}");
+        // Only this check's answer ends it.
+        let (seq, address) = (host.poll_seq, host.record.address.clone());
+        for (seq, checking) in [(seq - 1, true), (seq, false)] {
+            let event = Event::Info {
+                id,
+                seq,
+                address: address.clone(),
+                path: InfoPath::Plain,
+                result: Err("no answer".into()),
+            };
+            hosts.sender.send(event).unwrap();
+            hosts.drain(&egui::Context::default());
+            assert_eq!(hosts.get(id).unwrap().checking, checking);
+        }
+    }
+}
+
 #[test]
 fn an_invite_renews_the_pc_it_proved_and_adds_one_not_listed() {
     let mut known = paired_record("HOST-1");
