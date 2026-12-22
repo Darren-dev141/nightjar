@@ -519,6 +519,15 @@ impl Gui {
         self.cancel_pointer_buttons(held, None);
     }
 
+    /// The launcher after a stream. The game took the release of what was pressed over it, such as
+    /// the Enter that closed the Control Center: egui must not go on taking that key as held.
+    pub(crate) fn launcher_after_stream(&mut self, focused: bool) {
+        self.set_launcher_focus(false);
+        if focused {
+            self.set_launcher_focus(true);
+        }
+    }
+
     const MOUSE_BUTTONS: [PointerButton; 3] = [
         PointerButton::Primary,
         PointerButton::Secondary,

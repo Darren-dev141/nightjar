@@ -320,20 +320,29 @@ public class ConnectingScreenTest {
         }
     }
 
+    /** Android hands a pad's A on as DPAD_CENTER. 800 ms is past the wait of a first start, when Cancel would have the focus. */
     @Test
-    public void aPressThatBeganInTheQuietSecondNeverCounts() {
-        for (int key : new int[]{android.view.KeyEvent.KEYCODE_BUTTON_A, android.view.KeyEvent.KEYCODE_BUTTON_B}) {
-            InputSource.remember(InputSource.PAD);
-            try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
-                AtomicInteger cancelled = new AtomicInteger();
-                ConnectingScreen screen = reconnecting(controller.get(), cancelled);
-                key(screen, android.view.KeyEvent.ACTION_DOWN, key, PAD);
-                ShadowLooper.idleMainLooper(2 * ConnectingScreen.QUIET_BEFORE_PRESS_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
-                key(screen, android.view.KeyEvent.ACTION_UP, key, PAD);
-                ShadowLooper.idleMainLooper();
-                assertFalse(screen.isDismissed());
-                assertEquals(0, cancelled.get());
-            }
+    public void okThatBeganInTheQuietSecondNeverCounts() {
+        pressBeganInTheQuietSecond(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+    }
+
+    @Test
+    public void backThatBeganInTheQuietSecondNeverCounts() {
+        pressBeganInTheQuietSecond(android.view.KeyEvent.KEYCODE_BUTTON_B);
+    }
+
+    private static void pressBeganInTheQuietSecond(int key) {
+        InputSource.remember(InputSource.PAD);
+        try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
+            AtomicInteger cancelled = new AtomicInteger();
+            ConnectingScreen screen = reconnecting(controller.get(), cancelled);
+            ShadowLooper.idleMainLooper(800, java.util.concurrent.TimeUnit.MILLISECONDS);
+            key(screen, android.view.KeyEvent.ACTION_DOWN, key, PAD);
+            ShadowLooper.idleMainLooper(2 * ConnectingScreen.QUIET_BEFORE_PRESS_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            key(screen, android.view.KeyEvent.ACTION_UP, key, PAD);
+            ShadowLooper.idleMainLooper();
+            assertFalse(screen.isDismissed());
+            assertEquals(0, cancelled.get());
         }
     }
 

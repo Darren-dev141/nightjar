@@ -8,7 +8,7 @@ use nightjar_desktop_config::config::MouseMode;
 use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_desktop_ui::input_source::InputSource;
 use nightjar_desktop_ui::nav_repeat;
-use nightjar_desktop_ui::ui::Screen;
+use nightjar_desktop_ui::ui::{Launcher, Screen};
 use rubylight_protocol::text_input::NoticeKind;
 
 use crate::input::{self, Nav};
@@ -19,6 +19,18 @@ use crate::text_follow::Step;
 
 use super::overlay::MenuPage;
 use super::{App, LAUNCHER_AWAKE};
+
+/// Tells the launcher of a controller's button, also of one without a meaning there: while a
+/// dropped stream reconnects it is as much the game's as A and B. Returns which way a shoulder
+/// button steps.
+pub(super) fn launcher_button(launcher: &mut Launcher, button: u8) -> Option<bool> {
+    launcher.pad_pressed = true;
+    match button {
+        sdl::pad::LEFTSHOULDER => Some(false),
+        sdl::pad::RIGHTSHOULDER => Some(true),
+        _ => None,
+    }
+}
 
 impl<'a> App<'a> {
     /// Synchronises SDL's pointer visibility, relative mouse mode, and webOS Meta-key policy
@@ -341,10 +353,9 @@ impl<'a> App<'a> {
                     // The Controller test page shows what the controller sends.
                     self.pads.observe_button(which, button, down);
                     if down && !self.in_controller_test() {
-                        self.launcher.pad_pressed = true;
+                        let step = launcher_button(&mut self.launcher, button);
                         self.set_input_source(self.pad_input_source(which));
-                        if matches!(button, sdl::pad::LEFTSHOULDER | sdl::pad::RIGHTSHOULDER) {
-                            let forward = button == sdl::pad::RIGHTSHOULDER;
+                        if let Some(forward) = step {
                             if self.overlay.open {
                                 if self.overlay.page == MenuPage::Grid {
                                     self.overlay.center.request_step(forward);

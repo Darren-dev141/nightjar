@@ -105,21 +105,34 @@ fn a_held_key_neither_stops_the_reconnect_nor_blocks_it() {
 }
 
 #[test]
-fn a_remotes_back_and_a_fresh_escape_stop_the_reconnect_at_once() {
-    for source in [InputSource::Remote, InputSource::Keyboard] {
+fn a_remotes_back_stops_the_reconnect_at_once() {
+    let (mut f, _) = interrupted();
+    f.l.input_source = InputSource::Remote;
+    assert!(f.press(Key::W).is_empty());
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelConnect]
+    ));
+}
+
+/// Escape was for the game's menu, held or pressed as the picture froze. A controller without sticks
+/// never becomes the input source, so its B looks the same.
+#[test]
+fn an_escape_meant_for_the_game_does_not_stop_the_reconnect() {
+    for source in [InputSource::Keyboard, InputSource::None] {
         let (mut f, _) = interrupted();
         f.l.input_source = source;
+        // Windows' own hook had hidden the key, so the first repeat looks like a new press.
+        for _ in 0..60 {
+            let [down, _] = tap_key(Key::Escape);
+            assert!(f.frame(vec![down]).is_empty(), "{source:?} held");
+        }
+        let [_, up] = tap_key(Key::Escape);
+        assert!(f.frame(vec![up]).is_empty());
         assert!(
             matches!(f.press(Key::Escape).as_slice(), [Command::CancelConnect]),
-            "{source:?}"
+            "{source:?} after a quiet second"
         );
-    }
-    // Among the game's own keys Escape is one of them; a remote has none.
-    for (source, stops) in [(InputSource::Keyboard, false), (InputSource::Remote, true)] {
-        let (mut f, _) = interrupted();
-        f.l.input_source = source;
-        assert!(f.press(Key::W).is_empty());
-        assert_eq!(!f.press(Key::Escape).is_empty(), stops, "{source:?}");
     }
 }
 
@@ -155,6 +168,31 @@ fn a_dialog_that_ends_the_reconnect_outlasts_the_presses_meant_for_the_game() {
     f.settle();
     f.press(Key::Enter);
     assert!(f.no_dialog());
+}
+
+/// Once the player let go, the card is theirs: steps to its rows and OK count at any speed.
+#[test]
+fn after_a_quiet_second_the_failure_card_takes_quick_presses() {
+    let (mut f, launch) = interrupted();
+    f.connecting = None;
+    f.l.reconnecting = false;
+    f.l.connection_failed(
+        launch,
+        "The PC could not be reached.".into(),
+        None,
+        Failure::Reconnect,
+    );
+    f.settle();
+    rest(&mut f);
+    for key in [Key::ArrowDown, Key::ArrowUp] {
+        f.l.pad_pressed = true;
+        assert!(f.press(key).is_empty());
+    }
+    f.l.pad_pressed = true;
+    assert!(matches!(
+        f.press(Key::Enter).as_slice(),
+        [Command::RetryLaunch]
+    ));
 }
 
 #[test]

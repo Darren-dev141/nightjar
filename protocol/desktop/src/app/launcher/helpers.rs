@@ -119,6 +119,16 @@ pub(crate) fn launcher_focus_after_stream(flags: SDL_WindowFlags, has_keyboard: 
     window_input_focused(flags) || !has_keyboard
 }
 
+/// The button of a press in the launcher, which hears of every one: a button without a meaning
+/// there is as much the game's as A and B while a dropped stream reconnects.
+pub(crate) fn launcher_button(
+    launcher: &mut Launcher,
+    press: &SDL_GamepadButtonEvent,
+) -> SDL_GamepadButton {
+    launcher.pad_pressed = true;
+    SDL_GamepadButton(i32::from(press.button))
+}
+
 /// Whether the controllers are this window's: it holds the input focus, and no Steam overlay in
 /// Game Mode has taken them, which leaves the focus alone (`nightjar#429`).
 pub(crate) fn controllers_focused(flags: SDL_WindowFlags) -> bool {

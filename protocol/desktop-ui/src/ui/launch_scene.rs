@@ -112,8 +112,6 @@ struct Presses {
     /// When the last frame was, and the last press, or the scene or dialog came up.
     drawn: f64,
     last: f64,
-    /// A press came since then.
-    pressed: bool,
     /// A dialog took the scene's place.
     dialog: bool,
     /// The last frame's press was still meant for the game.
@@ -189,8 +187,8 @@ impl Launcher {
 
     /// Takes this frame's OK and Back away while they are still meant for the game that dropped:
     /// in the scene that reconnects, and in the dialog or card that takes its place. A pointer or
-    /// a screen reader presses no key, so it always counts. So do a remote's Back, which is no
-    /// button of a game, and a keyboard's Escape that is the first key here.
+    /// a screen reader presses no key, so it always counts. So does a remote's Back, which is no
+    /// button of a game.
     pub(super) fn drop_presses_for_the_game(&mut self, ctx: &egui::Context, view: &View<'_>) {
         let id = Id::unique("reconnect-presses");
         let button = std::mem::take(&mut self.pad_pressed);
@@ -212,10 +210,14 @@ impl Launcher {
         let mut presses = before.filter(|p| p.dialog == dialog).unwrap_or(Presses {
             drawn: f64::NEG_INFINITY,
             last: now,
-            pressed: false,
             dialog,
             for_the_game: false,
         });
+        if dialog && presses.drawn != now && now - presses.last >= QUIET_BEFORE_PRESS {
+            // The player let go: all that comes is an answer, however fast one press follows another.
+            ctx.data_mut(|d| d.remove::<Presses>(id));
+            return;
+        }
         // egui draws a frame twice when its layout changed: the second time it means the same.
         if presses.drawn != now {
             // A repeat is a key still held from the game, never an answer.
@@ -236,25 +238,14 @@ impl Launcher {
             let any = pressed
                 || matches!(self.input_source, InputSource::Keyboard | InputSource::None)
                     && fresh(&|_| true);
-            let leaves = escape
-                && match self.input_source {
-                    InputSource::Remote => true,
-                    InputSource::Pad(_) => false,
-                    InputSource::Keyboard | InputSource::None => !presses.pressed,
-                };
+            let leaves = escape && self.input_source == InputSource::Remote;
             presses.for_the_game = pressed && !leaves && now - presses.last < QUIET_BEFORE_PRESS;
-            if pressed && dialog && !presses.for_the_game {
-                // The player answers it: what comes next is theirs too.
-                ctx.data_mut(|d| d.remove::<Presses>(id));
-                return;
-            }
             // egui drops the focus on Escape.
             if escape && dialog {
                 self.focus_dialog = true;
             }
             if any || button {
                 presses.last = now;
-                presses.pressed = true;
             }
             presses.drawn = now;
         }

@@ -912,7 +912,7 @@ final class GameRecovery {
         game.streamConnection.readCoverInto(screen);
         game.menuActions.showTerminalDialog(screen.dialog());
         screen.showFailure();
-        if (title == R.string.conn_terminated_title) screen.followsLostStream();
+        if (title == R.string.conn_terminated_title || isReconnect()) screen.followsLostStream();
     }
 
     /**
