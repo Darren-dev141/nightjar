@@ -267,7 +267,7 @@ fn brief_burst_widens_at_most_once_and_recovers_in_one_clean_window() {
     );
     assert_eq!(skipped.hold_us, 5_500);
     // Even if many refusals happened before the widen, widening reset the shorten window, so one
-    // clean PICTURES_SHORTEN window (~11 s at 90 fps) brings the hold right back down to base.
+    // clean PICTURES_SHORTEN window (~46 s at 90 fps) brings the hold right back down to base.
     let mut shortened_to = None;
     for _ in 0..PICTURES_SHORTEN {
         if let ShownOutcome::Shortened(hold) = skipped.shown() {
@@ -879,8 +879,8 @@ fn smoothness_and_in_order_vsync_never_use_no_wait_or_egl_sbc_serialization() {
 
 /// Regression for #195: when a display keeps refusing no-wait presents after `ResumedNoWait`,
 /// `SkippedPicture` must back off and stop retrying for the rest of this display mode instead of
-/// dropping a burst of frames every `PICTURES_SHORTEN` (~10 s) forever, while still resetting on
-/// a clean window or `restart()`.
+/// dropping a burst of frames every `PICTURES_SHORTEN` (half a minute) forever, while still
+/// resetting on a clean window or `restart()`.
 #[test]
 fn failed_no_wait_resumes_back_off_and_stop_until_restart() {
     let (frame, refresh) = (8_333, 8_333);
@@ -892,7 +892,7 @@ fn failed_no_wait_resumes_back_off_and_stop_until_restart() {
     }
     assert!(skipped.waits());
 
-    // First retry after 1x PICTURES_SHORTEN (~10 s at 120 fps), then immediately refused again.
+    // First retry after 1x PICTURES_SHORTEN (~34 s at 120 fps), then immediately refused again.
     let mut resumed = 0;
     for _ in 0..PICTURES_SHORTEN {
         if skipped.shown() == ShownOutcome::ResumedNoWait {

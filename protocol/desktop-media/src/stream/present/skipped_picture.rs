@@ -13,16 +13,17 @@ pub(in crate::stream::present) const HOLD_STEP_US: u64 = 500;
 /// Pictures to wait after widening before another burst can widen the hold again (~1.4 s at 90 fps,
 /// ~1.1 s at 120 fps), so a single short network burst cannot ratchet the hold up multiple steps.
 pub(in crate::stream::present) const WIDEN_COOLDOWN: u32 = 128;
-/// Pictures between looks at a hold that grew (~11 s at 90 fps, ~8.5 s at 120 fps). A bad spell on
-/// the network passes, and the hold steps back down promptly once refusals stop.
-pub(in crate::stream::present) const PICTURES_SHORTEN: u32 = 1024;
-/// Refused presents among those that let it get a step shorter (1.56%, matching 64/4096): late
-/// pictures now and then (0.5 to 1.6%) must not keep it long for good, where too short a hold
-/// refuses far more.
-const REFUSED_SHORTEN: u32 = 16;
+/// Pictures between looks at a hold that grew (~46 s at 90 fps, ~34 s at 120 fps). A bad spell on the
+/// network passes. Where the display needs the longer hold, each step down loses pictures until it
+/// grows back, so not more often than this: with 1024 and 16 refusals, recorded arrivals lost 29 to
+/// 55% more pictures in a composed window at 120 Hz (`tests/recorded.rs`).
+pub(in crate::stream::present) const PICTURES_SHORTEN: u32 = 4096;
+/// Refused presents among those that let it get a step shorter (1.56%): late pictures now and then
+/// (0.5 to 1.6%) must not keep it long for good, where too short a hold refuses far more.
+const REFUSED_SHORTEN: u32 = 64;
 /// Consecutive failed `ResumedNoWait` probes before staying in waiting mode for the rest of this
 /// display mode (reset by [`SkippedPicture::restart`]). Prevents a display that refuses no-wait
-/// presents from dropping a burst of frames every ~10 s forever (#195).
+/// presents from dropping a burst of frames every half minute forever (#195).
 pub(in crate::stream::present) const MAX_RESUME_FAILURES: u32 = 2;
 
 /// What a shown picture changed in [`SkippedPicture`]'s pacing state.
