@@ -593,6 +593,7 @@ final class GameMouseInput {
         if (!stylusTool && game.trackpadPointer != null && game.trackpadPointer.isMouseLocalCursor()) {
             game.trackpadPointer.moveMouseTo(eventX, eventY, game.streamView.getWidth(), game.streamView.getHeight());
         } else {
+            if (stylusTool && game.trackpadPointer != null) game.trackpadPointer.noteOtherPointer();
             game.conn.sendMousePosition((short)eventX, (short)eventY, (short)game.streamView.getWidth(), (short)game.streamView.getHeight());
         }
     }

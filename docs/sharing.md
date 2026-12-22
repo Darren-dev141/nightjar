@@ -55,7 +55,7 @@ Open **Settings → App → More settings → Backup and sync** on Android. Use 
 2. On the receiving device, choose **Import touch presets from PC** and select the same PC. Choose the `.njpresets` file from its file-transfer folder and confirm **Download**.
 3. Enter the password and review the names. Choose **Add** to import copies. Matching names get a number. Cancel to leave everything unchanged.
 
-Stay on the backup screen during transfer. If you leave or Android recreates the screen, start the action again. If Files is busy, finish those transfers first. The encrypted file can be up to 8 MiB.
+The transfer goes on while the screen is off or another app is in front. If you close the backup screen, or Android recreates it for a new theme, font size or language, start the action again. If Files is busy, finish those transfers first. The encrypted file can be up to 8 MiB.
 
 To use the Android document picker instead, choose **Export saved touch presets** and save the encrypted file. Move it with **Files** or another storage provider, then select it under **Import touch presets**. Both routes use the same password and preview.
 
@@ -70,7 +70,7 @@ A PC can share folders with a device. **Shared folders** opens them:
 - **Android:** in a PC's options. Browse the folders, download files to Downloads and upload files where the PC grants writing.
 - **Windows and Linux:** on the PC's details page. Downloads go into a folder you choose, and with a write grant you can upload a file. Each transfer shows its progress and each refusal its reason.
 
-A PC that shares no folders, or a host without shared folders, says so and points to the web UI (on a Rubylight PC, **Network → Shared folders** in its console). A folder Windows does not let the host read says so and points to that folder's permissions on the PC.
+A PC that shares no folders, or a host without shared folders, says so and points to the web UI (on a Rubylight PC, **Settings → Network → Shared folders** in its console). A folder Windows does not let the host read says so and points to that folder's permissions on the PC.
 
 ## USB devices
 
@@ -81,7 +81,7 @@ USB forwarding hands a USB device plugged into this device, such as a drawing ta
 - **Automatic:** tick **Automatic** for a device in **USB devices** (Android) or in the stream controls' USB list (Windows, macOS and Linux), and Nightjar attaches it by itself: as soon as the PC is known to take USB devices, and whenever it is plugged in during a stream, recognised by its vendor and product on any port. On Windows, a device that uses another driver also offers **Automatic** once it is already shared in `usbipd-win` (`usbipd bind`), attaching and detaching without an administrator prompt while keeping that share intact. On macOS, a device that needs the administrator password needs it once: for a device Nightjar's USB helper was not allowed yet, the prompt comes up by itself and says that Automatic is why, and from then on the device attaches without one. Cancel the prompt, or have the attach fail after it, and Nightjar leaves that device alone until you press Attach or tick Automatic again; a device you detach stays detached until you plug it in again. Untick it to attach that device by hand again.
 - **Always allow (Android):** while USB forwarding is on, Android's USB permission request offers **Always allow**; with it ticked, Android keeps the answer after Nightjar restarts and stops asking for that device.
 
-The entry appears only when the PC offers USB forwarding (on a Rubylight PC, **Sound & controls → USB devices → USB forwarding** in its console) and allows it for this device; otherwise the Control Center says why. The PC's side is in Rubylight's [USB forwarding](https://github.com/RamazanKara/Rubylight/blob/main/docs/usb-forwarding.md) guide. Hubs are not listed; on Android, forwarding a controller that Nightjar's built-in USB driver is using releases it automatically for the stream, and on Windows, macOS and Linux a forwarded controller stops being one of the stream's gamepads until it is detached. A device that can't be attached names the reason: no permission, USB forwarding off on the PC, the PC's limit of attached devices, its USB driver, a timeout or a device that stopped answering.
+The entry appears only when the PC offers USB forwarding (on a Rubylight PC, **Settings → Sound & controls → USB devices → USB forwarding** in its console) and allows it for this device; otherwise the Control Center says why. The PC's side is in Rubylight's [USB forwarding](https://github.com/RamazanKara/Rubylight/blob/main/docs/usb-forwarding.md) guide. Hubs are not listed; on Android, forwarding a controller that Nightjar's built-in USB driver is using releases it automatically for the stream, and on Windows, macOS and Linux a forwarded controller stops being one of the stream's gamepads until it is detached. A device that can't be attached names the reason: no permission, USB forwarding off on the PC, the PC's limit of attached devices, its USB driver, a timeout or a device that stopped answering.
 
 ## Privacy
 

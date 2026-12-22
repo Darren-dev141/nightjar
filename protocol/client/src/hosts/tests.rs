@@ -916,6 +916,125 @@ fn poll_saves_only_changes_and_remove_tombstones_cleanly() {
 }
 
 #[test]
+fn what_the_player_set_for_a_pc_survives_the_next_poll() {
+    use super::manager::HostManager;
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    let dir = temp_dir("player-choices");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let srv = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut sock, _) = listener.accept().unwrap();
+            reply_http_xml(
+                &mut sock,
+                r#"<root status_code="200"><hostname>StudioPC</hostname><uniqueid>pc-quit</uniqueid><state>MJ_SERVER_FREE</state><PairStatus>0</PairStatus><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort></root>"#,
+            );
+        }
+    });
+
+    // The app starts with everything on.
+    let mut on = HostEntry::default();
+    on.shared.unique_id = "pc-quit".into();
+    on.shared.name = "StudioPC".into();
+    on.local_endpoint = EndpointSlot::new("127.0.0.1", port);
+    on.sync_shared_from_slots();
+    let mut off = on.clone();
+    on.shared.quit_on_leave.insert("id:42".into());
+    on.shared.own_wake_macs = vec!["aa:bb:cc:dd:ee:03".into()];
+    on.extra
+        .insert("settings".into(), serde_json::json!({ "hdr": true }));
+    off.extra
+        .insert("settings".into(), serde_json::json!({ "hdr": false }));
+    HostStore::open(&dir).replace_entry(on.clone()).unwrap();
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    mgr.set_stun_resolver(Arc::new(|_| None));
+
+    for saved in [&off, &on] {
+        // The interface writes the file and has it read again; then the PC answers.
+        HostStore::open(&dir).replace_entry(saved.clone()).unwrap();
+        mgr.reload_from_store();
+        mgr.poll_host("pc-quit", true);
+        let known = mgr.get_snapshot("pc-quit").expect("known").entry;
+        let stored = mgr.store().get_by_uuid("pc-quit").expect("stored");
+        for entry in [&known, &stored] {
+            assert_eq!(entry.shared.quit_on_leave, saved.shared.quit_on_leave);
+            assert_eq!(entry.shared.own_wake_macs, saved.shared.own_wake_macs);
+            assert_eq!(entry.extra.get("settings"), saved.extra.get("settings"));
+        }
+    }
+
+    srv.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_poll_that_ends_during_a_save_does_not_undo_it() {
+    use super::manager::HostManager;
+    use std::net::TcpListener;
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    let dir = temp_dir("save-during-poll");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (answered_tx, answered) = mpsc::channel();
+    let srv = std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        reply_http_xml(
+            &mut sock,
+            r#"<root status_code="200"><hostname>StudioPC</hostname><uniqueid>pc-race</uniqueid><state>MJ_SERVER_FREE</state><PairStatus>0</PairStatus><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort></root>"#,
+        );
+        answered_tx.send(()).unwrap();
+    });
+
+    let mut off = HostEntry::default();
+    off.shared.unique_id = "pc-race".into();
+    off.shared.name = "StudioPC".into();
+    off.local_endpoint = EndpointSlot::new("127.0.0.1", port);
+    off.sync_shared_from_slots();
+    let mut on = off.clone();
+    on.shared.quit_on_leave.insert("id:42".into());
+    HostStore::open(&dir).replace_entry(on).unwrap();
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    mgr.set_stun_resolver(Arc::new(|_| None));
+
+    // The player turns it off, and the PC answers a poll before the manager has read that.
+    let mut poll = None;
+    mgr.save_and_reload(|| {
+        HostStore::open(&dir).replace_entry(off)?;
+        let (done_tx, done) = mpsc::channel();
+        let polling = mgr.clone();
+        poll = Some(std::thread::spawn(move || {
+            polling.poll_host("pc-race", true);
+            let _ = done_tx.send(());
+        }));
+        answered.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(
+            done.recv_timeout(Duration::from_millis(300)),
+            Err(mpsc::RecvTimeoutError::Timeout),
+            "the poll must wait for the save"
+        );
+        Ok(())
+    })
+    .unwrap();
+    poll.expect("started").join().unwrap();
+    srv.join().unwrap();
+
+    let known = mgr.get_snapshot("pc-race").expect("known").entry;
+    let stored = mgr.store().get_by_uuid("pc-race").expect("stored");
+    for entry in [&known, &stored] {
+        assert!(entry.shared.quit_on_leave.is_empty());
+    }
+
+    // A save that fails says so and changes nothing.
+    let failed = mgr.save_and_reload(|| Err(std::io::Error::other("full")));
+    assert_eq!(failed.unwrap_err().to_string(), "full");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn start_and_stop_polling_join_worker_threads_cleanly() {
     use super::manager::HostManager;
     use std::sync::Arc;

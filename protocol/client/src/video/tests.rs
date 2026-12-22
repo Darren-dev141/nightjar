@@ -717,6 +717,108 @@ fn a_speculative_invalidation_still_reports_real_loss_early_and_only_once() {
     assert!(frames(&events)[0].after_invalidation);
 }
 
+/// Early loss requests for `frame` alone.
+fn early_requests(events: &[VideoEvent], frame: u32) -> usize {
+    events
+        .iter()
+        .filter(|event| {
+            matches!(event, VideoEvent::Signal(VideoSignal::InvalidateFrames { first, last })
+                if (*first, *last) == (frame, frame))
+        })
+        .count()
+}
+
+/// Stamps a frame's packets with a 90 kHz RTP time, as the host does.
+fn stamped(mut packets: Vec<Vec<u8>>, seconds: u32) -> Vec<Vec<u8>> {
+    for packet in &mut packets {
+        packet[4..8].copy_from_slice(&(seconds * 90_000).to_be_bytes());
+    }
+    packets
+}
+
+#[test]
+fn a_loss_after_a_plain_reorder_is_still_reported_early() {
+    let (mut host, mut rx) = after_decoded_idr_with_rfi();
+    let mut events = Vec::new();
+    // Frame 2: two packets swap places. Nothing was lost and nothing is asked.
+    let packets = host.frame(&h264_p(5000), 1);
+    for (n, index) in [0, 2, 1, 3, 4, 5, 6].into_iter().enumerate() {
+        if let Some(packet) = packets.get(index) {
+            rx.receive_in_batch(packet, 17_000 + 40 * n as u64, true, &mut events);
+        }
+    }
+    assert_eq!(frames(&events).len(), 1);
+    assert_eq!(early_requests(&events, 2), 0);
+    assert_eq!(rx.reorder_deadline_us(), None);
+
+    // Frame 3 loses more than its parity repairs: asked after the 1 ms grace, without
+    // waiting for the next frame.
+    let packets = host.frame(&h264_p(5000), 1);
+    for index in [0, 3, 4, 5] {
+        rx.receive_in_batch(&packets[index], 34_000, true, &mut events);
+    }
+    assert_eq!(rx.reorder_deadline_us(), Some(35_000));
+    rx.expire_reorder(34_999, &mut events);
+    assert_eq!(early_requests(&events, 3), 0, "inside the grace");
+    rx.expire_reorder(35_000, &mut events);
+    assert_eq!(early_requests(&events, 3), 1);
+}
+
+#[test]
+fn a_reorder_every_frame_asks_for_nothing_inside_the_grace() {
+    let (mut host, mut rx) = after_decoded_idr_with_rfi();
+    let mut events = Vec::new();
+    for frame in 0..200u64 {
+        let packets = host.frame(&h264_p(5000), 1);
+        let at = 17_000 + 16_667 * frame;
+        // The gap passes the parity for 900 us, then the late packets arrive.
+        for (index, late) in [(0, 0), (3, 40), (4, 80), (1, 900), (2, 940), (5, 980)] {
+            rx.receive_in_batch(&packets[index], at + late, true, &mut events);
+            rx.expire_reorder(at + late, &mut events);
+        }
+    }
+    assert_eq!(frames(&events).len(), 200);
+    assert_eq!(rx.stats().frame_drops, 0);
+    assert!(!events.iter().any(|e| matches!(
+        e,
+        VideoEvent::Signal(VideoSignal::InvalidateFrames { .. } | VideoSignal::RequestIdr)
+    )));
+}
+
+#[test]
+fn each_wrong_prediction_stops_early_requests_for_five_minutes() {
+    let (mut host, mut rx) = after_decoded_idr_with_rfi();
+    let mut events = Vec::new();
+    // Sends one frame at `seconds` with a gap that outlasts the grace. Returns whether the
+    // client asked early. The late packets then complete it.
+    let mut late_frame = |frame: u32, seconds: u32| {
+        let packets = stamped(host.frame(&h264_p(5000), 1), seconds);
+        let at = u64::from(seconds) * 1_000_000;
+        for index in [0, 3, 4] {
+            rx.receive_in_batch(&packets[index], at, true, &mut events);
+        }
+        rx.expire_reorder(at + 1_000, &mut events);
+        let asked = early_requests(&events, frame) == 1;
+        for index in [1, 2, 5] {
+            rx.receive_in_batch(&packets[index], at + 3_000, true, &mut events);
+        }
+        asked
+    };
+    assert!(late_frame(2, 1), "the first gap is predicted lost");
+    // The prediction was wrong. Reordering this long goes on, nothing more is asked, and the
+    // pause runs from the wrong prediction, not from the last reordered packet.
+    for (frame, seconds) in [(3, 2), (4, 150), (5, 301)] {
+        assert!(!late_frame(frame, seconds), "paused at {seconds} s");
+    }
+    assert!(late_frame(6, 302), "predicts again after the pause");
+    for (frame, seconds) in [(7, 303), (8, 602)] {
+        assert!(!late_frame(frame, seconds), "paused again at {seconds} s");
+    }
+    assert!(late_frame(9, 603));
+    assert_eq!(frames(&events).len(), 8, "every frame completed");
+    assert_eq!(rx.stats().frame_drops, 0);
+}
+
 #[test]
 fn loss_of_the_whole_tail_is_confirmed_when_the_next_block_exhausts_its_grace() {
     let (mut host, mut rx) = after_decoded_idr_with_rfi();
@@ -1244,6 +1346,46 @@ fn encrypted_gf16_trailing_parity_pre_drops_without_feedback_and_tallies_with_fe
         "trailing GF(2^16) parity should pre-drop before AEAD when feedback is disabled"
     );
 
+    // A socket slot is consumed synchronously, including authentication failures.
+    // A future frame held in lookahead must survive immediate slot reuse.
+    let mut slot_rx = VideoReceiver::new(cfg.clone());
+    slot_rx.enable_gf16();
+    slot_rx.enable_transport_feedback();
+    let mut slot_events = Vec::new();
+    let mut feed = |rx: &mut VideoReceiver, mut bytes: Vec<u8>, at: u64| {
+        let header = bytes[..ENC_VIDEO_HEADER_SIZE].to_vec();
+        let mut packet = Some(ReceiveDatagram::Slot(&mut bytes));
+        while rx.receive_step(packet.take(), at, true, false, &mut slot_events) {}
+        assert_eq!(header, bytes[..ENC_VIDEO_HEADER_SIZE]);
+        bytes.fill(0xcc);
+    };
+    let mut invalid = encrypt(pkts[0].clone(), 0, 1);
+    invalid[16] ^= 1;
+    feed(&mut slot_rx, invalid, 999);
+    assert_eq!(slot_rx.stats().decrypt_failures, 1);
+    assert!(
+        slot_rx
+            .gf16
+            .as_ref()
+            .unwrap()
+            .assembler
+            .current_frame()
+            .is_none()
+    );
+    feed(&mut slot_rx, encrypt(pkts[0].clone(), 1, 1), 1_000);
+    assert!(slot_rx.pools.packets.is_empty());
+    let future = build_gf16_frame(2, &payload);
+    feed(&mut slot_rx, encrypt(future[0].clone(), 2, 2), 1_050);
+    assert_eq!(slot_rx.lookahead.len(), 1);
+    feed(&mut slot_rx, encrypt(pkts[1].clone(), 3, 1), 1_100);
+    feed(&mut slot_rx, encrypt(future[1].clone(), 4, 2), 1_150);
+    assert_eq!(frames(&slot_events).len(), 2);
+    assert!(
+        frames(&slot_events)
+            .iter()
+            .all(|frame| frame.data() == payload)
+    );
+
     // 2. With TransportFeedback: trailing parity is authenticated and tallied with zero 0xFFFF.
     let mut rx_fb = VideoReceiver::new(cfg);
     rx_fb.enable_gf16();
@@ -1394,6 +1536,7 @@ fn gf16_clean_gap_invalidates_immediately_and_emits_fec_status() {
         )),
         "clean GF(2^16) gap 1 -> 3 must emit InvalidateFrames immediately: {events:?}"
     );
+    assert_eq!(rx.stats().newest_frame, 3, "the lost frame counts as sent");
 
     // Complete frame 3 via recovery with duplicate shard 0 (drop data shard 1, replay data shard 0, send parity).
     events.clear();
@@ -1654,3 +1797,4 @@ pub(crate) mod early_chunks;
 mod multi_block;
 mod sei;
 mod slice_delivery;
+mod still_picture;

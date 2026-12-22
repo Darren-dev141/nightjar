@@ -349,6 +349,20 @@ public class GameMouseInputTest {
         } finally {
             move.recycle();
         }
+
+        // Scrolling turns with the axes (nightjar#250).
+        coords[0].setAxisValue(MotionEvent.AXIS_RELATIVE_X, 0f);
+        coords[0].setAxisValue(MotionEvent.AXIS_RELATIVE_Y, 0f);
+        coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, 1f);
+        MotionEvent scroll = MotionEvent.obtain(1000, 1010, MotionEvent.ACTION_SCROLL, 1, props, coords,
+                0, 0, 1, 1, 0, 0, composite, 0);
+        try {
+            mouse.handleMouseOrStylusEvent(null, scroll, composite, touchpad);
+            assertTrue(connection.vScrolls.isEmpty());
+            assertEquals(Arrays.asList((short) 120), connection.hScrolls);
+        } finally {
+            scroll.recycle();
+        }
     }
 
     @Test

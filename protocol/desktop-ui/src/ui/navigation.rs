@@ -393,13 +393,17 @@ impl Launcher {
     }
 
     /// A message that arrives by itself, from a worker or a timer: shown at once over nothing, a
-    /// running network test or a failed start's card, else once the dialog the player is reading
+    /// running network test or a failed start's card, else (the card of a stream that ended says
+    /// why only once) when the dialog the player is reading
     /// or answering is closed (a PIN, a typed name, the replace prompt).
     pub fn notify(&mut self, title: impl Into<String>, body: impl Into<String>) {
         match self.dialog {
-            Dialog::None | Dialog::NetworkTest { .. } | Dialog::ConnectFailed { .. } => {
-                self.message(title, body)
-            }
+            Dialog::None
+            | Dialog::NetworkTest { .. }
+            | Dialog::ConnectFailed {
+                failure: Failure::Start,
+                ..
+            } => self.message(title, body),
             _ => self.queued.push_back(Dialog::Message {
                 title: title.into(),
                 body: body.into(),
@@ -438,11 +442,11 @@ impl Launcher {
     }
 
     pub(super) fn draw_toast(&mut self, ctx: &egui::Context) {
-        const SHOWN: std::time::Duration = std::time::Duration::from_secs(4);
         let Some((notice, at)) = &self.toast else {
             return;
         };
-        let Some(left) = SHOWN.checked_sub(at.elapsed()) else {
+        let shown = crate::strings::notice_shown(tr(notice));
+        let Some(left) = shown.checked_sub(at.elapsed()) else {
             self.toast = None;
             ctx.request_repaint();
             return;

@@ -44,8 +44,12 @@ public class StreamExitPolicyTest {
         }
     }
 
-    @Test public void aReasonOnlyThePcKnowsReturnsToTheList() {
-        for (int code : new int[] {503, 404, 0x80030020, 0xc0000005}) {
+    @Test public void anErrorThePcEndedTheStreamWithKeepsTheDialog() {
+        for (int code : new int[] {0x80004005, 0x80030020, 0xc0000005}) {
+            assertTrue("code " + Integer.toHexString(code),
+                    NightjarPolicyJni.exitTerminationNeedsAction(code, false, false, false));
+        }
+        for (int code : new int[] {503, 404}) {
             assertFalse("code " + code, NightjarPolicyJni.exitTerminationNeedsAction(code, false, false, false));
         }
     }

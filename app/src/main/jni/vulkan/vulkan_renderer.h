@@ -1,4 +1,5 @@
 #pragma once
+// Moonlight-X (see SOURCE), modified 2026-12-21 for RamazanKara/Rubylight to share HDR10+ metadata.
 
 #include <android/native_window.h>
 #include <android/hardware_buffer.h>
@@ -11,7 +12,6 @@
 #include <mutex>
 #include <string>
 #include <thread>
-#include <map>
 #include <unordered_map>
 #include <vector>
 
@@ -784,8 +784,7 @@ private:
     std::atomic<int> hdr10PlusState_ {kHdr10PlusNone};
     // Decoder side, under latencyMutex_: metadata by the timestamp it starts at, and the latest
     // a decoded frame took
-    std::map<int64_t, std::shared_ptr<const std::vector<uint8_t>>> hdr10PlusQueued_;
-    std::shared_ptr<const std::vector<uint8_t>> hdr10PlusDecoded_;
+    Hdr10PlusQueue hdr10PlusQueue_;
 
     std::atomic<uint32_t> presentedFrames_ {0};
     struct PresentReport {

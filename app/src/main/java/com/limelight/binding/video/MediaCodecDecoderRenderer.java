@@ -214,8 +214,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     static String formatLatencyOverlay(Context context, double[][] summary, float decodeAverageMs, boolean pyroWave) { return MediaCodecTelemetry.formatLatencyOverlay(context, summary, decodeAverageMs, pyroWave); }
     public boolean hasReceivedVideo() { return lastVideoFrameTimeMs != 0; }
     public boolean hasRecentVideoFrames(long nowMs) { return lastVideoFrameTimeMs != 0 && nowMs - lastVideoFrameTimeMs < 2000; }
-    public float getNetworkFrameLossPercent() { return telemetry.networkFrameLossPercent; }
-    public float getPyroWaveLossPercent() { return telemetry.getPyroWaveLossPercent(); }
+    /** The last stats window's frame loss as measured, however few frames it had. */
+    public float getMeasuredFrameLossPercent() { return telemetry.networkFrameLossPercent; }
+    /** The frame loss to judge, -1 while too few frames came ({@link LossWindow}). */
+    public float getNetworkFrameLossPercent() { return telemetry.judgedFrameLossPercent; }
+    /** As above, with the records PyroWave lost within its frames. */
+    public float getPyroWaveLossPercent() { return telemetry.judgedPyroWaveLossPercent; }
     public float getPyroWaveQueueDelayMs() { return telemetry.getPyroWaveQueueDelayMs(); }
     public float getDecodeTimeMs() { return telemetry.getDecodeTimeMs(); }
     public com.limelight.utils.StreamHealth.Sample healthSample(long nowMs, int fps, float jitterMs) { return telemetry.healthSample(nowMs, fps, jitterMs); }

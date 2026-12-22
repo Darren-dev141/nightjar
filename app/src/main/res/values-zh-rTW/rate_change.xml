@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">變更位元速率 / 影格速率</string>
-    <string name="stream_rate_change_help">電腦會變更正在執行的串流。未變更的值會維持不變。</string>
+    <string name="stream_rate_change_help">位元速率和畫面更新率僅對本次工作階段有效。未變更的值會維持不變。</string>
     <string name="stream_rate_change_fps">影格速率 (fps)</string>
     <string name="stream_rate_change_fps_invalid">請輸入 10 到 500 fps 之間的影格速率</string>
     <string name="stream_rate_change_nothing">請先變更位元速率或影格速率</string>

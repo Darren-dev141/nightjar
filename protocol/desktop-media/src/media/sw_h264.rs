@@ -39,7 +39,7 @@ use openh264::formats::YUVSource;
 
 use super::decoder::Received;
 use super::ffi::*;
-use super::frame::{Frame, FramePool};
+use super::frame::{Frame, FramePool, PlanarFrames};
 
 /// An OpenH264 H.264 decoder with the FFmpeg decoder's seam: [`Self::send`] an access unit with
 /// its pts, then [`Self::receive`] pictures until `Received::None`. Synchronous, single
@@ -48,9 +48,8 @@ use super::frame::{Frame, FramePool};
 pub(crate) struct SwH264 {
     /// The `openh264` decoder; `None` once a `flush` could not remake it.
     decoder: Option<Decoder>,
-    /// The empty frame structures pictures are made from, shared with the `VideoDecoder` this
-    /// floor stands inside (its own pool for a standalone decoder).
-    frames: Arc<FramePool>,
+    /// Reusable frame headers and planar pixel storage.
+    frames: PlanarFrames,
     /// Pts of units sent whose picture has not come out, in order: the fallback a picture
     /// takes, as the siblings fall back to theirs when a picture carries no timestamp.
     pending_pts: VecDeque<i64>,
@@ -73,7 +72,7 @@ impl SwH264 {
             Decoder::new().map_err(|why| format!("openh264 did not open (no decoder: {why})"))?;
         Ok(Self {
             decoder: Some(decoder),
-            frames,
+            frames: PlanarFrames::new(frames),
             pending_pts: VecDeque::new(),
             ready: VecDeque::new(),
             failed: false,
@@ -111,7 +110,7 @@ impl SwH264 {
                 Ok(Some(picture)) => {
                     produced += 1;
                     let frame_pts = self.pending_pts.pop_front().unwrap_or(0);
-                    match picture_frame(&self.frames, frame_pts, &picture) {
+                    match picture_frame(&mut self.frames, frame_pts, &picture) {
                         Some(frame) => self.ready.push_back(frame),
                         None => self.failed = true,
                     }
@@ -157,7 +156,7 @@ impl SwH264 {
             Ok(pictures) => {
                 for picture in &pictures {
                     let frame_pts = self.pending_pts.pop_front().unwrap_or(0);
-                    match picture_frame(&self.frames, frame_pts, picture) {
+                    match picture_frame(&mut self.frames, frame_pts, picture) {
                         Some(frame) => self.ready.push_back(frame),
                         None => self.failed = true,
                     }
@@ -172,6 +171,7 @@ impl SwH264 {
     /// the decoder is remade (a failed remake leaves the floor closed until the next open).
     pub(crate) fn flush(&mut self) {
         self.ready.clear();
+        self.frames.clear();
         self.pending_pts.clear();
         self.failed = false;
         self.decoder = Decoder::new().ok();
@@ -186,11 +186,7 @@ impl SwH264 {
 /// The colour fields stay at the pooled frame's defaults (unspecified): the crate exposes no
 /// SPS VUI colour description, and unspecified chroma location reads as left-sited, as H.264's
 /// default (chroma_sample_loc_type 0) is.
-fn picture_frame(
-    frames: &Arc<FramePool>,
-    pts: i64,
-    picture: &DecodedYUV<'_>,
-) -> Option<Frame> {
+fn picture_frame(frames: &mut PlanarFrames, pts: i64, picture: &DecodedYUV<'_>) -> Option<Frame> {
     let (width, height) = picture.dimensions();
     let width = u32::try_from(width).ok()?;
     let height = u32::try_from(height).ok()?;
@@ -198,50 +194,43 @@ fn picture_frame(
         return None;
     }
     let (stride_y, stride_u, stride_v) = picture.strides();
-    let frame = Frame::pooled(frames)?;
-    let raw = frame.raw_ptr()?;
-    // SAFETY: `raw` is a live, empty pooled frame; the picture's planes are read only (copied
-    // out here, before the next decoder call), and the strides are OpenH264's byte strides,
-    // checked against the row sizes and plane lengths in `copy_plane`.
-    unsafe {
-        let target = &mut *raw;
-        target.width = width as c_int;
-        target.height = height as c_int;
-        target.format = AV_PIX_FMT_YUV420P;
-        if av_frame_get_buffer(raw, 32) < 0 {
-            return None;
-        }
-        // Chroma is half-size, rounded up (as FFmpeg's), for 4:2:0.
-        let chroma_width = width.div_ceil(2) as usize;
-        let chroma_height = height.div_ceil(2) as usize;
-        let (width, height) = (width as usize, height as usize);
-        copy_plane(
-            picture.y(),
-            stride_y,
-            target.data[0],
-            target.linesize[0],
-            height,
-            width,
-        )?;
-        copy_plane(
-            picture.u(),
-            stride_u,
-            target.data[1],
-            target.linesize[1],
-            chroma_height,
-            chroma_width,
-        )?;
-        copy_plane(
-            picture.v(),
-            stride_v,
-            target.data[2],
-            target.linesize[2],
-            chroma_height,
-            chroma_width,
-        )?;
-        target.pts = pts;
-    }
-    Some(frame)
+    frames.picture(
+        width.try_into().ok()?,
+        height.try_into().ok()?,
+        AV_PIX_FMT_YUV420P,
+        |target| {
+            // Chroma is half-size, rounded up (as FFmpeg's), for 4:2:0.
+            let chroma_width = width.div_ceil(2) as usize;
+            let chroma_height = height.div_ceil(2) as usize;
+            let (width, height) = (width as usize, height as usize);
+            copy_plane(
+                picture.y(),
+                stride_y,
+                target.data[0],
+                target.linesize[0],
+                height,
+                width,
+            )?;
+            copy_plane(
+                picture.u(),
+                stride_u,
+                target.data[1],
+                target.linesize[1],
+                chroma_height,
+                chroma_width,
+            )?;
+            copy_plane(
+                picture.v(),
+                stride_v,
+                target.data[2],
+                target.linesize[2],
+                chroma_height,
+                chroma_width,
+            )?;
+            target.pts = pts;
+            Some(())
+        },
+    )
 }
 
 /// Copies `rows` rows of `cols` bytes from an OpenH264 plane (byte stride `stride`, possibly
@@ -419,7 +408,8 @@ mod tests {
         assert!(saw_error, "corrupt slice should report Received::Error");
 
         // Subsequent valid IDR + P samples retain their own exact PTS (never 200 or 300).
-        let recovered = decode_step(&mut decoder, &clip.samples[0], 400).expect("valid IDR decodes");
+        let recovered =
+            decode_step(&mut decoder, &clip.samples[0], 400).expect("valid IDR decodes");
         assert_eq!(recovered.info().pts, 400);
         let next = decode_step(&mut decoder, &clip.samples[1], 500).expect("valid P frame decodes");
         assert_eq!(next.info().pts, 500);

@@ -13,6 +13,7 @@ import android.os.SystemClock;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.nvstream.jni.NightjarPolicyJni;
 import com.limelight.nvstream.jni.StreamEngine;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.utils.RecentStreams;
@@ -357,10 +358,15 @@ final class MediaCodecOverlayReport {
                 PerformanceOverlay.average(timings, FrameLatencyStats.HOST_SENT_STAGE), t.shownDecodeTimeMs,
                 PerformanceOverlay.average(timings, 2), !mediaCodec);
         statsText = PerformanceOverlay.withDecoderDrops(r.context, statsText, fps.decoderDrops);
+        float healthFps = PerformanceOverlay.healthFps(frameRates);
+        t.unshownTicks = NightjarPolicyJni.overlayUnshownTicks(t.unshownTicks, healthFps, frameRates[0]);
+        PerformanceOverlay.Health health = PerformanceOverlay.health(healthFps, frameRates[0], panelHz, networkMs,
+                fps.judgedLossPercent, t.getDecodeTimeMs(), t.unshownTicks);
         r.perfListener.onPerfSnapshot(new PerformanceHudConfig.Snapshot(
                 stream,
                 PerformanceOverlay.renderedFps(frameRates),
-                PerformanceOverlay.healthFps(frameRates),
+                PerformanceOverlay.health(healthFps, frameRates[0], panelHz, networkMs, fps.judgedLossPercent,
+                        t.shownDecodeTimeMs, t.unshownTicks),
                 frameRates[0],
                 panelHz,
                 t.receivedVideoMbps,
@@ -379,11 +385,9 @@ final class MediaCodecOverlayReport {
         r.perfListener.onPerfUpdate(video.toString(), network, decode.toString(),
                 statsText,
                 PerformanceOverlay.compactText(r.context, PerformanceOverlay.renderedFps(frameRates),
-                        PerformanceOverlay.healthFps(frameRates), frameRates[0], panelHz, networkMs,
-                        fps.lossPercent, t.getDecodeTimeMs()),
+                        frameRates[0], panelHz, networkMs, fps.lossPercent, health),
                 PerformanceOverlay.microText(r.context, PerformanceOverlay.renderedFps(frameRates),
-                        PerformanceOverlay.healthFps(frameRates), frameRates[0], panelHz, networkMs,
-                        fps.lossPercent, t.getDecodeTimeMs()));
+                        networkMs, fps.lossPercent, health));
     }
 
     static String formatRendererException(MediaCodecDecoderRenderer renderer, Exception originalException, String delimiter) {

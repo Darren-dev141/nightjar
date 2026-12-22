@@ -2,9 +2,11 @@
 <resources>
     <string name="startup_host_message">Bilgisayar bu yayını başlatamadı: %1$s (hata %2$d)</string>
     <string name="startup_launch_cancelled">Başlatma iptal edildi.</string>
-    <string name="startup_confirmation_timed_out">Onay zaman aşımına uğradı. Tekrar denemek için kutucuğu yeniden başlatın.</string>
-    <string name="startup_confirmation_rejected">Bilgisayardaki oturum değişti veya onayın süresi doldu. Kutucuğu yeniden başlatın.</string>
+    <string name="startup_confirmation_timed_out">Zamanında onaylamadınız. Yeniden başlatın.</string>
+    <string name="startup_confirmation_rejected">Siz onaylamadan önce bilgisayardaki oturum değişti. Yeniden başlatın.</string>
     <string name="decoder_setup_rejected">Bu cihazın video kod çözücüsü (%1$s), %2$s biçimini %3$dx%4$d ve %5$d FPS ile başlatamadı: %6$s. Sorunun nedeni bilgisayar değil. Ayarlar’da H.264, daha düşük bir çözünürlük veya daha düşük bir kare hızı deneyin. Sorun sürerse “Sorun bildir” seçeneğini kullanın.</string>
     <string name="decoder_setup_none">Bu cihazda %1$s için video kod çözücü yok. Ayarlar’dan başka bir video kodeği seçin.</string>
     <string name="pyrowave_link_notice">PyroWave %1$dx%2$d, %3$d fps için %4$d Mbps istiyor; bu, bu bağlantının taşıdığından (%5$d Mbps) fazla olabilir. Çözünürlüğü veya kare hızını düşürün ya da HEVC veya AV1 kullanın.</string>
+    <string name="startup_not_started">Yayın başlatılamadı (hata %1$s). Tekrar deneyin. Sorun sürerse Nightjar\'ı ve bilgisayardaki yayın uygulamasını güncelleyin.</string>
+    <string name="startup_audio_failed">Bu cihazda ses başlatılamadı. Ses çıkışını kontrol edip tekrar deneyin.</string>
 </resources>

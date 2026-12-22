@@ -15,6 +15,7 @@ impl Gui {
         renderer: *mut SDL_Renderer,
         mut output: egui::FullOutput,
         primitives: &[egui::ClippedPrimitive],
+        repaint: bool,
     ) {
         let textures_changed = !output.textures_delta.set.is_empty();
         for (id, deltas) in output.textures_delta.set.drain() {
@@ -27,8 +28,8 @@ impl Gui {
             renderer,
             ppp,
             textures: &self.textures,
-            xy: &mut self.xy,
-            colors: &mut self.colors,
+            scratch: &mut self.mesh_scratch,
+            overlay: repaint.then_some(&mut self.overlay.geometry),
             chain: &mut self.chain,
             no_output_said: &mut self.no_output_said,
             window_state: self.window_state,
@@ -113,13 +114,55 @@ impl Gui {
     }
 }
 
+#[derive(Default)]
+pub(super) struct MeshGeometry {
+    xy: Vec<f32>,
+    colors: Vec<SDL_FColor>,
+}
+
+impl MeshGeometry {
+    fn project(&mut self, mesh: &egui::epaint::Mesh, ppp: f32) {
+        self.xy.clear();
+        self.colors.clear();
+        self.xy.reserve(mesh.vertices.len() * 2);
+        self.colors.reserve(mesh.vertices.len());
+        for v in &mesh.vertices {
+            self.xy.push(v.pos.x * ppp);
+            self.xy.push(v.pos.y * ppp);
+            let [r, g, b, a] = v.color.to_array();
+            self.colors.push(SDL_FColor {
+                r: f32::from(r) / 255.0,
+                g: f32::from(g) / 255.0,
+                b: f32::from(b) / 255.0,
+                a: f32::from(a) / 255.0,
+            });
+        }
+    }
+}
+
+// These keys identify immutable meshes in one OverlayShown. They are never
+// dereferenced. Replacing the primitives or scale also replaces the map.
+// Lazy population avoids building a cache for live menus and animations.
+#[derive(Default)]
+pub(super) struct OverlayGeometry(HashMap<*const egui::epaint::Mesh, MeshGeometry>);
+
+impl OverlayGeometry {
+    fn geometry(&mut self, mesh: &egui::epaint::Mesh, ppp: f32) -> &MeshGeometry {
+        self.0.entry(std::ptr::from_ref(mesh)).or_insert_with(|| {
+            let mut geometry = MeshGeometry::default();
+            geometry.project(mesh, ppp);
+            geometry
+        })
+    }
+}
+
 /// A frame's meshes on the renderer that shows the video.
 struct SdlStage<'a> {
     renderer: *mut SDL_Renderer,
     ppp: f32,
     textures: &'a HashMap<TextureId, *mut SDL_Texture>,
-    xy: &'a mut Vec<f32>,
-    colors: &'a mut Vec<SDL_FColor>,
+    scratch: &'a mut MeshGeometry,
+    overlay: Option<&'a mut OverlayGeometry>,
     chain: &'a mut Chain,
     no_output_said: &'a mut bool,
     window_state: *mut SDL_GPURenderState,
@@ -162,19 +205,12 @@ impl Stage for SdlStage<'_> {
         if rect.w <= 0 || rect.h <= 0 {
             return;
         }
-        self.xy.clear();
-        self.colors.clear();
-        for v in &mesh.vertices {
-            self.xy.push(v.pos.x * ppp);
-            self.xy.push(v.pos.y * ppp);
-            let [r, g, b, a] = v.color.to_array();
-            self.colors.push(SDL_FColor {
-                r: f32::from(r) / 255.0,
-                g: f32::from(g) / 255.0,
-                b: f32::from(b) / 255.0,
-                a: f32::from(a) / 255.0,
-            });
-        }
+        let geometry = if let Some(cache) = &mut self.overlay {
+            cache.geometry(mesh, ppp)
+        } else {
+            self.scratch.project(mesh, ppp);
+            &*self.scratch
+        };
         let stride = std::mem::size_of::<egui::epaint::Vertex>() as i32;
         let uv = &mesh.vertices[0].uv.x as *const f32;
         // SAFETY: the arrays hold `vertices.len()` entries; uv points into the vertex
@@ -193,9 +229,9 @@ impl Stage for SdlStage<'_> {
             SDL_RenderGeometryRaw(
                 self.renderer,
                 texture,
-                self.xy.as_ptr(),
+                geometry.xy.as_ptr(),
                 8,
-                self.colors.as_ptr(),
+                geometry.colors.as_ptr(),
                 std::mem::size_of::<SDL_FColor>() as i32,
                 uv,
                 stride,
@@ -228,5 +264,32 @@ impl Stage for SdlStage<'_> {
 
     fn driver(&self) -> String {
         nightjar_desktop_media::sdl::renderer_driver(self.renderer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlay_repaint_reuses_only_the_current_mesh_and_scale() {
+        let mut mesh = egui::epaint::Mesh::default();
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: egui::pos2(1.5, -2.0),
+            uv: egui::pos2(0.0, 0.0),
+            color: egui::Color32::from_rgba_premultiplied(32, 64, 96, 128),
+        });
+        let mut other = mesh.clone();
+        other.vertices[0].pos.x = 9.0;
+        let mut cache = OverlayGeometry::default();
+        let geometry = cache.geometry(&mesh, 2.0);
+        let first = geometry.xy.as_ptr();
+        assert_eq!(geometry.xy, [3.0, -4.0]);
+        assert_eq!(geometry.colors[0].g, 64.0 / 255.0);
+        assert_eq!(geometry.colors[0].a, 128.0 / 255.0);
+        assert_eq!(cache.geometry(&other, 2.0).xy, [18.0, -4.0]);
+        assert_eq!(cache.geometry(&mesh, 2.0).xy.as_ptr(), first);
+        let mut replacement = OverlayGeometry::default();
+        assert_eq!(replacement.geometry(&mesh, 1.0).xy, [1.5, -2.0]);
     }
 }

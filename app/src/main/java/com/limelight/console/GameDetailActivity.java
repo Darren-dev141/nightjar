@@ -85,6 +85,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     private int heldNow;
     long countdownEnd;
     String stableId;
+    /** The UUID a start from the PC's app list knows {@link #model}'s game by, or "": a native library entry has none. */
+    String listedUuid = "";
     /** {@link #model} comes from a finished read of the PC, not from what was saved or a poll's redraw of it. */
     boolean modelLive;
 
@@ -289,7 +291,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         if (feed != null) {
             feed.unbind();
         }
-        worker.shutdownNow();
+        RunningGameRead.dropped(worker.shutdownNow());
         if (covers != null) {
             covers.release();
         }
@@ -440,16 +442,26 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         return "";
     }
 
+    private GameDetailModel modelOf(ConsoleSnapshot snapshot, ComputerDetails computer, boolean online, boolean nativeHost,
+                                    boolean control) {
+        return GameDetailModel.of(snapshot, hostUuid, OpenPlay.listedAs(snapshot.host(hostUuid), stableId, appId), titleExtra, hostNameExtra, online,
+                nativeHost, control, online ? computer.hasRunningGame() : null);
+    }
+
     private void show(int mine, ComputerDetails computer, boolean online, boolean nativeHost, ConsoleSnapshot snapshot,
                       boolean control, boolean done, boolean live, int starVersion, Boolean starred) {
-        GameDetailModel next = GameDetailModel.of(snapshot, hostUuid, OpenPlay.listedAs(snapshot.host(hostUuid), stableId, appId), titleExtra, hostNameExtra, online,
-                nativeHost, control, online ? computer.hasRunningGame() : null);
+        GameDetailModel next = modelOf(snapshot, computer, online, nativeHost, control);
+        String listed = next.source == null ? ""
+                : new com.limelight.nativeapi.CachedAppListSource(getCacheDir()).uuidOf(computer, next.source.installId, next.appId);
         runOnUiThread(() -> {
             if (mine != generation || !shown || isFinishing() || isDestroyed()
                     || !HostFeed.samePc(computer, currentHost())) {
                 return;
             }
             model = next;
+            listedUuid = listed;
+            com.limelight.preferences.AppStreamSettings.adoptIdOnly(this, hostUuid, listed, next.appId);
+            com.limelight.preferences.AppQuitOnLeave.adoptIdOnly(this, hostUuid, listed, next.appId);
             modelLive = live;
             if (starred != null && starVersion == favouriteVersion) {
                 favouriteCache = starred;
@@ -715,7 +727,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         }
         GameAction actionShown = new GameAction(computer, feed.binder());
         NvApp app = model.app();
-        int message = model.endAction == GameDetailModel.EndAction.CLOSE_GAME
+        int message = model.playingElsewhere ? R.string.applist_quit_other_device_confirm
+                : model.endAction == GameDetailModel.EndAction.CLOSE_GAME
                 ? R.string.stream_close_game_confirm : R.string.applist_quit_confirmation;
         int action = R.string.applist_menu_quit;
         UiHelper.showDialog(this, new com.limelight.ui.NavigationDialogBuilder(this).startOnCancel()
@@ -725,16 +738,36 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
                     int issue = actionShown.problem(current, feed.binder(), true);
                     if (issue == 0 && (!actionShown.sameSession(current) || model == null
                             || !model.stillRunning(app, current))) issue = R.string.library_replace_changed;
-                    if (!GameAction.allowed(this, issue)) {
-                        loadedSignature = null;
-                        scheduleReload();
-                        return;
+                    if (issue == 0 && RunningGameRead.needed(current)) {
+                        RunningGameRead.start(this, worker, repository, app, current,
+                                read -> endIfRead(actionShown, app, read));
+                    } else {
+                        endUnless(issue, app, current);
                     }
-                    end(app, current, () -> runOnUiThread(() -> {
-                        loadedSignature = null;
-                        scheduleReload();
-                    }));
                 })
                 .setNegativeButton(android.R.string.cancel, null).create());
+    }
+
+    /** Ends the game the question named only if {@code read}, made after the answer, still has it running. */
+    private void endIfRead(GameAction actionShown, NvApp app, ConsoleSnapshot read) {
+        ComputerDetails current = currentHost();
+        int issue = actionShown.problem(current, feed.binder(), true);
+        if (issue == 0) {
+            issue = !actionShown.sameSession(current) ? R.string.library_replace_changed : modelOf(read, current, true,
+                    current.caps.has(HostCapabilities.Feature.NATIVE_API), controlCache).quitProblem(app, current);
+        }
+        endUnless(issue, app, current);
+    }
+
+    private void endUnless(int issue, NvApp app, ComputerDetails current) {
+        if (!GameAction.allowed(this, issue)) {
+            loadedSignature = null;
+            scheduleReload();
+            return;
+        }
+        end(app, current, () -> runOnUiThread(() -> {
+            loadedSignature = null;
+            scheduleReload();
+        }));
     }
 }

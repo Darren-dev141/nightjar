@@ -742,6 +742,26 @@ pub fn encode_haptic_output_report(
     Some((out, expected))
 }
 
+/// Encodes standard dual-motor rumble (0-65535 each) into SC26's `0x80` output report, as
+/// `SteamController2026Driver.buildRumbleReport` does on Android. The firmware stops by itself soon
+/// after the last report, so a lasting rumble has to be sent again and again.
+pub fn build_rumble_report(low: u16, high: u16) -> [u8; 10] {
+    let [low_lo, low_hi] = low.to_le_bytes();
+    let [high_lo, high_hi] = high.to_le_bytes();
+    [
+        HAPTIC_RUMBLE_ID,
+        0,
+        0xFF,
+        0xFF,
+        low_lo,
+        low_hi,
+        0,
+        high_lo,
+        high_hi,
+        0,
+    ]
+}
+
 /// Encodes a host `0x5505` (`SteamSettings`) message into a 64-byte SC26 HID feature report (`0x01`).
 pub fn encode_settings_feature_report(
     settings: &SteamSettings,

@@ -93,7 +93,10 @@ fn an_unlink_answered_while_the_pc_reads_nothing_does_not_stop_the_serve_loop() 
     let took = within(|| device.kept.lock().unwrap().len() == 2);
     tunnel.release();
     assert!(took, "the serve loop waited behind its own answer");
-    assert_eq!(status_of(&driver.reply(false).0), (unlink, wire::ECONNRESET));
+    assert_eq!(
+        status_of(&driver.reply(false).0),
+        (unlink, wire::ECONNRESET)
+    );
     drop(driver);
     served.join().unwrap().unwrap();
 }
@@ -188,7 +191,10 @@ fn a_completion_whose_write_waits_on_the_pc_does_not_stop_the_serve_loop() {
     // The unlink's answer comes after the completion it followed.
     let (header, data, _) = driver.reply(true);
     assert_eq!((status_of(&header), data), ((first, 0), vec![1]));
-    assert_eq!(status_of(&driver.reply(false).0), (unlink, wire::ECONNRESET));
+    assert_eq!(
+        status_of(&driver.reply(false).0),
+        (unlink, wire::ECONNRESET)
+    );
     drop(driver);
     served.join().unwrap().unwrap();
 }
@@ -242,7 +248,10 @@ fn ended(served: &Served) -> bool {
 #[test]
 fn a_tunnel_closed_while_the_serve_loop_waits_for_room_ends_serving() {
     let (tunnel, _driver, served, in_flight) = full_queue();
-    assert!(!served.is_finished(), "the serve loop does not wait for room");
+    assert!(
+        !served.is_finished(),
+        "the serve loop does not wait for room"
+    );
     tunnel.close();
     let ended = ended(&served);
     drop(in_flight);
@@ -253,11 +262,147 @@ fn a_tunnel_closed_while_the_serve_loop_waits_for_room_ends_serving() {
 #[test]
 fn a_bad_reply_while_the_serve_loop_waits_for_room_ends_serving() {
     let (tunnel, _driver, served, in_flight) = full_queue();
-    assert!(!served.is_finished(), "the serve loop does not wait for room");
+    assert!(
+        !served.is_finished(),
+        "the serve loop does not wait for room"
+    );
     // More data than the 8 bytes asked fails serving and closes the tunnel.
     in_flight.complete(Reply::read(vec![0; 9]));
     let ended = ended(&served);
     tunnel.close();
     assert!(ended, "serve never returned");
     assert!(matches!(served.join().unwrap(), Err(ServeError::Device(_))));
+}
+
+#[derive(Default)]
+struct Capture(Mutex<Vec<u8>>);
+impl Tunnel for Capture {
+    fn read(&self, _: &mut [u8]) -> std::io::Result<usize> {
+        unreachable!()
+    }
+    fn write_all(&self, bytes: &[u8]) -> std::io::Result<()> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+    fn close(&self) {}
+}
+
+fn captured_output() -> (Arc<Capture>, Arc<Shared>) {
+    let tunnel = Arc::new(Capture::default());
+    let shared = Arc::new(Shared {
+        tunnel: tunnel.clone(),
+        state: Mutex::new(State::default()),
+        drained: Condvar::new(),
+        queued: Condvar::new(),
+    });
+    (tunnel, shared)
+}
+
+#[test]
+fn unlinking_the_front_serial_transfer_wakes_the_next_iso() {
+    use std::sync::mpsc;
+
+    struct Paused(mpsc::Sender<u32>, Mutex<()>);
+    impl crate::usb::BlockingDevice for Paused {
+        fn describe(&self) -> wire::Device {
+            wire::Device::default()
+        }
+        fn transfer(&self, transfer: &Transfer, _: &AtomicBool) -> Reply {
+            self.0.send(transfer.seqnum).unwrap();
+            if transfer.seqnum == 1 {
+                drop(self.1.lock().unwrap());
+            }
+            Reply::default()
+        }
+    }
+
+    let (_, shared) = captured_output();
+    let (tx, started) = mpsc::channel();
+    let device = Blocking::new(Paused(tx, Mutex::new(())));
+    let submit = |seqnum, iso| {
+        device.submit(
+            Transfer {
+                seqnum,
+                endpoint: 3,
+                direction: Direction::In,
+                flags: 0,
+                length: 1,
+                setup: [0; 8],
+                data: vec![],
+                interval: 1,
+                start_frame: 0,
+                iso,
+            },
+            Completion {
+                shared: shared.clone(),
+                asked: None,
+            },
+        );
+    };
+    let iso = vec![IsoPacket {
+        offset: 0,
+        length: 1,
+        actual_length: 0,
+        status: 0,
+    }];
+    let timeout = Duration::from_secs(2);
+    let hold_first = device.device().1.lock().unwrap();
+    let parked = device.on_iso_drain();
+    submit(1, iso.clone());
+    let first = started.recv_timeout(timeout);
+    submit(2, vec![]);
+    let waiting = parked.recv_timeout(timeout);
+    submit(3, iso);
+    device.unlink(2);
+    // Nothing else is submitted and the first ISO is still in the device.
+    let next = started.recv_timeout(timeout);
+    drop(hold_first);
+    device.close();
+    assert_eq!(first, Ok(1));
+    assert_eq!(waiting, Ok(()));
+    assert_eq!(next, Ok(3));
+}
+
+#[test]
+fn writer_coalesces_only_ready_replies_up_to_the_batch_limits() {
+    for (count, size) in [
+        (MAX_WRITE_REPLIES + 1, 0),
+        (3, MAX_WRITE_BYTES / 2),
+        (2, MAX_WRITE_BYTES),
+    ] {
+        let (tunnel, shared) = captured_output();
+        for index in 0..count {
+            let header = [index as u8; wire::HEADER_BYTES];
+            let message = if size == 0 {
+                OutMessage::Header(header)
+            } else {
+                OutMessage::Submit {
+                    header,
+                    data: vec![42; size],
+                    iso: vec![],
+                }
+            };
+            shared.send(shared.state(), message);
+        }
+        shared.write_out();
+        let bytes = tunnel.0.lock().unwrap();
+        if size == 0 {
+            assert_eq!(bytes.len(), MAX_WRITE_REPLIES * wire::HEADER_BYTES);
+            for (index, header) in bytes
+                .as_chunks::<{ wire::HEADER_BYTES }>()
+                .0
+                .iter()
+                .enumerate()
+            {
+                assert_eq!(*header, [index as u8; wire::HEADER_BYTES]);
+            }
+        } else {
+            assert_eq!(bytes.len(), wire::HEADER_BYTES + size);
+            assert!(bytes[wire::HEADER_BYTES..].iter().all(|&b| b == 42));
+        }
+        let state = shared.state();
+        assert!(state.out.is_empty());
+        assert_eq!(state.out_bytes, 0);
+        assert!(matches!(state.failure, Some(ServeError::Io(_))));
+    }
 }

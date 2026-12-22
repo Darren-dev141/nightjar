@@ -1193,11 +1193,30 @@ impl WorkCoordinator {
         }
     }
 
+    /// The key settings of the open Work windows, with the attached PC's own values over the main
+    /// ones, as a game stream from that PC takes them.
+    fn sync_work_input_settings(&mut self, launcher: &Launcher, hosts: &Hosts) {
+        let Some(host_id) = self.active_host_id() else {
+            return;
+        };
+        let settings = work_input_settings(launcher, hosts, host_id);
+        self.sync_work_shortcut_mode(settings.work_shortcut_mode);
+        self.sync_work_modifier_swap(settings.swap_macos_modifiers);
+    }
+
+    /// "Swap Command and Option keys" for the open Work windows, as a game stream takes it
+    /// (`Streaming::swap_macos_modifiers`): only on Apple devices, where the row is shown.
+    fn sync_work_modifier_swap(&mut self, swap: bool) {
+        if let Some(rt) = self.runtime.as_mut() {
+            rt.media_input_mut()
+                .set_swap_macos_modifiers(cfg!(target_vendor = "apple") && swap);
+        }
+    }
+
     /// B2: Synchronizes `launcher.work_ui` with the coordinator's live attachment identity
     /// and immediately closes any open launcher confirmation modal & drops stale queued
     /// confirmation intents whenever an attachment invalidation (e.g. transport loss) occurred.
     pub fn sync_launcher_attachment(&mut self, launcher: &mut Launcher) {
-        self.sync_work_shortcut_mode(launcher.settings.work_shortcut_mode);
         let tag = self.current_attachment_tag();
         if std::mem::take(&mut self.pending_close_launcher_dialog) {
             launcher.work_ui.close_dialog();
@@ -1343,6 +1362,7 @@ impl WorkCoordinator {
         // B2: Close any invalidated launcher confirmation modal & discard stale queued
         // confirmation intents BEFORE any pending intent or dialog action can fire!
         self.sync_launcher_attachment(launcher);
+        self.sync_work_input_settings(launcher, hosts);
         if self.dispatch_pending_download_publishes() {
             changed = true;
         }
@@ -4957,13 +4977,8 @@ impl WorkCoordinator {
                 self.active_cancel = Arc::new(AtomicBool::new(false));
                 let new_identity = AttachmentIdentity::from_ticket(host_id, epoch, &ticket);
                 self.active_identity = Some(new_identity.clone());
-                let mapped_shortcut_mode =
-                    map_work_shortcut_mode(launcher.settings.work_shortcut_mode);
-                self.shortcut_mode = mapped_shortcut_mode;
-                rt.media_input_mut()
-                    .shortcut_policy_mut()
-                    .set_mode(mapped_shortcut_mode);
                 self.runtime = Some(rt);
+                self.sync_work_input_settings(launcher, hosts);
                 self.sync_runtime_capabilities_and_peripherals(host_id, hosts);
                 self.sync_clipboard_access(host_id, hosts);
                 self.sync_webauthn_access(host_id, hosts);
@@ -5318,6 +5333,9 @@ impl WorkCoordinator {
                         ChannelEvent::Received(ref route) if route.service() == Service::WebAuthn
                     ) {
                         state_changed = true;
+                    }
+                    if let ChannelEvent::Other(record) = ev {
+                        rt.recycle_video(record);
                     }
                     if idx + 1 == MAX_CHANNEL_POLLS_PER_TICK {
                         hit_drain_cap = true;
@@ -6570,6 +6588,21 @@ pub(crate) fn is_work_agent_panic_chord(
     hud: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
 ) -> bool {
     is_work_agent_panic_chord_any(scancode, mods, &[hud])
+}
+
+/// The settings Work windows of a PC follow: the main ones, the profile of this network, then the
+/// PC's own values, in the order a game stream applies them.
+fn work_input_settings(
+    launcher: &Launcher,
+    hosts: &Hosts,
+    host_id: u64,
+) -> nightjar_desktop_config::config::Settings {
+    let kind = launcher.network.kind(&launcher.profiles.home_wifi);
+    let settings = launcher.profiles.settings(&launcher.settings, kind);
+    match hosts.get(host_id) {
+        Some(host) => host.record.settings(&settings),
+        None => settings,
+    }
 }
 
 fn map_work_shortcut_mode(

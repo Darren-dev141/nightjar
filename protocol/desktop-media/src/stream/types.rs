@@ -17,9 +17,9 @@ use super::{
     MSG_LOCAL_NOT_PNG, MSG_SHORTCUT_NEEDS_SYSTEM_KEYS, MSG_SHORTCUT_NOT_TAKING_INPUT, color_probe,
     overlay, pipeline, present::PacingMode, rate_change, recovery,
 };
-use crate::config::{HostRecord, OverlayCorner, OverlayMode, QualityMode, Settings};
+use crate::config::{HostRecord, OverlayCorner, OverlayMode, QualityMode, Settings, VideoScaling};
 use crate::media::Hardware;
-use crate::strings::{tr, trf};
+use crate::strings::{notice_shown, tr, trf};
 
 pub use nightjar_desktop_config::stream_types::Display;
 
@@ -37,6 +37,9 @@ pub struct LaunchPlan {
     /// Whether `app` is an entry of the PC's list; a resume of a game it does not list is not.
     pub listed: bool,
     pub resume: bool,
+    /// Also true for a manual monitor or input-only reconnect, which has neither
+    /// an app to resume nor an automatic recovery budget.
+    pub reconnecting: bool,
     /// The whole video packet size the session being resumed asked the PC for, encryption header
     /// included (0 when none is known): a reconnect carries it into the resume, which probes
     /// nothing while the old session may run. It is the launch's request, never the ANNOUNCE's
@@ -46,6 +49,9 @@ pub struct LaunchPlan {
     /// user chose Stream here too. `/resume` starts nothing, so a closed game stays closed.
     /// Only that start: a reconnect of it checks as any other (`rejoin`).
     pub join: bool,
+    /// The user joined this game when the stream began, however often it reconnected since: only
+    /// joining it again leads back, as the PC names the game to its owner alone.
+    pub joined: bool,
     /// Input-only on a PC without its own mode: an ordinary small stream, shown and played nowhere.
     pub small_stream_input_only: bool,
     /// An input-only session that carries only this device's microphone (`Feature::MicOnly`):
@@ -122,6 +128,17 @@ pub struct LaunchPlan {
     /// An automatic reconnect's starting point for automatic quality: the step it had reached,
     /// below the stream's own mode it may climb back to.
     pub resume_quality: Option<Reconfigure>,
+}
+
+impl LaunchPlan {
+    /// The HTTP port the PC names itself, which its stream's ports are counted from: a router may
+    /// forward another one to it.
+    pub fn http_port(&self) -> u16 {
+        [self.info.external_port, self.record.http_port]
+            .into_iter()
+            .find(|port| *port != 0)
+            .unwrap_or(nightjar_core::http::DEFAULT_HTTP_PORT)
+    }
 }
 
 /// Optional host platform and version metadata gathered from Native API `/capabilities`
@@ -597,15 +614,57 @@ pub(super) fn overlay_change(
     })
 }
 
-/// How long a stream's notice shows (the lost-network notice stays until a network returns).
-pub const TOAST_SHOWN: Duration = Duration::from_secs(4);
+/// The settings the stream menu changes for good, besides the overlay's: the ones Android's menu
+/// saves too (`GameTouchInput`, `GameVideoOutput.setVideoScaling`, `GameHostActions`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MenuSettings {
+    touch_mode: nightjar_policy::touch_modes::TouchMode,
+    onscreen_controls: bool,
+    audio_haptics: bool,
+    video_scaling: VideoScaling,
+}
+
+impl MenuSettings {
+    pub fn of(settings: &Settings) -> Self {
+        Self {
+            touch_mode: settings.touch_mode,
+            onscreen_controls: settings.show_onscreen_controls,
+            audio_haptics: settings.audio_haptics,
+            video_scaling: settings.video_scaling,
+        }
+    }
+
+    pub fn apply(self, settings: &mut Settings) {
+        settings.touch_mode = self.touch_mode;
+        settings.show_onscreen_controls = self.onscreen_controls;
+        settings.audio_haptics = self.audio_haptics;
+        settings.video_scaling = self.video_scaling;
+    }
+
+    /// Writes what differs from `kept` into `settings`, and only that: the other values may be this
+    /// PC's, game's or profile's own.
+    pub(super) fn store_changes(self, kept: Self, settings: &mut Settings) {
+        if self.touch_mode != kept.touch_mode {
+            settings.touch_mode = self.touch_mode;
+        }
+        if self.onscreen_controls != kept.onscreen_controls {
+            settings.show_onscreen_controls = self.onscreen_controls;
+        }
+        if self.audio_haptics != kept.audio_haptics {
+            settings.audio_haptics = self.audio_haptics;
+        }
+        if self.video_scaling != kept.video_scaling {
+            settings.video_scaling = self.video_scaling;
+        }
+    }
+}
 
 /// The notice `text` makes beside `showing` (its text and age): below it while it still shows,
 /// once only, else alone.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(super) fn joined_toast(showing: Option<(&str, Duration)>, text: &str) -> String {
     match showing {
-        Some((shown, age)) if age <= TOAST_SHOWN && !shown.is_empty() => {
+        Some((shown, age)) if age <= notice_shown(shown) && !shown.is_empty() => {
             if shown.lines().any(|line| line == text) {
                 shown.to_owned()
             } else {

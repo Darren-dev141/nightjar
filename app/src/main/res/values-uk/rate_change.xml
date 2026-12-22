@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Змінити бітрейт / частоту кадрів</string>
-    <string name="stream_rate_change_help">ПК змінює поточну трансляцію. Значення, залишене без змін, зберігається.</string>
+    <string name="stream_rate_change_help">Бітрейт і частота кадрів діють лише в цьому сеансі. Значення, залишене без змін, зберігається.</string>
     <string name="stream_rate_change_fps">Частота кадрів (fps)</string>
     <string name="stream_rate_change_fps_invalid">Введіть частоту кадрів від 10 до 500 fps</string>
     <string name="stream_rate_change_nothing">Спочатку змініть бітрейт або частоту кадрів</string>

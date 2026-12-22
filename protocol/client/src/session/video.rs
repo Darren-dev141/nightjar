@@ -5,7 +5,8 @@
 //! Ported from moonlight-common-c's `VideoStream.c` and the queue handling of
 //! `VideoDepacketizer.c` (GPL-3.0, Cameron Gutman and contributors).
 //! Modified 2026-12-21 by RamazanKara and contributors for [Rubylight](https://github.com/RamazanKara/Rubylight)
-//! to document the padded Wi-Fi return packet.
+//! to document the padded Wi-Fi return packet, and 2026-12-22 to repeat a lost recovery request
+//! while only Wi-Fi keep-awake packets arrive.
 
 mod queue;
 mod refresh;
@@ -37,7 +38,7 @@ use super::{DecodeStatus, Shared, VideoDecoder, error, now_us};
 use crate::control::driver::ControlHandle;
 #[cfg(test)]
 use crate::video::Frame;
-use crate::video::{FrameType, VideoReceiver, VideoSignal, VideoStats};
+use crate::video::{FrameType, ReceiveDatagram, VideoReceiver, VideoSignal, VideoStats};
 
 /// No video packet, or no complete key frame after the first packet, for this long ends the
 /// stream (`FIRST_FRAME_TIMEOUT_SEC`).
@@ -492,6 +493,39 @@ impl Drop for VideoStream {
     }
 }
 
+/// Times the work that no arriving video triggers: asking again for a lost repair, sending a
+/// held key frame request and ending a stream that never showed a picture. It is due after each
+/// [`net::UDP_RECV_POLL_TIMEOUT`] without video, whatever else arrived: the host's Wi-Fi
+/// keep-awakes end every wait after about 2 ms.
+#[derive(Default)]
+struct IdleTimer {
+    /// The first keep-awake since the last video, or when the work last ran between keep-awakes.
+    since_us: Option<u64>,
+}
+
+impl IdleTimer {
+    /// Video arrived. Every batch of it comes through here, so this reads no clock.
+    fn video(&mut self) {
+        self.since_us = None;
+    }
+
+    /// Whether the work is due after a receive that brought no video. A `silent` one has waited
+    /// out the timeout by itself.
+    fn due(&mut self, silent: bool, now_us: impl FnOnce() -> u64) -> bool {
+        if silent {
+            self.since_us = None;
+            return true;
+        }
+        let now = now_us();
+        let since = self.since_us.get_or_insert(now);
+        let due = now.saturating_sub(*since) >= net::UDP_RECV_POLL_TIMEOUT.as_micros() as u64;
+        if due {
+            *since = now;
+        }
+        due
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn receive_thread(
     mut socket: UdpSocket,
@@ -535,6 +569,7 @@ fn receive_thread(
     let mut staged = StagedChunks::default();
     let mut trace = PacketTrace::from_env(Stream::Video { encrypted });
     let mut reorder_deadline: Option<u64> = None;
+    let mut idle = IdleTimer::default();
     let mut last_published_stats: Option<VideoStats> = None;
     while !stop.load(Ordering::Acquire) {
         if let Some(trace) = trace.as_mut() {
@@ -551,62 +586,6 @@ fn receive_thread(
             ));
         }
         let count = match received {
-            Ok(0) => {
-                if let Some(next) = next_socket.take() {
-                    session.log("Video moved to the roam's new socket");
-                    socket = next;
-                    continue;
-                }
-                if reorder_deadline.is_some_and(|due| now_us() >= due) {
-                    reorder_deadline = receive_batch_stamped_inner(
-                        ReceiveBatchCtx {
-                            shared: &shared,
-                            direct: direct.as_mut(),
-                            signals: &mut signals,
-                            trace: &mut trace,
-                            staged: &mut staged,
-                            last_published_stats: &mut last_published_stats,
-                        },
-                        0,
-                        |_| &[],
-                        |_| None,
-                        |signals| route(&control, signals),
-                    );
-                    continue;
-                }
-                // A lost recovery frame can be the last video a still desktop sends.
-                // Keep the network backstop running on the existing receive timeout.
-                let decoder_requested = direct
-                    .as_mut()
-                    .is_some_and(|d| d.send_held(&shared, &mut signals));
-                if shared.reanchor_active.load(Ordering::Acquire) {
-                    let drops = lock(&shared.stats).frame_drops;
-                    if shared.reanchor_poll(drops, false, None, None) && !decoder_requested {
-                        signals.push(VideoSignal::RequestIdr);
-                    }
-                }
-                if !signals.is_empty() {
-                    route(&control, &mut signals);
-                }
-                if first_data.is_none() && waiting_since.elapsed() >= FIRST_FRAME_TIMEOUT {
-                    session.log(&format!(
-                        "Terminating connection due to lack of video traffic (local={:?}, peer={:?})",
-                        socket.local_addr().ok(),
-                        socket.peer_addr().ok(),
-                    ));
-                    session.terminate(error::NO_VIDEO_TRAFFIC);
-                    break;
-                }
-                if let Some(first) = first_data
-                    && !shared.key_frame.load(Ordering::Relaxed)
-                    && first.elapsed() >= FIRST_FRAME_TIMEOUT
-                {
-                    session.log("Terminating connection due to lack of a successful video frame");
-                    session.terminate(error::NO_VIDEO_FRAME);
-                    break;
-                }
-                continue;
-            }
             Ok(count) => count,
             Err(e) => {
                 // The old socket's address went away with the network, maybe ahead of the
@@ -622,10 +601,17 @@ fn receive_thread(
                     break;
                 }
                 session.log(&format!("Video receive failed: {e}"));
-                session.terminate(e.raw_os_error().unwrap_or(-1));
+                session.terminate(super::shared::lost_code(&e));
                 break;
             }
         };
+        if count == 0
+            && let Some(next) = next_socket.take()
+        {
+            session.log("Video moved to the roam's new socket");
+            socket = next;
+            continue;
+        }
         let mut real_bytes = 0usize;
         let mut has_real = false;
         for i in 0..count {
@@ -647,13 +633,48 @@ fn receive_thread(
                         last_published_stats: &mut last_published_stats,
                     },
                     0,
-                    |_| &[],
-                    |_| None,
+                    &mut batch,
                     |signals| route(&control, signals),
                 );
+                continue;
+            }
+            if !idle.due(count == 0, now_us) {
+                continue;
+            }
+            // A lost recovery frame can be the last video a still desktop sends, so the
+            // network backstop runs here as well as with each batch of video.
+            let decoder_requested = direct
+                .as_mut()
+                .is_some_and(|d| d.send_held(&shared, &mut signals));
+            if shared.reanchor_active.load(Ordering::Acquire) {
+                let drops = lock(&shared.stats).frame_drops;
+                if shared.reanchor_poll(drops, false, None, None) && !decoder_requested {
+                    signals.push(VideoSignal::RequestIdr);
+                }
+            }
+            if !signals.is_empty() {
+                route(&control, &mut signals);
+            }
+            if first_data.is_none() && waiting_since.elapsed() >= FIRST_FRAME_TIMEOUT {
+                session.log(&format!(
+                    "Terminating connection due to lack of video traffic (local={:?}, peer={:?})",
+                    socket.local_addr().ok(),
+                    socket.peer_addr().ok(),
+                ));
+                session.terminate(error::NO_VIDEO_TRAFFIC);
+                break;
+            }
+            if let Some(first) = first_data
+                && !shared.key_frame.load(Ordering::Relaxed)
+                && first.elapsed() >= FIRST_FRAME_TIMEOUT
+            {
+                session.log("Terminating connection due to lack of a successful video frame");
+                session.terminate(error::NO_VIDEO_FRAME);
+                break;
             }
             continue;
         }
+        idle.video();
         session.received(real_bytes);
         let first = *first_data.get_or_insert_with(|| {
             session.log(&format!(
@@ -677,8 +698,7 @@ fn receive_thread(
                 last_published_stats: &mut last_published_stats,
             },
             count,
-            |i| batch.datagram(i),
-            |i| batch.arrival_us(i),
+            &mut batch,
             |signals| route(&control, signals),
         );
         // Datagrams that completed no frame (a held request needs a frame or this to go out).
@@ -779,17 +799,44 @@ fn receive_batch_stamped<'b>(
             last_published_stats: &mut last_published_stats,
         },
         count,
-        datagram_at,
-        arrival_at,
+        TestBatch(datagram_at, arrival_at, std::marker::PhantomData),
         route_signals,
     )
 }
 
-fn receive_batch_stamped_inner<'b>(
+/// The socket lends one slot at a time. Tracing reads it before any in-place work.
+trait BatchPackets {
+    fn packet(&mut self, index: usize, writable: bool) -> (ReceiveDatagram<'_>, Option<u64>);
+}
+
+impl BatchPackets for &mut net::BatchReceiver {
+    fn packet(&mut self, index: usize, writable: bool) -> (ReceiveDatagram<'_>, Option<u64>) {
+        let arrival = self.arrival_us(index);
+        let packet = if writable {
+            ReceiveDatagram::Slot(self.datagram_mut(index))
+        } else {
+            ReceiveDatagram::Shared(self.datagram(index))
+        };
+        (packet, arrival)
+    }
+}
+
+#[cfg(test)]
+struct TestBatch<'a, F, G>(F, G, std::marker::PhantomData<&'a [u8]>);
+
+#[cfg(test)]
+impl<'a, F: Fn(usize) -> &'a [u8], G: Fn(usize) -> Option<u64>> BatchPackets
+    for TestBatch<'a, F, G>
+{
+    fn packet(&mut self, index: usize, _: bool) -> (ReceiveDatagram<'_>, Option<u64>) {
+        (ReceiveDatagram::Shared(self.0(index)), self.1(index))
+    }
+}
+
+fn receive_batch_stamped_inner(
     ctx: ReceiveBatchCtx<'_>,
     count: usize,
-    datagram_at: impl Fn(usize) -> &'b [u8],
-    arrival_at: impl Fn(usize) -> Option<u64>,
+    mut packets: impl BatchPackets,
     mut route_signals: impl FnMut(&mut Vec<VideoSignal>),
 ) -> Option<u64> {
     let ReceiveBatchCtx {
@@ -834,12 +881,11 @@ fn receive_batch_stamped_inner<'b>(
                 let (packet, now) = if let Some(now) = resume_at.take() {
                     (None, now)
                 } else {
-                    let datagram = datagram_at(next);
-                    let arrival = arrival_at(next);
+                    let (datagram, arrival) = packets.packet(next, receiver.can_decrypt_in_slot());
                     next += 1;
                     let now = arrival.unwrap_or_else(|| *section_us.get_or_insert_with(now_us));
                     if let Some(trace) = trace.as_mut() {
-                        trace.push(now, datagram);
+                        trace.push(now, datagram.as_ref());
                     }
                     (Some(datagram), now)
                 };

@@ -593,7 +593,31 @@ static jlong submitDirect(AudioOutput* output, const int16_t* pcm, int frames, i
         int reserveFrames, jboolean wantEchoMs, jboolean needsFallback) {
     return Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioDirectSubmit(NULL, NULL,
             (jlong)(intptr_t)output, (jlong)(intptr_t)pcm, frames, pendingMs, reserveFrames,
-            40, 2000, wantEchoMs, needsFallback);
+            40, 2000, wantEchoMs, needsFallback, 1.0f);
+}
+
+static void directAttenuationRoundsLikeJavaAndPreservesInput(void) {
+    static AudioOutput output;
+    static int16_t ring[4096 * 2], input[4096], original[4096];
+    for (int i = 0; i < 4096; ++i) input[i] = (int16_t)(i - 2048);
+    input[0] = INT16_MIN;
+    input[1] = INT16_MAX;
+    memcpy(original, input, sizeof(input));
+    const float gains[] = {0.0f, 0.5f, 0.49999997f, 0.7139f, 1.0f};
+    for (size_t g = 0; g < sizeof(gains) / sizeof(*gains); ++g) {
+        initDirectStereo(&output, ring, 4096, 672, 48000);
+        jlong result = Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioDirectSubmit(
+                NULL, NULL, (jlong)(intptr_t)&output, (jlong)(intptr_t)input, 2048, 0, 672,
+                40, 2000, JNI_FALSE, JNI_FALSE, gains[g]);
+        assert(directStatus(result) == AUDIO_DIRECT_DONE && directQueued(result) == 0);
+        assert(atomic_load(&output.queue.writtenFrames) == 2048);
+        for (int i = 0; i < 4096; ++i) {
+            double biased = (double)(input[i] * gains[g]) + 0.5;
+            int floorValue = (int)biased - (biased < (int)biased);
+            assert(ring[i] == floorValue);
+        }
+        assert(memcmp(input, original, sizeof(input)) == 0);
+    }
 }
 
 static void setDirectQueued(AudioOutput* output, uint32_t queued) {
@@ -1267,6 +1291,7 @@ static void mutedRecoveryAndSteadyStateSilenceQueuedAudio(void) {
 }
 
 int main(void) {
+    directAttenuationRoundsLikeJavaAndPreservesInput();
     AudioOutput output = {0};
     int16_t ring[4096 * 2], input[48000 * 2], pcm[192 * 2];
     for (int i = 0; i < 48000 * 2; i++) input[i] = (int16_t)(1 + i % 30000);

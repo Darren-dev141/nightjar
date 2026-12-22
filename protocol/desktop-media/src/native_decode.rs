@@ -24,8 +24,7 @@
 //! What Phase 2 (Vulkan Video, `vk_decode`) still needs from this layer: PPS slice-group /
 //! extension data (not mirrored; the bundled streams do not use them); `StdVideoDecodeH264PictureInfo`
 //! ref-list *modifications* are carried through but only default list construction lives in
-//! `dpb` so far; AV1 metadata-OBU HDR extraction (the cros parser discards metadata
-//! payloads; see `av1.rs`).
+//! `dpb` so far. The AV1 path reads T.35 HDR metadata from validated OBU payloads.
 //! Scaling lists and VUI scalars *are* mirrored in `H264Params` (resolved lists; HRD sets
 //! stay in the parser) for `vk_decode`'s session parameters, and likewise in `HevcParams`.
 
@@ -37,6 +36,8 @@ pub mod h264;
 pub mod hdr;
 pub mod hevc;
 pub mod poc;
+#[cfg(test)]
+pub(crate) mod stream_tests;
 pub mod types;
 pub mod v4l2_decode;
 pub mod vaapi_decode;
@@ -68,8 +69,7 @@ pub use v4l2_decode::{
 };
 #[cfg(target_os = "linux")]
 pub use vaapi_decode::{
-    DecodedPicture as VaapiDecodedPicture, OutputLease as VaapiOutputLease,
-    Session as VaapiSession, VaapiDecodeError, vaapi_probe_found,
+    OutputLease as VaapiOutputLease, Session as VaapiSession, VaapiDecodeError,
 };
 #[cfg(target_os = "linux")]
 pub(crate) use vk_common::reclaim_deferred_vulkan_device;

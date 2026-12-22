@@ -99,6 +99,12 @@ public class GameDetailModelTest {
         assertFalse(withoutControl.resumes());
         assertEquals(GameDetailModel.EndAction.QUIT, withoutControl.endAction);
 
+        // Rubylight#316: Quit game and Home's Play recheck the game before they act, and serverinfo still names nothing.
+        ComputerDetails pc = NativeApiFixtures.nativeHost("tower", "Tower", true);
+        assertTrue(withControl.stillRunning(withControl.app(), pc));
+        pc.runningGameId = 12;
+        assertFalse(withControl.stillRunning(withControl.app(), pc));
+
         // When serverinfo names a running game (this device's owner), Resume stays offered.
         GameDetailModel owned = GameDetailModel.of(snapshot, "tower", 11, "x", "y", true, true, true, Boolean.TRUE);
         assertEquals(GameDetailModel.State.RUNNING, owned.state);

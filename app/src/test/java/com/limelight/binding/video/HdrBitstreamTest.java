@@ -7,6 +7,9 @@ import com.limelight.nvstream.jni.MoonBridge;
 import org.junit.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Random;
 
 /** Made-up HEVC access units shaped like the Rubylight host's: slice, then the RPU, then FEC padding. */
 public class HdrBitstreamTest {
@@ -29,6 +32,41 @@ public class HdrBitstreamTest {
         au.write(rpu, 0, rpu.length);
         au.write(new byte[padding], 0, padding);
         return au.toByteArray();
+    }
+
+    @Test
+    public void directScansMatchScalarAcrossWordAndSearchBoundaries() {
+        Random random = new Random(41);
+        byte[] bytes = new byte[4200];
+        ByteBuffer view = ByteBuffer.allocateDirect(bytes.length);
+        for (ByteOrder order : new ByteOrder[] {ByteOrder.BIG_ENDIAN, ByteOrder.LITTLE_ENDIAN}) {
+            view.order(order);
+            for (int trial = 0; trial < 500; trial++) {
+                random.nextBytes(bytes);
+                int length = trial < 64 ? trial : 4100 + random.nextInt(95);
+                int from = random.nextInt(Math.min(length, 16) + 1);
+                int end = Math.max(0, length - random.nextInt(20));
+                java.util.Arrays.fill(bytes, end, length, (byte) 0);
+                if (end >= 4) {
+                    int marker = Math.min(end - 4, trial % 32);
+                    bytes[marker] = bytes[marker + 1] = 0;
+                    bytes[marker + 2] = 1;
+                    bytes[marker + 3] = 62 << 1;
+                }
+                view.clear();
+                view.put(bytes);
+                view.position(length);
+                view.limit(length);
+                assertEquals(HdrBitstream.queuedLength(true, bytes, length),
+                        HdrBitstream.queuedLength(true, view, length));
+                assertEquals(HdrBitstream.startCode(bytes, from, length),
+                        HdrBitstream.startCode(view, from, length));
+                assertEquals(HdrBitstream.rpuQueuedLength(bytes, length),
+                        HdrBitstream.rpuQueuedLength(view, length));
+                assertEquals(length, view.position());
+                assertEquals(length, view.limit());
+            }
+        }
     }
 
     @Test

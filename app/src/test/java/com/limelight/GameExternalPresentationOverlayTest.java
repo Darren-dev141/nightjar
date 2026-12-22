@@ -94,6 +94,7 @@ public class GameExternalPresentationOverlayTest {
         assertSame("overlay scroll binds to StreamPresentation", extScroll, game.performanceOverlayScroll);
         assertSame("overlay text binds to StreamPresentation", extView, game.performanceOverlayView);
         assertEquals("local tablet overlay stays hidden", View.GONE, localScroll.getVisibility());
+        assertTrue("long statistics stay inside the rounded panel (nightjar#238)", extScroll.getClipToOutline());
         assertEquals("presentation overlay uses external display density (1.0 mdpi)",
                 1.0f, extScroll.getResources().getDisplayMetrics().density, 0.01f);
 

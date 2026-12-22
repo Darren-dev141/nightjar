@@ -96,8 +96,7 @@ fn the_list_is_simple_first_and_more_settings_unfolds_the_rest() {
         let mut f = fresh_settings(width);
         assert_eq!(f.l.settings_view.section, "Essentials", "at {width}");
         assert!(
-            shows(&f, "Blanket defaults")
-                && shows(&f, "Applies to every PC and game unless overridden")
+            shows(&f, "Essentials") && shows(&f, "Applies to every PC and game unless overridden")
         );
         assert!(!shows(&f, "Manage profiles") && !shows(&f, "Stream smoothness"));
         assert_eq!(
@@ -272,6 +271,7 @@ fn more_settings_is_remembered_but_a_link_or_search_unfold_is_not() {
         settings_more_sections: vec!["Video".into()],
         setup_card_host: Some(7),
         setup_card_seen: true,
+        control_center_opened: true,
         fps: 120,
         ..Settings::default()
     };
@@ -292,6 +292,7 @@ fn more_settings_is_remembered_but_a_link_or_search_unfold_is_not() {
             true
         )
     );
+    assert!(reset.control_center_opened);
 }
 
 #[test]
@@ -1604,7 +1605,8 @@ fn a_tv_leaves_out_the_settings_only_the_desktop_uses() {
     );
     let keys = setting_keys(&f);
     assert!(
-        !keys.contains(&"auto_reconnect")
+        !keys.contains(&"network_grace_ms")
+            && keys.contains(&"auto_reconnect")
             && keys.contains(&"overlay")
             && keys.contains(&"hide_connection_warnings"),
         "{keys:?}"
@@ -1813,6 +1815,8 @@ fn settings_scope_screenshots() {
         }
         f.settle();
         if name == "customize" {
+            // Below the rows at this height; a PC's menu and a game's page lead there too.
+            f.scroll_to_end();
             click_text(&mut f, "Customize for one PC or game");
         } else if name == "manual" {
             f.l.settings.bitrate_kbps = 40_000;

@@ -8,14 +8,13 @@
     <string name="settings_show_details">Mostrar detalles</string>
     <string name="settings_hide_details">Ocultar detalles</string>
     <string name="settings_essentials">Lo esencial</string>
-    <string name="settings_blanket_defaults">Valores globales</string>
     <string name="settings_defaults_scope">Se aplica a todos los PC y juegos salvo que elijas otros ajustes</string>
     <string name="settings_customize">Personalizar para un PC o juego</string>
     <string name="settings_only_changes">Solo los ajustes que cambies aquí sustituyen los valores predeterminados.</string>
     <string name="settings_overrides">Excepciones y perfiles</string>
     <string name="settings_reset_overrides">Restablecer excepciones</string>
     <string name="settings_categories">Explorar por categoría</string>
-    <string name="game_uses_defaults">Usa los valores globales</string>
+    <string name="game_uses_defaults">Usa los ajustes predeterminados</string>
     <string name="game_uses_overrides">Ajustes propios de este juego</string>
     <string name="game_uses_pc">Usa los ajustes de este PC</string>
 </resources>

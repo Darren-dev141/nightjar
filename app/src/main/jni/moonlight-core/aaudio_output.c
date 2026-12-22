@@ -761,6 +761,42 @@ static uint32_t writeAudioFrames(AudioOutput* output, const int16_t* pcm, uint32
     return done;
 }
 
+// Match Math.round(sample * gain), including ties toward positive infinity.
+// [0,1] gain keeps the result in int16_t. Adding 0.5f to a product just
+// below a half can itself round up, so compare to the exact half instead.
+static int16_t scaleSteadySample(int16_t sample, float gain) {
+    float product = sample * gain;
+    int32_t whole = (int32_t)product;
+    return (int16_t)(whole + (product >= whole + 0.5f) - (product < whole - 0.5f));
+}
+
+// Copy a Java array or attenuate native PCM in stack-sized pieces. Neither
+// path modifies the decoder's samples, which also supply any raw trim head.
+static uint32_t writeAudioChunks(JNIEnv* env, AudioOutput* output, jshortArray samples,
+        const int16_t* direct, float gain, uint32_t frames, uint32_t channels) {
+    jshort chunk[AUDIO_WRITE_CHUNK_SAMPLES];
+    uint32_t position = 0;
+    uint64_t stallStartNs = 0;
+    while (position < frames && !atomic_load_explicit(&output->stopped, memory_order_acquire)) {
+        uint32_t pieceFrames = frames - position;
+        uint32_t chunkFrames = AUDIO_WRITE_CHUNK_SAMPLES / channels;
+        if (pieceFrames > chunkFrames) pieceFrames = chunkFrames;
+        if (samples) {
+            (*env)->GetShortArrayRegion(env, samples, (jsize)(position * channels),
+                    (jsize)(pieceFrames * channels), chunk);
+        } else {
+            const int16_t* src = direct + (size_t)position * channels;
+            for (uint32_t i = 0; i < pieceFrames * channels; ++i) {
+                chunk[i] = scaleSteadySample(src[i], gain);
+            }
+        }
+        uint32_t done = writeAudioFrames(output, chunk, pieceFrames, &stallStartNs);
+        position += done;
+        if (done < pieceFrames) break;
+    }
+    return position;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeWriteAudio(JNIEnv* env, jclass clazz,
         jlong handle, jshortArray samples, jint length) {
@@ -771,18 +807,8 @@ Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeWriteAudio(JNIEnv* e
             length > (*env)->GetArrayLength(env, samples) || length % (jint)channels) return AUDIO_WRITE_STOPPED;
     // The samples come over in stack-sized pieces (GetShortArrayRegion): GetShortArrayElements on
     // a movable array has ART allocate a copy and free it again for every packet.
-    jshort chunk[AUDIO_WRITE_CHUNK_SAMPLES];
     uint32_t frames = (uint32_t)length / channels;
-    uint32_t position = 0;
-    uint64_t stallStartNs = 0;
-    while (position < frames && !atomic_load_explicit(&output->stopped, memory_order_acquire)) {
-        uint32_t pieceFrames = frames - position;
-        if (pieceFrames > AUDIO_WRITE_CHUNK_SAMPLES / channels) pieceFrames = AUDIO_WRITE_CHUNK_SAMPLES / channels;
-        (*env)->GetShortArrayRegion(env, samples, (jsize)(position * channels), (jsize)(pieceFrames * channels), chunk);
-        uint32_t done = writeAudioFrames(output, chunk, pieceFrames, &stallStartNs);
-        position += done;
-        if (done < pieceFrames) break;
-    }
+    uint32_t position = writeAudioChunks(env, output, samples, NULL, 1.0f, frames, channels);
     if (atomic_load(&output->stopped)) return AUDIO_WRITE_STOPPED;
     if (position == frames) return AUDIO_WRITE_DONE;
     return audioStreamStopped(output) ? AUDIO_WRITE_STOPPED : AUDIO_WRITE_STALLED;
@@ -804,26 +830,6 @@ Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeWriteAudioDirect(JNI
     return audioStreamStopped(output) ? AUDIO_WRITE_STOPPED : AUDIO_WRITE_STALLED;
 }
 
-// Copies a Java short[] packet into the ring in stack-sized pieces, as nativeWriteAudio does;
-// returns the frames written.
-static uint32_t writeAudioArrayFrames(JNIEnv* env, AudioOutput* output, jshortArray samples,
-        uint32_t frames, uint32_t channels) {
-    jshort chunk[AUDIO_WRITE_CHUNK_SAMPLES];
-    uint32_t position = 0;
-    uint64_t stallStartNs = 0;
-    while (position < frames && !atomic_load_explicit(&output->stopped, memory_order_acquire)) {
-        uint32_t pieceFrames = frames - position;
-        uint32_t chunkFrames = AUDIO_WRITE_CHUNK_SAMPLES / channels;
-        if (pieceFrames > chunkFrames) pieceFrames = chunkFrames;
-        (*env)->GetShortArrayRegion(env, samples, (jsize)(position * channels),
-                (jsize)(pieceFrames * channels), chunk);
-        uint32_t done = writeAudioFrames(output, chunk, pieceFrames, &stallStartNs);
-        position += done;
-        if (done < pieceFrames) break;
-    }
-    return position;
-}
-
 // One JNI crossing for a direct stereo AAudio packet: snapshots the ring, runs the shared policy
 // decision (audioSubmitPrecheck: late-skip, drop-late bound, DriftTrim and fallback), then writes
 // the PCM straight from pcmPtr into the lock-free ring.
@@ -839,12 +845,13 @@ static uint32_t writeAudioArrayFrames(JNIEnv* env, AudioOutput* output, jshortAr
 JNIEXPORT jlong JNICALL
 Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioDirectSubmit(JNIEnv* env, jclass clazz,
         jlong handle, jlong pcmPtr, jint frames, jint pendingMs, jint reserveFrames, jint lateBoundMs,
-        jint trimAfterMs, jboolean wantEchoMs, jboolean needsFallback) {
+        jint trimAfterMs, jboolean wantEchoMs, jboolean needsFallback, jfloat gain) {
     (void)env;
     (void)clazz;
     AudioOutput* output = (AudioOutput*)(intptr_t)handle;
     const int16_t* pcm = (const int16_t*)(intptr_t)pcmPtr;
-    if (!output || !pcm || !output->queue.channels || frames < 0) {
+    if (!output || !pcm || !output->queue.channels || output->queue.channels > AUDIO_MAX_CHANNELS ||
+            frames < 0 || !(gain >= 0.0f && gain <= 1.0f)) {
         return packAudioDirectResult(AUDIO_DIRECT_STOPPED, 0, 0);
     }
     uint32_t queued = atomic_load_explicit(&output->queue.writtenFrames, memory_order_relaxed)
@@ -854,7 +861,9 @@ Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioDirectSubmit(JN
             reserveFrames, lateBoundMs, trimAfterMs, needsFallback != 0);
     if (status == AUDIO_DIRECT_DONE) {
         uint64_t stallStartNs = 0;
-        uint32_t done = writeAudioFrames(output, pcm, (uint32_t)frames, &stallStartNs);
+        uint32_t done = gain == 1.0f
+                ? writeAudioFrames(output, pcm, (uint32_t)frames, &stallStartNs)
+                : writeAudioChunks(env, output, NULL, pcm, gain, (uint32_t)frames, output->queue.channels);
         if (atomic_load_explicit(&output->stopped, memory_order_acquire)) status = AUDIO_DIRECT_STOPPED;
         else if (done != (uint32_t)frames) status = audioStreamStopped(output) ? AUDIO_DIRECT_STOPPED : AUDIO_DIRECT_STALLED;
     }
@@ -882,7 +891,7 @@ Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioArraySubmit(JNI
     uint32_t status = audioSubmitPrecheck(output, frames, pendingMs, queued, reserveFrames,
             lateBoundMs, trimAfterMs, needsFallback != 0);
     if (status == AUDIO_DIRECT_DONE) {
-        uint32_t position = writeAudioArrayFrames(env, output, samples, frames, channels);
+        uint32_t position = writeAudioChunks(env, output, samples, NULL, 1.0f, frames, channels);
         if (atomic_load_explicit(&output->stopped, memory_order_acquire)) status = AUDIO_DIRECT_STOPPED;
         else if (position == frames) status = AUDIO_DIRECT_DONE;
         else status = audioStreamStopped(output) ? AUDIO_DIRECT_STOPPED : AUDIO_DIRECT_STALLED;

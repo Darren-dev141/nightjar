@@ -47,6 +47,24 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk = 33, application = Application.class)
 public class HostWebUiPinningTest {
 
+    /** With large text the page's title and the PC's name under it need more than the bar's usual height. */
+    @Test
+    @Config(fontScale = 2f)
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void theBarGrowsWithLargeText() {
+        android.content.Context context = new android.view.ContextThemeWrapper(
+                org.robolectric.RuntimeEnvironment.getApplication(), R.style.AppTheme);
+        android.view.View page = android.view.LayoutInflater.from(context).inflate(R.layout.activity_host_webui, null);
+        android.widget.TextView name = page.findViewById(R.id.webui_subtitle);
+        name.setText("Wohnzimmer");
+        page.measure(android.view.View.MeasureSpec.makeMeasureSpec(720, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(1280, android.view.View.MeasureSpec.EXACTLY));
+        page.layout(0, 0, 720, 1280);
+        android.view.View words = (android.view.View) name.getParent();
+        assertTrue(words.getTop() >= 0);
+        assertTrue(words.getBottom() <= page.findViewById(R.id.webui_toolbar).getHeight());
+    }
+
     private static final class RecordingSslErrorHandler implements HostWebUiActivity.SslDecisionHandler {
         int proceedCount;
         int cancelCount;

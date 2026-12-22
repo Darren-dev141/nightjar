@@ -2,25 +2,6 @@
 
 use super::*;
 
-/// Compile regression for the Linux-only surface paths (the first NUC clippy
-/// failure): the session types live at the `vaapi_decode` root (mirroring
-/// `v4l2_decode`), under the `Vaapi*` aliases at the `native_decode` root and
-/// at this module's root, and `vaapi_probe_found` at the `native_decode`
-/// root — the paths `media::frame`, `stream::pipeline::vaapi_direct` and
-/// the presenter use. Type references only: no device is touched.
-#[test]
-fn linux_session_paths_resolve_at_module_roots() {
-    use crate::native_decode::vaapi_decode::{DecodedPicture, OutputLease, Session};
-    let _picture: Option<DecodedPicture> = None;
-    let _lease: Option<OutputLease> = None;
-    let _session: Option<Session> = None;
-    let _alias_picture: Option<crate::native_decode::VaapiDecodedPicture> = _picture;
-    let _alias_lease: Option<crate::native_decode::VaapiOutputLease> = _lease;
-    let _alias_session: Option<crate::native_decode::VaapiSession> = _session;
-    let _root_alias: Option<crate::native_decode::vaapi_decode::VaapiSession> = _alias_session;
-    let _probe: fn(Codec) -> bool = crate::native_decode::vaapi_probe_found;
-}
-
 /// Regression (NUC): render-node enumeration must find `renderD128` — DRM render
 /// minors start at 128, and the old `renderD0..64` existence scan returned an
 /// empty list on a host whose only node is `renderD128`.
@@ -57,11 +38,10 @@ fn render_node_paths_in_finds_renderd128_and_skips_other_nodes() {
 #[test]
 fn session_render_node_fd_is_read_write() {
     use std::os::unix::io::AsRawFd;
-    let path =
-        std::env::temp_dir().join(format!("nightjar-vaapi-fdmode-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("nightjar-vaapi-fdmode-{}", std::process::id()));
     let path = path.to_string_lossy().into_owned();
     std::fs::write(&path, []).expect("temp node file");
-    let file = super::linux::open_render_node(&path, true).expect("session-mode open");
+    let file = super::linux::open_render_node(&path).expect("session-mode open");
     // SAFETY: `file` is a live fd we own; `flags` outlives the call.
     let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
     let _ = std::fs::remove_file(&path);
@@ -92,8 +72,7 @@ fn get_display_drm_resolves_from_libva_drm_or_names_both_homes() {
         }
     };
     // SAFETY: Loading runs libva-drm's initializers; `drm` stays loaded for the test.
-    let (drm, drm_load_error) = match unsafe { libloading::Library::new(super::VA_DRM_LIBRARY) }
-    {
+    let (drm, drm_load_error) = match unsafe { libloading::Library::new(super::VA_DRM_LIBRARY) } {
         Ok(library) => (Some(library), None),
         Err(error) => (
             None,
@@ -110,7 +89,7 @@ fn get_display_drm_resolves_from_libva_drm_or_names_both_homes() {
 }
 
 /// Regression: `Picture::VaapiVideo`'s lease is boxed (clippy's
-/// large-enum-variant on the inline 416-byte lease), so a picture stays
+/// large-enum-variant on the inline lease), so a picture stays
 /// smaller than the lease itself.
 #[test]
 fn vaapi_picture_lease_is_boxed() {
@@ -119,62 +98,6 @@ fn vaapi_picture_lease_is_boxed() {
         std::mem::size_of::<crate::media::Picture>() < std::mem::size_of::<OutputLease>(),
         "VaapiVideo must box its lease"
     );
-}
-
-/// First-AU decode + DMA-BUF export readback on real VA-API hardware. Ignored:
-/// needs a Linux host with a render node and libva (the NUC) — run explicitly
-/// with `--ignored`. No claim is made from this test existing.
-#[test]
-#[ignore = "needs a VA-API device and libva.so.2/libva-drm.so.2 (Linux host/NUC): cargo test -- --ignored vaapi"]
-fn first_hevc_au_decodes_and_exports_on_real_hardware() {
-    let clip = crate::mp4::read(crate::latency_bench::HEVC_CLIP).expect("bundled HEVC clip");
-    let mut parser = crate::native_decode::HevcParser::new();
-    let info = parser
-        .parse_access_unit(&clip.samples[0])
-        .expect("first AU parses");
-    let params = VaSessionParams::hevc(&info.params).expect("clip opens a session");
-    let session = match VaapiSession::open_first(params) {
-        Ok(session) => session,
-        Err(VaapiDecodeError::Unsupported(why)) => {
-            eprintln!("skipped: VA-API does not open for HEVC: {why}");
-            return;
-        }
-        Err(error) => panic!("VA-API session opens: {error}"),
-    };
-    let decoded = session
-        .decode_hevc(&clip.samples[0], &info)
-        .expect("first AU decodes");
-    let descriptor = decoded.lease.descriptor().expect("surface exports");
-    crate::dmabuf::check_nv12_layers(descriptor).expect("NV12 separate layers");
-    assert_eq!(descriptor.width, 1920);
-}
-
-/// First-AU decode + DMA-BUF export readback on real VA-API hardware. Ignored:
-/// needs a Linux host with a render node and libva (the NUC) — run explicitly
-/// with `--ignored`. No claim is made from this test existing.
-#[test]
-#[ignore = "needs a VA-API device and libva.so.2/libva-drm.so.2 (Linux host/NUC): cargo test -- --ignored vaapi"]
-fn first_h264_au_decodes_and_exports_on_real_hardware() {
-    let clip = crate::mp4::read(crate::latency_bench::H264_CLIP).expect("bundled H.264 clip");
-    let mut parser = crate::native_decode::Parser::new();
-    let info = parser
-        .parse_access_unit(Codec::H264, &clip.samples[0])
-        .expect("first AU parses");
-    let params = VaSessionParams::h264(&info.params).expect("clip opens a session");
-    let session = match VaapiSession::open_first(params) {
-        Ok(session) => session,
-        Err(VaapiDecodeError::Unsupported(why)) => {
-            eprintln!("skipped: VA-API does not open for H.264: {why}");
-            return;
-        }
-        Err(error) => panic!("VA-API session opens: {error}"),
-    };
-    let decoded = session
-        .decode_h264(&clip.samples[0], &info)
-        .expect("first AU decodes");
-    let descriptor = decoded.lease.descriptor().expect("surface exports");
-    crate::dmabuf::check_nv12_layers(descriptor).expect("NV12 separate layers");
-    assert_eq!(descriptor.width, 1920);
 }
 
 mod mock_va {
@@ -196,10 +119,13 @@ mod mock_va {
         pub create_context_calls: usize,
         pub destroy_context_ids: Vec<u32>,
         pub destroy_buffer_ids: Vec<u32>,
+        pub rendered: Vec<Vec<u32>>,
         pub begin_picture_calls: usize,
         pub end_picture_calls: usize,
         pub terminate_calls: usize,
         pub slice_data_ptrs: Vec<usize>,
+        /// Buffer type and element count.
+        pub created_buffers: Vec<(u32, u32)>,
         pub events: Vec<&'static str>,
         next_id: u32,
     }
@@ -231,10 +157,12 @@ mod mock_va {
                 create_context_calls: s.create_context_calls,
                 destroy_context_ids: s.destroy_context_ids.clone(),
                 destroy_buffer_ids: s.destroy_buffer_ids.clone(),
+                rendered: s.rendered.clone(),
                 begin_picture_calls: s.begin_picture_calls,
                 end_picture_calls: s.end_picture_calls,
                 terminate_calls: s.terminate_calls,
                 slice_data_ptrs: s.slice_data_ptrs.clone(),
+                created_buffers: s.created_buffers.clone(),
                 events: s.events.clone(),
                 next_id: s.next_id,
             }
@@ -282,7 +210,8 @@ mod mock_va {
         unsafe {
             *profiles.add(0) = VA_PROFILE_H264_HIGH;
             *profiles.add(1) = VA_PROFILE_HEVC_MAIN;
-            *num = 2;
+            *profiles.add(2) = VA_PROFILE_AV1_PROFILE0;
+            *num = 3;
         }
         0
     }
@@ -391,8 +320,7 @@ mod mock_va {
         surfaces: *mut u32,
         count: c_int,
     ) -> c_int {
-        let ids =
-            unsafe { std::slice::from_raw_parts(surfaces, count.max(0) as usize) }.to_vec();
+        let ids = unsafe { std::slice::from_raw_parts(surfaces, count.max(0) as usize) }.to_vec();
         STATE.with(|cell| cell.borrow_mut().destroy_surfaces_calls.push(ids));
         0
     }
@@ -430,13 +358,17 @@ mod mock_va {
         _context: u32,
         kind: u32,
         _size: c_uint,
-        _num: c_uint,
+        num: c_uint,
         data: *mut c_void,
         buf: *mut u32,
     ) -> c_int {
-        if kind == super::super::VA_SLICE_DATA_BUFFER_TYPE {
-            STATE.with(|cell| cell.borrow_mut().slice_data_ptrs.push(data as usize));
-        }
+        STATE.with(|cell| {
+            let mut s = cell.borrow_mut();
+            s.created_buffers.push((kind, num));
+            if kind == super::super::VA_SLICE_DATA_BUFFER_TYPE {
+                s.slice_data_ptrs.push(data as usize);
+            }
+        });
         let id = next_id();
         unsafe { *buf = id };
         0
@@ -451,11 +383,7 @@ mod mock_va {
         0
     }
 
-    unsafe extern "C" fn begin_picture(
-        _display: *mut c_void,
-        _ctx: u32,
-        _target: u32,
-    ) -> c_int {
+    unsafe extern "C" fn begin_picture(_display: *mut c_void, _ctx: u32, _target: u32) -> c_int {
         STATE.with(|cell| {
             let mut s = cell.borrow_mut();
             s.begin_picture_calls += 1;
@@ -467,10 +395,16 @@ mod mock_va {
     unsafe extern "C" fn render_picture(
         _display: *mut c_void,
         _ctx: u32,
-        _bufs: *mut u32,
-        _num: c_int,
+        bufs: *mut u32,
+        num: c_int,
     ) -> c_int {
-        let fail = STATE.with(|cell| cell.borrow().fail_render_picture);
+        // SAFETY: render_buffers passed its live contiguous slice of IDs.
+        let ids = unsafe { std::slice::from_raw_parts(bufs, num as usize) };
+        let fail = STATE.with(|cell| {
+            let mut state = cell.borrow_mut();
+            state.rendered.push(ids.to_vec());
+            state.fail_render_picture
+        });
         if fail { -4 } else { 0 }
     }
 
@@ -515,17 +449,22 @@ fn mock_h264_session_params() -> (VaSessionParams, Vec<u8>, PictureInfo) {
     (params, au, info)
 }
 
+/// Pictures a mock session is opened to have outside.
+const HELD: usize = 6;
+
+fn open_mock(params: VaSessionParams) -> Result<Session> {
+    let display = 0x1234usize as *mut std::ffi::c_void;
+    let file = std::fs::File::open("/dev/null").unwrap();
+    Session::open_with_vtable(&mock_va::VTABLE, display, file, "mock", params, HELD)
+}
+
 #[test]
 fn open_cleans_up_config_and_skips_destroy_surfaces_on_error() {
     let (params, _, _) = mock_h264_session_params();
-    let dummy_display = 0x1234usize as *mut std::ffi::c_void;
 
     // 1) vaQuerySurfaceAttributes failure destroys config and terminates display.
     mock_va::reset(|s| s.fail_query_surface_attribs = true);
-    let file = std::fs::File::open("/dev/null").unwrap();
-    let err =
-        VaapiSession::open_with_vtable(&mock_va::VTABLE, dummy_display, file, "mock", params)
-            .unwrap_err();
+    let err = open_mock(params).unwrap_err();
     assert!(matches!(
         err,
         VaapiDecodeError::Va(-1, "vaQuerySurfaceAttributes")
@@ -538,10 +477,7 @@ fn open_cleans_up_config_and_skips_destroy_surfaces_on_error() {
 
     // 2) vaCreateSurfaces failure destroys config and does NOT call vaDestroySurfaces on zeros.
     mock_va::reset(|s| s.fail_create_surfaces = true);
-    let file = std::fs::File::open("/dev/null").unwrap();
-    let err =
-        VaapiSession::open_with_vtable(&mock_va::VTABLE, dummy_display, file, "mock", params)
-            .unwrap_err();
+    let err = open_mock(params).unwrap_err();
     assert!(matches!(err, VaapiDecodeError::Va(-2, "vaCreateSurfaces")));
     let st = mock_va::snapshot();
     assert_eq!(st.destroy_config_ids, vec![1]);
@@ -553,59 +489,23 @@ fn open_cleans_up_config_and_skips_destroy_surfaces_on_error() {
 
     // 3) vaCreateContext failure destroys created surfaces and config.
     mock_va::reset(|s| s.fail_create_context_on_call = 1);
-    let file = std::fs::File::open("/dev/null").unwrap();
-    let err =
-        VaapiSession::open_with_vtable(&mock_va::VTABLE, dummy_display, file, "mock", params)
-            .unwrap_err();
+    let err = open_mock(params).unwrap_err();
     assert!(matches!(err, VaapiDecodeError::Va(-3, "vaCreateContext")));
     let st = mock_va::snapshot();
     assert_eq!(st.destroy_surfaces_calls.len(), 1);
-    assert_eq!(st.destroy_surfaces_calls[0].len(), params.surface_count());
-    assert_eq!(st.destroy_config_ids, vec![1]);
-    assert_eq!(st.terminate_calls, 1);
-}
-
-#[test]
-fn flush_failure_zeroes_context_and_never_double_destroys_on_drop() {
-    let (params, au, info) = mock_h264_session_params();
-    let dummy_display = 0x1234usize as *mut std::ffi::c_void;
-    // Fail the second vaCreateContext (inside flush).
-    mock_va::reset(|s| s.fail_create_context_on_call = 2);
-    let file = std::fs::File::open("/dev/null").unwrap();
-    let session =
-        VaapiSession::open_with_vtable(&mock_va::VTABLE, dummy_display, file, "mock", params)
-            .unwrap();
-
-    let err = session.flush().unwrap_err();
-    assert!(matches!(err, VaapiDecodeError::Va(-3, "vaCreateContext")));
-    // Subsequent decode refuses cleanly while context is 0 instead of passing 0 to libva.
-    assert!(matches!(
-        session.decode_h264(&au, &info),
-        Err(VaapiDecodeError::BadParams(_))
-    ));
-    drop(session);
-
-    let st = mock_va::snapshot();
     assert_eq!(
-        st.destroy_context_ids.len(),
-        1,
-        "destroyed context must not be double-destroyed in Drop: {:?}",
-        st.destroy_context_ids
+        st.destroy_surfaces_calls[0].len(),
+        params.surface_count(HELD)
     );
-    assert_eq!(st.destroy_surfaces_calls.len(), 1);
-    assert_eq!(st.destroy_config_ids.len(), 1);
+    assert_eq!(st.destroy_config_ids, vec![1]);
     assert_eq!(st.terminate_calls, 1);
 }
 
 #[test]
 fn render_picture_failure_still_calls_end_picture_before_destroying_buffers() {
     let (params, au, info) = mock_h264_session_params();
-    let dummy_display = 0x1234usize as *mut std::ffi::c_void;
     mock_va::reset(|s| s.fail_render_picture = true);
-    let file = std::fs::File::open("/dev/null").unwrap();
-    let session =
-        VaapiSession::open_with_vtable(&mock_va::VTABLE, dummy_display, file, "mock", params)
-            .unwrap();
+    let mut session = open_mock(params).unwrap();
 
     let err = session.decode_h264(&au, &info).unwrap_err();
     assert!(matches!(err, VaapiDecodeError::Va(-4, "vaRenderPicture")));
@@ -638,15 +538,14 @@ fn render_picture_failure_still_calls_end_picture_before_destroying_buffers() {
 #[test]
 fn decode_passes_borrowed_slice_pointers_without_heap_copy() {
     let (params, au, info) = mock_h264_session_params();
-    let dummy_display = 0x1234usize as *mut std::ffi::c_void;
     mock_va::reset(|_| {});
-    let file = std::fs::File::open("/dev/null").unwrap();
-    let session =
-        VaapiSession::open_with_vtable(&mock_va::VTABLE, dummy_display, file, "mock", params)
-            .unwrap();
+    let mut session = open_mock(params).unwrap();
 
     let _pic = session.decode_h264(&au, &info).unwrap();
     let st = mock_va::snapshot();
+    assert_eq!(st.rendered.len(), 1);
+    assert_eq!(st.rendered[0], st.destroy_buffer_ids);
+    assert!(st.rendered[0].windows(2).all(|pair| pair[0] < pair[1]));
     assert!(!st.slice_data_ptrs.is_empty());
     let start = au.as_ptr() as usize;
     let end = start + au.len();
@@ -656,4 +555,51 @@ fn decode_passes_borrowed_slice_pointers_without_heap_copy() {
             "slice data pointer {ptr:#x} should borrow directly from au [{start:#x}..{end:#x})"
         );
     }
+}
+
+#[test]
+fn an_av1_tile_group_is_one_array_of_tiles_and_one_data_buffer() {
+    let clip = crate::mp4::read(crate::latency_bench::AV1_CLIP).unwrap();
+    let mut parser = crate::native_decode::Av1Parser::new();
+    let mut session = None;
+    let mut shown = 0;
+    for sample in &clip.samples {
+        for info in parser.parse_access_unit_multi(sample).unwrap() {
+            let session = session.get_or_insert_with(|| {
+                mock_va::reset(|_| {});
+                open_mock(VaSessionParams::av1(&info.params).unwrap()).unwrap()
+            });
+            let before = mock_va::snapshot().created_buffers.len();
+            session.decode_av1(sample, &info).unwrap();
+            shown += usize::from(info.frame.show_frame || info.frame.show_existing_frame);
+            let mut expected = Vec::new();
+            if !info.frame.show_existing_frame {
+                expected.push((VA_PICTURE_PARAMETER_BUFFER_TYPE, 1));
+                for group in &info.tile_groups {
+                    let tiles = group.tiles.len() as u32;
+                    expected.push((VA_SLICE_PARAMETER_BUFFER_TYPE, tiles));
+                    expected.push((VA_SLICE_DATA_BUFFER_TYPE, 1));
+                }
+            }
+            assert_eq!(mock_va::snapshot().created_buffers[before..], expected);
+        }
+    }
+    assert_eq!(shown, clip.samples.len());
+}
+
+#[test]
+fn a_lost_av1_reference_leaves_the_session_as_it_was() {
+    let clip = crate::mp4::read(crate::latency_bench::AV1_CLIP).unwrap();
+    let mut parser = crate::native_decode::Av1Parser::new();
+    let key = parser.parse_access_unit(&clip.samples[0]).unwrap();
+    let inter = parser.parse_access_unit(&clip.samples[1]).unwrap();
+    mock_va::reset(|_| {});
+    let mut session = open_mock(VaSessionParams::av1(&key.params).unwrap()).unwrap();
+    assert!(matches!(
+        session.decode_av1(&clip.samples[1], &inter),
+        Err(VaapiDecodeError::MissingReference(_))
+    ));
+    assert!(mock_va::snapshot().created_buffers.is_empty());
+    session.decode_av1(&clip.samples[0], &key).unwrap();
+    session.decode_av1(&clip.samples[1], &inter).unwrap();
 }

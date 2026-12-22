@@ -382,6 +382,36 @@ impl From<CaptureResponse> for FrameCaptureResult {
     }
 }
 
+/// Standard, padded Base64 for the host and desktop capture payloads. Write
+/// complete groups as four ASCII bytes, handling padding only in the tail.
+pub fn encode_capture_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::with_capacity(input.len().div_ceil(3) * 4);
+    let (groups, tail) = input.as_chunks::<3>();
+    for &[a, b, c] in groups {
+        out.extend_from_slice(&[
+            TABLE[(a >> 2) as usize],
+            TABLE[(((a & 3) << 4) | (b >> 4)) as usize],
+            TABLE[(((b & 15) << 2) | (c >> 6)) as usize],
+            TABLE[(c & 63) as usize],
+        ]);
+    }
+    if let Some(&a) = tail.first() {
+        let b = tail.get(1).copied().unwrap_or(0);
+        out.extend_from_slice(&[
+            TABLE[(a >> 2) as usize],
+            TABLE[(((a & 3) << 4) | (b >> 4)) as usize],
+            if tail.len() == 2 {
+                TABLE[((b & 15) << 2) as usize]
+            } else {
+                b'='
+            },
+            b'=',
+        ]);
+    }
+    String::from_utf8(out).expect("the Base64 alphabet is ASCII")
+}
+
 /// Crops and aspect-preservingly downscales an RGBA8 pixel buffer BEFORE
 /// base64 encoding so 1440p/4K captures stay safely within
 /// [`MAX_IPC_RESPONSE_BYTES`].

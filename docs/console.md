@@ -8,7 +8,7 @@ Home collects your games across PCs. The PC list shows connection status and the
 
 When a paired Rubylight 8.0+ PC offers **Workstation Mode**, **Games** and **Work** appear side by side at the top of Home. Nightjar remembers the last tab separately for each PC and never auto-starts a stream when you switch views. If a host only offers games, the library opens directly.
 
-- **Set up and grant access on the PC:** Pairing and gaming permissions never grant Work access. On Windows Pro or Enterprise, enable Workstation Mode in the Rubylight console under **Workstations → Setup**, then grant this device explicit Work permissions under **Workstations → Device access**.
+- **Set up and grant access on the PC:** Pairing and gaming permissions never grant Work access. On Windows Pro or Enterprise, enable Workstation Mode in the Rubylight console under **Workstations → Set up**, then grant this device explicit Work permissions under **Workstations → Device access**.
 - **6-tab Work hub:** Manage sessions, launch and close multiple approved apps (or opt into **Full desktop** inside the child session with explicit viewer consent), resize/scale/rotate the child display, review audio/input/clipboard grants, browse and transfer files with resumable SHA-256 verification, and monitor performance.
 - **Instant safety teardown:** On Desktop, **`Ctrl+Alt+Shift+R`** always releases input locally. Detach, handoff, focus loss, or host revocation immediately wipes frames, audio, and clipboard buffers.
 - **Ordinary Desktop stream:** For the Windows desktop already in use at the PC, choose **Desktop** under **Games**.
@@ -156,7 +156,7 @@ With a PC that has Quick Suspend turned on, **Suspend game** on the Control Cent
 
 ## Instant Replay
 
-With a PC that offers Stream DVR (on a Rubylight PC, Stream DVR turned on in its settings), the Control Center's Clips page has **Save clip**, which saves the last moments of the stream as a clip, and **Start recording**, which records until you choose **Stop recording**. Clips and recordings are saved on the PC. The page shows how many seconds are ready to save, or how long a recording has run, and a short notice confirms each saved clip with its length. When a clip can't be saved the notice says why, for example Stream DVR turned off on the PC, a PyroWave stream, audio passthrough in place of Opus, too little disk space on the PC, or a stream another device started. Without Stream DVR, Clips does not show.
+With a Rubylight PC that has **Instant replay & clips** on (**Settings → Picture → Stream DVR and clips** in its console), the Control Center's Clips page has **Save clip**, which saves the last moments of the stream as a clip, and **Start recording**, which records until you choose **Stop recording**. Clips and recordings are saved on the PC. The page shows how many seconds are ready to save, or how long a recording has run, and a short notice confirms each saved clip with its length. When a clip can't be saved the notice says why, for example Stream DVR turned off on the PC, a PyroWave stream, audio passthrough in place of Opus, too little disk space on the PC, or a stream another device started. Without Stream DVR, Clips does not show.
 
 ## Navigation
 

@@ -1252,6 +1252,29 @@ mod tests {
         }
     }
 
+    /// Importing on SDL's descriptor lets our close delete Mesa's handle: every stream end then
+    /// aborted on amdgpu (Rubylight #260).
+    #[test]
+    fn pictures_are_imported_on_the_private_descriptor() {
+        let layout = plan::FbLayout {
+            width: 1,
+            height: 1,
+            format: plan::XRGB8888,
+            planes: vec![],
+            modifier: plan::MOD_LINEAR,
+        };
+        let card = Card {
+            fd: -1,
+            prime_disabled: Cell::new(false),
+            prime_fd: Some(std::fs::File::open("/dev/null").unwrap()),
+            infos: Default::default(),
+        };
+        // /dev/null answers ENOTTY; SDL's descriptor (-1 here) would answer EBADF.
+        let error = card.add_dmabuf_fb(&layout, &[-1]).err().unwrap();
+        assert_eq!(error.raw_os_error(), Some(libc::ENOTTY));
+        assert!(!card.prime_disabled.get());
+    }
+
     #[test]
     fn only_an_interrupted_ioctl_is_retried() {
         let interrupted = std::io::Error::from_raw_os_error(libc::EINTR);

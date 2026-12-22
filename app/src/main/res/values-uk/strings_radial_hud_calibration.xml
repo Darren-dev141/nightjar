@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_gamepad_radial_wheel">Кругове меню при утриманні Start</string>
-    <string name="summary_gamepad_radial_wheel">Утримуйте Start, щоб відкрити 8-секторне меню для Центру керування, миші, клавіатури, перемикання HUD, знімка екрана, збереження кліпу, вимкнення мікрофона та скасовуваного відключення. Коротке натискання передається в гру без затримки, коли вимкнено.</string>
+    <string name="summary_gamepad_radial_wheel">Утримуйте Start приблизно 0,4 секунди, щоб відкрити 8-секторне меню для Центру керування, миші, клавіатури, перемикання HUD, знімка екрана, збереження кліпу, вимкнення мікрофона та скасовуваного відключення. Коротке натискання передається в гру без затримки, коли вимкнено.</string>
     <string name="radial_wheel_control_center">Центр\nкерування</string>
     <string name="radial_wheel_mouse">Миша</string>
     <string name="radial_wheel_keyboard">Клавіатура</string>

@@ -242,6 +242,36 @@ pub(crate) enum PinPending {
     ContinueHere { host: u64, app: i32 },
 }
 
+/// What the player chose in a stream that a card leads back to: the start it makes builds its settings
+/// anew, from the main ones and the PC's, game's and profile's.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct StreamKept {
+    pub(crate) muted: bool,
+    /// None for a start that never showed a stream.
+    pub(crate) menu: Option<stream::MenuSettings>,
+}
+
+impl StreamKept {
+    pub(crate) fn of(plan: &LaunchPlan) -> Self {
+        Self {
+            muted: plan.microphone_muted,
+            menu: plan
+                .reconnecting
+                .then(|| stream::MenuSettings::of(&plan.settings)),
+        }
+    }
+
+    /// After `plan`'s start failed: one that never showed a stream leaves what the player chose in
+    /// the stream before it.
+    pub(crate) fn after(self, plan: &LaunchPlan) -> Self {
+        let now = Self::of(plan);
+        Self {
+            menu: now.menu.or(self.menu),
+            ..now
+        }
+    }
+}
+
 /// What asked for a launch. The log names it, so it shows what had the PC start or replace a game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LaunchFrom {

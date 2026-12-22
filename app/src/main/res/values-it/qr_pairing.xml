@@ -4,6 +4,7 @@
     <string name="addpc_scan_code">Scansiona un codice di associazione</string>
     <string name="addpc_qr_hint">Mostra il codice QR di associazione nella pagina «Devices» del PC e scansionalo per aggiungere il PC e associarlo in una volta.</string>
     <string name="addpc_qr_invalid">Questo non è un codice di associazione valido. Mostra un nuovo codice QR sul PC e scansionalo di nuovo.</string>
+    <string name="addpc_link_ended">Android ha riavviato questa schermata prima che finisse. Se il PC non è nel tuo elenco, apri di nuovo il link o scansiona un nuovo codice QR.</string>
     <string name="pair_link_address">Indirizzo: %1$s</string>
     <string name="addpc_qr_camera_denied">La scansione richiede la fotocamera. Consentila nelle impostazioni Android di questa app oppure digita l’indirizzo del PC.</string>
     <string name="addpc_qr_paired">PC aggiunto e associato</string>

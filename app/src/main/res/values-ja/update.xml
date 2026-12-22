@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Rubylight %1$s に更新できます</string>
-    <string name="host_update_stream_notice">Rubylight %1$s が利用可能です。Rubylight のメンテナンスタブから更新してください。</string>
+    <string name="host_update_stream_notice">Rubylight %1$s が利用可能です。PC の Web UI の「Settings」から更新してください。</string>
     <string name="update_stream_notice">Nightjar %1$s が利用可能です。Nightjar の設定を開いて更新してください。</string>
     <string name="title_check_updates">アップデートを自動で確認</string>
     <string name="summary_check_updates">起動時に更新を自動確認します（自動でインストールは行いません）。</string>
     <string name="title_check_updates_now">今すぐアップデートを確認</string>
     <string name="summary_check_updates_now">新しい Nightjar のリリースがないか今すぐ確認します。</string>
     <string name="update_up_to_date">最新バージョンです</string>
-    <string name="update_check_failed">アップデートを確認できませんでした</string>
+    <string name="update_check_failed">アップデートを確認できませんでした。インターネット接続を確認するか、しばらくしてからもう一度お試しください。</string>
     <string name="update_available_title">アップデートがあります</string>
     <string name="update_available_message">バージョン %1$s が利用できます。現在のバージョンは %2$s です。</string>
     <string name="update_action_update">アップデート</string>

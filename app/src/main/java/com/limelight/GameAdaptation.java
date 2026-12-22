@@ -123,7 +123,7 @@ final class GameAdaptation {
             com.limelight.nvstream.http.FoundationAbr abr = foundationAbr;
             if (!game.connected || abr == null) return;
             float[] rates = game.decoderRenderer.getFrameRates();
-            abr.add(game.decoderRenderer.getNetworkFrameLossPercent(), rates.length > 1 ? Math.max(0, rates[1]) : 0);
+            abr.add(game.decoderRenderer.getMeasuredFrameLossPercent(), rates.length > 1 ? Math.max(0, rates[1]) : 0);
             long rttInfo = MoonBridge.getEstimatedRttInfo();
             org.json.JSONObject feedback = abr.due(SystemClock.uptimeMillis(), rttInfo == -1 ? 0 : rttInfo >>> 32);
             if (feedback != null) {

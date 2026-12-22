@@ -12,6 +12,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "fixed_rings.h"
 
 #include "../window-dataspace/native_window_mirror.h"
 
@@ -28,6 +33,39 @@ enum class Hdr10PlusResult {
     kCleared,      // They carry none
     kUnsupported,  // This window is not the struct mirrored here; said once, then never called
     kFailed,       // perform returned an error (error()); said once, then never called
+};
+
+// What the problem report's swapchain line says about HDR10+ on an HDR10 output: a display can tone
+// map a picture with it quite differently from the same picture without it (nightjar#360).
+inline const char* hdr10PlusReport(bool hdr10Output, bool passed, bool refused) {
+    if (!hdr10Output) return "";
+    return refused ? ", HDR10+ refused by the window" : passed ? ", HDR10+ passed on" : ", no HDR10+";
+}
+
+// Only metadata changes are queued. A null change clears the metadata. Frames
+// can outlive the queue entry while the presenter holds them.
+class Hdr10PlusQueue {
+public:
+    using Blob = std::shared_ptr<const std::vector<uint8_t>>;
+
+    void note(int64_t pts, const Blob& blob) {
+        // Keep the newest 64 distinct timestamps even for out-of-order input.
+        if (changes_.size() == kCapacity && pts < changes_.front().key) return;
+        changes_.put(pts, blob);
+    }
+
+    Blob decoded(int64_t pts) {
+        while (!changes_.empty() && changes_.front().key <= pts) {
+            decoded_ = std::move(changes_.front().value);
+            changes_.popFront();
+        }
+        return decoded_;
+    }
+
+private:
+    static constexpr size_t kCapacity = 64;
+    FixedOrderedRing<int64_t, Blob, kCapacity> changes_;
+    Blob decoded_;
 };
 
 class Hdr10PlusWindow {

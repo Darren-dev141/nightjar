@@ -1,8 +1,8 @@
 //! Host worker events (`Event`), per-PC background worker lanes, mDNS discovery, STUN lookup and polling.
 
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::Arc;
 use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use nightjar_core::http::native_api::session::{ActionId, Session};
@@ -14,7 +14,283 @@ use super::{
 };
 use crate::config::HostRecord;
 
+use super::host::Target;
+use nightjar_core::hosts::manager::LinkAddOutcome;
+use nightjar_core::hosts::poll::{PollIpError, PollIpSuccess, try_poll_ip};
+use nightjar_core::hosts::siblings::{Service, same_address};
+use nightjar_policy::hosts::{CandidateSlot, ProbeCandidate};
+
+/// The worker cannot know a new sighting's server ID before serverinfo. Keep
+/// potential owners until then, and compare only the relevant group on return.
+pub struct Selection {
+    identity: Option<Arc<nightjar_core::http::ClientIdentity>>,
+    pub(super) source: Option<Target>,
+    pub(super) peers: Vec<Target>,
+    pub(super) server: String,
+    pub(super) link: Option<[u8; 32]>,
+    pub(super) key: Option<String>,
+    pub(super) migrate: bool,
+    /// Who answered a check of an announced address in this PC's place.
+    pub(super) strangers: Vec<Stranger>,
+}
+
+/// Another PC at an address where this one was thought to have announced itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stranger {
+    pub(super) address: String,
+    pub(super) server: String,
+    pub(super) name: String,
+}
+
+impl Hosts {
+    pub(super) fn selection(&self, source: Option<&super::Host>, server: &str) -> Selection {
+        let peers = self
+            .list
+            .iter()
+            .filter(|h| source.is_none_or(|s| s.id != h.id) && !h.record.unique_id.is_empty())
+            .filter(|h| {
+                server.is_empty() || h.record.server_id() == server || h.record.unique_id == server
+            })
+            .map(super::Host::target)
+            .collect();
+        Selection {
+            identity: self.identity.clone(),
+            source: source.map(super::Host::target),
+            peers,
+            server: server.to_owned(),
+            link: source.and_then(|h| self.link_claims.get(&h.id).copied()),
+            key: None,
+            migrate: false,
+            strangers: Vec::new(),
+        }
+    }
+}
+
+impl Selection {
+    pub(super) fn checked(self, event: Event) -> Event {
+        Event::Checked(Box::new(self), Box::new(event))
+    }
+
+    pub(super) fn current(&mut self, hosts: &Hosts, event: &Event) -> bool {
+        let source = self.source.as_ref().and_then(|s| hosts.get(s.id));
+        let mut current = hosts.selection(source, &self.server);
+        if matches!(
+            event,
+            Event::Paired { .. } | Event::Unpaired { .. } | Event::Invited { .. }
+        ) {
+            for snapshot in [&mut *self, &mut current] {
+                for target in snapshot.source.iter_mut().chain(&mut snapshot.peers) {
+                    target.pairing_route();
+                }
+            }
+        }
+        self.identity.as_ref().map(Arc::as_ptr) == current.identity.as_ref().map(Arc::as_ptr)
+            && self.source == current.source
+            && self.link == current.link
+            && self.peers == current.peers
+            && self.key.as_ref().is_none_or(|key| {
+                !hosts
+                    .list
+                    .iter()
+                    .any(|h| h.record.unique_id == *key && h.record.server_id() != self.server)
+            })
+    }
+
+    pub(super) fn accepts(&self, address: &str, port: u16) -> bool {
+        self.server.is_empty()
+            || !self
+                .peers
+                .iter()
+                .any(|p| p.server == self.server && p.owns(address, port))
+    }
+
+    /// Runs on the PC worker. Re-use HostManager's resolver, including its
+    /// previous-endpoint probe. A live alias keeps the user's original port.
+    fn resolve(
+        &mut self,
+        mut discovery: PollIpSuccess,
+        check: impl Fn(&ProbeCandidate, Option<&[u8]>) -> Result<PollIpSuccess, PollIpError>,
+    ) -> Result<PollIpSuccess, LinkAddOutcome> {
+        let id = &self.server;
+        if id.is_empty()
+            || self
+                .peers
+                .iter()
+                .any(|p| p.entry.shared.unique_id == *id && p.server != *id)
+        {
+            return Err(LinkAddOutcome::CertificateMismatch);
+        }
+        let mut group: Vec<_> = self.peers.iter().filter(|p| p.server == *id).collect();
+        group.sort_unstable_by_key(|p| &p.entry.shared.unique_id);
+        // The fastest mDNS address may be IPv6 while the existing PC is
+        // saved under IPv4. An announcement alone cannot prove co-location.
+        let source = &self.source.as_ref().unwrap().entry.shared;
+        if !source.other_addresses.is_empty()
+            && source.pinned_address.is_none()
+            && !nightjar_policy::hosts::is_wan_candidate(&discovery.candidate)
+            && !nightjar_policy::hosts::is_tunnel_address(&discovery.candidate.address)
+        {
+            let announced = |address: &str| {
+                std::iter::once(&source.address)
+                    .chain(&source.other_addresses)
+                    .any(|a| same_address(a, address))
+            };
+            let shared = group.iter().filter_map(|p| p.primary()).find(|ep| {
+                ep.port != discovery.candidate.port
+                    && announced(&ep.address)
+                    && !nightjar_policy::hosts::is_tunnel_address(&ep.address)
+            });
+            if let Some(ep) = shared
+                && !same_address(&ep.address, &discovery.candidate.address)
+            {
+                let other = ProbeCandidate {
+                    address: ep.address,
+                    https_port: 0,
+                    ..discovery.candidate.clone()
+                };
+                let verified = check(&other, None).map_err(|_| LinkAddOutcome::Unreachable)?;
+                if verified.info.unique_id != *id
+                    || verified.info.https_port != discovery.info.https_port
+                {
+                    return Err(LinkAddOutcome::CertificateMismatch);
+                }
+                discovery = verified;
+            }
+        }
+        let probe = &discovery.candidate;
+        let services = group
+            .iter()
+            .map(|p| {
+                // A former port is only a hint. It may now serve a second PC.
+                if p.entry.shared.server_certificate.is_none()
+                    && p.primary().is_some_and(|ep| {
+                        ep.port != probe.port && same_address(&ep.address, &probe.address)
+                    })
+                {
+                    let mut primary = nightjar_core::hosts::HostEntry::default();
+                    primary
+                        .shared
+                        .unique_id
+                        .clone_from(&p.entry.shared.unique_id);
+                    Service::from_entry(&primary, p.primary(), probe)
+                } else {
+                    Service::from_entry(&p.entry, p.primary(), probe)
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let aliases = std::cell::RefCell::new(Vec::new());
+        let (key, mut win) = Service::resolve(
+            &services,
+            &discovery,
+            self.link,
+            &format!("{id}#{}", probe.port),
+            |candidate, cert| {
+                let win = check(candidate, cert)?;
+                if candidate.port != probe.port
+                    && win.info.https_port == discovery.info.https_port
+                    && (cert.is_none() || win.path == InfoPath::Pinned)
+                {
+                    aliases.borrow_mut().push(win.clone());
+                }
+                Ok(win)
+            },
+            |key| self.peers.iter().any(|p| p.entry.shared.unique_id == key),
+            |pin| {
+                self.peers.iter().any(|p| {
+                    p.server != *id && p.entry.server_certificate_der().as_deref() == Some(pin)
+                })
+            },
+        )?;
+        if let Some(target) = group.iter().find(|p| p.entry.shared.unique_id == key) {
+            let r = &target.entry.shared;
+            // Return the entire live endpoint. Combining the alias's IPv6 address
+            // with the saved IPv4 HTTP port would invent an unverified route.
+            if let Some(primary) = aliases
+                .into_inner()
+                .into_iter()
+                .find(|p| target.owns(&p.candidate.address, p.candidate.port))
+            {
+                win = primary;
+            }
+            self.migrate = r.http_port != win.candidate.port
+                && r.pinned_address.is_none()
+                && !nightjar_policy::hosts::is_wan_candidate(probe)
+                && !nightjar_policy::hosts::is_tunnel_address(&probe.address);
+        }
+        self.key = Some(key);
+        Ok(win)
+    }
+
+    pub(super) fn finish(
+        mut self,
+        mut event: Event,
+        manual: bool,
+        check: impl Fn(&str, &ProbeCandidate, Option<&[u8]>) -> Result<PollIpSuccess, PollIpError>,
+    ) -> Event {
+        if let Event::Info {
+            address,
+            path,
+            result,
+            ..
+        } = &mut event
+            && let Ok(info) = result
+        {
+            // HTTP PairStatus, including the fallback after a pinned 401,
+            // can never prove a pairing.
+            info.paired &= *path == InfoPath::Pinned;
+            let source = self.source.as_ref().unwrap();
+            let port = source.entry.shared.http_port;
+            if self.server.is_empty() {
+                self.server.clone_from(&info.unique_id);
+                let discovery = PollIpSuccess {
+                    info: (**info).clone(),
+                    path: *path,
+                    candidate: ProbeCandidate {
+                        address: address.clone(),
+                        port,
+                        https_port: info.https_port,
+                        slot: if manual {
+                            CandidateSlot::Manual
+                        } else {
+                            CandidateSlot::Local
+                        },
+                    },
+                    should_clear_cert: false,
+                };
+                let resolved =
+                    self.resolve(discovery, |probe, cert| check(&info.unique_id, probe, cert));
+                self.peers
+                    .retain(|p| p.server == self.server || p.entry.shared.unique_id == self.server);
+                match resolved {
+                    Ok(mut win) => {
+                        win.info.paired &= win.path == InfoPath::Pinned;
+                        *address = win.candidate.address;
+                        *path = win.path;
+                        **info = win.info;
+                    }
+                    Err(reason) => {
+                        *result = Err(match reason {
+                            LinkAddOutcome::CertificateMismatch => ANOTHER_PC_ANSWERS.into(),
+                            _ => super::PAIR_NETWORK.into(),
+                        });
+                    }
+                }
+            } else if info.unique_id != self.server
+                || !self.accepts(address, port)
+                || (!self.peers.is_empty()
+                    && source.entry.shared.server_certificate.is_some()
+                    && (*path == InfoPath::Refused || !info.paired)
+                    && !source.owns(address, port))
+            {
+                *result = Err(ANOTHER_PC_ANSWERS.into());
+            }
+        }
+        self.checked(event)
+    }
+}
+
 pub enum Event {
+    Checked(Box<Selection>, Box<Event>),
     /// A supplementary LAN check has no answer. A concurrent full poll
     /// (possibly via the internet) can still find the PC.
     LanMiss {
@@ -38,12 +314,14 @@ pub enum Event {
     /// question did not get through.
     FoundationProbe {
         id: u64,
+        epoch: u64,
         unique_id: String,
         found: Option<bool>,
     },
     /// The PC's `/internet-play/v1` reply as it came, read on its network.
     InternetPlay {
         id: u64,
+        epoch: u64,
         unique_id: String,
         result: Result<String, String>,
     },
@@ -710,13 +988,21 @@ impl Hosts {
             Lane::Background => host.background_poll = Some(seq),
         }
         let record = host.record.clone();
+        let internet_polls = host.internet_polls.clone();
         let announced = host.announced.clone();
         let likely_online = host.reach == Reach::Online;
         let away = host.reach == Reach::Offline;
+        let mut selected = self.selection(self.get(id), record.server_id());
+        let blocked: Vec<_> = selected.peers.iter().filter_map(Target::primary).collect();
+        let manual = record.manual;
+        let probe_identity = identity.clone();
+        let strangers = Arc::new(Mutex::new(Vec::new()));
+        let met = Arc::clone(&strangers);
+        let sighted = announced.clone();
         let poll = move || {
             let internet_enabled = !lan_only && internet_enabled_for(&record);
             let mut failure = PollFailure::default();
-            let addresses = if lan_only {
+            let mut addresses = if lan_only {
                 lan_check_addresses(&record, &announced)
             } else {
                 let mut addresses = poll_addresses_for(&record, internet_enabled);
@@ -726,21 +1012,40 @@ impl Hosts {
                 }
                 addresses
             };
+            if !record.unique_id.is_empty() {
+                addresses.retain(|address| {
+                    !blocked.iter().any(|ep| {
+                        ep.port == super::http_port(record.http_port)
+                            && same_address(&ep.address, address)
+                    })
+                });
+            }
             let probe_identity = Arc::clone(&identity);
             let probe_record = record.clone();
             let probe_announced = announced.clone();
+
             let tried =
                 match poll_addresses_staggered(addresses, POLL_STAGGER_DELAY, move |address| {
                     let result =
                         client_for(&probe_identity, &probe_record, address).and_then(|c| {
-                            c.server_info_checked(likely_online)
-                                .map_err(|e| poll_error(&e))
+                            let checked = c.server_info_polled(likely_online);
+                            if probe_announced.iter().any(|a| a == address)
+                                && let Some(info) = stranger_at(&c, &checked, &probe_record)
+                            {
+                                met.lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .push(Stranger {
+                                        address: address.to_owned(),
+                                        server: info.unique_id,
+                                        name: info.hostname,
+                                    });
+                            }
+                            checked.map_err(|e| poll_error(&e))
                         });
                     match result {
                         Ok((info, _))
-                            if (lan_only || probe_announced.iter().any(|a| a == address))
-                                && !probe_record.unique_id.is_empty()
-                                && info.unique_id != probe_record.unique_id =>
+                            if !probe_record.unique_id.is_empty()
+                                && info.unique_id != probe_record.server_id() =>
                         {
                             Err(ANOTHER_PC_ANSWERS.into())
                         }
@@ -786,17 +1091,22 @@ impl Hosts {
                     ipv6: reply.ipv6.iter().any(|ip| asked(ip.to_string())),
                     mapped: reply.external_ipv4.is_some_and(|ip| asked(ip.to_string())),
                 };
-                let punched = nightjar_core::internet::punch(&record.unique_id, &reply, tried)
-                    .and_then(|at| {
-                        let address = at.ip().to_string();
-                        client_for(&identity, &record, &address)
-                            .and_then(|c| c.server_info_checked(true).map_err(|e| poll_error(&e)))
-                            .map(|info| (address, info))
-                            .map_err(|e| {
-                                failure.another_pc |= e == ANOTHER_PC_ANSWERS;
-                                nightjar_core::internet::unreachable(&reply, tried, Some(e))
-                            })
-                    });
+                let punched = nightjar_core::internet::punch_for_poll(
+                    &record.unique_id,
+                    &reply,
+                    tried,
+                    Some(&internet_polls),
+                )
+                .and_then(|at| {
+                    let address = at.ip().to_string();
+                    client_for(&identity, &record, &address)
+                        .and_then(|c| c.server_info_polled(true).map_err(|e| poll_error(&e)))
+                        .map(|info| (address, info))
+                        .map_err(|e| {
+                            failure.another_pc |= e == ANOTHER_PC_ANSWERS;
+                            nightjar_core::internet::unreachable(&reply, tried, Some(e))
+                        })
+                });
                 match punched {
                     Ok((address, (info, path))) => {
                         return Some(Event::Info {
@@ -818,8 +1128,27 @@ impl Hosts {
                 result: Err(failure.reason()),
             })
         };
-        let accepted = self.run_on(id, lane, poll);
+        let accepted = self.run_on(id, lane, move || {
+            poll().map(|event| {
+                let met = strangers.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                // As announced, not in the order they answered: IPv4 comes first.
+                selected.strangers = sighted
+                    .iter()
+                    .filter_map(|a| met.iter().find(|s: &&Stranger| s.address == *a).cloned())
+                    .collect();
+                selected.finish(event, manual, |server, probe, cert| {
+                    try_poll_ip(
+                        &super::shared_pool_for(&probe_identity),
+                        probe,
+                        Some(server),
+                        cert,
+                        true,
+                    )
+                })
+            })
+        });
         if !accepted {
+            self.fail_pending_pair(id, super::PAIR_NETWORK);
             // No worker could take it (no thread to be had): the lane is free for the next poll, or
             // the PC would read Checking… and take none until Nightjar is started again.
             if let Some(host) = self.get_mut(id) {
@@ -888,6 +1217,24 @@ pub(super) fn punches_now(away: bool, tunnel_up: impl FnOnce() -> bool) -> bool 
 /// the host has transitioned to `Reach::Offline`.
 pub(super) fn should_punch_for_tunnel(address: &str, tunnel_active: impl FnOnce() -> bool) -> bool {
     nightjar_policy::hosts::is_tunnel_address(address) || tunnel_active()
+}
+
+/// Who answered instead of the saved PC. Its certificate is all a paired PC's check learns, so
+/// the other one is asked once more, over HTTP: the answer is only a hint where to look next.
+pub(super) fn stranger_at(
+    client: &nightjar_core::http::HostClient,
+    checked: &Result<(ServerInfo, InfoPath), nightjar_core::http::Error>,
+    record: &HostRecord,
+) -> Option<ServerInfo> {
+    let info = match checked {
+        Ok((info, _)) => info.clone(),
+        Err(nightjar_core::http::Error::CertificateMismatch) => {
+            client.server_info_http(true).ok()?
+        }
+        Err(_) => return None,
+    };
+    let known = record.server_id();
+    (!known.is_empty() && !info.unique_id.is_empty() && info.unique_id != known).then_some(info)
 }
 
 /// Whether Play over the internet is allowed for `record`, combining the global setting
@@ -1230,36 +1577,41 @@ mod poll_tests {
 
     #[test]
     fn poll_addresses_staggered_races_fallbacks_after_stagger_when_first_hangs() {
-        let start = Instant::now();
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let released = Arc::clone(&release);
+        let timed_out = Arc::new(AtomicUsize::new(0));
+        let hung = Arc::clone(&timed_out);
         let res = poll_addresses_staggered(
             vec!["192.0.2.1".into(), "192.0.2.2".into(), "192.0.2.3".into()],
             Duration::from_millis(40),
             move |addr| match addr {
-                "192.0.2.1" => {
-                    std::thread::sleep(Duration::from_secs(2));
-                    Err("timed out".into())
-                }
                 "192.0.2.2" => Ok("fallback-ok"),
                 _ => {
-                    std::thread::sleep(Duration::from_secs(2));
+                    let give_up = Instant::now() + Duration::from_secs(30);
+                    while !released.load(Ordering::SeqCst) && Instant::now() < give_up {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    hung.fetch_add(1, Ordering::SeqCst);
                     Err("timed out".into())
                 }
             },
         );
-        let elapsed = start.elapsed();
         assert_eq!(res, Ok(("192.0.2.2".into(), "fallback-ok")));
-        assert!(
-            elapsed < Duration::from_millis(500),
-            "fallback should win right after stagger instead of waiting for hung addr 0 ({elapsed:?})"
+        assert_eq!(
+            timed_out.load(Ordering::SeqCst),
+            0,
+            "the fallback should win while addr 0 still hangs"
         );
+        release.store(true, Ordering::SeqCst);
     }
 
     #[test]
     fn poll_addresses_staggered_launches_fallbacks_immediately_on_fast_first_failure() {
+        let stagger = Duration::from_secs(30);
         let start = Instant::now();
         let res = poll_addresses_staggered(
             vec!["192.0.2.1".into(), "192.0.2.2".into()],
-            Duration::from_secs(2),
+            stagger,
             move |addr| match addr {
                 "192.0.2.1" => Err("connection refused".into()),
                 "192.0.2.2" => Ok("fast-fallback"),
@@ -1269,7 +1621,7 @@ mod poll_tests {
         let elapsed = start.elapsed();
         assert_eq!(res, Ok(("192.0.2.2".into(), "fast-fallback")));
         assert!(
-            elapsed < Duration::from_millis(500),
+            elapsed < stagger,
             "fast failure on addr 0 must not wait out stagger ({elapsed:?})"
         );
     }
@@ -1310,13 +1662,13 @@ mod poll_tests {
         ];
         let saw_cancel = AtomicUsize::new(0);
         let started = AtomicUsize::new(0);
-        let start = Instant::now();
         let found = probe_batch_cancellable(&batch, |ip, cancel| {
             started.fetch_add(1, Ordering::SeqCst);
             if ip == Ipv4Addr::new(192, 0, 2, 10) {
                 return Some("MatchedHost".into());
             }
-            for _ in 0..100 {
+            // 10 s: a sibling that runs them all out was never told to stop.
+            for _ in 0..2_000 {
                 if cancel.load(Ordering::Acquire) {
                     saw_cancel.fetch_add(1, Ordering::SeqCst);
                     return None;
@@ -1325,14 +1677,9 @@ mod poll_tests {
             }
             None
         });
-        let elapsed = start.elapsed();
         assert_eq!(
             found,
             Some((Ipv4Addr::new(192, 0, 2, 10), "MatchedHost".into()))
-        );
-        assert!(
-            elapsed < Duration::from_millis(250),
-            "siblings must abort promptly on cancel instead of waiting full timeout ({elapsed:?})"
         );
         // Every non-matching IP was either skipped before start or aborted upon seeing `cancel`.
         let non_matching_started = started.load(Ordering::SeqCst).saturating_sub(1);

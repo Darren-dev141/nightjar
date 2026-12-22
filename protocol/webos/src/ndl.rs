@@ -410,6 +410,7 @@ impl Ndl {
                 return false;
             }
         }
+        state.initialized = true;
         true
     }
 
@@ -572,6 +573,12 @@ impl Ndl {
                 return Err(last_err);
             }
         }
+        self.after_load(state);
+        Ok(())
+    }
+
+    /// What a fresh load needs: a first silent packet, and the stream's HDR metadata.
+    fn after_load(&self, state: &mut State) {
         state.loaded = true;
         // Prime the audio pipeline with one silent frame, as ss4s does.
         match state.audio_mode {
@@ -598,6 +605,32 @@ impl Ndl {
             // SAFETY: after a load, as the header asks.
             unsafe { set(hdr) };
         }
+    }
+
+    /// Loads the running stream's media once more, for a TV that stopped taking its frames: another
+    /// app had the decoder. After an `Err` nothing is loaded and the next call tries again; `Ok(false)` when
+    /// the stream of `generation` is over.
+    pub fn load_again(&self, generation: u64, on_loaded: impl FnOnce()) -> Result<bool, String> {
+        let mut state = self.write();
+        if generation == 0 || state.load_gen != generation {
+            return Ok(false);
+        }
+        self.reload_same(&mut state)?;
+        on_loaded();
+        Ok(true)
+    }
+
+    /// Loads the same picture and sound again. In a running stream the audio renderer keeps sending
+    /// what the first load took, and Opus played as PCM is loud noise: no fallbacks here.
+    fn reload_same(&self, state: &mut State) -> Result<(), String> {
+        if state.loaded {
+            // SAFETY: plain call; NDL tolerates an unload of what it loaded.
+            unsafe { (self.api.unload)() };
+            state.loaded = false;
+        }
+        let mut info = Self::build_data_info(state.video, state.audio_mode);
+        self.try_load(state, &mut info)?;
+        self.after_load(state);
         Ok(())
     }
 
@@ -736,40 +769,41 @@ impl Ndl {
     /// HDR10 metadata for the picture, or `None` when the stream leaves HDR (which reloads).
     /// Ignored if `generation` does not match the currently loaded stream generation.
     pub fn set_hdr_generation(&self, generation: u64, hdr: Option<HdrInfo>) {
-        self.set_hdr_generation_then(generation, hdr, || {});
+        let _ = self.set_hdr_generation_then(generation, hdr, || {});
     }
 
     /// Applies HDR10 metadata (`Some`) under the shared read lock so `play_video`/`play_audio`
     /// never stall behind metadata updates. Leaving HDR (`None`) reloads NDL under the write lock
-    /// and invokes `on_reloaded` before unlocking so `need_idr` is published atomically.
+    /// and invokes `on_reloaded` before unlocking so `need_idr` is published atomically. `Err` when
+    /// that reload was refused: nothing is loaded then, so no picture or sound plays any more.
     pub fn set_hdr_generation_then(
         &self,
         generation: u64,
         hdr: Option<HdrInfo>,
         on_reloaded: impl FnOnce(),
-    ) {
+    ) -> Result<(), String> {
         if let Some(info) = hdr {
             let state = self.read();
             if !state.loaded || generation == 0 || state.load_gen != generation {
-                return;
+                return Ok(());
             }
             let mut current = state.hdr.lock().unwrap_or_else(|p| p.into_inner());
             if *current == Some(info) {
-                return;
+                return Ok(());
             }
             if let Some(set) = self.api.set_hdr_info {
                 // SAFETY: after a load, pinned by the shared read lock.
                 if unsafe { set(info) } != 0 {
                     logf!("ndl: the TV refused the HDR metadata: {}", self.error());
-                    return;
+                    return Ok(());
                 }
             }
             *current = Some(info);
-            return;
+            return Ok(());
         }
         let mut state = self.write();
-        if !state.loaded || generation == 0 || state.load_gen != generation {
-            return;
+        if generation == 0 || state.load_gen != generation {
+            return Ok(());
         }
         let had = state
             .hdr
@@ -777,13 +811,12 @@ impl Ndl {
             .unwrap_or_else(|p| p.into_inner())
             .take()
             .is_some();
-        if had {
-            if let Err(e) = self.reload(&mut state) {
-                logf!("ndl: reload after HDR: {e}");
-            } else {
-                on_reloaded();
-            }
+        // Without a load there is nothing to reload; `load_again` then starts without HDR.
+        if had && state.loaded {
+            self.reload_same(&mut state)?;
+            on_reloaded();
         }
+        Ok(())
     }
 
     /// Unloads NDL only if `generation` is still the active load generation, so an older
@@ -793,6 +826,8 @@ impl Ndl {
         if generation == 0 || state.load_gen != generation {
             return false;
         }
+        // The stream is over: nothing loads for its generation again.
+        state.load_gen = state.load_gen.wrapping_add(1).max(1);
         *state.hdr.get_mut().unwrap_or_else(|p| p.into_inner()) = None;
         if state.loaded {
             // SAFETY: plain call.
@@ -806,6 +841,7 @@ impl Ndl {
     /// Unloads any active media load and calls `NDL_DirectMediaQuit` if NDL was initialised.
     pub fn quit(&self) {
         let mut state = self.write();
+        state.load_gen = state.load_gen.wrapping_add(1).max(1);
         *state.hdr.get_mut().unwrap_or_else(|p| p.into_inner()) = None;
         if state.loaded {
             // SAFETY: plain call; unload before quitting NDL.
@@ -1017,6 +1053,7 @@ pub(crate) mod test_support {
 
     pub static LOAD_CALLS: AtomicUsize = AtomicUsize::new(0);
     pub static LAST_AUDIO_TYPE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    pub static REJECT_LOAD: AtomicBool = AtomicBool::new(false);
     pub static REJECT_OPUS_LOAD: AtomicBool = AtomicBool::new(false);
     pub static REJECT_PCM_6CH_LOAD: AtomicBool = AtomicBool::new(false);
     pub static UNLOAD_CALLS: AtomicUsize = AtomicUsize::new(0);
@@ -1027,6 +1064,7 @@ pub(crate) mod test_support {
     pub static VIDEO_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
     pub static UNLOAD_SAW_VIDEO_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
     pub static BLOCK_VIDEO: AtomicBool = AtomicBool::new(false);
+    pub static TIMED_PLAY: AtomicBool = AtomicBool::new(false);
 
     // Serialize tests that touch the static fake-NDL counters.
     pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -1046,6 +1084,9 @@ pub(crate) mod test_support {
         // SAFETY: `info` is a live `DataInfo` passed by `Ndl::try_load`.
         let audio_kind = unsafe { (*info).audio.kind };
         LAST_AUDIO_TYPE.store(audio_kind, Ordering::SeqCst);
+        if REJECT_LOAD.load(Ordering::SeqCst) {
+            return -1;
+        }
         if REJECT_OPUS_LOAD.load(Ordering::SeqCst) && audio_kind == AUDIO_OPUS {
             return -1;
         }
@@ -1068,7 +1109,8 @@ pub(crate) mod test_support {
         UNLOAD_CALLS.fetch_add(1, Ordering::SeqCst);
         0
     }
-    unsafe extern "C" fn fake_video_play(_data: *mut c_void, _len: u32, _pts: i64) -> c_int {
+    unsafe extern "C" fn fake_video_play(_data: *mut c_void, _len: u32, pts: i64) -> c_int {
+        TIMED_PLAY.fetch_or(pts != 0, Ordering::SeqCst);
         VIDEO_PLAY_CALLS.fetch_add(1, Ordering::SeqCst);
         VIDEO_IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
         while BLOCK_VIDEO.load(Ordering::SeqCst) {
@@ -1081,7 +1123,8 @@ pub(crate) mod test_support {
             0
         }
     }
-    unsafe extern "C" fn fake_audio_play(_data: *mut c_void, _len: u32, _pts: i64) -> c_int {
+    unsafe extern "C" fn fake_audio_play(_data: *mut c_void, _len: u32, pts: i64) -> c_int {
+        TIMED_PLAY.fetch_or(pts != 0, Ordering::SeqCst);
         0
     }
     unsafe extern "C" fn fake_set_hdr(_hdr: HdrInfo) -> c_int {
@@ -1097,6 +1140,7 @@ pub(crate) mod test_support {
     pub fn fake_ndl() -> Ndl {
         LOAD_CALLS.store(0, Ordering::SeqCst);
         LAST_AUDIO_TYPE.store(0, Ordering::SeqCst);
+        REJECT_LOAD.store(false, Ordering::SeqCst);
         REJECT_OPUS_LOAD.store(false, Ordering::SeqCst);
         REJECT_PCM_6CH_LOAD.store(false, Ordering::SeqCst);
         UNLOAD_CALLS.store(0, Ordering::SeqCst);
@@ -1107,6 +1151,7 @@ pub(crate) mod test_support {
         VIDEO_IN_FLIGHT.store(0, Ordering::SeqCst);
         UNLOAD_SAW_VIDEO_IN_FLIGHT.store(false, Ordering::SeqCst);
         BLOCK_VIDEO.store(false, Ordering::SeqCst);
+        TIMED_PLAY.store(false, Ordering::SeqCst);
         Ndl::from_api(Api {
             _lib: None,
             init: fake_init,
@@ -1253,6 +1298,29 @@ mod tests {
     }
 
     #[test]
+    fn leaving_hdr_never_changes_the_sound_a_running_stream_sends() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let ndl = fake_ndl();
+        let generation = ndl.load(3840, 2160, VIDEO_H265, 6).expect("load");
+        let opus = AudioMode::Opus { channels: 6 };
+        assert_eq!(ndl.audio_mode(), opus);
+        ndl.set_hdr_generation(generation, Some(HdrInfo::default()));
+
+        // The TV takes no Opus now: an error, never PCM behind the renderer's back.
+        REJECT_OPUS_LOAD.store(true, Ordering::SeqCst);
+        assert!(
+            ndl.set_hdr_generation_then(generation, None, || {})
+                .is_err()
+        );
+        assert_eq!(ndl.audio_mode(), opus);
+
+        REJECT_OPUS_LOAD.store(false, Ordering::SeqCst);
+        assert_eq!(ndl.load_again(generation, || {}), Ok(true));
+        assert_eq!(ndl.audio_mode(), opus);
+        assert!(ndl.play_video(&[0u8; 8]).is_ok());
+    }
+
+    #[test]
     fn generation_zero_is_rejected_by_set_hdr_and_ensure_channels() {
         let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let ndl = fake_ndl();
@@ -1338,6 +1406,22 @@ mod tests {
         assert!(gen3 > gen2);
         assert_eq!(ndl.audio_mode(), AudioMode::Pcm { channels: 2 });
         assert_eq!(LAST_AUDIO_TYPE.load(Ordering::SeqCst), AUDIO_PCM);
+    }
+
+    /// A real timestamp makes the TV hold pictures back to match the sound: at 4K120 a large
+    /// input delay that no statistic shows (Rubylight#248).
+    #[test]
+    fn picture_and_sound_play_at_once_without_a_timestamp() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let ndl = fake_ndl();
+        ndl.load(3840, 2160, VIDEO_H265, 6).expect("load");
+        for _ in 0..3 {
+            ndl.play_video(&[1; 16]).expect("video");
+            ndl.play_audio(&[0; 12]).expect("PCM");
+            ndl.play_audio_bytes(&OPUS_EMPTY_642).expect("Opus");
+        }
+        assert_eq!(VIDEO_PLAY_CALLS.load(Ordering::SeqCst), 3);
+        assert!(!TIMED_PLAY.load(Ordering::SeqCst));
     }
 
     #[test]

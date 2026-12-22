@@ -11,9 +11,13 @@ use crate::trace::{self, Args, Subject};
 pub const MAX_ATTEMPTS: u32 = 5;
 pub const WINDOW_MS: u64 = 60_000;
 pub const STABLE_MS: u64 = 30_000;
-/// The resume after the user's own trip: the first retry's delay, never counted as an attempt.
+/// The resume after the user's own trip: its own fixed delay, never counted as an attempt.
 pub const TRIP_RESUME_DELAY_MS: u64 = 1_000;
-const DELAYS_MS: [u64; MAX_ATTEMPTS as usize] = [1000, 2000, 4000, 8000, 12000];
+/// The wait before each attempt. The first starts at once: a stream that dropped has already waited
+/// for its connection to time out, and an attempt still waits for a route to the PC. The later
+/// waits spare a PC that answers with another failure, and the last attempt starts no earlier
+/// than 27 s after the drop, so a PC that needs half a minute is still found.
+const DELAYS_MS: [u64; MAX_ATTEMPTS as usize] = [0, 2000, 4000, 8000, 13000];
 
 /// How an automatic recovery that gives up ends, after why its last attempt failed.
 pub const RECOVERY_STOPPED: &str =
@@ -237,6 +241,13 @@ pub fn recovers_termination(code: i32, video_started: bool) -> bool {
 pub fn transport_termination(code: i32) -> bool {
     matches!(code, -1 | 32 | 54 | 57 | 60 | 64 | 100..=104 | 107 | 110..=113
         | 10050..=10054 | 10057 | 10060 | 10061 | 10064 | 10065)
+        || (cfg!(target_vendor = "apple") && apple_network_error(code))
+}
+
+/// The address gone with its network, network down, unreachable or reset, connection aborted or
+/// refused and host unreachable on Apple's systems. The same numbers name other errors on Linux and Android.
+const fn apple_network_error(code: i32) -> bool {
+    matches!(code, 49..=53 | 61 | 65)
 }
 
 /// The start stages whose transport failures Android retries during a recovery, by
@@ -270,6 +281,43 @@ pub fn transient_startup(stage: Option<&str>, port_flags: i32, error: i32) -> bo
             .iter()
             .any(|s| stage.eq_ignore_ascii_case(s))
             || (port_flags != 0 && !stage.to_lowercase().contains("video")))
+}
+
+/// The PC's words, with status 503, for a start refused because the stream before it has not
+/// finished closing (`butterpollo_stream::nvhttp::STILL_CLOSING`). They change on both sides together:
+/// the host's reconnect tests compare them.
+pub const HOST_STILL_CLOSING: &str =
+    "The previous stream is still closing. Try again in a few seconds.";
+
+/// Sunshine's words, with status 503, for a start while it already has as many streams as it allows:
+/// one unless its owner raised "Channels" (0.20 to 0.23.1; later versions have no such limit). It
+/// counts a dropped stream until it has heard nothing for its own ten seconds, so a recovery that
+/// starts at once can come too early. Earlier versions refuse without words, which could be any 503.
+pub const HOST_STREAM_LIMIT: &str = "The host's concurrent stream limit has been reached. Stop an existing stream or increase the 'Channels' value in the Sunshine Web UI.";
+
+/// Why a PC refused a start that a recovery tries again, because the PC frees the stream by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenStreamRefusal {
+    /// It has not finished closing the stream this start replaces.
+    StillClosing,
+    /// It allows no further stream, and most likely still counts the one that dropped.
+    StreamLimit,
+}
+
+/// Reads a refused start as [`OpenStreamRefusal`]. The status alone does not say so (a PC without
+/// an encoder, or one that is updating, answers 503 too), so its words are read as
+/// `continue_here::resume_refusal` reads the others. A start the user made shows the refusal.
+pub fn open_stream_refusal(code: i32, message: &str) -> Option<OpenStreamRefusal> {
+    match (code, message.trim()) {
+        (503, HOST_STILL_CLOSING) => Some(OpenStreamRefusal::StillClosing),
+        (503, HOST_STREAM_LIMIT) => Some(OpenStreamRefusal::StreamLimit),
+        _ => None,
+    }
+}
+
+/// Whether a recovery tries again after this refusal ([`open_stream_refusal`]).
+pub fn host_still_closing(code: i32, message: &str) -> bool {
+    open_stream_refusal(code, message).is_some()
 }
 
 /// Between two route checks while the PC is not reachable (Android's `NetworkReturnRecovery`).
@@ -440,6 +488,8 @@ fn classify(method: &str, args: &Value) -> Option<Result<Value, String>> {
             .map(|code| transport_termination(code).into()),
         "transient_startup" => Args::new(args, 3)
             .and_then(|a| Ok(transient_startup(a.text(0)?, a.int(1)?, a.int(2)?).into())),
+        "host_still_closing" => Args::new(args, 2)
+            .and_then(|a| Ok(host_still_closing(a.int(0)?, a.text(1)?.unwrap_or("")).into())),
         "after_user_trip" => Args::new(args, 4).and_then(|a| {
             let p =
                 StreamRecoveryPolicy::after_user_trip(a.int(0)?, a.int(1)?, a.int(2)?, a.int(3)?);
@@ -595,10 +645,24 @@ mod network_grace_tests {
     }
 
     #[test]
+    fn apples_network_errors_are_transport_failures_only_there() {
+        for code in [49, 50, 51, 52, 53, 61, 65] {
+            assert!(apple_network_error(code), "{code}");
+            assert_eq!(
+                transport_termination(code),
+                cfg!(target_vendor = "apple"),
+                "{code}"
+            );
+        }
+        assert!(!apple_network_error(0));
+    }
+
+    #[test]
     fn backoff_allows_attempt_respects_retry_now() {
         let mut backoff = Backoff::default();
         backoff.begin(0);
-        // 500 ms left in the 60 s window, below DELAYS_MS[0] (1000 ms).
+        assert_eq!(backoff.next_delay(0), Some(0));
+        // 500 ms left in the 60 s window, below DELAYS_MS[1] (2000 ms).
         let near_end = WINDOW_MS - 500;
         assert!(!backoff.allows_attempt(near_end));
         backoff.retry_now();
@@ -687,5 +751,109 @@ mod network_grace_tests {
         assert!(!can_remember_resume(
             true, true, true, false, false, false, false, 42, true, false
         ));
+    }
+}
+
+#[cfg(test)]
+mod still_closing_tests {
+    use super::*;
+
+    /// A PC that frees the old stream `closes_at_ms` after the drop and lets a start wait 5 s for
+    /// it, as the host does: when the resume got through, or when the recovery gave up.
+    fn resume_against_a_closing_pc(closes_at_ms: u64) -> Result<u64, u64> {
+        const HOST_WAIT_MS: u64 = 5_000;
+        let mut backoff = Backoff::default();
+        let mut now = 0;
+        backoff.begin(now);
+        while let Some(delay) = backoff.next_delay(now) {
+            now += delay;
+            if now + HOST_WAIT_MS >= closes_at_ms {
+                return Ok(now.max(closes_at_ms));
+            }
+            now += HOST_WAIT_MS;
+            assert!(host_still_closing(503, HOST_STILL_CLOSING));
+        }
+        Err(now)
+    }
+
+    #[test]
+    fn a_recovery_outlasts_a_pc_that_is_still_closing_but_not_its_minute() {
+        // Closed within the first attempt's wait at the PC, then only after several refusals.
+        for closes_at_ms in [3_000, 9_000, 20_000, 40_000] {
+            let resumed = resume_against_a_closing_pc(closes_at_ms).expect("the PC closed in time");
+            assert!(resumed < WINDOW_MS, "{closes_at_ms}: {resumed}");
+        }
+        // One that never closes ends the recovery within the same minute as any other failure.
+        let gave_up = resume_against_a_closing_pc(u64::MAX / 2).expect_err("it never closes");
+        assert!(gave_up < WINDOW_MS, "{gave_up}");
+    }
+}
+
+#[cfg(test)]
+mod first_attempt_tests {
+    use super::*;
+
+    /// Drops at 0, and every attempt takes `attempt_ms` before the stream is gone again: when each
+    /// attempt started, on both clients' budgets, which agree. Panics when it does not end.
+    fn attempts_of_a_stream_that_keeps_failing(attempt_ms: u64) -> Vec<u64> {
+        let (mut desktop, mut android) = (Backoff::default(), StreamRecoveryPolicy::default());
+        let mut starts = Vec::new();
+        let mut now = 0;
+        desktop.begin(now);
+        let mut connected_at = Some(now);
+        loop {
+            let delay = desktop.next_delay(now);
+            // Android keeps its budget in the intent of the next stream screen.
+            android = StreamRecoveryPolicy::new(android.attempts(), android.started_at_ms());
+            assert_eq!(delay, android.next_delay(now, connected_at), "at {now}");
+            let Some(delay) = delay else { return starts };
+            now += delay;
+            starts.push(now);
+            assert!(starts.len() <= MAX_ATTEMPTS as usize, "{starts:?}");
+            connected_at = Some(now);
+            now += attempt_ms;
+            desktop.reset_after(attempt_ms);
+        }
+    }
+
+    #[test]
+    fn a_stream_that_fails_right_after_each_reconnect_ends_instead_of_looping() {
+        assert_eq!(
+            attempts_of_a_stream_that_keeps_failing(0),
+            [0, 2_000, 6_000, 14_000, 27_000]
+        );
+        // One second longer up each time, and up to just short of a stable connection.
+        for attempt_ms in [1_000, 5_000, 15_000, STABLE_MS - 1] {
+            let starts = attempts_of_a_stream_that_keeps_failing(attempt_ms);
+            assert!(starts.iter().all(|&at| at < WINDOW_MS), "{starts:?}");
+            // Only the first attempt follows a drop at once.
+            for pair in starts.windows(2) {
+                assert!(pair[1] - pair[0] >= attempt_ms + 2_000, "{starts:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_flapping_link_gets_one_attempt_at_once_for_each_stable_connection() {
+        let mut backoff = Backoff::default();
+        let mut now = 0;
+        for _ in 0..10 {
+            backoff.reset_after(STABLE_MS);
+            backoff.begin(now);
+            assert_eq!(backoff.next_delay(now), Some(0));
+            assert_eq!(backoff.attempts(), 1);
+            // Down again before it was stable: the budget goes on, with a wait.
+            backoff.reset_after(STABLE_MS - 1);
+            assert_eq!(backoff.next_delay(now + STABLE_MS - 1), Some(2_000));
+            now += 2 * STABLE_MS;
+        }
+    }
+
+    #[test]
+    fn the_recovery_reaches_as_far_as_before_the_first_wait_went() {
+        assert_eq!(
+            DELAYS_MS.iter().sum::<u64>(),
+            1000 + 2000 + 4000 + 8000 + 12000
+        );
     }
 }

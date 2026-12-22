@@ -8,7 +8,7 @@ writes the README banner (docs/assets/banner.png, 1280x400) and the Play feature
 into one folder for review. Run social-card.mjs separately for the website's link preview.
 
 The sky, the moon mark, the wordmark and the device frames come from trailer.py; the screens in them are the
-published demo-mode captures under docs/assets/shots (real captures, nothing generated). The TV banner is the mark
+published demo-mode captures under docs/assets/readme (real captures, nothing generated). The TV banner is the mark
 and the wordmark only, so it still reads at launcher-tile size.
 """
 import argparse
@@ -17,7 +17,7 @@ import os
 from PIL import Image
 
 from trailer import (
-    CREAM, MOON, REPO, Background, Device, blit, fit_cover, glow, mark, readme_or_shot, text_img,
+    CREAM, MOON, REPO, Background, Device, blit, fit_cover, glow, mark, readme_shot, text_img,
 )
 
 TAGLINE = "Your PC games. Every screen."
@@ -29,8 +29,8 @@ TARGETS = {
 }
 
 
-def shot(readme_name, legacy_name):
-    return Image.open(readme_or_shot(readme_name, legacy_name)).convert("RGB")
+def shot(name):
+    return Image.open(readme_shot(name)).convert("RGB")
 
 
 def sky(W, H, rings):
@@ -42,8 +42,8 @@ def devices(cv, x, y, tv_w, hh_w, hh_dx, hh_dy):
     tv = Device("tv", tv_w, round(tv_w * 9 / 16))
     hh = Device("handheld", hh_w, round(hh_w * 9 / 16))
     blit(cv, glow(tv.w * 2, tv.h * 2, 0.14), x + tv.w / 2 - tv.w, y + tv.h / 2 - tv.h)
-    tv.draw(cv, fit_cover(shot("tv-home.webp", "tv-home.png"), tv.sw, tv.sh), x, y)
-    hh.draw(cv, fit_cover(shot("handheld-home.webp", "handheld-home.png"), hh.sw, hh.sh), x + hh_dx, y + hh_dy)
+    tv.draw(cv, fit_cover(shot("tv-home.webp"), tv.sw, tv.sh), x, y)
+    hh.draw(cv, fit_cover(shot("handheld-home.webp"), hh.sw, hh.sh), x + hh_dx, y + hh_dy)
 
 
 def lockup(cv, x, y, ms, word_size, gap):

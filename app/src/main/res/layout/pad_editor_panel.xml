@@ -503,7 +503,8 @@
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/pad_editor_this_game"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         android:text="@string/pad_edit_this_game"
                         android:textAppearance="@style/TextAppearance.Nightjar.Body"
                         android:textColor="@color/night_on_surface" />

@@ -10,6 +10,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use nightjar_core::hosts::client_pool::PooledHostClient;
+use nightjar_core::hosts::pairing::PairSecret as Secret;
 #[cfg(test)]
 use nightjar_core::http::App;
 use nightjar_core::http::native_api::feature;
@@ -55,7 +56,7 @@ pub(crate) use poll::poll_addresses_for;
 #[cfg(test)]
 use poll::punches_now;
 pub use poll::{Event, WorkstationEvent};
-use poll::{away_address, internet_reply, public_ipv4};
+use poll::{Stranger, away_address, internet_reply, public_ipv4};
 pub use power::*;
 
 pub use nightjar_desktop_config::hosts_types::{Waker, device_name, merge_native};
@@ -126,6 +127,8 @@ pub struct Hosts {
     next_id: u64,
     pairing: Option<(u64, Arc<PooledHostClient>)>,
     pairing_generation: u64,
+    /// A link or PIN entered before the discovery worker identified its service.
+    pending_pair: Option<(Box<host::Target>, Secret)>,
     /// The certificate a pairing link named, for each record it was opened on.
     link_claims: HashMap<u64, [u8; 32]>,
     /// Hosts whose live library changed since the last `take_library_saves`.
@@ -232,16 +235,6 @@ pub fn client_for(
     .map_err(|e| e.to_string())
 }
 
-/// What proves the pairing user is at the PC.
-enum Secret {
-    /// A PIN this device shows; the user types it on the PC.
-    Pin(String),
-    /// A one-time PIN and passphrase created on the PC.
-    OneTime { pin: String, passphrase: String },
-    /// A QR pairing link (Experimental): a one-time PIN, and the certificate the PC must have.
-    Link(Box<PairingUri>),
-}
-
 /// A poll's failure at one address. Another certificate there is another PC or program
 /// answering in this one's place (a new DHCP lease, a second streaming app on the same ports):
 /// the pairing is kept, and the PC reads as away until it answers again.
@@ -286,9 +279,7 @@ pub(crate) fn describe(error: &nightjar_core::http::Error) -> String {
             en("The PC refused the connection. Is its streaming app running?").into()
         }
         Error::Status { code: 401, .. } | Error::NotPaired => en("This PC is not paired.").into(),
-        Error::CertificateMismatch => {
-            en("The PC presented a different certificate. Pair it again.").into()
-        }
+        Error::CertificateMismatch => ANOTHER_PC_ANSWERS.into(),
         other => {
             let text = other.to_string();
             let mut chars = text.chars();
@@ -330,6 +321,7 @@ impl Hosts {
             next_id: 1,
             pairing: None,
             pairing_generation: 0,
+            pending_pair: None,
             link_claims: HashMap::new(),
             library_saves: Vec::new(),
             classic_saves: Vec::new(),
@@ -412,6 +404,7 @@ impl Hosts {
             classic_apps: None,
             classic: None,
             native_epoch: 0,
+            internet_polls: Default::default(),
             native_seq: 0,
             interrupted_native_seq: 0,
             action_seq: 0,
@@ -426,6 +419,7 @@ impl Hosts {
             asked_poll: None,
             asked_again: false,
             announced: Vec::new(),
+            instead_of: None,
             recheck_until: None,
             pinned_check: false,
             via_remote: None,
@@ -498,6 +492,7 @@ impl Hosts {
         self.list
             .iter()
             .filter(|h| h.record.manual || h.record.server_certificate.is_some())
+            .filter(|h| h.instead_of.is_none())
             .map(|h| h.record.clone())
             .collect()
     }
@@ -538,11 +533,12 @@ impl Hosts {
             })
             .filter_map(|addr| addr.parse::<IpAddr>().ok())
             .collect();
+        let selected = self.selection(None, &link.unique_id);
         self.spawn("invite", move || {
             let now = SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
-            let result = nightjar_core::invite::redeem_with_lan(
+            let result = nightjar_core::invite::redeem_pending(
                 &link,
                 &known_lan,
                 identity,
@@ -550,22 +546,20 @@ impl Hosts {
                 now,
             )
             .map(Box::new);
-            Some(Event::Invited { result, id: None })
+            Some(selected.checked(Event::Invited { result, id: None }))
         });
     }
 
     /// Whether a PC of the list has `unique_id` and is paired with a certificate other than the
     /// one that hashes to `certificate`.
     fn invite_claims_known_pc(&self, unique_id: &str, certificate: &[u8; 32]) -> bool {
+        // Invites carry no selected local service. A shared ID or a literal
+        // ID colliding with a sibling key cannot choose a recipient.
         self.list.iter().any(|h| {
-            h.record.unique_id == unique_id
-                && nightjar_policy::hosts::invite_claims_known_pc(
-                    h.record
-                        .server_certificate
-                        .as_deref()
-                        .and_then(nightjar_core::http::certificate_sha256_pem),
-                    *certificate,
-                )
+            let r = &h.record;
+            (r.unique_id == unique_id && r.server_id() != unique_id)
+                || (r.server_id() == unique_id
+                    && (r.unique_id != unique_id || pins_another(r, certificate)))
         })
     }
 
@@ -581,9 +575,6 @@ impl Hosts {
             eprintln!(
                 "nightjar: an invite paired a PC that a known PC with another certificate already is; not kept"
             );
-            // The redeem may have pointed this ID's internet path at the invite's PC: the known
-            // PC's next poll makes its own again from its kept details.
-            nightjar_core::internet::stop(&redeemed.unique_id);
             return Err(tr(INVITE_KNOWN_PC).to_owned());
         }
         let known = self
@@ -596,7 +587,20 @@ impl Hosts {
                 if !redeemed.address.ip().is_loopback() || host.record.address.is_empty() {
                     host.record.address = redeemed.address.ip().to_string();
                     host.record.http_port = redeemed.address.port();
+                } else if host.record.pinned_address.is_none() {
+                    // The poll uses this port even for the tunnel, while
+                    // the saved LAN address remains the first candidate.
+                    host.record.http_port = redeemed.address.port();
                 }
+                // Ignore older reads, including the previous internet-play
+                // reply. Their completions can no longer release the busy
+                // flags. Retain the Hub outbox for the next full refresh.
+                host.invalidate_identity();
+                host.native.loading = false;
+                host.native.full_at = None;
+                host.hub_inflight = false;
+                host.hub_persist_epoch
+                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                 host.record.server_certificate = Some(redeemed.server_certificate_pem.clone());
                 host.record.internet_play = Some(redeemed.reply.clone());
                 host.record.https_port = redeemed.https_port;
@@ -616,6 +620,21 @@ impl Hosts {
                 ..Default::default()
             }),
         };
+        // A LAN renewal also replaces the old device credentials. Retire
+        // only after acceptance and never wait for listener shutdown here.
+        if let Some(old) = nightjar_core::internet::retire_for_invite(&redeemed.unique_id) {
+            self.run_on(id, Lane::Asked, move || {
+                old.stop();
+                None
+            });
+        }
+        // The temporary path has closed. Try this device's own punched
+        // path on the first poll, including when renewing a saved LAN PC.
+        if redeemed.path == nightjar_core::internet::InternetPath::Punched
+            && let Some(host) = self.get_mut(id)
+        {
+            host.reach = Reach::Offline;
+        }
         self.poll_one(id);
         Ok(id)
     }
@@ -639,18 +658,23 @@ impl Hosts {
                     .as_deref()
                     .is_some_and(|a| a.eq_ignore_ascii_case(address))
         };
+        // A known PC may have left the address: the router gave it to another PC, or this is
+        // another network with the same addresses. Then the answer says which PC was added.
+        let there = |h: &Host| {
+            h.record.unique_id.is_empty()
+                || h.reach == Reach::Unknown
+                || (h.reach == Reach::Online && h.connect_address().eq_ignore_ascii_case(address))
+        };
         let listed = self
             .list
             .iter()
-            .position(|h| here(h) && http_port(h.record.http_port) == wanted)
-            .or_else(|| {
-                self.list
-                    .iter()
-                    .position(|h| here(h) && h.record.other_http_ports.contains(&wanted))
-            });
-        if let Some(host) = listed.map(|at| &mut self.list[at]) {
-            host.record.manual = true;
-            let id = host.id;
+            .filter(|h| here(h) && http_port(h.record.http_port) == wanted)
+            .min_by_key(|h| !there(h))
+            .map(|h| (h.id, there(h)));
+        if let Some((id, true)) = listed {
+            if let Some(host) = self.get_mut(id) {
+                host.record.manual = true;
+            }
             self.poll_one(id);
             return id;
         }
@@ -660,6 +684,9 @@ impl Hosts {
             manual: true,
             ..Default::default()
         });
+        if let Some(host) = self.get_mut(id) {
+            host.instead_of = listed.map(|(known, _)| known);
+        }
         // A PC added by its LAN address gets this network's WAN address too (Moonlight V+ PC).
         if address.parse::<Ipv4Addr>().is_ok_and(|a| a.is_private()) {
             self.find_remote_address(id);
@@ -693,25 +720,35 @@ impl Hosts {
     /// streamed to, or brings back the automatic pick (`None`), as Moonlight V+ PC's
     /// `pinAddress` and `resetToAutomaticAddress`. False for an unknown PC or address.
     pub fn pin_address(&mut self, id: u64, address: Option<&str>) -> bool {
-        let Some(host) = self.get_mut(id) else {
+        let Some(index) = self.list.iter().position(|h| h.id == id) else {
             return false;
         };
-        let record = &mut host.record;
-        match address {
-            None => record.set_pinned_endpoint(None, http_port(record.http_port)),
-            Some(address) => {
-                if record.address != address {
-                    let Some(at) = record.other_addresses.iter().position(|a| a == address) else {
-                        return false;
-                    };
-                    let old =
-                        std::mem::replace(&mut record.address, record.other_addresses.remove(at));
-                    record.other_addresses.push(old);
-                }
-                record.set_pinned_endpoint(Some(address), http_port(record.http_port));
-                host.announced.clear();
+        let mut record = self.list[index].record.clone();
+        let previous = http_port(record.http_port);
+        record.set_pinned_endpoint(address, previous);
+        if let Some(ep) = &record.pinned_endpoint {
+            if !record.unique_id.is_empty()
+                && self.list.iter().any(|other| {
+                    other.id != id
+                        && other.record.server_id() == record.server_id()
+                        && other.target().owns(&ep.address, ep.port)
+                })
+            {
+                return false;
             }
+            if record.address != ep.address {
+                let Some(at) = record.other_addresses.iter().position(|a| a == &ep.address) else {
+                    return false;
+                };
+                std::mem::swap(&mut record.address, &mut record.other_addresses[at]);
+            }
+            if ep.port != previous {
+                record.http_port = ep.port;
+                record.https_port = 0;
+            }
+            self.list[index].announced.clear();
         }
+        self.list[index].record = record;
         true
     }
 
@@ -729,6 +766,7 @@ impl Hosts {
         }
         let uid = self.get(id).map(|h| h.record.unique_id.clone());
         for host in self.list.iter().filter(|h| h.id == id) {
+            host.internet_polls.cancel();
             host.hub_persist_epoch
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             if let Some(dir) = self.store_dir.as_deref()
@@ -737,6 +775,7 @@ impl Hosts {
                 hub_cache::clear_host_cache(dir, &host.record.unique_id);
             }
         }
+        self.fail_pending_pair(id, PAIR_UNVERIFIED);
         self.list.retain(|h| h.id != id);
         self.link_claims.remove(&id);
         self.merged_into.retain(|&k, &mut v| k != id && v != id);
@@ -757,6 +796,25 @@ impl Hosts {
             id = next;
         }
         id
+    }
+
+    /// The poll of a PC added by a listed one's address is over. One that answered is a PC of its
+    /// own by now, or was merged into its record. With no answer it can only mean the listed PC.
+    /// True when the saved hosts changed.
+    pub(super) fn settle_added(&mut self, id: u64, answered: bool) -> bool {
+        let Some(known) = self.get_mut(id).and_then(|h| h.instead_of.take()) else {
+            return false;
+        };
+        if answered || self.get(known).is_none() {
+            return true;
+        }
+        self.remove(id);
+        self.record_merge(id, known);
+        if let Some(host) = self.get_mut(known) {
+            host.record.manual = true;
+        }
+        self.poll_one(known);
+        true
     }
 
     /// Records that `gone` was merged into `keep`, updating any transitive chain.

@@ -1,2 +1,2 @@
 ## en
-- In separate-player mode, Android TV remotes that advertise gamepad buttons alongside TV controls now wait for a gamepad button press before taking a player slot.
+- On Android TV with separate players, a remote that also calls itself a gamepad waits for a gamepad button before it takes a player slot.

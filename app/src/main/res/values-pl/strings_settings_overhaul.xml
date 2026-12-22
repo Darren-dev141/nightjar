@@ -8,7 +8,6 @@
     <string name="settings_show_details">Pokaż szczegóły</string>
     <string name="settings_hide_details">Ukryj szczegóły</string>
     <string name="settings_essentials">Podstawowe</string>
-    <string name="settings_blanket_defaults">Ustawienia domyślne</string>
     <string name="settings_defaults_scope">Dotyczy wszystkich komputerów i gier, chyba że ustawisz inaczej</string>
     <string name="settings_customize">Dostosuj dla komputera lub gry</string>
     <string name="settings_only_changes">Tylko zmienione tu ustawienia zastępują wartości domyślne.</string>

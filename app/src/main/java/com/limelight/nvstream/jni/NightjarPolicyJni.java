@@ -63,6 +63,15 @@ public final class NightjarPolicyJni {
     public static native void pyroAbrApplied(long handle, int requestedKbps, int appliedKbps, long nowMs);
     public static native void pyroAbrSuspend(long handle);
 
+    // LossWindow and the overlay's mark
+    public static native long lossWindowCreate();
+    public static native void lossWindowDestroy(long handle);
+    public static native float lossWindowJudge(long handle, int sent, int lost, float percent);
+    public static native int overlayUnshownTicks(int before, float shownFps, float receivedFps);
+    public static native int overlayHealth(float shownFps, float receivedFps, float refreshHz,
+                                           float networkMs, float lossPercent, float decodeMs,
+                                           int unshownTicks);
+
     // AdaptiveQualityController
     public static native double qualityDecodeBudgetMs(int fps);
     public static native long qualityCreate(int modeOrdinal, int width, int height, int fps,
@@ -201,6 +210,7 @@ public final class NightjarPolicyJni {
     public static native boolean recoveryTransientTermination(int code);
     public static native boolean recoveryTransportTermination(int code);
     public static native boolean recoveryTransientStartup(String stage, int portFlags, int error);
+    public static native boolean recoveryHostStillClosing(int code, String message);
     public static native boolean recoveryReconnectsAtOnce(boolean cannotContinue, boolean metered, boolean mobileAllowed,
                                                           boolean autoReconnect, int networkGraceMs);
     public static native String recoveryGaveUpCause(String lastFailure, String unreachable);

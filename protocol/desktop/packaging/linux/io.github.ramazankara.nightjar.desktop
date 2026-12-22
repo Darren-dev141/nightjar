@@ -10,6 +10,6 @@ MimeType=x-scheme-handler/rubylight;
 Icon=io.github.ramazankara.nightjar
 Terminal=false
 Categories=Game;Network;RemoteAccess;
-Keywords=moonlight;streaming;remote;gamestream;sunshine;
+Keywords=streaming;remote;play;gaming;controller;handheld;
 StartupNotify=true
 StartupWMClass=io.github.ramazankara.nightjar

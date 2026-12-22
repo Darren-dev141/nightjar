@@ -115,7 +115,7 @@ public class SettingsPanesTest {
             assertTrue(screen.getFragmentManager().findFragmentById(R.id.settings_sections)
                     instanceof StreamSettings.RootFragment);
             assertEquals("essentials", shownSection(screen));
-            assertEquals(screen.getString(R.string.settings_blanket_defaults), screen.getTitle().toString());
+            assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
             assertNull("the selected tab names the page", ((com.google.android.material.appbar.MaterialToolbar)
                     screen.findViewById(R.id.settings_toolbar)).getTitle());
             assertEquals(View.VISIBLE, screen.findViewById(R.id.shell_bar).getVisibility());
@@ -456,7 +456,7 @@ public class SettingsPanesTest {
             assertNull("one pane", screen.findViewById(R.id.settings_sections));
             assertNull("the pane of the wide layout is gone", screen.getFragmentManager().findFragmentById(R.id.settings_sections));
             assertEquals("essentials", shownSection(screen));
-            assertEquals(screen.getString(R.string.settings_blanket_defaults), screen.getTitle().toString());
+            assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
         } finally { phone.pause().stop().destroy(); }
     }
 

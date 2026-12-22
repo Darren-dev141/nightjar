@@ -38,6 +38,7 @@ public class AndroidAudioDirectTest {
         int directWriteCalls;
         int directFramesWritten;
         int shortWriteCalls;
+        short[] lastRetrySamples;
         int copyHeadCalls;
         int submitCalls;
         int arraySubmitCalls;
@@ -46,6 +47,7 @@ public class AndroidAudioDirectTest {
         int nativeGainCalls;
         long lastNativeGainHandle;
         float lastNativeGain = -1.0f;
+        float lastSubmitGain = -1.0f;
         final java.util.List<Float> nativeGainHistory = new java.util.ArrayList<>();
         String reopenReason;
         String fallbackReason;
@@ -116,8 +118,9 @@ public class AndroidAudioDirectTest {
 
         @Override long submitDirectNativeAudio(long handle, long pcmPtr, int frames, int pendingMs,
                                                int reserveFrames, int lateBoundMs, int trimAfterMs,
-                                               boolean wantEchoMs, boolean needsFallback) {
+                                               boolean wantEchoMs, boolean needsFallback, float gain) {
             submitCalls++;
+            lastSubmitGain = gain;
             lastHandle = handle;
             lastPcmPtr = pcmPtr;
             lastFrames = frames;
@@ -177,6 +180,7 @@ public class AndroidAudioDirectTest {
 
         @Override int writeNativeAudio(short[] audioData, int length) {
             shortWriteCalls++;
+            lastRetrySamples = java.util.Arrays.copyOf(audioData, length);
             return NATIVE_WRITE_DONE;
         }
 
@@ -271,7 +275,7 @@ public class AndroidAudioDirectTest {
     }
 
     @Test
-    public void localVolumeAndMuteBypassDirectOnlyWhenAttenuatedAndScaleCleanly() {
+    public void localVolumeAndMuteUseDirectAtSteadyGainAndRampOnChanges() {
         DirectHarness renderer = new DirectHarness();
         renderer.configureAAudioStereo();
 
@@ -296,6 +300,8 @@ public class AndroidAudioDirectTest {
         assertEquals(10000, renderer.lastArraySamples[479]);
         // Caller's input PCM buffer stays unmutated.
         assertEquals(20000, pcm[479]);
+        assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
+        assertEquals(0.5f, renderer.lastSubmitGain, 0.0f);
 
         // Muting ramps to silence (0), then sustained mute writes all zeros.
         renderer.setLocalMuted(true);
@@ -309,6 +315,9 @@ public class AndroidAudioDirectTest {
             assertEquals("Sustained mute must output silence", 0, renderer.lastArraySamples[i]);
         }
 
+        assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
+        assertEquals(0.0f, renderer.lastSubmitGain, 0.0f);
+
         // Restoring 100% unmuted ramps up over one packet, then returns immediately to direct AAudio.
         renderer.setLocalMuted(false);
         renderer.setLocalVolume(1.0f);
@@ -318,7 +327,8 @@ public class AndroidAudioDirectTest {
         assertEquals(20000, renderer.lastArraySamples[479]);
         assertEquals("Direct AAudio resumes once ramp reaches unity",
                 1, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
-        assertEquals(2, renderer.submitCalls);
+        assertEquals(1.0f, renderer.lastSubmitGain, 0.0f);
+        assertEquals(4, renderer.submitCalls);
         ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
     }
 
@@ -431,6 +441,26 @@ public class AndroidAudioDirectTest {
         assertEquals(Long.valueOf(1), ReflectionHelpers.<Long>getField(failing, "droppedWrites"));
         ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
         ReflectionHelpers.setField(failing, "nativeAudio", 0L);
+    }
+
+    @Test
+    public void stalledAttenuatedDirectPacketRetriesAtTheSameGainAfterReopen() {
+        DirectHarness renderer = new DirectHarness();
+        renderer.configureAAudioStereo();
+        renderer.setLocalVolume(0.5f);
+        renderer.playDecodedAudio(new short[480], 480, 0); // Finish the volume ramp.
+        renderer.directPcm = new short[]{5, -5, Short.MAX_VALUE, Short.MIN_VALUE};
+        renderer.packedResult = pack(NATIVE_DIRECT_STALLED, 480, 0);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, renderer.directPcm.length, 5));
+        }
+        assertEquals(0.5f, renderer.lastSubmitGain, 0.0f);
+        assertEquals(1, renderer.reopenCalls);
+        assertEquals(0, renderer.directWriteCalls);
+        assertEquals(1, renderer.shortWriteCalls);
+        assertArrayEquals(new short[]{3, -2, 16384, -16384}, renderer.lastRetrySamples);
+        assertArrayEquals(new short[]{5, -5, Short.MAX_VALUE, Short.MIN_VALUE}, renderer.directPcm);
+        ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
     }
 
     @Test

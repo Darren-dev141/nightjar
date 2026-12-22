@@ -1,4 +1,5 @@
 #pragma once
+// Moonlight-X (see SOURCE), modified 2026-12-21 for RamazanKara/Rubylight to track stable vsync runs.
 
 #include <algorithm>
 #include <cstddef>
@@ -474,6 +475,8 @@ private:
     };
     std::deque<VsyncSample> vsyncs_;
     std::deque<int64_t> recentVsyncDeltas_;
+    int64_t deltaModeNs_ = 0;
+    size_t consecutiveInMode_ = 0;
     // Confirmation uses the first mode, independent of the live clock fit.
     // Zero tolerance means the OS has already supplied the mode.
     int64_t inferredToleranceNs_ = 0;

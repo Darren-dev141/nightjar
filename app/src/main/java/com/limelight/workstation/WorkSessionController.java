@@ -183,7 +183,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private volatile long presentedRevision;
     private boolean videoRequested;
     private boolean videoBound;
-    private boolean videoHostStopped;
+    private volatile boolean videoHostStopped;
     private boolean inputRequested;
     private boolean inputHostStopped;
     private boolean inputHostRefused;
@@ -198,7 +198,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private boolean lastGrantedClipboardWrite;
     private boolean lastGrantedClipboardFilesRead;
     private boolean lastGrantedClipboardFilesWrite;
-    private boolean playbackHostStopped;
+    private volatile boolean playbackHostStopped;
     private boolean clipboardHostStopped;
     private int clipboardStopRebindAttempts;
     /** Main-thread local copy epoch captured by drain callbacks; any newer explicit copy invalidates them. */
@@ -2969,7 +2969,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     }
 
     private void drainPollEvents() {
-        handleSinglePollEvent(bridge.lastPollEvent(), bridge.lastPollService());
+        observePollEvent(bridge.lastPollEvent(), null);
         if (bridge.lastRequestKeyframe()) {
             requestKeyframe();
         }
@@ -2981,7 +2981,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 break;
             }
             if (nextEvent == null || "none".equals(nextEvent)) break;
-            handleSinglePollEvent(nextEvent, bridge.lastPollService());
+            observePollEvent(nextEvent, null);
             if (bridge.lastRequestKeyframe()) {
                 requestKeyframe();
             }
@@ -2989,12 +2989,31 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
     }
 
-    private void handleSinglePollEvent(@Nullable String event, @Nullable String service) {
-        if (event == null || "none".equals(event)) return;
+    private void observePollEvent(@Nullable String event, @Nullable List<String[]> deferred) {
+        if (event == null || "none".equals(event) || "video".equals(event)) return;
+        String service = bridge.lastPollService();
+        // Native revocation clears its queues, but the codec and AudioTrack can still
+        // own pending output. Retire that output before this or any later poll drains
+        // it. A delayed UI callback must never clear a newly enabled sink.
+        if ("stopped".equals(event) || "refused".equals(event)) {
+            if ("video".equals(service)) {
+                videoHostStopped = true;
+                videoDecoder.clear();
+            } else if ("playback".equals(service)) {
+                playbackHostStopped = true;
+                audioPlayer.clear();
+            }
+        } else if ("video_bound".equals(event)) {
+            videoHostStopped = false;
+        }
+        if (deferred == null) handleSinglePollEvent(event, service);
+        else deferred.add(new String[]{event, service});
+    }
+
+    private void handleSinglePollEvent(@NonNull String event, @Nullable String service) {
         if ("video_bound".equals(event)) {
             videoRequested = true;
             videoBound = true;
-            videoHostStopped = false;
             // Installing a new VideoLease retires prior input/playback/clipboard consents on host.
             inputRequested = false;
             inputHostStopped = false;
@@ -3041,8 +3060,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if ((isStopped || isRefused) && "video".equals(service)) {
             videoRequested = false;
             videoBound = false;
-            videoHostStopped = true;
-            videoDecoder.clear();
             if (pendingPresentationIdentity != null && pendingPresentationTarget != null) {
                 WorkHostState.AttachmentIdentity identity = pendingPresentationIdentity;
                 pendingPresentationIdentity = null;
@@ -3068,11 +3085,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
             microphoneRequested = false;
             microphoneHostStopped = true;
             stopMicrophoneCapture();
-        }
-        if ((isStopped || isRefused) && "playback".equals(service)) {
-            audioPlayer.clear();
-            playbackRequested = false;
-            playbackHostStopped = true;
         }
         if ((isStopped || isRefused) && "clipboard".equals(service)) {
             clipboardBridge.detach();
@@ -3138,6 +3150,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
         // 3. Playback audio.
         boolean playback = attached && !inputReleased
                 && state.grants().hasPeripheral("playback");
+        // Consume a stop or refusal on the UI thread before a grant refresh
+        // clears its latch. A delayed poll callback must not retire a fresh begin.
+        if (playbackHostStopped) playbackRequested = false;
         if (playback != lastGrantedPlayback) {
             playbackHostStopped = false;
             lastGrantedPlayback = playback;
@@ -3150,7 +3165,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
             playbackRequested = false;
         } else if (playbackHostStopped) {
             audioPlayer.setPlaybackEnabled(false);
-            playbackRequested = false;
         } else {
             audioPlayer.setPlaybackEnabled(true);
             if (!playbackRequested && !bridge.isNegotiationInFlight()) {
@@ -3338,6 +3352,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private void drainLiveMedia() {
         if (!bridge.isConnected() || released || paused) return;
         for (int i = 0; i < MAX_VIDEO_FRAMES_PER_POLL; i++) {
+            if (!videoHostStopped && !videoDecoder.acceptsFrame(System.nanoTime())) break;
             WorkVideoDecoder.Frame frame;
             try {
                 frame = bridge.pollVideoFrame();
@@ -3345,10 +3360,11 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 break;
             }
             if (frame == null) break;
-            videoDecoder.decode(frame);
+            if (videoHostStopped) frame.wipe();
+            else videoDecoder.decode(frame);
         }
-        // Always pump pending decoded output even when no new input frame arrived this tick.
-        videoDecoder.drainOutput();
+        // A live decoder may have output even without a new input frame.
+        if (!videoHostStopped) videoDecoder.drainOutput();
         for (int i = 0; i < MAX_AUDIO_BLOCKS_PER_POLL; i++) {
             WorkSessionBridge.AudioBlock block;
             try {
@@ -3358,14 +3374,16 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
             if (block == null) break;
             try {
-                audioPlayer.playBlock(block.samples, 0, block.samples.length,
-                        block.deadlineNanos);
+                if (!playbackHostStopped) {
+                    audioPlayer.playBlock(block.samples, 0, block.samples.length,
+                            block.deadlineNanos);
+                }
             } finally {
                 java.util.Arrays.fill(block.samples, (short) 0);
             }
         }
         // Retry a partially accepted final block even when native poll returned no new audio.
-        audioPlayer.retryPending();
+        if (!playbackHostStopped) audioPlayer.retryPending();
         final WorkHostState.AttachmentIdentity clipIdentity = state.currentAttachmentIdentity();
         final long textFenceBefore = localClipboardFence;
         WorkSessionBridge.ClipboardText incoming;
@@ -3596,13 +3614,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
         surfaces = polled == null ? Collections.<WorkSessionBridge.Surface>emptyList()
                 : Collections.unmodifiableList(polled);
-        // Drain high-frequency video & audio off the Android main thread.
-        drainLiveMedia();
         final java.util.ArrayList<String[]> events = new java.util.ArrayList<>();
-        String first = bridge.lastPollEvent();
-        if (first != null && !"none".equals(first)) {
-            events.add(new String[]{first, bridge.lastPollService()});
-        }
+        observePollEvent(bridge.lastPollEvent(), events);
         boolean needKeyframe = bridge.lastRequestKeyframe();
         for (int i = 0; i < MAX_EVENTS_PER_POLL; i++) {
             String nextEvent;
@@ -3612,10 +3625,15 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 break;
             }
             if (nextEvent == null || "none".equals(nextEvent)) break;
-            events.add(new String[]{nextEvent, bridge.lastPollService()});
+            observePollEvent(nextEvent, events);
+            // A new video starts with a keyframe: a request for the one before it would restart it.
+            if ("video_bound".equals(nextEvent)) needKeyframe = false;
             if (bridge.lastRequestKeyframe()) needKeyframe = true;
             if ("connection_lost".equals(nextEvent) || !bridge.isConnected()) break;
         }
+        // Drain after the bounded transport burst so a frame completed by any of these
+        // records need not wait for the next poll. Disconnects clear the native queues.
+        drainLiveMedia();
         if (needKeyframe && bridge.isConnected()) {
             bridge.controlChannel("{\"op\":\"request_keyframe\"}");
         }

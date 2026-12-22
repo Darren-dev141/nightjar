@@ -807,6 +807,14 @@ impl Host<'_> {
                         });
                     });
                 }
+                if rate_change || controls.size_editor {
+                    menu_style::note(
+                        ui,
+                        tr(
+                            "The bitrate, frame rate and size you set here are for this session only.",
+                        ),
+                    );
+                }
             });
         }
         if apply {

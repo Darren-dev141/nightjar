@@ -8,6 +8,7 @@ use super::super::vk_decode::plane0_bytes_per_sample;
 use super::*;
 use crate::latency_bench::HEVC_CLIP;
 use crate::native_decode::HevcParser;
+use crate::native_decode::types::SliceKind;
 
 fn clip_samples() -> Vec<Vec<u8>> {
     crate::mp4::read(HEVC_CLIP).unwrap().samples
@@ -469,8 +470,13 @@ fn session_extent_rounds_up_to_granularity_and_checks_the_probed_range() {
     );
     // DPB need vs probed slots/active, under the 60-slot session cap.
     assert_eq!(dpb_need_refusal(6, 16, 6), None);
+    assert_eq!(
+        dpb_need_refusal(16, 17, 15),
+        None,
+        "the picture being decoded is one of them and no reference (RADV: 15)"
+    );
     assert!(
-        dpb_need_refusal(7, 16, 6).is_some(),
+        dpb_need_refusal(8, 16, 6).is_some(),
         "active limit exceeded"
     );
     assert!(dpb_need_refusal(7, 6, 16).is_some(), "slot limit exceeded");
@@ -955,7 +961,7 @@ fn predicted_slice_rps_bits_and_ref_delta_count_count_from_mirror_flags() {
     info.params.num_short_term_ref_pic_sets = 1;
     info.curr_rps_idx = 1;
     info.short_term_ref_pic_set = synthetic_predicted_set();
-    let std_pic = build_std_picture_info(&info, &dpb).unwrap();
+    let std_pic = std_picture(&info, &dpb);
     // inter(1) + ue(delta_idx 0)(1) + sign(1) + ue(abs_delta 0)(1), then
     // per ref position: unused entries cost 2 bits, the used one costs 1:
     // 4 + 2 + 1 + 2 + 2 = 11.
@@ -1009,7 +1015,13 @@ fn poc_info(poc: i32, is_idr: bool, neg: &[i32], pos: &[i32]) -> HevcPictureInfo
     info.used_by_curr_pic_lt.clear();
     info.delta_poc_msb_present_flag.clear();
     info.delta_poc_msb_cycle_lt.clear();
+    info.read_every_reference();
     info
+}
+
+/// The std info `decode_picture` builds for `info` with `dpb` as it is.
+fn std_picture(info: &HevcPictureInfo, dpb: &HevcPocDpb) -> StdVideoDecodeH265PictureInfo {
+    build_std_picture_info(info, &dpb.resolve(info).unwrap()).unwrap()
 }
 
 #[test]
@@ -1147,7 +1159,7 @@ fn sps_long_term_entries_resolve_and_build_the_std_set() {
         "SPS-indexed entries derive POCs through lt_idx_sps order"
     );
     assert!(refs.iter().all(|reference| reference.long_term));
-    let std_pic = build_std_picture_info(&info, &dpb).unwrap();
+    let std_pic = std_picture(&info, &dpb);
     assert_eq!(
         std_pic.RefPicSetLtCurr,
         [slot4 as u8, slot0 as u8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF],
@@ -1230,7 +1242,7 @@ fn poc_table_does_not_guess_a_cycle_for_a_long_term_picture() {
     info.delta_poc_msb_present_flag = vec![false];
     // POC 0 is the only matching retained picture even after half a cycle.
     assert_eq!(dpb.resolve(&info).unwrap()[0].slot, anchor);
-    let picture = build_std_picture_info(&info, &dpb).unwrap();
+    let picture = std_picture(&info, &dpb);
     assert_eq!(picture.RefPicSetLtCurr[0], anchor as u8);
 
     // An explicit out-of-range cycle must not wrap or silently alias POC 0.
@@ -1238,10 +1250,6 @@ fn poc_table_does_not_guess_a_cycle_for_a_long_term_picture() {
     info.delta_poc_msb_cycle_lt = vec![1 << 24];
     assert!(matches!(
         dpb.resolve(&info),
-        Err(VkHevcDecodeError::BadParams(_))
-    ));
-    assert!(matches!(
-        build_std_picture_info(&info, &dpb),
         Err(VkHevcDecodeError::BadParams(_))
     ));
     info.used_by_curr_pic_lt[0] = false;
@@ -1304,7 +1312,7 @@ fn poc_table_keeps_a_recovery_picture_across_multiple_poc_cycles() {
         if poc == 769 {
             assert_eq!(refs[1].slot, anchor);
             assert_ne!(refs[0].slot, anchor);
-            let picture = build_std_picture_info(&info, &dpb).unwrap();
+            let picture = std_picture(&info, &dpb);
             assert_eq!(picture.RefPicSetLtCurr[0], anchor as u8);
         } else {
             assert_eq!(refs.len(), 1);
@@ -1326,6 +1334,50 @@ fn poc_table_dead_unused_refs_need_no_slot() {
     let refs = dpb.resolve(&info).unwrap();
     assert_eq!(refs.len(), 1);
     assert_eq!(refs[0].poc, 0);
+}
+
+/// The driver counts through the reference picture set, so a lost picture keeps its place.
+#[test]
+fn a_lost_reference_no_slice_reads_does_not_stop_the_picture() {
+    let mut dpb = HevcPocDpb::new(4);
+    for info in [poc_info(0, true, &[], &[]), poc_info(1, false, &[-1], &[])] {
+        dpb.apply(&info, &dpb.resolve(&info).unwrap()).unwrap();
+    }
+    // Pictures 2 to 4 never came. The host repairs from picture 1, second in the set.
+    let mut repair = poc_info(5, false, &[-1, -4], &[]);
+    assert_eq!(
+        dpb.resolve(&repair),
+        Err(VkHevcDecodeError::MissingReference(4)),
+        "a slice that reads the whole set needs picture 4"
+    );
+    repair.edit_slice(|header| header.num_ref_idx_l0_active_minus1 = 0);
+    assert_eq!(
+        dpb.resolve(&repair),
+        Err(VkHevcDecodeError::MissingReference(4)),
+        "the first entry of the set is the default"
+    );
+    repair.edit_slice(|header| {
+        let lists = &mut header.ref_pic_list_modification;
+        lists.ref_pic_list_modification_flag_l0 = true;
+        lists.list_entry_l0 = vec![1];
+    });
+    let refs = dpb.resolve(&repair).unwrap();
+    let kept = dpb.slot_of(1).unwrap();
+    assert_eq!(
+        refs.iter().map(|r| r.slot).collect::<Vec<_>>(),
+        [kept, kept]
+    );
+    let picture = build_std_picture_info(&repair, &refs).unwrap();
+    assert_eq!(
+        picture.RefPicSetStCurrBefore[..3],
+        [kept as u8, kept as u8, 0xFF]
+    );
+    assert_eq!(dedup_references(&refs).len(), 1, "bound once");
+    // An intra picture reads none of them, even when all are gone.
+    let mut intra = poc_info(9, false, &[-1, -2], &[]);
+    intra.edit_slice(|header| header.slice_type = SliceKind::I);
+    assert!(dpb.resolve(&intra).unwrap().is_empty());
+    assert_eq!(std_picture(&intra, &dpb).RefPicSetStCurrBefore, [0xFF; 8]);
 }
 
 #[test]
@@ -1363,7 +1415,7 @@ fn clip_std_ref_sets_point_at_the_referenced_slots() {
         let refs = dpb
             .resolve(&info)
             .unwrap_or_else(|e| panic!("AU {index} poc {} must resolve: {e}", info.poc));
-        let std_pic = build_std_picture_info(&info, &dpb)
+        let std_pic = build_std_picture_info(&info, &refs)
             .unwrap_or_else(|e| panic!("AU {index} poc {} must build: {e}", info.poc));
         let set = &info.short_term_ref_pic_set;
         let used_pocs = |deltas: &[i32], used: &[bool]| -> Vec<i32> {
@@ -1476,7 +1528,7 @@ fn std_ref_sets_compact_used_entries_in_signalled_order() {
     let mut b_pic = poc_info(3, false, &[-1, -3], &[1, 2]);
     b_pic.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true, false];
     b_pic.short_term_ref_pic_set.used_by_curr_pic_s1 = vec![false, true];
-    let std_pic = build_std_picture_info(&b_pic, &dpb).unwrap();
+    let std_pic = std_picture(&b_pic, &dpb);
     assert_eq!(
         std_pic.RefPicSetStCurrBefore,
         [1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF],
@@ -1495,7 +1547,7 @@ fn std_ref_sets_compact_used_entries_in_signalled_order() {
     lt_pic.used_by_curr_pic_lt = vec![false, true];
     lt_pic.delta_poc_msb_present_flag = vec![false, false];
     lt_pic.delta_poc_msb_cycle_lt = vec![0, 0];
-    let std_pic = build_std_picture_info(&lt_pic, &dpb).unwrap();
+    let std_pic = std_picture(&lt_pic, &dpb);
     assert_eq!(
         std_pic.RefPicSetLtCurr,
         [2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF],
@@ -1552,14 +1604,14 @@ fn std_picture_info_carries_slot_indices_and_bit_count() {
         set.used_by_curr_pic_s0,
         set.used_by_curr_pic_s1,
         info.used_by_curr_pic_lt,
-        info.slice_type,
+        info.slices[0].header.slice_type,
     );
     // AU1 references the AU0 IDR, so seed the DPB with it first (the
     // pre-apply state `decode_picture` builds the std info against).
     let mut dpb = HevcPocDpb::new(3);
     let idr_refs = dpb.resolve(&idr).unwrap();
     dpb.apply(&idr, &idr_refs).unwrap();
-    let std_pic = build_std_picture_info(&info, &dpb).unwrap();
+    let std_pic = std_picture(&info, &dpb);
     assert_eq!(std_pic.PicOrderCntVal, info.poc);
     // Not the current set's delta count: FFmpeg sends the referenced
     // SPS set's count only for a slice-signalled inter-predicted set,
@@ -1640,7 +1692,7 @@ fn inter_predicted_slice_rps_without_mirror_flags_refuses_at_picture_info_stage(
     info.short_term_ref_pic_set
         .inter_ref_pic_set_prediction_flag = true;
     assert!(matches!(
-        build_std_picture_info(&info, &HevcPocDpb::new(3)),
+        build_std_picture_info(&info, &[]),
         Err(VkHevcDecodeError::BadParams(_))
     ));
 }
@@ -1742,7 +1794,7 @@ fn idr_picture_counts_no_st_ref_pic_set_bits() {
     info.short_term_ref_pic_set_sps_flag = false;
     info.short_term_ref_pic_set
         .inter_ref_pic_set_prediction_flag = false;
-    let std_pic = build_std_picture_info(&info, &HevcPocDpb::new(3)).unwrap();
+    let std_pic = build_std_picture_info(&info, &[]).unwrap();
     assert_eq!(
         std_pic.NumBitsForSTRefPicSetInSlice, 0,
         "IDR signals no st_ref_pic_set syntax"
@@ -1777,12 +1829,12 @@ fn explicit_slice_rps_includes_inter_prediction_bit_when_sps_has_rps() {
 
     let mut info = poc_info(1, false, &[-1], &[]);
     info.params.num_short_term_ref_pic_sets = 0;
-    let without_sps = build_std_picture_info(&info, &dpb).unwrap();
+    let without_sps = std_picture(&info, &dpb);
     // No SPS RPS: no inter_ref_pic_set_prediction_flag bit -> ue(1)+ue(0)+ue(0)+1 = 6 bits.
     assert_eq!(without_sps.NumBitsForSTRefPicSetInSlice, 6);
 
     info.params.num_short_term_ref_pic_sets = 1;
-    let with_sps = build_std_picture_info(&info, &dpb).unwrap();
+    let with_sps = std_picture(&info, &dpb);
     // SPS has >= 1 RPS: st_ref_pic_set(stRpsIdx != 0) starts with 1-bit inter flag -> 7 bits.
     assert_eq!(with_sps.NumBitsForSTRefPicSetInSlice, 7);
 }
@@ -1812,8 +1864,8 @@ fn dedup_references_merges_long_term_on_duplicate_slots() {
         },
     ];
     assert_eq!(
-        dedup_references(&refs),
-        vec![
+        dedup_references(&refs).as_slice(),
+        [
             PocRef {
                 slot: 2,
                 poc: 0,

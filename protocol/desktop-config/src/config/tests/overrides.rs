@@ -491,10 +491,12 @@ fn home_view_keeps_the_rows_per_store_until_chosen_and_reads_back() {
 fn ui_state_beside_the_settings_reads_back_and_defaults_closed() {
     let old: Settings = serde_json::from_str(r#"{"fps":60}"#).unwrap();
     assert!(!old.settings_more_open && old.setup_card_host.is_none() && !old.setup_card_seen);
+    assert!(!old.control_center_opened);
     let set = Settings {
         settings_more_open: true,
         setup_card_host: Some(42),
         setup_card_seen: true,
+        control_center_opened: true,
         ..Default::default()
     };
     let json = serde_json::to_value(&set).unwrap();
@@ -530,6 +532,7 @@ fn ui_state_beside_the_settings_reads_back_and_defaults_closed() {
         ),
         (120, true, Some(42), true)
     );
+    assert!(applied.control_center_opened);
 }
 
 #[test]

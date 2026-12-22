@@ -29,14 +29,28 @@ final class GameTerminationFlow {
         return game.prefConfig == null || game.prefConfig.conntestAuto;
     }
 
+    /**
+     * The PC's HTTP port, which its stream's ports are counted from: the one it names itself, as a router may forward
+     * another port to it. Until it answered, the one dialled.
+     */
+    static int httpPort(Game game) {
+        com.limelight.nvstream.http.ComputerDetails pc = game.conn == null ? null : game.conn.getHostDetails();
+        if (pc != null && pc.externalPort != 0) return pc.externalPort;
+        return game.getIntent().getIntExtra(Game.EXTRA_PORT, com.limelight.nvstream.http.NvHTTP.DEFAULT_HTTP_PORT);
+    }
+
     static void stageFailed(Game game, GameConnection conn, final String stage,
             final int portFlags, final int errorCode) {
         LimeLog.info("Stream failed");
         conn.streamFailed = true;
         final boolean packedRefused = NightjarSessionJni.isPacked444Refused(errorCode);
         final boolean transientRecoveryFailure = !packedRefused && game.streamRecovery.isRecoveryAttempt()
-                && NightjarPolicyJni.recoveryTransientStartup(stage, portFlags, errorCode);
-        final int portTestResult = portFlags == 0 || transientRecoveryFailure || packedRefused
+                && (NightjarPolicyJni.recoveryTransientStartup(stage, portFlags, errorCode)
+                        || (game.conn != null && game.conn.wasRefusedWhileClosing()));
+        // Something answered at the PC's address, so no port is in question.
+        final boolean anotherPc = game.conn != null
+                && game.conn.getStartupFailureMessage() == R.string.pc_another_answers;
+        final int portTestResult = portFlags == 0 || anotherPc || transientRecoveryFailure || packedRefused
                 || !conntestAuto(game)
                 ? MoonBridge.ML_TEST_RESULT_INCONCLUSIVE
                 : MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
@@ -80,23 +94,23 @@ final class GameTerminationFlow {
             if (!game.displayedFailureDialog && game.foreground && !game.isFinishing()) {
                 game.displayedFailureDialog = true;
                 LimeLog.severe(stage + " failed: " + errorCode);
-                if (stage.contains("video") && game.videoSurface != null && game.videoSurface.isValid()) {
-                    // A failure-dialog path: forced past the alert cooldown, so the decoder
-                    // failure is never swallowed by the same text shown moments earlier.
-                    game.messages.alertForce(game.getResources().getText(R.string.video_decoder_init_failed), Toast.LENGTH_LONG);
-                }
                 DecoderSetupFailure decoderFailure = game.decoderRenderer == null ? null : game.decoderRenderer.getSetupFailure();
                 int failureKind = NightjarSessionJni.classifyStartupFailure(
                         decoderFailure != null, stage, game.connectionErrorMessage != null, errorCode);
-                boolean decoderFailed = failureKind == 0;
-                String dialogText = Game.startupFailureText(
-                        game, decoderFailure, stage, game.connectionErrorMessage, errorCode);
+                boolean decoderFailed = failureKind == NightjarSessionJni.STARTUP_DECODER_FAILURE;
+                // Only a blocked or unreachable PC leaves its ports in question. One that says why it gave up was reached.
+                boolean blocked = failureKind == NightjarSessionJni.STARTUP_STREAM_BLOCKED && hostRefusal == null;
+                boolean portsInQuestion = blocked || failureKind == NightjarSessionJni.STARTUP_CONNECTION_FAILED
+                        || failureKind == NightjarSessionJni.STARTUP_CONNECTION_MESSAGE;
+                String dialogText = failureKind == NightjarSessionJni.STARTUP_STREAM_BLOCKED && !blocked
+                        ? game.getString(R.string.startup_not_started, Game.errorCodeText(errorCode))
+                        : Game.startupFailureText(game, decoderFailure, stage, game.connectionErrorMessage, errorCode);
                 if (hostRefusal != null && !decoderFailed) {
                     dialogText += "\n\n" + game.getResources().getString(R.string.host_failure_reason, hostRefusal);
                 }
-                if (portFlags != 0 && !decoderFailed) {
+                if (portFlags != 0 && portsInQuestion && !anotherPc) {
                     dialogText += "\n\n" + game.getResources().getString(R.string.check_ports_msg) + "\n"
-                            + MoonBridge.stringifyPortFlags(portFlags, "\n");
+                            + MoonBridge.stringifyPortFlags(portFlags, "\n", httpPort(game));
                 }
                 if (portTestResult != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTestResult != 0) {
                     dialogText += "\n\n" + game.getResources().getString(R.string.nettest_text_blocked);
@@ -130,7 +144,7 @@ final class GameTerminationFlow {
                 && hostLoss.afterGoodbye() == HostLossWatch.GOODBYE_GONE;
         final boolean endedSession = !hostGone && !exitRequested && game.connected
                 && NightjarPolicyJni.recoveryTransportTermination(reportedErrorCode)
-                && game.conn != null && game.conn.hasEndedSession();
+                && game.conn != null && game.conn.hasEndedSession(game.streamRecovery.recoversAutomatically());
         if (endedSession) LimeLog.info("Connection terminated: the PC ended the previous session");
 
         boolean autoReconnect = game.prefConfig != null && game.prefConfig.autoReconnect;
@@ -206,13 +220,13 @@ final class GameTerminationFlow {
     // The key terminationMessage renders for a code. Android's code space is not the shared
     // classifier's, so the codes this app and its Rust engine actually emit are read first,
     // as desktop's termination_text does for -1: nightjar-core reports a lost connection as
-    // -1 (termination::DISCONNECTED, also FAILED), and this app's Java emitters report their
-    // own failures under MoonBridge.CLIENT_ERROR_* (the Vulkan renderer is -105 here, where
-    // the classifier reads -105 as Disconnected and -106 as VulkanRenderer). Every other
-    // code still delegates to the classifier (ML_ERROR_* -100..-104, decoder -107,
-    // host-gone -108, and the PC's own reasons).
+    // -1 (termination::DISCONNECTED, also FAILED) or the socket's errno, and this app's Java
+    // emitters report their own failures under MoonBridge.CLIENT_ERROR_* (the Vulkan renderer
+    // is -105 here, where the classifier reads -105 as Disconnected and -106 as
+    // VulkanRenderer). Every other code still delegates to the classifier (ML_ERROR_*
+    // -100..-104, decoder -107, host-gone -108, and the PC's own reasons).
     static String terminationKeyFor(int errorCode) {
-        if (errorCode == -1) return "disconnected";
+        if (NightjarPolicyJni.recoveryTransportTermination(errorCode)) return "disconnected";
         if (errorCode == MoonBridge.CLIENT_ERROR_VULKAN_RENDERER) return "vulkan_renderer";
         // -106 here is the packed-4:4:4 refusal (Java CLIENT_ERROR_PACKED_444_REFUSED and
         // nightjar-core's PACKED_444_REFUSED agree), never the classifier's VulkanRenderer:
@@ -255,8 +269,7 @@ final class GameTerminationFlow {
                                 ? R.string.decoder_failed_vulkan : R.string.decoder_failed,
                         reason != null ? reason : game.getResources().getString(R.string.vulkan_failure_unknown));
             default:
-                return game.getResources().getString(R.string.conn_terminated_msg) + "\n\n"
-                        + game.getResources().getString(R.string.error_code_prefix) + " " + Game.errorCodeText(errorCode);
+                return game.getResources().getString(R.string.stream_ended_by_pc_error, Game.errorCodeText(errorCode));
         }
     }
 
@@ -277,15 +290,16 @@ final class GameTerminationFlow {
             }
             if (errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
                 boolean portTestBlocked = portTestResult != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTestResult != 0;
-                String message = portTestBlocked
-                        ? game.getResources().getString(R.string.nettest_text_blocked)
-                        : terminationMessage(game, errorCode);
+                String message = terminationMessage(game, errorCode);
+                if (portTestBlocked) {
+                    message += "\n\n" + game.getResources().getString(R.string.nettest_text_blocked);
+                }
                 if (hostFailure != null) {
                     message += "\n\n" + game.getResources().getString(R.string.host_failure_reason, hostFailure);
                 }
                 if (portFlags != 0) {
                     message += "\n\n" + game.getResources().getString(R.string.check_ports_msg) + "\n"
-                            + MoonBridge.stringifyPortFlags(portFlags, "\n");
+                            + MoonBridge.stringifyPortFlags(portFlags, "\n", httpPort(game));
                 }
                 game.streamRecovery.lastFailureCause = message;
                 if (recoveryExhausted) message = game.streamRecovery.gaveUpText(message);
@@ -293,6 +307,8 @@ final class GameTerminationFlow {
                         && NetworkGrace.mayHaveGivenUp(game.prefConfig.networkGraceSeconds, errorCode);
                 boolean needsAction = game.stoppedStreamResumeIntent != null
                         || hostFailure != null
+                        // Its text names the setting to turn off.
+                        || errorCode == MoonBridge.CLIENT_ERROR_VULKAN_RENDERER
                         || NightjarPolicyJni.exitTerminationNeedsAction(
                                 errorCode, portTestBlocked, graceGaveUp, recoveryExhausted);
                 if (game.foreground && needsAction) {
@@ -302,12 +318,7 @@ final class GameTerminationFlow {
                     // messages (which keep a showing message past the screen going), warnings off
                     // or not, forced past the alert cooldown so the same text shown by an earlier
                     // retry alert does not swallow it.
-                    game.messages.alertForce(errorCode == MoonBridge.CLIENT_ERROR_HOST_GONE
-                                    ? game.getString(R.string.lost_connection)
-                                    : game.getString(errorCode == -1 ? R.string.lost_connection : R.string.conn_terminated_title) + "\n"
-                                            + game.getString(R.string.error_code_prefix) + " "
-                                            + Game.errorCodeText(errorCode),
-                            Toast.LENGTH_LONG);
+                    game.messages.alertForce(terminationMessage(game, errorCode), Toast.LENGTH_LONG);
                     game.finish();
                 } else if (game.stoppedStreamResumeIntent == null) {
                     game.finish();

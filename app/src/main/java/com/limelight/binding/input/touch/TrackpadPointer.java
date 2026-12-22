@@ -53,6 +53,12 @@ public final class TrackpadPointer {
     private long scheduledUpdateAt = -1L;
     private int lastCursorVisibility = -1;
     private boolean hostHasConfinement;
+    /**
+     * How long after a finger or a controller moved the PC's cursor its moves count as theirs: a slow round trip.
+     * They come back in single pixels, which must be followed and are no game putting its cursor back.
+     */
+    private static final long OTHER_POINTER_MS = 1000;
+    private long otherPointerUntilMs;
 
     private final Choreographer.FrameCallback momentumFrame = new Choreographer.FrameCallback() {
         @Override
@@ -239,7 +245,13 @@ public final class TrackpadPointer {
         syncCursor();
     }
 
+    /** A finger or a controller moves the PC's cursor beside the physical mouse (automatic mouse mode). */
+    public void noteOtherPointer() {
+        otherPointerUntilMs = SystemClock.uptimeMillis() + OTHER_POINTER_MS;
+    }
+
     public void moveBy(int dx, int dy) {
+        if (!touchLocalCursor) noteOtherPointer();
         if (touchLocalCursor) {
             moveLocalClamped(dx, dy);
         } else if (absoluteMouseMode && referenceWidth > 1 && referenceHeight > 1) {
@@ -336,6 +348,7 @@ public final class TrackpadPointer {
         if (automatic == null) return;
         hostHasConfinement = (flags & AutomaticMouse.CLIPPED) != 0;
         long now = SystemClock.uptimeMillis();
+        if (now < otherPointerUntilMs) flags |= AutomaticMouse.OTHER_POINTER;
         boolean local = AutomaticMouse.mode(decision) == AutomaticMouse.MODE_ABSOLUTE;
         long follow = automatic.state(now, flags, xNorm, yNorm, clipLeft, clipTop, clipRight, clipBottom,
                 local ? normalized(cursorX, referenceWidth) : -1, local ? normalized(cursorY, referenceHeight) : -1,

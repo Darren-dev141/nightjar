@@ -419,8 +419,18 @@ mod mmsg {
             let addrs: Box<[SockAddrStorage]> = std::iter::repeat_with(SockAddrStorage::zeroed)
                 .take(slots)
                 .collect();
-            let headers = vec![EMPTY_MMSG; slots].into_boxed_slice();
-            let iovecs = vec![EMPTY_IOVEC; slots].into_boxed_slice();
+            let mut headers = vec![EMPTY_MMSG; slots].into_boxed_slice();
+            for header in &mut headers {
+                header.msg_hdr.msg_iovlen = 1;
+            }
+            let iovecs = vec![
+                IoVec {
+                    iov_len: slot_len,
+                    ..EMPTY_IOVEC
+                };
+                slots
+            ]
+            .into_boxed_slice();
             Self {
                 slots,
                 slot_len,
@@ -432,7 +442,7 @@ mod mmsg {
 
         /// One `recvmmsg(..., MSG_DONTWAIT | MSG_TRUNC)` call: returns whatever is queued up to
         /// `slots`, preserving each datagram's `sockaddr_storage`, exact wire length and family.
-        /// Every header and raw pointer is rebuilt from the current borrows on each call.
+        /// Every raw pointer is rebuilt from the current borrows on each call.
         pub(super) fn recv(
             &mut self,
             socket: &UdpSocket,
@@ -456,22 +466,13 @@ mod mmsg {
                 let slot = chunks
                     .next()
                     .expect("receive buffer holds one slot per header");
-                *addr = SockAddrStorage::zeroed();
-                let addr_len = addr.size_of();
+                // Only received slots are touched by the kernel. Each one's storage
+                // is replaced with zeroed storage below as its address is consumed.
+                // Keep fresh borrows for all three pointers, even after payload mutation.
                 iovec.iov_base = slot.as_mut_ptr().cast();
-                iovec.iov_len = slot.len();
-                let iovec_ptr = ptr::from_mut(iovec);
-                let addr_ptr = ptr::from_mut(addr);
-                header.msg_hdr = MsgHdr {
-                    msg_name: addr_ptr.cast(),
-                    msg_namelen: addr_len,
-                    msg_iov: iovec_ptr,
-                    msg_iovlen: 1,
-                    msg_control: ptr::null_mut(),
-                    msg_controllen: 0,
-                    msg_flags: 0,
-                };
-                header.msg_len = 0;
+                header.msg_hdr.msg_namelen = addr.size_of();
+                header.msg_hdr.msg_name = ptr::from_mut(addr).cast();
+                header.msg_hdr.msg_iov = ptr::from_mut(iovec);
             }
             // SAFETY: every header points at its live iovec, buffer slot and address storage
             // rebuilt above, all of which outlive this nonblocking call (null timeout).
@@ -854,15 +855,20 @@ mod tests {
         let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
         let to = receiver.local_addr().unwrap();
         let mut batch = RecvBatch::new(8, 16_384);
-        for round in 0..4u8 {
-            for slot in 0..3u8 {
+        for (round, sent) in [(0, 8u8), (1, 1), (2, 4), (3, 8)] {
+            assert_eq!(
+                batch.recv(&receiver).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+            for slot in 0..sent {
                 let payload = [round, slot, 0xAA, 0xBB, 0xCC];
                 sender.send_to(&payload, to).unwrap();
             }
             assert!(wait_readable(&receiver, Duration::from_secs(2)).unwrap());
             let count = batch.recv(&receiver).unwrap();
-            assert_eq!(count, 3);
+            assert_eq!(count, usize::from(sent));
             for index in 0..count {
+                assert_eq!(batch.from(index), sender.local_addr().unwrap());
                 let datagram = batch.datagram_mut(index);
                 assert_eq!(datagram[0], round);
                 assert_eq!(datagram[1], index as u8);

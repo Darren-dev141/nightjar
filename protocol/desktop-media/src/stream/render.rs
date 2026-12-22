@@ -860,6 +860,10 @@ impl Streaming {
         if self.exit.is_some() || self.check_render_device_lost() {
             return false;
         }
+        // The planes gave up, or a color LUT took the pictures from them: the renderer shows them.
+        if self.reported_on_planes != self.kms_usable() {
+            self.send_display_caps(renderer);
+        }
         // An HDR stream whose output stops showing HDR for a held second plays on in SDR: an HDR10
         // picture is drawn tone mapped to the output (SDL's draw of the texture, or the direct and
         // plane passes, with SDL's tone map to the output's headroom), and HDR output that comes
@@ -1108,8 +1112,8 @@ impl Streaming {
             }
             // Only a picture on the screen counts as the stream's video (`has_picture`, the
             // no-video watchdog, `video_started`). A refused `skipped_picture` was already
-            // uploaded into `self.texture` / `direct_planes` / `held`, so retrying it must not
-            // re-consume its `GpuPlanes` `Lease` or `Picture::Taken` unless the texture was destroyed.
+            // uploaded into `self.texture` / `direct_planes` / `held`. After a texture reset,
+            // only a picture that still owns its source can be uploaded again.
             if p.uploaded && self.uploaded_epoch != self.texture.destroy_epoch() {
                 p.uploaded = false;
             }

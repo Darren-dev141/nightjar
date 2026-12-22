@@ -479,8 +479,9 @@ pub fn caching() -> bool {
 }
 
 /// Which pool's surfaces a cache holds imports of: the frames context (its address, kept alive by
-/// a reference the cache holds, so no other context can take it) and the picture size the
-/// imports were made for.
+/// a reference the cache holds, so no other context can take it; the native VA-API session's pools
+/// have an odd number instead, `Export::of_native_surface`) and the picture size the imports were
+/// made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Generation {
     pub frames: usize,

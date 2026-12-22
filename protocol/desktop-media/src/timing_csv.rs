@@ -55,6 +55,7 @@
 //! fractional V-Sync wait, so adding this duration to `present_ns` would count the wait twice.
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -65,7 +66,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use nightjar_core::session;
-use nightjar_core::timing_record::{self as record, PendingRow, Record};
+use nightjar_core::timing_record::{self as record, Record};
 use rubylight_protocol::control::{HostTiming, HostTimingExtra};
 
 use crate::stream::race_probe::ScanReport;
@@ -282,26 +283,47 @@ impl Drop for TimingCsv {
     }
 }
 
+// Keep the values sampled on arrival, including the loss count and FPS.
+// Format once the report is due, directly into the writer's reusable line.
+struct QueuedRow {
+    row: Row,
+    lost: u64,
+    previous_output: u64,
+    fps: Option<f64>,
+    due_us: u64,
+}
+
+impl QueuedRow {
+    fn write_line(&self, out: &mut String, record: &mut Record) {
+        let row = &self.row;
+        out.clear();
+        write_own_fields(out, row, self.lost, self.previous_output, self.fps);
+        out.push(',');
+        record.write_host_columns(out, row.number, row.rtp, row.clock);
+        out.push(',');
+        write_scheduler_fields(out, row);
+        out.push(',');
+        write_extra_fields(out, row);
+    }
+}
+
 fn run(mut file: BufWriter<File>, inbox: std::sync::mpsc::Receiver<Message>, lost: &AtomicU64) {
     let mut record = Record::default();
     let mut previous_output = 0u64;
     let mut shown = ShownFps::default();
-    // The desktop columns of the rows the record holds, in the order it gives them back.
-    let mut extras: VecDeque<String> = VecDeque::new();
+    let mut pending = VecDeque::new();
+    let mut line = String::with_capacity(640);
     loop {
         let done = match inbox.recv_timeout(Duration::from_millis(100)) {
             Ok(Message::Row(row)) => {
-                let fps = shown.push(row.render_us);
-                let line = own_fields(&row, lost.load(Ordering::Relaxed), previous_output, fps);
-                previous_output = row.output_us;
-                extras.push_back(format!("{},{}", scheduler_fields(&row), extra_fields(&row)));
-                record.push(PendingRow {
-                    number: row.number,
-                    line,
-                    rtp_timestamp: row.rtp,
-                    clock: row.clock,
+                pending.push_back(QueuedRow {
+                    row: *row,
+                    lost: lost.load(Ordering::Relaxed),
+                    previous_output,
+                    fps: shown.push(row.render_us),
                     due_us: session::now_us() + record::ROW_DELAY_US,
                 });
+                previous_output = row.output_us;
                 false
             }
             Ok(Message::Reports(reports)) => {
@@ -312,12 +334,14 @@ fn run(mut file: BufWriter<File>, inbox: std::sync::mpsc::Receiver<Message>, los
             Err(RecvTimeoutError::Disconnected) => true,
         };
         let now = if done { u64::MAX } else { session::now_us() };
-        let rows = record.take_due(now);
-        for line in &rows {
-            let extra = extras.pop_front().unwrap_or_else(|| extra_fields(&Row::default()));
-            let _ = writeln!(file, "{line},{extra}");
+        let mut wrote = false;
+        while pending.front().is_some_and(|row| row.due_us <= now) {
+            let row = pending.pop_front().expect("front row");
+            row.write_line(&mut line, &mut record);
+            let _ = writeln!(file, "{line}");
+            wrote = true;
         }
-        if !rows.is_empty() || done {
+        if wrote || done {
             let _ = file.flush();
         }
         if done {
@@ -326,21 +350,26 @@ fn run(mut file: BufWriter<File>, inbox: std::sync::mpsc::Receiver<Message>, los
     }
 }
 
-fn timestamp(us: u64) -> String {
-    if us == 0 { String::new() } else { (us * 1000).to_string() }
+fn timestamp(us: u64) -> Option<u64> {
+    (us != 0).then(|| us * 1000)
 }
 
-/// Milliseconds with six decimals between two times, empty when either is missing or the end
-/// is before the start (as the Android file does).
-fn duration(start_us: u64, end_us: u64) -> String {
-    if start_us == 0 || end_us == 0 || end_us < start_us {
-        return String::new();
+fn duration(start_us: u64, end_us: u64) -> Option<u64> {
+    (start_us != 0 && end_us >= start_us).then(|| (end_us - start_us) * 1000)
+}
+
+fn field(out: &mut String, value: Option<impl std::fmt::Display>) {
+    out.push(',');
+    if let Some(value) = value {
+        write!(out, "{value}").unwrap();
     }
-    milliseconds((end_us - start_us) * 1000)
 }
 
-fn milliseconds(ns: u64) -> String {
-    format!("{}.{:06}", ns / 1_000_000, ns % 1_000_000)
+fn milliseconds(out: &mut String, ns: Option<u64>) {
+    out.push(',');
+    if let Some(ns) = ns {
+        write!(out, "{}.{:06}", ns / 1_000_000, ns % 1_000_000).unwrap();
+    }
 }
 
 /// Shown pictures per second over the last second of presents.
@@ -353,81 +382,113 @@ impl ShownFps {
     /// Adds a present and gives the rate when the window spans two or more.
     fn push(&mut self, render_us: u64) -> Option<f64> {
         self.renders.push_back(render_us);
-        while self.renders.front().is_some_and(|first| render_us.saturating_sub(*first) > 1_000_000) {
+        while self
+            .renders
+            .front()
+            .is_some_and(|first| render_us.saturating_sub(*first) > 1_000_000)
+        {
             self.renders.pop_front();
         }
         let span = render_us.saturating_sub(*self.renders.front()?);
-        (self.renders.len() >= 2 && span > 0).then(|| (self.renders.len() - 1) as f64 * 1e6 / span as f64)
+        (self.renders.len() >= 2 && span > 0)
+            .then(|| (self.renders.len() - 1) as f64 * 1e6 / span as f64)
     }
 }
 
 /// The receiver's own 32 columns of one row, comma separated.
 pub fn own_fields(row: &Row, lost: u64, previous_output_us: u64, shown_fps: Option<f64>) -> String {
-    let mut fields = vec![String::new(); OWN_COLUMNS.len()];
-    let mut set = |name: &str, value: String| {
-        let at = OWN_COLUMNS.iter().position(|c| *c == name).expect("a known column");
-        fields[at] = value;
-    };
-    let output_to_render = duration(row.output_us, row.render_us);
-    let receive_to_render = duration(row.receive_us, row.render_us);
-    set("frame_number", row.number.to_string());
-    set("pts_us", record::rtp_host_us(row.rtp).to_string());
-    set("receive_ns", timestamp(row.receive_us));
-    set("decoder_input_ns", timestamp(row.input_us));
-    set("decoder_output_ns", timestamp(row.output_us));
-    set("render_ns", timestamp(row.render_us));
-    set("status", "rendered".into());
-    set("receive_to_input_ms", duration(row.receive_us, row.input_us));
-    set("input_to_output_ms", duration(row.input_us, row.output_us));
-    set("output_to_render_ms", output_to_render.clone());
-    set("receive_to_render_ms", receive_to_render.clone());
-    set("csv_rows_lost", lost.to_string());
-    if row.host_latency != 0 {
-        set("host_processing_ms", milliseconds(u64::from(row.host_latency) * 100_000));
-    }
-    set("decode_to_present_ms", output_to_render);
-    set("receive_to_present_ms", receive_to_render);
-    set("decode_interval_ms", duration(previous_output_us, row.output_us));
-    set("fps_sample_ns", timestamp(row.render_us));
-    if let Some(fps) = shown_fps {
-        set("shown_fps", format!("{fps:.2}"));
-    }
-    set("present_drops", row.drops.to_string());
-    set("enqueue_ns", timestamp(row.enqueue_us));
-    set("queue_wait_ms", duration(row.enqueue_us, row.input_us));
-    fields.join(",")
+    let mut out = String::with_capacity(256);
+    write_own_fields(&mut out, row, lost, previous_output_us, shown_fps);
+    out
 }
 
-/// The scheduler columns of one row: all empty but `sched_hold_ms`, how long fractional V-Sync held
-/// the picture for its turn, and `our_stack_ms`, enqueue-to-input plus output-to-render (Android's
-/// stage-0 plus stage-2, whose handoff is the desktop's render), empty when either span is unmeasured.
-pub fn scheduler_fields(row: &Row) -> String {
-    let mut fields = vec![String::new(); SCHEDULER_COLUMNS.len()];
-    fields[1] = row.flip.held_wait_us.map_or_else(String::new, |us| milliseconds(us * 1000));
-    if row.enqueue_us > 0 && row.input_us >= row.enqueue_us && row.output_us > 0 && row.render_us >= row.output_us {
-        let at = SCHEDULER_COLUMNS.iter().position(|c| *c == "our_stack_ms").expect("a known column");
-        fields[at] = milliseconds(((row.input_us - row.enqueue_us) + (row.render_us - row.output_us)) * 1000);
+fn write_own_fields(
+    out: &mut String,
+    row: &Row,
+    lost: u64,
+    previous_output_us: u64,
+    shown_fps: Option<f64>,
+) {
+    let output_to_render = duration(row.output_us, row.render_us);
+    let receive_to_render = duration(row.receive_us, row.render_us);
+    write!(out, "{},{}", row.number, record::rtp_host_us(row.rtp)).unwrap();
+    field(out, timestamp(row.receive_us));
+    field(out, timestamp(row.input_us));
+    field(out, timestamp(row.output_us));
+    field(out, timestamp(row.render_us));
+    out.push_str(",,rendered"); // no release_ns
+    milliseconds(out, duration(row.receive_us, row.input_us));
+    milliseconds(out, duration(row.input_us, row.output_us));
+    milliseconds(out, output_to_render);
+    milliseconds(out, receive_to_render);
+    field(out, Some(lost));
+    milliseconds(
+        out,
+        (row.host_latency != 0).then_some(u64::from(row.host_latency) * 100_000),
+    );
+    milliseconds(out, output_to_render);
+    milliseconds(out, receive_to_render);
+    out.push(','); // decode_to_release_ms
+    milliseconds(out, duration(previous_output_us, row.output_us));
+    out.push(','); // release_interval_ms
+    field(out, timestamp(row.render_us));
+    out.push_str(",,,"); // received_fps, released_fps, then shown_fps
+    if let Some(fps) = shown_fps {
+        write!(out, "{fps:.2}").unwrap();
     }
-    fields.join(",")
+    field(out, Some(row.drops));
+    field(out, timestamp(row.enqueue_us));
+    milliseconds(out, duration(row.enqueue_us, row.input_us));
+    out.push_str(",,,,,,"); // four host stages, callback_received_ns and callback_delay_ms
+}
+
+/// The scheduler columns of one row. Only the fractional V-Sync hold and our
+/// stack (enqueue-to-input plus output-to-render) are measured on desktop.
+pub fn scheduler_fields(row: &Row) -> String {
+    let mut out = String::with_capacity(48);
+    write_scheduler_fields(&mut out, row);
+    out
+}
+
+fn write_scheduler_fields(out: &mut String, row: &Row) {
+    milliseconds(out, row.flip.held_wait_us.map(|us| us * 1000));
+    out.push_str(",,,,,,,"); // sched_late through handoff_ns
+    let stack = duration(row.enqueue_us, row.input_us)
+        .zip(duration(row.output_us, row.render_us))
+        .map(|(before, after)| before + after);
+    milliseconds(out, stack);
 }
 
 /// The desktop columns of one row, comma separated.
 pub fn extra_fields(row: &Row) -> String {
-    let count = |n: u32| if n == 0 { String::new() } else { n.to_string() };
+    let mut out = String::with_capacity(128);
+    write_extra_fields(&mut out, row);
+    out
+}
+
+fn write_extra_fields(out: &mut String, row: &Row) {
+    let count = |n: u32| (n != 0).then_some(n);
     let flip = &row.flip;
-    format!(
-        "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
-        row.early, timestamp(row.first_block_us), timestamp(row.due_us), timestamp(row.begin_us), count(flip.present_count),
-        count(flip.stat_present_count), count(flip.stat_present_refresh), count(flip.stat_sync_refresh), timestamp(flip.stat_sync_us),
-        row.scan.line.map_or_else(String::new, |line| line.to_string()),
-        row.scan.vblank.map_or("", |vblank| if vblank { "1" } else { "0" }),
-        row.scan.reason,
-        timestamp(flip.issued_us),
-        row.glass.frame.map_or_else(String::new, |n| n.to_string()),
-        row.glass.to_glass_us.map_or_else(String::new, |us| milliseconds(us * 1000)),
-        row.glass.flags.map_or_else(String::new, crate::stream::wl_presentation::flag_names),
-        row.glass.at_us.map_or_else(String::new, timestamp),
-    )
+    write!(out, "{}", row.early).unwrap();
+    field(out, timestamp(row.first_block_us));
+    field(out, timestamp(row.due_us));
+    field(out, timestamp(row.begin_us));
+    field(out, count(flip.present_count));
+    field(out, count(flip.stat_present_count));
+    field(out, count(flip.stat_present_refresh));
+    field(out, count(flip.stat_sync_refresh));
+    field(out, timestamp(flip.stat_sync_us));
+    field(out, row.scan.line);
+    field(out, row.scan.vblank.map(u8::from));
+    field(out, Some(row.scan.reason));
+    field(out, timestamp(flip.issued_us));
+    field(out, row.glass.frame);
+    milliseconds(out, row.glass.to_glass_us.map(|us| us * 1000));
+    out.push(',');
+    if let Some(flags) = row.glass.flags {
+        crate::stream::wl_presentation::write_flag_names(out, flags);
+    }
+    field(out, row.glass.at_us.and_then(timestamp));
 }
 
 #[cfg(test)]

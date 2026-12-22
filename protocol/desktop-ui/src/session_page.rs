@@ -34,6 +34,9 @@ pub const RADEON_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The calls of the native API the page makes.
 pub trait Api: Send + 'static {
+    fn server_id(&self) -> &str;
+    /// Read the wire ID over pinned HTTPS when native capabilities are unavailable.
+    fn server_info_id(&self) -> Result<String, Error>;
     fn capabilities(&self) -> Result<Capabilities, Error>;
     fn session(&self) -> Result<Session, Error>;
     fn session_action(&self, action: ActionId) -> Result<Session, Error>;
@@ -400,19 +403,7 @@ impl Page {
             .spawn(move || match make() {
                 Ok(api) => worker.run(api, inbox),
                 Err(error) => {
-                    // Publish `setup_error` before dropping `inbox` so a concurrent `exit()`
-                    // either observes `setup_error` directly under the lock or has its
-                    // `ExitState::Running` converted to `Failed` here with the real reason.
-                    worker.update(|s| {
-                        // An exit asked for before the worker gave up would show as running for ever.
-                        if let ExitState::Running(exit) = s.exit {
-                            s.exit = ExitState::Failed(
-                                exit,
-                                Failure::of(&Error::InvalidArgument(error.clone()), None),
-                            );
-                        }
-                        s.setup_error = Some(error);
-                    });
+                    worker.fail_setup(error);
                     drop(inbox);
                 }
             });
@@ -505,14 +496,49 @@ impl Worker {
         (self.wake)();
     }
 
+    // Publish the reason before dropping the inbox. An exit queued while we were
+    // identifying the host must fail without reaching the replacement service.
+    fn fail_setup(&self, error: String) {
+        self.update(|s| {
+            if let ExitState::Running(exit) = s.exit {
+                s.exit = ExitState::Failed(
+                    exit,
+                    Failure::of(&Error::InvalidArgument(error.clone()), None),
+                );
+            }
+            s.setup_error = Some(error);
+        });
+    }
+
     fn run<A: Api>(mut self, api: A, inbox: std::sync::mpsc::Receiver<Request>) {
-        // A failed read is not fatal: the reads below say more, and the page works from its hints.
-        if let Ok(caps) = api.capabilities() {
-            self.update(|s| {
-                s.launch = Some(caps.permissions.launch);
-                s.host_control = Some(caps.permissions.host_control);
-                s.couch_menu = Some(caps.features.iter().any(|f| f == feature::COUCH_MENU));
-            });
+        match api.capabilities() {
+            Ok(caps) => {
+                if let Err(e) =
+                    crate::config::verify_server_id(api.server_id(), &caps.host.unique_id)
+                {
+                    return self.fail_setup(e.to_string());
+                }
+                self.update(|s| {
+                    s.launch = Some(caps.permissions.launch);
+                    s.host_control = Some(caps.permissions.host_control);
+                    s.couch_menu = Some(caps.features.iter().any(|f| f == feature::COUCH_MENU));
+                });
+            }
+            Err(
+                e @ (Error::CertificateMismatch | Error::NotPaired | Error::InvalidIdentity(_)),
+            ) => {
+                return self.fail_setup(e.to_string());
+            }
+            // A classic host has no native capabilities. Verify the responding PC
+            // before a queued quit or other action can reach the selected route.
+            Err(_) => {
+                if let Err(e) = api
+                    .server_info_id()
+                    .and_then(|id| crate::config::verify_server_id(api.server_id(), &id))
+                {
+                    return self.fail_setup(e.to_string());
+                }
+            }
         }
         loop {
             if !self.drain_requests(&api, &inbox) {

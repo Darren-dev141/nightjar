@@ -72,9 +72,11 @@ pub(super) fn debug_changed(s: &Settings) -> bool {
 }
 
 /// Whether the list of sections shows Debug: asked for with "Show debug settings", a Debug setting
-/// is changed, or the layer being edited (a PC's, game's or profile's) sets one.
+/// is changed, the layer being edited (a PC's, game's or profile's) sets one, or PyroWave is the
+/// codec, whose decoder is chosen there and named by the advice of a start it stopped.
 pub(super) fn debug_listed(s: &Settings, layer: Option<&Overrides>) -> bool {
     s.show_debug_settings
+        || s.codec.is_pyrowave()
         || debug_changed(s)
         || layer.is_some_and(|layer| {
             SECTION_KEYS[section_index(en("Debug"))]
@@ -1194,24 +1196,18 @@ impl Launcher {
             }
         } else {
             let section = self.settings_view.section;
-            if section == ESSENTIALS {
-                ui.label(
-                    RichText::new(tr("Blanket defaults"))
-                        .font(semibold(30.))
-                        .color(ON_SURFACE),
-                );
+            let size = if section == ESSENTIALS {
+                30.
+            } else if self.screen == Screen::Settings {
+                text::TITLE
             } else {
-                let size = if self.screen == Screen::Settings {
-                    text::TITLE
-                } else {
-                    text::SECTION
-                };
-                ui.label(
-                    RichText::new(tr(section))
-                        .font(semibold(size))
-                        .color(ON_SURFACE),
-                );
-            }
+                text::SECTION
+            };
+            ui.label(
+                RichText::new(tr(section))
+                    .font(semibold(size))
+                    .color(ON_SURFACE),
+            );
             if self.screen == Screen::Settings {
                 ui.label(
                     RichText::new(tr("Applies to every PC and game unless overridden"))

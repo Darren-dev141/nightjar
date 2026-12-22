@@ -143,6 +143,7 @@ public class UpscalingShaderTest {
         assertTrue(easu.contains("max(reversal, vec2(1.0e-8))"));
         String rcas = source("rcas.frag");
         assertEquals(6, occurrences(rcas, "FsrRcasLoadF(")); // Definition and five taps.
+        assertEquals(1, occurrences(rcas, "textureSize(source, 0)"));
         assertTrue(rcas.contains("0.25 - 1.0 / 16.0"));
         assertTrue(rcas.contains("uniform float sharpness;"));
         assertTrue(rcas.contains("max(4.0 * mx4, vec3(1.0e-8))"));
@@ -151,6 +152,26 @@ public class UpscalingShaderTest {
         assertTrue(notice.contains("Copyright (c) 2021 Advanced Micro Devices"));
         assertTrue(notice.contains("Permission is hereby granted, free of charge"));
         assertTrue(notice.contains("a21ffb8f6c13233ba336352bdff293894c706575"));
+    }
+
+    @Test
+    public void packedLayoutSelectionSurvivesLutCompilationAndLeavesOtherShadersAlone() throws Exception {
+        String name = "packed444.frag";
+        String packed = source(name);
+        Packed444 v1 = new Packed444(1, 128, 128, 0, 0);
+        Packed444 v2 = new Packed444(2, 128, 128, 0, 0);
+        for (boolean lut : new boolean[]{false, true}) {
+            String expected = lut ? GlesUpscaler.withShaderDefine(packed, "LUT3D") : packed;
+            assertEquals(expected, GlesUpscaler.fragmentSource(packed, name, null, lut));
+            assertEquals(expected, GlesUpscaler.fragmentSource(packed, name, v1, lut));
+            String selected = GlesUpscaler.fragmentSource(packed, name, v2, lut);
+            assertTrue(selected.startsWith("#version 300 es\n#extension GL_EXT_YUV_target : require\n"
+                    + (lut ? "#define LUT3D 1\n" : "") + "#define PACKED_V2 1\n"));
+            assertEquals(1, occurrences(selected, "#define PACKED_V2"));
+            String bilinear = source("bilinear.frag");
+            assertEquals(lut ? GlesUpscaler.withShaderDefine(bilinear, "LUT3D") : bilinear,
+                    GlesUpscaler.fragmentSource(bilinear, "bilinear.frag", v2, lut));
+        }
     }
 
     @Test
@@ -172,6 +193,8 @@ public class UpscalingShaderTest {
             }
         }
         String packed = source("packed444.frag");
+        assertTrue(packed.contains("#ifdef PACKED_V2\nconst bool residualPacking = true;"));
+        assertFalse(packed.contains("uniform int packingVersion;"));
         assertTrue("packed444 reconstructRgb must clamp superwhites to [0, 1] before toLinear/PQ",
                 packed.contains("return clamp(vec3(r, g, b), 0.0, 1.0);"));
         int helper = packed.indexOf("vec3 calibrateLinear2020SdrLut(vec3 linear2020)");

@@ -143,4 +143,5 @@
     <string name="dvr_clips_downloading_progress">正在下載 %1$s… %2$d%% (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">正在取消…</string>
     <string name="dvr_clips_download_cancelled">已取消下載</string>
+    <string name="stream_menu_hint_connecting">遊戲中：%1$s</string>
 </resources>

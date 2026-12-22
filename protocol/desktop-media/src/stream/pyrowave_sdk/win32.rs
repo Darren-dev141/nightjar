@@ -384,10 +384,9 @@ impl GpuDecoder {
     /// The decode fence: Vulkan signals the value `decode` returned when the planes are final, and
     /// the presenter makes its queue wait for it with `ID3D11DeviceContext4::Wait`.
     ///
-    /// `Wait` has no timeout: if the Vulkan device hangs or is lost the fence never reaches the
-    /// value, the D3D11 queue stalls behind it and the display driver ends in a TDR. So the
-    /// presenter must call `ready_within` for the value first, and queue the `Wait` only when it
-    /// returns `Ok`; its `Err` is the loud failure to report instead.
+    /// The presenter's nonblocking watchdog checks progress on subsequent draws.
+    /// D3D11 cannot cancel a queued `Wait`, so only submit values returned
+    /// by successful decodes. Synchronous probes can use `ready_within`.
     pub fn fence(&self) -> &ID3D11Fence {
         self.fence
             .as_ref()

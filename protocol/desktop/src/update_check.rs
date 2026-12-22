@@ -88,7 +88,9 @@ impl Answer {
         match self {
             Self::Found => None,
             Self::UpToDate => Some(tr("You have the latest version")),
-            Self::Failed => Some(tr("Couldn’t check for updates")),
+            Self::Failed => Some(tr(
+                "Couldn’t check for updates. Check your internet connection, or try again later.",
+            )),
         }
     }
 }
@@ -336,7 +338,7 @@ impl Updates {
             Err(e) => {
                 eprintln!("nightjar: update check: no thread: {e}");
                 self.answer = Some(Answer::Failed);
-                self.last_check_status = crate::ui::UpdateCheckStatus::Failed(e.to_string());
+                self.last_check_status = crate::ui::UpdateCheckStatus::Failed;
             }
         }
         true
@@ -503,7 +505,7 @@ impl Updates {
                 }
                 Err(e) => {
                     eprintln!("nightjar: update check now: {e}");
-                    self.last_check_status = crate::ui::UpdateCheckStatus::Failed(e);
+                    self.last_check_status = crate::ui::UpdateCheckStatus::Failed;
                     Answer::Failed
                 }
             });

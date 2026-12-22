@@ -293,7 +293,7 @@ impl Demo {
                         stream_menu::dvr::notes(ui, &[(
                             rubylight_protocol::stream_dvr::Op::SaveClip,
                             tr("Save clip"),
-                            tr("Instant Replay is turned off on the host PC. Turn on Stream DVR in the host PC’s settings to save clips."),
+                            tr("Instant Replay is turned off on the host PC. Turn on “Instant replay & clips” in the host PC’s settings to save clips."),
                             false,
                             true,
                         )]);

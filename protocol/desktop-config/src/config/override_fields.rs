@@ -364,6 +364,7 @@ settings_fields!(
     bool input_only_any_host,
     bool settings_more_open,
     bool setup_card_seen,
+    bool control_center_opened,
     bool high_contrast,
     bool home_artwork,
     bool duo_rail_right,

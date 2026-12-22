@@ -47,7 +47,8 @@ class GenHomebrewCaskTest(unittest.TestCase):
         # The app replaces itself (Update now), so a plain `brew upgrade` leaves it alone.
         self.assertIn('  auto_updates true\n  depends_on macos: ">= :ventura"\n', text)
         self.assertIn('app "Nightjar.app"\n', text)
-        self.assertIn("--no-quarantine", text)
+        self.assertIn("Open Anyway", text)
+        self.assertNotIn("--no-quarantine", text)
         self.assertNotIn("@VERSION@", text)
         self.assertNotIn("@SHA256@", text)
         # A zap removes the USB helper an administrator installed; an upgrade, which uninstalls
@@ -107,7 +108,8 @@ class GenHomebrewCaskTest(unittest.TestCase):
         )
         self.assertIn('depends_on macos: ">= :ventura"\n', text)
         self.assertIn('app "Nightjar.app"\n', text)
-        self.assertIn("--no-quarantine", text)
+        self.assertIn("Open Anyway", text)
+        self.assertNotIn("--no-quarantine", text)
         self.assertNotIn("@VERSION@", text)
         self.assertNotIn("@SHA256_ARM64@", text)
         self.assertNotIn("@SHA256_X86_64@", text)

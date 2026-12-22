@@ -325,6 +325,7 @@ final class GameMoveFlow {
                                                         conn.showConnecting(
                                                                 game.getString(
                                                                         R.string.conn_establishing_msg));
+                                                conn.showMenuHint(game.spinner);
                                             })
                                     .setNegativeButton(
                                             android.R.string.cancel,

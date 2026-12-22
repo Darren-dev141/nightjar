@@ -1012,6 +1012,16 @@ fn debug_is_listed_on_request_or_while_a_debug_setting_is_changed() {
     f.l.settings.cursor_shapes = true;
     f.settle();
     assert!(!rail_entries(&f).contains(&"Debug"));
+    // The advice of a start PyroWave stopped leads to its decoder there.
+    let codec = std::mem::replace(
+        &mut f.l.settings.codec,
+        crate::config::CodecPreference::PyroWave,
+    );
+    f.settle();
+    assert!(rail_entries(&f).contains(&"Debug"));
+    f.l.settings.codec = codec;
+    f.settle();
+    assert!(!rail_entries(&f).contains(&"Debug"));
     // A search looks everywhere, Debug included.
     f.l.settings_view.query = "error correction".into();
     f.settle();

@@ -119,14 +119,14 @@ fn shared_decoder_with(rig: &Rig, case: &Case, slots: usize, handoff: PlaneHando
 
 /// Uploads `decoded` the way the presenter does and reads the texture back as RGBA32F.
 fn present(rig: &Rig, texture: &mut VideoTexture, decoded: &Decoded) -> Vec<f32> {
-    gpu_common::upload_and_readback(rig.renderer, texture, decoded, true)
+    gpu_common::upload_and_readback(rig.renderer, texture, decoded)
 }
 
 /// The most the GPU picture may be brighter or darker than the CPU one on average (encoded RGB).
 const MEAN_LIMIT: f64 = 0.25 / 255.0;
 
 fn cpu_picture(rig: &Rig, case: &Case, setup: VideoSetup, hdr: bool) -> Vec<f32> {
-    gpu_common::cpu_picture(rig.renderer, case, case.bin, setup, hdr, true)
+    gpu_common::cpu_picture(rig.renderer, case, case.bin, setup, hdr)
 }
 
 fn gpu_picture(
@@ -136,7 +136,7 @@ fn gpu_picture(
     setup: VideoSetup,
     hdr: bool,
 ) -> Vec<f32> {
-    gpu_common::gpu_picture(rig.renderer, gpu, case.bin, setup, hdr, true)
+    gpu_common::gpu_picture(rig.renderer, gpu, case.bin, setup, hdr)
 }
 
 #[test]

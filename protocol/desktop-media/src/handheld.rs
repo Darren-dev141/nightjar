@@ -2,7 +2,9 @@
 //! starts fullscreen without a border, hides the pointer while a controller is in use, and asks
 //! gamescope's swapchain for HDR (scRGB, else HDR10 as PQ) instead of the window's HDR state,
 //! which SDL cannot read there. A desktop's launcher takes the Window setting's mode instead.
-//! Everything here is pure, so the tests need no gamescope.
+//! Everything here is pure, so the tests need no gamescope. Only [`overlay`] asks the X server.
+
+pub mod overlay;
 
 use std::ffi::OsStr;
 use std::sync::OnceLock;

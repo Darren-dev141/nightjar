@@ -1233,7 +1233,33 @@ struct PlanarSpec {
     colorspace: u8,
 }
 
+// Keep one fixed-point implementation for all CPUs. Compiling these loops
+// for AVX2 lets LLVM vectorize the 32-bit multiplies, clamps and RGBA stores.
 fn convert_planar_to_rgba32_into(
+    spec: PlanarSpec,
+    data: [*mut u8; 3],
+    linesize: [i32; 3],
+    rgba: &mut Vec<u8>,
+) -> Option<usize> {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        #[target_feature(enable = "avx2")]
+        unsafe fn avx2(
+            spec: PlanarSpec,
+            data: [*mut u8; 3],
+            linesize: [i32; 3],
+            rgba: &mut Vec<u8>,
+        ) -> Option<usize> {
+            convert_planar(spec, data, linesize, rgba)
+        }
+        // SAFETY: this CPU and OS have AVX2 enabled, as checked above.
+        return unsafe { avx2(spec, data, linesize, rgba) };
+    }
+    convert_planar(spec, data, linesize, rgba)
+}
+
+#[inline(always)]
+fn convert_planar(
     spec: PlanarSpec,
     data: [*mut u8; 3],
     linesize: [i32; 3],
@@ -1441,6 +1467,36 @@ fn convert_planar_to_rgba32_into(
 }
 
 fn convert_p010_to_rgba32_into(
+    width: usize,
+    height: usize,
+    data: [*mut u8; 3],
+    linesize: [i32; 3],
+    full_range: bool,
+    colorspace: u8,
+    rgba: &mut Vec<u8>,
+) -> Option<usize> {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        #[target_feature(enable = "avx2")]
+        unsafe fn avx2(
+            width: usize,
+            height: usize,
+            data: [*mut u8; 3],
+            linesize: [i32; 3],
+            full_range: bool,
+            colorspace: u8,
+            rgba: &mut Vec<u8>,
+        ) -> Option<usize> {
+            convert_p010(width, height, data, linesize, full_range, colorspace, rgba)
+        }
+        // SAFETY: this CPU and OS have AVX2 enabled, as checked above.
+        return unsafe { avx2(width, height, data, linesize, full_range, colorspace, rgba) };
+    }
+    convert_p010(width, height, data, linesize, full_range, colorspace, rgba)
+}
+
+#[inline(always)]
+fn convert_p010(
     width: usize,
     height: usize,
     data: [*mut u8; 3],
@@ -2237,6 +2293,72 @@ mod tests {
         assert_eq!(sink.decode_failure_count(), 3);
         assert!(sink.decoded_frame(surf).is_none());
         assert!(sink.take_dirty_surfaces().is_empty());
+    }
+
+    #[test]
+    fn dispatched_rgba_matches_portable_loops_with_padded_planes_and_odd_tails() {
+        let mut seed = 7u32;
+        let mut planes: [Vec<u8>; 3] = std::array::from_fn(|_| {
+            (0..3 * 137)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (seed >> 24) as u8
+                })
+                .collect()
+        });
+        let data = planes.each_mut().map(Vec::as_mut_ptr);
+        let strides = [133, 135, 137];
+        let (mut reference, mut actual) = (Vec::new(), Vec::new());
+        for width in [1, 15, 16, 33, 64, 65] {
+            for colorspace in [COLORSPACE_REC_601, 1, COLORSPACE_REC_2020] {
+                for full_range in [false, true] {
+                    for chroma444 in [false, true] {
+                        for (ten_bit, high_bits_16) in [(false, false), (true, false), (true, true)]
+                        {
+                            let spec = || PlanarSpec {
+                                width,
+                                height: 3,
+                                chroma444,
+                                ten_bit,
+                                high_bits_16,
+                                full_range,
+                                colorspace,
+                            };
+                            let pitch =
+                                convert_planar(spec(), data, strides, &mut reference).unwrap();
+                            assert_eq!(
+                                convert_planar_to_rgba32_into(spec(), data, strides, &mut actual),
+                                Some(pitch)
+                            );
+                            assert_eq!(actual, reference);
+                        }
+                    }
+                    let pitch = convert_p010(
+                        width,
+                        3,
+                        data,
+                        strides,
+                        full_range,
+                        colorspace,
+                        &mut reference,
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        convert_p010_to_rgba32_into(
+                            width,
+                            3,
+                            data,
+                            strides,
+                            full_range,
+                            colorspace,
+                            &mut actual
+                        ),
+                        Some(pitch)
+                    );
+                    assert_eq!(actual, reference);
+                }
+            }
+        }
     }
 
     #[test]

@@ -147,6 +147,9 @@ pub enum Outcome {
 pub(super) struct Shared {
     pub(super) session: Mutex<ControlSession>,
     pub(super) input: Mutex<InputQueue>,
+    /// True for queued entries and input held during network grace. A direct
+    /// sender can be busy on the socket without leaving any work for ENet.
+    pub(super) input_pending: AtomicBool,
     /// Lightweight queue for [`crate::video::VideoSignal`]s from `VideoRecv`/`VideoDec`,
     /// drained by `ControlClient` before `session.poll()` so video threads never contend on
     /// `session` during AES-GCM crypto.
@@ -176,6 +179,35 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Publish the queue state before unlocking, including on unwind from a
+/// producer callback. Only holders of the input mutex change this flag.
+pub(super) struct InputAccess<'a> {
+    pub(super) queue: MutexGuard<'a, InputQueue>,
+    pending: &'a AtomicBool,
+}
+
+impl Drop for InputAccess<'_> {
+    fn drop(&mut self) {
+        let pending = !self.queue.is_empty();
+        if self.pending.load(Ordering::Relaxed) != pending {
+            self.pending.store(pending, Ordering::Release);
+        }
+    }
+}
+
+impl Shared {
+    fn edit_input(&self) -> InputAccess<'_> {
+        InputAccess {
+            queue: lock(&self.input),
+            pending: &self.input_pending,
+        }
+    }
+
+    pub(super) fn input_for_transmit(&self, draining: bool) -> Option<InputAccess<'_>> {
+        (draining || self.input_pending.load(Ordering::Acquire)).then(|| self.edit_input())
+    }
 }
 
 /// Thread-safe access to a running control stream.
@@ -234,9 +266,9 @@ impl ControlHandle {
     /// transmission.
     pub fn with_input<R>(&self, f: impl FnOnce(&mut InputQueue) -> R) -> R {
         let (result, should_wake) = {
-            let mut input = lock(&self.shared.input);
-            let result = f(&mut input);
-            let should_wake = input.needs_wake();
+            let mut input = self.shared.edit_input();
+            let result = f(&mut input.queue);
+            let should_wake = input.queue.needs_wake();
             (result, should_wake)
         };
         if should_wake {
@@ -391,6 +423,7 @@ mod tests {
         Ok(ControlHandle {
             shared: Arc::new(Shared {
                 session: Mutex::new(session),
+                input_pending: AtomicBool::new(!input.is_empty()),
                 input: Mutex::new(input),
                 video_signals: Mutex::new(Vec::new()),
                 stop: AtomicBool::new(false),
@@ -406,6 +439,56 @@ mod tests {
                 waker,
             }),
         })
+    }
+
+    #[test]
+    fn idle_transmit_skips_a_busy_producer_and_observes_its_fallback() {
+        let handle = test_handle("127.0.0.1:0").unwrap();
+        let now = Instant::now();
+        let mut packets = Vec::new();
+        // Drain the initial haptics enable.
+        handle
+            .shared
+            .input_for_transmit(false)
+            .unwrap()
+            .queue
+            .drain(now, false, &mut packets);
+        packets.clear();
+        let producer = handle.clone();
+        let (entered, busy) = std::sync::mpsc::channel();
+        let (release, proceed) = std::sync::mpsc::channel();
+        let timeout = Duration::from_secs(5);
+        let worker = std::thread::spawn(move || {
+            producer.with_input(|queue| {
+                entered.send(()).unwrap();
+                proceed.recv_timeout(timeout).unwrap();
+                queue.send_mouse_move(7, -3).unwrap();
+                queue.send_mouse_button(1, true).unwrap();
+            });
+        });
+        busy.recv_timeout(timeout).unwrap();
+        assert!(handle.shared.input_for_transmit(false).is_none());
+        release.send(()).unwrap();
+        worker.join().unwrap();
+        assert!(handle.shared.wake_pending.load(Ordering::Acquire));
+        // During network grace, the queue can have no entries but still owe
+        // the recovered connection its held state.
+        handle
+            .shared
+            .input_for_transmit(false)
+            .unwrap()
+            .queue
+            .drain(now, true, &mut packets);
+        assert!(packets.is_empty());
+        handle
+            .shared
+            .input_for_transmit(false)
+            .unwrap()
+            .queue
+            .drain(now, false, &mut packets);
+        assert!(!packets.is_empty());
+        assert!(handle.shared.input_for_transmit(false).is_none());
+        assert!(handle.shared.input_for_transmit(true).is_some());
     }
 
     #[test]

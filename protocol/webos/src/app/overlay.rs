@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use egui::{Align2, vec2};
+use nightjar_desktop_config::strings::{en, tr};
 use nightjar_desktop_ui::glyphs::Icon;
 use nightjar_desktop_ui::input_source::InputSource;
 use nightjar_desktop_ui::menu_style;
@@ -16,15 +17,15 @@ use nightjar_desktop_ui::ui::stream_hud;
 use nightjar_policy::control_center::{Gates, Module, Surface};
 use nightjar_policy::stream_menu::Cell;
 
-use crate::logf;
-
 use super::App;
 
 /// The Control Center's page during a stream.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MenuPage {
     Grid,
     Confirm(HostExit),
+    /// Disconnect would also quit the game: asked about first.
+    ConfirmDisconnect,
     /// The saved key shortcuts, to send one to the PC.
     Shortcuts,
     /// A shortcut being added or changed (`Overlay::draft`).
@@ -49,7 +50,10 @@ pub(super) struct Overlay {
     pub(super) toast: Option<(String, Instant)>,
     pub(super) stats: Vec<(String, String)>,
     pub(super) sample: Option<(Instant, u64, u64)>,
+    pub(super) timing: crate::media::Timing,
     pub(super) poor: bool,
+    /// The TV takes no frames, as last drawn (`MediaShared::stalled`).
+    pub(super) stalled: bool,
     /// The bitrate the Picture card's slider shows, and a change on its way to the PC.
     pub(super) bitrate_kbps: u32,
     pub(super) bitrate_busy: bool,
@@ -67,6 +71,7 @@ pub(super) struct Overlay {
     /// The shortcut the Editor page writes.
     pub(super) draft: stream_menu::Draft,
     pub(super) health_drops: u64,
+    pub(super) health_loss: nightjar_policy::stats::LossWindow,
     /// The launch curtain while it is down: the PC's desktop stays hidden until the game is in front.
     pub(super) curtain: Option<nightjar_policy::launch_curtain::Curtain>,
     /// The host lifts its own curtain when told (`dismiss_launch_curtain`).
@@ -93,7 +98,9 @@ impl Default for Overlay {
             toast: None,
             stats: Vec::new(),
             sample: None,
+            timing: crate::media::Timing::default(),
             poor: false,
+            stalled: false,
             bitrate_kbps: 0,
             bitrate_busy: false,
             shortcut_held: None,
@@ -104,6 +111,7 @@ impl Default for Overlay {
             doctor_undo_kbps: None,
             draft: stream_menu::Draft::default(),
             health_drops: 0,
+            health_loss: nightjar_policy::stats::LossWindow::default(),
             curtain: None,
             curtain_native: false,
             suspend: crate::extras::QuickSuspend::default(),
@@ -178,7 +186,9 @@ impl<'a> App<'a> {
                 },
             );
         }
-        if should_show_poor_connection_toast(
+        if self.overlay.stalled {
+            stream_hud::toast(ctx, tr(DECODER_BUSY));
+        } else if should_show_poor_connection_toast(
             self.overlay.poor,
             self.launcher.settings.hide_connection_warnings,
         ) {
@@ -231,7 +241,7 @@ impl<'a> App<'a> {
         let focus_first = std::mem::take(&mut self.overlay.focus_first);
         let heading = match page {
             MenuPage::Grid => title.clone(),
-            MenuPage::Confirm(_) => "Quit the game?".to_owned(),
+            MenuPage::Confirm(_) | MenuPage::ConfirmDisconnect => "Quit the game?".to_owned(),
             MenuPage::Shortcuts => "Keyboard shortcuts".to_owned(),
             MenuPage::Editor if draft.id.is_some() => "Edit shortcut".to_owned(),
             MenuPage::Editor => "New shortcut".to_owned(),
@@ -295,6 +305,7 @@ impl<'a> App<'a> {
             sub_page: page != MenuPage::Grid,
         };
         let (mut chosen, mut confirmed, mut leave) = (None, None, None);
+        let mut disconnect_answer = None;
         let (mut send, mut run, mut next) = (None, None, None);
         let mut kbps = self.overlay.bitrate_kbps;
         let slider_enabled = !self.overlay.bitrate_busy;
@@ -302,6 +313,7 @@ impl<'a> App<'a> {
         let overlay_on = self.launcher.settings.overlay;
         let mut row_chosen: Option<&'static str> = None;
         let settings_asked = self.overlay.settings_asked;
+        let disconnect_quits = self.disconnect_quits();
         let audio_switches = self.overlay.host_audio.switches();
         let audio_problem = self.overlay.host_audio.problem();
         let mut audio_set: Option<(&'static str, bool)> = None;
@@ -491,6 +503,10 @@ impl<'a> App<'a> {
                         confirmed =
                             stream_menu::confirm(ui, exit, focus_first).map(|yes| (exit, yes));
                     }
+                    MenuPage::ConfirmDisconnect => {
+                        disconnect_answer =
+                            stream_menu::confirm_disconnect(ui, disconnect_quits, focus_first);
+                    }
                     MenuPage::Doctor => {
                         if let Some(diagnosis) = &diagnosis {
                             doctor_action = nightjar_desktop_ui::ui::doctor_card::show(
@@ -587,7 +603,12 @@ impl<'a> App<'a> {
             },
             |ui| {
                 if page == MenuPage::Grid {
-                    leave = stream_menu::dock_footer(ui, &dock, Some(back_hint.as_str()));
+                    leave = stream_menu::dock_footer_with_policy(
+                        ui,
+                        &dock,
+                        Some(back_hint.as_str()),
+                        disconnect_quits,
+                    );
                 }
             },
         );
@@ -600,6 +621,7 @@ impl<'a> App<'a> {
             || shown.scrim_clicked
             || chosen.is_some()
             || confirmed.is_some()
+            || disconnect_answer.is_some()
             || leave.is_some()
             || send.is_some()
             || run.is_some()
@@ -661,6 +683,9 @@ impl<'a> App<'a> {
         if let Some((exit, yes)) = confirmed {
             self.menu_confirmed(exit, yes);
         }
+        if disconnect_answer.is_some() {
+            self.menu_disconnect(disconnect_answer);
+        }
         if let Some(leave) = leave {
             self.menu_leave(leave);
         }
@@ -669,9 +694,7 @@ impl<'a> App<'a> {
             Some(stream_menu::Edited::Changed) => {
                 if let Some(saved) = edited_shortcuts {
                     self.launcher.shortcuts = saved;
-                    if let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
-                        logf!("saving shortcuts failed: {e}");
-                    }
+                    self.save_shortcuts();
                 }
                 next = Some(MenuPage::Shortcuts);
             }
@@ -696,6 +719,11 @@ impl<'a> App<'a> {
         }
     }
 }
+
+/// Shown for as long as the TV takes no frames (`MediaShared::stalled`).
+const DECODER_BUSY: &str = en(
+    "The TV isn’t taking the picture. Another app may be using its video decoder. Nightjar keeps trying; Reconnect in the Control Center starts the stream anew.",
+);
 
 /// Whether the live `"Poor connection"` HUD toast should be drawn; suppressed by default while
 /// `hide_connection_warnings` is enabled (the Stream Doctor still receives `poor_connection`).

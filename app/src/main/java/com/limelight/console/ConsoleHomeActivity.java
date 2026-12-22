@@ -370,7 +370,21 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         focus.setUpAmbience();
         HomeViewSheet.setUpButton(this, () -> viewSheet.show(() -> view, next -> view = next, model, isTelevision()));
         setUpSearch(listener);
+        if (search != null && HomeSearch.saved(state)) {
+            // Its covers take their width from the list, which is laid out first.
+            list.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                destinations.searchGames();
+                search.restore(state, findViewById(R.id.home_search));
+            });
+        }
         feed.bind();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle out) {
+        super.onSaveInstanceState(out);
+        if (search != null) search.save(out);
     }
 
     private int countKnownHosts() {
@@ -422,6 +436,10 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             }
             @Override public void onHeroPlay(HomeModel.GameCard card) { playHero(card); }
             @Override public boolean checking(String uuid) { return feed.checking(uuid) || feed.rechecking(uuid); }
+            @Override public boolean runsForOtherDevice(HomeModel.GameCard card) {
+                ComputerDetails pc = feed.host(card.hostUuid);
+                return pc != null && HomeHero.modelOf(card, pc, shownSnapshot).runsForOtherDevice;
+            }
             @Override public void onCheckAgain(ComputerDetails pc) {
                 if (!shown || destinations.showingWork()) return;
                 String filter = HomeHostFilter.chosen(ConsoleHomeActivity.this);
@@ -650,7 +668,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         hostActions.destroy();
         feed.unbind();
         worker.shutdownNow();
-        starWorker.shutdownNow();
+        RunningGameRead.dropped(starWorker.shutdownNow());
         if (chrome != null) chrome.destroy();
         if (ambience != null) ambience.destroy();
         if (covers != null) covers.release();

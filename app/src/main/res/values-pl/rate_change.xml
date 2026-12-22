@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stream_rate_change">Zmień szybkość transmisji / liczbę klatek</string>
-    <string name="stream_rate_change_help">Komputer zmienia trwający strumień. Wartość pozostawiona bez zmian zostaje.</string>
+    <string name="stream_rate_change_help">Przepływność i liczba klatek dotyczą tylko tej sesji. Wartość pozostawiona bez zmian zostaje.</string>
     <string name="stream_rate_change_fps">Liczba klatek (fps)</string>
     <string name="stream_rate_change_fps_invalid">Wpisz liczbę klatek od 10 do 500 fps</string>
     <string name="stream_rate_change_nothing">Najpierw zmień szybkość transmisji lub liczbę klatek</string>

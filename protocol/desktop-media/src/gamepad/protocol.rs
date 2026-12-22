@@ -19,7 +19,55 @@ use crate::steam_controller_2026::{
 use super::pad::Guide;
 use super::{Action, Gamepads, Pad, quit_mask};
 
+/// Whether `settings` lend player one the device's own gyro: only iPhone and iPad have one.
+pub(crate) fn device_motion(settings: &crate::config::Settings) -> bool {
+    cfg!(target_os = "ios") && settings.controller_motion && settings.gamepad_motion_fallback
+}
+
+/// The type and capabilities of player one's controller while the device's gyro stands in for the
+/// one it lacks. The PC has to hear of a gyro before it takes any motion: on Automatic it plugs an
+/// Xbox controller otherwise (nightjar#235). A type chosen in the settings stays, and Xbox has no
+/// motion.
+fn with_device_motion(kind: u8, caps: u16, connect_as: u8) -> (u8, u16) {
+    use nightjar_policy::controller::arrival::motion_overrides_type;
+    if drops_motion_and_touchpad_for(connect_as) || caps & capability::GYRO != 0 {
+        return (kind, caps);
+    }
+    let kind = if motion_overrides_type(kind, true, connect_as) {
+        CTYPE_PS
+    } else {
+        kind
+    };
+    (kind, caps | capability::ACCEL | capability::GYRO)
+}
+
 impl Gamepads {
+    /// Whether any controller has a gyro of its own; the device's then stays out of the stream.
+    pub fn has_gyro(&self) -> bool {
+        self.pads
+            .iter()
+            // SAFETY: an open SDL gamepad on the thread that owns it.
+            .any(|pad| unsafe { SDL_GamepadHasSensor(pad.handle, SDL_SENSOR_GYRO) })
+    }
+
+    /// Whether a connected controller is player one. The mask of One player says so without any.
+    pub fn has_player_one(&self) -> bool {
+        self.pads.iter().any(|pad| !pad.refused && pad.sent_as == 0)
+            || self.sc26.active_mask() & 1 != 0
+    }
+
+    /// Announces the on-screen controller as player one with the device's gyro
+    /// ([`with_device_motion`]). Without it the on-screen controller needs no announcement: the PC
+    /// plugs one at its first button.
+    pub fn announce_onscreen_motion(&self, queue: &mut InputQueue) {
+        let (kind, caps) = with_device_motion(self.forced_ctype, 0, self.forced_ctype);
+        if caps == 0 {
+            return;
+        }
+        let buttons = nightjar_policy::controller::arrival::onscreen_pad_buttons(false, false);
+        let _ = queue.send_controller_arrival(0, self.active_mask() | 1, kind, buttons, caps);
+    }
+
     /// Rubylight's prepared controller list for a launch with `settings`: empty with "Controllers"
     /// Off, with One player the first controller as player 1 alone.
     pub fn launch_controllers(&self, settings: &crate::config::Settings) -> String {
@@ -28,6 +76,7 @@ impl Gamepads {
             &settings.emulated_controller,
             false,
         );
+        let device_motion = device_motion(settings) && !self.has_gyro();
         let mut listed = 0u16;
         let mut entries: Vec<String> = self
             .pads
@@ -38,9 +87,13 @@ impl Gamepads {
                     return None;
                 }
                 listed |= 1 << sent;
-                let (kind, buttons, mut caps) = describe_with(pad, forced_ctype);
+                let (mut kind, buttons, mut caps) = describe_with(pad, forced_ctype);
                 if !settings.controller_motion {
                     caps &= !(capability::ACCEL | capability::GYRO);
+                }
+                if device_motion && sent == 0 {
+                    let connect_as = pad.mapping.effective_connect_as(forced_ctype);
+                    (kind, caps) = with_device_motion(kind, caps, connect_as);
                 }
                 let kind = if kind == CTYPE_UNKNOWN {
                     CTYPE_XBOX
@@ -62,12 +115,18 @@ impl Gamepads {
             &settings.emulated_controller,
             false,
         );
+        let device_motion = device_motion(settings) && !self.has_gyro();
         let sdl_mask = self
             .pads
             .iter()
             .fold(0, |mask, pad| match players.sent_index(pad.index) {
-                Some(sent) if describe_with(pad, forced_ctype).0 == CTYPE_PS && sent < 16 => {
-                    mask | (1 << sent)
+                Some(sent) if sent < 16 => {
+                    let (mut kind, _, caps) = describe_with(pad, forced_ctype);
+                    if device_motion && sent == 0 {
+                        let connect_as = pad.mapping.effective_connect_as(forced_ctype);
+                        kind = with_device_motion(kind, caps, connect_as).0;
+                    }
+                    mask | (u32::from(kind == CTYPE_PS) << sent)
                 }
                 _ => mask,
             });
@@ -119,8 +178,9 @@ impl Gamepads {
         self.assign_slots();
         let mask = self.active_mask();
         let forced_ctype = self.forced_ctype;
+        let device_motion = self.device_motion && !self.has_gyro();
         for pad in self.pads.iter_mut().filter(|pad| !pad.refused) {
-            announce(pad, mask, self.motion, forced_ctype, queue);
+            announce(pad, mask, self.motion, device_motion, forced_ctype, queue);
         }
         self.sc26.announce_all(mask, self.motion, queue);
     }
@@ -128,12 +188,13 @@ impl Gamepads {
     pub fn announce_new(&mut self, queue: &mut InputQueue) {
         let mask = self.active_mask();
         let forced_ctype = self.forced_ctype;
+        let device_motion = self.device_motion && !self.has_gyro();
         for pad in self
             .pads
             .iter_mut()
             .filter(|pad| !pad.announced && !pad.refused)
         {
-            announce(pad, mask, self.motion, forced_ctype, queue);
+            announce(pad, mask, self.motion, device_motion, forced_ctype, queue);
         }
         self.sc26.announce_new(mask, self.motion, queue);
     }
@@ -646,6 +707,11 @@ impl Gamepads {
         if self.disable_rumble {
             return;
         }
+        self.sc26.rumble(
+            Some(index),
+            shape(low, self.rumble_feel),
+            shape(high, self.rumble_feel),
+        );
         for pad in self.sent_as(index) {
             if pad.audio.as_ref().is_some_and(|audio| audio.active())
                 || pad.bt_audio.as_ref().is_some_and(|bt| bt.active())
@@ -684,6 +750,7 @@ impl Gamepads {
 
     /// Stops local rumble and trigger rumble across every open pad (e.g. when Quick Suspend pauses).
     pub fn stop_rumble(&self) {
+        self.sc26.rumble(None, 0, 0);
         for pad in &self.pads {
             // SAFETY: open gamepads.
             unsafe {
@@ -704,7 +771,7 @@ impl Gamepads {
             map.insert(pad.key.clone(), pad.rumble_supported());
         }
         for entry in self.sc26.pad_entries() {
-            map.entry(entry.key).or_insert(false);
+            map.entry(entry.key).or_insert(true);
         }
         map
     }
@@ -713,6 +780,7 @@ impl Gamepads {
     /// connected controller (strictly matching `pad_key` when `Some`, or the first connected pad
     /// when `None`), shaped by `feel`. Returns `true` when SDL accepted the rumble command,
     /// `false` when no matching controller exists or the controller does not support rumble.
+    /// A directly opened Steam Controller (2026) gets the pulse from its own worker.
     pub fn test_rumble_pad(
         &mut self,
         pad_key: Option<&str>,
@@ -723,14 +791,15 @@ impl Gamepads {
             Some(key) => self.pads.iter_mut().find(|p| p.key == key),
             None => self.pads.first_mut(),
         };
+        let low = shape(0x7000, feel);
+        let high = shape(0xB000, feel);
         let Some(pad) = pad else {
-            return false;
+            let lasts = std::time::Duration::from_millis(Self::STUDIO_RUMBLE_TEST_MS.into());
+            return self.sc26.rumble_pulse(pad_key, low, high, lasts);
         };
         if !pad.rumble_supported() {
             return false;
         }
-        let low = shape(0x7000, feel);
-        let high = shape(0xB000, feel);
         // SAFETY: `pad.handle` is an open gamepad on the UI thread; pulse is strictly bounded.
         let ok = unsafe { SDL_RumbleGamepad(pad.handle, low, high, Self::STUDIO_RUMBLE_TEST_MS) };
         if !ok {
@@ -1063,13 +1132,24 @@ pub(super) fn describe_with(pad: &Pad, forced_ctype: u8) -> (u8, u32, u16) {
     }
 }
 
-fn announce(pad: &mut Pad, mask: u16, motion: bool, forced_ctype: u8, queue: &mut InputQueue) {
+fn announce(
+    pad: &mut Pad,
+    mask: u16,
+    motion: bool,
+    device_motion: bool,
+    forced_ctype: u8,
+    queue: &mut InputQueue,
+) {
     if pad.refused {
         return;
     }
-    let (kind, supported, mut caps) = describe_with(pad, forced_ctype);
+    let (mut kind, supported, mut caps) = describe_with(pad, forced_ctype);
     if !motion {
         caps &= !(capability::ACCEL | capability::GYRO);
+    }
+    if device_motion && pad.sent_as == 0 {
+        let connect_as = pad.mapping.effective_connect_as(forced_ctype);
+        (kind, caps) = with_device_motion(kind, caps, connect_as);
     }
     // A PlayStation controller that plays a speaker can take a host's speaker PCM (0x5602);
     // the queue keeps the flag only on a stream that has it, and only on the arrival.
@@ -1677,10 +1757,10 @@ mod tests {
             assert_eq!(pads.pads.len(), 1);
             let real_key = pads.pads[0].key.clone();
 
-            // Requesting rumble for an unknown / disconnected / SC26 key must NOT fall back to
+            // Requesting rumble for an unknown or disconnected key must NOT fall back to
             // rumbling the first connected SDL pad.
             assert!(!pads.test_rumble_pad(
-                Some("disconnected-or-sc26-key"),
+                Some("disconnected-key"),
                 nightjar_policy::rumble::RumbleFeel::Standard
             ));
 

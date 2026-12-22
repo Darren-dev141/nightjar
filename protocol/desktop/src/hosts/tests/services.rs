@@ -1,0 +1,513 @@
+//! Discovery worker decisions through the desktop event queue and host store.
+
+use super::classic_and_links::PEM;
+use super::*;
+use nightjar_core::hosts::poll::{PollIpError, PollIpSuccess};
+use nightjar_policy::hosts::PollErrorKind;
+
+const OLD: &str = "192.0.2.1";
+const NEW: &str = "192.0.2.2";
+const FIRST: u16 = DEFAULT_HTTP_PORT;
+const SECOND: u16 = 48989;
+
+fn saved(key: &str, port: u16) -> HostRecord {
+    let mut record = paired_record("pc");
+    record.set_host_key(key.into(), "pc");
+    record.http_port = port;
+    record.server_certificate = Some(PEM.into());
+    record.set_alias(key);
+    record
+}
+
+/// Only the network probe is simulated. Both services have the same server
+/// certificate, so a successful pinned handshake alone cannot select one.
+fn answer(hosts: &Hosts, id: u64, old_https: Option<u16>) -> Event {
+    let host = hosts.get(id).unwrap();
+    let event = Event::Info {
+        id,
+        seq: host.poll_seq + 1,
+        address: host.record.address.clone(),
+        path: InfoPath::Plain,
+        result: Ok(Box::new(native_info_of("pc", false))),
+    };
+    hosts.selection(Some(host), host.record.server_id()).finish(
+        event,
+        host.record.manual,
+        |server, probe, cert| {
+            assert_eq!(server, "pc");
+            if let Some(cert) = cert {
+                assert_eq!(cert, [1, 2, 3]);
+            }
+            let mut info = native_info_of(server, cert.is_some());
+            if probe.port == FIRST {
+                assert_eq!(probe.address, OLD);
+                info.https_port = old_https.ok_or_else(|| PollIpError {
+                    candidate: probe.clone(),
+                    kind: PollErrorKind::Unreachable,
+                    message: None,
+                })?;
+            }
+            Ok(PollIpSuccess {
+                candidate: probe.clone(),
+                info,
+                path: if cert.is_some() {
+                    InfoPath::Pinned
+                } else {
+                    InfoPath::Plain
+                },
+                should_clear_cert: false,
+            })
+        },
+    )
+}
+
+#[test]
+fn a_completed_ipv6_sighting_cannot_move_a_distinct_live_ipv4_service() {
+    let v6 = "fd00::7";
+    for (old_https, distinct) in [(Some(47983), true), (Some(47984), false), (None, false)] {
+        let mut hosts = Hosts::without_discovery(vec![saved("pc", FIRST)], Arc::new(|| {}));
+        sight(&mut hosts, "B", v6, SECOND);
+        let id = hosts.list[1].id;
+        // The worker can finish before the IPv4 part of the announcement.
+        let event = answer(&hosts, id, old_https);
+        send(&mut hosts, event);
+        if distinct {
+            assert_eq!(hosts.list[0].record, saved("pc", FIRST));
+            let sibling = hosts.get(id).unwrap();
+            assert_eq!(sibling.record.unique_id, "pc#48989");
+            assert!(sibling.record.server_certificate.is_none());
+            hosts.apply_discovery(
+                "B".into(),
+                vec![v6.parse().unwrap(), OLD.parse().unwrap()],
+                SECOND,
+            );
+            assert_eq!(hosts.list.len(), 2);
+            assert_eq!(hosts.list[0].record, saved("pc", FIRST));
+        } else {
+            // A live alias preserves the entire endpoint. An offline primary
+            // can still move with the verified certificate.
+            assert_eq!(hosts.list.len(), 1);
+            assert_eq!(
+                (
+                    hosts.list[0].record.address.as_str(),
+                    hosts.list[0].record.http_port
+                ),
+                if old_https.is_some() {
+                    (OLD, FIRST)
+                } else {
+                    (v6, SECOND)
+                }
+            );
+            assert_eq!(
+                hosts.list[0].record.server_certificate.as_deref(),
+                Some(PEM)
+            );
+        }
+    }
+}
+
+#[test]
+fn copied_pin_on_distinct_services_splits_and_survives_reopen() {
+    let mut literal = saved("pc", 49989);
+    literal.set_host_key("pc#48989".into(), "pc#48989");
+    let mut hosts = Hosts::without_discovery(vec![saved("pc", FIRST), literal], Arc::new(|| {}));
+    let id = hosts.add_manual(OLD, Some(SECOND));
+    let event = answer(&hosts, id, Some(47983));
+    send(&mut hosts, event);
+    assert_eq!(hosts.list.len(), 3);
+    let sibling = &hosts.get(id).unwrap().record;
+    assert_eq!(sibling.server_id(), "pc");
+    assert_eq!(sibling.unique_id, "pc#1");
+    assert!(sibling.server_certificate.is_none());
+    assert_eq!(
+        hosts.list[0].record.server_certificate.as_deref(),
+        Some(PEM)
+    );
+    assert!(hosts.list[0].record.other_http_ports.is_empty());
+
+    let (store, dir) = covers::art_store("sibling-discovery");
+    store.save_hosts(&hosts.records()).unwrap();
+    let mut reopened = Hosts::without_discovery(store.hosts(), Arc::new(|| {}));
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = reopened.add_manual(OLD, Some(SECOND));
+    let event = answer(&reopened, id, None);
+    send(&mut reopened, event);
+    assert_eq!(reopened.get(id).unwrap().record.unique_id, "pc#1");
+    assert_eq!(reopened.list[1].record.server_id(), "pc#48989");
+    assert_eq!(reopened.list.len(), 3);
+}
+
+#[test]
+fn a_live_alias_keeps_the_saved_port_and_a_move_preserves_overrides() {
+    for (old_https, port, alternate) in [(Some(47984), FIRST, SECOND), (None, SECOND, FIRST)] {
+        let mut hosts = Hosts::without_discovery(vec![saved("pc", FIRST)], Arc::new(|| {}));
+        let known = hosts.list[0].id;
+        let id = hosts.add_manual(OLD, Some(SECOND));
+        let event = answer(&hosts, id, old_https);
+        hosts.rename(known, "Keep this name");
+        send(&mut hosts, event);
+        assert_eq!(hosts.canonical_id(id), known);
+        assert_eq!(hosts.list.len(), 1);
+        let r = &hosts.list[0].record;
+        assert_eq!(r.http_port, port);
+        assert_eq!(r.other_http_ports, [alternate]);
+        assert_eq!(r.server_certificate.as_deref(), Some(PEM));
+        assert_eq!(r.alias.as_deref(), Some("Keep this name"));
+    }
+}
+
+#[test]
+fn copied_pins_follow_established_ports_after_dhcp_and_reject_an_unknown_port() {
+    let records = vec![saved("pc", FIRST), saved("pc#48989", SECOND)];
+    let mut hosts = Hosts::without_discovery(records, Arc::new(|| {}));
+    let id = hosts.add_manual(NEW, Some(SECOND));
+    let event = answer(&hosts, id, None);
+    send(&mut hosts, event);
+    assert_eq!(hosts.canonical_id(id), hosts.list[1].id);
+    assert_eq!(hosts.list[0].record.address, OLD);
+    let moved = &hosts.list[1].record;
+    assert_eq!(moved.address, NEW);
+    assert!(moved.other_addresses.contains(&OLD.to_owned()));
+    assert_eq!(moved.unique_id, "pc#48989");
+    let before = hosts.records();
+    let id = hosts.add_manual(NEW, Some(49989));
+    let event = answer(&hosts, id, None);
+    send(&mut hosts, event);
+    assert_eq!(
+        hosts.get(id).unwrap().error.as_deref(),
+        Some(ANOTHER_PC_ANSWERS)
+    );
+    assert_eq!(&hosts.records()[..2], before);
+}
+
+#[test]
+fn stale_discovery_pairing_and_unpair_cannot_change_a_new_selection() {
+    let mut saved = saved("pc", FIRST);
+    saved.other_addresses.push(NEW.into());
+    let mut hosts = Hosts::without_discovery(vec![saved], Arc::new(|| {}));
+    let known = hosts.list[0].id;
+    let id = hosts.add_manual(OLD, Some(SECOND));
+    let discovery = answer(&hosts, id, Some(47984));
+    let unpair = hosts
+        .selection(hosts.get(known), "pc")
+        .checked(Event::Unpaired {
+            id: known,
+            result: Ok(()),
+        });
+    assert!(hosts.pin_address(known, Some(NEW)));
+    send(&mut hosts, discovery);
+    send(&mut hosts, unpair);
+    assert_eq!(hosts.list.len(), 2);
+    assert!(hosts.get(known).unwrap().paired());
+    assert_eq!(hosts.get(known).unwrap().record.address, NEW);
+
+    hosts.forget_pairing(known);
+    let pair = hosts
+        .selection(hosts.get(known), "pc")
+        .checked(Event::Paired {
+            id: known,
+            request: hosts.pairing_generation,
+            result: Ok(PEM.into()),
+        });
+    assert!(hosts.pin_address(known, None));
+    send(&mut hosts, pair);
+    assert!(!hosts.get(known).unwrap().paired());
+
+    let discovery = answer(&hosts, id, None);
+    let same = hosts.get(known).unwrap().record.clone();
+    hosts.remove(known);
+    let replacement = hosts.insert(same.clone());
+    send(&mut hosts, discovery);
+    assert_eq!(hosts.get(replacement).unwrap().record, same);
+    assert!(hosts.get(id).unwrap().record.unique_id.is_empty());
+}
+
+#[test]
+fn a_pending_pin_cannot_follow_a_selection_change_before_the_handshake() {
+    let mut hosts = Hosts::without_discovery(Vec::new(), Arc::new(|| {}));
+    let id = hosts.add_manual(OLD, Some(SECOND));
+    let pending = hosts.get(id).unwrap().target();
+    hosts.pending_pair = Some((Box::new(pending), Secret::Pin("1234".into())));
+    hosts.get_mut(id).unwrap().record.address = NEW.into();
+    hosts.sender.send(answer(&hosts, id, None)).unwrap();
+    let (events, _) = hosts.drain(&egui::Context::default());
+    assert!(
+        matches!(events.as_slice(), [Event::Paired { result: Err(why), .. }] if why == PAIR_UNVERIFIED)
+    );
+    assert!(hosts.pending_pair.is_none());
+    assert!(!hosts.get(id).unwrap().paired());
+}
+
+#[test]
+fn a_sibling_key_is_not_a_wire_id_and_a_copied_pin_cannot_revoke_from_an_alternate() {
+    let mut hosts = Hosts::without_discovery(
+        vec![saved("pc", FIRST), saved("pc#48989", SECOND)],
+        Arc::new(|| {}),
+    );
+    let id = hosts.list[1].id;
+    for (address, wire, path) in [
+        (OLD, "pc#48989", InfoPath::Pinned),
+        (NEW, "pc", InfoPath::Refused),
+    ] {
+        let event = Event::Info {
+            id,
+            seq: hosts.list[1].info_seq + 1,
+            address: address.into(),
+            path,
+            result: Ok(Box::new(native_info_of(wire, false))),
+        };
+        let checked =
+            hosts
+                .selection(hosts.get(id), "pc")
+                .finish(event, false, |_, _, _| unreachable!());
+        send(&mut hosts, checked);
+        assert_eq!(hosts.list[1].error.as_deref(), Some(ANOTHER_PC_ANSWERS));
+        assert_eq!(
+            hosts.list[1].record.server_certificate.as_deref(),
+            Some(PEM)
+        );
+        assert_eq!(hosts.list[1].record.address, OLD);
+    }
+}
+
+#[test]
+fn former_ports_are_rechecked_for_both_manual_and_mdns_adds() {
+    for manual in [true, false] {
+        let mut pc = saved("pc", FIRST);
+        pc.other_http_ports.push(SECOND);
+        let mut hosts = Hosts::without_discovery(vec![pc], Arc::new(|| {}));
+        let id = if manual {
+            hosts.add_manual(OLD, Some(SECOND))
+        } else {
+            sight(&mut hosts, "B", OLD, SECOND);
+            hosts.list[1].id
+        };
+        let event = answer(&hosts, id, Some(47983));
+        send(&mut hosts, event);
+        assert_eq!(hosts.get(id).unwrap().record.unique_id, "pc#48989");
+        assert!(!hosts.get(id).unwrap().paired());
+        assert_eq!(hosts.list[0].record.http_port, FIRST);
+        assert_eq!(hosts.add_manual(OLD, Some(SECOND)), id);
+    }
+}
+
+#[test]
+fn ipv6_winning_mdns_checks_the_common_ipv4_for_copied_and_distinct_pins() {
+    for (copied, incremental) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut hosts = Hosts::without_discovery(vec![saved("pc", FIRST)], Arc::new(|| {}));
+        let v6 = "fd00::7";
+        let both = vec![v6.parse().unwrap(), OLD.parse().unwrap()];
+        hosts.apply_discovery(
+            "B".into(),
+            if incremental {
+                vec![both[0]]
+            } else {
+                both.clone()
+            },
+            SECOND,
+        );
+        let id = hosts.list[1].id;
+        if incremental {
+            hosts.list[1].asked_poll = Some(1);
+            let stale = answer(&hosts, id, None);
+            hosts.apply_discovery("B".into(), both.clone(), SECOND);
+            send(&mut hosts, stale);
+            assert_eq!(hosts.list[0].record, saved("pc", FIRST));
+            assert!(hosts.get(id).unwrap().record.unique_id.is_empty());
+            assert!(hosts.get(id).unwrap().asked_poll.is_none());
+        }
+        let event = Event::Info {
+            id,
+            seq: 1,
+            address: v6.into(),
+            path: InfoPath::Plain,
+            result: Ok(Box::new(native_info_of("pc", false))),
+        };
+        let checked =
+            hosts
+                .selection(hosts.get(id), "")
+                .finish(event, false, |server, probe, cert| {
+                    assert_eq!(probe.address, OLD);
+                    let mut info = native_info_of(server, cert.is_some());
+                    if probe.port == FIRST {
+                        info.https_port = 47983;
+                    } else if cert.is_some() && !copied {
+                        return Err(PollIpError {
+                            candidate: probe.clone(),
+                            kind: PollErrorKind::CertificateMismatch,
+                            message: None,
+                        });
+                    }
+                    Ok(PollIpSuccess {
+                        candidate: probe.clone(),
+                        info,
+                        path: if cert.is_some() {
+                            InfoPath::Pinned
+                        } else {
+                            InfoPath::Plain
+                        },
+                        should_clear_cert: false,
+                    })
+                });
+        // A partial repeat and a reordered announcement must not
+        // invalidate the worker which already has both candidates.
+        hosts.apply_discovery("B".into(), vec![both[0]], SECOND);
+        hosts.apply_discovery("B".into(), vec![both[1], both[0]], SECOND);
+        send(&mut hosts, checked);
+        assert_eq!(hosts.list[0].record, saved("pc", FIRST));
+        let sibling = hosts.get(id).unwrap();
+        assert_eq!(sibling.record.unique_id, "pc#48989");
+        assert_eq!(sibling.record.address, OLD);
+        assert!(sibling.record.other_addresses.iter().any(|a| a == v6));
+        assert!(!sibling.paired());
+    }
+}
+
+#[test]
+fn pairing_survives_a_background_wan_lookup_but_not_a_pin_change() {
+    for change_pin in [false, true] {
+        let mut record = saved("pc", FIRST);
+        record.server_certificate = None;
+        let mut hosts = Hosts::without_discovery(vec![record], Arc::new(|| {}));
+        let id = hosts.list[0].id;
+        let checked = hosts.selection(hosts.get(id), "pc").checked(Event::Paired {
+            id,
+            request: 0,
+            result: Ok(PEM.into()),
+        });
+        let r = &mut hosts.list[0].record;
+        r.set_remote_endpoint("203.0.113.1".into(), FIRST);
+        if change_pin {
+            r.server_certificate = Some("replacement".into());
+        }
+        send(&mut hosts, checked);
+        assert_eq!(
+            hosts.list[0].record.server_certificate.as_deref(),
+            Some(if change_pin { "replacement" } else { PEM })
+        );
+    }
+}
+
+#[test]
+fn a_stale_punched_invite_does_not_replace_a_readded_pc() {
+    let record = saved("pc", FIRST);
+    let mut hosts = Hosts::without_discovery(vec![record.clone()], Arc::new(|| {}));
+    let event = hosts.selection(None, "pc").checked(Event::Invited {
+        id: None,
+        result: Ok(Box::new(nightjar_core::invite::Redeemed {
+            unique_id: "pc".into(),
+            name: "Old".into(),
+            address: "127.78.1.1:47989".parse().unwrap(),
+            path: nightjar_core::internet::InternetPath::Punched,
+            https_port: 47984,
+            server_certificate_pem: PEM.into(),
+            reply: "stale".into(),
+        })),
+    });
+    hosts.remove(hosts.list[0].id);
+    hosts.insert(record.clone());
+    hosts.sender.send(event).unwrap();
+    let (events, changed) = hosts.drain(&egui::Context::default());
+    assert!(!changed);
+    assert!(matches!(
+        events.as_slice(),
+        [Event::Invited { result: Err(_), .. }]
+    ));
+    assert_eq!(hosts.list[0].record, record);
+}
+
+#[test]
+fn a_lan_invite_survives_a_background_wan_lookup() {
+    let mut hosts = Hosts::without_discovery(vec![saved("pc", FIRST)], Arc::new(|| {}));
+    let event = hosts.selection(None, "pc").checked(Event::Invited {
+        id: None,
+        result: Ok(Box::new(nightjar_core::invite::Redeemed {
+            unique_id: "pc".into(),
+            name: "PC".into(),
+            address: (OLD.parse::<std::net::IpAddr>().unwrap(), FIRST).into(),
+            path: nightjar_core::internet::InternetPath::Lan,
+            https_port: 47984,
+            server_certificate_pem: PEM.into(),
+            reply: "renewed".into(),
+        })),
+    });
+    hosts.list[0]
+        .record
+        .set_remote_endpoint("203.0.113.1".into(), FIRST);
+    send(&mut hosts, event);
+    let record = &hosts.list[0].record;
+    assert_eq!(record.internet_play.as_deref(), Some("renewed"));
+    assert_eq!(record.address, OLD);
+    assert_eq!(record.remote_address.as_deref(), Some("203.0.113.1"));
+}
+
+/// The PC took a new address and forgot this device. Its refusal over the saved certificate
+/// moves it and asks for a PIN, but only while no other saved PC has that certificate and the
+/// saved address no longer accepts this device.
+#[test]
+fn a_moved_pc_that_forgot_this_device_asks_for_a_pin_again() {
+    for (shared, copied) in [(false, false), (true, false), (false, true)] {
+        let mut records = vec![saved("pc", FIRST)];
+        if shared {
+            let mut clone = saved("clone", FIRST);
+            clone.set_host_key("clone".into(), "clone");
+            clone.address = "192.0.2.3".into();
+            records.push(clone);
+        }
+        let before = records.clone();
+        let mut hosts = Hosts::without_discovery(records, Arc::new(|| {}));
+        let known = hosts.list[0].id;
+        sight(&mut hosts, "PC", NEW, FIRST);
+        let sighted = hosts.list.last().unwrap().id;
+        let event = Event::Info {
+            id: sighted,
+            seq: 1,
+            address: NEW.into(),
+            path: InfoPath::Plain,
+            result: Ok(Box::new(native_info_of("pc", false))),
+        };
+        let checked =
+            hosts
+                .selection(hosts.get(sighted), "")
+                .finish(event, false, |server, probe, _| {
+                    if probe.address == OLD {
+                        return if copied {
+                            Ok(PollIpSuccess {
+                                candidate: probe.clone(),
+                                info: native_info_of(server, true),
+                                path: InfoPath::Pinned,
+                                should_clear_cert: false,
+                            })
+                        } else {
+                            Err(PollIpError {
+                                candidate: probe.clone(),
+                                kind: PollErrorKind::Unreachable,
+                                message: None,
+                            })
+                        };
+                    }
+                    assert_eq!(probe.address, NEW);
+                    Ok(PollIpSuccess {
+                        candidate: probe.clone(),
+                        info: native_info_of(server, false),
+                        path: InfoPath::Refused,
+                        should_clear_cert: true,
+                    })
+                });
+        send(&mut hosts, checked);
+        if shared || copied {
+            assert_eq!(&hosts.records()[..before.len()], before);
+            assert_eq!(
+                hosts.get(sighted).unwrap().error.as_deref(),
+                Some(ANOTHER_PC_ANSWERS)
+            );
+            continue;
+        }
+        assert_eq!(hosts.list.len(), 1);
+        let host = hosts.get(known).unwrap();
+        assert_eq!(host.record.address, NEW);
+        assert_eq!(host.record.alias.as_deref(), Some("pc"));
+        assert!(!host.paired() && host.record.server_certificate.is_none());
+        assert_eq!(host.reach, Reach::Online);
+    }
+}

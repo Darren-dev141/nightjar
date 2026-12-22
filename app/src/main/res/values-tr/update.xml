@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Rubylight %1$s güncellemesi mevcut</string>
-    <string name="host_update_stream_notice">Rubylight %1$s mevcut. Rubylight’ın Bakım sekmesinden güncelleyin.</string>
+    <string name="host_update_stream_notice">Rubylight %1$s mevcut. Bilgisayarın web arayüzünde “Settings” altından güncelleyin.</string>
     <string name="update_stream_notice">Nightjar %1$s mevcut. Güncellemek için Nightjar ayarlarını açın.</string>
     <string name="title_check_updates">Güncellemeleri otomatik denetle</string>
     <string name="summary_check_updates">Kendi kendine yükleme yapmadan açılışta güncellemeleri otomatik denetleyin.</string>
     <string name="title_check_updates_now">Güncellemeleri şimdi denetle</string>
     <string name="summary_check_updates_now">Daha yeni bir Nightjar sürümü olup olmadığını hemen denetleyin.</string>
     <string name="update_up_to_date">En son sürümü kullanıyorsunuz</string>
-    <string name="update_check_failed">Güncellemeler denetlenemedi</string>
+    <string name="update_check_failed">Güncellemeler denetlenemedi. İnternet bağlantınızı kontrol edin veya daha sonra yeniden deneyin.</string>
     <string name="update_available_title">Güncelleme var</string>
     <string name="update_available_message">%1$s sürümü mevcut. Sizdeki sürüm %2$s.</string>
     <string name="update_action_update">Güncelle</string>

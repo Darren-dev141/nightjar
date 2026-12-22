@@ -202,6 +202,18 @@ final class GameConnection {
         return screen;
     }
 
+    // Until the Control Center was opened once here, a first connect says how to open it. Called once the app and
+    // the button settings are read, which the first screen is built ahead of.
+    void showMenuHint(ConnectingScreen screen) {
+        if (screen == null || StreamMenuHint.seen(game) || game.streamRecovery.isReconnect()
+                || DualScreen.isSecond(game.getIntent())
+                || game.app.getRole() == NvApp.Role.INPUT_ONLY || game.app.isControlAction()) {
+            return;
+        }
+        // Back cancels the start while this screen is up: the line says where it is for.
+        screen.showMenuHint(game.getString(R.string.stream_menu_hint_connecting, game.overlays.streamMenuHintText()));
+    }
+
     void readCoverInto(ConnectingScreen screen) { GameStreamUiSetup.readCoverInto(game, this, screen); }
     Bitmap connectingCover() { Bitmap full = connectingCover; return full != null ? full : menuCover; }
     void dropConnectingCover() { connectingCover = null; }
@@ -346,7 +358,7 @@ final class GameConnection {
             game.videoOutput.updatePipAutoEnter();
             game.videoOutput.updateCompositorHeartbeat();
             if (game.controllerHandler != null) game.controllerHandler.stop();
-            if (game.conn.isMicrophoneMutedForReconnect()) game.getIntent().putExtra(Game.EXTRA_MICROPHONE_MUTED, true);
+            if (game.lifecycle.microphoneMutedForReconnect()) game.getIntent().putExtra(Game.EXTRA_MICROPHONE_MUTED, true);
             UiHelper.notifyStreamEnded(game);
             com.limelight.nvstream.NvConnection stoppingConn = game.conn;
             Thread stopping = new Thread(() -> {

@@ -302,6 +302,18 @@ pub(super) fn write(
 }
 
 impl Decoder {
+    /// Reclaim one consumed sealed video allocation. Never replace a
+    /// partially received frame or retain a clipboard/file-sized buffer.
+    pub(super) fn recycle_video(&mut self, mut record: Vec<u8>) {
+        if self.length_filled == 0
+            && record.capacity() <= RWVD_HEADER + MAX_DATAGRAM
+            && record.starts_with(b"RWVD")
+        {
+            record.clear();
+            self.record = record;
+        }
+    }
+
     #[cfg(test)]
     fn poll(
         &mut self,
@@ -621,6 +633,44 @@ mod tests {
             second
         );
         assert_eq!(coalesced.position() as usize, bytes.len());
+    }
+
+    #[test]
+    fn recycled_video_reuses_storage_without_overwriting_partial_records() {
+        let first = super::super::video_record(GENERATION, (2, 3), &[7; 1400]).unwrap();
+        let second = super::super::video_record(GENERATION, (4, 5), &[8; 1000]).unwrap();
+        let mut decoder = Decoder::default();
+        let decoded = decoder
+            .poll(&mut Cursor::new(wire(&first)), Peer::Host, GENERATION)
+            .unwrap()
+            .unwrap();
+        let ptr = decoded.as_ptr();
+        decoder.recycle_video(decoded);
+        let bytes = wire(&second);
+        let mut reader = Trickle {
+            bytes: &bytes,
+            position: 0,
+            step: 80,
+            block: false,
+        };
+        while decoder.record_filled <= RWVD_HEADER {
+            assert!(
+                decoder
+                    .poll(&mut reader, Peer::Host, GENERATION)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        decoder.recycle_video(first);
+        let (actual, _) = poll_to_end(&mut decoder, &mut reader, Peer::Host, GENERATION);
+        assert_eq!(actual.as_ptr(), ptr);
+        assert_eq!(actual, second);
+        decoder.recycle_video(rwip(GENERATION));
+        assert_eq!(decoder.record.capacity(), 0);
+        let mut oversized = Vec::with_capacity(RWVD_HEADER + MAX_DATAGRAM + 1);
+        oversized.extend_from_slice(&actual);
+        decoder.recycle_video(oversized);
+        assert_eq!(decoder.record.capacity(), 0);
     }
 
     #[test]

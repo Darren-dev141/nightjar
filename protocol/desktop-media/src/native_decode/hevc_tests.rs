@@ -38,7 +38,7 @@ fn every_hevc_clip_access_unit_parses_with_strictly_increasing_poc() {
                 info.params.log2_max_pic_order_cnt_lsb_minus4,
                 info.params.max_dec_pic_buffering_minus1,
                 info.nal_unit_type,
-                info.slice_type,
+                info.slices[0].header.slice_type,
                 info.temporal_id_plus1,
                 info.short_term_ref_poc_deltas,
             );
@@ -557,17 +557,6 @@ fn clip_slices_carry_entry_point_offsets() {
             slice.entry_point_offsets.len(),
             "AU{index}: raw and cumulative forms agree in length"
         );
-        if index == 0 {
-            assert_eq!(
-                slice.entry_point_offset_minus1.len() as u32,
-                info.num_entry_point_offsets,
-                "the pic-wide count is the first segment's count"
-            );
-            assert_eq!(
-                slice.entry_point_offset_minus1, info.entry_point_offset_minus1,
-                "the pic-wide minus-1 values are the first segment's"
-            );
-        }
         // Cumulative derivation: each step adds that subset's size.
         let mut total = 0u32;
         for (position, (&minus1, &offset)) in slice
@@ -755,7 +744,7 @@ fn the_clip_vps_ptl_is_mirrored_from_cros() {
     let clip = crate::mp4::read(HEVC_CLIP).unwrap();
     let mut parser = HevcParser::new();
     let info = parser.parse_access_unit(&clip.samples[0]).unwrap();
-    let vps = info.params.vps.expect("clip AU0 carries a VPS");
+    let vps = info.params.vps.as_ref().expect("clip AU0 carries a VPS");
     // cros parses the VPS PTL itself; the clip signals the same values in
     // VPS and SPS, and both mirrors must carry them.
     assert_eq!(vps.profile_tier_level.general_profile_idc, 1);
@@ -938,6 +927,98 @@ fn non_first_segments_before_the_first_do_not_supply_the_picture_header() {
     );
 }
 
+/// 35 rows of 16x16 blocks with wavefronts: cros would write the 33rd entry point past its array.
+#[test]
+fn more_entry_points_than_cros_holds_are_refused() {
+    let clip = include_bytes!("../../tests/fixtures/hevc-wpp-35-rows.mp4");
+    let clip = crate::mp4::read(clip).unwrap();
+    assert_eq!(
+        HevcParser::new().parse_access_unit(&clip.samples[0]),
+        Err(ParseError::Unsupported("HEVC with over 32 entry points"))
+    );
+}
+
+#[test]
+fn each_slice_keeps_its_own_header() {
+    let clip = crate::mp4::read(HEVC_CLIP).unwrap();
+    let mut parser = HevcParser::new();
+    let mut alone = |index: usize| parser.parse_access_unit(&clip.samples[index]).unwrap();
+    let (idr, first, second) = (alone(0), alone(1), alone(2));
+    assert_ne!(first.slices[0].header, second.slices[0].header);
+    let nal = |index: usize| {
+        let unit = framing::nal_units(&clip.samples[index]).next().unwrap();
+        unit.payload.to_vec()
+    };
+    let mut au = clip.samples[1].clone();
+    au.extend_from_slice(&[0, 0, 0, 1]);
+    au.extend_from_slice(&mid_picture_segment(
+        &nal(2),
+        idr.params.dependent_slice_segments_enabled_flag,
+        false,
+        segment_address_bits(&idr.params),
+    ));
+    let mut parser = HevcParser::new();
+    parser.parse_access_unit(&clip.samples[0]).unwrap();
+    let info = parser.parse_access_unit(&au).unwrap();
+    assert_eq!(info.slices[0].header, first.slices[0].header);
+    assert_eq!(info.slices[1].header, second.slices[0].header);
+}
+
+#[test]
+fn reference_lists_start_with_the_nearer_side_and_follow_modifications() {
+    let clip = crate::mp4::read(HEVC_CLIP).unwrap();
+    let mut info = HevcParser::new()
+        .parse_access_unit(&clip.samples[0])
+        .unwrap();
+    let lists = |info: &HevcPictureInfo| {
+        active_references(info, &info.slices[0].header).map(|list| list.to_vec())
+    };
+    // Two pictures before this one, one of them unused, and a long-term one.
+    info.edit_slice(|header| {
+        header.slice_type = SliceKind::B;
+        header.num_ref_idx_l0_active_minus1 = 2;
+        header.num_ref_idx_l1_active_minus1 = 2;
+    });
+    info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true, false, true];
+    info.num_long_term_pics = 1;
+    info.used_by_curr_pic_lt = vec![true];
+    assert_eq!(lists(&info), [[0, 1, 2], [0, 1, 2]]);
+    // One on each side: list 1 starts with the later one.
+    info.short_term_ref_pic_set.used_by_curr_pic_s0 = vec![true];
+    info.short_term_ref_pic_set.used_by_curr_pic_s1 = vec![true];
+    assert_eq!(lists(&info), [[0, 1, 2], [1, 0, 2]]);
+    assert_eq!(needed_references(&info), 0b111);
+    // Modified lists name entries of the initial ones.
+    info.edit_slice(|header| {
+        header.num_ref_idx_l0_active_minus1 = 1;
+        header.num_ref_idx_l1_active_minus1 = 0;
+        header.ref_pic_list_modification = HevcRefPicListModification {
+            ref_pic_list_modification_flag_l0: true,
+            list_entry_l0: vec![2, 2],
+            ref_pic_list_modification_flag_l1: true,
+            list_entry_l1: vec![1],
+        };
+    });
+    assert_eq!(lists(&info), [vec![2, 2], vec![0]]);
+    assert_eq!(needed_references(&info), 0b101);
+    // A second slice adds what it reads. A list longer than the set starts over.
+    let mut second = info.slices[0].clone();
+    second.header = Arc::new(HevcSliceHeader {
+        slice_type: SliceKind::P,
+        num_ref_idx_l0_active_minus1: 3,
+        ref_pic_list_modification: Default::default(),
+        ..(*second.header).clone()
+    });
+    let [first_list, second_list] = active_references(&info, &second.header);
+    assert_eq!(first_list.as_slice(), [0, 1, 2, 0]);
+    assert!(second_list.is_empty());
+    info.slices.push(second);
+    assert_eq!(needed_references(&info), 0b111);
+    info.slices.truncate(1);
+    info.edit_slice(|header| header.slice_type = SliceKind::I);
+    assert_eq!(needed_references(&info), 0);
+}
+
 #[test]
 fn an_access_unit_with_no_first_segment_is_refused() {
     let clip = crate::mp4::read(HEVC_CLIP).unwrap();
@@ -1008,4 +1089,22 @@ fn hevc_rps_delta_idx_overflow_returns_none() {
     ];
     let mut r = RbspBits::new(&payload);
     assert_eq!(walk_slice_st_ref_pic_set(&mut r, &sps, 1), None);
+}
+
+#[test]
+fn active_parameter_sets_are_shared_until_replaced() {
+    let clip = crate::mp4::read(HEVC_CLIP).unwrap();
+    let mut parser = HevcParser::new();
+    let first = parser.parse_access_unit(&clip.samples[0]).unwrap().params;
+    let mut next = parser.parse_access_unit(&clip.samples[1]).unwrap().params;
+    assert!(std::ptr::eq(&*first, &*next));
+    next.coded_width += 1;
+    assert_ne!(first, next);
+    assert_eq!(
+        parser.parse_access_unit(&clip.samples[2]).unwrap().params,
+        first
+    );
+    let reopened = parser.parse_access_unit(&clip.samples[0]).unwrap().params;
+    assert_eq!(first, reopened);
+    assert!(!std::ptr::eq(&*first, &*reopened));
 }

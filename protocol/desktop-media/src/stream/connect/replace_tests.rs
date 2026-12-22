@@ -20,8 +20,10 @@ pub(super) fn launch_plan() -> LaunchPlan {
             monitor_resume: false,
         },
         resume: false,
+        reconnecting: false,
         negotiated_packet_size: 0,
         join: false,
+        joined: false,
         small_stream_input_only: false,
         mic_only: false,
         settings: Settings::default(),
@@ -387,10 +389,14 @@ fn the_lost_network_notice_promises_a_reconnect_only_when_one_follows() {
 }
 
 #[test]
-fn a_network_return_rejoins_without_the_first_delay_and_only_on_its_own() {
+fn a_network_return_rejoins_without_a_delay_and_only_on_its_own() {
     let mut plan = launch_plan();
     plan.app.control = nightjar_core::http::AppControl::None;
     let now = recovery::now_ms();
+    // The first attempt never waits; this drop follows one that already reconnected.
+    let mut begun = recovery::Backoff::default();
+    assert_eq!(begun.next_delay(now), Some(0));
+    plan.recovery = Some(begun);
     let mut rejoined =
         automatic_rejoin(&plan, AppRole::Stream, true, false, 0, true, true).expect("a plan");
     assert!(rejoined.resume);
@@ -401,13 +407,13 @@ fn a_network_return_rejoins_without_the_first_delay_and_only_on_its_own() {
         Some(0),
         "no delay, but it spends an attempt"
     );
-    assert_eq!(budget.attempts(), 1);
-    // Without retry_now the usual first delay.
+    assert_eq!(budget.attempts(), 2);
+    // Without retry_now the usual delay.
     let mut usual = automatic_rejoin(&plan, AppRole::Stream, true, false, 0, false, true)
         .unwrap()
         .recovery
         .unwrap();
-    assert_eq!(usual.next_delay(now), Some(1000));
+    assert_eq!(usual.next_delay(now), Some(2000));
     // Minimized, off, or a stream that is not a game: the user decides.
     assert!(automatic_rejoin(&plan, AppRole::Stream, true, true, 0, true, true).is_none());
     assert!(automatic_rejoin(&plan, AppRole::Stream, false, false, 0, true, true).is_none());
@@ -437,6 +443,26 @@ fn a_refused_join_says_what_happened_in_our_words() {
         resume_refused(true, 409, "Another device is streaming over WebRTC").expect("our words");
     assert!(browser.contains("browser"), "{browser}");
     assert_eq!(resume_refused(true, 503, "Encoder failure"), None);
+}
+
+#[test]
+fn a_refusal_while_the_old_stream_is_open_is_retried_and_named_when_the_recovery_gives_up() {
+    use nightjar_policy::recovery::{HOST_STILL_CLOSING, HOST_STREAM_LIMIT};
+    let other = retried_refusal("refused".into(), 503, "Encoder failure");
+    assert!(!other.retryable && other.cause.is_none());
+    for (pc_says, words) in [
+        (HOST_STILL_CLOSING, STILL_CLOSING),
+        (HOST_STREAM_LIMIT, STREAM_LIMIT),
+    ] {
+        let open = retried_refusal("refused".into(), 503, pc_says);
+        assert!(open.retryable);
+        // What a start without a recovery shows.
+        assert_eq!(open.message, "refused");
+        assert_eq!(
+            recovery_gave_up(open.cause.map(tr)),
+            format!("{words}\n\n{RECOVERY_STOPPED}")
+        );
+    }
 }
 
 #[test]
@@ -476,8 +502,12 @@ fn a_reconnect_of_a_join_never_joins() {
     let mut plan = launch_plan();
     plan.resume = true;
     plan.join = true;
+    plan.joined = true;
     plan.app.control = nightjar_core::http::AppControl::None;
-    assert!(!rejoin(plan.clone(), AppRole::Stream).expect("a plan").join);
+    let again = rejoin(plan.clone(), AppRole::Stream).expect("a plan");
+    assert!(!again.join);
+    // The card of a reconnect that failed still knows that only joining leads back.
+    assert!(again.joined);
     assert!(
         !automatic_rejoin(&plan, AppRole::Stream, true, false, 0, false, true)
             .expect("a plan")
@@ -513,6 +543,35 @@ fn only_the_launch_the_user_answered_confirms_the_replace() {
     assert!(!asks_replace(&rejoined, AppRole::Stream, &prompt));
     let monitor = rejoin(plan, AppRole::RemoteMonitor).expect("a plan");
     assert!(!monitor.resume && !monitor.confirm_replace);
+}
+
+#[test]
+fn manual_monitor_and_input_only_rejoins_still_require_a_live_server_check() {
+    let plan = launch_plan();
+    assert!(!plan.reconnecting);
+    for role in [AppRole::RemoteMonitor, AppRole::InputOnly] {
+        let next = rejoin(plan.clone(), role).unwrap();
+        assert!(next.reconnecting);
+        assert!(!next.resume);
+        assert!(next.recovery.is_none());
+    }
+}
+
+#[test]
+fn sibling_launch_keeps_the_local_key_but_rejects_it_as_a_server_id() {
+    let mut plan = launch_plan();
+    plan.record.set_host_key("uid#123".into(), "uid");
+    assert_eq!(recent_game(&plan).unwrap().host, "uid#123");
+    plan.info.unique_id = "uid#123".into();
+    let shared = Shared::new(Arc::new(|| {}), 2);
+    let Err(error) = connect(&mut plan, shared, &Interrupt::default()) else {
+        panic!("a different PC cannot start the stream");
+    };
+    assert!(!error.retryable);
+    assert_eq!(
+        error.message,
+        tr("A different PC answered at this address.")
+    );
 }
 
 #[test]

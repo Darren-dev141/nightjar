@@ -17,6 +17,8 @@
 
 use std::fmt;
 
+use smallvec::{SmallVec, smallvec};
+
 use super::types::{MmcoOp, PictureInfo, RefPicListModification, SliceKind};
 
 /// H.264 allows at most 16 reference pictures. A separate decode target can sit
@@ -88,18 +90,22 @@ pub struct RefFrame {
     pub long_term_frame_idx: Option<u32>,
 }
 
+/// One list fits all live slots inline. Repeated list modifications can
+/// temporarily add entries, so allow it to grow for those streams.
+pub type RefList = SmallVec<[RefFrame; MAX_DPB_SLOTS]>;
+
 /// Default-constructed reference lists (H.264 §8.2.4.1), truncated to the active counts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RefLists {
-    pub l0: Vec<RefFrame>,
-    pub l1: Vec<RefFrame>,
+    pub l0: RefList,
+    pub l1: RefList,
 }
 
 /// The fixed-size decoded picture buffer. Create it from the SPS (`max_num_ref_frames` and
 /// `MaxFrameNum` from `log2_max_frame_num_minus4`) when the stream's parameters change.
 #[derive(Clone, Debug)]
 pub struct Dpb {
-    slots: Vec<Slot>,
+    slots: SmallVec<[Slot; MAX_DPB_SLOTS + 1]>,
     max_frame_num: u32,
     max_num_ref_frames: usize,
     max_long_term_frame_idx_plus1: u32,
@@ -120,7 +126,7 @@ impl Dpb {
     fn with_capacity(max_num_ref_frames: u32, max_frame_num: u32, extra: usize) -> Self {
         let max_num_ref_frames = (max_num_ref_frames as usize).clamp(1, MAX_DPB_SLOTS);
         Self {
-            slots: vec![Slot::EMPTY; max_num_ref_frames + extra],
+            slots: smallvec![Slot::EMPTY; max_num_ref_frames + extra],
             max_frame_num: max_frame_num.max(1),
             max_num_ref_frames,
             max_long_term_frame_idx_plus1: 0,
@@ -244,8 +250,7 @@ impl Dpb {
             // the extra decode slot turn into an extra reference on a bad stream.
             return Err(DpbError::Exhausted);
         }
-        let protected = self.protected_slots(info);
-        let index = self.allocate(info, &protected)?;
+        let index = self.allocate(info)?;
         let slot = &mut self.slots[index];
         slot.frame_num = info.frame_num;
         slot.poc = info.poc;
@@ -295,83 +300,47 @@ impl Dpb {
             })
     }
 
-    /// Short-term reference slots as list entries, in slot order.
-    fn short_term_refs(&self) -> Vec<RefFrame> {
-        self.references()
-            .filter(|r| r.long_term_frame_idx.is_none())
-            .collect()
-    }
-
-    /// Long-term reference slots as list entries, by ascending LongTermPicNum (the
-    /// long-term frame index for frame pictures, §8.2.4.2.1/.3).
-    fn long_term_refs(&self) -> Vec<RefFrame> {
-        let mut refs: Vec<RefFrame> = self
-            .references()
-            .filter(|r| r.long_term_frame_idx.is_some())
-            .collect();
-        refs.sort_by_key(|r| r.long_term_frame_idx);
+    /// Full H.264 initial list in spec order, before active-count truncation
+    /// or list modifications. Both B lists contain the same references. The
+    /// equal-POC case belongs to the second group in each (§8.2.4.2.3).
+    pub(super) fn initial_list(&self, info: &PictureInfo, list1: bool) -> RefList {
+        let mut refs: RefList = self.references().collect();
+        refs.sort_by_key(|r| {
+            if let Some(long_term) = r.long_term_frame_idx {
+                return (2, i64::from(long_term));
+            }
+            if info.slice_type != SliceKind::B {
+                return (0, -self.pic_num_f(r.frame_num, info.frame_num));
+            }
+            let poc = i64::from(r.poc);
+            if list1 {
+                if r.poc > info.poc {
+                    (0, poc)
+                } else {
+                    (1, -poc)
+                }
+            } else if r.poc < info.poc {
+                (0, -poc)
+            } else {
+                (1, poc)
+            }
+        });
         refs
     }
 
-    /// The P/SP initial list (§8.2.4.2.1): short-term pictures by descending PicNum
-    /// (wrap-adjusted against `current_frame_num`) then long-term pictures by ascending
-    /// LongTermPicNum, untruncated so §8.2.4.3 list modification sees the full pool.
-    fn p_list0(&self, current_frame_num: u32) -> Vec<RefFrame> {
-        let mut short_term = self.short_term_refs();
-        let long_term = self.long_term_refs();
-        short_term
-            .sort_by_key(|r| std::cmp::Reverse(self.pic_num_f(r.frame_num, current_frame_num)));
-        short_term.into_iter().chain(long_term).collect()
-    }
-
-    /// Untruncated initial reference lists (§8.2.4.2.1 / §8.2.4.2.3) before active-count
-    /// truncation or `ref_pic_list_modification`.
     fn initial_ref_lists_for(&self, info: &PictureInfo) -> RefLists {
-        match info.slice_type {
-            SliceKind::P | SliceKind::Sp => RefLists {
-                l0: self.p_list0(info.frame_num),
-                l1: Vec::new(),
-            },
-            SliceKind::B => {
-                let short_term = self.short_term_refs();
-                let long_term = self.long_term_refs();
-                let mut l0: Vec<RefFrame> = short_term
-                    .iter()
-                    .filter(|r| r.poc < info.poc)
-                    .copied()
-                    .collect();
-                l0.sort_by_key(|r| std::cmp::Reverse(r.poc));
-                let mut future: Vec<RefFrame> = short_term
-                    .iter()
-                    .filter(|r| r.poc >= info.poc)
-                    .copied()
-                    .collect();
-                future.sort_by_key(|r| r.poc);
-                l0.extend(future);
-                l0.extend(long_term.iter().copied());
-
-                let mut l1: Vec<RefFrame> = short_term
-                    .iter()
-                    .filter(|r| r.poc > info.poc)
-                    .copied()
-                    .collect();
-                l1.sort_by_key(|r| r.poc);
-                let mut past: Vec<RefFrame> = short_term
-                    .iter()
-                    .filter(|r| r.poc <= info.poc)
-                    .copied()
-                    .collect();
-                past.sort_by_key(|r| std::cmp::Reverse(r.poc));
-                l1.extend(past);
-                l1.extend(long_term);
-
-                if l1.len() > 1 && l0 == l1 {
-                    l1.swap(0, 1);
-                }
-                RefLists { l0, l1 }
-            }
-            SliceKind::I | SliceKind::Si => RefLists::default(),
+        if matches!(info.slice_type, SliceKind::I | SliceKind::Si) {
+            return RefLists::default();
         }
+        let l0 = self.initial_list(info, false);
+        let mut l1 = RefList::new();
+        if info.slice_type == SliceKind::B {
+            l1 = self.initial_list(info, true);
+            if l1.len() > 1 && l0 == l1 {
+                l1.swap(0, 1);
+            }
+        }
+        RefLists { l0, l1 }
     }
 
     /// Default reference lists for `info` (frame pictures): P/SP per §8.2.4.2.1 (list 0
@@ -429,7 +398,7 @@ impl Dpb {
     /// Reorders `list` per H.264 §8.2.4.3 (`ref_pic_list_modification`) and truncates to `active`.
     fn apply_list_modifications(
         &self,
-        list: &mut Vec<RefFrame>,
+        list: &mut RefList,
         mods: &[RefPicListModification],
         active: usize,
         current_frame_num: u32,
@@ -513,18 +482,18 @@ impl Dpb {
     /// ops 2/6. Ops 3/6 also act on the current picture, which is not in the pool yet,
     /// so it names no pre-insertion slot. An IDR clears the pool before this runs in
     /// `apply_picture`, so nothing is protected then.
-    fn protected_slots(&self, info: &PictureInfo) -> Vec<bool> {
-        let mut protected = vec![false; self.slots.len()];
+    fn protected_slots(&self, info: &PictureInfo) -> u32 {
+        let mut protected = 0u32;
         if info.is_idr {
             return protected;
         }
         let lists = self.ref_lists_for(info);
         for reference in lists.l0.iter().chain(lists.l1.iter()) {
-            protected[reference.slot] = true;
+            protected |= 1 << reference.slot;
         }
         for (index, slot) in self.slots.iter().enumerate() {
             if slot.state == SlotState::LongTerm {
-                protected[index] = true;
+                protected |= 1 << index;
             }
         }
         if info.ref_marking.adaptive {
@@ -550,7 +519,7 @@ impl Dpb {
                     _ => None,
                 };
                 if let Some((index, _)) = target {
-                    protected[index] = true;
+                    protected |= 1 << index;
                 }
             }
         }
@@ -561,7 +530,7 @@ impl Dpb {
     /// keep landing here), then evicts the lowest-POC transient picture, then the
     /// lowest-POC short-term picture not in `protected`. Long-term slots are never
     /// evicted. When no safe victim exists the DPB is left untouched.
-    fn allocate(&mut self, info: &PictureInfo, protected: &[bool]) -> Result<usize, DpbError> {
+    fn allocate(&mut self, info: &PictureInfo) -> Result<usize, DpbError> {
         if let Some(index) = self.slots.iter().position(|s| s.state == SlotState::Empty) {
             return Ok(index);
         }
@@ -570,24 +539,22 @@ impl Dpb {
             .iter()
             .enumerate()
             .filter(|(_, s)| s.state == SlotState::Transient)
-            .min_by_key(|(_, s)| s.poc)
-            .map(|(index, _)| index);
-        let short_term = self
-            .slots
-            .iter()
-            .enumerate()
-            .filter(|(index, s)| s.state == SlotState::ShortTerm && !protected[*index])
-            .min_by_key(|(_, s)| s.poc)
-            .map(|(index, _)| index);
-        // The picture being inserted is not in the pool yet, so nothing evicted is current.
-        let _ = info;
-        match transient.or(short_term) {
-            Some(index) => {
-                self.slots[index] = Slot::EMPTY;
-                Ok(index)
-            }
-            None => Err(DpbError::Exhausted),
-        }
+            .min_by_key(|(_, s)| s.poc);
+        // Only a short-term eviction needs to reconstruct the reference lists.
+        let (index, _) = transient
+            .or_else(|| {
+                let protected = self.protected_slots(info);
+                self.slots
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, s)| {
+                        s.state == SlotState::ShortTerm && protected & (1 << index) == 0
+                    })
+                    .min_by_key(|(_, s)| s.poc)
+            })
+            .ok_or(DpbError::Exhausted)?;
+        self.slots[index] = Slot::EMPTY;
+        Ok(index)
     }
 
     /// Annex C sliding-window marking (mode 0): while total references exceed the SPS
@@ -741,7 +708,7 @@ mod tests {
     fn info_marked(frame_num: u32, poc: i32, ref_marking: RefMarking) -> PictureInfo {
         PictureInfo {
             codec: Codec::H264,
-            params: CodecParams {
+            params: CodecParams::new(crate::native_decode::types::CodecParamSet {
                 codec: Codec::H264,
                 profile_idc: 100,
                 level_idc: 42,
@@ -754,7 +721,7 @@ mod tests {
                 display_height: 1080,
                 max_num_ref_frames: 1,
                 h264: None,
-            },
+            }),
             frame_num,
             poc,
             poc_lsb: poc as u32,
@@ -770,6 +737,7 @@ mod tests {
             num_ref_idx_l1_active: 0,
             ref_list_modification_l0: Vec::new(),
             ref_list_modification_l1: Vec::new(),
+            slices_differ: false,
             slices: Vec::new(),
             sei: Default::default(),
         }

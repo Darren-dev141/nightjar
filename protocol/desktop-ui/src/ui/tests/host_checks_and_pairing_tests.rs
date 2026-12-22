@@ -764,7 +764,7 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     assert!(
         f.drawn
             .iter()
-            .any(|line| line.contains("Uses blanket defaults"))
+            .any(|line| line.contains("Uses the default settings"))
     );
     let (title, play, star, settings) = (
         at(&f, "Game 00"),

@@ -35,7 +35,7 @@ pub use roam::{NetworkChange, NetworkHint, RoamingConfig};
 pub(crate) use shared::Shared;
 pub use video::{ChunkBatch, DECODE_UNIT_QUEUE_BOUND, VideoChunk};
 
-use shared::{io_code, HostWatch, Microphone, Parts};
+use shared::{lost_code, HostWatch, Microphone, Parts};
 use start::start;
 
 use crate::audio::AudioStats;
@@ -71,6 +71,9 @@ pub mod error {
     /// stopped or restarts; [`crate::host_loss`], Java's `CLIENT_ERROR_HOST_GONE`). Nothing
     /// reconnects on its own.
     pub const HOST_GONE: i32 = -108;
+    /// A start code: the PC answered the handshake, but with something this engine cannot use
+    /// (Java's `CLIENT_ERROR_UNUSABLE_ANSWER`). Not a timeout, so no firewall is to blame.
+    pub const UNUSABLE_ANSWER: i32 = nightjar_policy::connect_text::UNUSABLE_ANSWER;
     /// A failure without an OS error code.
     pub const FAILED: i32 = -1;
 }

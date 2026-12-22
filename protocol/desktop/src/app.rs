@@ -506,12 +506,55 @@ impl App {
         self.launcher.open_link(&link);
     }
 
+    /// The next answer of this PC starts its pairing, while the player stays on this page.
+    pub(crate) fn pair_when_answered(&mut self, id: u64) {
+        self.added = Some((id, self.launcher.screen, Instant::now() + ADDED_WAIT));
+    }
+
+    /// Starts pairing with a PC added by its address once it answers, as Android and webOS do, or
+    /// says that nothing answered. Whether anything changed on screen.
+    pub(crate) fn pair_added_step(&mut self) -> bool {
+        let Some((id, page, until)) = self.added else {
+            return false;
+        };
+        let id = self.hosts.canonical_id(id);
+        let step = added_step(
+            self.hosts.get(id).map(|pc| (pc.reach, pc.paired())),
+            self.hosts.identity().is_none() || self.hosts.polling_seq(id).is_some(),
+            self.launcher.screen == page
+                && !self.start_waits()
+                && self.launcher.can_open_link()
+                && !self.launcher.pin.as_ref().is_some_and(|pin| pin.up()),
+            Instant::now() >= until,
+        );
+        match step {
+            AddedStep::Wait => return false,
+            AddedStep::Pair => self.command(Command::Pair(id)),
+            AddedStep::NoAnswer => {
+                let answered = self
+                    .hosts
+                    .list
+                    .iter()
+                    .any(|pc| pc.reach == hosts::Reach::Online);
+                self.launcher
+                    .toast(nightjar_desktop_config::failure_text::added_pc_silent_text(
+                        cfg!(target_os = "ios"),
+                        answered,
+                    ));
+            }
+            AddedStep::Done => {}
+        }
+        self.added = None;
+        step != AddedStep::Done
+    }
+
     /// Add PC: an address adds the PC; a QR pairing link adds it and pairs with the link's
     /// one-time PIN and certificate, at once: it was typed or pasted here on purpose.
     fn add_entry(&mut self, text: &str) {
         match hosts::parse_entry(text) {
             Ok(hosts::Entry::Address(address, port)) => {
-                self.hosts.add_manual(&address, port);
+                let id = self.hosts.add_manual(&address, port);
+                self.pair_when_answered(id);
                 self.save_hosts();
             }
             Ok(hosts::Entry::Link(link)) => self.pair_link(*link),
@@ -529,6 +572,43 @@ impl App {
             ),
             Err(why) => self.launcher.message(tr(why), text.trim()),
         }
+    }
+}
+
+/// How long a PC added by its address may take to answer and still be paired on its own.
+const ADDED_WAIT: Duration = Duration::from_secs(15);
+
+/// What a PC just added by its address needs next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AddedStep {
+    Wait,
+    Pair,
+    NoAnswer,
+    Done,
+}
+
+/// `pc`: how the PC was reached and whether it is paired, none once it left the list. `busy`: it
+/// is still being asked, or this device has no key to pair with yet. `free`: nothing else is open
+/// or starting; otherwise the player went on to something and pairs from the PC's card.
+pub(crate) fn added_step(
+    pc: Option<(hosts::Reach, bool)>,
+    busy: bool,
+    free: bool,
+    late: bool,
+) -> AddedStep {
+    match pc {
+        // A PC that forgot this device still reads as paired until it answers.
+        Some((_, true)) if busy && !late => AddedStep::Wait,
+        // A paired PC that is away gets the same words: its owner added it again to find it.
+        None | Some((hosts::Reach::Online, true)) => AddedStep::Done,
+        Some(_) if !free => AddedStep::Done,
+        Some((hosts::Reach::Online, _)) if !busy => AddedStep::Pair,
+        // Apple's systems refuse the first try while they still ask about the local network.
+        Some((hosts::Reach::Offline, _)) if !busy && !cfg!(target_vendor = "apple") => {
+            AddedStep::NoAnswer
+        }
+        Some(_) if late => AddedStep::NoAnswer,
+        Some(_) => AddedStep::Wait,
     }
 }
 
@@ -901,7 +981,7 @@ pub(super) fn controllers_allowed_for(
     background_controllers: bool,
 ) -> bool {
     // SAFETY: the window lives as long as the app.
-    let focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
+    let focused = launcher::controllers_focused(unsafe { SDL_GetWindowFlags(window) });
     s.sends_controllers() && !s.mic_only() && (focused || background_controllers)
 }
 
@@ -923,10 +1003,28 @@ impl App {
         active
     }
 
-    pub(super) fn window_input_focused(&self) -> bool {
+    pub(super) fn controllers_focused(&self) -> bool {
         !self.window.is_null()
             // SAFETY: SDL window flags query on the main thread.
-            && launcher::window_input_focused(unsafe { SDL_GetWindowFlags(self.window) })
+            && launcher::controllers_focused(unsafe { SDL_GetWindowFlags(self.window) })
+    }
+
+    /// Follows Steam's overlays in Game Mode, which take the controllers but not the window's
+    /// focus (`nightjar#429`). When one opens, held buttons and sticks are let go as when the
+    /// window loses its focus. Keyboard, mouse and sound stay as they are.
+    pub(super) fn follow_steam_overlay(&mut self) {
+        if self.pads.connected_count() != 0 {
+            handheld::overlay::watch(self.window);
+        }
+        if !handheld::overlay::take_opened() {
+            return;
+        }
+        if let Some((streaming, _)) = self.streaming.as_mut() {
+            streaming.controllers_lost(&mut self.pads);
+            self.drop_stream_pad_holds();
+        } else {
+            self.drop_launcher_pad_holds();
+        }
     }
 
     pub(super) fn stream_controllers_allowed(&self) -> bool {
@@ -944,7 +1042,7 @@ impl App {
     /// Curtain) always requires actual window input focus — never `background_controllers` —
     /// so external overlays such as Steam Deck Big Picture never drive Nightjar menus (`nightjar#429`).
     pub(super) fn stream_local_controllers_allowed(&self) -> bool {
-        self.stream_controllers_allowed() && self.window_input_focused()
+        self.stream_controllers_allowed() && self.controllers_focused()
     }
 
     pub(crate) fn stream_wake_after_dispatch(

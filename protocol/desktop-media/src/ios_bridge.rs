@@ -62,6 +62,7 @@ mod ffi {
         pub fn nj_ios_fold_division(ui_window: *mut c_void, out_rect: *mut f32) -> bool;
         pub fn nj_ios_orientations_changed(ui_window: *mut c_void, stay_sideways: bool);
         pub fn nj_ios_window_turned(ui_window: *mut c_void);
+        pub fn nj_ios_text_field_editing(ui_window: *mut c_void) -> bool;
     }
 
     unsafe extern "C" {
@@ -85,6 +86,7 @@ mod ffi {
             ax: *mut f32,
             ay: *mut f32,
             az: *mut f32,
+            rotation: *mut i32,
         ) -> bool;
         pub fn nj_ios_network_start();
         pub fn nj_ios_network_read(out: *mut NetworkInfo) -> bool;
@@ -513,16 +515,38 @@ pub fn set_device_motion_enabled(enabled: bool) {
     }
 }
 
-/// Reads the latest device gyro `(rad/s)` and accelerometer `(m/s^2)` sample when active.
-pub fn read_device_motion() -> Option<([f32; 3], [f32; 3])> {
+/// The device's own motion: its gyro (rad/s), its accelerometer (m/s², what holds it up counted as
+/// up) and how many quarter turns the picture stands from the device's axes, as Android counts them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DeviceMotion {
+    pub gyro: [f32; 3],
+    pub accel: [f32; 3],
+    pub rotation: i32,
+}
+
+/// Reads the latest device motion sample when active.
+pub fn read_device_motion() -> Option<DeviceMotion> {
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     {
         let (mut gx, mut gy, mut gz, mut ax, mut ay, mut az) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        let mut rotation = 0;
         // SAFETY: All out pointers are valid stack locals.
         let ok = unsafe {
-            ffi::nj_ios_motion_read(&mut gx, &mut gy, &mut gz, &mut ax, &mut ay, &mut az)
+            ffi::nj_ios_motion_read(
+                &mut gx,
+                &mut gy,
+                &mut gz,
+                &mut ax,
+                &mut ay,
+                &mut az,
+                &mut rotation,
+            )
         };
-        ok.then_some(([gx, gy, gz], [ax, ay, az]))
+        ok.then_some(DeviceMotion {
+            gyro: [gx, gy, gz],
+            accel: [ax, ay, az],
+            rotation,
+        })
     }
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
     {
@@ -762,6 +786,20 @@ pub fn keyboard_height() -> f32 {
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
     {
         0.0
+    }
+}
+
+/// Whether SDL's text field has the keyboard, also while iOS says that one hid. Main thread only.
+pub fn text_field_editing(ui_window: *mut c_void) -> bool {
+    #[cfg(target_os = "ios")]
+    {
+        // SAFETY: the app's live window, or null, on the main thread.
+        unsafe { ffi::nj_ios_text_field_editing(ui_window) }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = ui_window;
+        false
     }
 }
 

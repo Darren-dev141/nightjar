@@ -1,6 +1,7 @@
 // VulkanRenderer frame draw/present submission, VK_GOOGLE_display_timing collection,
 // and capture/present latency reporting.
 // Adapted from MoreOrLessSoftware/moonlight-android (see SOURCE).
+// Modified 2026-12-21 for RamazanKara/Rubylight to share HDR10+ metadata.
 
 #include "vulkan_renderer_internal.h"
 #include "../shared_present.h"
@@ -683,22 +684,13 @@ void VulkanRenderer::noteReceived(int64_t hostPtsNs, int64_t receiveNs, int64_t 
 void VulkanRenderer::noteHdr10Plus(int64_t hostPtsNs, const uint8_t* data, size_t size) {
     auto blob = size != 0 ? std::make_shared<const std::vector<uint8_t>>(data, data + size) : nullptr;
     std::lock_guard<std::mutex> lock(latencyMutex_);
-    hdr10PlusQueued_[hostPtsNs] = std::move(blob);
-    // Only changes are noted, but a decoder that drops its input never decodes them
-    while (hdr10PlusQueued_.size() > 64) {
-        hdr10PlusQueued_.erase(hdr10PlusQueued_.begin());
-    }
+    hdr10PlusQueue_.note(hostPtsNs, blob);
 }
 
 void VulkanRenderer::noteDecoded(VideoFrame& frame) {
     std::lock_guard<std::mutex> lock(latencyMutex_);
     // The metadata noted last at or before this frame, which frames keep until it changes
-    auto hdr10PlusEnd = hdr10PlusQueued_.upper_bound(frame.timing.hostPtsNs);
-    if (hdr10PlusEnd != hdr10PlusQueued_.begin()) {
-        hdr10PlusDecoded_ = std::prev(hdr10PlusEnd)->second;
-        hdr10PlusQueued_.erase(hdr10PlusQueued_.begin(), hdr10PlusEnd);
-    }
-    frame.hdr10Plus = hdr10PlusDecoded_;
+    frame.hdr10Plus = hdr10PlusQueue_.decoded(frame.timing.hostPtsNs);
 
     FrameOrigin found {};
     if (!origins_.popThrough(frame.timing.hostPtsNs, &found)) {

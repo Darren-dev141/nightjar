@@ -453,6 +453,20 @@ fn hosts_match_by_uuid_then_name_or_alias() {
 }
 
 #[test]
+fn cli_selects_the_exact_local_service_key() {
+    let hosts = || {
+        [
+            entry(1, "pc", "PC", None, true),
+            entry(2, "pc#123", "PC", None, true),
+            entry(3, "PC#123", "PC", None, true),
+        ]
+    };
+    assert_eq!(find_host(hosts(), "pc"), Ok(1));
+    assert_eq!(find_host(hosts(), "PC#123"), Ok(3));
+    assert!(find_host(hosts(), "Pc#123").is_err());
+}
+
+#[test]
 fn ambiguous_and_unpaired_hosts_are_errors() {
     let twins = vec![
         entry(1, "a", "PC", None, true),

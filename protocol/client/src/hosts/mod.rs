@@ -12,7 +12,7 @@ pub mod meta;
 pub mod pairing;
 pub mod poll;
 pub mod power;
-mod siblings;
+pub mod siblings;
 pub mod store;
 #[cfg(test)]
 mod tests;

@@ -9,9 +9,7 @@ rust-version.workspace = true
 [dependencies]
 nightjar-policy = { path = "../policy" }
 rubylight-protocol = { path = "../core" }
-rubylight-wire = { path = "../wire" }
-# GF(2^16) Leopard-RS video FEC for streams that negotiate it (fec_gf16.rs).
-reed-solomon-simd = "3.1"
+rubylight-wire = { path = "../wire", features = ["video-fec"] }
 aes = "0.8"
 aes-gcm = "0.10"
 cbc = { version = "0.1", features = ["alloc"] }
@@ -56,5 +54,7 @@ zbus = { version = "5.19", default-features = false, features = ["tokio", "block
 workspace = true
 
 [dev-dependencies]
+# Independent GF(2^16) reference encoder for loss recovery tests.
+reed-solomon-simd = "3.1"
 # Property tests over the host replies, control stream and USB/IP server (fuzz_tests.rs).
 proptest = { version = "1", default-features = false, features = ["std"] }

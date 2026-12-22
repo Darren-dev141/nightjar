@@ -536,7 +536,7 @@ impl Streaming {
     }
 
     /// Whether a display plane may still take the pictures (`kms_scanout`).
-    pub(super) fn kms_usable(&self) -> bool {
+    pub(in crate::stream) fn kms_usable(&self) -> bool {
         if lut::gates_direct_paths(self.lut.is_active()) {
             return false;
         }

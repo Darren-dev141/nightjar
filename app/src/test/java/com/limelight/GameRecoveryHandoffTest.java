@@ -54,9 +54,14 @@ public class GameRecoveryHandoffTest {
             Game game = establishedGame();
             placeWindow(game, window[0], window[1], window[2]);
             StartOrder order = new StartOrder(game);
+            // Half the windows go back to a stream that showed video, half try a failed start again.
+            game.getIntent().putExtra("RecoveryVideoShown", window[1]);
+            if (!window[1]) ReflectionHelpers.setField(game.decoderRenderer, "lastVideoFrameTimeMs", 0L);
             try {
                 game.streamRecovery.reconnectStream();
-                assertHandOff("Reconnect, " + condition, game, order, awaitStartedActivity(game), window[3]);
+                Intent next = awaitStartedActivity(game);
+                assertEquals(condition, window[1], next.getBooleanExtra("Reconnect", false));
+                assertHandOff("Reconnect, " + condition, game, order, next, window[3]);
             } finally {
                 order.close();
                 cleanupRecovery(game);
@@ -170,6 +175,7 @@ public class GameRecoveryHandoffTest {
             assertEquals(73, retry.getIntExtra(Game.EXTRA_APP_ID, 0));
             assertEquals("captured-game", retry.getStringExtra(Game.EXTRA_APP_UUID));
             assertEquals(1, retry.getIntExtra("RecoveryAttempts", 0));
+            assertTrue("its connecting screen is a reconnect's", retry.getBooleanExtra("Reconnect", false));
             assertTrue(checks.get() >= 3);
         } finally {
             routed.set(true);

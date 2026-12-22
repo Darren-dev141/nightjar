@@ -69,13 +69,22 @@ public final class WorkVideoDecoder {
         void configure(@NonNull String mime, int width, int height, @NonNull Surface surface,
                        @NonNull byte[] accessUnit, int offset, int length) throws IOException;
 
+        /**
+         * Whether the decoder has room for another access unit now. One that is still busy with those before it has
+         * not failed: the next one waits.
+         */
+        default boolean hasInputRoom() {
+            return true;
+        }
+
         /** Queues one complete access unit. Returns false on any decode/queue failure. */
         boolean queueAccessUnit(@NonNull byte[] data, int offset, int length,
                                 long presentationTimeUs, boolean keyFrame);
 
         /**
          * Non-blockingly drains decoded output buffers onto the target {@link Surface}, invoking
-         * {@code onRenderedPtsUs} with each rendered buffer's exact {@code presentationTimeUs}.
+         * {@code onRenderedPtsUs} with each rendered buffer's exact {@code presentationTimeUs}. A picture
+         * that a newer one has already replaced is not rendered.
          * Returns {@code false} if the codec reports a fatal dequeue/release error.
          */
         boolean drainOutput(@NonNull LongConsumer onRenderedPtsUs);
@@ -150,6 +159,8 @@ public final class WorkVideoDecoder {
     }
 
     private static final int MAX_PENDING_SUBMISSIONS = 64;
+    // A decoder that takes nothing for this long is stuck, not busy.
+    private static final long INPUT_STALL_NANOS = 500_000_000L;
 
     private static final class SubmittedFrame {
         final long window;
@@ -187,6 +198,8 @@ public final class WorkVideoDecoder {
     private boolean awaitingKeyframe = true;
     private boolean keyframeRequested;
     private boolean blanked = true;
+    private boolean inputFull;
+    private long inputFullSinceNanos;
 
     /** Uses the platform {@code MediaCodec} factory. */
     public WorkVideoDecoder(@NonNull KeyframeRequester keyframeRequester) {
@@ -235,6 +248,9 @@ public final class WorkVideoDecoder {
         if (removed == null) return;
         if (hasActiveSurface && activeSurfaceId == surfaceId) {
             resetForSurfaceChangeLocked(false);
+        } else if (sink == null) {
+            // The keyframe it asked for may find no surface, so the next surface asks for one of its own.
+            keyframeRequested = false;
         }
     }
 
@@ -256,6 +272,22 @@ public final class WorkVideoDecoder {
      */
     public synchronized void drainOutput() {
         drainPendingOutputLocked();
+    }
+
+    /**
+     * Whether {@link #decode} can take the next access unit now. After a burst the decoder may be full for a moment;
+     * the pictures then stay in the session's queue. A stuck decoder gets the next one, fails and is opened again.
+     */
+    public synchronized boolean acceptsFrame(long nowNanos) {
+        if (sink == null || sink.hasInputRoom()) {
+            inputFull = false;
+            return true;
+        }
+        if (!inputFull) {
+            inputFull = true;
+            inputFullSinceNanos = nowNanos;
+        }
+        return nowNanos - inputFullSinceNanos >= INPUT_STALL_NANOS;
     }
 
     /** Decodes one access unit; drops deltas until a fresh IDR after any error or reconfig. */
@@ -523,6 +555,7 @@ public final class WorkVideoDecoder {
     private void releaseCodecLocked() {
         CodecSink old = sink;
         sink = null;
+        inputFull = false;
         activeMime = null;
         activeWidth = 0;
         activeHeight = 0;
@@ -565,6 +598,8 @@ public final class WorkVideoDecoder {
     private static final class MediaCodecSink implements CodecSink {
         @Nullable private MediaCodec codec;
         private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
+        // An input buffer configure or hasInputRoom got from the codec for the next access unit, or negative.
+        private int roomIndex = -1;
 
         @Override
         public void configure(@NonNull String mime, int width, int height,
@@ -578,6 +613,8 @@ public final class WorkVideoDecoder {
             try {
                 created.configure(format, surface, null, 0);
                 created.start();
+                // It has no input buffer at once, and the keyframe that opens it can't wait in the queue.
+                roomIndex = created.dequeueInputBuffer(INPUT_STALL_NANOS / 1000);
             } catch (RuntimeException failure) {
                 try {
                     created.release();
@@ -589,11 +626,24 @@ public final class WorkVideoDecoder {
         }
 
         @Override
+        public boolean hasInputRoom() {
+            MediaCodec active = codec;
+            if (active == null || roomIndex >= 0) return true;
+            try {
+                roomIndex = active.dequeueInputBuffer(0);
+            } catch (RuntimeException failure) {
+                return true; // queueAccessUnit meets the same error and reports it.
+            }
+            return roomIndex >= 0;
+        }
+
+        @Override
         public boolean queueAccessUnit(@NonNull byte[] data, int offset, int length,
                                        long presentationTimeUs, boolean keyFrame) {
             MediaCodec active = codec;
             if (active == null) return false;
-            int inputIndex = -1;
+            int inputIndex = roomIndex;
+            roomIndex = -1;
             for (int attempt = 0; attempt < 3 && inputIndex < 0; attempt++) {
                 try {
                     inputIndex = active.dequeueInputBuffer(attempt == 0 ? 0 : 2_000);
@@ -620,29 +670,32 @@ public final class WorkVideoDecoder {
         public boolean drainOutput(@NonNull LongConsumer onRenderedPtsUs) {
             MediaCodec active = codec;
             if (active == null) return true;
-            for (int i = 0; i < 16; i++) {
-                int outputIndex;
-                try {
-                    outputIndex = active.dequeueOutputBuffer(bufferInfo, 0);
-                } catch (RuntimeException failure) {
-                    return false;
-                }
-                if (outputIndex >= 0) {
-                    long renderedPtsUs = bufferInfo.presentationTimeUs;
-                    try {
-                        active.releaseOutputBuffer(outputIndex, true);
-                    } catch (RuntimeException failure) {
-                        return false;
+            int newestIndex = -1;
+            long newestPtsUs = 0L;
+            try {
+                for (int i = 0; i < 16; i++) {
+                    int outputIndex = active.dequeueOutputBuffer(bufferInfo, 0);
+                    if (outputIndex >= 0) {
+                        if (newestIndex >= 0) active.releaseOutputBuffer(newestIndex, false);
+                        newestIndex = outputIndex;
+                        newestPtsUs = bufferInfo.presentationTimeUs;
+                        continue;
                     }
-                    onRenderedPtsUs.accept(renderedPtsUs);
-                    continue;
+                    if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED
+                            || outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
+                        continue;
+                    }
+                    break;
                 }
-                if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED
-                        || outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
-                    continue;
-                }
-                break;
+                if (newestIndex < 0) return true;
+                // With the time of now Android shows the last of the pictures given to it for one refresh. The
+                // picture's own time is only a counter: each would get a refresh of its own, and what a hiccup
+                // left waiting would stay behind for as long as the picture moves.
+                active.releaseOutputBuffer(newestIndex, System.nanoTime());
+            } catch (RuntimeException failure) {
+                return false;
             }
+            onRenderedPtsUs.accept(newestPtsUs);
             return true;
         }
 
@@ -650,6 +703,7 @@ public final class WorkVideoDecoder {
         public void release() {
             MediaCodec active = codec;
             codec = null;
+            roomIndex = -1;
             if (active == null) return;
             try {
                 active.stop();

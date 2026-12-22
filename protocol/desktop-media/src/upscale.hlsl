@@ -1,6 +1,7 @@
 // FSR1: Copyright (c) 2021 Advanced Micro Devices, Inc., MIT.
 // SGSR1: Copyright (c) 2025 Qualcomm Innovation Center, Inc., BSD-3-Clause.
 // Ported from app/src/main/assets/shaders; notices remain in app/src/main/assets.
+// Modified 2026-12-21 for RamazanKara/Rubylight: gather the SGSR green taps.
 #ifdef VULKAN
 Texture2D<float4> source : register(t0, space2);
 SamplerState sampleLinear : register(s0, space2);
@@ -126,10 +127,6 @@ float3 FsrRcasF(int2 p) {
     return (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
 }
 
-float loadGreen(float2 pixel) {
-    return loadColor((pixel + 0.5) * (1.0 / inputSize)).g;
-}
-
 float fastLanczos2(float x) {
     float wA = x - 4.0;
     float wB = x * wA - wA;
@@ -150,15 +147,16 @@ float3 Sgsr(float2 uv) {
     float2 pixel = floor(imgCoord);
     float2 pl = imgCoord - pixel;
 
-    // GLSL gather order is upper-left, upper-right, lower-right, lower-left.
-    float4 left = float4(loadGreen(pixel + float2(-1.0, 0.0)), loadGreen(pixel),
-                     loadGreen(pixel + float2(0.0, -1.0)), loadGreen(pixel + float2(-1.0, -1.0)));
+    // A gather at a texel boundary returns (x-1,y), (x,y), (x,y-1),
+    // (x-1,y-1). The sampler clamps at the edge, as loadColor does.
+    float4 left = source.GatherGreen(sampleLinear, pixel * viewportInfo.xy);
     float edgeVote = abs(left.z - left.y) + abs(rgb.g - left.y) + abs(rgb.g - left.z);
     if (edgeVote > 8.0 / 255.0) {
-        float4 right = float4(loadGreen(pixel + float2(1.0, 0.0)), loadGreen(pixel + float2(2.0, 0.0)),
-                         loadGreen(pixel + float2(2.0, -1.0)), loadGreen(pixel + float2(1.0, -1.0)));
-        float4 upDown = float4(loadGreen(pixel + float2(0.0, -2.0)), loadGreen(pixel + float2(1.0, -2.0)),
-                          loadGreen(pixel + float2(1.0, 1.0)), loadGreen(pixel + float2(0.0, 1.0)));
+        float4 right = source.GatherGreen(sampleLinear, (pixel + float2(2, 0)) * viewportInfo.xy);
+        // The two outer rows are three texels apart, so need separate gathers.
+        float2 above = source.GatherGreen(sampleLinear, (pixel + float2(1, -1)) * viewportInfo.xy).wz;
+        float2 below = source.GatherGreen(sampleLinear, (pixel + float2(1, 1)) * viewportInfo.xy).yx;
+        float4 upDown = float4(above, below);
         float mean = (left.y + left.z + right.x + right.w) * 0.25;
         left -= mean;
         right -= mean;
