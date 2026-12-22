@@ -188,6 +188,24 @@ impl Menu {
         self.settle();
     }
 
+    /// Turns the wheel over `label` until its page is at the end.
+    fn wheel_down(&mut self, label: &str) {
+        let bounds = self.node(label).1.bounds().unwrap();
+        let over = egui::pos2(bounds.x0 as f32 + 8.0, bounds.y0 as f32 + 8.0);
+        self.overlay.input = input_source::InputSource::None;
+        self.frame(vec![Event::PointerMoved(over)]);
+        self.frame(vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -2000.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Unknown,
+        }]);
+        for _ in 0..10 {
+            self.settle();
+        }
+    }
+
     fn key(&mut self, key: Key, mods: Modifiers) {
         self.overlay.input = input_source::InputSource::Keyboard;
         self.frame(
@@ -352,6 +370,8 @@ fn clicking_shortcuts_then_escape_or_back_restores_the_card() {
     menu.escape();
     menu.focus("Shortcuts");
     menu.key(Key::Enter, Modifiers::NONE);
+    // The rows to edit stand before it, so Back is past the page's fold.
+    menu.wheel_down("Map");
     menu.click("Back");
     menu.focus("Shortcuts");
     assert!(menu.actions.is_empty() && menu.exits.is_empty());

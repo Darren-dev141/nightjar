@@ -777,7 +777,7 @@ fn choice_acts<'a>(id: Id, labels: &[&'a str], current: Option<usize>) -> Vec<Ac
         .iter()
         .enumerate()
         .map(|(n, words)| {
-            Act::new(choice_id(id, n), *words).tone(if current == Some(n) {
+            Act::new(choice_id(id, n), words).tone(if current == Some(n) {
                 Tone::Selected
             } else {
                 Tone::Quiet

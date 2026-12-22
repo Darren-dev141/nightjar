@@ -63,9 +63,7 @@ pub(super) fn pose_vrr() -> Pose {
 
 /// The frame on screen at `time`.
 fn on_screen(shown: &[f32], kept: &[f32], time: f32) -> Option<usize> {
-    (0..FRAMES)
-        .filter(|&frame| kept[frame] > 0.5 && shown[frame] <= time)
-        .next_back()
+    (0..FRAMES).rfind(|&frame| kept[frame] > 0.5 && shown[frame] <= time)
 }
 
 pub(super) fn paint_interactive(

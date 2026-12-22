@@ -457,10 +457,10 @@ pub(super) fn poster(
     if caption.lines > 0 {
         caption_name(ui, &response, at, name, width);
     }
-    if caption.lines > 1 {
-        if let Some(words) = badge.words() {
-            caption_about(ui, at + vec2(0.0, CAPTION_LINE), words, badge.dot(), width);
-        }
+    if caption.lines > 1
+        && let Some(words) = badge.words()
+    {
+        caption_about(ui, at + vec2(0.0, CAPTION_LINE), words, badge.dot(), width);
     }
     response
 }

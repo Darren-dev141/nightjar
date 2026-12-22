@@ -653,10 +653,7 @@ mod tests {
                 vec2(6.0, 1.5),
                 vec2(6.5, 3.5),
                 vec2(4.0, 3.5)
-            ][..]
-                .iter()
-                .copied()
-                .collect::<Vec<_>>()
+            ]
         );
         assert!(!mark[0].closed && mark[1].closed);
         // Half a turn over the top: every point is 6 from the middle and none below it.
