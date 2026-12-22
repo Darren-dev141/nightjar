@@ -9,7 +9,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use nightjar_core::http::launch::random_ri_key;
+use nightjar_core::http::random_ri_key;
 use nightjar_core::update::sha256_hex;
 use rubylight_protocol::clipboard_sync::content_hash_rgba;
 
