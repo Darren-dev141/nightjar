@@ -651,10 +651,10 @@
     <color name="nj_day_popover_selected_fill">#E8E6EC</color>
     <color name="nj_day_popover_selected_ink">#18161D</color>
     <color name="nj_day_popover_separator">#1A18161D</color>
-    <color name="nj_hc_popover_fill">#FFFFFF</color>
-    <color name="nj_hc_popover_ink">#000000</color>
-    <color name="nj_hc_popover_ink_secondary">#000000</color>
-    <color name="nj_hc_popover_selected_fill">#D6DAE4</color>
+    <color name="nj_hc_popover_fill">#000000</color>
+    <color name="nj_hc_popover_ink">#FFFFFF</color>
+    <color name="nj_hc_popover_ink_secondary">#FFFFFF</color>
+    <color name="nj_hc_popover_selected_fill">#FFFFFF</color>
     <color name="nj_hc_popover_selected_ink">#000000</color>
     <color name="nj_detail_card_fill">#131217</color>
     <color name="nj_detail_card_rim">#25232A</color>

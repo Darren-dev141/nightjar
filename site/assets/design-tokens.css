@@ -650,10 +650,10 @@
   --nj-day-popover-selected-fill: #E8E6EC;
   --nj-day-popover-selected-ink: #18161D;
   --nj-day-popover-separator: #18161D1A;
-  --nj-hc-popover-fill: #FFFFFF;
-  --nj-hc-popover-ink: #000000;
-  --nj-hc-popover-ink-secondary: #000000;
-  --nj-hc-popover-selected-fill: #D6DAE4;
+  --nj-hc-popover-fill: #000000;
+  --nj-hc-popover-ink: #FFFFFF;
+  --nj-hc-popover-ink-secondary: #FFFFFF;
+  --nj-hc-popover-selected-fill: #FFFFFF;
   --nj-hc-popover-selected-ink: #000000;
   --nj-detail-card-fill: #131217;
   --nj-detail-card-rim: #25232A;
