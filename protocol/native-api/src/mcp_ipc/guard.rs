@@ -27,6 +27,9 @@ const RATE_LIMIT_WINDOW_MS: u64 = 1_000;
 /// How long a request for control waits for the human. Nobody should approve a request
 /// they no longer remember, so the agent has to ask again after that.
 pub const APPROVAL_REQUEST_TIMEOUT_MS: u64 = 5 * 60 * 1_000;
+/// A time this much older than the last one means that the PC's clock was set back.
+/// Less is a slow request, which still carries the time it arrived.
+const CLOCK_SET_BACK_MS: u64 = 30_000;
 
 /// Configuration for [`AgentGuard`].
 ///
@@ -93,6 +96,8 @@ pub struct AgentGuard {
     preempt_epoch: u64,
     resume_after_ms: Option<u64>,
     last_activity_ms: u64,
+    /// Latest time any call carried, to notice a clock that was set back.
+    latest_ms: u64,
     /// When the pending request was made.
     awaiting_since_ms: u64,
     /// The human said no: the agent can't ask again before this time.
@@ -119,6 +124,7 @@ impl AgentGuard {
             preempt_epoch: 0,
             resume_after_ms: None,
             last_activity_ms: 0,
+            latest_ms: 0,
             awaiting_since_ms: 0,
             denied_until_ms: None,
             held_keys: BTreeMap::new(),
@@ -237,6 +243,7 @@ impl AgentGuard {
         now_ms: u64,
         reason: Option<&str>,
     ) -> Result<AgentState, McpIpcError> {
+        self.follow_clock(now_ms);
         self.expire_cooldown_if_elapsed(now_ms);
         self.expire_request_if_unanswered(now_ms);
         let summary = reason.unwrap_or("request_control");
@@ -317,6 +324,7 @@ impl AgentGuard {
 
     /// Approves a pending [`AgentState::AwaitingApproval`] lease request.
     pub fn approve_session(&mut self, now_ms: u64) -> Result<AgentState, McpIpcError> {
+        self.follow_clock(now_ms);
         self.expire_cooldown_if_elapsed(now_ms);
         self.expire_request_if_unanswered(now_ms);
 
@@ -377,6 +385,7 @@ impl AgentGuard {
     /// Ends a pending or active agent session without the human having said no, for example
     /// because their input can't be watched any more. Returns any held inputs to release.
     pub fn revoke_session(&mut self, now_ms: u64) -> HeldRelease {
+        self.follow_clock(now_ms);
         if self.config.enabled && self.state != AgentState::Killed {
             self.state = AgentState::Idle;
         }
@@ -396,6 +405,7 @@ impl AgentGuard {
     ///
     /// Does not clear an active human-takeover cooldown or kill switch.
     pub fn release_control(&mut self, now_ms: u64) -> HeldRelease {
+        self.follow_clock(now_ms);
         self.expire_cooldown_if_elapsed(now_ms);
         if self.config.enabled
             && self.state != AgentState::Killed
@@ -426,6 +436,7 @@ impl AgentGuard {
     /// and does not block [`AgentState::AwaitingApproval`] when no inputs are held
     /// so the human can click Approve.
     pub fn note_human_input(&mut self, now_ms: u64) -> Option<HeldRelease> {
+        self.follow_clock(now_ms);
         let has_held = !self.held_keys.is_empty() || !self.held_buttons.is_empty();
 
         if !self.config.enabled || self.state == AgentState::Killed {
@@ -519,6 +530,7 @@ impl AgentGuard {
         tool: &str,
         summary: &str,
     ) -> Result<(), McpIpcError> {
+        self.follow_clock(now_ms);
         self.expire_request_if_unanswered(now_ms);
         let audit_summary = sanitize_audit_summary(tool, summary);
 
@@ -653,6 +665,7 @@ impl AgentGuard {
     /// Releases any held keys or mouse buttons if the agent has been inactive
     /// for at least `stuck_key_timeout_ms`.
     pub fn sweep_watchdog(&mut self, now_ms: u64) -> HeldRelease {
+        self.follow_clock(now_ms);
         self.expire_request_if_unanswered(now_ms);
         if self.held_keys.is_empty() && self.held_buttons.is_empty() {
             return HeldRelease::default();
@@ -680,6 +693,7 @@ impl AgentGuard {
     /// Preserves [`AgentState::Killed`], [`AgentState::Disabled`], and any
     /// still-active human-takeover cooldown.
     pub fn on_client_disconnect(&mut self, now_ms: u64) -> HeldRelease {
+        self.follow_clock(now_ms);
         self.expire_cooldown_if_elapsed(now_ms);
         let held = self.release_all_held();
         self.action_timestamps_ms.clear();
@@ -743,6 +757,28 @@ impl AgentGuard {
                 "request expired without an answer",
                 AgentActionOutcome::Denied,
             );
+        }
+    }
+
+    /// Moves every stored time along when the PC's clock was set back. Without that the
+    /// rate limit, the pause after human input and the release of stuck keys would wait
+    /// until the clock has caught up again.
+    fn follow_clock(&mut self, now_ms: u64) {
+        let back = self.latest_ms.saturating_sub(now_ms);
+        if back < CLOCK_SET_BACK_MS {
+            self.latest_ms = self.latest_ms.max(now_ms);
+            return;
+        }
+        self.latest_ms = now_ms;
+        let times = [&mut self.last_activity_ms, &mut self.awaiting_since_ms]
+            .into_iter()
+            .chain(self.resume_after_ms.as_mut())
+            .chain(self.denied_until_ms.as_mut())
+            .chain(self.held_keys.values_mut())
+            .chain(self.held_buttons.values_mut())
+            .chain(self.action_timestamps_ms.iter_mut());
+        for time in times {
+            *time = time.saturating_sub(back);
         }
     }
 
@@ -991,6 +1027,41 @@ mod tests {
         guard.request_control(100, None).unwrap();
         let _ = guard.revoke_session(200);
         assert!(guard.request_control(201, None).is_ok());
+    }
+
+    #[test]
+    fn a_clock_that_is_set_back_does_not_stop_the_guard() {
+        let hour = 3_600_000;
+        let now = 10 * hour;
+        let set_back = now - hour;
+
+        let mut guard = AgentGuard::new(enabled_config(false));
+        guard.request_control(now, None).unwrap();
+        while guard.authorize_action(now, "mouse_action", "move").is_ok() {}
+        guard.note_button_down(MouseButton::Left, now);
+        // The full window still counts, but only for its second.
+        assert!(
+            guard
+                .authorize_action(set_back, "mouse_action", "move")
+                .is_err()
+        );
+        let held = guard.sweep_watchdog(set_back + 5_000);
+        assert_eq!(held.buttons, vec![MouseButton::Left]);
+        assert!(
+            guard
+                .authorize_action(set_back + 5_000, "mouse_action", "move")
+                .is_ok()
+        );
+
+        let _ = guard.note_human_input(now);
+        let _ = guard.sweep_watchdog(set_back);
+        assert_eq!(guard.cooldown_remaining_ms(set_back), 5_000);
+        assert!(guard.request_control(set_back + 5_000, None).is_ok());
+
+        // A slow request carries an older time. That is no set clock.
+        let _ = guard.note_human_input(now);
+        let _ = guard.sweep_watchdog(now - 20_000);
+        assert_eq!(guard.cooldown_remaining_ms(now), 5_000);
     }
 
     #[test]
