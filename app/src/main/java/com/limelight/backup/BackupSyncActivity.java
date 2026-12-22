@@ -45,6 +45,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
 
 /**
  * Provides encrypted backup export, password-protected restore with a pre-apply diff preview,
@@ -430,7 +431,9 @@ public class BackupSyncActivity extends NightjarActivity {
                 });
             } catch (BackupCrypto.BackupDecryptionException e) {
                 runOnUiThread(() -> {
-                    if (generation == presetGeneration) showError(getString(R.string.backup_wrong_password));
+                    if (generation != presetGeneration || isFinishing() || isDestroyed()) return;
+                    promptPresetUnlock(source);
+                    showError(getString(R.string.backup_wrong_password));
                 });
             } catch (Exception e) {
                 presetError(generation, e);
@@ -553,7 +556,11 @@ public class BackupSyncActivity extends NightjarActivity {
                 ClientBackupManager.PreparedRestore prepared = manager.prepareRestore(envelope, password);
                 runOnUiThread(() -> showPreApplyPreviewDialog(prepared));
             } catch (BackupCrypto.BackupDecryptionException e) {
-                runOnUiThread(() -> showError(getString(R.string.backup_wrong_password)));
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    promptRestorePasswordForFile(sourceUri);
+                    showError(getString(R.string.backup_wrong_password));
+                });
             } catch (Exception e) {
                 LimeLog.warning("Backup restore (file) failed: " + e);
                 runOnUiThread(() -> showError(getString(R.string.backup_restore_failed_generic)));
@@ -575,7 +582,11 @@ public class BackupSyncActivity extends NightjarActivity {
                     showError(getString(R.string.backup_folder_revoked));
                 });
             } catch (BackupCrypto.BackupDecryptionException e) {
-                runOnUiThread(() -> showError(getString(R.string.backup_wrong_password)));
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    promptPasswordForFolderRestore();
+                    showError(getString(R.string.backup_wrong_password));
+                });
             } catch (Exception e) {
                 LimeLog.warning("Backup restore (folder) failed: " + e);
                 runOnUiThread(() -> showError(getString(R.string.backup_restore_failed_generic)));
@@ -701,6 +712,28 @@ public class BackupSyncActivity extends NightjarActivity {
         return dialog;
     }
 
+    /**
+     * OK runs {@code confirm}, which closes the dialog once the entry is good. Closing it over a mistyped password
+     * would lose what it was for: the file just chosen, or the presets a PC just sent.
+     */
+    private Dialog showPasswordDialog(int title, LinearLayout box, Consumer<Dialog> confirm) {
+        androidx.appcompat.app.AlertDialog dialog = new NavigationDialogBuilder(this)
+                .setTitle(title)
+                .setView(box)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (dialog.isShowing()) confirm.accept(dialog);
+        });
+        return showBackupDialog(dialog);
+    }
+
+    private void refuse(EditText field, int message) {
+        field.requestFocus();
+        field.setError(getString(message));
+    }
+
     private Dialog promptSavePasswordDialog(int titleRes, boolean allowIncludeKeys, SavePasswordCallback callback) {
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         LinearLayout box = new LinearLayout(this);
@@ -733,25 +766,20 @@ public class BackupSyncActivity extends NightjarActivity {
             includeKeys = null;
         }
 
-        return showBackupDialog(new NavigationDialogBuilder(this)
-                .setTitle(titleRes)
-                .setView(box)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    if (!((Dialog) dialog).isShowing()) return;
-                    String p1 = pass1.getText().toString();
-                    String p2 = pass2.getText().toString();
-                    if (p1.isEmpty()) {
-                        showError(getString(R.string.backup_password_empty));
-                        return;
-                    }
-                    if (!p1.equals(p2)) {
-                        showError(getString(R.string.backup_password_mismatch));
-                        return;
-                    }
-                    callback.onConfirmed(p1.toCharArray(), includeKeys != null && includeKeys.isChecked());
-                })
-                .create());
+        return showPasswordDialog(titleRes, box, dialog -> {
+            String p1 = pass1.getText().toString();
+            String p2 = pass2.getText().toString();
+            if (p1.isEmpty()) {
+                refuse(pass1, R.string.backup_password_empty);
+                return;
+            }
+            if (!p1.equals(p2)) {
+                refuse(pass2, R.string.backup_password_mismatch);
+                return;
+            }
+            dialog.dismiss();
+            callback.onConfirmed(p1.toCharArray(), includeKeys != null && includeKeys.isChecked());
+        });
     }
 
     private Dialog promptUnlockPasswordDialog(UnlockPasswordCallback callback) {
@@ -765,20 +793,15 @@ public class BackupSyncActivity extends NightjarActivity {
         pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         box.addView(pass);
 
-        return showBackupDialog(new NavigationDialogBuilder(this)
-                .setTitle(R.string.backup_unlock_title)
-                .setView(box)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    if (!((Dialog) dialog).isShowing()) return;
-                    String value = pass.getText().toString();
-                    if (value.isEmpty()) {
-                        showError(getString(R.string.backup_password_empty));
-                        return;
-                    }
-                    callback.onPassword(value.toCharArray());
-                })
-                .create());
+        return showPasswordDialog(R.string.backup_unlock_title, box, dialog -> {
+            String value = pass.getText().toString();
+            if (value.isEmpty()) {
+                refuse(pass, R.string.backup_password_empty);
+                return;
+            }
+            dialog.dismiss();
+            callback.onPassword(value.toCharArray());
+        });
     }
 
     void showError(String message) {

@@ -427,4 +427,52 @@ public class PresetPcTransferTest {
         assertEquals(original, store.getAll());
         assertFalse(unlock.isShowing());
     }
+
+    /** Closing the dialog over a typing mistake would lose the entry and the file chosen before it. */
+    @Test public void aMistypedNewPasswordIsCorrectedInItsDialog() throws Exception {
+        PadNamedPresets.create(PadNamedPresets.store(activity), "Alpha", true, new PadLayout());
+        var export = new java.util.ArrayList<View>();
+        activity.getWindow().getDecorView().findViewsWithText(export,
+                activity.getString(R.string.touch_presets_export), View.FIND_VIEWS_WITH_TEXT);
+        export.get(0).performClick();
+        idle();
+        AlertDialog ask = dialog();
+        EditText first = password(ask.getWindow().getDecorView());
+        EditText second = (EditText) ((ViewGroup) first.getParent()).getChildAt(1);
+        confirm();
+        assertEquals(activity.getString(R.string.backup_password_empty), first.getError());
+        first.setText("password");
+        second.setText("passwort");
+        confirm();
+        assertSame(ask, dialog());
+        assertTrue(ask.isShowing());
+        assertEquals("password", first.getText().toString());
+        assertEquals(activity.getString(R.string.backup_password_mismatch), second.getError());
+        second.setText("password");
+        confirm();
+        assertFalse(ask.isShowing());
+        drainIo();
+    }
+
+    /** The presets a PC sent are gone from the cache by now: another try must not need them sent again. */
+    @Test public void aWrongPasswordAsksAgainForTheSamePresets() throws Exception {
+        var store = PadNamedPresets.store(activity);
+        PadNamedPresets.create(store, "Alpha", true, new PadLayout());
+        String encrypted = TouchPresetTransfer.export(store, "password".toCharArray());
+        activity.unlockPresets(encrypted);
+        AlertDialog first = dialog();
+        password(first.getWindow().getDecorView()).setText("wrong");
+        confirm();
+        drainIo();
+        assertFalse(first.isShowing());
+        assertEquals(activity.getString(R.string.backup_wrong_password),
+                ((TextView) dialog().findViewById(android.R.id.message)).getText().toString());
+        AlertDialog again = ReflectionHelpers.getField(activity, "presetDialog");
+        assertTrue(again.isShowing());
+        password(again.getWindow().getDecorView()).setText("password");
+        again.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        idle();
+        drainIo();
+        assertTrue(((TextView) dialog().findViewById(android.R.id.message)).getText().toString().contains("Alpha"));
+    }
 }
