@@ -299,6 +299,14 @@ mod values {
     pub const BADGE_FILL: Color32 = Color32::from_rgba_premultiplied(11, 10, 14, 255);
     pub const BADGE_RIM: Color32 = Color32::from_rgba_premultiplied(37, 35, 42, 255);
     pub const BADGE_INK: Color32 = Color32::from_rgba_premultiplied(246, 245, 248, 255);
+    pub const AGENT_ACTIVE_BORDER: Color32 = Color32::from_rgba_premultiplied(20, 184, 166, 255);
+    pub const AGENT_ACTIVE_FILL: Color32 = Color32::from_rgba_premultiplied(4, 42, 41, 230);
+    pub const AGENT_ACTIVE_RIM: Color32 = Color32::from_rgba_premultiplied(45, 212, 191, 255);
+    pub const AGENT_ACTIVE_INK: Color32 = Color32::from_rgba_premultiplied(204, 251, 241, 255);
+    pub const AGENT_PAUSED_BORDER: Color32 = Color32::from_rgba_premultiplied(245, 158, 11, 255);
+    pub const AGENT_PAUSED_FILL: Color32 = Color32::from_rgba_premultiplied(41, 27, 5, 230);
+    pub const AGENT_PAUSED_RIM: Color32 = Color32::from_rgba_premultiplied(251, 191, 36, 255);
+    pub const AGENT_PAUSED_INK: Color32 = Color32::from_rgba_premultiplied(254, 243, 199, 255);
 
     // In-app mark from site/assets/nightjar.svg, painted back to front.
     pub type Face = (Color32, &'static [(f32, f32)]);
