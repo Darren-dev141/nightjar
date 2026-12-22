@@ -486,8 +486,10 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
     @Override
     public void onInputDeviceRemoved(int deviceId) {
         if (device != null && device.getId() == deviceId) {
-            outputs.release();
-            resetReadings();
+            // Closing the GameSir rumble interface here makes the pad come back only to go again
+            // (nightjar#326). A real unplug closes it when Android reports the USB device gone.
+            outputs.releaseForNext(device);
+            resetReadings(false);
             device = null;
             outputs.buildActions();
             render();
