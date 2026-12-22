@@ -72,9 +72,17 @@ impl HostSnapshot {
             .map_or(self.entry.shared.https_port, |i| i.https_port)
     }
 
+    /// Where the PC answers right now and its HTTPS port. None while it is not reached.
+    pub(super) fn connected(&self) -> Option<(EndpointSlot, u16)> {
+        let active = self.active_endpoint.clone();
+        active
+            .filter(|_| self.state == HostReachState::Online)
+            .map(|ep| (ep, self.request_https_port()))
+    }
+
     /// Whether a PIN exchange with this selection still belongs to `current`. A poll may have
     /// moved the PC to another of its own addresses, or learned its HTTPS port, meanwhile.
-    pub(super) fn same_pairing_target(&self, current: &Self) -> bool {
+    pub fn same_pairing_target(&self, current: &Self) -> bool {
         let used = self.request_endpoint();
         let ports = (self.request_https_port(), current.request_https_port());
         self.entry.shared.unique_id == current.entry.shared.unique_id

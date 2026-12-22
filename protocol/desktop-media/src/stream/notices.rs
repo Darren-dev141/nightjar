@@ -30,7 +30,7 @@ impl Streaming {
                         self.show_toast(text);
                     }
                 }
-                Notice::HistogramFailed(text) => {
+                Notice::HistogramFailed(text) | Notice::DecoderChanged(text) => {
                     if !self.settings.hide_connection_warnings {
                         self.show_toast(text);
                     }

@@ -1129,4 +1129,5 @@
     <string name="launch_confirm_played_elsewhere">%1$s läuft auf %2$s. Dieser Stream endet, und nicht gespeicherter Fortschritt geht verloren.</string>
     <string name="title_av1_low_latency">AV1-Latenzflags</string>
     <string name="summary_av1_low_latency">Steuert Niedriglatenz-Flags für AV1-Decoder. Auto lässt sie weg, sobald ein Decoder damit hängen blieb; wähle Aus, wenn AV1 Ton, aber kein Bild hat.</string>
+    <string name="applist_quit_screen_left">Du hast den Bildschirm verlassen, bevor der PC geantwortet hat. %1$s wurde deshalb nicht beendet.</string>
 </resources>

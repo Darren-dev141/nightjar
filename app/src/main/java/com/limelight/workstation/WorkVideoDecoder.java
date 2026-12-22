@@ -613,14 +613,18 @@ public final class WorkVideoDecoder {
             try {
                 created.configure(format, surface, null, 0);
                 created.start();
-                // It has no input buffer at once, and the keyframe that opens it can't wait in the queue.
-                roomIndex = created.dequeueInputBuffer(INPUT_STALL_NANOS / 1000);
             } catch (RuntimeException failure) {
                 try {
                     created.release();
                 } catch (RuntimeException ignored) {
                 }
                 throw new IOException("MediaCodec configure failed for " + mime, failure);
+            }
+            try {
+                // It has no input buffer at once, and the keyframe that opens it can't wait in the queue.
+                roomIndex = created.dequeueInputBuffer(INPUT_STALL_NANOS / 1000);
+            } catch (RuntimeException failure) {
+                roomIndex = -1; // queueAccessUnit meets the same error and reports it.
             }
             codec = created;
         }

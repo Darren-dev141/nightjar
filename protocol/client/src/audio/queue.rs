@@ -128,6 +128,10 @@ fn is_before16(x: u16, y: u16) -> bool {
     x.wrapping_sub(y) > 0x7FFF
 }
 
+/// This many data packets in a row from before the queue, with none from it for
+/// [`RESTART_AFTER_US`], are not late ones: the numbers ran past half their range in an outage.
+const RESTART_LATE_PACKETS: u32 = 16;
+const RESTART_AFTER_US: u64 = 500_000;
 pub(super) const INCOMPATIBLE_STREAK: u32 = 8;
 pub(super) const MAX_FEC_BLOCKS: usize = 64;
 /// Under AEAD, cap unauthenticated FEC-only blocks so spoofed parity cannot fill the queue.
@@ -144,6 +148,9 @@ pub(super) struct AudioQueue {
     next_rtp_seq: u16,
     oldest_rtp_base_seq: Option<u16>,
     last_oos_seq: u16,
+    /// Data packets from before the queue since the last one that was not, and when that came.
+    late_streak: u32,
+    last_current_us: u64,
     received_oos_data: bool,
     synchronizing: bool,
     incompatible_server: bool,
@@ -170,6 +177,8 @@ impl AudioQueue {
             next_rtp_seq: 0,
             oldest_rtp_base_seq: None,
             last_oos_seq: 0,
+            late_streak: 0,
+            last_current_us: 0,
             received_oos_data: false,
             synchronizing: true,
             incompatible_server: false,
@@ -253,6 +262,34 @@ impl AudioQueue {
         }
     }
 
+    /// Counts data packets from before the queue. After an outage of more than 32,767 packets
+    /// every new one looks like that, and the sound would stay off until the numbers came round
+    /// again, so the queue then starts over at the next packet.
+    fn restart_after_outage(&mut self, seq: u16, now_us: u64) {
+        let Some(oldest) = self.oldest_rtp_base_seq else {
+            return;
+        };
+        if !is_before16(seq, oldest) {
+            self.late_streak = 0;
+            self.last_current_us = now_us;
+            return;
+        }
+        self.late_streak += 1;
+        if self.late_streak < RESTART_LATE_PACKETS
+            || now_us.saturating_sub(self.last_current_us) < RESTART_AFTER_US
+        {
+            return;
+        }
+        while let Some(block) = self.blocks.pop_front() {
+            if self.free_blocks.len() < CACHED_FEC_BLOCK_LIMIT {
+                self.free_blocks.push(block);
+            }
+        }
+        self.oldest_rtp_base_seq = None;
+        self.received_oos_data = false;
+        self.synchronizing = true;
+    }
+
     /// Finds or creates the block a packet belongs to; `None` rejects the packet.
     fn block_for_packet(
         &mut self,
@@ -268,6 +305,7 @@ impl AudioQueue {
                 return None;
             }
             self.stats.packet_count_audio += 1;
+            self.restart_after_outage(header.seq, now_us);
 
             // Recent out-of-sequence packets make us give up on blocks less eagerly.
             if let Some(oldest) = self.oldest_rtp_base_seq {
@@ -333,6 +371,8 @@ impl AudioQueue {
                 let start = base_seq.wrapping_add(DATA_SHARDS as u16);
                 self.oldest_rtp_base_seq = Some(start);
                 self.next_rtp_seq = start;
+                self.late_streak = 0;
+                self.last_current_us = now_us;
                 self.incompatible_streak = 0;
                 return None;
             }

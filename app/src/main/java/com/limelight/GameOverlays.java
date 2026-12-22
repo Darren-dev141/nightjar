@@ -159,8 +159,9 @@ final class GameOverlays {
         if (game.prefConfig.enablePerfOverlay) togglePerformanceOverlay();
     }
 
+    // A pad that looks like a TV remote counts once the stream takes it, on its first gamepad button.
     boolean hasController() {
-        return com.limelight.ui.StreamMenuHint.hasGamepad() ||
+        return game.physicalControllerConnected || com.limelight.ui.StreamMenuHint.hasGamepad() ||
                 (game.controllerHandler != null && game.controllerHandler.hasUsbControllers());
     }
 
