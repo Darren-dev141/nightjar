@@ -544,7 +544,7 @@
     <string name="wake_relay_sent">Đã gửi tín hiệu đánh thức. Đang chờ %1$s khởi động…</string>
     <string name="wake_relay_awake">%1$s đã thức.</string>
     <string name="wake_relay_sent_no_answer">Tín hiệu đánh thức đã đến mạng gia đình của bạn, nhưng thiết bị chuyển tiếp đánh thức đã ngừng phản hồi. %1$s có thể vẫn đang khởi động, hãy kiểm tra lại sau một phút.</string>
-    <string name="wake_relay_timed_out">Tín hiệu đánh thức đã đến mạng gia đình của bạn, nhưng %1$s không phản hồi trong vòng 45 giây. Hãy kiểm tra Thiết lập Wake-on-LAN trong menu PC.</string>
+    <string name="wake_relay_timed_out">Tín hiệu đánh thức đã đến mạng gia đình của bạn, nhưng %1$s không phản hồi trong vòng 45 giây. Hãy kiểm tra Wake-on-LAN đã bật trong firmware và cài đặt bộ điều hợp mạng của nó.</string>
     <string name="wake_relay_rate_limited">Gần đây có quá nhiều yêu cầu đánh thức %1$s. Hãy thử lại sau %2$d giây.</string>
     <string name="wake_relay_refused">Thiết bị chuyển tiếp đánh thức đã từ chối yêu cầu. Hãy kiểm tra đồng hồ của thiết bị này có đúng không, hoặc kết nối một lần từ mạng gia đình để làm mới quyền đánh thức.</string>
     <string name="wake_relay_offline">Thiết bị chuyển tiếp đánh thức (%1$s) đang ngoại tuyến nên không thể đánh thức %2$s từ xa. Hãy bật thiết bị chuyển tiếp hoặc đánh thức %2$s từ mạng gia đình.</string>

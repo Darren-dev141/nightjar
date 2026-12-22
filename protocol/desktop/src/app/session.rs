@@ -6,7 +6,7 @@ mod loop_times;
 pub(crate) use loop_times::LoopTimes;
 mod runtime;
 pub(crate) use runtime::{PendingEnd, StreamDiskIo, TimerResolution};
-use runtime::{REASON_WAIT, save_stream_settings};
+use runtime::{REASON_WAIT, StreamAgain, save_stream_settings};
 
 impl App {
     pub(crate) fn begin_stream(
@@ -641,6 +641,7 @@ impl App {
         };
         // The stream doctor's report when it found something, unless the stream goes on.
         let health = streaming.health_summary().filter(|_| reconnect.is_none());
+        let again = StreamAgain::of(&streaming).filter(|_| reconnect.is_none());
         eprintln!(
             "nightjar: stream ended ({})",
             match &exit {
@@ -798,16 +799,12 @@ impl App {
                         seq,
                         ended,
                         health,
+                        again,
                         until: Instant::now() + REASON_WAIT,
                     });
                 }
-                _ => {
-                    if let Some((title, body)) =
-                        stream::doctor::after_stream(ended, health).filter(|_| self.running)
-                    {
-                        self.launcher.message(title, body);
-                    }
-                }
+                _ if self.running => self.show_stream_end(ended, health, None, again),
+                _ => {}
             }
         }
         // Gameplay can consume focus changes without sending them to egui.

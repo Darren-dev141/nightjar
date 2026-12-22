@@ -544,7 +544,7 @@
     <string name="wake_relay_sent">깨우기 신호를 보냈습니다. %1$s이(가) 시작되기를 기다리는 중…</string>
     <string name="wake_relay_awake">%1$s이(가) 깨어났습니다.</string>
     <string name="wake_relay_sent_no_answer">깨우기 신호가 홈 네트워크에 도달했지만 깨우기 릴레이가 응답을 멈췄습니다. %1$s이(가) 아직 시작 중일 수 있으니 1분 후에 다시 확인하세요.</string>
-    <string name="wake_relay_timed_out">깨우기 신호가 홈 네트워크에 도달했지만 %1$s이(가) 45초 안에 응답하지 않았습니다. PC 메뉴의 Wake-on-LAN 설정을 확인하세요.</string>
+    <string name="wake_relay_timed_out">깨우기 신호가 홈 네트워크에 도달했지만 %1$s이(가) 45초 안에 응답하지 않았습니다. 펌웨어와 네트워크 어댑터 설정에서 Wake-on-LAN이 켜져 있는지 확인하세요.</string>
     <string name="wake_relay_rate_limited">최근 %1$s 깨우기 요청이 너무 많았습니다. %2$d초 후에 다시 시도하세요.</string>
     <string name="wake_relay_refused">깨우기 릴레이가 이 요청을 거부했습니다. 이 기기의 시계가 정확한지 확인하거나, 홈 네트워크에서 한 번 연결해 깨우기 권한을 새로 고치세요.</string>
     <string name="wake_relay_offline">깨우기 릴레이(%1$s)가 오프라인이어서 외부에서 %2$s을(를) 깨울 수 없었습니다. 릴레이를 켜거나 홈 네트워크에서 %2$s을(를) 깨우세요.</string>

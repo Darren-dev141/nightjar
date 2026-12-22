@@ -221,7 +221,7 @@ pub fn run(relay: &WakeRelay, store: &Store) -> i32 {
         Ok(Some(lock)) => lock,
         Ok(None) => {
             return fail(
-                "another Nightjar wake relay is running in this settings folder; turn off \"Act as a LAN wake relay\" in Nightjar’s settings first".into(),
+                "another Nightjar wake relay is running in this settings folder; turn off \"Remote wake relay\" in Nightjar’s Settings › Streaming first".into(),
             );
         }
         Err(e) => return fail(e.to_string()),

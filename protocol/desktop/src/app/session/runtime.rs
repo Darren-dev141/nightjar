@@ -45,7 +45,40 @@ pub(crate) struct PendingEnd {
     pub(crate) seq: u64,
     pub(super) ended: Option<String>,
     pub(crate) health: Option<String>,
+    pub(super) again: Option<StreamAgain>,
     pub(crate) until: Instant,
+}
+
+/// The start that goes back to a stream that ended with an error, as its card shows and offers it.
+pub(crate) struct StreamAgain {
+    launch: (u64, i32, bool, LaunchKind),
+    view: ConnectingView,
+    settings: Option<String>,
+}
+
+impl StreamAgain {
+    /// None for the second screen, whose stream the first one starts, and where nothing runs to
+    /// go back to.
+    pub(super) fn of(streaming: &Streaming) -> Option<Self> {
+        if second_screen::this_process() {
+            return None;
+        }
+        let plan = streaming.reconnect_plan(false, false)?;
+        let kind = LaunchKind::of_plan(plan.join, plan.small_stream_input_only, plan.mic_only);
+        Some(Self {
+            launch: (plan.host_id, plan.app.id, plan.resume, kind),
+            view: ConnectingView {
+                host_id: plan.host_id,
+                app_id: plan.app.id,
+                app: streaming.facts.app_name.clone(),
+                host: streaming.facts.host_name.clone(),
+                stage: String::new(),
+                notice: None,
+            },
+            settings: (!plan.mic_only)
+                .then(|| ui::settings_line(stream::stream_mode(&plan.settings, plan.display))),
+        })
+    }
 }
 
 impl App {
@@ -111,12 +144,46 @@ impl App {
         let Some(pending) = self.pending_end.take() else {
             return;
         };
-        if let Some((title, body)) = stream::doctor::after_stream(pending.ended, pending.health) {
+        self.show_stream_end(
+            pending.ended,
+            pending.health,
+            answered.flatten().as_deref(),
+            pending.again,
+        );
+    }
+
+    /// The report of a stream that is over. One that ended with an error gets the card of a failed
+    /// start, whose buttons reconnect, open the stream's settings and test the network.
+    pub(super) fn show_stream_end(
+        &mut self,
+        ended: Option<String>,
+        health: Option<String>,
+        reason: Option<&str>,
+        again: Option<StreamAgain>,
+    ) {
+        let failed = ended.is_some();
+        let Some((title, body)) = stream::doctor::after_stream(ended, health) else {
+            return;
+        };
+        let body = stream::doctor::with_host_reason(body, reason);
+        // The card's button starts what `failed_launch` holds: never beside another start or
+        // under another prompt, whose answer may start something else.
+        let alone = matches!(self.launcher.dialog, Dialog::None) && !self.launch_pending();
+        match again.filter(|_| failed && alone) {
+            Some(again) => {
+                self.failed_launch = Some(again.launch);
+                self.launcher.connection_failed(
+                    again.view,
+                    body,
+                    again.settings,
+                    ui::Failure::Stream,
+                );
+            }
             // "Now playing on" may have come first; this stream's report waits for it.
-            self.launcher.ask_after(Dialog::Message {
+            None => self.launcher.ask_after(Dialog::Message {
                 title: title.into(),
-                body: stream::doctor::with_host_reason(body, answered.flatten().as_deref()),
-            });
+                body,
+            }),
         }
     }
 

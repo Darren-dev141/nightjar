@@ -79,7 +79,7 @@ use cards::*;
 pub(crate) use chrome::{BACK_SIZE, PAGE_TITLE};
 use dialogs::*;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
-pub use launch_scene::settings_line;
+pub use launch_scene::{Failure, settings_line};
 use library::*;
 pub use library::{
     asked_start, at_sentence_start, join_target, playing_elsewhere, policy_role, running_name,
