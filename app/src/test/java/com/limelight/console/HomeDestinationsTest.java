@@ -763,6 +763,13 @@ public class HomeDestinationsTest extends HomeShellCase {
                 assertSame(end, session, pages.sessionController());
                 assertTrue(end, session.state().hasRetainedResumeState());
                 assertEquals(pc.name, pages.workView().titleView().getText().toString());
+                android.widget.TextView named = screen.findViewById(R.id.home_pc_name);
+                assertEquals("the selector names the same PC", pc.name, named.getText().toString());
+                pages.workView().pcsButton().performClick();
+                HostCapsule capsule = ReflectionHelpers.getField(screen, "capsule");
+                HostSheet choice = ReflectionHelpers.getField(capsule, "sheet");
+                assertTrue("another PC can be chosen meanwhile", choice != null && choice.isOpen());
+                choice.close();
                 pc.state = ComputerDetails.State.ONLINE;
                 feed.update(pc);
                 show(screen, other);

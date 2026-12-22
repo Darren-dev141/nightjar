@@ -1067,6 +1067,14 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
         // Without a lost connection.
         Disconnected,
         ResetForAFile,
+        // Asked before the connection went, and not answered.
+        DisconnectAsked,
+        HandoffAsked,
+        EndAsked,
+        DisconnectFailed,
+        // The PC refused, or a failed question changed nothing.
+        DisconnectRefused,
+        DisconnectFailedAndWorkWentOn,
     }
     use Then::*;
     for then in [
@@ -1079,6 +1087,12 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
         NightjarCloses,
         Disconnected,
         ResetForAFile,
+        DisconnectAsked,
+        HandoffAsked,
+        EndAsked,
+        DisconnectFailed,
+        DisconnectRefused,
+        DisconnectFailedAndWorkWentOn,
     ] {
         let (mut hosts, id, identity) = setup_host(true);
         let clears = Arc::new(AtomicU32::new(0));
@@ -1165,6 +1179,59 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
             coord.shutdown();
             continue;
         }
+        let asked = match then {
+            HandoffAsked => Some(WorkIntent::Handoff),
+            EndAsked => Some(WorkIntent::EndConfirmed {
+                expected_generation: 7,
+                expected_revision: 3,
+            }),
+            DisconnectAsked
+            | DisconnectFailed
+            | DisconnectRefused
+            | DisconnectFailedAndWorkWentOn => Some(WorkIntent::Disconnect),
+            _ => None,
+        };
+        if let Some(intent) = asked {
+            let display = ClientDisplay {
+                width: 1920,
+                height: 1080,
+                refresh_millihz: 60_000,
+                hdr: false,
+            };
+            coord.dispatch_intent(id, intent, &mut launcher, &mut hosts, display);
+            let request_id = coord.leaving.as_ref().expect("asked to leave").request_id;
+            let answer = match then {
+                DisconnectFailed | DisconnectFailedAndWorkWentOn => Some(Err("timed out".into())),
+                DisconnectRefused => Some(Ok(SessionReply::Refused {
+                    request_id,
+                    reason: RefusalReason::RevisionConflict,
+                    message: "Look again.".into(),
+                })),
+                _ => None,
+            };
+            if let Some(result) = answer {
+                let action = SessionAction::Disconnect {};
+                coord.register_pending_session_request_for_test(id, request_id, action.clone());
+                let event = WorkstationEvent::Session {
+                    request_id,
+                    action,
+                    result,
+                };
+                coord.handle_event(id, event, &mut launcher, &mut hosts);
+            }
+            if then == DisconnectFailedAndWorkWentOn {
+                say(
+                    &mut coord,
+                    &mut launcher,
+                    &mut hosts,
+                    WorkPhase::Active,
+                    visit(5),
+                    true,
+                );
+            }
+            assert!(coord.has_active_session());
+            assert_eq!(gone(), 0, "{then:?}: Work goes on until the PC answers");
+        }
         server.close();
         let deadline = Instant::now() + std::time::Duration::from_secs(3);
         while Instant::now() < deadline && coord.has_active_session() {
@@ -1172,6 +1239,16 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(!coord.has_active_session());
+        if matches!(
+            then,
+            DisconnectAsked | HandoffAsked | EndAsked | DisconnectFailed
+        ) {
+            assert_ne!(gone(), 0, "{then:?}: they have left");
+            let resumable = coord.detached_sessions.contains_key(&id);
+            assert_eq!(resumable, then != HandoffAsked, "{then:?}");
+            coord.shutdown();
+            continue;
+        }
         // The PC notices the loss a moment later, and names this device until then.
         let unnoticed = [
             (WorkPhase::Active, visit(5)),
@@ -1237,8 +1314,9 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
                 coord.shutdown();
                 server.close();
             }
-            NightjarCloses => coord.shutdown(),
-            Disconnected | ResetForAFile => unreachable!(),
+            NightjarCloses | DisconnectRefused | DisconnectFailedAndWorkWentOn => coord.shutdown(),
+            Disconnected | ResetForAFile | DisconnectAsked | HandoffAsked | EndAsked
+            | DisconnectFailed => unreachable!(),
         }
         assert_ne!(gone(), 0, "{then:?}");
         coord.shutdown();
