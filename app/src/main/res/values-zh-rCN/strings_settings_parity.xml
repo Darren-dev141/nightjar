@@ -39,7 +39,7 @@
     <string name="hint_trackpad_speed">触控板模式和屏幕触控板下的指针与视角速度。越高移动越快，但精细度降低。</string>
     <string name="hint_local_cursor_speed">本地光标触控模式下的指针速度。默认与手指移动 1:1 对应。</string>
     <string name="hint_pc_keyboard_size">屏幕电脑键盘的高度。越大按键越宽大，越小可留出更多游戏画面。</string>
-    <string name="hint_pc_keyboard_opacity">屏幕电脑键盘的透明度。数值越低，背后的游戏画面越清晰。</string>
+    <string name="hint_pc_keyboard_opacity">电脑键盘的不透明度。数值越低，背后的游戏画面越清晰。</string>
     <string name="hint_vibrate_osc">按下虚拟手柄按键时振动（需开启系统触控反馈），并在未连接实体手柄时用此设备的振动代替游戏振动。</string>
     <string name="hint_show_guide_button">在虚拟手柄上添加 Guide（Home/PS）按键。</string>
     <string name="hint_host_audio">在此设备播放的同时，继续通过电脑扬声器播放游戏音频。</string>

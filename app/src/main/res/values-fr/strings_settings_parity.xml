@@ -39,7 +39,7 @@
     <string name="hint_trackpad_speed">Vitesse du pointeur et de la caméra dans les modes tactiles Pavé tactile et sur le pavé tactile à l’écran. Une valeur élevée va plus vite mais perd en précision.</string>
     <string name="hint_local_cursor_speed">Vitesse du pointeur en mode tactile Curseur local. La valeur par défaut suit le doigt en 1:1.</string>
     <string name="hint_pc_keyboard_size">Hauteur du clavier PC à l’écran. Un grand clavier a de plus grosses touches ; un petit laisse mieux voir le jeu.</string>
-    <string name="hint_pc_keyboard_opacity">Transparence du clavier PC à l’écran. Des valeurs basses laissent mieux voir le jeu derrière.</string>
+    <string name="hint_pc_keyboard_opacity">Opacité du clavier PC à l’écran. Des valeurs basses laissent mieux voir le jeu derrière.</string>
     <string name="hint_vibrate_osc">Vibre à l’appui sur les boutons tactiles (si le retour tactile système est actif) et pour les vibrations du jeu sans manette physique.</string>
     <string name="hint_show_guide_button">Ajoute un bouton Guide (Home/PS) à la manette à l’écran.</string>
     <string name="hint_host_audio">Continue de diffuser l’audio du jeu sur les haut-parleurs du PC en plus de cet appareil.</string>

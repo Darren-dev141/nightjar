@@ -32,7 +32,7 @@
     <string name="controller_test_rumble_left_trigger">Lewy spust</string>
     <string name="controller_test_rumble_right_trigger">Prawy spust</string>
     <string name="controller_test_rumble_stop">Zatrzymaj</string>
-    <string name="controller_test_rumble_disabled_note">Opcja Wyłącz wibracje jest włączona, więc strumienie nie będą wibrować. Te testy nadal wibrują.</string>
+    <string name="controller_test_rumble_disabled_note">Wibracje są wyłączone, więc strumienie nie będą wibrować. Te testy nadal wibrują.</string>
     <string name="controller_test_lights">Podświetlenie</string>
     <string name="controller_test_light_red">Czerwony</string>
     <string name="controller_test_light_green">Zielony</string>

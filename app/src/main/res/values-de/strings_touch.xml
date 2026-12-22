@@ -28,7 +28,7 @@
         <item>Obere Hälfte</item>
     </string-array>
     <string name="title_three_finger_tap">Tippen mit drei Fingern</string>
-    <string name="summary_three_finger_tap">Aktion für kurzes Tippen mit drei Fingern: Android-Tastatur, PC-Tastatur (mit F-Tasten/Strg/Win), das Bedienfeld „Tastatur &amp; Maus“, Mittelklick oder Aus.</string>
+    <string name="summary_three_finger_tap">Aktion für kurzes Tippen mit drei Fingern: Systemtastatur, PC-Tastatur (mit F-Tasten/Strg/Win), Tastatur &amp; Maus, Mittelklick oder Aus.</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
         <item>Mittelklick</item>
@@ -38,7 +38,7 @@
     </string-array>
     <string name="stream_cursor_shape_rejected">Nightjar kann die Mauszeigerform des PCs nicht zeichnen und zeigt den Standardpfeil.</string>
     <string name="title_four_finger_tap">Tippen mit vier Fingern</string>
-    <string name="summary_four_finger_tap">Aktion für kurzes Tippen mit vier Fingern: Android-Tastatur, PC-Tastatur (mit F-Tasten/Strg/Win), das Bedienfeld „Tastatur &amp; Maus“, Mittelklick oder Aus.</string>
+    <string name="summary_four_finger_tap">Aktion für kurzes Tippen mit vier Fingern: Systemtastatur, PC-Tastatur (mit F-Tasten/Strg/Win), Tastatur &amp; Maus, Mittelklick oder Aus.</string>
     <string name="title_multi_touch_finger_taps">Tippen mit mehreren Fingern bei Multitouch</string>
     <string name="title_finger_tap_on_cancel">Abgebrochenes Mehrfinger-Tippen erkennen</string>
     <string name="summary_finger_tap_on_cancel">Löst die Aktionen für Tippen mit drei und vier Fingern auch dann aus, wenn Android die Geste früh abbricht. Nur aktivieren, wenn das Tippen nicht erkannt wird.</string>

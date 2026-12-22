@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">すべての画面ボタンを初期のサイズと位置に戻しますか？ゲーム別のレイアウトもリセットされます。</string>
     <string name="toast_reset_osc_success">オンスクリーンコントロールをデフォルトに戻しました</string>
     <string name="title_osc_opacity">不透明度</string>
-    <string name="summary_osc_opacity">オンスクリーンコントロールの透過度です。値が低いほど背後のゲームが見やすくなります。</string>
+    <string name="summary_osc_opacity">オンスクリーンコントロールの不透明度です。値が低いほど背後のゲームが見やすくなります。</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">ピクチャー イン ピクチャー</string>
     <string name="summary_checkbox_enable_pip">アプリを離れても、小さなフローティングウィンドウでストリームを表示し続けます。オフの場合、アプリを離れると切断します。</string>
@@ -432,7 +432,7 @@
     <string name="stream_menu_button_default">デフォルト</string>
     <string name="stream_menu_button_none">オフ</string>
     <string name="title_lower_refresh">省電力リフレッシュレート</string>
-    <string name="summary_lower_refresh">最大リフレッシュレートを維持せず、省電力のため画面の Hz を下げます。「ゲームに合わせる」はゲームの FPS に追従（PC の対応が必要）、オフは最小遅延になります。</string>
+    <string name="summary_lower_refresh">最大リフレッシュレートを維持せず、画面のリフレッシュレートを下げてバッテリーを節約します。「ゲームに合わせる」はゲームの FPS に追従します（PC の対応が必要）。遅延を最小にするには「オフ」を選んでください。</string>
     <string-array name="lower_refresh_choice_names">
         <item>オフ</item>
         <item>オン</item>
@@ -965,7 +965,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · 開始 %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">プロセスを終了</string>
     <string name="ws_terminal_title">統合ターミナル</string>
-    <string name="ws_terminal_grant_required">統合ターミナルを開くにはターミナル権限が必要です。</string>
+    <string name="ws_terminal_grant_required">ターミナルを開くには、このデバイスの「統合ターミナル」をオンにする必要があります。</string>
     <string name="ws_terminal_open">ターミナルを開く</string>
     <string name="ws_terminal_running">ターミナルアプリ %1$d · 開始 %2$d</string>
     <string name="ws_displays_refresh">ディスプレイを更新</string>
@@ -1022,7 +1022,7 @@
     <string name="ws_msg_app_launch_requested">アプリ %1$d の起動を要求しました。</string>
     <string name="ws_msg_app_window_closed">アプリ %1$d のウィンドウを閉じました。</string>
     <string name="ws_msg_app_transfer_requested">アプリ %1$d の移動を要求しました。</string>
-    <string name="ws_err_terminal_grant_required">統合ターミナルにはターミナル権限が必要です。</string>
+    <string name="ws_err_terminal_grant_required">ターミナルを使うには、このデバイスの「統合ターミナル」をオンにする必要があります。</string>
     <string name="ws_msg_terminal_opened">ワークステーションでターミナルを開きました。</string>
     <string name="ws_msg_process_terminated">プロセス %1$d を終了しました。</string>
     <string name="ws_msg_peripheral_updated">周辺機器を更新しました。</string>

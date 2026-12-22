@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">Ostatni szacunek ścieżki GPU: %1$s</string>
     <string name="keyboard_shortcuts_title">Skróty klawiszowe</string>
     <string name="keyboard_shortcuts_summary">Własne kombinacje klawiszy (np. Alt+F4) dostępne jako kafelki jednego dotknięcia w Centrum sterowania.</string>
-    <string name="keyboard_shortcuts_help">Utwórz do 32 skrótów dla Dodatkowych klawiszy w Centrum sterowania. Wpisz klawisze oddzielone znakiem +, np. CTRL + SHIFT + ESC lub WIN + D. Każdy przycisk naciska klawisze po kolei i zwalnia je w odwrotnej kolejności.</string>
+    <string name="keyboard_shortcuts_help">Utwórz do 32 skrótów, widocznych w sekcji „Skróty” w Centrum sterowania. Wpisz klawisze oddzielone znakiem +, np. CTRL + SHIFT + ESC lub WIN + D. Każdy przycisk naciska klawisze po kolei i zwalnia je w odwrotnej kolejności.</string>
     <string name="keyboard_shortcuts_add">Dodaj skrót</string>
     <string name="keyboard_shortcuts_edit">Edytuj skrót</string>
     <string name="keyboard_shortcuts_save">Zapisz</string>
@@ -432,7 +432,7 @@
     <string name="stream_menu_button_default">Domyślnie</string>
     <string name="stream_menu_button_none">Wyłączone</string>
     <string name="title_lower_refresh">Oszczędne odświeżanie ekranu</string>
-    <string name="summary_lower_refresh">Obniża częstotliwość Hz ekranu dla oszczędzania baterii zamiast utrzymywać maksimum. Dopasowane do gry śledzi FPS gry (wymaga wsparcia komputera); Wyłączone daje najniższe opóźnienie.</string>
+    <string name="summary_lower_refresh">Obniża odświeżanie ekranu, aby oszczędzać baterię, zamiast utrzymywać maksimum. „Wł., dopasowane do gry” śledzi FPS gry (wymaga obsługi przez komputer); „Wył.” daje najniższe opóźnienie.</string>
     <string-array name="lower_refresh_choice_names">
         <item>Wył.</item>
         <item>Wł.</item>
@@ -971,7 +971,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · uruchomiono %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">Zakończ proces</string>
     <string name="ws_terminal_title">Zintegrowany terminal</string>
-    <string name="ws_terminal_grant_required">Aby otworzyć zintegrowany terminal, wymagane jest uprawnienie terminala.</string>
+    <string name="ws_terminal_grant_required">Aby otworzyć terminal, opcja „Zintegrowany terminal” musi być włączona dla tego urządzenia.</string>
     <string name="ws_terminal_open">Otwórz terminal</string>
     <string name="ws_terminal_running">Aplikacja terminala %1$d · od %2$d</string>
     <string name="ws_displays_refresh">Odśwież ekrany</string>
@@ -1028,7 +1028,7 @@
     <string name="ws_msg_app_launch_requested">Zażądano uruchomienia aplikacji %1$d.</string>
     <string name="ws_msg_app_window_closed">Zamknięto okno aplikacji %1$d.</string>
     <string name="ws_msg_app_transfer_requested">Zażądano przeniesienia aplikacji %1$d.</string>
-    <string name="ws_err_terminal_grant_required">Zintegrowany terminal wymaga uprawnienia terminala.</string>
+    <string name="ws_err_terminal_grant_required">Aby używać terminala, opcja „Zintegrowany terminal” musi być włączona dla tego urządzenia.</string>
     <string name="ws_msg_terminal_opened">Otwarto terminal na stacji roboczej.</string>
     <string name="ws_msg_process_terminated">Zakończono proces %1$d.</string>
     <string name="ws_msg_peripheral_updated">Zaktualizowano urządzenie peryferyjne.</string>

@@ -39,7 +39,7 @@
     <string name="hint_trackpad_speed">Geschwindigkeit von Zeiger und Kamera in den Trackpad-Modi und auf dem Bildschirm-Touchpad. Höher ist schneller, aber weniger präzise.</string>
     <string name="hint_local_cursor_speed">Geschwindigkeit des Zeigers im Touch-Modus „Lokaler Mauszeiger“. Der Standard folgt dem Finger 1:1.</string>
     <string name="hint_pc_keyboard_size">Höhe der Bildschirm-PC-Tastatur. Größer liefert größere Tasten; kleiner zeigt mehr vom Spiel.</string>
-    <string name="hint_pc_keyboard_opacity">Transparenz der Bildschirm-PC-Tastatur. Niedrigere Werte lassen mehr vom Spiel durchscheinen.</string>
+    <string name="hint_pc_keyboard_opacity">Deckkraft der Bildschirm-PC-Tastatur. Niedrigere Werte lassen mehr vom Spiel durchscheinen.</string>
     <string name="hint_vibrate_osc">Vibriert beim Tippen auf Bildschirmtasten (bei aktiviertem System-Touch-Feedback) sowie bei Spielvibration ohne physischen Controller.</string>
     <string name="hint_show_guide_button">Fügt dem Bildschirm-Gamepad eine Guide-Taste (Home/PS) hinzu.</string>
     <string name="hint_host_audio">Spielt den Spielton gleichzeitig auf den PC-Lautsprechern und diesem Gerät ab.</string>

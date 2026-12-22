@@ -28,7 +28,7 @@
         <item>Górna połowa</item>
     </string-array>
     <string name="title_three_finger_tap">Stuknięcie trzema palcami</string>
-    <string name="summary_three_finger_tap">Akcja szybkiego stuknięcia trzema palcami: klawiatura Android, klawiatura PC (z F-klawiszami/Ctrl/Win), panel Klawiatura i mysz, Środkowy klik lub Wyłączone.</string>
+    <string name="summary_three_finger_tap">Działanie szybkiego stuknięcia trzema palcami: „Klawiatura systemowa”, „Klawiatura PC” (z klawiszami F, Ctrl i Win), panel „Klawiatura i mysz”, „Środkowy klik” lub „Wył.”</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
         <item>Środkowy klik</item>
@@ -38,7 +38,7 @@
     </string-array>
     <string name="stream_cursor_shape_rejected">Nightjar nie może narysować kształtu kursora z komputera, więc pokazuje domyślną strzałkę.</string>
     <string name="title_four_finger_tap">Stuknięcie czterema palcami</string>
-    <string name="summary_four_finger_tap">Akcja szybkiego stuknięcia czterema palcami: klawiatura Android, klawiatura PC (z F-klawiszami/Ctrl/Win), panel Klawiatura i mysz, Środkowy klik lub Wyłączone.</string>
+    <string name="summary_four_finger_tap">Działanie szybkiego stuknięcia czterema palcami: „Klawiatura systemowa”, „Klawiatura PC” (z klawiszami F, Ctrl i Win), panel „Klawiatura i mysz”, „Środkowy klik” lub „Wył.”</string>
     <string name="title_multi_touch_finger_taps">Stuknięcia palcami w trybie wielodotyku</string>
     <string name="title_finger_tap_on_cancel">Odzyskuj anulowane stuknięcia wielopalcowe</string>
     <string name="summary_finger_tap_on_cancel">Wykonuj akcje stuknięcia trzema i czterema palcami nawet gdy Android wcześniej anuluje gest. Włącz tylko, jeśli stuknięcia wielopalcowe nie działają.</string>

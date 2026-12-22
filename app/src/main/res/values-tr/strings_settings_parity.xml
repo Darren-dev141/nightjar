@@ -39,7 +39,7 @@
     <string name="hint_trackpad_speed">Trackpad dokunma modlarında ve ekran içi dokunmatik yüzeyde imleç ve kamera hızı. Yüksek değerler daha hızlı ancak daha az ince hassasiyetle hareket eder.</string>
     <string name="hint_local_cursor_speed">Yerel imleç dokunma modunda imleç hızı. Varsayılan, parmak hareketini 1:1 eşler.</string>
     <string name="hint_pc_keyboard_size">Ekran içi bilgisayar klavyesinin yüksekliği. Büyük değerler daha iri tuşlar, küçük değerler oyunun daha fazlasını gösterir.</string>
-    <string name="hint_pc_keyboard_opacity">Ekran içi bilgisayar klavyesinin saydamlığı. Düşük değerler oyunun alttan daha fazla görünmesini sağlar.</string>
+    <string name="hint_pc_keyboard_opacity">Ekran içi bilgisayar klavyesinin opaklığı. Düşük değerler oyunun alttan daha fazla görünmesini sağlar.</string>
     <string name="hint_vibrate_osc">Dokunmatik düğme basışlarında (sistem dokunma geri bildirimi açıksa) ve fiziksel kumanda bağlı değilken oyun titreşiminde cihazı titretir.</string>
     <string name="hint_show_guide_button">Ekran kumandasına bir Guide (Home/PS) düğmesi ekler.</string>
     <string name="hint_host_audio">Oyun sesini bu cihazın yanı sıra bilgisayarın hoparlörlerinden de çalmaya devam eder.</string>

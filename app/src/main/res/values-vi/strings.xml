@@ -432,7 +432,7 @@
     <string name="stream_menu_button_default">Mặc định</string>
     <string name="stream_menu_button_none">Tắt</string>
     <string name="title_lower_refresh">Tần số quét tiết kiệm pin</string>
-    <string name="summary_lower_refresh">Hạ Hz màn hình để tiết kiệm pin thay vì giữ mức tối đa. Khớp với trò chơi bám theo FPS của trò chơi (cần PC hỗ trợ); Tắt cho độ trễ thấp nhất.</string>
+    <string name="summary_lower_refresh">Hạ Hz của màn hình để tiết kiệm pin thay vì luôn giữ mức cao nhất. “Bật, khớp với trò chơi” đi theo FPS của trò chơi (cần PC hỗ trợ); “Tắt” cho độ trễ thấp nhất.</string>
     <string-array name="lower_refresh_choice_names">
         <item>Tắt</item>
         <item>Bật</item>
@@ -965,7 +965,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · bắt đầu %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">Kết thúc tiến trình</string>
     <string name="ws_terminal_title">Terminal tích hợp</string>
-    <string name="ws_terminal_grant_required">Cần có quyền terminal trước khi mở terminal tích hợp.</string>
+    <string name="ws_terminal_grant_required">Cần có quyền terminal để mở terminal tích hợp.</string>
     <string name="ws_terminal_open">Mở Terminal</string>
     <string name="ws_terminal_running">Ứng dụng terminal %1$d · từ %2$d</string>
     <string name="ws_displays_refresh">Làm mới danh sách màn hình</string>
@@ -1022,7 +1022,7 @@
     <string name="ws_msg_app_launch_requested">Đã yêu cầu khởi chạy ứng dụng %1$d.</string>
     <string name="ws_msg_app_window_closed">Đã đóng cửa sổ của ứng dụng %1$d.</string>
     <string name="ws_msg_app_transfer_requested">Đã yêu cầu chuyển ứng dụng %1$d.</string>
-    <string name="ws_err_terminal_grant_required">Cần có quyền terminal cho terminal tích hợp.</string>
+    <string name="ws_err_terminal_grant_required">Cần có quyền terminal để mở terminal tích hợp.</string>
     <string name="ws_msg_terminal_opened">Đã mở terminal trong máy trạm.</string>
     <string name="ws_msg_process_terminated">Đã kết thúc tiến trình %1$d.</string>
     <string name="ws_msg_peripheral_updated">Đã cập nhật thiết bị ngoại vi.</string>

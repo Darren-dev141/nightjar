@@ -39,7 +39,7 @@
     <string name="hint_trackpad_speed">Velocidad del puntero y cámara en los modos táctiles Trackpad y en el panel táctil en pantalla. Más alto mueve más rápido con menos precisión fina.</string>
     <string name="hint_local_cursor_speed">Velocidad del puntero en el modo táctil Cursor local. El valor predeterminado iguala 1:1 el movimiento del dedo.</string>
     <string name="hint_pc_keyboard_size">Altura del teclado de PC en pantalla. Más alto da teclas más grandes; más bajo deja ver más juego.</string>
-    <string name="hint_pc_keyboard_opacity">Transparencia del teclado de PC en pantalla. Valores bajos dejan ver más del juego detrás.</string>
+    <string name="hint_pc_keyboard_opacity">Opacidad del teclado de PC en pantalla. Valores bajos dejan ver más del juego detrás.</string>
     <string name="hint_vibrate_osc">Vibra al tocar botones en pantalla (si la respuesta táctil del sistema está activa) y con la vibración del juego sin mando físico.</string>
     <string name="hint_show_guide_button">Añade un botón Guide (Home/PS) al mando en pantalla.</string>
     <string name="hint_host_audio">Mantiene el audio del juego sonando en los altavoces del PC además de en este dispositivo.</string>

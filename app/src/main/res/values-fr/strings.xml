@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">Réinitialiser tous les boutons à l’écran à leur taille et position par défaut ? Réinitialise aussi les dispositions par jeu.</string>
     <string name="toast_reset_osc_success">Commandes à l’écran réinitialisées</string>
     <string name="title_osc_opacity">Opacité</string>
-    <string name="summary_osc_opacity">Transparence des commandes à l’écran. Des valeurs basses laissent voir davantage le jeu en dessous.</string>
+    <string name="summary_osc_opacity">Opacité des commandes à l’écran. Des valeurs basses laissent voir davantage le jeu en dessous.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">Picture-in-picture</string>
     <string name="summary_checkbox_enable_pip">Garde le stream actif dans une petite fenêtre flottante en quittant l’application. Désactivé, quitter l’application coupe la connexion.</string>
@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">Dernière estimation du chemin GPU : %1$s</string>
     <string name="keyboard_shortcuts_title">Raccourcis clavier</string>
     <string name="keyboard_shortcuts_summary">Combinaisons de touches personnalisées (comme Alt+F4) accessibles en un clic dans le Centre de contrôle.</string>
-    <string name="keyboard_shortcuts_help">Créez jusqu’à 32 raccourcis pour Touches clavier supplémentaires dans le Centre de contrôle. Saisissez des touches séparées par +, par exemple CTRL + SHIFT + ESC ou WIN + D. Chaque bouton appuie sur les touches dans l’ordre et les relâche dans l’ordre inverse.</string>
+    <string name="keyboard_shortcuts_help">Créez jusqu’à 32 raccourcis, affichés sous « Raccourcis » dans le Centre de contrôle. Saisissez des touches séparées par +, par exemple CTRL + SHIFT + ESC ou WIN + D. Chaque bouton appuie sur les touches dans l’ordre et les relâche dans l’ordre inverse.</string>
     <string name="keyboard_shortcuts_add">Ajouter un raccourci</string>
     <string name="keyboard_shortcuts_edit">Modifier le raccourci</string>
     <string name="keyboard_shortcuts_save">Enregistrer</string>
@@ -967,7 +967,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · démarré %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">Terminer le processus</string>
     <string name="ws_terminal_title">Terminal intégré</string>
-    <string name="ws_terminal_grant_required">L\'autorisation de terminal est requise avant de pouvoir ouvrir le terminal intégré.</string>
+    <string name="ws_terminal_grant_required">L’autorisation de terminal est requise avant de pouvoir ouvrir le terminal intégré.</string>
     <string name="ws_terminal_open">Ouvrir le terminal</string>
     <string name="ws_terminal_running">Application terminal %1$d · depuis %2$d</string>
     <string name="ws_displays_refresh">Actualiser les écrans</string>
@@ -1024,7 +1024,7 @@
     <string name="ws_msg_app_launch_requested">Lancement demandé pour l\'application %1$d.</string>
     <string name="ws_msg_app_window_closed">Fenêtre fermée pour l\'application %1$d.</string>
     <string name="ws_msg_app_transfer_requested">Transfert demandé pour l\'application %1$d.</string>
-    <string name="ws_err_terminal_grant_required">L\'autorisation de terminal est requise pour le terminal intégré.</string>
+    <string name="ws_err_terminal_grant_required">L’autorisation de terminal est requise pour le terminal intégré.</string>
     <string name="ws_msg_terminal_opened">Terminal ouvert dans le poste de travail.</string>
     <string name="ws_msg_process_terminated">Processus %1$d terminé.</string>
     <string name="ws_msg_peripheral_updated">Périphérique mis à jour.</string>

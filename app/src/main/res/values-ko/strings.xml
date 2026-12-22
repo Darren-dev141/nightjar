@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">최근 GPU 경로 추정치: %1$s</string>
     <string name="keyboard_shortcuts_title">키보드 단축키</string>
     <string name="keyboard_shortcuts_summary">제어 센터 안에서 원탭 타일로 쓸 수 있는 사용자 지정 키 조합(예: Alt+F4)입니다.</string>
-    <string name="keyboard_shortcuts_help">제어 센터의 추가 키보드 키에 단축키를 최대 32개까지 만들 수 있습니다. 키를 +로 구분해 입력하세요(예: CTRL + SHIFT + ESC 또는 WIN + D). 각 버튼은 키를 순서대로 누르고 역순으로 뗍니다.</string>
+    <string name="keyboard_shortcuts_help">단축키를 최대 32개까지 만들 수 있으며, 제어 센터의 ‘단축키’에 표시됩니다. 키를 +로 구분해 입력하세요(예: CTRL + SHIFT + ESC 또는 WIN + D). 각 버튼은 키를 순서대로 누르고 역순으로 뗍니다.</string>
     <string name="keyboard_shortcuts_add">단축키 추가</string>
     <string name="keyboard_shortcuts_edit">단축키 편집</string>
     <string name="keyboard_shortcuts_save">저장</string>

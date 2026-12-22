@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">Вернуть всем экранным кнопкам стандартные размеры и положение? Раскладки для отдельных игр тоже будут сброшены.</string>
     <string name="toast_reset_osc_success">Экранное управление сброшено</string>
     <string name="title_osc_opacity">Непрозрачность</string>
-    <string name="summary_osc_opacity">Прозрачность экранного управления. Меньшие значения открывают больше игры под кнопками.</string>
+    <string name="summary_osc_opacity">Непрозрачность экранного управления. Чем меньше значение, тем лучше видна игра под ним.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">Картинка в картинке</string>
     <string name="summary_checkbox_enable_pip">Продолжать трансляцию в маленьком плавающем окне при выходе из приложения. Если выключено, выход из приложения прерывает трансляцию.</string>
@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">Последняя оценка обработки на GPU: %1$s</string>
     <string name="keyboard_shortcuts_title">Сочетания клавиш</string>
     <string name="keyboard_shortcuts_summary">Свои сочетания клавиш (например, Alt+F4) как плитки в одно нажатие в Центре управления.</string>
-    <string name="keyboard_shortcuts_help">Создайте до 32 сочетаний для «Доп. клавиш клавиатуры» в Центре управления. Вводите клавиши через +, например CTRL + SHIFT + ESC или WIN + D. Каждая кнопка нажимает клавиши по порядку и отпускает их в обратном порядке.</string>
+    <string name="keyboard_shortcuts_help">Создайте до 32 сочетаний клавиш: они появятся в Центре управления в разделе «Сочетания клавиш». Вводите клавиши через +, например CTRL + SHIFT + ESC или WIN + D. Каждая кнопка нажимает клавиши по порядку и отпускает их в обратном порядке.</string>
     <string name="keyboard_shortcuts_add">Добавить сочетание</string>
     <string name="keyboard_shortcuts_edit">Изменить сочетание</string>
     <string name="keyboard_shortcuts_save">Сохранить</string>
@@ -971,7 +971,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · запущен %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">Завершить процесс</string>
     <string name="ws_terminal_title">Встроенный терминал</string>
-    <string name="ws_terminal_grant_required">Для открытия встроенного терминала требуется разрешение терминала.</string>
+    <string name="ws_terminal_grant_required">Чтобы открыть терминал, для этого устройства должно быть включено разрешение «Встроенный терминал».</string>
     <string name="ws_terminal_open">Открыть терминал</string>
     <string name="ws_terminal_running">Приложение терминала %1$d · с %2$d</string>
     <string name="ws_displays_refresh">Обновить дисплеи</string>
@@ -1028,7 +1028,7 @@
     <string name="ws_msg_app_launch_requested">Запрошен запуск приложения %1$d.</string>
     <string name="ws_msg_app_window_closed">Окно приложения %1$d закрыто.</string>
     <string name="ws_msg_app_transfer_requested">Запрошен перенос приложения %1$d.</string>
-    <string name="ws_err_terminal_grant_required">Для встроенного терминала требуется разрешение терминала.</string>
+    <string name="ws_err_terminal_grant_required">Чтобы использовать терминал, для этого устройства должно быть включено разрешение «Встроенный терминал».</string>
     <string name="ws_msg_terminal_opened">Терминал открыт на рабочей станции.</string>
     <string name="ws_msg_process_terminated">Процесс %1$d завершён.</string>
     <string name="ws_msg_peripheral_updated">Периферийное устройство обновлено.</string>

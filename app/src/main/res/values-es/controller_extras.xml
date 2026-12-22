@@ -32,7 +32,7 @@
     <string name="controller_test_rumble_left_trigger">Gatillo izquierdo</string>
     <string name="controller_test_rumble_right_trigger">Gatillo derecho</string>
     <string name="controller_test_rumble_stop">Detener</string>
-    <string name="controller_test_rumble_disabled_note">Desactivar vibración está activado, así que las transmisiones no vibrarán. Estas pruebas sí vibran.</string>
+    <string name="controller_test_rumble_disabled_note">La vibración está desactivada, así que las transmisiones no vibrarán. Estas pruebas sí vibran.</string>
     <string name="controller_test_lights">Luces</string>
     <string name="controller_test_light_red">Rojo</string>
     <string name="controller_test_light_green">Verde</string>

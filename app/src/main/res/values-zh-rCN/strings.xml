@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">要将所有屏幕按键重置为默认大小和位置吗？这也会重置各游戏的自定义布局。</string>
     <string name="toast_reset_osc_success">屏幕控制按钮已重置为默认值</string>
     <string name="title_osc_opacity">不透明度</string>
-    <string name="summary_osc_opacity">屏幕控制的透明度。数值越低，下方游戏画面越清晰。</string>
+    <string name="summary_osc_opacity">虚拟手柄的不透明度。数值越低，下方的游戏画面越清晰。</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">画中画</string>
     <string name="summary_checkbox_enable_pip">离开应用时在小悬浮窗中继续播放串流。关闭则离开应用即断开连接。</string>
@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">最近一次 GPU 路径估算：%1$s</string>
     <string name="keyboard_shortcuts_title">键盘快捷键</string>
     <string name="keyboard_shortcuts_summary">自定义组合键（例如 Alt+F4），可在控制中心内一键触发。</string>
-    <string name="keyboard_shortcuts_help">为控制中心中的“额外键盘按键”创建最多 32 个快捷键。输入以 + 分隔的按键，例如 CTRL + SHIFT + ESC 或 WIN + D。每个按钮会按顺序按下这些按键，并按相反顺序松开。</string>
+    <string name="keyboard_shortcuts_help">最多可创建 32 个快捷键，它们显示在控制中心的“快捷键”中。输入以 + 分隔的按键，例如 CTRL + SHIFT + ESC 或 WIN + D。每个按钮会按顺序按下这些按键，并按相反顺序松开。</string>
     <string name="keyboard_shortcuts_add">添加快捷键</string>
     <string name="keyboard_shortcuts_edit">编辑快捷键</string>
     <string name="keyboard_shortcuts_save">保存</string>
@@ -965,7 +965,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · 启动时间 %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">结束进程</string>
     <string name="ws_terminal_title">集成终端</string>
-    <string name="ws_terminal_grant_required">打开集成终端前需要终端权限。</string>
+    <string name="ws_terminal_grant_required">要打开终端，必须先为此设备开启“集成终端”。</string>
     <string name="ws_terminal_open">打开终端</string>
     <string name="ws_terminal_running">终端应用 %1$d · 始于 %2$d</string>
     <string name="ws_displays_refresh">刷新显示器</string>
@@ -1022,7 +1022,7 @@
     <string name="ws_msg_app_launch_requested">已请求启动应用 %1$d。</string>
     <string name="ws_msg_app_window_closed">已关闭应用 %1$d 的窗口。</string>
     <string name="ws_msg_app_transfer_requested">已请求转移应用 %1$d。</string>
-    <string name="ws_err_terminal_grant_required">集成终端需要终端权限。</string>
+    <string name="ws_err_terminal_grant_required">要使用终端，必须先为此设备开启“集成终端”。</string>
     <string name="ws_msg_terminal_opened">已在工作站中打开终端。</string>
     <string name="ws_msg_process_terminated">已终止进程 %1$d。</string>
     <string name="ws_msg_peripheral_updated">已更新外设状态。</string>

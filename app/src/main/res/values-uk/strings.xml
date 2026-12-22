@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">Остання оцінка шляху GPU: %1$s</string>
     <string name="keyboard_shortcuts_title">Комбінації клавіш</string>
     <string name="keyboard_shortcuts_summary">Власні комбінації клавіш (наприклад, Alt+F4), доступні як плитки в один дотик у Центрі керування.</string>
-    <string name="keyboard_shortcuts_help">Створіть до 32 комбінацій для «Додаткових клавіш» у Центрі керування. Вводьте клавіші через +, наприклад CTRL + SHIFT + ESC або WIN + D. Кожна кнопка натискає клавіші по черзі й відпускає їх у зворотному порядку.</string>
+    <string name="keyboard_shortcuts_help">Створіть до 32 комбінацій клавіш: вони з’являться в Центрі керування в розділі «Комбінації клавіш». Вводьте клавіші через +, наприклад CTRL + SHIFT + ESC або WIN + D. Кожна кнопка натискає клавіші по черзі й відпускає їх у зворотному порядку.</string>
     <string name="keyboard_shortcuts_add">Додати комбінацію</string>
     <string name="keyboard_shortcuts_edit">Змінити комбінацію</string>
     <string name="keyboard_shortcuts_save">Зберегти</string>
@@ -432,7 +432,7 @@
     <string name="stream_menu_button_default">За замовчуванням</string>
     <string name="stream_menu_button_none">Вимкнено</string>
     <string name="title_lower_refresh">Енергоощадна частота оновлення</string>
-    <string name="summary_lower_refresh">Знижує частоту Гц екрана для економії батареї замість максимуму. Під частоту гри повторює FPS гри (потрібна підтримка ПК); Вимкнено дає найменшу затримку.</string>
+    <string name="summary_lower_refresh">Знижує частоту оновлення екрана, щоб заощадити заряд. «Увімкнено, за грою» підлаштовує її під FPS гри (потрібна підтримка ПК); «Вимкнено» дає найменшу затримку.</string>
     <string-array name="lower_refresh_choice_names">
         <item>Вимкнено</item>
         <item>Увімкнено</item>
@@ -971,7 +971,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · запущено %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">Завершити процес</string>
     <string name="ws_terminal_title">Вбудований термінал</string>
-    <string name="ws_terminal_grant_required">Щоб відкрити вбудований термінал, потрібен дозвіл термінала.</string>
+    <string name="ws_terminal_grant_required">Щоб відкрити вбудований термінал, потрібен дозвіл на термінал.</string>
     <string name="ws_terminal_open">Відкрити термінал</string>
     <string name="ws_terminal_running">Застосунок термінала %1$d · від %2$d</string>
     <string name="ws_displays_refresh">Оновити дисплеї</string>
@@ -1028,7 +1028,7 @@
     <string name="ws_msg_app_launch_requested">Надіслано запит на запуск застосунку %1$d.</string>
     <string name="ws_msg_app_window_closed">Вікно застосунку %1$d закрито.</string>
     <string name="ws_msg_app_transfer_requested">Надіслано запит на перенесення застосунку %1$d.</string>
-    <string name="ws_err_terminal_grant_required">Для вбудованого термінала потрібен дозвіл термінала.</string>
+    <string name="ws_err_terminal_grant_required">Для вбудованого термінала потрібен дозвіл на термінал.</string>
     <string name="ws_msg_terminal_opened">Термінал відкрито на робочій станції.</string>
     <string name="ws_msg_process_terminated">Процес %1$d завершено.</string>
     <string name="ws_msg_peripheral_updated">Периферійний пристрій оновлено.</string>

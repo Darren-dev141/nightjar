@@ -39,7 +39,7 @@
     <string name="hint_trackpad_speed">Velocità del puntatore e della telecamera nelle modalità touch Trackpad e sul touchpad a schermo. Valori più alti muovono più veloce con meno precisione fine.</string>
     <string name="hint_local_cursor_speed">Velocità del puntatore nella modalità touch Cursore locale. Il valore predefinito segue il dito 1:1.</string>
     <string name="hint_pc_keyboard_size">Altezza della tastiera PC a schermo. Valori più alti offrono tasti più grandi; più bassi lasciano vedere più gioco.</string>
-    <string name="hint_pc_keyboard_opacity">Trasparenza della tastiera PC a schermo. Valori più bassi lasciano intravedere meglio il gioco.</string>
+    <string name="hint_pc_keyboard_opacity">Opacità della tastiera PC a schermo. Valori più bassi lasciano intravedere meglio il gioco.</string>
     <string name="hint_vibrate_osc">Vibra alla pressione dei tasti touch (se il feedback tattile di sistema è attivo) e per la vibrazione del gioco senza controller fisico.</string>
     <string name="hint_show_guide_button">Aggiunge un pulsante Guide (Home/PS) al gamepad a schermo.</string>
     <string name="hint_host_audio">Continua a riprodurre l’audio del gioco dagli altoparlanti del PC oltre che su questo dispositivo.</string>

@@ -28,7 +28,7 @@
         <item>Верхняя половина</item>
     </string-array>
     <string name="title_three_finger_tap">Касание тремя пальцами</string>
-    <string name="summary_three_finger_tap">Действие на быстрое касание тремя пальцами: клавиатура Android, клавиатура ПК (с F-клавишами/Ctrl/Win), панель Клавиатура и мышь, средний клик или Выкл.</string>
+    <string name="summary_three_finger_tap">Действие на быстрое касание тремя пальцами: системная клавиатура, клавиатура ПК (с F-клавишами/Ctrl/Win), «Клавиатура и мышь», средний клик или «Выкл.»</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
         <item>Средний клик</item>
@@ -38,7 +38,7 @@
     </string-array>
     <string name="stream_cursor_shape_rejected">Nightjar не может нарисовать форму курсора ПК и показывает стандартную стрелку.</string>
     <string name="title_four_finger_tap">Касание четырьмя пальцами</string>
-    <string name="summary_four_finger_tap">Действие на быстрое касание четырьмя пальцами: клавиатура Android, клавиатура ПК (с F-клавишами/Ctrl/Win), панель Клавиатура и мышь, средний клик или Выкл.</string>
+    <string name="summary_four_finger_tap">Действие на быстрое касание четырьмя пальцами: системная клавиатура, клавиатура ПК (с F-клавишами/Ctrl/Win), «Клавиатура и мышь», средний клик или «Выкл.»</string>
     <string name="title_multi_touch_finger_taps">Касания пальцами в режиме мультитач</string>
     <string name="title_finger_tap_on_cancel">Восстанавливать отменённые касания</string>
     <string name="summary_finger_tap_on_cancel">Выполнять действия касания тремя и четырьмя пальцами, даже если Android рано отменил жест. Включайте, только если жесты не срабатывают.</string>

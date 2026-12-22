@@ -28,7 +28,7 @@
         <item>Верхня половина</item>
     </string-array>
     <string name="title_three_finger_tap">Дотик трьома пальцями</string>
-    <string name="summary_three_finger_tap">Дія швидкого дотику трьома пальцями: клавіатура Android, клавіатура ПК (із F-клавішами/Ctrl/Win), панель «Клавіатура й миша», середня кнопка миші або «Вимкнено».</string>
+    <string name="summary_three_finger_tap">Дія швидкого дотику трьома пальцями: системна клавіатура, клавіатура ПК (із F-клавішами/Ctrl/Win), «Клавіатура й миша», середня кнопка миші або «Вимкнено».</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
         <item>Середня кнопка миші</item>
@@ -38,7 +38,7 @@
     </string-array>
     <string name="stream_cursor_shape_rejected">Nightjar не може намалювати форму курсора ПК і показує стандартну стрілку.</string>
     <string name="title_four_finger_tap">Дотик чотирма пальцями</string>
-    <string name="summary_four_finger_tap">Дія швидкого дотику чотирма пальцями: клавіатура Android, клавіатура ПК (із F-клавішами/Ctrl/Win), панель «Клавіатура й миша», середня кнопка миші або «Вимкнено».</string>
+    <string name="summary_four_finger_tap">Дія швидкого дотику чотирма пальцями: системна клавіатура, клавіатура ПК (із F-клавішами/Ctrl/Win), «Клавіатура й миша», середня кнопка миші або «Вимкнено».</string>
     <string name="title_multi_touch_finger_taps">Дотики пальцями в режимі мультитач</string>
     <string name="title_finger_tap_on_cancel">Відновлювати скасовані дотики кількома пальцями</string>
     <string name="summary_finger_tap_on_cancel">Усе одно виконувати дії трьох і чотирьох пальців, коли Android рано скасовує жест. Вмикайте, лише якщо дотики кількома пальцями не спрацьовують.</string>

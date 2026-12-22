@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">Redefinir todos os botões na tela para o tamanho e posição padrão? Também redefine layouts por jogo.</string>
     <string name="toast_reset_osc_success">Controles na tela redefinidos para o padrão</string>
     <string name="title_osc_opacity">Opacidade</string>
-    <string name="summary_osc_opacity">Transparência dos controles na tela. Valores menores mostram mais do jogo por baixo.</string>
+    <string name="summary_osc_opacity">Opacidade dos controles na tela. Valores menores mostram mais do jogo por baixo.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">Picture-in-picture</string>
     <string name="summary_checkbox_enable_pip">Mantém a transmissão em uma pequena janela flutuante ao sair do app. Quando desativado, sair do app desconecta.</string>
@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">Última estimativa do caminho da GPU: %1$s</string>
     <string name="keyboard_shortcuts_title">Atalhos de teclado</string>
     <string name="keyboard_shortcuts_summary">Combinações de teclas personalizadas (como Alt+F4) disponíveis como blocos de um toque na Central de controle.</string>
-    <string name="keyboard_shortcuts_help">Crie até 32 atalhos para Teclas extras do teclado na Central de controle. Insira as teclas separadas por +, por exemplo CTRL + SHIFT + ESC ou WIN + D. Cada botão pressiona as teclas em ordem e as solta na ordem inversa.</string>
+    <string name="keyboard_shortcuts_help">Crie até 32 atalhos, exibidos em “Atalhos” na Central de controle. Insira as teclas separadas por +, por exemplo CTRL + SHIFT + ESC ou WIN + D. Cada botão pressiona as teclas em ordem e as solta na ordem inversa.</string>
     <string name="keyboard_shortcuts_add">Adicionar atalho</string>
     <string name="keyboard_shortcuts_edit">Editar atalho</string>
     <string name="keyboard_shortcuts_save">Salvar</string>
@@ -967,7 +967,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · iniciado %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">Encerrar processo</string>
     <string name="ws_terminal_title">Terminal integrado</string>
-    <string name="ws_terminal_grant_required">A permissão de terminal é necessária antes que o terminal integrado possa ser aberto.</string>
+    <string name="ws_terminal_grant_required">Para abrir o terminal, “Terminal integrado” precisa estar ativado para este dispositivo.</string>
     <string name="ws_terminal_open">Abrir terminal</string>
     <string name="ws_terminal_running">App de terminal %1$d · desde %2$d</string>
     <string name="ws_displays_refresh">Atualizar telas</string>
@@ -1024,7 +1024,7 @@
     <string name="ws_msg_app_launch_requested">Abertura do aplicativo %1$d solicitada.</string>
     <string name="ws_msg_app_window_closed">Janela do aplicativo %1$d fechada.</string>
     <string name="ws_msg_app_transfer_requested">Transferência do aplicativo %1$d solicitada.</string>
-    <string name="ws_err_terminal_grant_required">A permissão de terminal é necessária para o terminal integrado.</string>
+    <string name="ws_err_terminal_grant_required">Para usar o terminal, “Terminal integrado” precisa estar ativado para este dispositivo.</string>
     <string name="ws_msg_terminal_opened">Terminal aberto na estação de trabalho.</string>
     <string name="ws_msg_process_terminated">Processo %1$d encerrado.</string>
     <string name="ws_msg_peripheral_updated">Periférico atualizado.</string>

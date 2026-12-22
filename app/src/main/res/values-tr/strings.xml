@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">Tüm ekran düğmeleri varsayılan boyut ve konumlara sıfırlansın mı? Oyun başına düzenler de sıfırlanır.</string>
     <string name="toast_reset_osc_success">Ekran kontrolleri varsayılana sıfırlandı</string>
     <string name="title_osc_opacity">Opaklık</string>
-    <string name="summary_osc_opacity">Ekran kontrollerinin saydamlığı. Düşük değerler alttaki oyunun daha fazlasını gösterir.</string>
+    <string name="summary_osc_opacity">Ekran kontrollerinin opaklığı. Düşük değerler alttaki oyunun daha fazlasını gösterir.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">Pencere içinde pencere</string>
     <string name="summary_checkbox_enable_pip">Uygulamadan çıkıldığında yayını küçük bir yüzen pencerede oynatmaya devam eder. Kapalıyken uygulamadan çıkmak bağlantıyı keser.</string>
@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">Son GPU yolu tahmini: %1$s</string>
     <string name="keyboard_shortcuts_title">Klavye kısayolları</string>
     <string name="keyboard_shortcuts_summary">Kontrol Merkezinde tek dokunuşlu kutucuklar olarak kullanılabilen özel tuş kombinasyonları (Alt+F4 gibi).</string>
-    <string name="keyboard_shortcuts_help">Kontrol Merkezindeki Ek klavye tuşları için en fazla 32 kısayol oluşturun. Tuşları + ile ayırarak girin, örneğin CTRL + SHIFT + ESC veya WIN + D. Her düğme tuşlara sırayla basar ve onları ters sırayla bırakır.</string>
+    <string name="keyboard_shortcuts_help">En fazla 32 kısayol oluşturun; Kontrol Merkezinde “Kısayollar” altında görünürler. Tuşları + ile ayırarak girin, örneğin CTRL + SHIFT + ESC veya WIN + D. Her düğme tuşlara sırayla basar ve onları ters sırayla bırakır.</string>
     <string name="keyboard_shortcuts_add">Kısayol ekle</string>
     <string name="keyboard_shortcuts_edit">Kısayolu düzenle</string>
     <string name="keyboard_shortcuts_save">Kaydet</string>
@@ -967,7 +967,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · başlangıç %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">İşlemi sonlandır</string>
     <string name="ws_terminal_title">Tümleşik Terminal</string>
-    <string name="ws_terminal_grant_required">Tümleşik terminalin açılabilmesi için terminal izni gereklidir.</string>
+    <string name="ws_terminal_grant_required">Terminali açmak için bu cihazda “Tümleşik terminal” izni açık olmalıdır.</string>
     <string name="ws_terminal_open">Terminali aç</string>
     <string name="ws_terminal_running">Terminal uygulaması %1$d · başlangıç %2$d</string>
     <string name="ws_displays_refresh">Ekranları yenile</string>
@@ -1024,7 +1024,7 @@
     <string name="ws_msg_app_launch_requested">%1$d numaralı uygulama için başlatma istendi.</string>
     <string name="ws_msg_app_window_closed">%1$d numaralı uygulamanın penceresi kapatıldı.</string>
     <string name="ws_msg_app_transfer_requested">%1$d numaralı uygulama için aktarım istendi.</string>
-    <string name="ws_err_terminal_grant_required">Tümleşik terminal için terminal izni gereklidir.</string>
+    <string name="ws_err_terminal_grant_required">Terminali kullanmak için bu cihazda “Tümleşik terminal” izni açık olmalıdır.</string>
     <string name="ws_msg_terminal_opened">İş istasyonunda terminal açıldı.</string>
     <string name="ws_msg_process_terminated">%1$d numaralı işlem sonlandırıldı.</string>
     <string name="ws_msg_peripheral_updated">Çevre birimi güncellendi.</string>

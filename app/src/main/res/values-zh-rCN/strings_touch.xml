@@ -28,7 +28,7 @@
         <item>上半边</item>
     </string-array>
     <string name="title_three_finger_tap">三指轻点</string>
-    <string name="summary_three_finger_tap">三指轻点操作：Android 键盘、电脑键盘（含功能键/Ctrl/Win）、键鼠面板、中键点击或关闭。</string>
+    <string name="summary_three_finger_tap">三指轻点操作：系统键盘、电脑键盘（含功能键/Ctrl/Win）、键盘和鼠标、中键点击或关闭。</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
         <item>中键点击</item>
@@ -38,7 +38,7 @@
     </string-array>
     <string name="stream_cursor_shape_rejected">Nightjar 无法绘制电脑的光标形状，因此显示默认箭头。</string>
     <string name="title_four_finger_tap">四指轻点</string>
-    <string name="summary_four_finger_tap">四指轻点操作：Android 键盘、电脑键盘（含功能键/Ctrl/Win）、键鼠面板、中键点击或关闭。</string>
+    <string name="summary_four_finger_tap">四指轻点操作：系统键盘、电脑键盘（含功能键/Ctrl/Win）、键盘和鼠标、中键点击或关闭。</string>
     <string name="title_multi_touch_finger_taps">多点触控模式下的多指轻点</string>
     <string name="title_finger_tap_on_cancel">恢复被取消的多指轻点</string>
     <string name="summary_finger_tap_on_cancel">当 Android 提前取消手势时仍触发三指和四指轻点操作。仅在多指轻点无法识别时开启。</string>

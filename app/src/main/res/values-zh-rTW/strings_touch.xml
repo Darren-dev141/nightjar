@@ -28,7 +28,7 @@
         <item>上半邊</item>
     </string-array>
     <string name="title_three_finger_tap">三指輕觸</string>
-    <string name="summary_three_finger_tap">快速三指輕觸的動作：Android 鍵盤、電腦鍵盤（含 F 鍵/Ctrl/Win）、鍵盤與滑鼠面板、按中鍵或關閉。</string>
+    <string name="summary_three_finger_tap">快速三指輕觸的動作：系統鍵盤、電腦鍵盤（含 F 鍵/Ctrl/Win）、鍵盤與滑鼠、按中鍵或關閉。</string>
     <string-array name="three_finger_tap_names">
         <item>@string/desktop_controls_system_keyboard</item>
         <item>中鍵點擊</item>
@@ -38,7 +38,7 @@
     </string-array>
     <string name="stream_cursor_shape_rejected">Nightjar 無法繪製電腦的游標形狀，因此顯示預設箭頭。</string>
     <string name="title_four_finger_tap">四指輕點</string>
-    <string name="summary_four_finger_tap">快速四指輕觸的動作：Android 鍵盤、電腦鍵盤（含 F 鍵/Ctrl/Win）、鍵盤與滑鼠面板、按中鍵或關閉。</string>
+    <string name="summary_four_finger_tap">快速四指輕觸的動作：系統鍵盤、電腦鍵盤（含 F 鍵/Ctrl/Win）、鍵盤與滑鼠、按中鍵或關閉。</string>
     <string name="title_multi_touch_finger_taps">多點觸控模式下的多指輕觸</string>
     <string name="title_finger_tap_on_cancel">恢復遭取消的多指輕觸</string>
     <string name="summary_finger_tap_on_cancel">Android 提早取消手勢時，仍執行三指與四指輕觸的動作。僅在多指輕觸無法辨識時啟用。</string>

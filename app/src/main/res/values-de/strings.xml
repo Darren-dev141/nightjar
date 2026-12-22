@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">Alle Bildschirmtasten auf Standardgröße und -position zurücksetzen? Setzt auch spielspezifische Layouts zurück.</string>
     <string name="toast_reset_osc_success">Bildschirmtasten zurückgesetzt</string>
     <string name="title_osc_opacity">Deckkraft</string>
-    <string name="summary_osc_opacity">Transparenz der Bildschirmtasten. Niedrigere Werte zeigen mehr vom Spiel darunter.</string>
+    <string name="summary_osc_opacity">Deckkraft der Bildschirmtasten. Niedrigere Werte zeigen mehr vom Spiel darunter.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">Bild im Bild</string>
     <string name="summary_checkbox_enable_pip">Lässt den Stream beim Verlassen der App in einem kleinen schwebenden Fenster weiterlaufen. Wenn aus, trennt das Verlassen der App den Stream.</string>

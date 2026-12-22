@@ -32,7 +32,7 @@
     <string name="controller_test_rumble_left_trigger">Левый триггер</string>
     <string name="controller_test_rumble_right_trigger">Правый триггер</string>
     <string name="controller_test_rumble_stop">Стоп</string>
-    <string name="controller_test_rumble_disabled_note">Включено «Отключить вибрацию», поэтому трансляции не будут вибрировать. Эти проверки всё равно вибрируют.</string>
+    <string name="controller_test_rumble_disabled_note">Вибрация выключена в настройках, поэтому трансляции не будут вибрировать. Эти проверки всё равно работают.</string>
     <string name="controller_test_lights">Подсветка</string>
     <string name="controller_test_light_red">Красный</string>
     <string name="controller_test_light_green">Зелёный</string>

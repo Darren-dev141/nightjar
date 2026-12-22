@@ -192,7 +192,7 @@
     <string name="dialog_text_reset_osc">Ripristinare tutti i pulsanti a schermo alle dimensioni e posizioni predefinite? Ripristina anche i layout per singolo gioco.</string>
     <string name="toast_reset_osc_success">Controlli a schermo ripristinati</string>
     <string name="title_osc_opacity">Opacità</string>
-    <string name="summary_osc_opacity">Trasparenza dei controlli a schermo. Valori più bassi mostrano meglio il gioco sottostante.</string>
+    <string name="summary_osc_opacity">Opacità dei controlli a schermo. Valori più bassi mostrano meglio il gioco sottostante.</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="title_checkbox_enable_pip">Picture in picture</string>
     <string name="summary_checkbox_enable_pip">Mantiene lo stream in una piccola finestra mobile quando lasci l’app. Se disattivato, uscire dall’app disconnette.</string>
@@ -395,7 +395,7 @@
     <string name="upscaling_last_timing">Ultima stima del percorso GPU: %1$s</string>
     <string name="keyboard_shortcuts_title">Scorciatoie da tastiera</string>
     <string name="keyboard_shortcuts_summary">Combinazioni di tasti personalizzate (come Alt+F4) disponibili con un tocco nel Centro di controllo.</string>
-    <string name="keyboard_shortcuts_help">Crea fino a 32 scorciatoie per Tasti extra della tastiera nel Centro di controllo. Inserisci i tasti separati da +, ad esempio CTRL + SHIFT + ESC o WIN + D. Ogni pulsante preme i tasti in ordine e li rilascia in ordine inverso.</string>
+    <string name="keyboard_shortcuts_help">Crea fino a 32 scorciatoie, mostrate in “Scorciatoie” nel Centro di controllo. Inserisci i tasti separati da +, ad esempio CTRL + SHIFT + ESC o WIN + D. Ogni pulsante preme i tasti in ordine e li rilascia in ordine inverso.</string>
     <string name="keyboard_shortcuts_add">Aggiungi scorciatoia</string>
     <string name="keyboard_shortcuts_edit">Modifica scorciatoia</string>
     <string name="keyboard_shortcuts_save">Salva</string>
@@ -967,7 +967,7 @@
     <string name="ws_task_manager_process_row">PID %1$d · avviato %2$d · %3$s</string>
     <string name="ws_task_manager_end_process">Termina processo</string>
     <string name="ws_terminal_title">Terminale integrato</string>
-    <string name="ws_terminal_grant_required">Per aprire il terminale integrato è necessaria l\'autorizzazione terminale.</string>
+    <string name="ws_terminal_grant_required">Per aprire il terminale integrato è necessaria l’autorizzazione terminale.</string>
     <string name="ws_terminal_open">Apri terminale</string>
     <string name="ws_terminal_running">App terminale %1$d · da %2$d</string>
     <string name="ws_displays_refresh">Aggiorna schermi</string>
@@ -1024,7 +1024,7 @@
     <string name="ws_msg_app_launch_requested">Avvio richiesto per l\'app %1$d.</string>
     <string name="ws_msg_app_window_closed">Finestra chiusa per l\'app %1$d.</string>
     <string name="ws_msg_app_transfer_requested">Trasferimento richiesto per l\'app %1$d.</string>
-    <string name="ws_err_terminal_grant_required">Per il terminale integrato è necessaria l\'autorizzazione terminale.</string>
+    <string name="ws_err_terminal_grant_required">Per il terminale integrato è necessaria l’autorizzazione terminale.</string>
     <string name="ws_msg_terminal_opened">Terminale aperto nella postazione.</string>
     <string name="ws_msg_process_terminated">Processo %1$d terminato.</string>
     <string name="ws_msg_peripheral_updated">Periferica aggiornata.</string>

@@ -12,7 +12,7 @@
     <string name="quality_battery">Kéo dài thời lượng pin</string>
     <string name="quality_use_settings">Dùng cài đặt ứng dụng</string>
     <string name="quality_about">Cách hoạt động</string>
-    <string name="quality_stream_help">Được lưu cho PC này. Chuyển động giảm độ phân giải trước; Chi tiết giảm FPS trước. Pin giảm dần tải xử lý xuống tối đa 60 FPS và cạnh ngắn 1080 pixel, trong phạm vi giới hạn tối thiểu của bạn. Codec, HDR và lựa chọn màn hình giữ nguyên như lúc bắt đầu stream.</string>
+    <string name="quality_stream_help">Được lưu cho PC này. “Ưu tiên chuyển động” giảm độ phân giải trước; “Ưu tiên chi tiết” giảm FPS trước. “Kéo dài thời lượng pin” giảm dần tải xử lý xuống tối đa 60 FPS và cạnh ngắn 1080 pixel, trong phạm vi giới hạn tối thiểu của bạn. Codec, HDR và lựa chọn màn hình giữ nguyên như lúc bắt đầu stream.</string>
     <string name="quality_unavailable">Chất lượng thích ứng đang tắt: PC hoặc thiết bị này không thể đổi độ phân giải và tốc độ khung hình trong khi stream.</string>
     <string name="quality_request_failed">Chất lượng thích ứng đã dừng: PC không thể áp dụng độ phân giải mới. Chọn chế độ khác trong Trung tâm điều khiển.</string>
     <string name="quality_status">Chất lượng thích ứng: %1$s · %2$d × %3$d · mục tiêu %4$d FPS</string>
