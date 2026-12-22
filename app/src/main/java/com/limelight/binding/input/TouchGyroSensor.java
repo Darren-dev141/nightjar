@@ -74,9 +74,9 @@ public final class TouchGyroSensor {
             return;
         }
         int rotation = view.getDisplay().getRotation();
-        if (listener != null && listener.rotation != rotation) {
-            cancel();
-        }
+        // The buttons outlive a turn that keeps the layout (landscape to reverse landscape), so what they hold goes
+        // on with a new listener. Its first sample only sets the start time, and the old one's samples are dropped.
+        if (listener != null && listener.rotation != rotation) stop();
         if (!always && held.isEmpty()) {
             stop();
             return;

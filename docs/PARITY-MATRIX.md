@@ -252,4 +252,4 @@ The phone-to-PC clock K (the CSV offset minus the host's media epoch) fits a lin
 
 ## Remaining gaps and validation
 
-The [October 2026 Android audit](android-audit-2026-10.md) records the reproducible defects, release tooling gaps and remaining hardware/integration checks. Feature implementation is not a claim that every device, host or document provider has been tested.
+Feature implementation is not a claim that every device, host or document provider has been tested.

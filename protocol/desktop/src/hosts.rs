@@ -59,8 +59,6 @@ pub use pairing::*;
 pub(crate) use poll::poll_addresses;
 #[cfg(test)]
 pub(crate) use poll::poll_addresses_for;
-#[cfg(test)]
-use poll::punches_now;
 pub use poll::{Event, WorkstationEvent};
 use poll::{Stranger, away_address, internet_reply, public_ipv4};
 pub use power::*;
@@ -948,6 +946,7 @@ impl Hosts {
         let uid = self.get(id).map(|h| h.record.unique_id.clone());
         for host in self.list.iter().filter(|h| h.id == id) {
             host.internet_polls.cancel();
+            nightjar_core::internet::end_beside(&host.record.unique_id);
             host.hub_persist_epoch
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             if let Some(dir) = self.store_dir.as_deref()

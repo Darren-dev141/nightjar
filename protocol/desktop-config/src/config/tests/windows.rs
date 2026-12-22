@@ -358,7 +358,7 @@ fn a_pc_paired_in_one_window_stays_paired_when_the_other_first_hears_from_it() {
         mac: Some("02:00:00:00:00:01".into()),
         ..answered()
     };
-    stream.save_hosts(&[found.clone()]).unwrap();
+    stream.save_hosts(std::slice::from_ref(&found)).unwrap();
     let expected = HostRecord {
         mac: found.mac.clone(),
         ..set_up()
@@ -457,12 +457,12 @@ fn two_pcs_that_answered_at_one_address_stay_two() {
         ..typed()
     };
     let first = at_the_address("first", Some("first's"));
-    launcher.save_hosts(&[first.clone()]).unwrap();
+    launcher.save_hosts(std::slice::from_ref(&first)).unwrap();
     stream
         .save_hosts(&[at_the_address("second", None)])
         .unwrap();
     let second = at_the_address("second", Some("second's"));
-    stream.save_hosts(&[second.clone()]).unwrap();
+    stream.save_hosts(std::slice::from_ref(&second)).unwrap();
     let saved = Store::at(dir.clone()).unwrap().hosts();
     assert_eq!(saved.len(), 2);
     assert!(saved.contains(&first) && saved.contains(&second));

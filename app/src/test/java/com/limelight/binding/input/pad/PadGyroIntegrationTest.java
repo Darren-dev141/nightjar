@@ -115,6 +115,9 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
     private void turn() {
         SensorEventListener active = listener();
         assertTrue(sensors.hasListener(active));
+        // A button let go before eases back for longer than two samples may be apart, and here every frame of it
+        // moves the clock. A device's gyro goes on sending meanwhile, so let it finish before the two samples.
+        ShadowLooper.idleMainLooper(PadPainter.RELEASE_MS, TimeUnit.MILLISECONDS);
         post(active, -1);
         ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS);
         post(active, -1);
@@ -415,7 +418,43 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
         assertEquals(16383, last()[3]);
     }
 
-    @Test public void rotationAndSensorPauseCancelAnOldHoldWithoutResurrectingIt() {
+    @Test public void aTurnThatKeepsTheLayoutKeepsTheToggleAndItsGyro() {
+        save(true, PadGyroConfig.always().hold(Arrays.asList("a")), true);
+        View button = pad.customOverlay().buttonViews().get(0);
+        tap(button);
+        turn();
+        assertEquals(16383, last()[3]);
+        SensorEventListener old = listener();
+        shadowOf(frame.getDisplay()).setRotation((frame.getDisplay().getRotation() + 2) % 4);
+        pad.onOrientationChanged();
+        // Only the sensor notices this turn.
+        post(old, -1);
+        ShadowLooper.idleMainLooper();
+        assertSame("The same button", button, pad.customOverlay().buttonViews().get(0));
+        assertEquals("Its key is still held", Arrays.asList("+A"), keys);
+        SensorEventListener now = listener();
+        assertNotNull("So the gyro goes on", now);
+        assertNotSame(old, now);
+        assertFalse(sensors.hasListener(old));
+        assertTrue(sensors.hasListener(now));
+        assertEquals("Centered across the turn", 0, last()[3]);
+        ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS);
+        post(old, -1);
+        post(now, -1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("No jump from the first sample", 0, last()[3]);
+        ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS);
+        post(now, -1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("The same way on the turned screen", 16383, last()[3]);
+        tap(button);
+        assertNull("One tap ends both", listener());
+        assertFalse(sensors.hasListener(now));
+        assertEquals(Arrays.asList("+A", "-A"), keys);
+        assertEquals(0, last()[3]);
+    }
+
+    @Test public void aTurnStartsAHoldAgainAndASensorPauseEndsIt() {
         save(true, PadGyroConfig.always().hold(Arrays.asList("a", "b")));
         View button = pad.customOverlay().buttonViews().get(0);
         press(button, MotionEvent.ACTION_DOWN);
@@ -423,10 +462,12 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
         SensorEventListener old = listener();
         shadowOf(frame.getDisplay()).setRotation((frame.getDisplay().getRotation() + 2) % 4);
         pad.refreshGyro();
-        assertNull(listener());
+        assertNotNull("The finger is still down", listener());
+        assertNotSame(old, listener());
         assertFalse(sensors.hasListener(old));
         assertEquals(0, last()[3]);
         press(button, MotionEvent.ACTION_UP);
+        assertNull(listener());
         press(button, MotionEvent.ACTION_DOWN);
         turn();
         post(listener(), -1);

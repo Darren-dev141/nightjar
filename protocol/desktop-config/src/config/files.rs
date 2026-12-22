@@ -29,6 +29,9 @@ const AGAIN: Duration = Duration::from_millis(250);
 /// the lock: losing them for certain is worse than two windows writing in the same moment.
 pub(super) const LAST_WAIT: Duration = Duration::from_secs(1);
 
+/// Finishes a file for writing, or says why this version must not write it.
+type Check = fn(&mut Value) -> Result<(), String>;
+
 /// One of the shared files.
 pub(super) struct Kind {
     pub name: &'static str,
@@ -39,7 +42,7 @@ pub(super) struct Kind {
     pub keep: Option<fn(saved: &Value, now: &mut Value)>,
     /// The last touch on a file that holds the changes of two windows, or why this version must not
     /// write it.
-    pub check: Option<fn(&mut Value) -> Result<(), String>>,
+    pub check: Option<Check>,
 }
 
 /// What this window last read or saved of a file.

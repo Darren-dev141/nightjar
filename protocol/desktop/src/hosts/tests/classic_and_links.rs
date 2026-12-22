@@ -581,26 +581,9 @@ fn names_a_pc_reports_or_is_given_later_are_kept_out_of_the_log() {
 }
 
 #[test]
-fn a_pc_reads_as_away_before_its_punched_path_is_tried() {
-    // The first failed poll of a PC shown online or not known yet does not wait for the punch.
-    assert!(!punches_now(false, || false));
-    // Once it reads as away, or while a punched path is up (it answers at once), the punch is tried.
-    assert!(punches_now(true, || panic!("not asked")));
-    assert!(punches_now(false, || true));
-    // A punched invite's loopback address or an in-flight tunnel punches immediately before Offline.
-    assert!(super::super::poll::should_punch_for_tunnel(
-        "127.78.1.2",
-        || panic!("not asked")
-    ));
-    assert!(super::super::poll::should_punch_for_tunnel(
-        "192.0.2.1",
-        || true
-    ));
-    assert!(!super::super::poll::should_punch_for_tunnel(
-        "192.0.2.1",
-        || false
-    ));
-    // A failed poll marks the PC Offline, which the next poll punches from.
+fn a_pc_reads_as_offline_before_a_poll_waits_for_its_punched_path() {
+    // The first failed poll waits for no path (`path_plan`) and marks the PC Offline, from where
+    // the next poll waits for it.
     let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], Arc::new(|| {}));
     let id = hosts.list[0].id;
     let seq = hosts.list[0].info_seq + 1;

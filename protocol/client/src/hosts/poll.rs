@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
 use nightjar_policy::hosts::{
-    CandidateSlot, PollErrorKind, ProbeCandidate, SharedHostFields, is_site_local_ip,
-    is_tunnel_address, should_clear_cert_on_unpair,
+    CandidateSlot, PollErrorKind, ProbeCandidate, SharedHostFields, Whereabouts, is_overlay_ip,
+    is_site_local_ip, is_tunnel_address, should_clear_cert_on_unpair,
 };
 
 use crate::http::{
@@ -190,6 +190,76 @@ fn is_at_home_with(host: &str, on_link: impl Fn(IpAddr) -> bool) -> bool {
         .next()
         .and_then(|address| address.parse::<IpAddr>().ok());
     is_site_local_host(host) || literal.is_some_and(|ip| session::is_private(ip) || on_link(ip))
+}
+
+/// Whether the PC that answered at `host` may give this device its details for Play over the
+/// internet: at home, or through a VPN, where a device that never is on the PC's network meets it.
+/// Not at a public address or through the tunnel itself. The address proves nothing either way:
+/// they are read only over HTTPS from the certificate this device paired with, and the PC gives
+/// them only to the certificate of a paired device.
+pub(super) fn gives_details_at(host: &str) -> bool {
+    is_at_home(host) || is_vpn_host(host)
+}
+
+/// Whether `host` is an address of a VPN such as Tailscale, or a name for one.
+fn is_vpn_host(host: &str) -> bool {
+    let bare = host.trim().trim_start_matches('[').trim_end_matches(']');
+    match bare.parse::<IpAddr>() {
+        Ok(ip) => is_overlay_ip(ip),
+        Err(_) => (bare, 0)
+            .to_socket_addrs()
+            .is_ok_and(|found| found.into_iter().any(|at| is_overlay_ip(at.ip()))),
+    }
+}
+
+/// Where this device is, for a PC known at `addresses`. Goes by the routes of the system alone and
+/// sends nothing. The size of a network is not known here, so a home network wider than a /24 can
+/// read as [`Whereabouts::Away`]; the PC answers there before that matters.
+pub(super) fn whereabouts<'a>(addresses: impl Iterator<Item = &'a str>) -> Whereabouts {
+    whereabouts_with(addresses, |remote| {
+        // A connected UDP socket: its port is never used.
+        session::local_address_toward(SocketAddr::new(remote, 9))
+            .ok()
+            .map(|own| own.ip())
+    })
+}
+
+fn whereabouts_with<'a>(
+    addresses: impl Iterator<Item = &'a str>,
+    own_toward: impl Fn(IpAddr) -> Option<IpAddr>,
+) -> Whereabouts {
+    // Addresses for documentation, which only the route to the internet covers.
+    let outside = [
+        IpAddr::from([192, 0, 2, 1]),
+        IpAddr::from([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]),
+    ];
+    if outside.iter().all(|&ip| own_toward(ip).is_none()) {
+        return Whereabouts::NoNetwork;
+    }
+    let (mut home_known, mut only_outside) = (false, true);
+    for address in addresses {
+        let Ok(ip) = address.parse::<IpAddr>() else {
+            only_outside = false;
+            continue;
+        };
+        let near = match (ip, own_toward(ip)) {
+            (IpAddr::V4(pc), Some(IpAddr::V4(own))) => pc.octets()[..3] == own.octets()[..3],
+            (IpAddr::V6(pc), Some(IpAddr::V6(own))) => pc.segments()[..4] == own.segments()[..4],
+            _ => false,
+        };
+        let private = session::is_private(ip);
+        if near && !is_tunnel_address(address) && !is_overlay_ip(ip) {
+            return Whereabouts::MaybeHome;
+        }
+        home_known |= private && ip.is_ipv4();
+        only_outside &= !private && !is_overlay_ip(ip);
+    }
+    // A friend's PC joined through an invite was never met on a network of its own.
+    if home_known || only_outside {
+        Whereabouts::Away
+    } else {
+        Whereabouts::MaybeHome
+    }
 }
 
 /// The host addresses to unicast-probe on `local`'s subnet when mDNS found
@@ -429,6 +499,28 @@ pub fn parallel_poll_direct_cancellable(
     likely_online: bool,
     cancel: Option<&PollCancel>,
 ) -> DirectPollOutcome {
+    parallel_poll_direct_noting(
+        pool,
+        candidates,
+        expected_uuid,
+        cert_der,
+        likely_online,
+        cancel,
+        &|| (),
+    )
+}
+
+/// [`parallel_poll_direct_cancellable`] that calls `answered` as soon as the host answers at any of
+/// `candidates`: an address before that one can stay silent for seconds until the outcome is known.
+pub(super) fn parallel_poll_direct_noting(
+    pool: &Arc<HostClientPool>,
+    candidates: &[ProbeCandidate],
+    expected_uuid: Option<&str>,
+    cert_der: Option<&[u8]>,
+    likely_online: bool,
+    cancel: Option<&PollCancel>,
+    answered: &dyn Fn(),
+) -> DirectPollOutcome {
     let mut outcome = DirectPollOutcome::default();
     if candidates.is_empty() {
         return outcome;
@@ -446,7 +538,10 @@ pub fn parallel_poll_direct_cancellable(
             likely_online,
             cancel,
         )) {
-            Ok(win) => outcome.winner = Some(win),
+            Ok(win) => {
+                answered();
+                outcome.winner = Some(win);
+            }
             Err(err) => {
                 outcome.another_certificate =
                     matches!(err.kind, PollErrorKind::CertificateMismatch);
@@ -596,7 +691,12 @@ pub fn parallel_poll_direct_cancellable(
             return outcome;
         }
         match rx.recv() {
-            Ok(Some((idx, res))) => results[idx] = Some(res),
+            Ok(Some((idx, res))) => {
+                if res.is_ok() {
+                    answered();
+                }
+                results[idx] = Some(res);
+            }
             Ok(None) => {
                 for (j, slot_cancel) in slot_cancels.iter().enumerate() {
                     if results[j].is_none()
@@ -618,6 +718,31 @@ pub fn parallel_poll_direct_cancellable(
 pub struct InternetPollFailure {
     pub reason: String,
     pub another_certificate: bool,
+}
+
+/// The addresses `reply` names for the internet that are not in `asked` already: IPv6 before the
+/// forwarded IPv4 port.
+pub(super) fn reply_candidates(
+    reply: &InternetPlay,
+    asked: &[ProbeCandidate],
+) -> Vec<ProbeCandidate> {
+    let mapped = reply.external_ipv4.filter(|_| reply.mapped_ports);
+    let named = (reply.ipv6.iter())
+        .map(|ip| (CandidateSlot::Ipv6, ip.to_string()))
+        .chain(mapped.map(|ip| (CandidateSlot::Remote, ip.to_string())));
+    let mut fresh: Vec<ProbeCandidate> = Vec::new();
+    for (slot, address) in named {
+        let known = |c: &ProbeCandidate| c.address == address && c.port == reply.ports.http;
+        if !asked.iter().chain(&fresh).any(known) {
+            fresh.push(ProbeCandidate {
+                slot,
+                address,
+                port: reply.ports.http,
+                https_port: reply.ports.https,
+            });
+        }
+    }
+    fresh
 }
 
 /// Probes WAN candidates from `internet_play_json` (IPv6 first, then UPnP/mapped IPv4) before
@@ -686,42 +811,9 @@ pub fn poll_over_the_internet_cancellable(
 
     // Probe deduplicated WAN candidates (IPv6 before mapped external IPv4) in parallel while
     // strictly preserving IPv6 > IPv4 preference via `parallel_poll_direct_cancellable`.
-    let mut wan_candidates = Vec::new();
-    for ip in &reply.ipv6 {
-        tried.ipv6 = true;
-        let addr_str = ip.to_string();
-        if direct_candidates
-            .iter()
-            .chain(wan_candidates.iter())
-            .any(|d| d.address == addr_str && d.port == reply.ports.http)
-        {
-            continue;
-        }
-        wan_candidates.push(ProbeCandidate {
-            slot: CandidateSlot::Ipv6,
-            address: addr_str,
-            port: reply.ports.http,
-            https_port: reply.ports.https,
-        });
-    }
-    if reply.mapped_ports
-        && let Some(ip) = reply.external_ipv4
-    {
-        tried.mapped = true;
-        let addr_str = ip.to_string();
-        if !direct_candidates
-            .iter()
-            .chain(wan_candidates.iter())
-            .any(|d| d.address == addr_str && d.port == reply.ports.http)
-        {
-            wan_candidates.push(ProbeCandidate {
-                slot: CandidateSlot::Remote,
-                address: addr_str,
-                port: reply.ports.http,
-                https_port: reply.ports.https,
-            });
-        }
-    }
+    tried.ipv6 |= !reply.ipv6.is_empty();
+    tried.mapped |= reply.mapped_ports && reply.external_ipv4.is_some();
+    let wan_candidates = reply_candidates(&reply, direct_candidates);
 
     if !wan_candidates.is_empty() {
         let wan = parallel_poll_direct_cancellable(
@@ -754,15 +846,42 @@ pub fn poll_over_the_internet_cancellable(
     }
     if !allow_punch {
         return Err(InternetPollFailure {
-            reason: internet::unreachable(&reply, tried, None),
+            reason: internet::unreachable(&reply, tried, internet::so_far(uuid)),
             another_certificate,
         });
     }
+    poll_through_the_path(
+        pool,
+        uuid,
+        &reply,
+        expected_uuid,
+        cert_der,
+        tried,
+        likely_online,
+        cancel,
+    )
+    .map_err(|mut failure| {
+        failure.another_certificate |= another_certificate;
+        failure
+    })
+}
 
-    let addr = internet::punch_for_poll(uuid, &reply, tried, cancel).map_err(|reason| {
+/// Asks the PC through the punched path, waiting for it where it is not through yet.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn poll_through_the_path(
+    pool: &Arc<HostClientPool>,
+    uuid: &str,
+    reply: &InternetPlay,
+    expected_uuid: Option<&str>,
+    cert_der: Option<&[u8]>,
+    tried: Tried,
+    likely_online: bool,
+    cancel: Option<&PollCancel>,
+) -> Result<(SocketAddr, PollIpSuccess), InternetPollFailure> {
+    let addr = internet::punch_for_poll(uuid, reply, tried, cancel).map_err(|reason| {
         InternetPollFailure {
             reason,
-            another_certificate,
+            another_certificate: false,
         }
     })?;
     let candidate = ProbeCandidate {
@@ -781,12 +900,10 @@ pub fn poll_over_the_internet_cancellable(
     )) {
         Ok(win) => Ok((addr, win)),
         Err(err) => {
-            if matches!(err.kind, PollErrorKind::CertificateMismatch) {
-                another_certificate = true;
-            }
+            let another_certificate = matches!(err.kind, PollErrorKind::CertificateMismatch);
             let msg = err.message.unwrap_or_else(|| "internet poll failed".into());
             Err(InternetPollFailure {
-                reason: internet::unreachable(&reply, tried, Some(msg)),
+                reason: internet::unreachable(reply, tried, Some(msg)),
                 another_certificate,
             })
         }
@@ -949,6 +1066,51 @@ mod tests {
             ("127.77.0.2", false),
         ] {
             assert_eq!(is_at_home_with(host, |ip| ip == neighbour), home, "{host}");
+        }
+    }
+
+    #[test]
+    fn a_pc_gives_its_details_at_home_and_through_a_vpn_but_nowhere_else() {
+        for (host, gives) in [
+            ("192.168.1.20", true),
+            ("100.101.102.103", true),
+            ("fd7a:115c:a1e0::20", true),
+            ("[fd7a:115c:a1e0::20]", true),
+            ("203.0.113.20", false),
+            ("127.78.0.2", false),
+            ("definitely-invalid.invalid", false),
+        ] {
+            assert_eq!(gives_details_at(host), gives, "{host}");
+        }
+    }
+
+    #[test]
+    fn only_another_network_than_the_pcs_reads_as_away() {
+        let from = |own: Option<&str>, addresses: &[&str]| {
+            let own: Option<IpAddr> = own.map(|own| own.parse().unwrap());
+            whereabouts_with(addresses.iter().copied(), |remote| {
+                own.filter(|own| own.is_ipv4() == remote.is_ipv4())
+            })
+        };
+        let pc = ["192.168.50.20", "100.101.102.103"];
+        assert_eq!(from(Some("10.20.30.5"), &pc), Whereabouts::Away);
+        assert_eq!(from(Some("192.168.50.37"), &pc), Whereabouts::MaybeHome);
+        assert_eq!(from(None, &pc), Whereabouts::NoNetwork);
+        // Mobile data without IPv4 of its own.
+        assert_eq!(from(Some("2001:db8:7::5"), &pc), Whereabouts::Away);
+        assert_eq!(
+            from(Some("2001:db8:7::5"), &["2001:db8:7::20"]),
+            Whereabouts::MaybeHome
+        );
+        // Neither a name nor a VPN's address says where the PC's home is.
+        for unknown in ["pc.local", "100.101.102.103"] {
+            let at = from(Some("10.20.30.5"), &[unknown]);
+            assert_eq!(at, Whereabouts::MaybeHome, "{unknown}");
+        }
+        // A friend's PC was only ever met over the internet.
+        for friend in ["127.78.1.2", "203.0.113.5", "2001:4860::5"] {
+            let at = from(Some("192.168.50.37"), &[friend]);
+            assert_eq!(at, Whereabouts::Away, "{friend}");
         }
     }
 

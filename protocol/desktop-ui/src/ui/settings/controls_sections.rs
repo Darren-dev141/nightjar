@@ -944,7 +944,7 @@ pub(super) fn draw_controls_sections(
         rows,
         &["internet_play"],
         "Play over the internet",
-        "Connect to your PC from outside your home network without port forwarding. Connect once on your home network first.",
+        "Connect to your PC from outside your home network without port forwarding. First connect once at home or through a VPN.",
         |ui, s| toggle(ui, &mut s.internet_play),
     );
     setting_row(
