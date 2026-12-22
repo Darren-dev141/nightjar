@@ -498,6 +498,8 @@ fn native_pictures_are_shown_as_ffmpegs_vaapi_pictures() {
                 visible: None,
                 ..native
             };
+            // The pump shows as much of it as of FFmpeg's.
+            assert_eq!(native.picture.size(), reference.picture.size());
             let native = screen.show(&mut ours, &native);
             let reference = screen.show(&mut theirs, &reference);
             assert!(
