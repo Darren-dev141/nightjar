@@ -4556,6 +4556,60 @@ mod pc_keyboard_routing_tests {
         );
     }
 
+    /// The new stream of a reconnect is built from the plan of the start, with what the player chose
+    /// in the stream laid over it (`Streaming::reconnect_plan`).
+    #[test]
+    fn hidden_keys_stay_hidden_after_a_reconnect_and_the_next_choice_keeps_them() {
+        use ui::pc_keyboard::{KeyGroups, PcKeyboardState};
+        let press = |kb: &mut PcKeyboardState, right: usize| {
+            let mut out = Vec::new();
+            kb.handle_gamepad_action(PcGamepadAction::ChooseKeys, &mut out);
+            for _ in 0..right {
+                kb.handle_gamepad_action(PcGamepadAction::Right, &mut out);
+            }
+            kb.handle_gamepad_action(PcGamepadAction::PressFocused, &mut out);
+            kb.handle_gamepad_action(PcGamepadAction::ChooseKeys, &mut out);
+        };
+        let open = |settings: &config::Settings| {
+            let mut kb = PcKeyboardState::default();
+            kb.set_shown(KeyGroups::from_settings(settings), &mut Vec::new());
+            kb.open(false);
+            kb
+        };
+        let plan = config::Settings::default();
+        let (mut saved, mut stream) = (plan.clone(), plan.clone());
+
+        // The function keys go in the first stream.
+        let mut kb = open(&stream);
+        press(&mut kb, 0);
+        let hidden = kb.take_shown_change().expect("a choice to save");
+        hidden.store(&mut saved);
+        hidden.store(&mut stream);
+        assert!(!saved.pc_keyboard_function_keys);
+
+        // The reconnect.
+        let mut again = plan;
+        stream::MenuSettings::of(&stream).apply(&mut again);
+        let mut kb = open(&again);
+        assert_eq!(kb.take_shown_change(), None, "opening saves nothing");
+        assert_eq!(KeyGroups::from_settings(&again), hidden);
+        assert_eq!(KeyGroups::from_settings(&saved), hidden);
+
+        // Hiding the navigation keys as well leaves the function keys hidden.
+        press(&mut kb, 2);
+        kb.take_shown_change()
+            .expect("a choice to save")
+            .store(&mut saved);
+        assert_eq!(
+            KeyGroups::from_settings(&saved),
+            KeyGroups {
+                function: false,
+                numbers: true,
+                navigation: false,
+            }
+        );
+    }
+
     #[test]
     fn desktop_pc_keyboard_hotkey_resolves_to_action_pc_keyboard() {
         shortcuts::isolate_thread_hotkeys_for_test();
