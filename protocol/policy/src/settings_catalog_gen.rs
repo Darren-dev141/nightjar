@@ -207,7 +207,7 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         android_key: "lower_bitrate",
         desktop_key: "lower_bitrate",
         tier: "more",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "list_mobile_bitrate_kbps",
@@ -249,13 +249,13 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         android_key: "checkbox_enable_sdr_10bit",
         desktop_key: "sdr_10bit",
         tier: "more",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "checkbox_frame_warp",
         desktop_key: "frame_warp",
         tier: "more",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "checkbox_motion_cover",
@@ -267,19 +267,19 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         android_key: "list_rtx_hdr",
         desktop_key: "rtx_hdr",
         tier: "more",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "list_rtx_video",
         desktop_key: "rtx_video",
         tier: "more",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "adaptive_quality_mode",
         desktop_key: "adaptive_quality",
         tier: "more",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "adaptive_quality_min_resolution",
@@ -370,7 +370,7 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         android_key: "touch_mode",
         desktop_key: "touch_mode",
         tier: "main",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "checkbox_absolute_mouse_mode",
@@ -388,7 +388,7 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         android_key: "checkbox_show_onscreen_controls",
         desktop_key: "show_onscreen_controls",
         tier: "main",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "checkbox_keyboard_follows_text_fields",
@@ -442,7 +442,7 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         android_key: "checkbox_gamepad_motion_fallback",
         desktop_key: "gamepad_motion_fallback",
         tier: "more",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "list_gyro_button",
@@ -652,7 +652,7 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         android_key: "list_audio_config",
         desktop_key: "audio",
         tier: "main",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "checkbox_host_audio",
@@ -706,7 +706,7 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         android_key: "checkbox_mute_audio",
         desktop_key: "mute_audio",
         tier: "more",
-        scope: "global",
+        scope: "layer",
     },
     SharedSetting {
         android_key: "checkbox_mute_on_focus_loss",

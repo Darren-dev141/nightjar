@@ -204,7 +204,7 @@
     <string name="title_checkbox_host_audio">Mantener audio en el PC</string>
     <string name="title_unlock_fps">Mostrar todas las velocidades de fotogramas</string>
     <string name="title_checkbox_disable_warnings">Ocultar avisos de conexión</string>
-    <string name="summary_checkbox_disable_warnings">Oculta los avisos de mala conexión en transmisión cuando tu red ya está ajustada.</string>
+    <string name="summary_checkbox_disable_warnings">Oculta los avisos durante la transmisión, como una mala conexión o un ajuste que esta transmisión no pudo usar. Desactívalo para verlos cuando algo se vea o suene mal.</string>
     <string name="title_video_format">Códec de vídeo</string>
     <string name="summary_video_format">Formato de compresión de vídeo. Déjalo en Automático salvo que el vídeo se atasque; prueba H.264 para mayor compatibilidad.</string>
     <string name="pyrowave_ready">Listo en este teléfono. Requiere que el PC lo admita.</string>

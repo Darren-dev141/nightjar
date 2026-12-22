@@ -204,7 +204,7 @@
     <string name="title_checkbox_host_audio">PC-Audio weiter abspielen</string>
     <string name="title_unlock_fps">Alle Bildraten anzeigen</string>
     <string name="title_checkbox_disable_warnings">Warnungen ausblenden</string>
-    <string name="summary_checkbox_disable_warnings">Blendet Hinweise zu schlechter Verbindung im Stream aus, wenn dein Netzwerk bereits abgestimmt ist.</string>
+    <string name="summary_checkbox_disable_warnings">Blendet Hinweise während des Streams aus, etwa zu schlechter Verbindung oder einer Einstellung, die dieser Stream nicht nutzen konnte. Schalte es aus, um sie zu sehen, wenn Bild oder Ton nicht stimmen.</string>
     <string name="title_video_format">Videocodec</string>
     <string name="summary_video_format">Videokompressionsformat. Auf Automatisch belassen, außer das Video stockt; H.264 bietet die größte Kompatibilität.</string>
     <string name="pyrowave_ready">Auf diesem Gerät verfügbar. Braucht Unterstützung durch den PC.</string>

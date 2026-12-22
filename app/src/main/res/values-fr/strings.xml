@@ -204,7 +204,7 @@
     <string name="title_checkbox_host_audio">Conserver l’audio sur le PC</string>
     <string name="title_unlock_fps">Afficher toutes les fréquences d’images</string>
     <string name="title_checkbox_disable_warnings">Masquer les alertes de connexion</string>
-    <string name="summary_checkbox_disable_warnings">Masque les bannières de connexion faible pendant le flux une fois votre réseau réglé.</string>
+    <string name="summary_checkbox_disable_warnings">Masque les avis pendant un stream, par exemple une mauvaise connexion ou un réglage que ce stream n’a pas pu utiliser. Désactivez-le pour les voir quand l’image ou le son pose problème.</string>
     <string name="title_video_format">Codec vidéo</string>
     <string name="summary_video_format">Format de compression vidéo. Laissez sur Automatique sauf si la vidéo bloque ; essayez H.264 pour une compatibilité maximale.</string>
     <string name="pyrowave_ready">Prêt sur ce téléphone. Nécessite la prise en charge par le PC.</string>

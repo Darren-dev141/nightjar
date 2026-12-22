@@ -204,7 +204,7 @@
     <string name="title_checkbox_host_audio">Оставлять звук на ПК</string>
     <string name="title_unlock_fps">Показывать все частоты кадров</string>
     <string name="title_checkbox_disable_warnings">Скрывать предупреждения о подключении</string>
-    <string name="summary_checkbox_disable_warnings">Скрывает баннеры о слабом соединении во время потока, когда сеть уже настроена.</string>
+    <string name="summary_checkbox_disable_warnings">Скрывает уведомления во время трансляции, например о плохом соединении или о настройке, которую эта трансляция не смогла использовать. Выключите, чтобы видеть их, если с картинкой или звуком что-то не так.</string>
     <string name="title_video_format">Видеокодек</string>
     <string name="summary_video_format">Формат сжатия видео. Оставьте Автоматически, если видео не зависает; выберите H.264 для максимальной совместимости.</string>
     <string name="pyrowave_ready">Готово на этом телефоне. Нужна поддержка ПК.</string>

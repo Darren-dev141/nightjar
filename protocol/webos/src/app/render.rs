@@ -32,7 +32,7 @@ impl<'a> App<'a> {
             guide_check_until: self.guide_check_until,
             nav_repeat_in: self.nav_repeat.next(Instant::now()),
             hold_ok_until: self.held_ok.until(),
-            overlay_sampling: self.launcher.settings.overlay || self.overlay.open,
+            overlay_sampling: self.stream_shows.overlay || self.overlay.open,
             overlay_sample_at: self.overlay.sample.map(|(at, ..)| at),
         }
     }

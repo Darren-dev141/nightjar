@@ -26,7 +26,7 @@ If nothing is running, Home offers a recently played game or one from the librar
 - **Library.** The games of every paired PC, with cover art. A game installed on several PCs appears once, marked with the number of PCs.
 - **PCs.** Select the PC name to switch PCs or open its options. On a phone with one PC, use the picker at the bottom of Home. An offline PC keeps its last known games and offers **Wake up**. On Android, **Wake up** on Home's large game also starts that game once the PC answers.
 
-**Settings → App → When Nightjar opens** defaults to **Home**. Choose **Show my PCs** to start with the PC list. **Continue my last game** and **A chosen game** start a game after a three-second countdown. These explicit choices take priority over the last Games or Work view. Switching views on its own never starts a stream. See the [settings reference](settings.md#app).
+**Settings → App → Startup screen** defaults to **Home**. Choose **Show my PCs** to start with the PC list. **Continue my last game** and **A chosen game** start a game after a three-second countdown. These explicit choices take priority over the last Games or Work view. Switching views on its own never starts a stream. See the [settings reference](settings.md#app).
 
 ### View
 
@@ -164,7 +164,7 @@ With a Rubylight PC that has **Instant replay & clips** on (**Settings → Pictu
 
 **Home**, **PCs** and **Settings** sit in one bar under the top app bar, with the current one highlighted. On a TV the bar and the screens stay inside the safe area.
 
-- The first screen is Home when **When Nightjar opens** is on **Home** and a library exists, otherwise PCs. Back from either of the other two returns to the first screen; Back there leaves the app.
+- The first screen is Home when **Startup screen** is on **Home** and a library exists, otherwise PCs. Back from either of the other two returns to the first screen; Back there leaves the app.
 - Switching does not stack screens. A game's page belongs to Home and stays underneath when you open PCs or Settings from it; Back from PCs then returns to Home, not to the game page, and **Home** in the bar closes the game page.
 - Settings opened from a menu or with **Ctrl+,** closes on Back.
 - Help is under **Settings → App → Help**, on **F1**, and in the pairing guide. On Windows and Linux, **Help** is in the bar right after Settings, and opens on **F1** or **?** from any page.
@@ -230,7 +230,7 @@ A game's menu on Home and All games: **Game details**, **Add to favourites** or 
 
 **Settings → App → Theme** picks **System**, **Dark** or **OLED black**. The settings under **Settings → App → Accessibility** apply to every screen of the app. They are global, and never scale or recolor the stream itself.
 
-- **Text and button size.** 85, 100, 115, 130 or 150 percent. The app's screens scale while touch targets stay at least 48 dp; the system font size applies on top.
+- **Interface scale.** 85, 100, 115, 130 or 150 percent. The app's screens scale while touch targets stay at least 48 dp; the system font size applies on top.
 - **Interface layout.** **Automatic**, **TV** or **Handheld**: TV gives a handheld docked to a TV the TV layouts; Handheld gives a TV the touch layouts.
 - **High contrast.** Black surfaces, outlines on cards, and a thick amber focus ring on every control. Body and secondary text reach a contrast ratio of at least 7:1, focus rings at least 3:1.
 - **Reduce motion.** **Follow system**, **Reduce** or **Full**. Follow system reduces motion when Android's animation scale is 0. Reduce replaces the TV focus zoom with a still ring and removes sliding transitions.

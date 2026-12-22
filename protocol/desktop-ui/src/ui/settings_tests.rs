@@ -1204,8 +1204,13 @@ fn reset_all_asks_first_and_keeps_the_language() {
         f.l.settings.fps == 120 && shows(&f, "Reset all…"),
         "Cancel changes nothing"
     );
+    // The cap for mobile data is on the page while one is set.
+    f.l.profiles.mobile_limit_kbps = 5_000;
+    f.settle();
     click_text(&mut f, "Reset all…");
-    click_text(&mut f, "Reset all");
+    let commands = click_text(&mut f, "Reset all");
+    assert_eq!(f.l.profiles.mobile_limit_kbps, 0);
+    assert!(commands.iter().any(|c| matches!(c, Command::SaveProfiles)));
     assert_eq!(
         (f.l.settings.fps, f.l.settings.hdr, f.l.settings.language),
         (0, false, Language::English)
@@ -1749,6 +1754,113 @@ fn a_tv_leaves_out_the_settings_only_the_desktop_uses() {
     }
 }
 
+/// The search looks through every section, but on a TV never finds a row the app there does nothing
+/// with: neither one of a section it leaves out nor one inside a section it keeps.
+#[test]
+fn the_search_on_a_tv_finds_no_setting_the_tv_ignores() {
+    let mut f = settings_with(Settings::default());
+    let dead = [
+        ("mcp", "mcp_computer_use_enabled"),
+        ("fractional", "fractional_vsync"),
+        ("phase lock", "phase_lock"),
+        ("work shortcut", "work_shortcut_mode"),
+        ("radial wheel", "gamepad_radial_wheel"),
+        ("control center size", "control_center_scale"),
+        ("interface sounds", "ui_sounds"),
+    ];
+    for tv in [false, true] {
+        f.l.tv = tv;
+        for (words, key) in dead {
+            f.l.settings_view.query = words.into();
+            f.settle();
+            assert_eq!(
+                setting_keys(&f).contains(&key),
+                !tv,
+                "{words} on a TV: {tv}, {:?}",
+                setting_keys(&f)
+            );
+        }
+        // What the TV's app reads stays: the Control Center's buttons and the pointer's speed.
+        for (words, key) in [
+            ("show/hide", "gamepad_menu_combo"),
+            (
+                "controller mouse sensitivity",
+                "mouse_emulation_sensitivity",
+            ),
+            ("overlay opacity", "overlay_opacity"),
+        ] {
+            f.l.settings_view.query = words.into();
+            f.settle();
+            assert!(setting_keys(&f).contains(&key), "{words} on a TV: {tv}");
+        }
+    }
+}
+
+/// An LG TV's app draws one overlay, Statistics: the row offers that one, and names it whatever
+/// another device saved. Its texts speak only of what the TV has.
+#[test]
+fn a_tv_names_the_one_overlay_it_draws() {
+    let mut f = settings_with(Settings {
+        overlay: true,
+        overlay_mode: crate::config::OverlayMode::Micro,
+        ..Settings::default()
+    });
+    let says = |f: &mut Frames, section: &'static str, words: &str| {
+        in_section(f, section);
+        open_folds(f);
+        f.drawn.iter().any(|text| text.contains(words))
+    };
+    for tv in [false, true] {
+        f.l.tv = tv;
+        for (section, words) in [
+            ("Mouse & keyboard", "Automatic captures the mouse"),
+            ("Streaming", "Compact shows one line"),
+            ("App", "3-second countdown"),
+        ] {
+            assert_eq!(says(&mut f, section, words), !tv, "{words} on a TV: {tv}");
+        }
+    }
+    let at = SECTION_KEYS
+        .iter()
+        .position(|keys| keys.iter().any(|k| k[0] == "overlay"))
+        .unwrap();
+    in_section(&mut f, SETTINGS_SECTIONS[at]);
+    click_value(&mut f, "Performance overlay", "Statistics");
+    assert!(shows(&f, "Off") && !shows(&f, "Compact"), "{:?}", f.drawn);
+}
+
+/// An LG TV plays any surround as 5.1: a 7.1 saved on another device reads so, and it is not offered.
+#[test]
+fn a_tv_offers_the_surround_it_plays() {
+    let mut f = settings_with(Settings {
+        audio: AudioChannels::Surround71,
+        ..Settings::default()
+    });
+    f.l.tv = true;
+    in_section(&mut f, "Audio");
+    click_value(&mut f, "Audio channels", "5.1 surround");
+    assert!(
+        shows(&f, "Stereo") && !shows(&f, "7.1 surround"),
+        "{:?}",
+        f.drawn
+    );
+    assert_eq!(f.l.settings.audio, AudioChannels::Surround71, "only read");
+}
+
+/// An LG TV's app starts on Home or the PC list; it has no countdown into a game.
+#[test]
+fn a_tv_offers_only_the_start_screens_it_has() {
+    let mut f = settings_with(Settings::default());
+    f.l.tv = true;
+    in_section(&mut f, "App");
+    click_value(&mut f, "Startup screen", "Home");
+    assert!(
+        shows(&f, "Show my PCs") && !shows(&f, "Continue my last game"),
+        "{:?}",
+        f.drawn
+    );
+}
+
 /// On a TV (webOS), Mouse mode hides Automatic, maps stored Automatic to Captured for display,
 /// and offers only Captured and Desktop pointer (matching runtime fallback).
 #[test]
@@ -1972,7 +2084,8 @@ fn mcp_computer_use_subsection_warns_when_enabled_and_disables_subcontrols_when_
     assert!(shows(&f, "Require session approval"), "{:?}", f.drawn);
     assert!(shows(&f, "Human takeover cooldown"), "{:?}", f.drawn);
     assert!(shows(&f, "Max agent actions per second"), "{:?}", f.drawn);
-    assert!(shows(&f, "Use spectator virtual display"), "{:?}", f.drawn);
+    // The agent sees and controls the stream's own window: there is no second display to offer.
+    assert!(!shows(&f, "Use spectator virtual display"), "{:?}", f.drawn);
     assert!(!shows(
         &f,
         "Local AI agents can view frames and send input while enabled. Press Ctrl+Alt+Esc to stop immediately."
@@ -1986,6 +2099,30 @@ fn mcp_computer_use_subsection_warns_when_enabled_and_disables_subcontrols_when_
         "Local AI agents can view frames and send input while enabled. Press Ctrl+Alt+Esc to stop immediately."
     ));
     assert!(!shows(&f, "Not used without Enable MCP computer use"));
+}
+
+/// The renderer changes with the launcher open (`apply_renderer_choice`), the display output only at
+/// the start: each row says which.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_renderer_and_display_rows_say_when_they_apply() {
+    let mut f = settings_with(Settings::default());
+    open_folds(&mut f);
+    in_section(&mut f, "Advanced");
+    let says = |f: &Frames, from: &str, when: &str| {
+        f.drawn
+            .iter()
+            .any(|text| text.starts_with(from) && text.ends_with(when))
+    };
+    assert!(
+        says(
+            &f,
+            "OpenGL cannot play",
+            "Applies once nothing is streaming."
+        ) && says(&f, "Choose desktop window", "Applies on next launch."),
+        "{:?}",
+        f.drawn
+    );
 }
 
 #[test]

@@ -64,7 +64,7 @@ pub(super) fn draw_advanced_sections(
             rows,
             &["renderer"],
             "Renderer",
-            "OpenGL cannot play HDR, upscaling, PyroWave, or 4:4:4 streams. Leave on Automatic to switch to Vulkan automatically when needed. Applies on next launch.",
+            "OpenGL cannot play HDR, upscaling, PyroWave, or 4:4:4 streams. Leave on Automatic to switch to Vulkan automatically when needed. Applies once nothing is streaming.",
             |ui, s| {
                 Combo::from_id_salt("renderer")
                     .selected_text(tr(s.renderer.label()))
@@ -203,25 +203,6 @@ pub(super) fn draw_advanced_sections(
                         |rail| rail,
                         |field| field.suffix("/s"),
                     )
-                })
-                .inner
-            },
-        );
-        rows.unused(mcp_on, || {
-            trf("Not used without {}", &[&tr("Enable MCP computer use")])
-        });
-        setting_row(
-            ui,
-            s,
-            rows,
-            &["mcp_spectator_virtual_display"],
-            en("Use spectator virtual display"),
-            en(
-                "Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input.",
-            ),
-            |ui, s| {
-                ui.add_enabled_ui(mcp_on, |ui| {
-                    toggle(ui, &mut s.mcp_spectator_virtual_display)
                 })
                 .inner
             },
@@ -483,7 +464,7 @@ pub(super) fn draw_advanced_sections(
             rows,
             &[],
             "Export latency CSV",
-            "Export the latest latency benchmark results as a CSV file.",
+            "Save the last stream’s timings as a CSV file.",
             |ui, _| {
                 let button = quiet_button(ui, "Export");
                 if button.clicked() {

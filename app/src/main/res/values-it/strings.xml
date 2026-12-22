@@ -204,7 +204,7 @@
     <string name="title_checkbox_host_audio">Mantieni l’audio sul PC</string>
     <string name="title_unlock_fps">Mostra tutti i frame rate</string>
     <string name="title_checkbox_disable_warnings">Nascondi avvisi di connessione</string>
-    <string name="summary_checkbox_disable_warnings">Nasconde gli avvisi di connessione debole durante lo stream quando la tua rete è già ottimizzata.</string>
+    <string name="summary_checkbox_disable_warnings">Nasconde gli avvisi durante lo stream, ad esempio una connessione debole o un’impostazione che questo stream non ha potuto usare. Disattivala per vederli quando qualcosa non si vede o non si sente bene.</string>
     <string name="title_video_format">Codec video</string>
     <string name="summary_video_format">Formato di compressione video. Lascia su Automatico salvo blocchi video; prova H.264 per la massima compatibilità.</string>
     <string name="pyrowave_ready">Pronto su questo telefono. Richiede il supporto del PC.</string>

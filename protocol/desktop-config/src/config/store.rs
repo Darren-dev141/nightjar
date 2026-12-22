@@ -268,6 +268,8 @@ pub const BACKED_UP_FILES: &[&str] = &[
     "shortcuts.json",
     PAD_SHORTCUTS_FILE,
     HOTKEYS_FILE,
+    // The game Startup screen starts: the setting itself is in settings.json.
+    "open_play.json",
 ];
 
 /// Which controller combo sends which saved shortcut, this device's own: never in a shortcut export.

@@ -204,7 +204,7 @@
     <string name="title_checkbox_host_audio">PC 側の音声再生を維持</string>
     <string name="title_unlock_fps">すべてのフレームレートを表示</string>
     <string name="title_checkbox_disable_warnings">接続の警告を非表示</string>
-    <string name="summary_checkbox_disable_warnings">ネットワークを調整済みの場合、配信中の回線低下バナーを非表示にします。</string>
+    <string name="summary_checkbox_disable_warnings">接続の悪化や、このストリームで使えなかった設定など、ストリーム中の通知を表示しません。映像や音声がおかしいときはオフにすると確認できます。</string>
     <string name="title_video_format">動画コーデック</string>
     <string name="summary_video_format">映像の圧縮形式です。映像が止まる場合を除き「自動」のままにしてください。幅広い互換性が必要な場合は H.264 を試してください。</string>
     <string name="pyrowave_ready">このスマートフォンで使用可能。PC の対応が必要です。</string>

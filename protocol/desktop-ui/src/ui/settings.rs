@@ -260,7 +260,6 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["mcp_require_session_approval"],
         &["mcp_human_takeover_cooldown_ms"],
         &["mcp_max_actions_per_sec"],
-        &["mcp_spectator_virtual_display"],
     ],
     &[
         &["error_correction"],
@@ -376,6 +375,7 @@ pub(super) use rows::{
     Rows, VIBRATION_CHOICES, network_test_pc, set_start_screen, set_vibration_choice, start_screen,
     test_pcs, value_text_for, vibration_choice, vibration_name,
 };
+pub(in crate::ui) use tv::starts_games;
 pub use tv::{decoder_falling_behind_warning, fall_behind_warning, stream_may_fall_behind};
 pub(super) use view::SettingsView;
 pub(crate) use view::{
@@ -1267,6 +1267,7 @@ impl Launcher {
         let focus_first = focus_first || self.settings_view.focus_rows;
         let mut rows = Rows {
             layer: layered.then_some((inherited, overrides)),
+            screen: self.screen,
             layer_id: Id::unique((
                 "settings-layer",
                 self.screen,
@@ -1499,6 +1500,10 @@ impl Launcher {
         if reset_all {
             *s = reset_to_defaults(s);
             (*custom_size_on, *custom_fps_on) = (None, None);
+            // The cap for mobile data is a row of the page too, though the profiles keep it.
+            if mobile_shown && !self.ios {
+                mobile_limit = 0;
+            }
             if self.sign_in == Some(true) {
                 commands.push(Command::SetSignIn(false));
             }

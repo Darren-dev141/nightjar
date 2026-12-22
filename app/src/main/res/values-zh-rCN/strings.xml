@@ -204,7 +204,7 @@
     <string name="title_checkbox_host_audio">保持电脑播放音频</string>
     <string name="title_unlock_fps">显示所有帧率</string>
     <string name="title_checkbox_disable_warnings">隐藏连接警告</string>
-    <string name="summary_checkbox_disable_warnings">在网络已调优后隐藏串流内的网络不佳提示横幅。</string>
+    <string name="summary_checkbox_disable_warnings">隐藏串流过程中的通知，例如连接不佳或本次串流无法使用的设置。画面或声音异常时，可关闭此项查看通知。</string>
     <string name="title_video_format">视频编解码器</string>
     <string name="summary_video_format">视频压缩格式。除非画面卡住，否则保持自动；需要最佳兼容性可尝试 H.264。</string>
     <string name="pyrowave_ready">在此手机上已就绪。需要电脑支持。</string>

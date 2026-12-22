@@ -218,7 +218,7 @@ pub(in crate::ui) fn value_text_for(
         .to_owned(),
         "analog_scrolling" => scrolling_name(s.analog_scrolling).to_owned(),
         "guide_hold_ms" => guide_hold_name(s.guide_hold_ms),
-        "audio" => audio_name(s.audio).to_owned(),
+        "audio" => audio_name(super::tv::audio_channels(tv, s.audio)).to_owned(),
         "audio_output_device" if s.audio_output_device.is_empty() => {
             tr("System default").to_owned()
         }
@@ -227,7 +227,9 @@ pub(in crate::ui) fn value_text_for(
         "mic_gain" => format!("{}%", s.mic_gain),
         "mic_input_device" if s.mic_input_device.is_empty() => tr("System default").to_owned(),
         "mic_input_device" => s.mic_input_device.clone(),
-        "overlay" | "overlay_mode" if s.overlay => tr(s.overlay_mode.label()).to_owned(),
+        "overlay" | "overlay_mode" if s.overlay => {
+            tr(super::tv::overlay_mode(tv, s.overlay_mode).label()).to_owned()
+        }
         "overlay" | "overlay_mode" => tr("Off").to_owned(),
         "overlay_position" => tr(s.overlay_position.label()).to_owned(),
         "overlay_opacity" => format!("{}%", s.overlay_opacity),
@@ -605,10 +607,31 @@ pub(in crate::ui) struct Answer {
     preview: bool,
 }
 
+/// Whether a value for the setting `key` set on the page `screen` is ever read: the main settings
+/// have them all, a PC's, game's or profile's own only what can differ there. An action row, whose
+/// `key` is no setting, is up to the page.
+pub(super) fn page_offers(screen: Screen, key: &str) -> bool {
+    use crate::config::{DESKTOP_OVERRIDE_KEYS, DESKTOP_SETTING_KEYS};
+    let layered = matches!(
+        screen,
+        Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_)
+    );
+    let there = match key {
+        // The PC is reached and woken before a game of it is chosen, and the background check that
+        // reaches it over the internet knows the PC but no profile.
+        "internet_play" => matches!(screen, Screen::HostSettings(_)),
+        "wake_on_lan" => !matches!(screen, Screen::AppSettings(_)),
+        _ => DESKTOP_OVERRIDE_KEYS.contains(&key),
+    };
+    !layered || there || !DESKTOP_SETTING_KEYS.contains(&key)
+}
+
 /// The settings page's rows as it draws them: the open section's while browsing, every row the
 /// search finds while searching, each section's and group's heading over its first row drawn.
 pub(in crate::ui) struct Rows<'a> {
     pub(super) layer: Option<(&'a Settings, &'a mut Overrides)>,
+    /// The page the rows are on, which leaves out what holds only elsewhere ([`page_offers`]).
+    pub(super) screen: Screen,
     /// Keep and Reset share a focus target for this scope only, even when the row moves.
     pub(super) layer_id: Id,
     /// A PC without display modes shows only its physical/virtual choice.
@@ -809,7 +832,9 @@ impl Rows<'_> {
     /// browsing and gated-out rows skip value formatting and `ctx.data` checks.
     pub(super) fn accepts(&self, id: &'static str) -> bool {
         self.shown
-            && !(self.tv && super::tv::hides(id))
+            && page_offers(self.screen, id)
+            // A section the TV leaves out of its list has no rows for the search to find either.
+            && !(self.tv && (super::tv::hides(id) || super::tv::hides_section(self.section)))
             && !(self.ios && super::ios::hides(id))
             && (self.ios || !super::ios::is_ios_only(id))
             && (self.searching()
@@ -1234,6 +1259,7 @@ mod tests {
                 also: None,
                 found: [0; SECTION_COUNT],
                 layer: None,
+                screen: Screen::Settings,
                 layer_id: Id::unique("test"),
                 display_modes: true,
                 sources: &[],

@@ -204,7 +204,7 @@
     <string name="title_checkbox_host_audio">Bilgisayarda sesi çalmaya devam et</string>
     <string name="title_unlock_fps">Tüm kare hızlarını göster</string>
     <string name="title_checkbox_disable_warnings">Bağlantı uyarılarını gizle</string>
-    <string name="summary_checkbox_disable_warnings">Ağınız zaten ayarlıysa akış içi zayıf bağlantı bildirimlerini gizler.</string>
+    <string name="summary_checkbox_disable_warnings">Zayıf bağlantı veya bu yayının kullanamadığı bir ayar gibi yayın sırasındaki bildirimleri gizler. Görüntüde veya seste bir sorun olduğunda görmek için kapatın.</string>
     <string name="title_video_format">Video codec’i</string>
     <string name="summary_video_format">Video sıkıştırma biçimi. Video takılmıyorsa Otomatik bırakın; en geniş uyumluluk için H.264 deneyin.</string>
     <string name="pyrowave_ready">Bu telefonda hazır. Bilgisayar desteği gerekir.</string>

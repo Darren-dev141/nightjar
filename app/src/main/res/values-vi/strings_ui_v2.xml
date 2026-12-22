@@ -10,7 +10,7 @@
     <string name="settings_version">Phiên bản %1$s</string>
     <string name="settings_source">Mã nguồn và giấy phép</string>
     <string name="settings_support_development">Hỗ trợ phát triển</string>
-    <string name="settings_csv_summary">Xuất kết quả đo độ trễ gần nhất thành tệp CSV.</string>
+    <string name="settings_csv_summary">Lưu số liệu thời gian của stream gần nhất thành tệp CSV.</string>
     <string name="host_profile_footer">Hãy lưu cài đặt stream trước khi rời đi. Chế độ hiển thị được lưu riêng bằng nút Lưu chế độ hiển thị trong hộp thoại của nó. Thay đổi áp dụng cho stream tiếp theo.</string>
     <string name="stream_overlay_menu">Lớp phủ</string>
     <string name="stream_bitrate_manual">Đặt tốc độ bit</string>

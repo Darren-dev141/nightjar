@@ -569,6 +569,53 @@ public class ClientBackupTest {
         assertFalse(autoMgr.getFolderSyncState().autoSyncEnabled);
     }
 
+    /** A PC's own display and quality choices and the game to start with travel; a failed start's guard stays here. */
+    @Test
+    public void aPcsDisplayAndQualityChoicesAndTheStartGameTravel() throws Exception {
+        SharedPreferences display = context.getSharedPreferences("HostDisplayChoices", Context.MODE_PRIVATE);
+        SharedPreferences quality = context.getSharedPreferences("AdaptiveQuality", Context.MODE_PRIVATE);
+        SharedPreferences start = context.getSharedPreferences("open_play", Context.MODE_PRIVATE);
+        display.edit().putString("pc-1", "EXCLUSIVE").commit();
+        quality.edit().putString("pc-1", "motion").commit();
+        start.edit().putString("game", "{\"host\":\"pc-1\",\"app\":7}").putBoolean("armed", true).commit();
+        String backup = manager.exportEncrypted("pass".toCharArray(), false, FAST_TEST_ITERATIONS);
+
+        display.edit().putString("pc-1", "PHYSICAL").putString("pc-2", "EXTENDED").commit();
+        quality.edit().clear().commit();
+        start.edit().clear().putBoolean("armed", false).commit();
+        ClientBackupManager.RestoreResult result = manager.restoreEncrypted(backup, "pass".toCharArray(), false);
+        assertEquals(3, result.profilesApplied);
+        assertEquals(java.util.Collections.singletonMap("pc-1", "EXCLUSIVE"), display.getAll());
+        assertEquals("motion", quality.getString("pc-1", null));
+        assertEquals("{\"host\":\"pc-1\",\"app\":7}", start.getString("game", null));
+        assertFalse("the guard of a failed start is this device's", start.getBoolean("armed", false));
+    }
+
+    /** A backup of 8.0.1 names none of the stores added since: this device keeps what they hold. */
+    @Test
+    public void anOlderBackupLeavesTheStoresItDoesNotKnow() throws Exception {
+        SharedPreferences display = context.getSharedPreferences("HostDisplayChoices", Context.MODE_PRIVATE);
+        SharedPreferences own = context.getSharedPreferences("LowerBitrate", Context.MODE_PRIVATE);
+        String empty = manager.exportEncrypted("pass".toCharArray(), false, FAST_TEST_ITERATIONS);
+        JSONObject root = new JSONObject(new String(
+                BackupCrypto.decrypt(empty, "pass".toCharArray()), StandardCharsets.UTF_8));
+        JSONObject stores = root.getJSONObject("sections").getJSONObject("profileStores");
+        display.edit().putString("pc-1", "EXCLUSIVE").commit();
+        own.edit().putString("pc-1", "keep").commit();
+
+        // As this version writes it, an empty store says that there is no choice.
+        assertTrue(stores.has("HostDisplayChoices"));
+        for (String store : new String[] {"HostDisplayChoices", "AdaptiveQuality", "open_play"}) stores.remove(store);
+        String older = BackupCrypto.encrypt(root.toString().getBytes(StandardCharsets.UTF_8),
+                "pass".toCharArray(), FAST_TEST_ITERATIONS);
+        manager.restoreEncrypted(older, "pass".toCharArray(), false);
+        assertEquals("EXCLUSIVE", display.getString("pc-1", null));
+        assertFalse(own.contains("pc-1"));
+
+        manager.restoreEncrypted(empty, "pass".toCharArray(), false);
+        assertFalse(display.contains("pc-1"));
+    }
+
     @Test
     public void stickCalibrationStoreIsIncludedInBackupAndRestore() throws Exception {
         assertTrue(ClientBackupManager.PROFILE_STORES.contains(GamepadStickCalibration.PREFS_NAME));
