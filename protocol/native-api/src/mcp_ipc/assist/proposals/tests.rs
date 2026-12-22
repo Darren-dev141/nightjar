@@ -22,11 +22,13 @@ fn run(
     apply: bool,
 ) -> Result<(), Refusal> {
     let read = |key: &str| settings.borrow().get(key).cloned();
-    let mut save = |values: &[(&'static str, Option<String>)]| {
-        for (key, value) in values {
-            match value {
-                Some(value) => settings.borrow_mut().insert((*key).into(), value.clone()),
-                None => settings.borrow_mut().remove(*key),
+    let mut save = |steps: &[Step]| {
+        for step in steps {
+            match &step.next {
+                Some(value) => settings
+                    .borrow_mut()
+                    .insert(step.setting.into(), value.clone()),
+                None => settings.borrow_mut().remove(step.setting),
             };
         }
         Ok(())
@@ -52,6 +54,18 @@ fn two_changes() -> (Proposals, Settings, String) {
         0,
     );
     (proposals, settings, id)
+}
+
+#[test]
+fn a_change_while_saving_is_refused_by_its_label_and_leaves_the_proposal_open() {
+    let (mut proposals, settings, id) = two_changes();
+    let read = |key: &str| settings.borrow().get(key).cloned();
+    let refused = proposals.apply(&id, 0, &read, &mut |steps| {
+        assert_eq!(steps[0].expected.as_deref(), Some("1"));
+        Err(Refusal::Changed(steps[0].setting.into()))
+    });
+    assert_eq!(refused, Err(Refusal::Changed("A".into())));
+    assert!(proposals.waiting(0));
 }
 
 #[test]

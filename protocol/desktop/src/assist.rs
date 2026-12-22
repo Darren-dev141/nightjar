@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use nightjar_core::http::native_api::mcp_ipc::assist::proposals::{Change, Proposals, Refusal};
+use nightjar_core::http::native_api::mcp_ipc::assist::proposals::{
+    Change, Proposals, Refusal, Step,
+};
 use nightjar_core::http::native_api::mcp_ipc::assist::{AssistGuard, AssistSnapshot};
 use nightjar_core::http::native_api::mcp_ipc::{
     AssistCall, AssistToken, McpErrorCode, McpIpcError,
@@ -44,10 +46,24 @@ pub(crate) struct Need {
 /// Answers a call on the main thread.
 pub(crate) type Ask<'a> = dyn Fn(AssistCall) -> Result<Need, McpIpcError> + 'a;
 
+/// Milliseconds since some start that count while the computer sleeps, so an hour of
+/// access ends after an hour. `Instant` stands still then on Linux and macOS.
+type Clock = Box<dyn Fn() -> u64 + Send + Sync>;
+
+fn clock() -> Clock {
+    let (awake, all) = (Instant::now(), crate::pin_clock::uptime_ms());
+    Box::new(move || {
+        let awake = u64::try_from(awake.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let all = crate::pin_clock::uptime_ms().saturating_sub(all);
+        // Without a boot clock at least the time awake counts.
+        awake.max(u64::try_from(all).unwrap_or(0))
+    })
+}
+
 pub(crate) struct Assist {
     guard: Mutex<AssistGuard>,
     proposals: Mutex<Proposals>,
-    started: Instant,
+    clock: Clock,
     /// Something changed since the last [`Assist::view`].
     changed: AtomicBool,
 }
@@ -62,16 +78,20 @@ pub(crate) fn invalid(message: impl Into<String>) -> McpIpcError {
 
 impl Assist {
     pub(crate) fn new(enabled: bool) -> Self {
+        Self::with_clock(enabled, clock())
+    }
+
+    fn with_clock(enabled: bool, clock: Clock) -> Self {
         Self {
             guard: Mutex::new(AssistGuard::new(enabled)),
             proposals: Mutex::default(),
-            started: Instant::now(),
+            clock,
             changed: AtomicBool::new(true),
         }
     }
 
     fn now(&self) -> u64 {
-        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+        (self.clock)()
     }
 
     pub(crate) fn enabled(&self) -> bool {
@@ -207,8 +227,10 @@ impl Assist {
         self.changed.store(true, Ordering::Release);
         let open = |done: bool| if done { Ok(()) } else { Err(Refusal::Gone) };
         let read = |setting: &str| nightjar_desktop_config::assist::read(settings, setting);
-        let mut write = |values: &[(&'static str, Option<String>)]| {
-            save(nightjar_desktop_config::assist::with(settings, values)?)
+        let mut write = |steps: &[Step]| {
+            nightjar_desktop_config::assist::with(settings, steps)
+                .and_then(&mut save)
+                .map_err(Refusal::Failed)
         };
         match click {
             AssistClick::Allow(id) => open(lock(&self.guard).allow(id, now)),
@@ -334,8 +356,9 @@ fn names(launcher: &Launcher, pcs: &[Host]) -> Vec<String> {
     names
 }
 
-/// The log's last lines, or only those that report a problem.
-fn log_lines(text: &str, limit: usize, problems_only: bool) -> Vec<&str> {
+/// The log's last lines, or only those that report a problem. A quoted text is a name
+/// (a microphone, a file) that no list may know, so it goes.
+fn log_lines(text: &str, limit: usize, problems_only: bool) -> Vec<String> {
     let problem = |line: &&str| {
         let line = line.to_lowercase();
         ["error", "warn", "fail", "could not", "lost", "timed out"]
@@ -347,7 +370,29 @@ fn log_lines(text: &str, limit: usize, problems_only: bool) -> Vec<&str> {
         .filter(|line| !line.trim().is_empty())
         .filter(|line| !problems_only || problem(line))
         .collect();
-    lines.split_off(lines.len().saturating_sub(limit))
+    lines
+        .split_off(lines.len().saturating_sub(limit))
+        .into_iter()
+        .map(without_quotes)
+        .collect()
+}
+
+fn without_quotes(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let (mut quoted, mut escaped) = (false, false);
+    for c in line.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => {
+                quoted = !quoted;
+                out.push_str(if quoted { "\"[omitted]" } else { "\"" });
+            }
+            c if !quoted => out.push(c),
+            _ => {}
+        }
+    }
+    out
 }
 
 fn shorten(line: &mut Value) {

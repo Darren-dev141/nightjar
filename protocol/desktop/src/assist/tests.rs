@@ -170,6 +170,33 @@ fn the_view_is_new_after_a_change_and_once_a_second() {
 }
 
 #[test]
+fn an_hour_of_access_ends_after_an_hour_asleep() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
+
+    let time = Arc::new(AtomicU64::new(5));
+    let clock = time.clone();
+    let assist = Assist::with_clock(true, Box::new(move || clock.load(Ordering::Relaxed)));
+    assist.handle(&token(1), request(), &app).unwrap();
+    let id = pending(&assist).unwrap();
+    assist
+        .click(&AssistClick::Allow(id), &Settings::default(), |_| Ok(()))
+        .unwrap();
+    assert!(assist.handle(&token(1), AssistCall::Live, &app).is_ok());
+    time.fetch_add(60 * 60 * 1000, Ordering::Relaxed);
+    assert!(assist.handle(&token(1), AssistCall::Live, &app).is_err());
+}
+
+#[test]
+fn a_quoted_name_in_the_log_goes() {
+    let text = r#"records from "Kestrel's \"best\" AirPods", 48 kHz, then "open"#;
+    assert_eq!(
+        log_lines(text, 1, false),
+        [r#"records from "[omitted]", 48 kHz, then "[omitted]"#]
+    );
+}
+
+#[test]
 fn a_long_log_line_is_cut_between_characters() {
     let mut line = json!("ü".repeat(MAX_LINE_CHARS + 5));
     shorten(&mut line);

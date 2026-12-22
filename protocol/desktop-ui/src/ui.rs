@@ -103,8 +103,9 @@ pub mod tv_stream {
 pub(crate) use icons::Icon;
 use navigation::{destination_icon, page_area};
 pub use types::{
-    AssistClick, AssistView, Command, ConnectingView, DESTINATIONS, Dialog, GUIDES, HubConflictChoice, McpBridgeStatus,
-    Screen, UpdateCheckStatus, View, WakeAvailability, WakeRelayView, WakingView, assist_refusal,
+    AssistClick, AssistView, Command, ConnectingView, DESTINATIONS, Dialog, GUIDES,
+    HubConflictChoice, McpBridgeStatus, Screen, UpdateCheckStatus, View, WakeAvailability,
+    WakeRelayView, WakingView, assist_refusal,
 };
 
 pub struct Launcher {

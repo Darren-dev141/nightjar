@@ -82,8 +82,17 @@ impl std::fmt::Display for Refusal {
 
 /// The value a target has now, by setting.
 pub type Read<'a> = dyn Fn(&str) -> Option<String> + 'a;
-/// Saves `(setting, value)` pairs in one step.
-pub type Save<'a> = dyn FnMut(&[(&'static str, Option<String>)]) -> Result<(), String> + 'a;
+/// One setting on its way from the value the owner saw to the next one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub setting: &'static str,
+    /// What it must still be when it is saved; `None` is unset.
+    pub expected: Option<String>,
+    pub next: Option<String>,
+}
+/// Saves all of the steps or none. Under its own lock it compares `expected` once more
+/// and answers [`Refusal::Changed`] with the setting's key when somebody was faster.
+pub type Save<'a> = dyn FnMut(&[Step]) -> Result<(), Refusal> + 'a;
 
 #[derive(Default)]
 pub struct Proposals {
@@ -194,7 +203,7 @@ impl Proposals {
     ) -> Result<(), Refusal> {
         let proposal = self.find(id, from)?;
         let back = to == State::Undone;
-        let mut values = Vec::with_capacity(proposal.changes.len());
+        let mut steps = Vec::with_capacity(proposal.changes.len());
         for change in &proposal.changes {
             let (expected, next) = if back {
                 (&change.to, &change.from)
@@ -204,9 +213,22 @@ impl Proposals {
             if read(change.setting) != *expected {
                 return Err(Refusal::Changed(change.label.clone()));
             }
-            values.push((change.setting, next.clone()));
+            steps.push(Step {
+                setting: change.setting,
+                expected: expected.clone(),
+                next: next.clone(),
+            });
         }
-        save(&values).map_err(Refusal::Failed)?;
+        save(&steps).map_err(|refusal| match refusal {
+            Refusal::Changed(key) => Refusal::Changed(
+                proposal
+                    .changes
+                    .iter()
+                    .find(|change| change.setting == key)
+                    .map_or(key, |change| change.label.clone()),
+            ),
+            other => other,
+        })?;
         proposal.state = to;
         Ok(())
     }

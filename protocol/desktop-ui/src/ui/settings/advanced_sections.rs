@@ -121,7 +121,7 @@ pub(super) fn draw_advanced_sections(
             &["mcp_troubleshooting_enabled"],
             en("Let an AI assistant find stream problems"),
             en(
-                "An assistant on this device may ask to read stream measurements, settings, and the log without names or addresses. You allow each access for one hour, and settings change only when you apply a suggestion. Off by default.",
+                "An assistant on this device may ask to read stream measurements, settings, and the log, with the names and addresses Nightjar knows removed. You allow each access for one hour, and settings change only when you apply a suggestion. Off by default.",
             ),
             |ui, s| toggle(ui, &mut s.mcp_troubleshooting_enabled),
         );

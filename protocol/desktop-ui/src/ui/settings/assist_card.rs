@@ -1,6 +1,7 @@
 //! The AI troubleshooting card under its switch: who asks, who has access and for how long, and
 //! suggested settings to apply, decline or undo. What the assistant wrote stands in quotes.
 
+use rubylight_native_api::mcp_ipc::assist::AssistActivity;
 use rubylight_native_api::mcp_ipc::assist::proposals::{Proposal, State};
 
 use super::*;
@@ -19,6 +20,31 @@ fn state_name(state: State) -> &'static str {
         State::Undone => en("Undone"),
         State::Lapsed => en("Expired"),
     }
+}
+
+/// What the calls gave the assistant, each kind once and with how often, newest first.
+fn what_it_read(activity: &[AssistActivity]) -> Vec<String> {
+    let mut read: Vec<(&'static str, u32)> = Vec::new();
+    for call in activity.iter().filter(|call| call.ok) {
+        let what = match call.call {
+            "doctor" | "live" | "streams" => en("stream measurements"),
+            "logs" => en("the log"),
+            "settings" => en("the settings"),
+            "overview" => en("this device and its display"),
+            // Asking, and suggestions, stand above and below.
+            _ => continue,
+        };
+        match read.iter_mut().find(|(known, _)| *known == what) {
+            Some((_, times)) => *times += call.times,
+            None => read.push((what, call.times)),
+        }
+    }
+    read.into_iter()
+        .map(|(what, times)| match times {
+            1 => tr(what).to_owned(),
+            times => format!("{} ({times}×)", tr(what)),
+        })
+        .collect()
 }
 
 fn words(ui: &mut Ui, text: String, strong: bool) {
@@ -97,7 +123,7 @@ fn access(ui: &mut Ui, view: &AssistView, status: &McpBridgeStatus, commands: &m
         );
         words(
             ui,
-            tr(en("For one hour it could read stream measurements, settings, and the log without names or addresses. It cannot see the screen, type, click, or change a setting.")).to_owned(),
+            tr(en("For one hour it could read stream measurements, settings, and the log, with the names and addresses Nightjar knows removed. It usually sends what it reads to its provider. It cannot see the screen, type, click, or change a setting.")).to_owned(),
             false,
         );
         ui.horizontal_wrapped(|ui| {
@@ -118,15 +144,9 @@ fn access(ui: &mut Ui, view: &AssistView, status: &McpBridgeStatus, commands: &m
             ),
             true,
         );
-        if let Some(last) = access.activity.first() {
-            words(
-                ui,
-                trf(
-                    "Calls so far: {0}. The last was {1} s ago.",
-                    &[&access.activity.len(), &last.seconds_ago],
-                ),
-                false,
-            );
+        let read = what_it_read(&access.activity);
+        if !read.is_empty() {
+            words(ui, trf("Read so far: {}", &[&read.join(", ")]), false);
         }
         if quiet_button(ui, en("End access")).clicked() {
             commands.push(Command::Assist(AssistClick::End));

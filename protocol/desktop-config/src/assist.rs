@@ -7,7 +7,7 @@
 //! default. The settings are this app's own: a PC, game or profile with its own
 //! value keeps it, and a running stream keeps what it started with.
 
-use rubylight_native_api::mcp_ipc::assist::proposals::{Change, MAX_CHANGES};
+use rubylight_native_api::mcp_ipc::assist::proposals::{Change, MAX_CHANGES, Step};
 use rubylight_native_api::mcp_ipc::assist::{AssistChange, shown};
 use serde_json::{Value, json};
 
@@ -355,14 +355,16 @@ pub fn propose(
     Ok((list, reason))
 }
 
-/// `settings` with a proposal's values, all of them or none.
-pub fn with(
-    settings: &Settings,
-    values: &[(&'static str, Option<String>)],
-) -> Result<Settings, String> {
+/// `settings` with a proposal's values, all of them or none. The settings live on one
+/// thread, so nothing changes between the proposal's own check and this.
+pub fn with(settings: &Settings, steps: &[Step]) -> Result<Settings, String> {
     let mut next = settings.clone();
-    for (setting, value) in values {
-        restore(&mut next, setting, value.as_deref().unwrap_or_default())?;
+    for step in steps {
+        restore(
+            &mut next,
+            step.setting,
+            step.next.as_deref().unwrap_or_default(),
+        )?;
     }
     Ok(next)
 }

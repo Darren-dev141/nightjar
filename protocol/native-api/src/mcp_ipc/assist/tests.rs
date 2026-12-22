@@ -158,6 +158,23 @@ fn an_assistants_words_stay_one_short_plain_line() {
 }
 
 #[test]
+fn a_watch_is_one_entry_and_does_not_push_out_that_the_log_was_read() {
+    let mut guard = AssistGuard::new(true);
+    guard.note("logs", true, 0);
+    for second in 1..=60 {
+        guard.note("live", true, second * 1000);
+    }
+    guard.note("live", false, 61_000);
+    let list = guard.snapshot(62_000).activity;
+    let seen: Vec<_> = list.iter().map(|a| (a.call, a.ok, a.times)).collect();
+    assert_eq!(
+        seen,
+        [("live", false, 1), ("live", true, 60), ("logs", true, 1)]
+    );
+    assert_eq!(list[1].seconds_ago, 2);
+}
+
+#[test]
 fn the_activity_list_is_bounded_and_newest_first() {
     let mut guard = AssistGuard::new(true);
     for at in 0..MAX_ACTIVITY as u64 + 10 {

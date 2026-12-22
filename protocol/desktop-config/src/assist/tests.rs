@@ -14,9 +14,17 @@ fn one(settings: &Settings, setting: &str, value: &str) -> Result<Change, String
     propose(settings, &[change(setting, value)], "because").map(|(mut list, _)| list.remove(0))
 }
 
-fn values(change: &Change, back: bool) -> Vec<(&'static str, Option<String>)> {
-    let value = if back { &change.from } else { &change.to };
-    vec![(change.setting, value.clone())]
+fn step(change: &Change, back: bool) -> [Step; 1] {
+    let (expected, next) = if back {
+        (&change.to, &change.from)
+    } else {
+        (&change.from, &change.to)
+    };
+    [Step {
+        setting: change.setting,
+        expected: expected.clone(),
+        next: next.clone(),
+    }]
 }
 
 #[test]
@@ -77,10 +85,10 @@ fn a_change_applies_and_goes_back() {
         ("wifi_keepawake", "true"),
     ] {
         let change = one(&settings, setting, value).unwrap();
-        let next = with(&settings, &values(&change, false)).unwrap();
+        let next = with(&settings, &step(&change, false)).unwrap();
         assert_eq!(read(&next, setting).as_deref(), Some(value), "{setting}");
         assert_eq!(
-            with(&next, &values(&change, true)).unwrap(),
+            with(&next, &step(&change, true)).unwrap(),
             settings,
             "{setting}"
         );

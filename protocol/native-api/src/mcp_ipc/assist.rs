@@ -27,7 +27,7 @@ pub const PENDING_MS: u64 = 5 * 60 * 1000;
 pub const DENIED_MS: u64 = 60 * 1000;
 /// Calls an assistant may make in one second.
 pub const CALLS_PER_SECOND: usize = 5;
-/// Calls kept for the owner to read.
+/// Calls kept for the owner to read; the same call again and again counts as one.
 pub const MAX_ACTIVITY: usize = 50;
 /// Hex characters of an [`AssistToken`]: 256 bits.
 pub const TOKEN_CHARS: usize = 64;
@@ -163,9 +163,12 @@ pub struct AssistStatus {
 /// One call, for the owner's activity list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AssistActivity {
+    /// When it was last made.
     pub seconds_ago: u64,
     pub call: &'static str,
     pub ok: bool,
+    /// How often in a row.
+    pub times: u32,
 }
 
 /// A request waiting for the owner.
@@ -212,6 +215,13 @@ struct Grant {
     until_ms: u64,
 }
 
+struct Noted {
+    last_ms: u64,
+    call: &'static str,
+    ok: bool,
+    times: u32,
+}
+
 /// The owner's consent: off, or on and then allowed for one token at a time.
 #[derive(Default)]
 pub struct AssistGuard {
@@ -221,7 +231,7 @@ pub struct AssistGuard {
     denied_until_ms: u64,
     requests: u64,
     calls_ms: VecDeque<u64>,
-    activity: VecDeque<(u64, &'static str, bool)>,
+    activity: VecDeque<Noted>,
 }
 
 impl AssistGuard {
@@ -372,10 +382,24 @@ impl AssistGuard {
 
     /// Lists a call for the owner.
     pub fn note(&mut self, call: &'static str, ok: bool, now_ms: u64) {
+        // A watch asks every second; it must not push out that the log was read.
+        if let Some(last) = self.activity.back_mut()
+            && last.call == call
+            && last.ok == ok
+        {
+            last.last_ms = now_ms;
+            last.times = last.times.saturating_add(1);
+            return;
+        }
         if self.activity.len() == MAX_ACTIVITY {
             self.activity.pop_front();
         }
-        self.activity.push_back((now_ms, call, ok));
+        self.activity.push_back(Noted {
+            last_ms: now_ms,
+            call,
+            ok,
+            times: 1,
+        });
     }
 
     /// The owner allows request `id`. False when that request is gone, so a late
@@ -440,10 +464,11 @@ impl AssistGuard {
                 .activity
                 .iter()
                 .rev()
-                .map(|(at, call, ok)| AssistActivity {
-                    seconds_ago: now_ms.saturating_sub(*at) / 1000,
-                    call,
-                    ok: *ok,
+                .map(|noted| AssistActivity {
+                    seconds_ago: now_ms.saturating_sub(noted.last_ms) / 1000,
+                    call: noted.call,
+                    ok: noted.ok,
+                    times: noted.times,
                 })
                 .collect(),
         }
