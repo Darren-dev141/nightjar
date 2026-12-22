@@ -104,6 +104,7 @@ fn refresh_grid_computes_quarter_lead_and_half_slack() {
 /// Balanced at the display's own rate: a picture goes out the deadline plus the lead before the
 /// refresh the clock picked for it (the clock sees it ready the deadline later), never before it is
 /// ready, and every refresh gets one.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
 fn balanced_gives_each_picture_a_refresh_by_the_pcs_clock() {
     let interval = 8_333;
@@ -156,7 +157,8 @@ fn balanced_gives_each_picture_a_refresh_by_the_pcs_clock() {
     assert!(pacer.skips_instead_of_waiting(120.0));
 }
 
-/// Only Balanced at V-Sync and the display's own rate has the grid, and not under KMS.
+/// Only Balanced at V-Sync and the display's own rate has the grid, and not under KMS or on Apple's
+/// displays, which the tests around this one leave out.
 #[test]
 fn only_balanced_at_the_displays_own_rate_uses_the_grid() {
     let grid = |mode, interval_us, pacing, fps| {
@@ -165,9 +167,13 @@ fn only_balanced_at_the_displays_own_rate_uses_the_grid() {
             .host_grid()
     };
     let balanced = FramePacing::Balanced;
-    assert!(grid(PacingMode::Vsync, 16_667, balanced, 60));
-    assert!(grid(PacingMode::Vsync, 16_683, balanced, 60), "59.94 Hz");
-    assert!(grid(PacingMode::Vsync, 11_125, balanced, 90), "89.89 Hz");
+    for (interval_us, fps) in [(16_667, 60), (16_683, 60), (11_125, 90)] {
+        assert_eq!(
+            grid(PacingMode::Vsync, interval_us, balanced, fps),
+            !cfg!(target_vendor = "apple"),
+            "{fps} fps on {interval_us} us"
+        );
+    }
     for (interval_us, fps) in [(16_667, 50), (13_333, 60), (8_333, 60)] {
         assert!(
             !grid(PacingMode::Vsync, interval_us, balanced, fps),
@@ -196,6 +202,7 @@ fn only_balanced_at_the_displays_own_rate_uses_the_grid() {
 
 /// A display that has told no refresh yet, or none for a second, gets each picture at once, and so
 /// does one with no cadence to keep.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
 fn balanced_shows_a_picture_at_once_without_a_refresh_or_a_cadence() {
     let mut pacer =
@@ -231,6 +238,7 @@ fn balanced_shows_a_picture_at_once_without_a_refresh_or_a_cadence() {
 
 /// A Balanced VRR stream that the display check turns to V-Sync learns its delay on the grid from
 /// the start, and learns Real VRR's again when the check brings VRR back.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
 fn balanced_starts_its_delay_again_between_vrr_and_the_grid() {
     let interval = 8_333;
@@ -284,6 +292,7 @@ fn balanced_starts_its_delay_again_between_vrr_and_the_grid() {
 }
 
 /// The tighter values of a wired link are for VRR.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
 fn balanceds_grid_gives_late_pictures_the_most_room_on_every_link() {
     let mut pacer =
@@ -299,6 +308,7 @@ fn balanceds_grid_gives_late_pictures_the_most_room_on_every_link() {
 }
 
 /// A steering PC aims pictures on the grid at the time they go out, not at the deadline.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
 fn the_phase_lock_aims_at_the_time_a_picture_on_the_grid_goes_out() {
     let mut pacer =

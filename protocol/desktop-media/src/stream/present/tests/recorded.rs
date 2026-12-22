@@ -351,6 +351,7 @@ fn lowest_latency_is_what_it_was_before_balanced_changed() {
 
 /// In a composed window Balanced has at most two thirds of Lowest latency's badly timed pictures and
 /// takes at most 1.5 ms longer.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
 fn balanced_is_evener_than_lowest_latency_and_hardly_slower() {
     for (fps, needs_us) in [(60, 5_200), (120, 4_500)] {
