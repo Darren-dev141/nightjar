@@ -204,6 +204,8 @@ pub struct Running {
     pub one_byte_commands: bool,
     /// What an automatic reconnect that brought this stream back left of the retry budget.
     pub recovery: Option<Backoff>,
+    /// The game runs in another Steam account than this TV's, in the PC's words.
+    pub steam_account_kept: Option<String>,
 }
 
 /// The session's clock, which the retry budget outlives streams on.
@@ -1104,7 +1106,7 @@ fn connect(
             .app_version
             .clone()
             .unwrap_or_else(|| "7.1.431.-1".into()),
-        rtsp_session_url: launched.rtsp_session_url,
+        rtsp_session_url: launched.rtsp_session_url.clone(),
         server_codec_mode_support: if scm != 0 { scm } else { SCM_H264 },
     };
     let shared = MediaShared::new(audio, hdr);
@@ -1162,6 +1164,12 @@ fn connect(
     let one_byte_commands = info.capabilities.one_byte_server_commands();
     Ok(Running {
         session_id,
+        steam_account_kept: launched
+            .warning
+            .filter(|warning| {
+                warning.code == nightjar_core::http::launch_warning::STEAM_ACCOUNT_KEPT
+            })
+            .and_then(|warning| warning.message),
         session,
         uuid: request.uuid.clone(),
         app_name: request.app.name.clone(),

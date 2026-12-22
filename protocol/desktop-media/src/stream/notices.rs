@@ -52,7 +52,11 @@ impl Streaming {
                         // One surface per warning: the Control Center line only, no toast beside
                         // it. The protocol carries no severity and the two known codes are
                         // continuations, not failures, so there is no known-severe set to toast
-                        // for; a severity field would be a separate protocol decision.
+                        // for; a severity field would be a separate protocol decision. Another
+                        // Steam account is the exception: it decides whose saves the game opens.
+                        if warning.code == nightjar_core::http::launch_warning::STEAM_ACCOUNT_KEPT {
+                            self.show_toast(text.clone());
+                        }
                         self.launch_notice = Some(text);
                     }
                 }
