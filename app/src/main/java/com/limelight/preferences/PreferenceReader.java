@@ -43,10 +43,17 @@ final class PreferenceReader {
         return layerInput(context, main, hostUuid, appUuid, null, appId);
     }
 
+    /**
+     * The profile every stream of this process uses, whatever its screen or network; null for the usual
+     * rules. Only a split screen side sets it: its process streams that side alone, with the profile
+     * picked for it.
+     */
+    static volatile String pinnedProfile;
+
     static StreamLayers.Input layerInput(Context context, PreferenceConfiguration main, String hostUuid,
                                          String appUuid, String stableId, int appId) {
         StreamLayers.Input input = new StreamLayers.Input();
-        input.profiles = StreamProfiles.load(context);
+        input.profiles = StreamProfiles.load(context).pinned(pinnedProfile);
         input.pcValues = HostStreamProfile.raw(context, hostUuid);
         input.gameValues = AppStreamSettings.raw(context, hostUuid, appUuid, stableId, appId);
         input.mobileLimitKbps = main.mobileBitrateLimit;

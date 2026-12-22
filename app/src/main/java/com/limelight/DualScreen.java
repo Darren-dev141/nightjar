@@ -70,11 +70,12 @@ final class DualScreen {
     /**
      * Saves a change a stream made to its settings, unless the stream is the second screen's: its process
      * holds the settings as they were when it started, so a write from it would undo whatever the first
-     * screen changed since. The second screen keeps its change in memory for its own stream. Every
+     * screen changed since. The second screen keeps its change in memory for its own stream. The
+     * same goes for a split screen side ({@link SplitScreen}), whose process is its own too. Every
      * settings write from a stream goes through here. Returns whether the change was saved.
      */
     static boolean saveSettings(SharedPreferences prefs, Intent intent, SettingsChange change) {
-        if (isSecond(intent)) {
+        if (isSecond(intent) || SplitScreen.isSide(intent)) {
             return false;
         }
         SharedPreferences.Editor editor = prefs.edit();

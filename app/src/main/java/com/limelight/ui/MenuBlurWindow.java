@@ -142,6 +142,7 @@ final class MenuBlurWindow {
         }
         // Register the WindowManager listener only after show() succeeds so a BadTokenException never leaks it (T9-12).
         window.setOnDismissListener(d -> close());
+        StreamWindow.stand(w, owner);
         window.show();
         observedApp = owner.getApplication();
         if (observedApp != null) {

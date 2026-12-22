@@ -287,6 +287,30 @@ final class ActionSheetRows {
         group.setDividerPadding(Math.round(16 * density));
     }
 
+    /** A switch in a row group, as Settings has one: its name at the start, the switch at the end, the whole row one target. */
+    static com.google.android.material.materialswitch.MaterialSwitch addSwitchRow(Context context, LinearLayout group,
+                                                                                 CharSequence label, boolean checked) {
+        android.content.res.Resources res = context.getResources();
+        com.google.android.material.materialswitch.MaterialSwitch row =
+                new com.google.android.material.materialswitch.MaterialSwitch(context);
+        row.setText(label);
+        row.setTextAppearance(R.style.TextAppearance_Nightjar_Label);
+        if (!ControlCenterCards.television(context)) row.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        row.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0));
+        row.setMaxLines(2);
+        row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.setMinimumHeight(res.getDimensionPixelSize(R.dimen.stream_menu_row_height));
+        int inset = Math.round(res.getDisplayMetrics().density * 16);
+        row.setPaddingRelative(inset, 0, inset, 0);
+        row.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.ROW, res.getDimension(R.dimen.nj_radius_control)));
+        row.setTrackTintList(androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.settings_switch_track));
+        row.setThumbTintList(androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.settings_switch_thumb));
+        row.setTrackDecorationTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
+        row.setChecked(checked);
+        group.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
     static TextView addSliderRow(Context context, LinearLayout group, CharSequence label, CharSequence value,
                                  StepSlider slider, int spacing) {
         android.content.res.Resources res = context.getResources();

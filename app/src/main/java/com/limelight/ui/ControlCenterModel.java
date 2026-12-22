@@ -25,16 +25,16 @@ public final class ControlCenterModel {
 
     /** The modules, by the policy's keys, in rail order. */
     public static final String QUICK = "quick", PICTURE = "picture", AUDIO = "audio", CLIPS = "clips", PC = "pc",
-            CONTROLLER = "controller", GUESTS = "guests", POWER = "power";
+            CONTROLLER = "controller", GUESTS = "guests", POWER = "power", SPLIT = "split";
     public static final List<String> MODULES = Collections.unmodifiableList(java.util.Arrays.asList(
-            QUICK, PICTURE, AUDIO, CLIPS, PC, CONTROLLER, GUESTS, POWER));
+            QUICK, PICTURE, AUDIO, CLIPS, PC, CONTROLLER, GUESTS, POWER, SPLIT));
 
-    /** Focused 4-tab top-level drawer keys matching {@code control_center::DrawerTab}. */
+    /** top-level drawer keys matching {@code control_center::DrawerTab}. */
     public static final String CONTROLS_PC = "controls_pc";
     public static final List<String> TABS = Collections.unmodifiableList(java.util.Arrays.asList(
-            QUICK, PICTURE, AUDIO, CONTROLS_PC));
+            QUICK, PICTURE, AUDIO, CONTROLS_PC, SPLIT));
 
-    /** Maps any 8-module key (or an existing tab key) onto its focused 4-tab drawer tab key. */
+    /** Maps any module key (or an existing tab key) onto its drawer tab key. */
     public static String tabOfModule(String module) {
         if (module == null) return QUICK;
         switch (module) {
@@ -51,15 +51,18 @@ public final class ControlCenterModel {
             case GUESTS:
             case POWER:
                 return CONTROLS_PC;
+            case SPLIT:
+                return SPLIT;
             default:
                 return QUICK;
         }
     }
 
-    /** Constituent 8-module keys folded into {@code tab}, in presentation order. */
+    /** Constituent module keys folded into {@code tab}, in presentation order. */
     public static List<String> modulesOfTab(String tab) {
         if (PICTURE.equals(tab)) return Collections.singletonList(PICTURE);
         if (AUDIO.equals(tab)) return Collections.singletonList(AUDIO);
+        if (SPLIT.equals(tab)) return Collections.singletonList(SPLIT);
         if (CONTROLS_PC.equals(tab)) {
             return Collections.unmodifiableList(java.util.Arrays.asList(CONTROLLER, PC, GUESTS, POWER));
         }
@@ -117,7 +120,7 @@ public final class ControlCenterModel {
             this.buttons = Collections.unmodifiableMap(buttons);
         }
 
-        /** The page of a module or merged 4-tab drawer tab, or null when nothing is shown for it. */
+        /** The page of a module or merged drawer tab, or null when nothing is shown for it. */
         public Page page(String module) {
             for (Page page : pages) if (page.module.equals(module)) return page;
             if (CONTROLS_PC.equals(module)) {
@@ -140,7 +143,7 @@ public final class ControlCenterModel {
             return null;
         }
 
-        /** Focused 4-tab drawer tabs that have at least one non-empty constituent page, in tab order. */
+        /** drawer tabs that have at least one non-empty constituent page, in tab order. */
         public List<String> tabs() {
             if (cachedTabs != null) return cachedTabs;
             List<String> shown = new ArrayList<>();
@@ -158,7 +161,7 @@ public final class ControlCenterModel {
             return cachedTabs;
         }
 
-        /** The focused 4-tab drawer tab holding tile {@code id}, or null for footer actions. */
+        /** The drawer tab holding tile {@code id}, or null for footer actions. */
         public String tabOf(String id) {
             String module = moduleOf(id);
             return module == null ? null : tabOfModule(module);
@@ -178,7 +181,7 @@ public final class ControlCenterModel {
         }
 
         /**
-         * Steps along the focused 4-tab drawer from {@code from}, stopping at both ends.
+         * Steps along the drawer from {@code from}, stopping at both ends.
          * Computed locally over {@link #tabs()} (which mirrors {@code control_center::Dock::step_tab})
          * without re-serializing the dock request across JNI on every bumper press.
          */

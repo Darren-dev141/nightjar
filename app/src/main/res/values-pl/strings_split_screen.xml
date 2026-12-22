@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="split_screen">Podzielony ekran</string>
+    <string name="split_screen_summary">Dwie gry z dwóch komputerów na jednym ekranie. Każda strona przesyła połowę wybranej tu rozdzielczości i część przepływności.</string>
+    <string name="split_screen_add_help">Graj w grę z drugiego komputera obok tej: ten strumień zachowuje swoją połowę.</string>
+    <string name="split_screen_needs_two">Podzielony ekran wymaga dwóch sparowanych komputerów. Najpierw sparuj kolejny komputer.</string>
+    <string name="split_screen_needs_another">Podzielony ekran wymaga kolejnego sparowanego komputera.</string>
+    <string name="split_screen_unavailable">To urządzenie nie może pokazać dwóch strumieni obok siebie.</string>
+    <string name="split_screen_failed">Nie udało się uruchomić podzielonego ekranu</string>
+    <string name="split_screen_left">Lewa</string>
+    <string name="split_screen_right">Prawa</string>
+    <string name="split_screen_top">Góra</string>
+    <string name="split_screen_bottom">Dół</string>
+    <string name="split_screen_side_by_side">Obok siebie</string>
+    <string name="split_screen_top_bottom">Góra i dół</string>
+    <string name="split_screen_layout_help">Obok siebie dzieli ekran pionowo na pół; góra i dół dzieli go poziomo.</string>
+    <string name="split_screen_resolution_own">Własna ekranu (%1$d×%2$d)</string>
+    <string name="split_screen_resolution_help">Całego ekranu: każda strona przesyła jej połowę.</string>
+    <string name="split_screen_share">Podział przepływności</string>
+    <string name="split_screen_pick_pc">Wybierz komputer</string>
+    <string name="split_screen_pick_game">Wybierz grę</string>
+    <string name="split_screen_pc_help">Komputer, z którego przesyła ta strona.</string>
+    <string name="split_screen_game_help">Gra tej strony; jeśli już działa, zostanie wznowiona.</string>
+    <string name="split_screen_reading_games">Wczytywanie gier komputera…</string>
+    <string name="split_screen_profile_usual">Używany profil</string>
+    <string name="split_screen_profile_help">Ustawienia, z którymi strumieniuje ta strona, także jej liczba klatek, do wszystkiego poza rozdzielczością i przepływnością.</string>
+    <string name="split_screen_sound_output">Wyjście dźwięku</string>
+    <string name="split_screen_sound_output_help">Gdzie gra dźwięk tej strony.</string>
+    <string name="split_screen_microphone_help">Który mikrofon słyszy komputer tej strony.</string>
+    <string name="split_screen_start">Uruchom podzielony ekran</string>
+    <string name="split_screen_pick_both">Wybierz komputer i grę dla obu stron.</string>
+    <string name="split_screen_same_pc">Wybierz dwa różne komputery: komputer przesyła na to urządzenie jedną grę naraz.</string>
+    <string name="split_screen_who_plays_where">Kto gra gdzie</string>
+    <string name="split_screen_selector_help">Wybierz kontroler albo klawiaturę i mysz, aby przenieść je na drugą stronę.</string>
+    <string name="split_screen_keyboard_mouse">Klawiatura i mysz</string>
+    <string name="split_screen_to_side_by_side">Przełącz na obok siebie</string>
+    <string name="split_screen_to_top_bottom">Przełącz na górę i dół</string>
+    <string name="split_screen_end_side">Zakończ tę stronę</string>
+</resources>

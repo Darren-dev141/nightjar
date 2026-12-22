@@ -1,5 +1,5 @@
 /**
- * Focused 4-pill horizontal top tab bar ({@code Quick | Picture | Audio | Controls & PC}) for the
+ * Focused horizontal top tab bar ({@code Quick | Picture | Audio | Controls & PC | Split screen}) for the
  * in-stream Control Center ({@link ControlCenterDock}), replacing the narrow vertical 8-icon rail
  * across Phone, Fold, Handheld, and 10-ft TV form factors. Switchable via tap, D-pad left/right,
  * horizontal swipe, {@code LB}/{@code RB}, and {@code LT}/{@code RT}.
@@ -224,7 +224,7 @@ final class ControlCenterTabs {
                 }
             });
             // WRAP_CONTENT + weight gives every tab its full natural label width first (zero German/TV clipping)
-            // and distributes leftover track width evenly across the 4 pills.
+            // and distributes leftover track width evenly across the pills.
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) lp.setMarginStart(gap);

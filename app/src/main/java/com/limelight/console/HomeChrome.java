@@ -229,7 +229,7 @@ final class HomeChrome {
                     items.getChildAt(i).setNextFocusDownId(R.id.console_list);
                 }
             }
-            for (int id : new int[] {R.id.home_pc, R.id.console_view, R.id.home_search}) {
+            for (int id : new int[] {R.id.home_split, R.id.home_pc, R.id.console_view, R.id.home_search}) {
                 View v = activity.findViewById(id);
                 if (v != null) v.setNextFocusDownId(R.id.console_list);
             }
@@ -267,6 +267,11 @@ final class HomeChrome {
         ((ViewGroup) pc.getParent()).removeView(pc);
         items.addView(pc, 1, new LinearLayout.LayoutParams(0, target, 1));
         if (pc.getVisibility() == View.GONE) pc.setVisibility(View.INVISIBLE);
+        // Beside the PCs' selector, as in the top row of a wider screen.
+        com.limelight.ui.GlassSurface split = activity.findViewById(R.id.home_split);
+        ((ViewGroup) split.getParent()).removeView(split);
+        items.addView(split, 2, new LinearLayout.LayoutParams(target, target));
+        split.setPlain(true);
         items.setPlain(true);
         items.getLayoutParams().width = ViewGroup.LayoutParams.MATCH_PARENT;
         for (int id : new int[]{R.id.shell_pcs, R.id.shell_settings}) {
@@ -588,6 +593,49 @@ final class HomeChrome {
                 banner.setTranslationY(hints.getVisibility() == View.VISIBLE ? -(hints.getHeight() + gap) : 0));
     }
 
+    private boolean hintsFollowRow;
+    private int hintsFoot;
+
+    /**
+     * A handheld's hints keep to the space between the tabs and the first control after them, which a long PC name and split
+     * screen's button narrow. Where they do not fit there, they stand at the foot on a chip over the art, as a phone's do.
+     */
+    private void keepHintsInRow() {
+        if (hintsFollowRow) return;
+        hintsFollowRow = true;
+        View hints = activity.findViewById(R.id.home_hints);
+        hints.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            View tabs = activity.findViewById(R.id.shell_bar_items);
+            if (hints.getVisibility() != View.VISIBLE || tabs == null || !tabs.isShown()) return;
+            View after = null;
+            for (int id : new int[] {R.id.home_split, R.id.home_pc, R.id.console_view, R.id.home_search}) {
+                View control = activity.findViewById(id);
+                if (after == null && control != null && control.isShown()) after = control;
+            }
+            boolean rtl = hints.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            View parent = (View) hints.getParent();
+            int from = after == null || !rtl ? leftIn(parent, tabs) + tabs.getWidth() : leftIn(parent, after) + after.getWidth();
+            int to = rtl ? leftIn(parent, tabs) : after == null ? parent.getWidth() : leftIn(parent, after);
+            int room = to - from;
+            boolean fits = hints.getWidth() <= room;
+            int left = hints.getLeft();
+            float x = fits ? Math.max(from, Math.min(left, to - hints.getWidth())) - left : 0;
+            float y = fits ? 0 : parent.getHeight() - hintsFoot - hints.getHeight() - hints.getTop();
+            if (hints.getTranslationX() != x) hints.setTranslationX(x);
+            if (hints.getTranslationY() != y) hints.setTranslationY(y);
+            if ((hints.getBackground() == null) != fits) hints.setBackgroundResource(fits ? 0 : R.drawable.glass_chip_over_art);
+        });
+    }
+
+    // Where a view's left edge is in one of the views that hold it, with every translation between them.
+    private static int leftIn(View root, View view) {
+        int[] at = new int[2];
+        int[] origin = new int[2];
+        view.getLocationInWindow(at);
+        root.getLocationInWindow(origin);
+        return at[0] - origin[0];
+    }
+
     /** On a handheld the hints sit in the top row's open middle; on a phone just above the tab bar, on a chip over the art. */
     private void placeHints(int rowTop, int capsule, int bottom, boolean handheld) {
         android.content.res.Resources res = activity.getResources();
@@ -597,6 +645,8 @@ final class HomeChrome {
         if (handheld) {
             params.height = capsule;
             params.topMargin = rowTop;
+            hintsFoot = bottom + res.getDimensionPixelSize(R.dimen.space_s);
+            keepHintsInRow();
         } else {
             params.bottomMargin = bottom + res.getDimensionPixelSize(R.dimen.space_s) + res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height)
                     + res.getDimensionPixelSize(R.dimen.space_s);

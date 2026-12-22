@@ -319,7 +319,8 @@ final class StreamMenuModulePage {
         List<Entry> below = new ArrayList<>();
         for (String id : page.rows) {
             Entry entry = StreamMenuCatalog.find(offered, id);
-            if (entry == null) continue;
+            // On a side of a split screen the tab has its choices themselves (addSplit).
+            if (entry == null || (entry.item == Item.SPLIT_SCREEN && o.split != null)) continue;
             if (entry.section == Section.QUICK && entry.checked != null) {
                 TileGrid.Tile card = card(entry, activity.getString(entry.label), entry.checked, null, capsShown);
                 grid.addView(card);
@@ -405,6 +406,7 @@ final class StreamMenuModulePage {
             hostUpdateBanner.setOnClickListener(pressed -> host.choose(updateEntry));
         }
         addStatus(page, o, offered, status, labels);
+        if (ControlCenterModel.SPLIT.equals(page.module) && o.split != null) addSplit(o.split);
         if (ControlCenterModel.PICTURE.equals(page.module) && o.encoderLoad != null) {
             encoderLoad = view.addNotice(R.drawable.ic_speed, activity.getString(R.string.hardware_gpu_encoder, o.encoderLoad));
         }
@@ -452,6 +454,34 @@ final class StreamMenuModulePage {
                 presetRow.setOnClickListener(pressed -> o.padPresetSwitch.run());
             }
         }
+    }
+
+    /** The split screen tab on a split side, as desktop Nightjar's: who plays where, the bitrate share, the side's end. */
+    private void addSplit(StreamMenu.Split split) {
+        splitRow(StreamMenuCatalog.action(Section.HOST, Item.SPLIT_SELECTOR, R.string.split_screen_who_plays_where,
+                R.drawable.ic_gamepad), view.addAction(view.addRowGroup(), R.drawable.ic_gamepad,
+                activity.getString(R.string.split_screen_who_plays_where)));
+        StepSlider slider = com.limelight.SplitScreenSetup.shareSlider(context, split.share);
+        slider.setPositionText(position -> split.shareText.apply(com.limelight.SplitScreenSetup.shareAt(position)));
+        slider.setContentDescription(activity.getString(R.string.split_screen_share));
+        TextView shown = view.addSliderCard(activity.getString(R.string.split_screen_share), split.shareText.apply(split.share), slider);
+        slider.setOnPositionChangeListener((bar, position) -> {
+            int share = com.limelight.SplitScreenSetup.shareAt(position);
+            shown.setText(split.shareText.apply(share));
+            split.shareChange.accept(share);
+        });
+        if (split.layoutLabel != 0) {
+            splitRow(StreamMenuCatalog.action(Section.HOST, Item.SPLIT_LAYOUT, split.layoutLabel, R.drawable.ic_split_screen),
+                    view.addAction(view.addRowGroup(), R.drawable.ic_split_screen, activity.getString(split.layoutLabel)));
+        }
+        splitRow(StreamMenuCatalog.action(Section.HOST, Item.SPLIT_END, R.string.split_screen_end_side, R.drawable.ic_stop),
+                view.addDestructiveAction(R.drawable.ic_stop, activity.getString(R.string.split_screen_end_side)));
+    }
+
+    private void splitRow(Entry entry, MaterialButton row) {
+        host.put(entry, row);
+        cellsById.put(StreamMenuCatalog.id(entry.item), row);
+        row.setOnClickListener(pressed -> host.choose(entry));
     }
 
     private static boolean hasRuntimeBitrate(List<Entry> offered, Options o) {

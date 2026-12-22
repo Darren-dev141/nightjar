@@ -40,6 +40,7 @@ final class ControlCenterCards {
             case ControlCenterModel.PC: return R.drawable.ic_computer;
             case ControlCenterModel.CONTROLLER:
             case ControlCenterModel.CONTROLS_PC: return R.drawable.ic_gamepad;
+            case ControlCenterModel.SPLIT: return R.drawable.ic_split_screen;
             case ControlCenterModel.GUESTS: return R.drawable.ic_guests;
             case ControlCenterModel.POWER: return R.drawable.ic_power;
             default: return R.drawable.ic_glass_grid;
@@ -58,6 +59,7 @@ final class ControlCenterCards {
             case ControlCenterModel.GUESTS: return R.string.control_center_guests;
             case ControlCenterModel.POWER: return R.string.control_center_power;
             case ControlCenterModel.CONTROLS_PC: return R.string.control_center_controls_pc;
+            case ControlCenterModel.SPLIT: return R.string.split_screen;
             default: return 0;
         }
     }

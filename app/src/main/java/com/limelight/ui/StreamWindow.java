@@ -20,6 +20,25 @@ public interface StreamWindow {
      */
     boolean isWindowedStream();
 
+    /**
+     * The window this stream's dialogs stand on instead of its own, or null: a split screen side's own windows end at
+     * its half, so its dialogs stand on a screen over both, and take their shape from that.
+     */
+    default android.view.Window dialogWindow() {
+        return null;
+    }
+
+    /** {@link #dialogWindow} of a stream's activity; null for its own window, and for any other activity. */
+    static android.view.Window dialogWindow(android.app.Activity owner) {
+        return owner instanceof StreamWindow ? ((StreamWindow) owner).dialogWindow() : null;
+    }
+
+    /** Has a dialog's window, not shown yet, stand where {@code owner}'s dialogs do ({@link #dialogWindow}). */
+    static void stand(android.view.Window window, android.app.Activity owner) {
+        android.view.Window over = dialogWindow(owner);
+        if (over != null && window != null) window.getAttributes().token = over.getAttributes().token;
+    }
+
     /** Called when Safe Fit / cutout / hinge padding changes on the stream's root frame. */
     default void onSafeAreaChanged(int left, int top, int right, int bottom) {
     }

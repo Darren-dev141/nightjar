@@ -37,7 +37,7 @@ public final class HomeViewSheet {
         button.setOnClickListener(v -> onOpen.run());
         GlassForm form = GlassForm.of(activity);
         if (form != GlassForm.PHONE) {
-            ShellBar.linkTopRow(activity, R.id.home_pc, R.id.console_view, R.id.home_search);
+            ShellBar.linkTopRow(activity, R.id.home_split, R.id.home_pc, R.id.console_view, R.id.home_search);
             return;
         }
         button.setNextFocusLeftId(R.id.shell_home);

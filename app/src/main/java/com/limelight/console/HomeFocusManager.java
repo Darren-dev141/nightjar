@@ -170,7 +170,7 @@ final class HomeFocusManager {
         rows.setRowFocus(shelves);
         shelves.setAboveHero(from -> activity.findViewById(R.id.home_destinations).isShown()
                 ? activity.findViewById(R.id.home_games)
-                : ShellBar.nearestInTopRow(activity, from, R.id.home_pc, R.id.console_view, R.id.home_search));
+                : ShellBar.nearestInTopRow(activity, from, R.id.home_split, R.id.home_pc, R.id.console_view, R.id.home_search));
         list.setLayoutManager(rows);
         list.setItemAnimator(null);
         list.setItemViewCacheSize(2);

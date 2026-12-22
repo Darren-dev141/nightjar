@@ -778,6 +778,9 @@ final class GameVideoOutput {
     private static final double PANEL_SHAPE_TOLERANCE = 0.005;
 
     boolean isWindowedStream() {
+        // A split screen side reports multi-window mode, but it is half of a full-screen task: a stream
+        // like any other, with the system bars hidden.
+        if (SplitScreen.isSide(game.getIntent())) return false;
         return game.isInMultiWindowMode() && !game.windowCoversDisplay();
     }
 

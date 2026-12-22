@@ -220,6 +220,11 @@ public final class ActionSheet extends BottomSheetDialog {
         back.setVisibility(handler != null ? android.view.View.VISIBLE : android.view.View.GONE);
     }
 
+    /** Back from a page shown with {@link #showActionPage}, as Back would; nothing on the first page. */
+    public void goBack() {
+        if (backHandler != null) backHandler.run();
+    }
+
     /** The game's cover beside a panel's title; null for none. */
     public void setCover(android.graphics.Bitmap art) {
         if (cover == null) return;
@@ -269,6 +274,7 @@ public final class ActionSheet extends BottomSheetDialog {
                 attachBlurPreDraw();
             }
         }
+        StreamWindow.stand(getWindow(), owner);
         try {
             super.show();
         } catch (RuntimeException e) {
@@ -453,6 +459,12 @@ public final class ActionSheet extends BottomSheetDialog {
         row.setHotkey(hotkey, capsShown);
         group.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return row;
+    }
+
+    /** A switch in {@link #addRowGroup}, as Settings has one. A click flips {@code isChecked()} before its listener runs. */
+    public com.google.android.material.materialswitch.MaterialSwitch addSwitchRow(LinearLayout group, CharSequence label,
+                                                                                 boolean checked) {
+        return ActionSheetRows.addSwitchRow(getContext(), group, label, checked);
     }
 
     /**
@@ -644,7 +656,10 @@ public final class ActionSheet extends BottomSheetDialog {
      */
     public static void keepSystemBarsHidden(android.app.Dialog dialog, android.app.Activity owner) {
         android.view.Window window = dialog.getWindow();
-        if (window == null || !hidesSystemBars(ViewCompat.getRootWindowInsets(owner.getWindow().getDecorView()))) return;
+        // Over a whole split screen the stream's own window says nothing of the bars yet; it never shows them.
+        boolean overBoth = StreamWindow.dialogWindow(owner) != null;
+        if (window == null || !overBoth
+                && !hidesSystemBars(ViewCompat.getRootWindowInsets(owner.getWindow().getDecorView()))) return;
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
         controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         controller.hide(WindowInsetsCompat.Type.systemBars());

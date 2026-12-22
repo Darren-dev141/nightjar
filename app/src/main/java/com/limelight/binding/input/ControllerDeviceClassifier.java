@@ -112,6 +112,14 @@ final class ControllerDeviceClassifier {
      * stick or NES-style pad with only a hat and face buttons has no X/Y sticks and still counts;
      * a TV remote that advertises {@code SOURCE_GAMEPAD} without face buttons does not.
      */
+    /**
+     * Whether a device is a player's pad: a gamepad with sticks, or an external one without. Built-in or
+     * virtual devices that merely advertise gamepad keys (#29, #30) are not, until they send gamepad input.
+     */
+    static boolean isPlayerPad(InputDevice device) {
+        return device != null && isGamepadDevice(device) && (hasJoystickAxes(device) || isExternal(device));
+    }
+
     static boolean isGamepadDevice(InputDevice device) {
         return device != null && (hasJoystickAxes(device) || hasRealGamepadButtons(device));
     }
@@ -217,7 +225,8 @@ final class ControllerDeviceClassifier {
         InputManager im = (InputManager) context.getSystemService(Context.INPUT_SERVICE);
         for (int id : im.getInputDeviceIds()) {
             InputDevice dev = im.getInputDevice(id);
-            if (dev == null) {
+            // In split screen, the other side's pads are not this stream's.
+            if (dev == null || !ControllerHandler.padsOfThisProcess.test(id)) {
                 continue;
             }
             if (hasJoystickAxes(dev)) {

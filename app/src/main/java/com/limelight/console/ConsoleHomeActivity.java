@@ -421,8 +421,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         findViewById(R.id.home_content).setVisibility(work ? View.INVISIBLE : View.VISIBLE);
         findViewById(R.id.console_view).setVisibility(work ? View.GONE : View.VISIBLE);
         if (chrome.form() != GlassForm.PHONE) {
-            if (work) ShellBar.linkTopRow(this, R.id.home_pc, R.id.home_search);
-            else ShellBar.linkTopRow(this, R.id.home_pc, R.id.console_view, R.id.home_search);
+            if (work) ShellBar.linkTopRow(this, R.id.home_split, R.id.home_pc, R.id.home_search);
+            else ShellBar.linkTopRow(this, R.id.home_split, R.id.home_pc, R.id.console_view, R.id.home_search);
         }
         if (work) {
             focusPending = false;
@@ -862,7 +862,10 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             }
             shownSnapshot = snapshot;
             this.model = model;
-            if (capsule != null) capsule.show(model);
+            if (capsule != null) {
+                capsule.show(model);
+                capsule.showSplitScreen(findViewById(R.id.home_split));
+            }
             destinations.refresh();
             focus.submitKeepingFocus(model);
             if (search != null) search.onModel();

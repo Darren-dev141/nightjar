@@ -574,7 +574,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     @Override
     public void onTopResumedActivityChanged(boolean isTopResumedActivity) {
         super.onTopResumedActivityChanged(isTopResumedActivity);
-        lifecycle.followFocusForAudio(isTopResumedActivity);
+        lifecycle.followFocusForAudio(isTopResumedActivity || playsWhilePaused());
     }
 
     @Override
@@ -610,18 +610,36 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     protected void onResume() {
         super.onResume();
         com.limelight.ui.UiSoundscape.suspendForStream(this);
-        lifecycle.onResume();
+        if (!playedOnWhilePaused) lifecycle.onResume();
+        playedOnWhilePaused = false;
     }
 
     @Override
     protected void onPause() {
-        lifecycle.onPause();
+        playedOnWhilePaused = playsWhilePaused() && !isFinishing();
+        if (!playedOnWhilePaused) lifecycle.onPause();
         super.onPause();
+    }
+
+    /** Paused with the stream playing on; what a pause does waits for the stop. */
+    private boolean playedOnWhilePaused;
+
+    /** Off screen: what the pause left undone is due now. */
+    private void endPlayingWhilePaused() {
+        if (!playedOnWhilePaused) return;
+        playedOnWhilePaused = false;
+        lifecycle.onPause();
+    }
+
+    /** Whether the stream plays on while it is paused but on screen: a split screen side under its own Control Center. */
+    protected boolean playsWhilePaused() {
+        return false;
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        endPlayingWhilePaused();
         // Home, or the screen going off; a finishing screen has been through finish or is handing off.
         if (!isFinishing() && !isChangingConfigurations()) streamConnection.playerLeft();
         if (!isChangingConfigurations()) com.limelight.ui.UiSoundscape.resumeAfterStream(this);

@@ -107,6 +107,7 @@ public final class StreamGlass {
             if (blur != null) blur.close();
             return;
         }
+        StreamWindow.stand(window, owner);
         try {
             dialog.show();
         } catch (RuntimeException e) {

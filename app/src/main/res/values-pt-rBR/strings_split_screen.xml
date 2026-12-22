@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="split_screen">Tela dividida</string>
+    <string name="split_screen_summary">Dois jogos de dois PCs em uma tela. Cada lado transmite metade da resolução escolhida aqui e uma parte da taxa de bits.</string>
+    <string name="split_screen_add_help">Jogue o jogo de um segundo PC ao lado deste: esta transmissão mantém sua metade.</string>
+    <string name="split_screen_needs_two">A tela dividida precisa de dois PCs pareados. Pareie outro PC primeiro.</string>
+    <string name="split_screen_needs_another">A tela dividida precisa de outro PC pareado.</string>
+    <string name="split_screen_unavailable">Este dispositivo não consegue mostrar duas transmissões lado a lado.</string>
+    <string name="split_screen_failed">Não foi possível iniciar a tela dividida</string>
+    <string name="split_screen_left">Esquerdo</string>
+    <string name="split_screen_right">Direito</string>
+    <string name="split_screen_top">Topo</string>
+    <string name="split_screen_bottom">Embaixo</string>
+    <string name="split_screen_side_by_side">Lado a lado</string>
+    <string name="split_screen_top_bottom">Em cima e embaixo</string>
+    <string name="split_screen_layout_help">Lado a lado divide a tela ao meio na vertical; em cima e embaixo divide na horizontal.</string>
+    <string name="split_screen_resolution_own">A da tela (%1$d×%2$d)</string>
+    <string name="split_screen_resolution_help">A da tela inteira: cada lado transmite metade dela.</string>
+    <string name="split_screen_share">Divisão da taxa de bits</string>
+    <string name="split_screen_pick_pc">Escolha um PC</string>
+    <string name="split_screen_pick_game">Escolha um jogo</string>
+    <string name="split_screen_pc_help">O PC de onde este lado transmite.</string>
+    <string name="split_screen_game_help">O jogo deste lado, retomado se já estiver aberto.</string>
+    <string name="split_screen_reading_games">Lendo os jogos do PC…</string>
+    <string name="split_screen_profile_usual">Perfil em uso</string>
+    <string name="split_screen_profile_help">As configurações com que este lado transmite, a taxa de quadros também, para tudo menos a resolução e a taxa de bits.</string>
+    <string name="split_screen_sound_output">Saída de som</string>
+    <string name="split_screen_sound_output_help">Onde o som deste lado toca.</string>
+    <string name="split_screen_microphone_help">Qual microfone o PC deste lado ouve.</string>
+    <string name="split_screen_start">Iniciar tela dividida</string>
+    <string name="split_screen_pick_both">Escolha um PC e um jogo para os dois lados.</string>
+    <string name="split_screen_same_pc">Escolha dois PCs diferentes: um PC transmite um jogo por vez para este dispositivo.</string>
+    <string name="split_screen_who_plays_where">Quem joga onde</string>
+    <string name="split_screen_selector_help">Selecione um controle, ou o teclado e o mouse, para movê-lo para o outro lado.</string>
+    <string name="split_screen_keyboard_mouse">Teclado e mouse</string>
+    <string name="split_screen_to_side_by_side">Mudar para lado a lado</string>
+    <string name="split_screen_to_top_bottom">Mudar para em cima e embaixo</string>
+    <string name="split_screen_end_side">Encerrar este lado</string>
+</resources>

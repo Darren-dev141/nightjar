@@ -114,6 +114,16 @@ public final class StreamProfiles {
                     (String) active : null, Boolean.TRUE.equals(auto), rules, homeWifi, screens);
         }
 
+        /**
+         * This snapshot with profile {@code id} in use and no rules: a stream reading it uses that profile
+         * whatever its screen or network. A missing {@code id} reads as the snapshot unchanged.
+         */
+        public Snapshot pinned(String id) {
+            if (id == null || !names.containsKey(id)) return this;
+            return new Snapshot(new LinkedHashMap<>(names), values, id, false,
+                    new EnumMap<>(StreamLayers.Network.class), homeWifi, Collections.emptyMap());
+        }
+
         /** The screen profile {@code id} is kept for; null for none. */
         public StreamScreen screen(String id) {
             return id == null ? null : screens.get(id);

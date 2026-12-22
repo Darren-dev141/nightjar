@@ -148,6 +148,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     int layoutInputMap;
     short layoutLeftStickX, layoutLeftStickY, layoutRightStickX, layoutRightStickY;
     byte layoutLeftTrigger, layoutRightTrigger;
+    /**
+     * Whether this process's stream plays with a pad: all of them, except in split screen, where each pad
+     * belongs to one side and each side's stream has a process of its own ({@link #setPadsOfThisProcess}).
+     */
+    static volatile java.util.function.IntPredicate padsOfThisProcess = id -> true;
     final GameGestures gestures;
     final InputManager inputManager;
     final Vibrator deviceVibrator;
@@ -333,6 +338,25 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             this.status = status;
             this.capacity = capacity;
         }
+    }
+
+    /** Whether a device is a player's pad, as a stream numbers them (split screen places these on sides). */
+    public static boolean isPlayerPad(android.view.InputDevice device) {
+        return ControllerDeviceClassifier.isPlayerPad(device);
+    }
+
+    /**
+     * In split screen: which pads this process's stream plays with, set before its controllers start (they
+     * count and announce only these).
+     */
+    public static void setPadsOfThisProcess(java.util.function.IntPredicate owns) {
+        padsOfThisProcess = owns;
+    }
+
+    /** In split screen: pads this side gained or lost arrive or leave at once. */
+    public synchronized void padsMoved(int[] gained, int[] lost) {
+        for (int id : lost) slots.onInputDeviceRemoved(id);
+        for (int id : gained) slots.onInputDeviceAdded(id);
     }
 
     @Override public synchronized void onInputDeviceAdded(int deviceId) { slots.onInputDeviceAdded(deviceId); }

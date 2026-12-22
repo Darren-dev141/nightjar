@@ -1,12 +1,12 @@
 /**
- * The Control Center over a stream: compact live telemetry header, focused 4-pill top tab bar
- * ({@code Quick | Picture | Audio | Controls & PC}), scrollable page of 2-column pill cards and rows,
+ * The Control Center over a stream: compact live telemetry header, focused top tab bar
+ * ({@code Quick | Picture | Audio | Controls & PC | Split screen}), scrollable page of 2-column pill cards and rows,
  * and pinned Obsidian Ruby footer ({@code Return to stream}, {@code Disconnect}, {@code Quit game}).
  * Sits as a right-edge dock on wide screens (TV, handheld, unfolded fold, landscape phone) and as a
  * bottom sheet on upright phones ({@link ControlCenterFrame}).
  *
  * <p>Closed, it holds nothing. Open, {@code LB}/{@code RB} and {@code LT}/{@code RT} step across the
- * 4 tabs; {@code Y}/{@code X} run bound card hotkeys; {@code B}, {@code Escape}, and {@code Back}
+ * tabs; {@code Y}/{@code X} run bound card hotkeys; {@code B}, {@code Escape}, and {@code Back}
  * return from subpages then close. Surface policy is {@link ControlCenterSurface}'s.
  */
 package com.limelight.ui;
@@ -52,6 +52,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
     private final ActionSheet.FooterBar exits;
     private final ActionSheetRows.HeaderViews header;
     private final ControlCenterTabs tabs;
+    private final ControlCenterSides sides;
     private final ControlCenterFrame frame;
     private final ControlCenterPage page;
     private final ControlCenterSurface.Glass glass;
@@ -62,7 +63,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
     private final Map<MaterialButton, Integer> exitMarks = new LinkedHashMap<>();
     private List<String> modules = new ArrayList<>();
     private String placement;
-    private boolean compact;
+    private boolean compact, overBoth;
     private MaterialButton primary;
     private CharSequence primaryLabel;
     private Runnable backHandler, onClosed, onClosing;
@@ -125,6 +126,8 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
             header.subtitle.setTextColor(ContextCompat.getColor(context, R.color.nj_surface_control_center_label_secondary));
         }
         column.addView(header.header);
+        sides = new ControlCenterSides(context, spacing, edge, padVendor);
+        column.addView(sides.view());
         tabs = new ControlCenterTabs(context, spacing, edge, padVendor);
         tabs.setCallbacks(tab -> { if (onSelect != null) onSelect.accept(tab); }, () -> {
             View target = first();
@@ -147,9 +150,12 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         frame = new ControlCenterFrame(context, panel, this);
         setContentView(frame);
         surface = new ControlCenterSurface(owner, panel, glass);
-        View decor = owner.getWindow().getDecorView();
+        // Over a whole split screen its shape is that screen's, as with one stream, and not the half's it acts on.
+        Window over = StreamWindow.dialogWindow(owner);
+        overBoth = over != null;
+        View decor = (overBoth ? over : owner.getWindow()).getDecorView();
         float density = res.getDisplayMetrics().density;
-        android.content.res.Configuration config = res.getConfiguration();
+        android.content.res.Configuration config = (overBoth ? over.getContext().getResources() : res).getConfiguration();
         decide(decor.getWidth() > 0 ? decor.getWidth() : Math.round(config.screenWidthDp * density),
                 decor.getHeight() > 0 ? decor.getHeight() : Math.round(config.screenHeightDp * density));
         assemble();
@@ -161,7 +167,13 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         float density = res.getDisplayMetrics().density;
         float widthDp = width / density;
         float heightDp = height / density;
-        String form = ViewportScaler.form(res.getConfiguration(), widthDp);
+        android.content.res.Configuration config = res.getConfiguration();
+        if (overBoth) {
+            config = new android.content.res.Configuration(config);
+            config.orientation = width > height ? android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        }
+        String form = ViewportScaler.form(config, widthDp);
         String now = ControlCenterModel.placement(form, widthDp, heightDp);
         boolean tight = !television && (widthDp < 600f || heightDp < 480f);
         int nextHeightDp = Math.round(heightDp);
@@ -179,7 +191,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         return ControlCenterModel.SHEET.equals(placement);
     }
 
-    // Always a single vertical column with the 4-pill top tab bar across every form factor; upright phone adds a grabber.
+    // Always a single vertical column with the top tab bar across every form factor; upright phone adds a grabber.
     private void assemble() {
         Resources res = context.getResources();
         float density = res.getDisplayMetrics().density;
@@ -199,6 +211,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         header.cover.setLayoutParams(art);
         header.header.setPaddingRelative(edge, headerTop, edge, headerBottom);
         tabs.setCompactChrome(low || television, edge, spacing);
+        placeHeader();
         int footerTop = low ? Math.round(4 * density) : television ? Math.round(4 * density) : spacing;
         int footerBottom = low ? Math.round(6 * density) : television ? Math.round(8 * density) : edge;
         footer.setPadding(edge, footerTop, edge, footerBottom);
@@ -208,10 +221,36 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         frame.place(sheet, compact, television, radii, page.scroll());
     }
 
-    /** The 4-pill top tab bar: the tabs that have something, in order, and the active one. */
+    /**
+     * In a low window a split screen's side switch, which names both games, stands in place of the title rather than
+     * under it: the page keeps the room it has over one stream. A page a level down has its title and Back.
+     */
+    private void placeHeader() {
+        boolean low = ControlCenterCards.isLowWindow(context, windowHeightDp);
+        boolean instead = low && !isSheet() && sides.showing();
+        header.header.setVisibility(instead ? View.GONE : View.VISIBLE);
+        int edge = context.getResources().getDimensionPixelSize(R.dimen.stream_menu_edge);
+        sides.setCompactChrome(low || television, edge, spacing, instead ? spacing : 0);
+    }
+
+    /** The top tab bar: the tabs that have something, in order, and the active one. */
     void setRail(List<String> shown, String selected) {
         modules = new ArrayList<>(shown);
         tabs.setTabs(shown, selected);
+    }
+
+    /**
+     * The two sides of a split screen, over the tabs: the one this Control Center acts on is marked, and choosing the
+     * other shows that one. Null names for a stream with the screen to itself.
+     */
+    void setSides(String[] names, int shown, Runnable showOther) {
+        sides.set(names, shown, showOther);
+        placeHeader();
+    }
+
+    /** A side's pill, or null without a split screen. */
+    MaterialButton side(int side) {
+        return sides.entry(side);
     }
 
     /** {@link ControlCenterModel#SHEET} or {@link ControlCenterModel#DOCK}. */
@@ -232,7 +271,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         return panel;
     }
 
-    /** The 4-pill top tab bar container view. */
+    /** The top tab bar container view. */
     View tabBar() {
         return tabs.view();
     }
@@ -292,6 +331,8 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         backHandler = handler;
         header.back.setVisibility(handler != null ? View.VISIBLE : View.GONE);
         tabs.view().setVisibility(handler != null ? View.GONE : View.VISIBLE);
+        sides.setHidden(handler != null);
+        placeHeader();
     }
 
     public void setHeading(CharSequence title) {
@@ -328,6 +369,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         capsShown = shown;
         page.setCapsShown(shown);
         tabs.setCapsShown(shown);
+        sides.setCapsShown(shown);
     }
 
     /** The exit buttons keep their names even in landscape, where Return to stream becomes a play button. */
@@ -532,10 +574,12 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         if (vendor != padVendor) {
             padVendor = vendor;
             tabs.setPadVendor(vendor);
+            sides.setPadVendor(vendor);
         }
         if (!capsShown) {
             capsShown = true;
             tabs.setCapsShown(true);
+            sides.setCapsShown(true);
             page.setCapsShown(true);
             if (primary != null && primaryLabel != null) {
                 primary.setContentDescription(primaryLabel + ", B");
@@ -619,7 +663,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         }
     }
 
-    // Keys handled by the Control Center: LB/RB and LT/RT step across the 4 top tabs; Y/X invoke bound hotkeys.
+    // Keys handled by the Control Center: LB/RB and LT/RT step across the top tabs; Y/X invoke bound hotkeys.
     private boolean steer(int key, KeyEvent event) {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN, up = event.getAction() == KeyEvent.ACTION_UP;
         boolean first = down && event.getRepeatCount() == 0;

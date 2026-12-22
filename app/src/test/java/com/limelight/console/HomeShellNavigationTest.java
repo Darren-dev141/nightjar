@@ -490,6 +490,38 @@ public class HomeShellNavigationTest extends HomeShellCase {
         }
     }
 
+    /** A handheld's key hints stand between the tabs and split screen's button, or at the foot where they do not fit. */
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-land-xhdpi")
+    public void onAHandheldTheHintsStayClearOfTheTopRowsButtons() {
+        ActivityController<HomeShellTest.Home> controller = home();
+        try {
+            HomeShellTest.Home home = controller.get();
+            home.findViewById(R.id.home_split).setVisibility(View.VISIBLE);
+            home.findViewById(R.id.home_pc).setVisibility(View.VISIBLE);
+            android.widget.TextView hints = home.findViewById(R.id.home_hints);
+            hints.setVisibility(View.VISIBLE);
+            // This class's text measures a pixel a letter: the width stands for a short hint and for one too long.
+            for (int width : new int[] {200, 1200}) {
+                hints.setMinWidth(width);
+                layOut(home);
+                home.getWindow().getDecorView().getViewTreeObserver().dispatchOnGlobalLayout();
+                android.graphics.Rect said = onScreen(hints);
+                assertFalse(said + " covers split screen's button", android.graphics.Rect.intersects(said, onScreen(home.findViewById(R.id.home_split))));
+                assertFalse(said + " covers the tabs", android.graphics.Rect.intersects(said, onScreen(home.findViewById(R.id.shell_bar_items))));
+                assertEquals("at the foot only where they do not fit", width == 1200, hints.getTranslationY() > 0);
+            }
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    private static android.graphics.Rect onScreen(View view) {
+        int[] at = new int[2];
+        view.getLocationInWindow(at);
+        return new android.graphics.Rect(at[0], at[1], at[0] + view.getWidth(), at[1] + view.getHeight());
+    }
+
     /** Right along the top of a TV: tabs, PC, View, search, then a wall. The remote has no other way up there. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
@@ -508,6 +540,13 @@ public class HomeShellNavigationTest extends HomeShellCase {
                 at = next;
             }
             assertEquals("a wall", at, at.focusSearch(View.FOCUS_RIGHT));
+            // With two PCs paired, split screen stands before the PCs' selector.
+            assertEquals(View.GONE, home.findViewById(R.id.home_split).getVisibility());
+            home.findViewById(R.id.home_split).setVisibility(View.VISIBLE);
+            layOut(home);
+            View split = home.findViewById(R.id.shell_settings).focusSearch(View.FOCUS_RIGHT);
+            assertEquals(home.findViewById(R.id.home_split), split);
+            assertEquals(home.findViewById(R.id.home_pc), split.focusSearch(View.FOCUS_RIGHT));
         } finally {
             controller.pause().stop().destroy();
         }
