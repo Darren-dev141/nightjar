@@ -317,6 +317,81 @@ fn a_copy_at_a_former_address_cannot_end_the_pairing_of_a_pc_that_answers() {
     }
 }
 
+/// Away from home the PC answers over the internet, while a copy of it in this network refuses
+/// this device. The PC's own address is silent, or is the copy's here.
+#[test]
+fn a_copy_in_another_network_cannot_end_the_pairing_of_a_pc_connected_over_the_internet() {
+    const REMOTE: &str = "203.0.113.5";
+    // Where the copy answers, and whether it is a sighting or an answer to the card's own poll.
+    for (copy, sighted) in [(NEW, false), (OLD, false), (NEW, true)] {
+        for accepts in [true, false] {
+            let case = format!("{copy} sighted={sighted} accepts={accepts}");
+            let mut pc = saved("pc", FIRST);
+            pc.remote_address = Some(REMOTE.into());
+            let mut hosts = Hosts::without_discovery(vec![pc], Arc::new(|| {}));
+            let known = hosts.list[0].id;
+            let event = Event::Info {
+                id: known,
+                seq: 1,
+                address: REMOTE.into(),
+                path: InfoPath::Pinned,
+                result: Ok(Box::new(native_info_of("pc", true))),
+            };
+            send(&mut hosts, event);
+            assert_eq!(hosts.get(known).unwrap().connect_address(), REMOTE);
+
+            let id = if sighted {
+                sight(&mut hosts, "Copy", copy, FIRST);
+                hosts.list[1].id
+            } else {
+                known
+            };
+            let event = Event::Info {
+                id,
+                seq: hosts.get(id).unwrap().info_seq + 1,
+                address: copy.into(),
+                path: if sighted {
+                    InfoPath::Plain
+                } else {
+                    InfoPath::Refused
+                },
+                result: Ok(Box::new(native_info_of("pc", false))),
+            };
+            let checked = hosts
+                .selection(hosts.get(id), if sighted { "" } else { "pc" })
+                .finish(event, false, |server, probe, cert| {
+                    assert_eq!(probe.port, FIRST);
+                    assert_eq!(cert, Some([1, 2, 3].as_slice()));
+                    let paired = accepts && probe.address == REMOTE;
+                    if !paired && probe.address != copy {
+                        return Err(PollIpError {
+                            candidate: probe.clone(),
+                            kind: PollErrorKind::Unreachable,
+                            message: None,
+                        });
+                    }
+                    Ok(PollIpSuccess {
+                        candidate: probe.clone(),
+                        info: native_info_of(server, paired),
+                        path: if paired {
+                            InfoPath::Pinned
+                        } else {
+                            InfoPath::Refused
+                        },
+                        should_clear_cert: !paired,
+                    })
+                });
+            send(&mut hosts, checked);
+            let host = hosts.get(known).unwrap();
+            assert_eq!(host.paired(), accepts, "{case}");
+            assert_eq!(host.record.server_certificate.is_some(), accepts, "{case}");
+            let (address, connected) = if accepts { (OLD, REMOTE) } else { (copy, copy) };
+            assert_eq!(host.record.address, address, "{case}");
+            assert_eq!(host.connect_address(), connected, "{case}");
+        }
+    }
+}
+
 /// The PC did not answer while a copy's refusal was checked, but a poll found it before the
 /// refusal was taken in: the sighting is checked again instead of ending the pairing.
 #[test]

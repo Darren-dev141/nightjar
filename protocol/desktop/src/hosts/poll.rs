@@ -179,11 +179,10 @@ impl Selection {
             .iter()
             .map(|p| {
                 // A former port is only a hint. It may now serve a second PC.
-                if p.entry.shared.server_certificate.is_none()
+                let service = if p.entry.shared.server_certificate.is_none()
                     && p.primary().is_some_and(|ep| {
                         ep.port != probe.port && same_address(&ep.address, &probe.address)
-                    })
-                {
+                    }) {
                     let mut primary = nightjar_core::hosts::HostEntry::default();
                     primary
                         .shared
@@ -192,7 +191,8 @@ impl Selection {
                     Service::from_entry(&primary, p.primary(), probe)
                 } else {
                     Service::from_entry(&p.entry, p.primary(), probe)
-                }
+                };
+                service.map(|s| s.connected_at(p.connected()))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let aliases = std::cell::RefCell::new(Vec::new());
@@ -302,22 +302,31 @@ impl Selection {
                 *result = Err(ANOTHER_PC_ANSWERS.into());
             } else if *path != InfoPath::Plain
                 && !info.paired
-                && !source.owns(address, port)
                 && let Some(cert) = source.entry.server_certificate_der()
-                && let Some(own) = source.primary()
             {
-                // A copy of the PC can hold one of its former addresses. It ends the
-                // pairing only once the PC's own address no longer accepts this device.
-                let own = ProbeCandidate {
-                    slot: CandidateSlot::Local,
-                    address: own.address,
-                    port: own.port,
-                    https_port: 0,
-                };
-                if let Ok(win) = check(&self.server, &own, Some(&cert))
-                    && win.path == InfoPath::Pinned
-                    && win.info.paired
-                {
+                // A copy of the PC can hold one of its former addresses, or its own one in
+                // another network. It ends the pairing only once neither the address the PC is
+                // connected at nor its own accepts this device.
+                let connected = source
+                    .connected()
+                    .map(|(ep, https)| (CandidateSlot::Remote, ep, https));
+                let own = source.primary().map(|ep| (CandidateSlot::Local, ep, 0));
+                let accepted = connected
+                    .into_iter()
+                    .chain(own)
+                    .filter(|(_, ep, _)| ep.port != port || !same_address(&ep.address, address))
+                    .find_map(|(slot, ep, https_port)| {
+                        let known = ProbeCandidate {
+                            slot,
+                            address: ep.address,
+                            port: ep.port,
+                            https_port,
+                        };
+                        check(&self.server, &known, Some(&cert))
+                            .ok()
+                            .filter(|win| win.path == InfoPath::Pinned && win.info.paired)
+                    });
+                if let Some(win) = accepted {
                     *address = win.candidate.address;
                     *path = win.path;
                     **info = win.info;

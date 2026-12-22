@@ -1092,6 +1092,7 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
 
     const OLD: &str = "192.168.1.10";
     const NEW: &str = "192.168.1.11";
+    const AWAY: &str = "203.0.113.5";
     let pin = fixture_other().certificate_der().to_vec();
     let link = crate::http::certificate_sha256_der(&pin);
     let mut saved = HostEntry {
@@ -1101,13 +1102,17 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
     saved.shared.unique_id = "pc".into();
     saved.set_server_certificate_der(Some(&pin));
     saved.sync_shared_from_slots();
-    // What the saved address answers: None for nothing, else whether it still knows this device.
-    for (at_saved, port, link, accepted) in [
-        (Some(true), 47989, None, false),
-        (Some(false), 47989, None, true),
-        (None, 47989, None, true),
-        (None, 48989, None, false),
-        (Some(true), 47989, Some(link), true),
+    // What the saved address and the one the PC is connected at answer: None for nothing, else
+    // whether it still knows this device.
+    for (at_saved, away, port, link, accepted) in [
+        (Some(true), None, 47989, None, false),
+        (Some(false), None, 47989, None, true),
+        (None, None, 47989, None, true),
+        (None, None, 48989, None, false),
+        (Some(true), None, 47989, Some(link), true),
+        (None, Some(true), 47989, None, false),
+        (None, Some(false), 47989, None, true),
+        (None, Some(true), 47989, Some(link), true),
     ] {
         // Sunshine refuses, Rubylight answers that this device is not paired.
         for path in [InfoPath::Refused, InfoPath::Pinned] {
@@ -1128,7 +1133,8 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
                 https_port: 0,
             };
             let service = Service::from_entry(&saved, saved.local_endpoint.clone(), &probe)
-                .expect("readable pin");
+                .expect("readable pin")
+                .connected_at(EndpointSlot::new(AWAY, 47989).map(|ep| (ep, 47984)));
             let resolved = Service::resolve(
                 &[service],
                 &answer(&probe, InfoPath::Plain, false),
@@ -1139,8 +1145,14 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
                     if candidate.address == NEW {
                         return Ok(answer(candidate, path, false));
                     }
-                    assert_eq!((candidate.address.as_str(), candidate.port), (OLD, 47989));
-                    match at_saved {
+                    assert_eq!(candidate.port, 47989);
+                    let answers = if candidate.address == AWAY {
+                        away
+                    } else {
+                        assert_eq!(candidate.address, OLD);
+                        at_saved
+                    };
+                    match answers {
                         Some(true) => Ok(answer(candidate, InfoPath::Pinned, true)),
                         Some(false) => Ok(answer(candidate, path, false)),
                         None => Err(PollIpError {
@@ -1153,7 +1165,10 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
                 |_| false,
                 |_| false,
             );
-            let case = format!("{at_saved:?} {port} link={} {path:?}", link.is_some());
+            let case = format!(
+                "{at_saved:?} {away:?} {port} link={} {path:?}",
+                link.is_some()
+            );
             match resolved {
                 Ok((key, win)) => {
                     assert!(accepted, "{case}");
@@ -1168,6 +1183,50 @@ fn a_copy_that_does_not_know_this_device_never_ends_the_saved_pairing() {
             }
         }
     }
+}
+
+/// Only a PC that answers right now is connected anywhere: a stale address is not asked.
+#[test]
+fn a_saved_pc_is_also_asked_at_the_address_it_is_connected_at() {
+    use super::siblings::Service;
+
+    let dir = temp_dir("connected-at");
+    let mgr = HostManager::open(&dir, None).unwrap();
+    let mut saved = HostEntry {
+        local_endpoint: EndpointSlot::new("192.168.1.10", 47989),
+        ..Default::default()
+    };
+    saved.shared.unique_id = "pc".into();
+    saved.shared.https_port = 47984;
+    saved.sync_shared_from_slots();
+    let entry = mgr.upsert_tuple(saved).entry;
+    let probe = ProbeCandidate {
+        slot: CandidateSlot::Local,
+        address: "192.168.1.11".into(),
+        port: 47989,
+        https_port: 0,
+    };
+    let away = EndpointSlot::new("203.0.113.5", 47989);
+    for (state, active, connected) in [
+        (HostReachState::Online, away.clone(), away.clone()),
+        (HostReachState::Offline, away, None),
+        (HostReachState::Online, entry.local_endpoint.clone(), None),
+    ] {
+        let tuple = mgr.get_tuple("pc").unwrap();
+        {
+            let mut tuple = tuple.lock().unwrap();
+            tuple.snapshot.state = state;
+            tuple.snapshot.active_endpoint = active;
+        }
+        let expected = Service::from_entry(&entry, entry.primary().cloned(), &probe)
+            .unwrap()
+            .connected_at(connected.clone().map(|ep| (ep, 47984)));
+        assert!(
+            mgr.services("pc", &probe).unwrap() == [expected],
+            "{state:?} {connected:?}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

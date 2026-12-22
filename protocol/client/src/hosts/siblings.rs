@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use nightjar_policy::hosts::{
-    CandidateSlot, EndpointSlot, PollErrorKind, ProbeCandidate, is_tunnel_address, is_wan_candidate,
+    CandidateSlot, EndpointSlot, HostReachState, PollErrorKind, ProbeCandidate, is_tunnel_address,
+    is_wan_candidate,
 };
 
 use crate::http::{InfoPath, certificate_sha256_der};
@@ -112,6 +113,8 @@ impl Removals {
 pub struct Service {
     pub(super) key: String,
     primary: Option<EndpointSlot>,
+    /// Where the PC answers right now and its HTTPS port, unless that is `primary`.
+    connected: Option<(EndpointSlot, u16)>,
     known_route: bool,
     cert: Option<Vec<u8>>,
 }
@@ -208,7 +211,14 @@ impl HostManager {
                 }
                 continue;
             }
-            services.push(Service::from_entry(entry, entry.primary().cloned(), probe)?);
+            let connected = (t.snapshot.state == HostReachState::Online)
+                .then(|| t.snapshot.active_endpoint.clone())
+                .flatten()
+                .map(|ep| (ep, t.snapshot.request_https_port()));
+            services.push(
+                Service::from_entry(entry, entry.primary().cloned(), probe)?
+                    .connected_at(connected),
+            );
         }
         services.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         Ok(services)
@@ -279,9 +289,22 @@ impl Service {
         Ok(Self {
             key: entry.shared.unique_id.clone(),
             primary,
+            connected: None,
             known_route,
             cert,
         })
+    }
+
+    /// Adds the address and HTTPS port the PC answers at right now, such as over the internet.
+    #[must_use]
+    pub fn connected_at(mut self, connected: Option<(EndpointSlot, u16)>) -> Self {
+        self.connected = connected.filter(|(ep, _)| {
+            !self
+                .primary
+                .as_ref()
+                .is_some_and(|own| own.port == ep.port && same_address(&own.address, &ep.address))
+        });
+        self
     }
 
     /// Resolve a discovery against a snapshot. All network checks run through
@@ -334,16 +357,23 @@ impl Service {
             })
         };
         let replaces = |s: &Service, cert: &[u8]| {
-            s.primary.as_ref().is_some_and(|old| {
-                let saved = ProbeCandidate {
-                    slot: CandidateSlot::Local,
-                    address: old.address.clone(),
-                    port: old.port,
-                    https_port: 0,
+            let accepts = |slot, ep: &EndpointSlot, https_port| {
+                let known = ProbeCandidate {
+                    slot,
+                    address: ep.address.clone(),
+                    port: ep.port,
+                    https_port,
                 };
+                !matches(ep, probe) && check(&known, Some(cert)).is_ok_and(|win| win.paired())
+            };
+            // The connected address first: it answered last, the saved one may take its full wait.
+            s.primary.as_ref().is_some_and(|old| {
                 old.port == probe.port
-                    && (same_address(&old.address, &probe.address)
-                        || !check(&saved, Some(cert)).is_ok_and(|win| win.paired()))
+                    && !s
+                        .connected
+                        .as_ref()
+                        .is_some_and(|(ep, https)| accepts(CandidateSlot::Remote, ep, *https))
+                    && !accepts(CandidateSlot::Local, old, 0)
             })
         };
         let mut split = false;

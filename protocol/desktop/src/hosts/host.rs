@@ -526,6 +526,14 @@ impl Target {
         )
     }
 
+    /// Where requests go while only an address other than the PC's own answers, and its HTTPS port.
+    pub(super) fn connected(&self) -> Option<(nightjar_core::hosts::EndpointSlot, u16)> {
+        let r = &self.entry.shared;
+        let remote = self.via_remote.as_deref();
+        let address = remote.filter(|_| r.pinned_address.is_none())?;
+        nightjar_core::hosts::EndpointSlot::new(address, r.http_port).map(|ep| (ep, r.https_port))
+    }
+
     pub(super) fn owns(&self, address: &str, port: u16) -> bool {
         self.primary().is_some_and(|ep| {
             ep.port == port && nightjar_core::hosts::siblings::same_address(&ep.address, address)
