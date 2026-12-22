@@ -768,7 +768,7 @@ android {
                     ndkBuild { arguments "APP_OPTIM=release" }
                 }
             }
-            resValue "string", "app_label", "${brandName} (Debug)"
+            resValue "string", "app_label", "Nightjar TV81 Test"
         }
         release {
             resValue "string", "app_label", brandName
