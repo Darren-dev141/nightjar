@@ -11,6 +11,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.Locale;
 
@@ -33,6 +34,30 @@ public class StreamMenuHintTest {
         assertTrue(StreamMenuHint.isPad(android.view.InputDevice.SOURCE_GAMEPAD, 29, true));
         assertFalse("nothing says it is outside", StreamMenuHint.isPad(android.view.InputDevice.SOURCE_GAMEPAD, 28, true));
         assertTrue("axes are enough on any API", StreamMenuHint.isPad(android.view.InputDevice.SOURCE_JOYSTICK, 28, false));
+    }
+
+    /** A TCL TV's own Bluetooth remote: external, a joystick by its sources, without a stick. The hints began with a pad's letters. */
+    @Test
+    public void aRemoteThatClaimsToBeAJoystickIsNoPadWithoutAStick() {
+        assertFalse(StreamMenuHint.isPad(device(false)));
+        assertTrue("with a stick it is one", StreamMenuHint.isPad(device(true)));
+    }
+
+    private static android.view.InputDevice device(boolean stick) {
+        int joystick = android.view.InputDevice.SOURCE_JOYSTICK;
+        android.view.InputDevice device = org.robolectric.shadows.ShadowInputDevice.makeInputDeviceNamed("Consumer Control");
+        ReflectionHelpers.setField(device, "mId", 7);
+        ReflectionHelpers.setField(device, "mSources", android.view.InputDevice.SOURCE_KEYBOARD | android.view.InputDevice.SOURCE_DPAD | joystick);
+        ReflectionHelpers.setField(device, "mIsExternal", true);
+        ReflectionHelpers.setField(device, "mKeyboardType", android.view.InputDevice.KEYBOARD_TYPE_NON_ALPHABETIC);
+        ReflectionHelpers.setField(device, "mMotionRanges", new java.util.ArrayList<android.view.InputDevice.MotionRange>());
+        for (int axis : stick ? new int[] {android.view.MotionEvent.AXIS_X, android.view.MotionEvent.AXIS_Y} : new int[0]) {
+            ReflectionHelpers.callInstanceMethod(device, "addMotionRange", ReflectionHelpers.ClassParameter.from(int.class, axis),
+                    ReflectionHelpers.ClassParameter.from(int.class, joystick), ReflectionHelpers.ClassParameter.from(float.class, -1f),
+                    ReflectionHelpers.ClassParameter.from(float.class, 1f), ReflectionHelpers.ClassParameter.from(float.class, 0f),
+                    ReflectionHelpers.ClassParameter.from(float.class, 0f), ReflectionHelpers.ClassParameter.from(float.class, 0f));
+        }
+        return device;
     }
 
     private static Context context(Locale locale) {
