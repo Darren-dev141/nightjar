@@ -2,6 +2,7 @@ package com.limelight.console;
 
 import android.app.Activity;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -85,7 +86,12 @@ public final class PcPicker {
             place(picker, View.GONE);
             return;
         }
-        ((TextView) picker.findViewById(R.id.home_pc_name)).setText(card.name);
+        TextView name = picker.findViewById(R.id.home_pc_name);
+        if (!TextUtils.equals(name.getText(), card.name)) {
+            name.setText(card.name);
+            // Its width is the row's to share out, so a new text alone asks for neither more room nor less.
+            name.requestLayout();
+        }
         GradientDrawable dot = new GradientDrawable();
         dot.setShape(GradientDrawable.OVAL);
         dot.setColor(MaterialColors.getColor(picker, card.online ? R.attr.glassOk : R.attr.glassOffline));

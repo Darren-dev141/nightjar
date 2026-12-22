@@ -16,6 +16,7 @@ import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
@@ -355,6 +356,8 @@ public final class StageArt extends View {
         BitmapShader art = new BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
         art.setLocalMatrix(place);
         if (phone) return art;
+        // Since Android 12 a ComposeShader leaves the paint's filter out, and art drawn larger than it is gets steps.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) art.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
         boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
         float start = rtl ? left + width : left, full = rtl ? left + width * .66f : left + width * .34f;
         LinearGradient mask = new LinearGradient(start, 0, full, 0, 0x00FFFFFF, 0xFFFFFFFF, Shader.TileMode.CLAMP);

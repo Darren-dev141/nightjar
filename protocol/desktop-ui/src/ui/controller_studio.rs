@@ -596,7 +596,9 @@ fn studio(
             vec2(picker_w, BUTTON_H),
         )
     };
-    ui.scope_builder(UiBuilder::new().max_rect(picker), |ui| {
+    // Not a scope: that would leave the next row at the picker's edge, over the rest of the card.
+    {
+        let ui = &mut ui.new_child(UiBuilder::new().max_rect(picker));
         let words: Vec<&str> = layouts.iter().map(|l| l.label()).collect();
         let current = layouts.iter().position(|l| *l == active_layout);
         // A window too narrow for the words shares its width between them.
@@ -610,7 +612,7 @@ fn studio(
             ui.data_mut(|d| d.insert_temp(picker_id, drawn));
             ui.ctx().request_repaint();
         }
-    });
+    }
 
     let body_top = inner.top() + header_h + space::M;
     let (pad_rect, curve_rect) = if side_by_side {
@@ -2047,6 +2049,46 @@ mod tests {
                 .any(|t| t.contains("Not supported")),
             "unsupported controller must be clearly labeled: {unsupported_texts:?}"
         );
+    }
+
+    #[test]
+    fn what_follows_the_card_stands_below_it_at_its_left_edge() {
+        crate::theme::own_palette();
+        for width in [680.0_f32, 420.0_f32] {
+            let ctx = egui::Context::default();
+            let screen = Rect::from_min_size(Pos2::ZERO, vec2(width, 900.0));
+            let mut card = Rect::NOTHING;
+            let mut next = Rect::NOTHING;
+            for _ in 0..3 {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let drawn = ui.vertical(|ui| {
+                            let _ = show(
+                                ui,
+                                &Settings::default(),
+                                Style::Xbox,
+                                &PadsView::default(),
+                                &std::collections::BTreeMap::new(),
+                                false,
+                                &test_labels(),
+                            );
+                            next = ui.label("the next row").rect;
+                        });
+                        card = drawn.response.rect;
+                    },
+                );
+                out.textures_delta.clear();
+            }
+            assert_eq!(next.left(), card.left(), "{width} wide");
+            assert!(
+                next.top() >= card.top() + PANEL_H,
+                "{width} wide: the next row at {next:?} lies over the card"
+            );
+        }
     }
 
     #[test]

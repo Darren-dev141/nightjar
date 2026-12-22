@@ -25,7 +25,7 @@
     <string name="console_empty_open_hosts">Zu den PCs</string>
     <string name="console_detail_profile">Stream-Einstellungen</string>
     <string name="console_detail_replaces">%1$s läuft und wird beendet, wenn du dieses Spiel startest.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbit/s</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbit/s</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Zuletzt gespielt</string>
     <string name="console_row_other">Andere Apps</string>
