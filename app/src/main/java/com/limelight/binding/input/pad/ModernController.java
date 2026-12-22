@@ -132,7 +132,7 @@ public final class ModernController {
         this.heldInputs = new PadHeldInputs(sink);
         this.keys = heldInputs.asWasdKeys();
         this.painter = new PadPainter(context);
-        this.overlay = new PadCustomOverlay(context, frame, painter.skin, heldInputs, gamepad, this::changed);
+        this.overlay = new PadCustomOverlay(context, frame, painter.skin, heldInputs, gamepad, this::changed, views);
         this.overlay.setLayoutSwitchListener(this::switchToPreset);
         this.landscape = landscape();
         resend = new Runnable() {
