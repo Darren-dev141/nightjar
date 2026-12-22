@@ -748,11 +748,17 @@ public class NvConnection {
     }
 
     public int hostHttpsPort() { return context.httpsPort; }
-    // How long hasEndedSession waits for the PC's answer (tests shorten it).
+    // How long hasEndedSession holds a reconnect back for the PC's answer (tests shorten it).
     long endedSessionWaitMs = NvConnectionActions.ENDED_SESSION_WAIT_MS;
 
-    /** Blocks for up to a second: whether the PC confirms that it ended the session. */
-    public boolean hasEndedSession() { return NvConnectionActions.hasEndedSession(this, endedSessionWaitMs); }
+    /**
+     * Whether the PC confirms that it ended the session. Blocks for up to a second when a reconnect
+     * waits for it and asks again itself ({@code recoveryFollows}), else until the question's own
+     * limit of three seconds: nothing asks later.
+     */
+    public boolean hasEndedSession(boolean recoveryFollows) {
+        return NvConnectionActions.hasEndedSession(this, recoveryFollows ? endedSessionWaitMs : 0);
+    }
     public String hostFailureReason() { return NvConnectionActions.hostFailureReason(this); }
     public int startFoundationAbr(int maxKbps) throws IOException { return NvConnectionActions.startFoundationAbr(this, maxKbps); }
     public void stopFoundationAbr() throws IOException { NvConnectionActions.stopFoundationAbr(this); }

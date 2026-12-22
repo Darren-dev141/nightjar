@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 final class NvConnectionActions {
     private static final long STREAM_MOVE_WAIT_MS = 1500;
-    // How long a dropped stream waits to hear whether the PC ended the session.
+    // How long a reconnect waits to hear whether the PC ended the session.
     static final long ENDED_SESSION_WAIT_MS = 1000;
 
     private NvConnectionActions() {
@@ -74,10 +74,11 @@ final class NvConnectionActions {
     }
 
     /**
-     * Whether the PC says within {@code waitMs} that it ended the session. No answer by then reads as
-     * no: often the link that dropped the stream is still down, and the recovery must not wait for it.
-     * A late yes is not lost. The recovery only resumes, and asks the PC again before it does
-     * ({@link NvConnectionPreflight}), so a session that ended closes the stream there.
+     * Whether the PC says within {@code waitMs} that it ended the session, or, with 0, before the
+     * question itself gives up. No answer by then reads as no: often the link that dropped the
+     * stream is still down, and a recovery must not wait for it. A late yes is not lost to a recovery,
+     * which only resumes and asks the PC again before it does ({@link NvConnectionPreflight}), so a
+     * session that ended closes the stream there. Without a recovery nothing asks again.
      */
     static boolean hasEndedSession(NvConnection conn, long waitMs) {
         NvHTTP connection;
@@ -85,6 +86,7 @@ final class NvConnectionActions {
             if (conn.stopRequested || conn.http == null) return false;
             connection = conn.http;
         }
+        if (waitMs == 0) return hasEndedSession(conn, connection);
         AtomicBoolean ended = new AtomicBoolean();
         Thread ask = new Thread(() -> {
             try {

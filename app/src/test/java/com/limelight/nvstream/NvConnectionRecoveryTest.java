@@ -360,8 +360,8 @@ public class NvConnectionRecoveryTest {
             }
         };
         ReflectionHelpers.setField(connection, "http", http);
-        assertFalse(connection.hasEndedSession());
-        assertFalse(connection.hasEndedSession());
+        assertFalse(connection.hasEndedSession(true));
+        assertFalse(connection.hasEndedSession(true));
     }
 
     /** The PC ended the session, but says so too late: the drop reads as a lost connection, and the resume finds out. */
@@ -384,7 +384,7 @@ public class NvConnectionRecoveryTest {
         });
         dropped.endedSessionWaitMs = 20;
         try {
-            assertFalse("no answer yet", dropped.hasEndedSession());
+            assertFalse("no answer yet", dropped.hasEndedSession(true));
         } finally {
             answer.countDown();
         }
@@ -396,17 +396,33 @@ public class NvConnectionRecoveryTest {
         assertTrue("neither resumed nor launched", FakeHost.requests.isEmpty());
     }
 
+    /** No reconnect follows, so nothing would ask again: the stream waits for the slow answer and closes quietly. */
+    @Test public void withoutAReconnectASlowAnswerIsStillHeard() throws Exception {
+        NvConnection dropped = connection(true);
+        dropped.endedSessionWaitMs = 1;
+        ReflectionHelpers.setField(dropped, "http", new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989),
+                47984, "device", null, crypto()) {
+            @Override public ComputerDetails probePairedComputer() throws IOException, XmlPullParserException {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+                return getComputerDetails(FakeHost.probed);
+            }
+        });
+        assertTrue(dropped.hasEndedSession(false));
+    }
+
     @Test public void apolloInputOnlyModeIsNotAnEndedSession() throws Exception {
         // Apollo reports game 0 and a free state while its input-only mode hides the game, but keeps its UUID.
         NvConnection connection = connection(true);
         ReflectionHelpers.setField(connection, "http", new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989),
                 47984, "device", null, crypto()));
-        // The verdict counts here, not how fast a loaded machine gives it.
-        connection.endedSessionWaitMs = 10_000;
         FakeHost.probed = serverInfo("SUNSHINE_SERVER_FREE", 0, "game-a", true, -1);
-        assertFalse(connection.hasEndedSession());
+        assertFalse(connection.hasEndedSession(false));
         FakeHost.probed = serverInfo("SUNSHINE_SERVER_FREE", 0, "", true, -1);
-        assertTrue(connection.hasEndedSession());
+        assertTrue(connection.hasEndedSession(false));
     }
 
     @Test public void recoveryIntoApolloInputOnlyModeDoesNotEndTheStream() throws Exception {

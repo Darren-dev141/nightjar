@@ -131,7 +131,7 @@ final class GameTerminationFlow {
                 && hostLoss.afterGoodbye() == HostLossWatch.GOODBYE_GONE;
         final boolean endedSession = !hostGone && !exitRequested && game.connected
                 && NightjarPolicyJni.recoveryTransportTermination(reportedErrorCode)
-                && game.conn != null && game.conn.hasEndedSession();
+                && game.conn != null && game.conn.hasEndedSession(game.streamRecovery.recoversAutomatically());
         if (endedSession) LimeLog.info("Connection terminated: the PC ended the previous session");
 
         boolean autoReconnect = game.prefConfig != null && game.prefConfig.autoReconnect;

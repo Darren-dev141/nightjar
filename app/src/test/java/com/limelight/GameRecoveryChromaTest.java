@@ -63,7 +63,7 @@ public class GameRecoveryChromaTest {
         java.util.concurrent.CountDownLatch ended = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.atomic.AtomicReference<Thread> endedOn = new java.util.concurrent.atomic.AtomicReference<>();
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() {
+            @Override public boolean hasEndedSession(boolean recoveryFollows) {
                 endedOn.set(Thread.currentThread());
                 ended.countDown();
                 return false;

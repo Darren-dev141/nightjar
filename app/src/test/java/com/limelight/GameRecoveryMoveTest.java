@@ -81,7 +81,7 @@ public class GameRecoveryMoveTest {
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
             @Override public boolean offersContinueHere() { return true; }
             @Override public String streamMovedTo(boolean recoveryFollows) { return null; }
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         long now = SystemClock.elapsedRealtime();
         setBudget(game, NightjarPolicyJni.RECOVERY_MAX_ATTEMPTS, now);

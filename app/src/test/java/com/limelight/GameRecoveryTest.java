@@ -422,7 +422,7 @@ public class GameRecoveryTest {
             ReflectionHelpers.setField(ReflectionHelpers.getField(attempt, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
             attempt.setIntent(new Intent().putExtra("RecoveryVideoShown", chainHadVideo));
             ReflectionHelpers.setField(attempt, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             try {
                 attempt.connectionTerminated(MoonBridge.ML_ERROR_NO_VIDEO_TRAFFIC);
@@ -459,7 +459,7 @@ public class GameRecoveryTest {
             prefs.autoReconnect = recoveryEnabled;
             AtomicInteger probes = new AtomicInteger();
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { probes.incrementAndGet(); return true; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { probes.incrementAndGet(); return true; }
             });
             RecoveryBridge.connectivityTests = 0;
             try {
@@ -476,6 +476,32 @@ public class GameRecoveryTest {
         }
     }
 
+    /** Only a stream that reconnects on its own may stop waiting early: with recovery off or spent, nothing asks the PC again. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void onlyADropThatReconnectsAsksThePcBriefly() {
+        for (String recovery : new String[] {"on", "off", "spent"}) {
+            Game game = establishedGame();
+            game.prefConfig.autoReconnect = !recovery.equals("off");
+            if (recovery.equals("spent")) setBudget(game, NightjarPolicyJni.RECOVERY_MAX_ATTEMPTS, SystemClock.elapsedRealtime());
+            java.util.List<Boolean> asked = new java.util.ArrayList<>();
+            ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+                @Override public boolean hasEndedSession(boolean recoveryFollows) {
+                    asked.add(recoveryFollows);
+                    return true;
+                }
+            });
+            try {
+                game.connectionTerminated(-1);
+                assertEquals(recovery, java.util.List.of(recovery.equals("on")), asked);
+                assertTrue("the session is over: it closes quietly", game.isFinishing());
+                assertNull(recovery, game.streamMenu);
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
     /**
      * The PC ended the session but its answer came too late for the drop: the player sees the first
      * reconnect begin, then the stream closes as it does after an answer in time. It never comes back.
@@ -485,7 +511,7 @@ public class GameRecoveryTest {
     public void aSessionWhoseEndIsHeardLateClosesDuringTheReconnect() throws Exception {
         Game dropped = establishedGame();
         ReflectionHelpers.setField(dropped, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         Game resumed = establishedGame();
         try {
@@ -518,7 +544,7 @@ public class GameRecoveryTest {
             PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
             prefs.autoReconnect = recoveryEnabled;
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             try {
                 game.connectionTerminated(-1);
@@ -554,7 +580,7 @@ public class GameRecoveryTest {
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                 }
                 // The game is still exiting, so the host does not look idle yet.
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             RecoveryBridge.connectivityTests = 0;
             try {
@@ -585,7 +611,7 @@ public class GameRecoveryTest {
                 refused.countDown();
                 throw new java.io.IOException("The host did not quit the app.");
             }
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             ReflectionHelpers.callInstanceMethod(game.menuActions, "quitStreamApp");
@@ -623,7 +649,7 @@ public class GameRecoveryTest {
                         throw new java.net.SocketException("Connection reset");
                     }
                     // The game is still exiting, so the host does not look idle yet.
-                    @Override public boolean hasEndedSession() { return false; }
+                    @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
                 });
                 RecoveryBridge.connectivityTests = 0;
                 try {
@@ -678,7 +704,7 @@ public class GameRecoveryTest {
         for (int error : new int[] {MoonBridge.ML_ERROR_PROTECTED_CONTENT, MoonBridge.ML_ERROR_FRAME_CONVERSION}) {
             Game game = establishedGame();
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { throw new AssertionError("Explicit failure probed the host"); }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { throw new AssertionError("Explicit failure probed the host"); }
             });
             try {
                 game.connectionTerminated(error);
@@ -696,7 +722,7 @@ public class GameRecoveryTest {
     public void aReasonOnlyTheHostKnowsIsNotProbedAndStillReturnsToTheList() {
         Game game = establishedGame();
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { throw new AssertionError("Explicit failure probed the host"); }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { throw new AssertionError("Explicit failure probed the host"); }
         });
         try {
             game.connectionTerminated(503);
@@ -719,7 +745,7 @@ public class GameRecoveryTest {
             PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
             prefs.autoReconnect = false;
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { return false; }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
             });
             try {
                 game.connectionTerminated(error);
@@ -743,7 +769,7 @@ public class GameRecoveryTest {
         PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
         prefs.autoReconnect = false;
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             game.connectionTerminated(0x80030020);
@@ -763,7 +789,7 @@ public class GameRecoveryTest {
         PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
         prefs.autoReconnect = false;
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             game.connectionTerminated(-1);
@@ -783,7 +809,7 @@ public class GameRecoveryTest {
         PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
         prefs.autoReconnect = true;
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         long now = SystemClock.elapsedRealtime();
         setBudget(game, NightjarPolicyJni.RECOVERY_MAX_ATTEMPTS, now);
@@ -815,7 +841,7 @@ public class GameRecoveryTest {
         prefs.autoReconnect = false;
         prefs.networkGraceSeconds = 30;
         ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-            @Override public boolean hasEndedSession() { return false; }
+            @Override public boolean hasEndedSession(boolean recoveryFollows) { return false; }
         });
         try {
             game.connectionTerminated(-1);
@@ -835,7 +861,7 @@ public class GameRecoveryTest {
                 MoonBridge.ML_ERROR_UNEXPECTED_EARLY_TERMINATION}) {
             Game game = establishedGame();
             ReflectionHelpers.setField(game, "conn", new MuteConnection() {
-                @Override public boolean hasEndedSession() { throw new AssertionError("Media failure probed the host"); }
+                @Override public boolean hasEndedSession(boolean recoveryFollows) { throw new AssertionError("Media failure probed the host"); }
             });
             try {
                 game.connectionTerminated(error);
