@@ -227,7 +227,8 @@ class Plugin:
         return self._shortcuts.spec(copy, host, game, name)
 
     async def save_shortcut(self, key: str | None, app_id: int | None) -> dict[str, Any]:
-        return {"ok": await asyncio.to_thread(self._shortcuts.save, key, app_id)}
+        copy = await asyncio.to_thread(self._nightjar)
+        return {"ok": await asyncio.to_thread(self._shortcuts.save, key, app_id, copy)}
 
 
 def void(_: object) -> None:

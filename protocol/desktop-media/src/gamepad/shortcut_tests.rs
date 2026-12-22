@@ -371,8 +371,9 @@ fn nothing_fires_or_turns_up_later_while_the_buttons_are_not_the_games() {
     s.event(&press(1, SELECT, false), false);
     assert_eq!(s.sent(), [0, button::LB]);
 
-    // While the controller is the mouse.
+    // While the controller is the mouse, which its setting allows.
     let mut s = Stream::new(1);
+    s.pads.mouse_emulation = true;
     s.pads.pads[0].mouse.active = true;
     assert_eq!((s.down(SELECT), s.down(X)), (None, None));
 }

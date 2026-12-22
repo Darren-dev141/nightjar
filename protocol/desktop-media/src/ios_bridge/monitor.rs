@@ -57,6 +57,7 @@ mod ffi {
         pub fn nj_ios_monitor_available() -> bool;
         pub fn nj_ios_monitor_read(ui_window: *mut c_void, out: *mut Scene) -> bool;
         pub fn nj_ios_monitor_show() -> bool;
+        pub fn nj_ios_monitor_renew();
         pub fn nj_ios_monitor_hide();
         pub fn nj_ios_monitor_window() -> *mut c_void;
         pub fn nj_ios_monitor_set_tick(tick: Option<Tick>, context: *mut c_void);
@@ -153,6 +154,15 @@ pub fn show() -> bool {
     #[cfg(not(target_os = "ios"))]
     {
         false
+    }
+}
+
+/// Gives our window a new layer, whose pictures are all free: the monitor keeps those of the old one.
+pub fn renew() {
+    #[cfg(target_os = "ios")]
+    // SAFETY: UIKit on the main thread; does nothing without the window.
+    unsafe {
+        ffi::nj_ios_monitor_renew();
     }
 }
 

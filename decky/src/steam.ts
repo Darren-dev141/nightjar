@@ -400,6 +400,20 @@ export async function launchLibraryEntry(appId: number): Promise<SteamLaunchResu
   return overview && run(gameIdOf(appId, overview));
 }
 
+/** Lets a game's own library entry start what `spec` says. The name the player gave it stays. */
+export function repointLibraryEntry(appId: number, spec: ShortcutSpec): Promise<void> {
+  return oneAtATime(async () => {
+    const apps = steamGlobals().SteamClient?.Apps;
+    if (!apps?.SetShortcutExe || !apps.SetShortcutLaunchOptions) {
+      throw new Error("Steam does not offer shortcuts to plugins here.");
+    }
+    await apps.SetShortcutExe(appId, spec.exe);
+    await apps.SetShortcutStartDir?.(appId, spec.start_dir);
+    await apps.SetShortcutLaunchOptions(appId, spec.launch_options);
+    await delay(LAUNCH_OPTIONS_SETTLE_MS);
+  });
+}
+
 /** Whether Steam still has the shortcut. */
 export function hasLibraryEntry(appId: number | null): appId is number {
   return appId !== null && getShortcutOverview(appId) !== null;

@@ -10,6 +10,7 @@ import {
   launchLibraryEntry,
   launchViaSteamShortcut,
   removeFromLibrary,
+  repointLibraryEntry,
 } from "./steam";
 import type { Game, NightjarState } from "./types";
 
@@ -70,6 +71,10 @@ export async function play(
     throw new Error(spec.error.message);
   }
   await makeRoom([entry, spec.managed_app_id]);
+  if (spec.moved_entry !== null && hasLibraryEntry(entry)) {
+    await repointLibraryEntry(entry, spec);
+    await saver(spec.moved_entry, entry);
+  }
   const started =
     (hasLibraryEntry(entry) ? await launchLibraryEntry(entry) : null) ??
     (await launchViaSteamShortcut(spec, (appId) => saver(null, appId)));
