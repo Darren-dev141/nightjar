@@ -1,16 +1,10 @@
 //! Android key/scancode quirk remapping, button flag translation, emulated combos
-//! (Select, Special, Touchpad), USB clickpad emulation, and SharedPreferences button/axis map
-//! codecs matching `ControllerHandler`, `ControllerButtonMap`, and `ControllerAxisMap`.
-
-use std::collections::BTreeMap;
+//! (Select, Special, Touchpad) and USB clickpad emulation, matching `ControllerHandler`.
 
 use crate::gamepad_constants::button;
 
 pub use super::combos::{
     apply_emulated_combos_on_down, apply_emulated_combos_on_up, apply_usb_clickpad, held_buttons,
-};
-pub use super::maps::{
-    AxisMap, ButtonMap, is_remappable_source, lenient_connect_as, valid_connect_as,
 };
 
 /// Android `KeyEvent` keycodes, flags, and extended `ControllerButtonMap` targets.
@@ -29,7 +23,6 @@ pub mod keycode {
     pub const BUTTON_C: i32 = 98;
     pub const BUTTON_X: i32 = 99;
     pub const BUTTON_Y: i32 = 100;
-    pub const BUTTON_Z: i32 = 101;
     pub const BUTTON_L1: i32 = 102;
     pub const BUTTON_R1: i32 = 103;
     pub const BUTTON_L2: i32 = 104;
@@ -41,7 +34,6 @@ pub mod keycode {
     pub const BUTTON_MODE: i32 = 110;
     pub const MEDIA_RECORD: i32 = 130;
     pub const BUTTON_1: i32 = 188;
-    pub const BUTTON_16: i32 = 203;
     pub const DPAD_UP_LEFT: i32 = 268;
     pub const DPAD_DOWN_LEFT: i32 = 269;
     pub const DPAD_UP_RIGHT: i32 = 270;
@@ -53,14 +45,12 @@ pub mod keycode {
     pub const SOURCE_CLASS_POINTER: i32 = 0x2;
 
     pub const DISABLED: i32 = 0;
-    pub const UNMAPPED: i32 = i32::MIN;
     pub const TARGET_TOUCHPAD: i32 = 0x10001;
     pub const TARGET_MISC: i32 = 0x10002;
     pub const TARGET_PADDLE1: i32 = 0x10003;
     pub const TARGET_PADDLE2: i32 = 0x10004;
     pub const TARGET_PADDLE3: i32 = 0x10005;
     pub const TARGET_PADDLE4: i32 = 0x10006;
-    pub const CONNECT_AS_ENTRY: i32 = 0x20000;
 }
 
 /// Sentinel returned by `remap_key_event` when an event should not be consumed.
@@ -377,26 +367,6 @@ pub fn normalize_mapped_target(target: i32) -> Option<i32> {
         None
     } else {
         Some(normalized)
-    }
-}
-
-/// Rust-native equivalent of `ControllerHandler.updateMappedButton`.
-pub fn update_mapped_button_map(
-    pressed: &mut BTreeMap<i32, i32>,
-    physical_key: i32,
-    target: i32,
-    down: bool,
-) -> bool {
-    let Some(target) = normalize_mapped_target(target) else {
-        return true;
-    };
-    if down {
-        let already_pressed = pressed.values().any(|&v| v == target);
-        pressed.insert(physical_key, target);
-        !already_pressed
-    } else {
-        pressed.remove(&physical_key);
-        !pressed.values().any(|&v| v == target)
     }
 }
 

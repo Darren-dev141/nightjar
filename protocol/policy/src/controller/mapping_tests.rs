@@ -1,7 +1,7 @@
 //! Unit tests for `controller::mapping`, `controller::combos`, and `controller::maps`.
 
 use super::*;
-use crate::controller::controller_type;
+use crate::controller::{controller_type, lenient_connect_as, valid_connect_as};
 
 #[test]
 fn android_map_covers_all_23_buttons() {
@@ -137,34 +137,21 @@ fn remap_handles_all_device_quirks() {
 }
 
 #[test]
-fn mapped_buttons_and_emulated_combos_and_usb_clickpad() {
-    let mut pressed = BTreeMap::new();
-    assert!(update_mapped_button_map(
-        &mut pressed,
-        304,
-        keycode::BUTTON_B,
-        true
-    ));
-    assert!(!update_mapped_button_map(
-        &mut pressed,
-        305,
-        keycode::BUTTON_B,
-        true
-    ));
-    assert!(!update_mapped_button_map(
-        &mut pressed,
-        304,
-        keycode::BUTTON_B,
-        false
-    ));
-    assert!(update_mapped_button_map(
-        &mut pressed,
-        305,
-        keycode::BUTTON_B,
-        false
-    ));
-    assert!(pressed.is_empty());
+fn a_mapped_button_goes_to_its_target_or_nowhere() {
+    let target = normalize_mapped_target;
+    assert_eq!(target(keycode::BUTTON_B), Some(keycode::BUTTON_B));
+    assert_eq!(
+        target(keycode::TARGET_PADDLE4),
+        Some(keycode::TARGET_PADDLE4)
+    );
+    assert_eq!(target(keycode::MENU), Some(keycode::BUTTON_START));
+    assert_eq!(target(keycode::BACK), Some(keycode::BUTTON_SELECT));
+    assert_eq!(target(keycode::DISABLED), None);
+    assert_eq!(target(keycode::BUTTON_C), None);
+}
 
+#[test]
+fn emulated_combos_and_usb_clickpad() {
     let (map, emu) =
         apply_emulated_combos_on_down(button::BACK | button::LB, 0, true, true, true, 200, 0, 0);
     assert_eq!(map, button::TOUCHPAD);
@@ -201,34 +188,7 @@ fn mapped_buttons_and_emulated_combos_and_usb_clickpad() {
 }
 
 #[test]
-fn shared_preferences_codecs_round_trip() {
-    let mut bm = ButtonMap::default();
-    bm.mappings.insert(keycode::BUTTON_A, keycode::BUTTON_B);
-    bm.mappings
-        .insert(keycode::BUTTON_C, keycode::TARGET_PADDLE1);
-    bm.mappings.insert(0x30132, keycode::BUTTON_MODE);
-    bm.mappings.insert(0x30135, keycode::TARGET_PADDLE2);
-    bm.mappings.insert(0x302c0, keycode::TARGET_PADDLE3);
-    bm.mappings.insert(0x302c1, keycode::TARGET_PADDLE4);
-    bm.connect_as = controller_type::PS;
-    let s = bm.serialize();
-    assert_eq!(ButtonMap::deserialize(Some(&s)), bm);
-    assert!(is_remappable_source(0x30120));
-    assert!(is_remappable_source(0x3013f));
-    assert!(is_remappable_source(0x302c0));
-    assert!(is_remappable_source(0x302cf));
-    assert!(!is_remappable_source(0x3011f));
-    assert!(!is_remappable_source(0x302d0));
-
-    let mut am = AxisMap::default();
-    am.axes[0] = -2;
-    am.dpad[0] = button::A;
-    let sa = am.serialize();
-    assert_eq!(AxisMap::deserialize(Some(&sa)), am);
-}
-
-#[test]
-fn button_map_connect_as_accepts_steam_and_rejects_unknown_values() {
+fn connect_as_accepts_steam_and_rejects_unknown_values() {
     for valid in [
         controller_type::UNKNOWN,
         controller_type::XBOX,
@@ -247,31 +207,6 @@ fn button_map_connect_as_accepts_steam_and_rejects_unknown_values() {
             "{invalid}"
         );
     }
-
-    let steam = ButtonMap {
-        connect_as: controller_type::STEAM,
-        ..ButtonMap::default()
-    };
-    assert_eq!(steam.serialize(), "131072:4");
-    assert_eq!(ButtonMap::deserialize(Some("131072:4")), steam);
-
-    let unknown = ButtonMap::deserialize(Some("98:96,131072:5,131072:bad"));
-    assert_eq!(unknown.connect_as, controller_type::UNKNOWN);
-    assert_eq!(
-        unknown.mappings.get(&keycode::BUTTON_C),
-        Some(&keycode::BUTTON_A)
-    );
-}
-
-#[test]
-fn axis_map_deserialize_handles_i32_min_and_disabled_zero() {
-    assert_eq!(
-        AxisMap::deserialize(Some("1,-2147483648,2,3,4,5,6,1,2,4,8")),
-        AxisMap::default()
-    );
-
-    let disabled_x = AxisMap::deserialize(Some("1,0,2,3,4,5,6,1,2,4,8"));
-    assert_eq!(disabled_x.axes[0], 0);
 }
 
 #[test]
