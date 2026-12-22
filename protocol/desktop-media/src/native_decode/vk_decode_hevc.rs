@@ -2245,6 +2245,23 @@ impl HevcPocDpb {
         });
         Ok(target)
     }
+
+    /// After [`Self::apply`] placed a picture in `current`: the pictures its reference
+    /// picture set keeps for later ones without predicting from them (not in `used`).
+    pub fn kept_unused(&self, current: usize, used: &[PocRef]) -> smallvec::SmallVec<[PocRef; 16]> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|&(slot, _)| slot != current && used.iter().all(|held| held.slot != slot))
+            .filter_map(|(slot, held)| {
+                held.map(|held| PocRef {
+                    slot,
+                    poc: held.poc,
+                    long_term: held.long_term,
+                })
+            })
+            .collect()
+    }
 }
 
 /// The setup reference slot's std reference info for the current picture: ash's

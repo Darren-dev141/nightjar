@@ -988,6 +988,26 @@ pub fn build_hevc_pic_params(
     })
 }
 
+/// Adds the pictures `pp`'s picture keeps for later ones without predicting from them, after
+/// its `used` references. DXVA's `RefPicList` names every picture still marked for reference,
+/// as FFmpeg fills it: a driver may drop what it holds for a surface missing from the list,
+/// such as its motion vectors, and a later picture can still predict from it. The `RefPicSet`
+/// arrays index the used entries only, so they stay as built.
+#[cfg(any(windows, test))]
+fn list_kept_hevc_references(pp: &mut PicParamsHevc, used: usize, kept: &[PocRef]) -> Result<()> {
+    if used + kept.len() > pp.ref_pic_list.len() {
+        return Err(D3d12DecodeError::BadParams(
+            "HEVC keeps more references than the DXVA RefPicList holds (15)",
+        ));
+    }
+    for (offset, reference) in kept.iter().enumerate() {
+        pp.ref_pic_list[used + offset] =
+            hevc_pic_entry(reference.slot as u32, reference.long_term)?;
+        pp.pic_order_cnt_val_list[used + offset] = reference.poc;
+    }
+    Ok(())
+}
+
 /// Pure `DXVA_Qmatrix_HEVC` builder from the active scaling lists (PPS lists when the
 /// PPS signals them, else the SPS lists, else the spec's default lists when neither
 /// structure is present — an absent set means the SPS lists, matching FFmpeg). The
@@ -3894,7 +3914,12 @@ mod session_impl {
                 SessionState::Hevc { dpb, .. } => {
                     let mut staged = dpb.clone();
                     let slot = staged.apply(info, &refs).map_err(hevc_error)?;
-                    let pic_params = build_hevc_pic_params(info, &refs, slot, capacity, feedback)?;
+                    let mut pic_params =
+                        build_hevc_pic_params(info, &refs, slot, capacity, feedback)?;
+                    let kept = staged.kept_unused(slot, &refs);
+                    list_kept_hevc_references(&mut pic_params, refs.len(), &kept)?;
+                    // Listed surfaces are bound for reading, like the used ones.
+                    reference_slots.extend(kept.iter().map(|reference| reference.slot));
                     let aux = if hevc_uses_qmatrix(&info.params) {
                         Some(build_hevc_qmatrix(&info.params)?)
                     } else {

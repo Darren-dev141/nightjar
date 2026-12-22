@@ -998,6 +998,54 @@ fn hevc_pic_params_mirror_the_clip_sps_pps_and_dpb_lists() {
 }
 
 #[test]
+fn hevc_ref_pic_list_names_pictures_kept_for_later_frames() {
+    // Three temporal layers: picture 3 predicts from 2 and only keeps 0, which 4 then
+    // predicts from. A driver that saw 0 leave the list may have dropped its motion vectors.
+    let clip = crate::mp4::read(crate::latency_bench::HEVC_CLIP).expect("bundled HEVC clip");
+    let mut parser = crate::native_decode::HevcParser::new();
+    let idr = parser.parse_access_unit(&clip.samples[0]).unwrap();
+    let predicted = parser.parse_access_unit(&clip.samples[1]).unwrap();
+    let picture = |poc: i32, references: &[(i32, bool)]| {
+        let mut info = predicted.clone();
+        info.poc = poc;
+        let set = &mut info.short_term_ref_pic_set;
+        set.delta_poc_s0 = references.iter().map(|&(held, _)| held - poc).collect();
+        set.used_by_curr_pic_s0 = references.iter().map(|&(_, used)| used).collect();
+        set.delta_poc_s1.clear();
+        set.used_by_curr_pic_s1.clear();
+        info
+    };
+    let mut dpb = HevcPocDpb::new(4);
+    let anchor = dpb.apply(&idr, &[]).unwrap();
+    let mut decode = |info: &HevcPictureInfo| {
+        let refs = dpb.resolve(info).unwrap();
+        let slot = dpb.apply(info, &refs).unwrap();
+        let mut pp = build_hevc_pic_params(info, &refs, slot, dpb.capacity(), 1).unwrap();
+        let kept = dpb.kept_unused(slot, &refs);
+        list_kept_hevc_references(&mut pp, refs.len(), &kept).unwrap();
+        (slot, pp)
+    };
+    let base = idr.poc;
+    let (middle, _) = decode(&picture(base + 2, &[(base, true)]));
+    let (top, pp) = decode(&picture(base + 3, &[(base + 2, true), (base, false)]));
+    let (list, pocs, before) = (
+        pp.ref_pic_list,
+        pp.pic_order_cnt_val_list,
+        pp.ref_pic_set_st_curr_before,
+    );
+    assert_eq!(list[0], middle as u8, "the used reference stays first");
+    assert_eq!(list[1], anchor as u8, "the kept picture is listed");
+    assert_eq!(list[2..], [0xFF; 13], "the current picture is not");
+    assert_eq!(pocs[..2], [base + 2, base]);
+    assert_eq!(before, [0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    assert!(![middle, anchor].contains(&top));
+    let (_, pp) = decode(&picture(base + 4, &[(base, true)]));
+    let list = pp.ref_pic_list;
+    assert_eq!(list[0], anchor as u8);
+    assert_eq!(list[1..], [0xFF; 14], "dropped pictures leave the list");
+}
+
+#[test]
 fn hevc_slice_packing_and_control_match_phase1_ranges() {
     let pictures = hevc_clip_pictures();
     let (au, info) = &pictures[0];
