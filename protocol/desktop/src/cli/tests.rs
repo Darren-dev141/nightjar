@@ -453,6 +453,14 @@ fn hosts_match_by_uuid_then_name_or_alias() {
     assert_eq!(find_host(hosts(), "desktop-1"), Ok(1));
     assert_eq!(find_host(hosts(), "LIVING ROOM"), Ok(1));
     assert_eq!(find_host(hosts(), "office"), Ok(3));
+    let abroad = || {
+        vec![
+            entry(4, "", "ГОСТИНАЯ", None, true),
+            entry(5, "", "PC", Some("Büro Übergang"), true),
+        ]
+    };
+    assert_eq!(find_host(abroad(), "Гостиная"), Ok(4));
+    assert_eq!(find_host(abroad(), "büro übergang"), Ok(5));
     assert!(
         find_host(hosts(), "").is_err(),
         "an empty UUID matches nothing"
@@ -515,6 +523,10 @@ fn apps_match_by_uuid_then_name() {
     ];
     assert_eq!(found(&apps, "desktop"), Ok(1));
     assert_eq!(found(&apps, "5e1f-77"), Ok(2));
+    // Every alphabet has names typed in lower case.
+    let apps_abroad = [app(4, "", "Ведьмак 3"), app(5, "", "ÖSTERREICH")];
+    assert_eq!(found(&apps_abroad, "ведьмак 3"), Ok(4));
+    assert_eq!(found(&apps_abroad, "österreich"), Ok(5));
     assert!(
         found(&apps, "steam big picture")
             .unwrap_err()
