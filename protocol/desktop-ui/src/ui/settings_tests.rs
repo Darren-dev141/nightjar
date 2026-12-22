@@ -1812,6 +1812,8 @@ fn settings_scope_screenshots() {
         }
         f.settle();
         if name == "customize" {
+            // Below the rows at this height; a PC's menu and a game's page lead there too.
+            f.scroll_to_end();
             click_text(&mut f, "Customize for one PC or game");
         } else if name == "manual" {
             f.l.settings.bitrate_kbps = 40_000;
