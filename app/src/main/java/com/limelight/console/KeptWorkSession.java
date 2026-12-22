@@ -52,7 +52,7 @@ public final class KeptWorkSession extends ViewModel {
         if (held != null) handler.postDelayed(end, WAIT_MS);
     }
 
-    /** A file picker is in front of the new screen: the session waits for as long as the player picks. */
+    /** A file picker or permission dialog is in front of the new screen: the session waits for the answer. */
     void hold() {
         handler.removeCallbacks(end);
     }

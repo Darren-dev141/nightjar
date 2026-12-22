@@ -186,17 +186,20 @@ public final class HomeDestinations {
         listening = false;
         KnownCapabilities.removeObserver(observer);
         WorkFilePickerFragment picker = WorkFilePickerFragment.find(activity);
-        boolean picking = picker != null && picker.isPickInFlight();
+        WorkSubViews subViews = workView.workSubViews();
+        boolean answerDue = picker != null && picker.isPickInFlight()
+                || subViews != null && subViews.isAskingForPermission();
         if (activity.isChangingConfigurations()) {
             if (keepSession()) return;
-        } else if (picking) {
+        } else if (answerDue) {
             kept.hold();
         } else {
             kept.end();
         }
-        if (picking && controller != null) {
-            // Retain the authorized session attachment across the external SAF document picker
-            // while still immediately blanking video and stopping mic/audio/clipboard/polling.
+        if (answerDue && controller != null) {
+            // Retain the authorized session attachment across the external SAF document picker or
+            // Android's permission dialog, while still immediately blanking video and stopping
+            // mic/audio/clipboard/polling.
             controller.onPause();
             return;
         }
@@ -210,7 +213,7 @@ public final class HomeDestinations {
     public void destroy() {
         listening = false;
         KnownCapabilities.removeObserver(observer);
-        // Recreated while a file picker was in front: that pause was no farewell yet.
+        // Recreated while a file picker or permission dialog was in front: that pause was no farewell yet.
         if (activity.isChangingConfigurations()) keepSession();
         clearPanel();
         releaseSessionController();

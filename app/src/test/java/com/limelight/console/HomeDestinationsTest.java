@@ -14,9 +14,11 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 
+import android.Manifest;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
@@ -37,6 +39,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.workstation.WorkSessionBridge;
 import com.limelight.workstation.WorkSessionController;
+import com.limelight.workstation.WorkSubViews;
 import com.limelight.workstation.WorkspaceBindings;
 
 import org.junit.After;
@@ -537,28 +540,39 @@ public class HomeDestinationsTest extends HomeShellCase {
         }
     }
 
-    private static final NativeApiTransport WORKSTATION = (host, op, arg) -> {
-        if ("workstation.status".equals(op)) {
-            return ok("{\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
-                    + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":false,"
-                    + "\"clipboard_read\":false,\"clipboard_write\":false,\"files_read\":false,\"files_write\":false,"
-                    + "\"notifications\":true,\"approval_required\":false,\"peripherals\":[]},"
-                    + "\"displays\":1,\"apps\":1}");
-        }
-        if ("workstation.session".equals(op)) {
-            return ok("{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
-                    + "\"attachment_token\":\"opaque-attachment\",\"generation\":2,\"role\":\"control\","
-                    + "\"scope\":\"e3f9c2a1b6d548e0\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
-        }
-        throw new AssertionError("unexpected op " + op);
-    };
+    private static final NativeApiTransport WORKSTATION = workstation("", "");
+    private static final NativeApiTransport WORKSTATION_WITH_MICROPHONE =
+            workstation("\"microphone\"", "\"capabilities\":{\"microphone\":true},");
+
+    private static NativeApiTransport workstation(String peripherals, String more) {
+        return (host, op, arg) -> {
+            if ("workstation.status".equals(op)) {
+                return ok("{\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
+                        + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":false,"
+                        + "\"clipboard_read\":false,\"clipboard_write\":false,\"files_read\":false,\"files_write\":false,"
+                        + "\"notifications\":true,\"approval_required\":false,\"peripherals\":[" + peripherals + "]},"
+                        + more + "\"displays\":1,\"apps\":1}");
+            }
+            if ("workstation.session".equals(op)) {
+                return ok("{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
+                        + "\"attachment_token\":\"opaque-attachment\",\"generation\":2,\"role\":\"control\","
+                        + "\"scope\":\"e3f9c2a1b6d548e0\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
+            }
+            throw new AssertionError("unexpected op " + op);
+        };
+    }
+
+    private static HomeDestinations workPages(HomeShellTest.Home screen, List<WorkSessionController> opened) {
+        return workPages(screen, opened, WORKSTATION);
+    }
 
     /** The Work pages of this screen; each session they open is added to {@code opened}. */
-    private static HomeDestinations workPages(HomeShellTest.Home screen, List<WorkSessionController> opened) {
+    private static HomeDestinations workPages(HomeShellTest.Home screen, List<WorkSessionController> opened,
+                                              NativeApiTransport workstation) {
         HomeDestinations pages = WorkDestinationTest.destinationsOf(screen);
         pages.setSessionFactory((act, target, host) -> {
             opened.add(new WorkSessionController(
-                    new NativeApiClient(WORKSTATION, HostEndpoint.of(target, "unique", NativeApiFixtures.crypto())),
+                    new NativeApiClient(workstation, HostEndpoint.of(target, "unique", NativeApiFixtures.crypto())),
                     WorkspaceBindings.sessionBridge(), new byte[]{1, 2, 3}, host, Runnable::run, Runnable::run));
             return opened.get(opened.size() - 1);
         });
@@ -567,7 +581,11 @@ public class HomeDestinationsTest extends HomeShellCase {
 
     private WorkSessionController attachedSession(HomeShellTest.Home screen, ComputerDetails pc,
                                                   List<WorkSessionController> opened) throws Exception {
-        HomeDestinations pages = workPages(screen, opened);
+        return attachedSession(screen, pc, workPages(screen, opened));
+    }
+
+    private WorkSessionController attachedSession(HomeShellTest.Home screen, ComputerDetails pc,
+                                                  HomeDestinations pages) throws Exception {
         show(screen, pc);
         screen.findViewById(R.id.home_work).performClick();
         WorkSessionController session = pages.sessionController();
@@ -575,6 +593,39 @@ public class HomeDestinationsTest extends HomeShellCase {
         session.start();
         assertTrue(session.isConnected());
         return session;
+    }
+
+    /** Android asks in a screen of its own, which pauses Home until the answer. */
+    @Test public void askingForTheMicrophoneKeepsTheWorkstationSession() throws Exception {
+        String[] asked = {Manifest.permission.RECORD_AUDIO};
+        ComputerDetails pc = nativeHost("work-pc", "Work PC", true);
+        agentCapabilities(pc, false, true, true);
+        for (boolean allowed : new boolean[] {true, false}) {
+            shadowOf((Application) context).denyPermissions(asked);
+            try (ActivityController<HomeShellTest.Home> controller = home()) {
+                HomeDestinations pages = workPages(controller.get(), new ArrayList<>(), WORKSTATION_WITH_MICROPHONE);
+                WorkSessionController session = attachedSession(controller.get(), pc, pages);
+                session.state().setPeripheralClassEnabled("microphone", false);
+                WorkSubViews controls = pages.workView().workSubViews();
+                controls.selectTab(WorkSubViews.TAB_DEVICES);
+                controls.peripheralSwitch("microphone").performClick();
+                controller.pause();
+                assertTrue("the session waits for the answer", session.isConnected());
+                assertTrue(session.isPaused());
+
+                if (allowed) shadowOf((Application) context).grantPermissions(asked);
+                controller.get().onRequestPermissionsResult(WorkSubViews.REQUEST_MICROPHONE_PERMISSION, asked,
+                        new int[] {allowed ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED});
+                controller.resume();
+                assertSame(session, pages.sessionController());
+                assertFalse(session.isPaused());
+                assertEquals(allowed, session.state().isPeripheralClassEnabled("microphone"));
+
+                controller.pause();
+                assertFalse("leaving Home still ends it", session.isConnected());
+                controller.resume();
+            }
+        }
     }
 
     /** Dark mode, another font or language and a phone that unfolds recreate Home. */
