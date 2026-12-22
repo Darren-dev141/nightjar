@@ -143,4 +143,5 @@
     <string name="dvr_clips_downloading_progress">%1$s 다운로드 중… %2$d%% (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">취소 중…</string>
     <string name="dvr_clips_download_cancelled">다운로드가 취소되었습니다</string>
+    <string name="stream_menu_hint_connecting">게임 중: %1$s</string>
 </resources>

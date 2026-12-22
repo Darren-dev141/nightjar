@@ -143,4 +143,5 @@
     <string name="dvr_clips_downloading_progress">Завантаження %1$s… %2$d%% (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">Скасування…</string>
     <string name="dvr_clips_download_cancelled">Завантаження скасовано</string>
+    <string name="stream_menu_hint_connecting">У грі: %1$s</string>
 </resources>

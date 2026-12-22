@@ -1123,4 +1123,6 @@
     <string name="tag_unused_fast_vsync_rate">Wymaga zgodnej częstotliwości strumienia i ekranu</string>
     <string name="stream_ended_by_pc_error">Komputer zakończył strumień z błędem (%1$s). Sprawdź ekran komputera i jego aplikację do strumieniowania, a potem połącz się ponownie.</string>
     <string name="library_unpaired">%1$s nie rozpoznaje już tego urządzenia. Sparuj je ponownie, aby zobaczyć gry.</string>
+    <string name="stream_bitrate_keep">Od teraz zaczynaj z tą przepływnością</string>
+    <string name="stream_bitrate_kept">Następna transmisja zacznie się z %1$s</string>
 </resources>

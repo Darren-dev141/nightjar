@@ -331,7 +331,7 @@ impl App {
             return;
         }
         if from != LaunchFrom::Retry {
-            self.muted_again = false;
+            self.kept = StreamKept::default();
         }
         // The quit-and-start prompt's start was let through with its quit.
         if from != LaunchFrom::Replace
@@ -422,6 +422,7 @@ impl App {
             host_id,
             app_id,
             notice: None,
+            hint: None,
         };
         self.failed_launch = Some(launch);
         // A microphone-only session has no picture to set up.
@@ -466,7 +467,7 @@ impl App {
             kind.log_suffix()
         );
         self.full_chroma_off = Some(ChromaRetry::HostRefused(plan.host_id));
-        self.muted_again = plan.microphone_muted;
+        self.kept = StreamKept::of(plan);
         // A microphone-only start launches nothing to resume.
         self.launch_ready(plan.host_id, plan.app.id, kind != LaunchKind::MicOnly, kind);
     }
@@ -772,6 +773,10 @@ impl App {
             .map(|cli| &cli.launch.options);
         if let Some(options) = cli_options {
             options.apply(&mut settings);
+        }
+        // Reconnect goes back to the stream as the player left it, over a game's own values too.
+        if let Some(menu) = self.kept.menu {
+            menu.apply(&mut settings);
         }
         let mut controllers_from = ControllersFrom::of_layers(
             !settings.controllers,
@@ -1311,7 +1316,7 @@ impl App {
                     .network
                     .kind(&self.launcher.profiles.home_wifi),
             ),
-            microphone_muted: self.muted_again,
+            microphone_muted: self.kept.muted,
             recovery: None,
             video_shown: false,
             confirm_replace: false,

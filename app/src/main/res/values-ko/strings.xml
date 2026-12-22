@@ -1117,4 +1117,6 @@
     <string name="tag_unused_fast_vsync_rate">스트림과 화면 주사율 일치 필요</string>
     <string name="stream_ended_by_pc_error">PC가 오류로 스트림을 종료했습니다(%1$s). PC 화면과 스트리밍 앱을 확인한 후 다시 연결하세요.</string>
     <string name="library_unpaired">%1$s에서 이 기기를 더 이상 인식하지 않습니다. 게임을 보려면 다시 페어링하세요.</string>
+    <string name="stream_bitrate_keep">앞으로 이 비트레이트로 시작</string>
+    <string name="stream_bitrate_kept">다음 스트림은 %1$s로 시작합니다</string>
 </resources>

@@ -97,7 +97,7 @@ public class UiLowFixesTest {
             tile.draw(canvas);
             assertEquals("TileGrid.Tile.onDraw must not re-read SharedPreferences per frame",
                     0, screen.prefLookups.get());
-            tile.onConfigurationChanged(cfg);
+            tile.dispatchConfigurationChanged(cfg);
             tile.draw(canvas);
 
             DesktopTrackpad trackpad = new DesktopTrackpad(screen, new DesktopControlsConfig(),

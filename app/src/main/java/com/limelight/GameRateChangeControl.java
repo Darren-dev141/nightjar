@@ -231,6 +231,7 @@ final class GameRateChangeControl {
         // The player's own rate, which an automatic reconnect keeps.
         if (answer == StreamRateChanges.Answer.MANUAL && outcome.takesBitrate && result.bitrateKbps > 0) {
             game.sessionManualBitrate = result.bitrateKbps;
+            game.menuActions.showStartBitrate();
         }
         // The PC stands back for a bitrate the player chose (Session::set_client_bitrate), as for Never's takeover;
         // Keep my bitrate keeps that one.

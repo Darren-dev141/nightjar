@@ -1117,4 +1117,6 @@
     <string name="tag_unused_fast_vsync_rate">Cần FPS luồng khớp tần số màn hình</string>
     <string name="stream_ended_by_pc_error">PC đã kết thúc stream do lỗi (%1$s). Hãy kiểm tra màn hình PC và ứng dụng stream của PC rồi kết nối lại.</string>
     <string name="library_unpaired">%1$s không còn nhận ra thiết bị này. Hãy ghép đôi lại để xem trò chơi.</string>
+    <string name="stream_bitrate_keep">Từ giờ bắt đầu với tốc độ bit này</string>
+    <string name="stream_bitrate_kept">Lần truyền tiếp theo bắt đầu với %1$s</string>
 </resources>

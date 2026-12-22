@@ -139,9 +139,29 @@ public class ControlCenterTest {
         return at;
     }
 
-    /** The 4-pill top tab bar container. */
-    private static View rail(ControlCenterDock dock, String tab) {
-        return dock.tabBar();
+    /** The modules {@link #everything} fills: all but Clips, which waits for a PC's Instant Replay. */
+    static List<String> allButClips() {
+        List<String> modules = new ArrayList<>(ControlCenterModel.MODULES);
+        modules.remove(ControlCenterModel.CLIPS);
+        return modules;
+    }
+
+    /** Four to a row on their surface, over the page, each name whole. */
+    private static void assertModulesInRowsOfFour(ControlCenterDock dock, List<String> modules) {
+        View page = dock.page().scroll(), surface = dock.railView();
+        for (int i = 0; i < modules.size(); i++) {
+            MaterialButton cell = dock.railEntry(modules.get(i));
+            android.text.Layout name = cell.getLayout();
+            assertEquals(modules.get(i) + "'s name whole", 0, name.getEllipsisCount(name.getLineCount() - 1));
+            if (i % 4 == 0) {
+                if (i > 0) assertTrue("a second row", cell.getTop() >= dock.railEntry(modules.get(i - 1)).getBottom());
+                continue;
+            }
+            MaterialButton before = dock.railEntry(modules.get(i - 1));
+            assertEquals("four to a row", before.getTop(), cell.getTop());
+            assertTrue(cell.getLeft() >= before.getRight());
+        }
+        assertTrue("over the page", inWindow(surface)[1] + surface.getHeight() <= inWindow(page)[1]);
     }
 
     private static int danger(ViewGroup exits) {
@@ -195,7 +215,7 @@ public class ControlCenterTest {
                     MaterialButton view = menu.reveal(entry.item);
                     assertNotNull(what, view);
                     assertTrue(what + " can be chosen", view.isClickable() && view.isFocusable() && view.isEnabled());
-                    if (!under) assertEquals(what, dock.tabOf(id), menu.module());
+                    if (!under) assertEquals(what, dock.moduleOf(id), menu.module());
                     view.performClick();
                     if (entry.opensPage()) {
                         assertTrue(what, chosen.isEmpty());
@@ -258,20 +278,18 @@ public class ControlCenterTest {
             assertTrue(dock.frame().sheet());
             View frame = dock.frame(), panel = dock.panel();
             assertTrue(frame.getWidth() > 0 && frame.getHeight() > frame.getWidth());
-            assertEquals("as wide as the screen", frame.getWidth(), panel.getWidth());
-            assertEquals("from the bottom edge", frame.getHeight(), panel.getBottom());
+            int margin = res.getDimensionPixelSize(R.dimen.control_center_margin);
+            assertEquals("floating, the game at both sides", margin, panel.getLeft());
+            assertEquals(frame.getWidth() - margin, panel.getRight());
+            assertEquals("and under it", frame.getHeight() - res.getDimensionPixelSize(R.dimen.control_center_sheet_foot), panel.getBottom());
             assertTrue("the top of the picture stays in sight", panel.getTop() >= 56 * density);
             assertTrue("as tall whatever its page holds", panel.getHeight() <= Math.round(frame.getHeight() * 0.72f));
 
             List<String> tabs = menu.modules();
-            assertEquals(Arrays.asList(ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                    ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC), tabs);
-            MaterialButton first = dock.railEntry(tabs.get(0)), second = dock.railEntry(tabs.get(1));
-            assertEquals("the 4-pill tab bar runs across the top", first.getTop(), second.getTop());
-            assertTrue(second.getLeft() >= first.getRight());
-            View bar = rail(dock, tabs.get(0)), page = dock.page().scroll();
-            assertTrue("the tab bar spans the sheet inside edge margins", bar.getWidth() > panel.getWidth() * 3 / 4);
-            assertTrue("over the page", inWindow(bar)[1] + bar.getHeight() <= inWindow(page)[1]);
+            assertEquals(allButClips(), tabs);
+            assertModulesInRowsOfFour(dock, tabs);
+            View bar = dock.railView(), page = dock.page().scroll();
+            assertTrue("the modules span the sheet", bar.getWidth() > panel.getWidth() * 3 / 4);
             assertTrue("the page has room", page.getHeight() > touch * 3);
             for (String tab : tabs) {
                 MaterialButton entry = dock.railEntry(tab);
@@ -298,7 +316,7 @@ public class ControlCenterTest {
     }
 
     @Test @Config(qualifiers = TELEVISION)
-    public void aTvGetsTheDockInsideItsSafeAreaWithTheRailDownItsSide() throws Exception {
+    public void aTvGetsTheDockFloatingAtItsEndEdgeWithTheModulesAcrossItsTop() throws Exception {
         StreamMenu.gamepadForTest = true;
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();
@@ -306,29 +324,19 @@ public class ControlCenterTest {
             layOut(activity, menu);
             ControlCenterDock dock = menu.sheet();
             Resources res = dock.getContext().getResources();
-            int safe = res.getDimensionPixelSize(R.dimen.nj_layout_safe_tv);
+            int margin = res.getDimensionPixelSize(R.dimen.control_center_margin);
             assertEquals(ControlCenterModel.DOCK, dock.placement());
             assertFalse(dock.frame().sheet());
             View frame = dock.frame(), panel = dock.panel();
-            // A TV's dock and rail are wider than a tablet's: they carry the 10-foot type.
-            assertEquals(res.getDimensionPixelSize(R.dimen.nj_size_control_center_width_tv), panel.getWidth());
-            assertEquals("at the end edge, inside the overscan", frame.getWidth() - safe, panel.getRight());
-            assertEquals(safe, panel.getTop());
-            assertEquals(frame.getHeight() - safe, panel.getBottom());
+            assertEquals(res.getDimensionPixelSize(R.dimen.nj_size_control_center_width_compact), panel.getWidth());
+            assertEquals("at the end edge, the game around it", frame.getWidth() - margin, panel.getRight());
+            assertEquals(margin, panel.getTop());
+            assertEquals(frame.getHeight() - margin, panel.getBottom());
 
             List<String> tabs = menu.modules();
-            assertEquals(Arrays.asList(ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                    ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC), tabs);
-            MaterialButton first = dock.railEntry(tabs.get(0)), second = dock.railEntry(tabs.get(1));
-            assertEquals("the 4-pill tab bar runs across the top on TV dock too", first.getTop(), second.getTop());
-            assertTrue(second.getLeft() >= first.getRight());
-            View bar = rail(dock, tabs.get(0)), page = dock.page().scroll();
-            assertTrue("the top tab bar sits above the page", inWindow(bar)[1] + bar.getHeight() <= inWindow(page)[1]);
+            assertEquals(allButClips(), tabs);
+            assertModulesInRowsOfFour(dock, tabs);
             assertEquals(2, menu.grid().columns());
-            for (String tab : tabs) {
-                android.text.Layout name = dock.railEntry(tab).getLayout();
-                assertEquals(tab + "'s name whole on the top tab bar", 0, name.getEllipsisCount(name.getLineCount() - 1));
-            }
             for (int i = 0; i < menu.grid().getChildCount(); i++) {
                 if (!(menu.grid().getChildAt(i) instanceof TileGrid.Tile)) continue;
                 TileGrid.Tile card = (TileGrid.Tile) menu.grid().getChildAt(i);
@@ -383,9 +391,9 @@ public class ControlCenterTest {
         }
     }
 
-    /** Removing the side rail gives handheld pill cards full width so single words stay whole. */
+    /** With the modules above them the tiles have the panel's whole width, so single words stay whole. */
     @Test
-    public void aNarrowCardsNameStaysWholeAndTheTopTabBarSitsAboveTheCards() throws Exception {
+    public void aNarrowCardsNameStaysWholeAndTheModulesStandAboveTheCards() throws Exception {
         StreamMenu.gamepadForTest = true;
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();
@@ -397,8 +405,8 @@ public class ControlCenterTest {
                 assertEquals(card.getText() + ": no word broken", android.text.Layout.HYPHENATION_FREQUENCY_NONE,
                         card.getHyphenationFrequency());
             }
-            View bar = rail(menu.sheet(), menu.modules().get(0));
-            assertTrue("top tab bar is above the grid",
+            View bar = menu.sheet().railView();
+            assertTrue("the modules are above the grid",
                     inWindow(bar)[1] + bar.getHeight() <= inWindow(menu.sheet().page().scroll())[1]);
             menu.sheet().dismiss();
         }
@@ -501,6 +509,8 @@ public class ControlCenterTest {
             MaterialButton card = menu.row(KEYBOARD), on = menu.row(OVERLAY);
             ControlCenterCards.Tint rest = (ControlCenterCards.Tint) card.getBackground();
             ControlCenterCards.Tint lit = (ControlCenterCards.Tint) on.getBackground();
+            android.text.Spanned words = (android.text.Spanned) on.getText();
+            int stateInk = words.getSpans(0, words.length(), android.text.style.ForegroundColorSpan.class)[0].getForegroundColor();
             int[] colours = {
                     menu.sheet().surface().glass().fillColor(),
                     MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurface, 0),
@@ -511,6 +521,7 @@ public class ControlCenterTest {
                     ((TextView) menu.sheet().exits().getChildAt(0)).getCurrentTextColor(),
                     menu.sheet().subtitle().getCurrentTextColor(),
                     menu.reveal(HOST_STATUS).getCurrentTextColor(),
+                    stateInk,
             };
             menu.sheet().dismiss();
             return colours;
@@ -528,9 +539,10 @@ public class ControlCenterTest {
         assertEquals(ContextCompat.getColor(app, R.color.night_primary), day[3]);
         assertEquals(ContextCompat.getColor(app, R.color.nj_surface_control_center_label), day[4]);
         assertEquals(ContextCompat.getColor(app, R.color.nj_surface_control_center_card_fill), day[5]);
-        assertEquals(ContextCompat.getColor(app, R.color.nj_surface_control_center_card_rim), day[6]);
+        assertEquals("flat, without a rim", 0, day[6]);
         assertEquals("a switch that is on", ContextCompat.getColor(app, R.color.nj_surface_control_center_card_fill_on), day[7]);
-        assertEquals(ContextCompat.getColor(app, R.color.nj_surface_control_center_card_rim_on), day[8]);
+        assertEquals(0, day[8]);
+        assertEquals("and says so in its own ink", ContextCompat.getColor(app, R.color.nj_surface_control_center_card_rim_on), day[13]);
         assertTrue("a row's ink is light", ColorUtils.calculateLuminance(day[12]) > 0.6);
     }
 
@@ -583,12 +595,13 @@ public class ControlCenterTest {
             assertNotNull(firstCard.getLayout());
             assertEquals("card text fits without ellipsis on 322dp cover", 0,
                     firstCard.getLayout().getEllipsisCount(Math.max(0, firstCard.getLayout().getLineCount() - 1)));
-            assertTrue("non-TV card label dialed down from 14sp", firstCard.getTextSize() / scaled <= 13.5f);
+            assertTrue("a tile's name is no larger than its token", firstCard.getTextSize() <= activity.getResources().getDimension(R.dimen.nj_type_body_size) + 0.5f);
             android.text.Spanned spanned = (android.text.Spanned) menu.row(OVERLAY).getText();
             assertEquals("card detail text uses sp TextAppearance instead of dp AbsoluteSizeSpan", 0,
                     spanned.getSpans(0, spanned.length(), android.text.style.AbsoluteSizeSpan.class).length);
-            ActionSheetRows.HeaderViews header = ReflectionHelpers.getField(menu.sheet(), "header");
-            assertTrue("non-TV heading dialed down to ~16sp", header.heading.getTextSize() / scaled <= 16.5f);
+            ControlCenterHeader header = ReflectionHelpers.getField(menu.sheet(), "header");
+            assertEquals("the game's name is the panel's title", activity.getResources().getDimension(R.dimen.nj_type_title_size),
+                    header.heading.getTextSize(), 0.5f);
             for (int i = 0; i < menu.sheet().exits().getChildCount(); i++) {
                 MaterialButton exit = (MaterialButton) menu.sheet().exits().getChildAt(i);
                 assertNotNull(exit.getLayout());
@@ -668,7 +681,7 @@ public class ControlCenterTest {
                 }
             }
             assertNotNull("Shortcuts page rendered compact shortcut tiles", shortcutTile);
-            assertFalse("compact shortcut tile does not use top-start card header", shortcutTile.hasTopStartHeader());
+            
             int minHeightBefore = shortcutTile.getMinimumHeight();
             int padTopBefore = shortcutTile.getPaddingTop();
 
@@ -704,7 +717,7 @@ public class ControlCenterTest {
             assertTrue("second row of TV cards fits above footer (" + thirdBottom + " <= " + scrollBottom + ")",
                     thirdBottom <= scrollBottom);
 
-            // Across all 4 tabs, every card, row, tab pill, primary button, and exit button has zero ellipsis and >= 14sp text.
+            // On every module, every card, row, module name, primary button, and exit button has zero ellipsis and >= 14sp text.
             for (String module : menu.modules()) {
                 menu.select(module);
                 layOut(activity, menu);
@@ -723,17 +736,14 @@ public class ControlCenterTest {
             for (int i = 0; i < dock.exits().getChildCount(); i++) {
                 assertNoEllipsisAndTvMinSize("exit " + i, (TextView) dock.exits().getChildAt(i), scaled);
             }
-            // Controls & PC tab: below rows sit inside a grouped card (GlassControlDrawable.Kind.GROUP) (A-7).
-            menu.select(ControlCenterModel.CONTROLS_PC);
+            // Rows stand straight on the panel: no second fill inside it.
+            menu.select(ControlCenterModel.CONTROLLER);
             layOut(activity, menu);
             View controllerSettings = menu.row(CONTROLLER_SETTINGS);
-            assertNotNull("Controller settings row present on Controls & PC", controllerSettings);
-            View rowParent = (View) controllerSettings.getParent();
-            // Page actions are wrapped in a FrameLayout inside the RowGroup.
-            View groupView = rowParent instanceof android.widget.FrameLayout ? (View) rowParent.getParent() : rowParent;
-            assertTrue("below rows are grouped in a Kind.GROUP card",
-                    groupView.getBackground() instanceof GlassControlDrawable
-                            && ((GlassControlDrawable) groupView.getBackground()).kind() == GlassControlDrawable.Kind.GROUP);
+            assertNotNull("Controller settings row present on Controller", controllerSettings);
+            for (View up = (View) controllerSettings.getParent(); up != dock.panel(); up = (View) up.getParent()) {
+                assertNull("no box in the panel", up.getBackground());
+            }
             dock.dismiss();
         }
         // Standard TV Picture tab (Bitrate slider + Quality + Diagnostics, no extra host-only cards) fits Diagnostics above footer (A-4).
@@ -770,7 +780,7 @@ public class ControlCenterTest {
     }
 
     @Test
-    public void dockStepTabStepsLocallyOverCachedTabsWithoutCrossingJni() throws Exception {
+    public void dockStepsLocallyOverItsModulesWithoutCrossingJni() throws Exception {
         ControlCenterModel.Page quick = new ControlCenterModel.Page(
                 ControlCenterModel.QUICK,
                 Collections.singletonList(new StreamMenuModel.Cell(StreamMenuModel.Cell.Kind.TILE, "keyboard", null, null, -1)),
@@ -783,24 +793,15 @@ public class ControlCenterTest {
                 ControlCenterModel.PC,
                 Collections.emptyList(),
                 Collections.singletonList("reconnect"));
-        // Dock constructed directly proves stepTab, step, and hotkey never touch JNI.
+        // Dock constructed directly proves step and hotkey never touch JNI.
         ControlCenterModel.Dock dock = new ControlCenterModel.Dock(
                 Arrays.asList(quick, audio, pc),
                 Collections.singletonList("disconnect"),
                 Collections.singletonMap("y", "mute"));
 
-        List<String> shown = dock.tabs();
-        assertEquals(Arrays.asList(ControlCenterModel.QUICK, ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC), shown);
-        assertSame("tabs() caches its unmodifiable list", shown, dock.tabs());
-
-        assertEquals(ControlCenterModel.QUICK, dock.stepTab(ControlCenterModel.QUICK, false));
-        assertEquals(ControlCenterModel.AUDIO, dock.stepTab(ControlCenterModel.QUICK, true));
-        assertEquals(ControlCenterModel.CONTROLS_PC, dock.stepTab(ControlCenterModel.AUDIO, true));
-        assertEquals(ControlCenterModel.CONTROLS_PC, dock.stepTab(ControlCenterModel.CONTROLS_PC, true));
-        assertEquals(ControlCenterModel.AUDIO, dock.stepTab(ControlCenterModel.CONTROLS_PC, false));
-        assertEquals(ControlCenterModel.AUDIO, dock.stepTab(ControlCenterModel.PC, false));
-        assertEquals(ControlCenterModel.QUICK, dock.stepTab(ControlCenterModel.PICTURE, true));
-
+        assertEquals(Arrays.asList(ControlCenterModel.QUICK, ControlCenterModel.AUDIO, ControlCenterModel.PC), dock.modules());
+        assertEquals(ControlCenterModel.PC, dock.step(ControlCenterModel.AUDIO, true));
+        assertEquals(ControlCenterModel.AUDIO, dock.step(ControlCenterModel.PC, false));
         assertEquals(ControlCenterModel.AUDIO, dock.step(ControlCenterModel.QUICK, true));
         assertEquals(ControlCenterModel.QUICK, dock.step(ControlCenterModel.QUICK, false));
         assertEquals(ControlCenterModel.PC, dock.step(ControlCenterModel.PC, true));

@@ -1117,4 +1117,6 @@
     <string name="tag_unused_fast_vsync_rate">需要串流帧率与屏幕刷新率一致</string>
     <string name="stream_ended_by_pc_error">电脑因错误结束了串流（%1$s）。请检查电脑屏幕及其串流应用，然后重新连接。</string>
     <string name="library_unpaired">%1$s 不再识别此设备。请重新配对以查看其游戏。</string>
+    <string name="stream_bitrate_keep">今后以此码率开始</string>
+    <string name="stream_bitrate_kept">下次串流以 %1$s 开始</string>
 </resources>

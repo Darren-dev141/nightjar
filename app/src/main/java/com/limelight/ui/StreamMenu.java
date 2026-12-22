@@ -97,6 +97,10 @@ public final class StreamMenu {
         public java.util.function.IntUnaryOperator bitrateChange;
         /** The PC has not said yet what it counts the stream's bitrate as: the slider shows it disabled. */
         public boolean bitrateWaiting;
+        /** The row under the slider for a bitrate the player set, in its words of now; it answers null for no row. */
+        public java.util.function.Supplier<CharSequence> startBitrateText;
+        /** Keeps that bitrate for the next streams. */
+        public Runnable startBitrateKeep;
         public boolean canSendInput = true;
         public boolean microphoneOffered, microphoneMuted;
         /** Client-side audio-to-haptics live sheet availability and active state. */
@@ -371,7 +375,7 @@ public final class StreamMenu {
         shortcutsPage = new StreamMenuShortcutsPage(activity, view, shortcuts, this::back,
                 () -> render(Page.SHORTCUTS, options.get(), null, false),
                 () -> render(Page.EDITOR, options.get(), null, false));
-        if (session != null && session.module != null) module = ControlCenterModel.tabOfModule(session.module);
+        if (session != null && session.module != null) module = session.module;
         render(Page.MAIN, current, null, false);
         if (session != null && session.focused != null) dock.setStartFocus(rows.get(session.focused));
     }
@@ -415,13 +419,13 @@ public final class StreamMenu {
     }
 
     /**
-     * The card or row for an item wherever the Control Center has it: switches to its drawer tab.
+     * The card or row for an item wherever the Control Center has it: switches to its module.
      * Null for an item this stream leaves out, or one on a subpage that is not open.
      */
     public MaterialButton reveal(Item item) {
         if (rows.get(item) != null) return rows.get(item);
-        String holder = model == null ? null : model.tabOf(StreamMenuCatalog.id(item));
-        if (holder == null) holder = localTabOf(item);
+        String holder = model == null ? null : model.moduleOf(StreamMenuCatalog.id(item));
+        if (holder == null) holder = localModuleOf(item);
         if (holder == null || !modules.contains(holder)) return null;
         if (page != Page.MAIN || !holder.equals(module)) {
             module = holder;
@@ -430,12 +434,13 @@ public final class StreamMenu {
         return rows.get(item);
     }
 
-    private static String localTabOf(Item item) {
+    // What only this client has, on every host: the shared model does not sort it.
+    private static String localModuleOf(Item item) {
         switch (item) {
             case SCREENSHOT: return ControlCenterModel.QUICK;
             case SWITCH_DISPLAY: return ControlCenterModel.PICTURE;
             case STREAM_MUTE: return ControlCenterModel.AUDIO;
-            case PRIVACY_CURTAIN: return ControlCenterModel.CONTROLS_PC;
+            case PRIVACY_CURTAIN: return ControlCenterModel.PC;
             default: return null;
         }
     }
@@ -486,7 +491,7 @@ public final class StreamMenu {
         if (onRail) dock.focusRail();
     }
 
-    /** Steps across the shown 4-tab drawer tabs (LB/RB, triggers, tab arrows, swipe), clamping at both ends. */
+    /** To the next module shown or the one before (LB/RB, the triggers, an arrow, a swipe), stopping at both ends. */
     public void step(boolean forward) {
         if (model == null || modules.isEmpty()) return;
         int at = modules.indexOf(module);
@@ -528,8 +533,8 @@ public final class StreamMenu {
         }
         modules = new ArrayList<>();
         if (model != null) {
-            for (String tab : ControlCenterModel.TABS) {
-                if (StreamMenuModulePage.shows(model.tabPage(tab), offered, o)) modules.add(tab);
+            for (String key : ControlCenterModel.MODULES) {
+                if (StreamMenuModulePage.shows(pageOf(key), offered, o)) modules.add(key);
             }
         }
         if (modules.isEmpty()) modules.add(ControlCenterModel.QUICK);
@@ -539,10 +544,8 @@ public final class StreamMenu {
         dock.setHeading(target == Page.EDITOR ? activity.getString(shortcutsPage.editorHeading())
                 : header != null ? header[0] : activity.getString(StreamMenuCatalog.heading(target, o)));
         dock.setSubtitle(header == null ? null : header[1]);
-        // The game's cover heads a tab's page only; a subpage says where it is, its back button in the cover's place.
-        dock.setCover(target == Page.MAIN && o.role == NvApp.Role.STREAM ? o.cover : null);
         dock.setBackHandler(target == Page.MAIN ? null : this::back);
-        ControlCenterModel.Page shown = model == null ? null : model.tabPage(module);
+        ControlCenterModel.Page shown = model == null ? null : pageOf(module);
         if (target == Page.MAIN && shown != null) modulePage.render(shown, o, offered, labels, saved, caps);
         else if (target == Page.MAIN) renderWithoutModel(offered, refused);
         else if (target == Page.SHORTCUTS) failure = shortcutsPage.renderShortcuts();
@@ -559,6 +562,12 @@ public final class StreamMenu {
             MaterialButton focused = focus == null ? null : rows.get(focus);
             if (focused != null && !focused.isInTouchMode()) focused.requestFocus();
         }
+    }
+
+    // A module this client alone has something for, such as the volume on Audio, has no page in the model.
+    private ControlCenterModel.Page pageOf(String key) {
+        ControlCenterModel.Page known = model.page(key);
+        return known != null ? known : new ControlCenterModel.Page(key, new ArrayList<>(), new ArrayList<>());
     }
 
     // What the stream offers: the entries it can use, and the shortcuts where they can be sent.
@@ -594,9 +603,18 @@ public final class StreamMenu {
         modulePage.showBitrate(kbps, usable);
     }
 
+    /** The row under the slider says whether the next streams start with the bitrate the player set. */
+    public void showStartBitrate() {
+        modulePage.showStartBitrate();
+    }
+
     /** The bitrate slider of the page that shows; null when it has none. */
     StepSlider bitrateSlider() {
         return modulePage.bitrateSlider();
+    }
+
+    MaterialButton startBitrateRow() {
+        return modulePage.startBitrateRow();
     }
 
     /** The local stream volume slider of the Audio page; null on other pages or when hidden. */
@@ -696,13 +714,9 @@ public final class StreamMenu {
         try {
             ControlCenterModel.Place place = model.hotkey(key);
             if (place != null) {
-                String tab = ControlCenterModel.tabOfModule(place.module);
-                String tileId = model.buttons.get(key);
-                // The card's tab shows first: what a button ran is never out of sight.
-                select(tab);
-                android.view.View card = tab.equals(module)
-                        ? (tileId != null ? modulePage.cellById(tileId) : modulePage.cell(place.card))
-                        : null;
+                // The card's module shows first: what a button ran is never out of sight.
+                select(place.module);
+                android.view.View card = place.module.equals(module) ? modulePage.cell(place.card) : null;
                 if (card == null) return false;
                 card.performClick();
                 return true;
@@ -737,7 +751,7 @@ public final class StreamMenu {
         shortcutsPage.saveDraft();
     }
 
-    // A page of rows a level down: switches side by side at the top, then the rest under their sections.
+    // A page of rows a level down, under their sections.
     private void renderList(List<Entry> list) {
         entries = new ArrayList<>(list);
         addRows(list);
@@ -762,8 +776,7 @@ public final class StreamMenu {
             });
         }
         if (o.overlayCustomize != null) {
-            MaterialButton customizeButton = view.addAction(R.drawable.ic_chart,
-                    activity.getString(R.string.hud_customize_title));
+            MaterialButton customizeButton = view.addAction(activity.getString(R.string.hud_customize_title));
             customizeButton.setOnClickListener(v -> o.overlayCustomize.run());
         }
         addRows(rest);
@@ -771,26 +784,22 @@ public final class StreamMenu {
     }
 
     private void addRows(List<Entry> list) {
-        LinearLayout quickRow = null;
+        TileGrid tiles = null;
         Section section = null;
         for (Entry entry : list) {
+            CharSequence label = activity.getString(entry.label);
             MaterialButton button;
             if (entry.section == Section.QUICK) {
-                if (quickRow == null) quickRow = view.addToggleRow();
-                button = view.addToggle(quickRow, entry.icon, activity.getString(entry.label), Boolean.TRUE.equals(entry.checked));
-                if (entry.checked == null) button.setCheckable(false);
+                if (tiles == null) tiles = view.addCardGrid();
+                button = view.addCard(tiles, entry.icon, label,
+                        entry.checked == null ? null : ControlCenterCards.switchState(activity, entry.checked), entry.checked, null);
             } else {
-                if (entry.section != section) {
-                    if (entry.section.title != 0) view.addSection(entry.section.title);
-                    else if (section != null) view.addDivider();
-                }
-                if (entry.destructive) button = view.addDestructiveAction(entry.icon, activity.getString(entry.label));
-                else if (entry.opensPage()) button = view.addPageAction(entry.icon, activity.getString(entry.label));
-                else button = view.addAction(entry.icon, activity.getString(entry.label));
-                if (entry.checked != null) {
-                    if (entry.icon == R.drawable.ic_check) StreamMenuCatalog.markChoice(button, entry.checked);
-                    else StreamMenuCatalog.markToggleRow(button, entry.checked);
-                }
+                if (entry.section != section && entry.section.title != 0) view.addSection(entry.section.title);
+                MenuRow row = entry.destructive ? view.addDestructiveAction(label) : view.addAction(label);
+                if (entry.checked != null && entry.icon == R.drawable.ic_check) row.setChoice(entry.checked);
+                else if (entry.checked != null) row.setValue(ControlCenterCards.switchState(activity, entry.checked));
+                else if (!StreamMenuCatalog.leadsOn(entry.item)) row.setActs();
+                button = row;
             }
             section = entry.section;
             rows.put(entry.item, button);
@@ -814,10 +823,11 @@ public final class StreamMenu {
             if (!sliding) refreshToggles(currentOffered);
             showHeader(o);
             modulePage.showEncoderLoad(o.encoderLoad);
-            if (ControlCenterModel.QUICK.equals(module)) modulePage.showDvr(o.dvr);
+            modulePage.showStartBitrate();
+            if (ControlCenterModel.CLIPS.equals(module)) modulePage.showDvr(o.dvr);
             if (ControlCenterModel.AUDIO.equals(module)) modulePage.showLocalAudio(o, sliding);
             if (ControlCenterModel.PICTURE.equals(module)) modulePage.showMonitorSwitch(o);
-            if (ControlCenterModel.CONTROLS_PC.equals(module)) modulePage.showPrivacyCurtain(o);
+            if (ControlCenterModel.PC.equals(module)) modulePage.showPrivacyCurtain(o);
         } else if (!sliding) {
             int scrollY = view.scroll().getScrollY();
             boolean onRail = dock.railFocused();
@@ -835,7 +845,7 @@ public final class StreamMenu {
      */
     public void refreshDvr(StreamMenuDvrSection dvr) {
         if (page != Page.MAIN || !dock.isShowing() || dvr == null) return;
-        if (!ControlCenterModel.QUICK.equals(module)) return;
+        if (!ControlCenterModel.CLIPS.equals(module)) return;
         if (modulePage.dvrStructureMatches(dvr)) {
             modulePage.showDvr(dvr);
         } else {
@@ -910,14 +920,17 @@ public final class StreamMenu {
             if (entry.section == Section.SESSION && entry.destructive) continue;
             MaterialButton button = rows.get(entry.item);
             if (entry.checked == null || button == null || modulePage.refresh(entry, button)) continue;
+            // Without the model's page the switches are plain rows with their state at the end.
             boolean checked = Boolean.TRUE.equals(entry.checked);
-            if (button.isCheckable()) {
-                button.setChecked(checked);
-                button.setIconResource(entry.icon);
-            } else if (entry.section != Section.QUICK && entry.icon != R.drawable.ic_check) {
-                StreamMenuCatalog.markToggleRow(button, checked);
-                button.setIconResource(entry.icon);
+            CharSequence state = ControlCenterCards.switchState(activity, checked);
+            if (button instanceof TileGrid.Tile) {
+                TileGrid.Tile tile = (TileGrid.Tile) button;
+                tile.setChecked(checked);
+                tile.setIconResource(entry.icon);
+                ControlCenterCards.write(tile, activity.getString(entry.label), state);
+            } else if (button instanceof MenuRow && entry.icon != R.drawable.ic_check) {
                 button.setText(entry.label);
+                ((MenuRow) button).setValue(state);
             }
         }
     }

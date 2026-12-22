@@ -167,6 +167,25 @@ public final class BackdropBlur {
     }
 
     /**
+     * The layer under the stage's picture: the art blurred and nothing else, since the stage's scrims alone make its words
+     * readable. {@code sigma} is the blur in the result's pixels. Drawn scaled up with filtering.
+     *
+     * @param strength how much of it stands on {@code canvas}: below 1 by day and for a tile's gradient
+     * @return a new opaque bitmap
+     */
+    static Bitmap ambient(Bitmap art, int canvas, int width, int height, float sigma, float strength) {
+        int[] pixels = blurred(art, canvas, width, height, Math.max(1, Math.round(sigma - .5f)));
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int c = pixels[y * width + x];
+                if (strength < 1f) c = androidx.core.graphics.ColorUtils.blendARGB(canvas | 0xFF000000, c, strength);
+                pixels[y * width + x] = dither(c, x, y);
+            }
+        }
+        return opaque(pixels, width, height);
+    }
+
+    /**
      * A PC tile's background: the cover of the game it is running, blurred and darkened, since the tile is a card of
      * its own. Its text sits on the tile's own scrim.
      *

@@ -58,9 +58,10 @@ impl App {
             host: connecting.host_name.clone(),
             stage: String::new(),
             notice: None,
+            hint: None,
         };
         self.failed_launch = Some((plan.host_id, plan.app.id, plan.resume, kind));
-        self.muted_again = plan.microphone_muted;
+        self.kept = StreamKept::of(plan);
         self.launcher.connection_failed(
             view,
             body,
@@ -1756,6 +1757,13 @@ impl App {
                 host_id: c.host_id,
                 app_id: c.plan().app.id,
                 notice: launch_notice.clone(),
+                hint: {
+                    let plan = c.plan();
+                    let role = plan.app.role(plan.small_stream_input_only);
+                    (!plan.mic_only)
+                        .then(|| self.connecting_hint(&c.settings, role))
+                        .flatten()
+                },
             })
             .or_else(|| {
                 self.probe.as_ref().map(|probe| {
@@ -1770,6 +1778,8 @@ impl App {
                         host_id: host,
                         app_id: app,
                         notice: launch_notice.clone(),
+                        // The PC's and game's own button combination is known with the plan.
+                        hint: None,
                     }
                 })
             })
@@ -1797,6 +1807,7 @@ impl App {
                             host_id: host,
                             app_id: app,
                             notice: launch_notice,
+                            hint: None,
                         }
                     })
             });

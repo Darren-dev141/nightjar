@@ -506,6 +506,11 @@ impl App {
         self.launcher.open_link(&link);
     }
 
+    /// The next answer of this PC starts its pairing, while the player stays on this page.
+    pub(crate) fn pair_when_answered(&mut self, id: u64) {
+        self.added = Some((id, self.launcher.screen, Instant::now() + ADDED_WAIT));
+    }
+
     /// Starts pairing with a PC added by its address once it answers, as Android and webOS do, or
     /// says that nothing answered. Whether anything changed on screen.
     pub(crate) fn pair_added_step(&mut self) -> bool {
@@ -540,7 +545,7 @@ impl App {
         match hosts::parse_entry(text) {
             Ok(hosts::Entry::Address(address, port)) => {
                 let id = self.hosts.add_manual(&address, port);
-                self.added = Some((id, self.launcher.screen, Instant::now() + ADDED_WAIT));
+                self.pair_when_answered(id);
                 self.save_hosts();
             }
             Ok(hosts::Entry::Link(link)) => self.pair_link(*link),

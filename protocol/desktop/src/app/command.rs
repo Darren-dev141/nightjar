@@ -217,9 +217,16 @@ impl App {
                 }
             }
             Command::Pair(host) => {
-                let Some(pc) = self.hosts.get(host).filter(|pc| !pc.paired()) else {
+                let Some(pc) = self.hosts.get(host) else {
                     return;
                 };
+                if pc.paired() {
+                    // A start was refused as not paired before the next poll could notice: the PC is
+                    // asked again, and its answer opens the pairing (`pair_added_step`).
+                    self.pair_when_answered(host);
+                    self.hosts.poll_one(host);
+                    return;
+                }
                 if let Some(why) = pc.pairing_blocked() {
                     self.launcher.pair_failed(host, why, false);
                     return;
