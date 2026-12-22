@@ -19,8 +19,11 @@ enum Poller {
 #[derive(Clone, Copy)]
 struct Pc {
     at: Whereabouts,
-    /// How long all its addresses together take to fail.
+    /// How long the addresses saved for it take to fail, all asked at once.
     ask: u64,
+    /// The same for those that only its reply names (Android and TVs): asked after the saved ones,
+    /// and with them where the path runs beside.
+    named: u64,
     /// When one of its own addresses begins to answer.
     answers_from: Option<u64>,
     /// How long that answer takes, and how long the round takes to go with it: Android and TVs
@@ -34,6 +37,7 @@ struct Pc {
 const OFF: Pc = Pc {
     at: Whereabouts::Away,
     ask: 3_000,
+    named: 0,
     answers_from: None,
     answer: (0, 0),
     path: None,
@@ -82,7 +86,11 @@ fn watch(poller: Poller, pc: Pc, early: bool, until: u64) -> Seen {
             seen.online = Some(now + pc.answer.1);
             break;
         }
-        now += pc.ask;
+        now += if early && plan.beside {
+            pc.ask.max(pc.named)
+        } else {
+            pc.ask + pc.named
+        };
         if plan.waits {
             if rested(&seen, now) {
                 seen.paths.push(now);
@@ -142,9 +150,12 @@ fn away_the_path_starts_with_the_first_round_and_a_pc_that_is_off_reads_offline_
         (
             "silent, with a silent public address",
             Rounds,
-            Pc { ask: 6_000, ..OFF },
+            Pc {
+                named: 3_000,
+                ..OFF
+            },
             (Some(28_500), Some(21_000), None),
-            (Some(1_000), Some(21_000), None),
+            (Some(1_000), Some(12_000), None),
         ),
         (
             "refusing at once",
