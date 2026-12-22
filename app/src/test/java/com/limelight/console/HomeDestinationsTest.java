@@ -693,6 +693,49 @@ public class HomeDestinationsTest extends HomeShellCase {
         }
     }
 
+    /** Wi-Fi drops: Home counts the PC as offline and names no PC, until it is there again. */
+    @Test public void aWorkstationSessionStaysWhileItsPcDoesNotAnswer() throws Exception {
+        for (String end : new String[] {"the PC is back", "Games", "no longer offered", "unpaired"}) {
+            ComputerDetails pc = nativeHost("work-pc", "Work PC", true);
+            agentCapabilities(pc, false, true, true);
+            List<WorkSessionController> opened = new ArrayList<>();
+            try (ActivityController<HomeShellTest.Home> controller = home()) {
+                HomeShellTest.Home screen = controller.get();
+                HomeDestinations pages = workPages(screen, opened);
+                WorkSessionController session = attachedSession(screen, pc, pages);
+                pc.state = ComputerDetails.State.OFFLINE;
+                HostFeed feed = show(screen, pc);
+                NativeApiFixtures.FakeTransport away = new NativeApiFixtures.FakeTransport();
+                away.unreachable(pc.uuid);
+                try {
+                    new NativeApiClient(away, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+                    org.junit.Assert.fail("expected the offline capability read to fail");
+                } catch (NativeApiException expected) {
+                    assertNull(KnownCapabilities.current(pc.uuid));
+                }
+                assertSame(end, session, pages.sessionController());
+                assertTrue(end, session.isConnected());
+                assertTrue(screen.findViewById(R.id.home_work_area).isShown());
+                boolean back = end.equals("the PC is back");
+                if (end.equals("Games")) {
+                    screen.findViewById(R.id.shell_home).performClick();
+                } else if (end.equals("unpaired")) {
+                    KnownCapabilities.forget(pc.uuid);
+                    feed.update(pc);
+                } else {
+                    pc.state = ComputerDetails.State.ONLINE;
+                    show(screen, pc);
+                    assertSame("its features are still to come", session, pages.sessionController());
+                    if (back) agentCapabilities(pc, false, true, true);
+                    else capabilities(pc, false, true);
+                }
+                assertEquals(end, back ? session : null, pages.sessionController());
+                assertEquals(end, back, session.isConnected());
+                assertEquals(1, opened.size());
+            }
+        }
+    }
+
     @Test public void aKeptWorkstationSessionEndsWhenNoScreenComesForIt() throws Exception {
         ComputerDetails pc = nativeHost("work-pc", "Work PC", true);
         ComputerDetails other = nativeHost("other-pc", "Other PC", true);

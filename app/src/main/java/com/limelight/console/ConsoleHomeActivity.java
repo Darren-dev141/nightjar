@@ -345,6 +345,11 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             focus.setUpGrid(listener);
         }
         destinations = new HomeDestinations(this, this::activeHost, this::destinationChanged, new HomeDestinations.Actions() {
+            @Override public ComputerDetails awaitedHost(String uuid) {
+                String filter = HomeHostFilter.chosen(ConsoleHomeActivity.this);
+                return feed == null || feed.binder() == null || filter != null && !filter.equals(uuid)
+                        ? null : feed.host(uuid);
+            }
             @Override public boolean canOpenDetails(ComputerDetails pc) {
                 return pc != null && feed != null && feed.host(pc.uuid) != null;
             }

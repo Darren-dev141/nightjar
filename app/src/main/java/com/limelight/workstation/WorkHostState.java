@@ -776,7 +776,7 @@ public final class WorkHostState {
     @Nullable private RetainedContinuity retainedContinuity;
     /** This device's own entry as the controller, as the PC named it while attached. */
     @Nullable private Member ownVisit;
-    private boolean lossUnnoticed;
+    private boolean lossOpen;
     @Nullable private AttachmentIdentity continuedAttachmentIdentity;
     @Nullable private NativeWorkstation.Refused lastRefusal;
     @Nullable private String lastMessage;
@@ -1251,9 +1251,12 @@ public final class WorkHostState {
         return retainedContinuity != null;
     }
 
-    /** The PC still names the visit whose connection was lost, so its status says nothing yet. */
-    public boolean isLossUnnoticed() {
-        return lossUnnoticed && retainedContinuity != null;
+    /**
+     * The connection was lost and the PC hasn't said what became of Work: it gives no answer, or
+     * still names the lost visit.
+     */
+    public boolean isLossOpen() {
+        return lossOpen && retainedContinuity != null;
     }
 
     /** Fingerprint of the paired host, pinned certificate and local client identity. */
@@ -2026,6 +2029,7 @@ public final class WorkHostState {
     /** Called by the controller on a transient transport loss; keeps file entries resumable. */
     public void markTransportLost() {
         retainedContinuity = captureContinuity();
+        lossOpen = true;
         continuedAttachmentIdentity = null;
         invalidateAttachmentState();
         attachmentToken = null;
@@ -3878,10 +3882,13 @@ public final class WorkHostState {
     }
 
     private void reportError(String action, NativeApiException error) {
-        lastError = error.getMessage() == null
-                ? text("ws_err_action_failed", "Workstation action failed.")
-                : error.getMessage();
-        lastMessage = null;
+        // No answer is part of the lost connection, and that message already says what to do.
+        if (!("status".equals(action) && error.isUnreachable() && isLossOpen())) {
+            lastError = error.getMessage() == null
+                    ? text("ws_err_action_failed", "Workstation action failed.")
+                    : error.getMessage();
+            lastMessage = null;
+        }
         notifyError(action, error);
         notifyChanged();
     }
@@ -3986,7 +3993,7 @@ public final class WorkHostState {
                         ticket.role, ticket.scope);
                 currentIdentity = newIdentity;
                 ownVisit = null;
-                lossUnnoticed = false;
+                lossOpen = false;
                 continuedAttachmentIdentity = continued ? newIdentity : null;
                 if (!continued && discard) notifyRetainedFilesDiscarded();
                 presentationKind = NativeWorkstation.PRESENTATION_DESKTOP.equals(ticket.scope)
@@ -4126,7 +4133,7 @@ public final class WorkHostState {
      * before. That is neither somebody else's visit nor the end of the offer to resume.
      */
     private void followOwnVisit() {
-        lossUnnoticed = false;
+        lossOpen = false;
         if (hasAttachment()) {
             // The first entry only: a later one can belong to somebody who took over.
             if (ownVisit == null && currentIdentity != null
@@ -4136,7 +4143,7 @@ public final class WorkHostState {
         } else if (retainedContinuity != null && ownVisit != null && controller != null
                 && "active".equals(phase) && ownVisit.device.equals(controller.device)
                 && ownVisit.sinceUnixMs == controller.sinceUnixMs) {
-            lossUnnoticed = true;
+            lossOpen = true;
             phase = "detached";
             controller = null;
         }
