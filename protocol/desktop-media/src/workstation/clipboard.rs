@@ -2151,11 +2151,11 @@ mod tests {
     #[test]
     fn m4_zeroizable_nul_buffer_and_full_capacity_zeroization() {
         // Interior NUL is rejected without panic.
-        assert!(build_zeroizable_nul_buffer("bad\0text").is_err());
+        assert!(validate_utf8_text_within_utf16_limit(b"bad\0text").is_err());
 
         // Valid secret text builds a NUL-terminated Vec<u8>, and volatile_zero_bytes_vec_full
         // zeroes the ENTIRE backing capacity (including spare capacity past `len()`).
-        let mut buf = build_zeroizable_nul_buffer("top-secret-password-12345").unwrap();
+        let mut buf = super::super::clipboard_os::nul_terminated("top-secret-password-12345");
         assert_eq!(buf.last(), Some(&0u8));
         buf.reserve(64);
         let cap = buf.capacity();

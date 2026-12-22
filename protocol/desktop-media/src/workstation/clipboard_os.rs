@@ -70,13 +70,10 @@ impl OsClipboard for Sdl {
 
     #[cfg(not(windows))]
     fn set_text(&mut self, text: &str) -> Result<(), String> {
-        // M4: a buffer that can be zeroized, unlike a `CString`.
-        let mut nul_terminated = Vec::with_capacity(text.len() + 1);
-        nul_terminated.extend_from_slice(text.as_bytes());
-        nul_terminated.push(0);
+        let mut text = nul_terminated(text);
         // SAFETY: as `has_text`; the caller's check found no NUL inside, and SDL copies the text.
-        let set = unsafe { SDL_SetClipboardText(nul_terminated.as_ptr().cast()) };
-        super::volatile_zero_bytes_vec_full(&mut nul_terminated);
+        let set = unsafe { SDL_SetClipboardText(text.as_ptr().cast()) };
+        super::volatile_zero_bytes_vec_full(&mut text);
         if set {
             Ok(())
         } else {
@@ -88,6 +85,15 @@ impl OsClipboard for Sdl {
         // SAFETY: as `has_text`.
         !self.ready() || unsafe { SDL_ClearClipboardData() }
     }
+}
+
+/// `text` in a buffer that can be zeroized, unlike a `CString` (M4).
+#[cfg(any(not(windows), test))]
+pub(super) fn nul_terminated(text: &str) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(text.len() + 1);
+    buf.extend_from_slice(text.as_bytes());
+    buf.push(0);
+    buf
 }
 
 /// `text` as Windows' clipboard takes it: UTF-16 with a NUL at the end, each line ending in CRLF.
@@ -163,8 +169,14 @@ mod tests {
             unsafe {
                 let station = CreateWindowStationW(PCWSTR::null(), 0, ALL, None).unwrap();
                 SetProcessWindowStation(station).unwrap();
-                let desktop =
-                    CreateDesktopW(w!("test"), PCWSTR::null(), None, DESKTOP_CONTROL_FLAGS(0), ALL, None);
+                let desktop = CreateDesktopW(
+                    w!("test"),
+                    PCWSTR::null(),
+                    None,
+                    DESKTOP_CONTROL_FLAGS(0),
+                    ALL,
+                    None,
+                );
                 SetThreadDesktop(desktop.unwrap()).unwrap();
                 set_private_text("from\nWork").unwrap();
                 let clipboard = crate::clipboard_files::WinClipboardOpen::open().unwrap();

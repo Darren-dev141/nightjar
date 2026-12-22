@@ -7328,6 +7328,7 @@ fn zero_generation_idle_status_tears_down_live_runtime_and_clears_cached_display
 /// The clipboard calls that a coordinator without a session still makes.
 #[test]
 fn clearing_the_clipboard_goes_on_after_work_was_left() {
+    use std::sync::Mutex;
     #[derive(Default)]
     struct Calls {
         retries: u32,
