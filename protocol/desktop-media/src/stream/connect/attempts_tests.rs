@@ -130,6 +130,26 @@ fn a_result_that_arrives_at_the_deadline_is_read_not_timed_out() {
     );
 }
 
+/// While an attempt waits before it starts, the screen names what it waits for.
+#[test]
+fn a_waiting_reconnect_says_what_it_waits_for() {
+    use crate::stream::recovery::WaitingFor;
+    let (_sender, result) = channel::<ConnectResult>();
+    let mut waiting = connecting(result, None);
+    for (notice, words) in [
+        (Notice::WaitingFor(WaitingFor::Pc), "Waiting for the PC…"),
+        (
+            Notice::WaitingFor(WaitingFor::Network),
+            "Waiting for the network…",
+        ),
+        (Notice::Reconnecting(1), "Reconnecting · attempt 1 of 5"),
+    ] {
+        waiting.shared.notify(notice);
+        assert!(matches!(waiting.poll(), Ok(None)));
+        assert_eq!(waiting.stage, words);
+    }
+}
+
 /// A stage notice is progress: the deadline counts from it, not from the start, so a slow launch
 /// that keeps moving is not reported as stuck.
 #[test]

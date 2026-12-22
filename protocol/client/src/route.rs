@@ -307,6 +307,39 @@ impl RouteChecks {
     }
 }
 
+/// What a wait before an attempt is for, for the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitingFor {
+    Pc,
+    Network,
+}
+
+/// Which words a wait shows: they change from the PC to the network and not back, because the checks
+/// of a PC that is off alternate between the two. Android's are in `GameRecovery`.
+#[derive(Default)]
+pub struct WaitWords(Cell<Option<WaitingFor>>);
+
+impl WaitWords {
+    /// After a check: what the screen should say from now on, if that changed.
+    pub fn after(&self, problem: Option<&str>) -> Option<WaitingFor> {
+        let now = match problem? {
+            SILENT => WaitingFor::Pc,
+            _ => WaitingFor::Network,
+        };
+        let shown = self.0.get();
+        if shown == Some(now) || shown == Some(WaitingFor::Network) {
+            return None;
+        }
+        self.0.set(Some(now));
+        Some(now)
+    }
+
+    /// Whether the screen said that it waits.
+    pub fn shown(&self) -> bool {
+        self.0.get().is_some()
+    }
+}
+
 /// One check outside a wait ([`RouteChecks::problem`]).
 pub fn route_problem(address: &str, port: u16) -> Option<String> {
     RouteChecks::new(address, port).problem()
@@ -756,6 +789,20 @@ mod tests {
         assert!(same("192.0.2.20", "192.0.2.20"));
         assert!(!same("192.0.2.20", "192.0.2.21"));
         assert!(!same("192.0.2.20", "2001:db8::1"));
+    }
+
+    #[test]
+    fn the_words_name_the_pc_until_a_route_is_missing() {
+        let words = WaitWords::default();
+        assert_eq!(words.after(None), None);
+        assert!(!words.shown());
+        assert_eq!(words.after(Some(SILENT)), Some(WaitingFor::Pc));
+        assert_eq!(words.after(Some(SILENT)), None);
+        let network = Some(WaitingFor::Network);
+        assert_eq!(words.after(Some("No route to host")), network);
+        assert_eq!(words.after(Some(SILENT)), None);
+        assert_eq!(words.after(None), None);
+        assert!(words.shown());
     }
 
     /// Runs a wait whose checks answer `probe(time)`, a silent one after its whole time.

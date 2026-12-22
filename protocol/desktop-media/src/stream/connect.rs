@@ -65,6 +65,14 @@ fn reconnecting_stage_text(attempt: usize) -> String {
     )
 }
 
+/// Android's `party_audio_waiting` and `open_play_waiting_network`.
+fn waiting_text(what: recovery::WaitingFor) -> &'static str {
+    match what {
+        recovery::WaitingFor::Pc => en("Waiting for the PC…"),
+        recovery::WaitingFor::Network => en("Waiting for the network…"),
+    }
+}
+
 /// Android's `guest_waiting`.
 const JOIN_WAITS: &str = en("Waiting for the person playing to let you in…");
 
@@ -220,6 +228,8 @@ fn connect_with_recovery(
                 &plan.record.address,
                 port,
                 recovery.remaining(recovery::now_ms()),
+                recovery.attempts() as usize,
+                &shared,
                 interrupt,
             )?;
         }
@@ -251,13 +261,22 @@ fn wait_for_route(
     address: &str,
     port: u16,
     remaining_ms: u64,
+    attempt: usize,
+    shared: &Shared,
     interrupt: &Interrupt,
 ) -> Result<(), ConnectError> {
     let checks = recovery::RouteChecks::new(address, port);
+    let words = recovery::WaitWords::default();
     let outcome = recovery::wait_for_route(
         recovery::now_ms() + remaining_ms,
         &recovery::now_ms,
-        &|| checks.problem(),
+        &|| {
+            let problem = checks.problem();
+            if let Some(what) = words.after(problem.as_deref()) {
+                shared.notify(Notice::WaitingFor(what));
+            }
+            problem
+        },
         &|| interrupt.is_interrupted(),
         &|ms| {
             let until = Instant::now() + Duration::from_millis(ms);
@@ -274,6 +293,9 @@ fn wait_for_route(
         &|msg| eprintln!("nightjar: {msg}"),
         &|msg| eprintln!("nightjar: {msg}"),
     );
+    if words.shown() {
+        shared.notify(Notice::Reconnecting(attempt));
+    }
     match outcome {
         recovery::RouteWaitOutcome::Cancelled => Err("Cancelled.".into()),
         recovery::RouteWaitOutcome::Reachable | recovery::RouteWaitOutcome::Exhausted => Ok(()),
