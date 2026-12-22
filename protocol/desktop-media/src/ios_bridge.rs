@@ -1,7 +1,8 @@
 //! Safe Rust wrapper around the native iOS / iPadOS Objective-C bridge (`ios_bridge.m`).
 //! Provides display/ProMotion/EDR/safe-area queries, orientation requests, `AVAudioSession`,
 //! `CoreHaptics`, `CoreMotion`, `NWPathMonitor`, `UIPasteboard` (changeCount + PNG), battery and
-//! thermal state, keyboard occlusion height, Apple Pencil taps, share sheet, and QR scanning.
+//! thermal state, keyboard occlusion height, Apple Pencil taps, share sheet, file picker, and QR
+//! scanning.
 
 use std::ffi::c_void;
 
@@ -54,6 +55,12 @@ mod ffi {
         pub fn nj_ios_orientations_changed(ui_window: *mut c_void, stay_sideways: bool);
         pub fn nj_ios_window_turned(ui_window: *mut c_void);
         pub fn nj_ios_text_field_editing(ui_window: *mut c_void) -> bool;
+        pub fn nj_ios_pick_files(
+            extension: *const c_char,
+            many: bool,
+            done: unsafe extern "C" fn(*mut c_void, *const *const c_char, usize),
+            userdata: *mut c_void,
+        );
     }
 
     unsafe extern "C" {
@@ -110,7 +117,8 @@ mod ffi {
         pub fn nj_ios_share_file(ui_window: *mut c_void, path: *const c_char) -> bool;
         pub fn nj_ios_install_pencil_interaction(ui_window: *mut c_void);
         pub fn nj_ios_take_pencil_taps() -> u32;
-        pub fn nj_ios_qr_scan_start(ui_window: *mut c_void) -> bool;
+        pub fn nj_ios_qr_scan_start(cancel: *const c_char) -> bool;
+        pub fn nj_ios_qr_scan_problem() -> i32;
         pub fn nj_ios_qr_scan_take(buf: *mut c_char, cap: usize) -> usize;
         pub fn nj_ios_bonjour_start() -> bool;
         pub fn nj_ios_bonjour_stop();
@@ -830,6 +838,63 @@ pub fn share_file(ui_window: *mut c_void, path: &std::path::Path) -> bool {
     }
 }
 
+/// Shows the system's file picker (On My iPhone, iCloud Drive and other places the Files app knows),
+/// for one file or `many`, only those with `extension` when one is given. `done` gets copies of the
+/// chosen files, none when the player closed the picker. Main thread only.
+pub fn pick_files(extension: Option<&std::ffi::CStr>, many: bool, done: crate::sdl::FilesChosen) {
+    #[cfg(target_os = "ios")]
+    {
+        unsafe extern "C" fn picked(
+            userdata: *mut c_void,
+            paths: *const *const std::ffi::c_char,
+            count: usize,
+        ) {
+            // SAFETY: the box made below, given back in the picker's one answer.
+            let done = unsafe { Box::from_raw(userdata.cast::<crate::sdl::FilesChosen>()) };
+            // SAFETY: the bridge's list of `count` strings lives until this returns.
+            done(unsafe { picked_paths(paths, count) });
+        }
+        let userdata = Box::into_raw(Box::new(done)).cast();
+        let extension = extension.map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
+        // SAFETY: the extension is copied before the call returns; `picked` is called exactly once.
+        unsafe { ffi::nj_ios_pick_files(extension, many, picked, userdata) };
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (extension, many);
+        done(Err(NO_FILE_PICKER.to_owned()));
+    }
+}
+
+/// Beside "File dialog unavailable", as SDL's own reasons are.
+const NO_FILE_PICKER: &str = "The system's file picker did not open.";
+
+/// The picker's answer: null when it could not open, else `count` paths.
+///
+/// # Safety
+/// `paths` is null or points to `count` NUL-terminated strings.
+#[cfg(any(target_os = "ios", test))]
+unsafe fn picked_paths(
+    paths: *const *const std::ffi::c_char,
+    count: usize,
+) -> Result<Vec<std::path::PathBuf>, String> {
+    if paths.is_null() {
+        return Err(NO_FILE_PICKER.to_owned());
+    }
+    // SAFETY: the caller's.
+    let paths = unsafe { std::slice::from_raw_parts(paths, count) };
+    Ok(paths
+        .iter()
+        // SAFETY: the caller's.
+        .map(|&path| {
+            unsafe { std::ffi::CStr::from_ptr(path) }
+                .to_string_lossy()
+                .into_owned()
+        })
+        .map(std::path::PathBuf::from)
+        .collect())
+}
+
 /// Attaches a `UIPencilInteraction` observer to the root view and drains double-tap counts.
 pub fn install_pencil_interaction(ui_window: *mut c_void) {
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
@@ -856,35 +921,59 @@ pub fn take_pencil_taps() -> u32 {
     }
 }
 
-/// Presents the native camera QR scanner for pairing/invite URIs (`rubylight://`).
-pub fn start_qr_scanner(ui_window: *mut c_void) -> bool {
+/// Opens the camera to scan a pairing or invite code, with `cancel` on the button that closes it.
+/// False where there is none (the simulator, Apple TV). Main thread only.
+pub fn start_qr_scanner(cancel: &str) -> bool {
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     {
-        // SAFETY: Main-thread modal camera presentation.
-        unsafe { ffi::nj_ios_qr_scan_start(ui_window) }
+        let Ok(cancel) = std::ffi::CString::new(cancel) else {
+            return false;
+        };
+        // SAFETY: a NUL-terminated string the call copies.
+        unsafe { ffi::nj_ios_qr_scan_start(cancel.as_ptr()) }
     }
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
     {
-        let _ = ui_window;
+        let _ = cancel;
         false
     }
 }
 
-/// Takes a completed QR scan payload, if one arrived.
-pub fn take_qr_scan_result() -> Option<String> {
+/// What the QR scanner closed with. Closed by the player it says nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum QrScan {
+    /// The code's text, whatever it is.
+    Code(String),
+    /// The player does not let Nightjar use the camera.
+    NotAllowed,
+    /// The camera gave no picture.
+    NoCamera,
+}
+
+/// Takes what the QR scanner found, if it closed with something since the last call.
+pub fn take_qr_scan_result() -> Option<QrScan> {
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     {
-        let mut buf = [0u8; 2048];
+        // A QR code holds at most 2953 bytes.
+        let mut buf = [0u8; 3072];
         // SAFETY: `buf` is valid writable memory of length `buf.len()`.
         let len = unsafe { ffi::nj_ios_qr_scan_take(buf.as_mut_ptr().cast(), buf.len()) };
-        if len == 0 {
-            return None;
-        }
-        String::from_utf8(buf[..len].to_vec()).ok()
+        // SAFETY: Lock-free atomic exchange.
+        qr_scan(&buf[..len], unsafe { ffi::nj_ios_qr_scan_problem() })
     }
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
     {
         None
+    }
+}
+
+#[cfg(any(target_os = "ios", target_os = "tvos", test))]
+fn qr_scan(text: &[u8], problem: i32) -> Option<QrScan> {
+    match problem {
+        _ if !text.is_empty() => Some(QrScan::Code(String::from_utf8_lossy(text).into_owned())),
+        0 => None,
+        1 => Some(QrScan::NotAllowed),
+        _ => Some(QrScan::NoCamera),
     }
 }
 
@@ -1014,6 +1103,32 @@ mod tests {
             SDL_EVENT_USER,
         ] {
             assert!(!is_use(kind.0), "{:#x}", kind.0);
+        }
+    }
+
+    #[test]
+    fn the_scanner_reports_a_code_a_refused_camera_and_nothing_when_closed() {
+        assert_eq!(qr_scan(b"", 0), None);
+        assert_eq!(qr_scan(b"hello", 0), Some(QrScan::Code("hello".into())));
+        assert_eq!(qr_scan(b"", 1), Some(QrScan::NotAllowed));
+        assert_eq!(qr_scan(b"", 2), Some(QrScan::NoCamera));
+    }
+
+    #[test]
+    fn a_picked_file_a_closed_picker_and_no_picker_are_told_apart() {
+        let names = [c"/tmp/Inbox/Spielstand \u{e4}.sav", c"/tmp/Inbox/b.txt"];
+        let list = names.map(std::ffi::CStr::as_ptr);
+        // SAFETY: two live strings, then none of them, then no list.
+        unsafe {
+            assert_eq!(
+                picked_paths(list.as_ptr(), 2),
+                Ok(vec![
+                    "/tmp/Inbox/Spielstand \u{e4}.sav".into(),
+                    "/tmp/Inbox/b.txt".into()
+                ])
+            );
+            assert_eq!(picked_paths(list.as_ptr(), 0), Ok(Vec::new()));
+            assert!(picked_paths(std::ptr::null(), 0).is_err());
         }
     }
 

@@ -15,7 +15,7 @@ use nightjar_core::connect::launch::{
 };
 use nightjar_core::control::{ConnectionStatus, ControlEvent};
 use nightjar_core::http::{Error as HttpError, HostClient, LaunchRequest, StreamMove};
-use nightjar_core::route::{RouteWaitOutcome, route_problem, wait_for_route};
+use nightjar_core::route::{RouteWaitOutcome, route_problem, stream_started, wait_for_route};
 use nightjar_core::sdp::*;
 use nightjar_core::session::{
     HostInfo, Interrupt, Listener, Location, Session, SessionConfig, Stage,
@@ -24,6 +24,7 @@ use nightjar_desktop_config::failure_text;
 use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_policy::connect_text::StageKey;
 use nightjar_policy::continue_here::APP_GONE;
+use nightjar_policy::controller::resolve_emulated_controller;
 use nightjar_policy::http::{App, AppControl, AppRole, Feature, PlayingOn, ServerInfo};
 use nightjar_policy::recovery::{self, Backoff, OpenStreamRefusal};
 
@@ -432,6 +433,36 @@ impl Listener for EventListener {
                     },
                 );
             }
+            ControlEvent::RumbleTriggers {
+                controller,
+                left,
+                right,
+            } => {
+                send_event(
+                    &self.events,
+                    Event::TriggerRumble {
+                        session_id: self.session_id,
+                        controller,
+                        left,
+                        right,
+                    },
+                );
+            }
+            ControlEvent::SetControllerLed {
+                controller,
+                r,
+                g,
+                b,
+            } => {
+                send_event(
+                    &self.events,
+                    Event::Led {
+                        session_id: self.session_id,
+                        controller,
+                        rgb: [r, g, b],
+                    },
+                );
+            }
             ControlEvent::SetMotionEventState {
                 controller,
                 motion_type,
@@ -766,7 +797,9 @@ fn connect_or_recover(
     interrupt: &Interrupt,
 ) -> Result<Running, ConnectError> {
     let Some(backoff) = &request.recovery else {
-        return connect(client, request, events, interrupt);
+        let running = connect(client, request, events, interrupt)?;
+        stream_started(&request.address, request.http_port, true);
+        return Ok(running);
     };
     let (mut running, backoff) = recover(
         backoff.clone(),
@@ -801,6 +834,7 @@ fn connect_or_recover(
             connect(client, request, events, interrupt)
         },
     )?;
+    stream_started(&request.address, request.http_port, false);
     running.recovery = Some(backoff);
     Ok(running)
 }
@@ -889,6 +923,10 @@ fn connect(
     };
     let ri_key: [u8; 16] = random_bytes()?;
     let ri_key_id = i32::from_be_bytes(random_bytes()?) & 0x7FFF_FFFF;
+    let (emulated_controller, _) = resolve_emulated_controller(
+        &settings.emulated_controller,
+        info.capabilities.has(Feature::GamepadOverride),
+    );
     let launch = LaunchRequest {
         app_id: request.app.id,
         app_uuid: request.app.uuid.clone(),
@@ -909,6 +947,7 @@ fn connect(
         virtual_display_scale: settings.virtual_display_scale,
         virtual_display_dpi: settings.virtual_display_dpi,
         host_display: settings.host_display.into(),
+        gamepad: emulated_controller.map(str::to_owned),
         // A host that follows a game's start keeps its desktop behind the curtain until then.
         launch_curtain: true,
         ..Default::default()

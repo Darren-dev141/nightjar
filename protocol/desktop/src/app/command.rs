@@ -658,7 +658,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 display_name,
                 kind,
             } => {
-                if !cfg!(any(target_os = "ios", target_os = "tvos"))
+                if !cfg!(target_os = "tvos")
                     && self.color_lut_file.is_none()
                     && !display_id.trim().is_empty()
                 {
@@ -848,6 +848,12 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     .files
                     .choose(|done| sdl::choose_files(window, done));
             }
+            Command::ShareFile(path) => {
+                let window = crate::ios_bridge::uikit_window(self.window);
+                if !crate::ios_bridge::share_file(window, &path) {
+                    eprintln!("nightjar: no share sheet for {}", path.display());
+                }
+            }
             Command::OpenWebUi(url) => {
                 if let Some((title, body)) = host_page::open_web_ui(&url, sdl::open_url) {
                     self.launcher.message(title, body);
@@ -881,6 +887,11 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     .launcher
                     .no_link_pasted(tr("No pairing link to paste"), tr(hosts::CLIPBOARD_NO_LINK)),
             },
+            Command::ScanQr => {
+                if !crate::ios_bridge::start_qr_scanner(tr("Cancel")) {
+                    self.launcher.no_code_scanned(tr(hosts::NO_CAMERA));
+                }
+            }
             Command::Unpair(host) => {
                 // The library and the certificate go when the PC has answered (see the event).
                 if let Err(e) = self.hosts.unpair(host) {

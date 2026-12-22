@@ -19,7 +19,7 @@ impl Launcher {
                 };
                 self.focus_dialog = true;
             }
-            if crate::device::HAS_FILES {
+            if self.has_files() {
                 if quiet_button(ui, "Import…").clicked() {
                     commands.push(Command::ImportShortcuts);
                 }
@@ -631,12 +631,12 @@ impl Launcher {
                 }
             }
             self.connection_address(ui, host, commands);
-            if caps.has(nightjar_policy::http::Feature::SharedFolders) && crate::device::HAS_FILES {
+            if caps.has(nightjar_policy::http::Feature::SharedFolders) && self.has_files() {
                 self.shared_folders(ui, id, commands);
             }
             if caps.has(nightjar_policy::http::Feature::StreamDvr)
                 && caps.has(nightjar_policy::http::Feature::DvrDownload)
-                && crate::device::HAS_FILES
+                && self.has_files()
             {
                 self.dvr_clips_section(ui, host, id, commands);
             }
@@ -1147,6 +1147,12 @@ impl Launcher {
         }
         if let Some(done) = &open.done {
             ui.label(RichText::new(done).color(ON_SURFACE));
+        }
+        // iPhone and iPad: on to Photos, a message or another app.
+        if let Some(saved) = open.saved.as_ref().filter(|_| self.ios)
+            && quiet_button(ui, "Share").clicked()
+        {
+            commands.push(Command::ShareFile(saved.clone()));
         }
         ui.add_space(6.0);
         if !open.loading && open.error.is_none() && open.clips.is_empty() {

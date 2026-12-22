@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use nightjar_core::hosts::pairing::PairSecret;
 use nightjar_core::session::Interrupt;
 use nightjar_core::wol::{WakeStep, WakeWait};
 use nightjar_desktop_config::app_types::{ControllersFrom, controllers_notice};
@@ -14,8 +15,8 @@ use nightjar_desktop_ui::hosts_model::{
     Apps, Host as UiHost, LaunchApp, Reach, launch_target, running_app_unlisted,
 };
 use nightjar_desktop_ui::ui::{
-    Command, ConnectingView, Dialog, Screen, asked_start, join_target, playing_elsewhere,
-    settings_line,
+    ABOUT_SOURCE, Command, ConnectingView, Dialog, GUIDES, Screen, asked_start, join_target,
+    playing_elsewhere, settings_line,
 };
 use nightjar_policy::continue_here::joins_after_read;
 use nightjar_policy::http::StreamMove;
@@ -280,7 +281,23 @@ impl<'a> App<'a> {
                         host,
                         pin: pin.clone(),
                     };
-                    self.hosts.pair(&uuid, pin);
+                    self.hosts.pair(&uuid, PairSecret::Pin(pin));
+                }
+            }
+            Command::PairOtp {
+                host,
+                pin,
+                passphrase,
+            } => {
+                let unpaired = self.model.get(host).is_some_and(|pc| !pc.paired());
+                if let Some(uuid) = self.uuid_of(host).filter(|_| unpaired) {
+                    // Without a PIN to show: the PC knows it already.
+                    self.launcher.ask(Dialog::Pairing {
+                        host,
+                        pin: String::new(),
+                    });
+                    self.hosts
+                        .pair(&uuid, PairSecret::OneTime { pin, passphrase });
                 }
             }
             Command::CancelPair => {}
@@ -444,6 +461,13 @@ impl<'a> App<'a> {
                     self.pads_view = self.pads.view();
                 }
             }
+            Command::TestControllerRumble { pad_key } => {
+                let feel = self.launcher.settings.rumble_feel;
+                let ran = self.pads.test_rumble(self.sdl, pad_key.as_deref(), feel);
+                if !ran && let Some(key) = pad_key {
+                    self.launcher.pad_rumble_support.insert(key, false);
+                }
+            }
             Command::HostSettings(host) => {
                 if let Some(h) = self.model.get(host) {
                     self.launcher.open_host_settings(host, h);
@@ -459,6 +483,20 @@ impl<'a> App<'a> {
             | Command::SetQuitOnLeave { .. }
             | Command::WakeAddresses { .. } => {
                 self.apply_record_command(command);
+            }
+            Command::RemoteCheck(id) => {
+                let waker = self.page_waker();
+                if let Some(host) = self.model.get(id) {
+                    let client = self.hosts.client(&host.record.unique_id);
+                    crate::pages::start_check(&mut self.launcher.remote, host, client, waker);
+                }
+            }
+            Command::Coop(id) => {
+                let waker = self.page_waker();
+                if let Some(host) = self.model.get(id) {
+                    let client = self.hosts.client(&host.record.unique_id);
+                    crate::pages::open_coop(&mut self.launcher.coop, host, client, waker);
+                }
             }
             Command::PinAddress { host, address } => {
                 if let Some(uuid) = self.uuid_of(host) {
@@ -534,7 +572,14 @@ impl<'a> App<'a> {
             | Command::WantFacts(_)
             | Command::PinPassed
             | Command::PinCancelled => {}
+            // No browser to open a page in: its address, to open elsewhere.
             Command::OpenWebUi(url) => self.launcher.message(tr("Open on another device"), url),
+            Command::OpenGuide(page) => self
+                .launcher
+                .message(tr("Open on another device"), format!("{GUIDES}{page}")),
+            Command::OpenSource => self
+                .launcher
+                .message(tr("Open on another device"), ABOUT_SOURCE),
             _ => self.unavailable(),
         }
     }
@@ -589,6 +634,14 @@ impl<'a> App<'a> {
             });
             self.dirty = true;
         }
+    }
+
+    /// Draws the open page again once its worker has an answer.
+    fn page_waker(&self) -> nightjar_desktop_config::hosts_types::Waker {
+        let tx = self.tx.clone();
+        std::sync::Arc::new(move || {
+            send_event(&tx, Event::PageAnswered);
+        })
     }
 
     pub(super) fn host_name(&self, id: u64) -> String {

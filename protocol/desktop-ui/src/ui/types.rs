@@ -265,6 +265,8 @@ pub enum Command {
     AddHost(String),
     /// Add PC from a pairing link on the clipboard.
     AddFromClipboard,
+    /// iPhone and iPad: add PC from a QR code the camera reads. Add PC stays open behind it.
+    ScanQr,
     Unpair(u64),
     Remove(u64),
     Refresh(u64),
@@ -304,6 +306,8 @@ pub enum Command {
     OpenFiles(u64),
     /// Show the system's file dialog for files to send from the open Files page.
     ChooseFiles,
+    /// iPhone and iPad: offer a file saved here to other apps (the system's share sheet).
+    ShareFile(std::path::PathBuf),
     /// The PIN screen let a start through (or unlocked the app): the start that waited goes on.
     PinPassed,
     /// The PIN screen for a stream start was cancelled: the start that waited is dropped.
