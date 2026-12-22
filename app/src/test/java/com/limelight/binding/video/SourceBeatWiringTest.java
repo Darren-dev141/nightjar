@@ -20,13 +20,14 @@ import org.robolectric.util.ReflectionHelpers;
 
 import static com.limelight.binding.video.MediaCodecVsyncPacer.BEAT_HANDOFF_NS;
 import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_BALANCED;
+import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_CAP_FPS;
 import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS;
 import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
 import static org.junit.Assert.*;
 
 /**
  * A 30 fps game in a 60 fps stream whose pictures come out of the decoder just before and just after the last moment
- * for a refresh in turn: every pacing mode keeps each of them for the same time ({@link SourceBeat}).
+ * for a refresh in turn: every pacing mode but Lowest latency keeps each of them for the same time ({@link SourceBeat}).
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29, application = Application.class, shadows = SourceBeatWiringTest.StampCodec.class)
@@ -116,7 +117,7 @@ public class SourceBeatWiringTest {
     }
 
     @Test public void everyModeKeepsASteadySlowerGamesRhythm() {
-        for (int pacing : new int[] {FRAME_PACING_MIN_LATENCY, FRAME_PACING_BALANCED, FRAME_PACING_MAX_SMOOTHNESS}) {
+        for (int pacing : new int[] {FRAME_PACING_BALANCED, FRAME_PACING_CAP_FPS, FRAME_PACING_MAX_SMOOTHNESS}) {
             for (int hz : new int[] {60, 120}) {
                 long intervalNs = 1_000_000_000L / hz, periodNs = intervalNs * hz / 30;
                 long[] refreshes = refreshes(renderer(pacing, intervalNs), periodNs);
@@ -133,7 +134,7 @@ public class SourceBeatWiringTest {
 
     /** From the decoder to the codec's release, on both of the presenter's ways: at once, and Balanced's vsync queue. */
     @Test public void thePresenterReleasesEveryModesPicturesInTheRhythm() throws Exception {
-        for (int pacing : new int[] {FRAME_PACING_MIN_LATENCY, FRAME_PACING_BALANCED, FRAME_PACING_MAX_SMOOTHNESS}) {
+        for (int pacing : new int[] {FRAME_PACING_BALANCED, FRAME_PACING_CAP_FPS, FRAME_PACING_MAX_SMOOTHNESS}) {
             for (int hz : new int[] {60, 120}) {
                 long intervalNs = 1_000_000_000L / hz, periodNs = intervalNs * hz / 30;
                 long[] readyNs = new long[PICTURES], hostNs = new long[PICTURES];
@@ -155,8 +156,8 @@ public class SourceBeatWiringTest {
     }
 
     /**
-     * A 30 fps menu goes over to a game at the screen's full rate while its last picture waits for the rhythm: the
-     * next one shares that refresh, which is the way out of the wait, and all after it are shown as soon as they can.
+     * A 30 fps menu goes over to a game at the screen's full rate while its last picture waits for the rhythm: at most
+     * one picture is not seen, none is stamped before the one that still waits, and none waits longer than a refresh.
      */
     @Test public void aGameThatSpeedsUpLosesOnePictureAtMostAndNoTimeStampGoesBack() throws Exception {
         for (int hz : new int[] {60, 120}) {
@@ -168,19 +169,19 @@ public class SourceBeatWiringTest {
                 readyNs[i] = slow ? readyNs(i, slowNs) : readyNs[i - 1] + intervalNs;
                 hostNs[i] = slow ? i * slowNs : hostNs[i - 1] + intervalNs;
             }
-            MediaCodecDecoderRenderer renderer = renderer(FRAME_PACING_MIN_LATENCY, intervalNs);
+            MediaCodecDecoderRenderer renderer = renderer(FRAME_PACING_MAX_SMOOTHNESS, intervalNs);
             renderer.setStreamFrameRateMilliHz(hz * 1000);
             long[] stamps = stamps(renderer, readyNs, hostNs);
-            long heldUntil = shownAt(stamps[last], readyNs[last], intervalNs);
             assertEquals(hz + " Hz: the last slow picture waits", intervalNs,
-                    heldUntil - shownAt(0, readyNs[last], intervalNs));
-            assertEquals(hz + " Hz: the next one shares its refresh", heldUntil,
-                    shownAt(stamps[last + 1], readyNs[last + 1], intervalNs));
+                    shownAt(stamps[last], readyNs[last], intervalNs) - shownAt(0, readyNs[last], intervalNs));
+            int lost = 0;
             for (int i = last + 1; i < all; i++) {
                 assertTrue(hz + " Hz, picture " + i, stamps[i] > stamps[i - 1]);
-                assertEquals(hz + " Hz, picture " + i, shownAt(0, readyNs[i], intervalNs),
-                        shownAt(stamps[i], readyNs[i], intervalNs));
+                long shown = shownAt(stamps[i], readyNs[i], intervalNs);
+                if (shown == shownAt(stamps[i - 1], readyNs[i - 1], intervalNs)) lost++;
+                assertTrue(hz + " Hz, picture " + i, shown - shownAt(0, readyNs[i], intervalNs) <= intervalNs);
             }
+            assertTrue(hz + " Hz: " + lost + " not seen", lost <= 1);
         }
     }
 
@@ -208,7 +209,7 @@ public class SourceBeatWiringTest {
         }
     }
 
-    @Test public void otherClocksKeepTheirOwnRule() {
+    @Test public void otherClocksAndLowestLatencyKeepTheirOwnRule() {
         long intervalNs = 1_000_000_000L / 60;
         MediaCodecDecoderRenderer vrr = renderer(FRAME_PACING_BALANCED, intervalNs);
         vrr.prefs.vrr = true;
@@ -216,7 +217,8 @@ public class SourceBeatWiringTest {
         hostTimes.hostFrameTimes = true;
         MediaCodecDecoderRenderer off = renderer(FRAME_PACING_BALANCED, intervalNs);
         off.sourceBeatEnabled = false;
-        for (MediaCodecDecoderRenderer renderer : new MediaCodecDecoderRenderer[] {vrr, hostTimes, off}) {
+        MediaCodecDecoderRenderer lowestLatency = renderer(FRAME_PACING_MIN_LATENCY, intervalNs);
+        for (MediaCodecDecoderRenderer renderer : new MediaCodecDecoderRenderer[] {vrr, hostTimes, off, lowestLatency}) {
             for (long refresh : refreshes(renderer, 2 * intervalNs)) assertEquals(0, refresh);
         }
     }
