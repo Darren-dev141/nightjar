@@ -307,10 +307,10 @@ pub(crate) fn connect(
             }
             let told = shared.clone();
             timeline.step("launch request", || {
-                nightjar_core::connect::join_wait::saying_a_join_wait(
+                nightjar_core::connect::join_wait::saying_a_wait(
                     &client,
                     &plan.info.capabilities,
-                    move || told.notify(Notice::JoinWaits),
+                    move |wait| told.notify(Notice::StartWaits(wait)),
                     || {
                         if plan.resume {
                             client.resume(&request, &plan.info)

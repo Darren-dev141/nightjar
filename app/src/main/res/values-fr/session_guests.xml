@@ -30,4 +30,5 @@
     <string name="session_error_not_owner">Seul l’appareil qui joue, ou un appareil avec le contrôle de l’hôte, peut le faire.</string>
     <string name="session_error_guests_watching">Des invités regardent le stream sur l’autre appareil. Arrêtez-le d’abord là-bas ou attendez qu’ils partent.</string>
     <string name="guests_failed_gone">Cette personne est déjà partie ou ne veut plus rejoindre.</string>
+    <string name="steam_account_waiting">Changement du compte Steam sur le PC…</string>
 </resources>

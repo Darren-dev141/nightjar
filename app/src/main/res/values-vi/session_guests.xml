@@ -30,4 +30,5 @@
     <string name="session_error_not_owner">Chỉ thiết bị đang chơi hoặc thiết bị có quyền điều khiển máy chủ mới làm được việc này.</string>
     <string name="session_error_guests_watching">Khách đang xem stream trên thiết bị kia. Hãy kết thúc ở đó trước hoặc đợi họ rời đi.</string>
     <string name="guests_failed_gone">Khách đã rời đi hoặc không còn muốn tham gia.</string>
+    <string name="steam_account_waiting">Đang đổi tài khoản Steam trên PC…</string>
 </resources>
