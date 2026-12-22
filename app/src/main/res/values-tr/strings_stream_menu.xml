@@ -143,4 +143,5 @@
     <string name="dvr_clips_downloading_progress">%1$s indiriliyor… %%%2$d (%3$s / %4$s)</string>
     <string name="dvr_clips_cancelling">İptal ediliyor…</string>
     <string name="dvr_clips_download_cancelled">İndirme iptal edildi</string>
+    <string name="stream_menu_hint_connecting">Oyunda: %1$s</string>
 </resources>

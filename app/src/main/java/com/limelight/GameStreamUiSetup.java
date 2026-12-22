@@ -160,6 +160,7 @@ final class GameStreamUiSetup {
         if (DualScreen.isSecond(game.getIntent())) {
             DualScreen.configureSecond(game.prefConfig, game.getWindowManager().getDefaultDisplay());
         }
+        conn.showMenuHint(game.spinner);
         game.prefConfig.packed444 = PackedFallback.effective(
                 game.prefConfig.packed444, game.getIntent().getBooleanExtra(Game.EXTRA_PACKED_OFF, false));
         game.getIntent().putExtra(Game.EXTRA_STREAM_NETWORK, game.prefConfig.layers.network.name());

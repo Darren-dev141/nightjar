@@ -13,6 +13,9 @@
         android:textAppearance="@style/TextAppearance.Nightjar.Glass.Size17" android:textColor="?attr/colorOnSurface" />
     <TextView android:id="@+id/conn_line" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:breakStrategy="balanced"
         android:layout_marginTop="4dp" android:accessibilityLiveRegion="polite" android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant" />
+    <!-- Until the Control Center was opened once on this device: how to open it. -->
+    <TextView android:id="@+id/conn_menu_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:maxLines="4" android:breakStrategy="balanced"
+        android:layout_marginTop="16dp" android:visibility="gone" android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant" />
     <!-- The launch curtain's card, while a launcher or Windows on the PC wants the player. -->
     <LinearLayout android:id="@+id/conn_attention" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:orientation="vertical" android:gravity="center_horizontal"
