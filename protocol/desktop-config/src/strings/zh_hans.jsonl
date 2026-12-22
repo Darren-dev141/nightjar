@@ -2931,3 +2931,5 @@
 ["BACK on the remote opens the Control Center.", "按遥控器上的 BACK 键可打开控制中心。"]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "按遥控器上的 BACK 键或手柄上的 Start + Back 可打开控制中心。"]
 ["In the game: {}", "游戏中：{}"]
+["The PC’s name was not changed: it could not be saved. The storage may be full.", "电脑名称未更改：无法保存。存储空间可能已满。"]
+["The PC’s address was not changed: it could not be saved. The storage may be full.", "电脑地址未更改：无法保存。存储空间可能已满。"]

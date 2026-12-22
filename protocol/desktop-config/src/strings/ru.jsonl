@@ -2931,3 +2931,5 @@
 ["BACK on the remote opens the Control Center.", "BACK на пульте открывает Центр управления."]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "BACK на пульте или Start + Back на контроллере открывает Центр управления."]
 ["In the game: {}", "В игре: {}"]
+["The PC’s name was not changed: it could not be saved. The storage may be full.", "Имя ПК не изменено: его не удалось сохранить. Возможно, память заполнена."]
+["The PC’s address was not changed: it could not be saved. The storage may be full.", "Адрес ПК не изменён: его не удалось сохранить. Возможно, память заполнена."]

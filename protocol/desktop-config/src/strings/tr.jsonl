@@ -2931,3 +2931,5 @@
 ["BACK on the remote opens the Control Center.", "Kumandadaki BACK tuşu Kontrol Merkezini açar."]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "Kumandadaki BACK tuşu veya oyun kumandasındaki Start + Back, Kontrol Merkezini açar."]
 ["In the game: {}", "Oyunda: {}"]
+["The PC’s name was not changed: it could not be saved. The storage may be full.", "Bilgisayarın adı değiştirilmedi: kaydedilemedi. Depolama alanı dolu olabilir."]
+["The PC’s address was not changed: it could not be saved. The storage may be full.", "Bilgisayarın adresi değiştirilmedi: kaydedilemedi. Depolama alanı dolu olabilir."]

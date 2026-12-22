@@ -15,7 +15,7 @@ use nightjar_core::hosts::pairing::{PairSecret, execute_pair_for_entry};
 use nightjar_core::hosts::{EndpointSlot, HostEntry};
 use nightjar_core::http::{Error as HttpError, HostClient};
 use nightjar_desktop_config::failure_text;
-use nightjar_desktop_config::strings::tr;
+use nightjar_desktop_config::strings::{en, tr};
 use nightjar_desktop_ui::hosts as words;
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
 use nightjar_policy::hosts::pairing::PairFailureKind;
@@ -410,7 +410,7 @@ impl Hosts {
             .manager
             .rename_computer(uuid, (!alias.is_empty()).then_some(alias))
         {
-            save_failed(&self.events, "the PC's name", e);
+            not_changed(&self.events, NAME_KEPT, &e);
         }
         send_event(&self.events, Event::HostsChanged);
     }
@@ -428,7 +428,7 @@ impl Hosts {
                 let text = "Another PC uses this address now, so it was not chosen.";
                 send_event(&self.events, Event::Toast(text.into()));
             }
-            Err(e) => save_failed(&self.events, "the PC's address", e),
+            Err(e) => not_changed(&self.events, ADDRESS_KEPT, &e),
         }
         send_event(&self.events, Event::HostsChanged);
     }
@@ -509,6 +509,18 @@ fn pinned_slot(entry: &HostEntry, address: &str) -> Option<EndpointSlot> {
             };
             EndpointSlot::new(address, port)
         })
+}
+
+/// The host manager takes a new name or address only once it is saved, so the old one stays.
+const NAME_KEPT: &str =
+    en("The PC’s name was not changed: it could not be saved. The storage may be full.");
+const ADDRESS_KEPT: &str =
+    en("The PC’s address was not changed: it could not be saved. The storage may be full.");
+
+/// Says every time that a change was not made; [`save_failed`] is for ones that apply unsaved.
+fn not_changed(events: &Sender<Event>, text: &'static str, error: &std::io::Error) {
+    logf!("{text} {error}");
+    send_event(events, Event::Toast(tr(text).into()));
 }
 
 fn save_failed(events: &Sender<Event>, what: &'static str, error: std::io::Error) {
@@ -903,6 +915,45 @@ mod tests {
             verify_identity("pc", &info).unwrap_err(),
             "This PC is not paired."
         );
+    }
+
+    #[test]
+    fn a_name_or_address_that_was_not_saved_is_said_every_time() {
+        let dir = std::env::temp_dir().join(format!("nightjar-webos-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let (events, said) = std::sync::mpsc::channel();
+        let hosts = Hosts {
+            manager: HostManager::open(&dir, None).expect("open"),
+            events,
+            _mdns: None,
+            adding: Arc::default(),
+            refreshing: Arc::default(),
+            covers: std::sync::mpsc::channel().0,
+        };
+        let mut entry = HostEntry::default();
+        entry.shared.unique_id = "pc".into();
+        entry.shared.name = "Gaming PC".into();
+        entry.local_endpoint = EndpointSlot::new("192.0.2.5", 47989);
+        entry.sync_shared_from_slots();
+        hosts.manager.upsert_tuple(entry);
+        // A folder in the file's place: writing it fails.
+        std::fs::create_dir(dir.join("host_meta.json")).expect("block the file");
+        for _ in 0..2 {
+            hosts.rename("pc", "Den");
+            hosts.pin_address("pc", Some("192.0.2.5"));
+        }
+        let toasts: Vec<String> = said
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::Toast(text) => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(toasts, [NAME_KEPT, ADDRESS_KEPT, NAME_KEPT, ADDRESS_KEPT]);
+        let pc = hosts.manager.get_snapshot("pc").expect("known");
+        assert_eq!((pc.alias, pc.pinned_endpoint), (None, None));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -2931,3 +2931,5 @@
 ["BACK on the remote opens the Control Center.", "BACK trên điều khiển từ xa mở Trung tâm điều khiển."]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "BACK trên điều khiển từ xa, hoặc Start + Back trên tay cầm, mở Trung tâm điều khiển."]
 ["In the game: {}", "Trong trò chơi: {}"]
+["The PC’s name was not changed: it could not be saved. The storage may be full.", "Tên PC chưa được đổi vì không lưu được. Bộ nhớ có thể đã đầy."]
+["The PC’s address was not changed: it could not be saved. The storage may be full.", "Địa chỉ PC chưa được đổi vì không lưu được. Bộ nhớ có thể đã đầy."]

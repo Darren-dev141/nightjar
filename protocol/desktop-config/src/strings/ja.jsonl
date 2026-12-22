@@ -2931,3 +2931,5 @@
 ["BACK on the remote opens the Control Center.", "リモコンの BACK でコントロールセンターが開きます。"]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "リモコンの BACK、またはコントローラーの Start + Back でコントロールセンターが開きます。"]
 ["In the game: {}", "ゲーム中：{}"]
+["The PC’s name was not changed: it could not be saved. The storage may be full.", "PC の名前は変更されませんでした。保存できませんでした。ストレージの空きがない可能性があります。"]
+["The PC’s address was not changed: it could not be saved. The storage may be full.", "PC のアドレスは変更されませんでした。保存できませんでした。ストレージの空きがない可能性があります。"]

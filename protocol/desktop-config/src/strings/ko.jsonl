@@ -2931,3 +2931,5 @@
 ["BACK on the remote opens the Control Center.", "리모컨의 BACK 버튼을 누르면 제어 센터가 열립니다."]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "리모컨의 BACK 버튼 또는 컨트롤러의 Start + Back을 누르면 제어 센터가 열립니다."]
 ["In the game: {}", "게임 중: {}"]
+["The PC’s name was not changed: it could not be saved. The storage may be full.", "PC 이름이 변경되지 않았습니다. 저장할 수 없었습니다. 저장 공간이 가득 찼을 수 있습니다."]
+["The PC’s address was not changed: it could not be saved. The storage may be full.", "PC 주소가 변경되지 않았습니다. 저장할 수 없었습니다. 저장 공간이 가득 찼을 수 있습니다."]

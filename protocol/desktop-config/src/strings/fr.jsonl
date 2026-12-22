@@ -2931,3 +2931,5 @@
 ["BACK on the remote opens the Control Center.", "BACK sur la télécommande ouvre le Centre de contrôle."]
 ["BACK on the remote, or Start + Back on the controller, opens the Control Center.", "BACK sur la télécommande, ou Start + Back sur la manette, ouvre le Centre de contrôle."]
 ["In the game: {}", "En jeu : {}"]
+["The PC’s name was not changed: it could not be saved. The storage may be full.", "Le nom du PC n’a pas été modifié : impossible de l’enregistrer. Le stockage est peut-être plein."]
+["The PC’s address was not changed: it could not be saved. The storage may be full.", "L’adresse du PC n’a pas été modifiée : impossible de l’enregistrer. Le stockage est peut-être plein."]
