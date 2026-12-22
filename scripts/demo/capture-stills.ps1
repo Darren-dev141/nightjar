@@ -1,8 +1,8 @@
-# -Locale de captures the German stills into docs/screenshots/demo-de (per-app language, reset to English afterwards).
+# Stills go to out/demo/stills, which Git ignores. -Locale de captures the German ones into out/demo/stills-de (per-app language, reset to English afterwards).
 # -Theme picks the system theme the app follows (dark by default, as in the published stills); the prior mode is restored.
 param([string[]]$Only, [string]$Locale = 'en', [ValidateSet('dark', 'light')][string]$Theme = 'dark')
 . (Join-Path $PSScriptRoot 'capture-common.ps1')
-$output = Join-Path $root $(if ($Locale -eq 'en') { 'docs/screenshots/demo' } else { "docs/screenshots/demo-$Locale" })
+$output = Join-Path $root $(if ($Locale -eq 'en') { 'out/demo/stills' } else { "out/demo/stills-$Locale" })
 New-Item -ItemType Directory -Force $output | Out-Null
 $states = [ordered]@{
     'pc-list' = 'hosts'; 'library' = 'library'; 'stream' = 'stream';

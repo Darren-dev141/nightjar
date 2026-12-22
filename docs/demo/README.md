@@ -130,7 +130,7 @@ bounds; missing UI stops capture and preserves `out/demo/capture/last-ui.xml`.
 PiP capture checks that Android actually entered pinned window mode. The presets still applies the Native
 preset first (confirming its dialog), so a preset is selected; every launch writes the demo preferences again.
 
-Stills go to `docs/screenshots/demo/`: `pc-list.png`, `library.png`, `stream.png`,
+Stills go to `out/demo/stills/`, which Git ignores: `pc-list.png`, `library.png`, `stream.png`,
 `stream-compact.png`, `stream-advanced.png`, `settings-presets.png`,
 `upscaling-options.png`, `controller.png`, `touch-controller.png`, `pip.png`, `pc-settings.png`,
 `video-codecs.png`, `gpu-driver.png`, `usb-controllers.png`.
@@ -232,6 +232,7 @@ Keep `docs/assets/shots/desktop-home.png`, `desktop-settings.png` and `stream.pn
 Linux store entry of Nightjar up to 8.0.1 loads them from `main`. `docs/assets/banner.png` is the Decky plugin's picture there.
 
 A scene marked `film` in `scenes.txt` is saved frame by frame at 20 fps; the README's film of the desktop is made of these.
+`pwsh scripts/demo/readme-preview.ps1` shows the README as GitHub draws it, at 1440 and 393 px.
 
 ## Regenerate bundled assets
 
@@ -268,7 +269,7 @@ the debug APK.
 
 ## Trailer
 
-`scripts/demo/trailer.py` renders the feature trailer (the README teaser, the site's two videos and their posters)
+`scripts/demo/trailer.py` renders the feature trailer (the site's two videos and their posters, and a short looping teaser)
 from real demo-mode recordings. Everything around them (rings, device frames, type, the moon-and-nightjar mark) is
 drawn in the script with Pillow in the Nightjar palette and Figtree from `protocol/desktop/assets`. Requires
 Python 3 with Pillow and numpy, and FFmpeg with libx264 and libwebp on PATH.
