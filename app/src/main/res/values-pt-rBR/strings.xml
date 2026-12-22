@@ -337,7 +337,7 @@
     <string name="addpc_button">Adicionar</string>
     <string name="title_about">Sobre</string>
     <string name="role_view_only">Só assistir</string>
-    <string name="role_input_only">Somente entrada</string>
+    <string name="role_input_only">Só entrada</string>
     <string name="stream_monitor_title">Remote Monitor</string>
     <string name="stream_input_title">Somente entrada</string>
     <string name="stream_input_only_help">Somente entrada\nUse toque, teclas ou um controle.\nVoltar abre a Central de controle.</string>
