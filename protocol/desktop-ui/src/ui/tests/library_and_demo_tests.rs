@@ -145,73 +145,22 @@ fn the_pin_page_takes_the_keys_and_escape_leaves_a_list_before_the_page() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// The surfaces are flat and opaque: no dialog and no waking card blurs what is behind it, on any tier,
+/// so nothing asks for the live chain. A dialog dims the page once and stands over its dim.
 #[test]
-fn a_panel_blurs_the_whole_screen_from_the_pass_after_it_opens() {
-    let mut f = Frames::new(record("PC", true, false), Reach::Online);
-    crate::live_glass::set_tier(&f.ctx, crate::live_glass::Tier::Live);
-    f.settle();
-    assert!(blurred_share(&f) < 0.5, "at rest: the bar");
-    assert!(!f.ctx.has_requested_repaint(), "and no frames");
-    // A click opens the dialog after this pass's boundary went out. The pass after it, which any
-    // input brings, has the whole blur: no panel stays on the bar's until the pointer moves.
-    let add = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "Add PC")
-        .map(|p| p.1)
-        .expect("Add PC");
-    let press = |pressed| egui::Event::PointerButton {
-        pos: add.center(),
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    f.frame(vec![egui::Event::PointerMoved(add.center())]);
-    f.settle();
-    f.frame(vec![press(true)]);
-    f.frame(vec![press(false)]);
-    assert!(
-        !matches!(f.l.dialog, Dialog::None),
-        "the click opened Add a PC"
-    );
-    assert!(f.ctx.has_requested_repaint(), "so the next pass comes");
-    f.frame(vec![]);
-    assert!(blurred_share(&f) > 0.99);
-
-    let mut f = Frames::new(record("PC", true, false), Reach::Online);
-    crate::live_glass::set_tier(&f.ctx, crate::live_glass::Tier::Live);
-    f.settle();
-    f.waking = Some(WakingView::new("PC"));
-    f.frame(vec![]);
-    assert!(
-        blurred_share(&f) > 0.99,
-        "the waking card stands anywhere as a dialog does"
-    );
-    f.waking = None;
-    f.frame(vec![]);
-    assert!(blurred_share(&f) < 0.5, "and the bar alone once it is gone");
-}
-
-/// A dialog over the launcher blurs the page under its dim on the live tier, as Android's
-/// `PageBlur` does: the live chain's own output in one quad over the screen, past the chain's
-/// boundary (so the chain never blurs it again) and under the bar, which stays itself, both under
-/// the dim. The baked tier, which every stream's frames use, keeps the dim alone.
-#[test]
-fn a_dialog_blurs_the_page_under_the_bar_and_its_dim_on_the_live_tier_only() {
+fn nothing_blurs_the_page_and_a_dialog_dims_it_once() {
     use crate::live_glass::{Boundary, LIVE_BACKDROP, Tier};
-    #[derive(Debug)]
+    #[derive(Debug, PartialEq)]
     enum Painted {
         Boundary,
-        Blur(Rect),
+        Blur,
         Fill(Color32, Rect),
         Text(String),
     }
     fn walk(shape: &egui::Shape, out: &mut Vec<Painted>) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Mesh(mesh) if mesh.texture_id == LIVE_BACKDROP => {
-                out.push(Painted::Blur(mesh.calc_bounds()))
-            }
+            egui::Shape::Mesh(mesh) if mesh.texture_id == LIVE_BACKDROP => out.push(Painted::Blur),
             egui::Shape::Rect(rect) => out.push(Painted::Fill(rect.fill, rect.rect)),
             egui::Shape::Text(text) => out.push(Painted::Text(text.galley.text().to_owned())),
             egui::Shape::Callback(call)
@@ -222,7 +171,7 @@ fn a_dialog_blurs_the_page_under_the_bar_and_its_dim_on_the_live_tier_only() {
             _ => {}
         }
     }
-    for tier in [Tier::Live, Tier::Baked] {
+    for tier in [Tier::Live, Tier::Baked, Tier::Solid] {
         let mut f = Frames::new(record("PC", true, false), Reach::Online);
         crate::live_glass::set_tier(&f.ctx, tier);
         f.settle();
@@ -232,43 +181,45 @@ fn a_dialog_blurs_the_page_under_the_bar_and_its_dim_on_the_live_tier_only() {
             f.shapes
                 .iter()
                 .for_each(|clipped| walk(&clipped.shape, &mut out));
+            let blurs = out
+                .iter()
+                .any(|p| matches!(p, Painted::Boundary | Painted::Blur));
+            assert!(!blurs, "{tier:?}: {out:?}");
             out
         };
-        let page = |p: &[Painted]| {
-            p.iter()
-                .position(|p| matches!(p, Painted::Blur(rect) if rect.contains_rect(screen)))
+        let dims = |p: &[Painted]| -> Vec<usize> {
+            let dim = |p: &Painted| matches!(p, Painted::Fill(fill, rect) if *fill == super::widgets::dialog_scrim() && rect.contains_rect(screen));
+            (0..p.len()).filter(|i| dim(&p[*i])).collect()
         };
-        let dim = |p: &[Painted]| {
-            p.iter().position(|p| matches!(p, Painted::Fill(fill, rect) if *fill == super::widgets::DIALOG_SCRIM && rect.contains_rect(screen)))
-        };
-        assert_eq!(page(&painted(&f)), None, "{tier:?}: no dialog, no blur");
+        assert!(dims(&painted(&f)).is_empty(), "{tier:?}: no dialog, no dim");
+        assert!(!f.ctx.has_requested_repaint(), "{tier:?}: at rest");
         f.l.add_host_dialog();
         // The dim fades in over a few frames; read it once it has.
         f.settle();
         f.settle();
         let p = painted(&f);
-        let dim = dim(&p).unwrap_or_else(|| panic!("{tier:?}: the dim stays: {p:?}"));
-        match tier {
-            Tier::Live => {
-                let page = page(&p).expect("the page is blurred");
-                let boundary = p
-                    .iter()
-                    .position(|p| matches!(p, Painted::Boundary))
-                    .expect("the chain's boundary");
-                assert!(
-                    boundary < page && page < dim,
-                    "past the boundary, under the dim: {p:?}"
-                );
-                // The bar's own text is painted over the blur, and dimmed with it.
-                assert!(
-                    p[page..dim]
-                        .iter()
-                        .any(|p| matches!(p, Painted::Text(text) if !text.is_empty())),
-                    "the bar over the blur: {p:?}"
-                );
-            }
-            _ => assert_eq!(page(&p), None, "{tier:?}: the dim alone"),
-        }
+        let dim = dims(&p);
+        assert_eq!(dim.len(), 1, "{tier:?}: one dim: {p:?}");
+        let text = |p: &[Painted], says: &str| {
+            p.iter()
+                .any(|p| matches!(p, Painted::Text(text) if text == says))
+        };
+        assert!(
+            text(&p[..dim[0]], "PC") && !text(&p[dim[0]..], "PC"),
+            "{tier:?}: the page and the bar under it: {p:?}"
+        );
+        assert!(
+            p[dim[0]..]
+                .iter()
+                .any(|p| matches!(p, Painted::Text(text) if !text.is_empty())),
+            "{tier:?}: the dialog over it: {p:?}"
+        );
+
+        f.l.dialog = Dialog::None;
+        f.settle();
+        f.waking = Some(WakingView::new("PC"));
+        f.frame(vec![]);
+        painted(&f);
     }
 }
 
@@ -383,8 +334,8 @@ fn f_on_a_found_card_opens_its_options() {
     assert!(matches!(f.l.dialog, Dialog::HostOptions { .. }));
 }
 
-/// The hint names what Go does: Play, Resume, Add to favourites and Quit game on the hero's buttons,
-/// Play or Resume on the game page's, and Open only on what opens.
+/// The hint names what Go does: Play or Resume on the hero's button and the game page's, Add to
+/// favourites on the page's star, and Open only on what opens.
 #[test]
 fn the_go_hint_names_what_the_control_does() {
     let tab_until = |f: &mut Frames, word: &str, go: &str| {
@@ -414,21 +365,6 @@ fn the_go_hint_names_what_the_control_does() {
     f.l.input_source = crate::input_source::InputSource::Keyboard;
     f.settle();
     tab_until(&mut f, "Play", "Play");
-    // The hero's star shows no words: its hint says what it does.
-    let star = Id::unique("hero-star");
-    for _ in 0..20 {
-        if f.ctx.memory(|m| m.has_focus(star)) {
-            break;
-        }
-        f.press(Key::Tab);
-        f.settle();
-    }
-    assert!(f.ctx.memory(|m| m.has_focus(star)), "Tab reaches the star");
-    assert!(
-        f.placed.iter().any(|(t, ..)| t == "Add to favourites"),
-        "its hint: {:?}",
-        f.placed
-    );
     let pc = f.hosts.list[0].id;
     f.l.go(Screen::Game {
         host: pc,
@@ -436,6 +372,16 @@ fn the_go_hint_names_what_the_control_does() {
     });
     f.settle();
     tab_until(&mut f, "Play", "Play");
+    // The star beside it: its hint says which way it turns.
+    f.press(Key::Tab);
+    f.settle();
+    let star = Id::unique("game-star");
+    assert!(f.ctx.memory(|m| m.has_focus(star)), "Tab reaches the star");
+    assert!(
+        f.placed.iter().any(|(t, ..)| t == "Add to favourites"),
+        "its hint: {:?}",
+        f.placed
+    );
     // A running game of this device's (serverinfo names it to its owner): Resume, and its Quit
     // game by its name.
     Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap()).games[0].running = true;
@@ -709,9 +655,17 @@ fn homes_play_says_what_stops_it_and_recovers() {
                 at(&f, why).unwrap().bottom() <= at(&f, "Play").unwrap().top() + 1.0,
                 "{screen}: above the buttons"
             );
+            // Its tile says the name too, in smaller letters.
+            let title = f
+                .placed
+                .iter()
+                .filter(|(t, ..)| t == "Game 00")
+                .map(|p| p.1)
+                .max_by(|a, b| a.height().total_cmp(&b.height()))
+                .expect("the title");
             assert!(
-                at(&f, "Game 00").is_none_or(|t| t.bottom() <= at(&f, why).unwrap().top()),
-                "{screen}: under the title"
+                title.bottom() <= at(&f, why).unwrap().top(),
+                "{screen}: under the title: {title:?}"
             );
             // The press reads the list again, also one that came without the game.
             let commands = f.click_at(retry.center(), egui::PointerButton::Primary);
@@ -750,7 +704,7 @@ fn the_search_field_takes_nothing_under_a_dialog() {
     f.settle();
     f.l.open_search();
     f.settle();
-    let stage_id = egui::Id::unique(crate::ui::search::STAGE_SEARCH_ID);
+    let stage_id = egui::Id::unique(crate::ui::search::FIELD);
     let field = f
         .ctx
         .read_response(stage_id)
@@ -874,7 +828,7 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
             .and_then(|i| f.ctx.read_response(i))
             .map(|r| r.rect)
             .filter(|r| {
-                r.center().y >= chrome::page_top(&f.ctx) && r.width() >= 48.0 && r.height() == 48.0
+                r.center().y >= frame::page_top(&f.ctx) && r.width() >= 48.0 && r.height() == 48.0
             })
     };
     let mut f = Frames::with(
@@ -886,17 +840,17 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
     let id = f.hosts.list[0].id;
     f.l.go(Screen::Apps(id));
     f.settle();
-    assert!(shows(&f, "View") && shows(&f, "Refresh"));
+    assert!(shows(&f, "Refresh"));
     let mut tabs = 0;
     while tool(&f).is_none() {
         f.press(Key::Tab);
         tabs += 1;
         assert!(tabs < 12, "Tab reaches it");
     }
-    // The list's View comes first, left of Refresh.
-    let sort = tool(&f).expect("View");
+    // Refresh comes first, View ends the row as on All games.
+    let at = tool(&f).expect("Refresh");
     f.press(Key::Tab);
-    let at = tool(&f).expect("it");
+    let sort = tool(&f).expect("View");
     assert_eq!(
         f.ctx
             .read_response(Id::unique(("apps-view", id)))
@@ -911,12 +865,15 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
             .rect,
         at
     );
-    assert!(sort.width() > sort.height() && at.width() > at.height());
-    assert!(sort.right() < at.left(), "{sort:?} {at:?}");
+    assert!(sort.width() == sort.height() && at.width() > at.height());
+    assert!(at.right() < sort.left(), "{sort:?} {at:?}");
     assert!(
-        at.right() > f.size.x - 120.0 && at.top() < 200.0,
-        "the head's right: {at:?}"
+        sort.right() > f.size.x - 60.0 && sort.top() < 200.0,
+        "the head's right: {sort:?}"
     );
+    f.ctx
+        .memory_mut(|m| m.request_focus(Id::unique(("apps-refresh", id))));
+    f.settle();
     assert!(
         f.press(Key::Enter)
             .iter()
@@ -946,7 +903,7 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
         .map(|p| p.1)
         .expect("Quit game");
     assert!(
-        quit.right() < sort.left() && sort.right() < at.left(),
+        quit.right() < at.left() && at.right() < sort.left(),
         "{quit:?} {sort:?} {at:?}"
     );
     // Resize without losing Refresh or the controls’ minimum touch targets.
@@ -960,8 +917,8 @@ fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_sc
         .unwrap()
         .rect;
     assert_eq!(view.size(), Vec2::splat(48.0));
-    assert!(view.right() < narrow.left());
-    // No list, no second Refresh: the page's middle has it.
+    assert!(narrow.right() < view.left());
+    // No list, no second Refresh: the page's stage has it.
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(Vec::new()));
     assert_eq!(library::head_refresh(&f.hosts.list[0], None), None);
     f.hosts.list[0].apps = Apps::Failed("no".into());

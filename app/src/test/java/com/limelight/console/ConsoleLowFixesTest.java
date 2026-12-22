@@ -12,7 +12,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
+import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import com.limelight.PcViewLifecycleTest;
 import com.limelight.R;
@@ -20,8 +22,6 @@ import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.HandleReaper;
 import com.limelight.preferences.GlPreferences;
-import com.limelight.ui.HeroStageView;
-import com.limelight.ui.ToolbarIconTintTest;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -36,13 +36,11 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
-import java.time.Instant;
-import java.util.List;
-import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
@@ -93,52 +91,7 @@ public class ConsoleLowFixesTest {
     }
 
     @Test
-    @Config(qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
-    public void aau51_homeHeroStageDeduplicatesNullShowWhileWaitingForArt() {
-        try (ActivityController<HomeHeroStageTest.Home> controller =
-                     Robolectric.buildActivity(HomeHeroStageTest.Home.class).setup()) {
-            HomeHeroStageTest.Home home = controller.get();
-            // Let the TV's initial, empty model settle before measuring clears for the two cards.
-            // Home settles its first poll after SETTLE_MS (1.5s).
-            Shadows.shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS);
-            HomeAmbience ambience = ReflectionHelpers.getField(home, "ambience");
-            HomeHeroStage hero = ReflectionHelpers.getField(ambience, "stage");
-            assertNotNull(hero);
-
-            AtomicInteger showNullCalls = new AtomicInteger();
-            HeroStageView countingStage = new HeroStageView(home) {
-                @Override public void show(android.graphics.Bitmap bitmap, boolean animate) {
-                    if (bitmap == null) showNullCalls.incrementAndGet();
-                    super.show(bitmap, animate);
-                }
-            };
-            ReflectionHelpers.setField(hero, "stage", countingStage);
-
-            HomeModel.GameCard card = new HomeModel.GameCard(
-                    "k", "Halo", "pc", "PC", 10, null, null, 0, true);
-            hero.tvFocus(card);
-            ReflectionHelpers.callInstanceMethod(hero, "applyWanted");
-            int afterFirst = showNullCalls.get();
-            assertEquals(1, afterFirst);
-
-            // Second call for the same card while art is not loaded must not re-clear stage.
-            hero.tvFocus(card);
-            ReflectionHelpers.callInstanceMethod(hero, "applyWanted");
-            assertEquals("repeated waiting calls for the same card must only clear stage once",
-                    1, showNullCalls.get());
-
-            HomeModel.GameCard card2 = new HomeModel.GameCard(
-                    "k2", "Portal", "pc", "PC", 11, null, null, 0, true);
-            hero.tvFocus(card2);
-            ReflectionHelpers.callInstanceMethod(hero, "applyWanted");
-            Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
-            assertEquals("switching to another uncached card clears stage for the new key",
-                    2, showNullCalls.get());
-        }
-    }
-
-    @Test
-    public void aau57_gameDetailFactsBinderAcceptsPreparsedDetailsWithoutDoubleLookup() throws Exception {
+    public void aau57_gamePageShowsPreparsedDetailsWithoutDoubleLookup() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         GlPreferences gl = GlPreferences.readPreferences(app);
         gl.savedFingerprint = Build.FINGERPRINT;
@@ -153,59 +106,40 @@ public class ConsoleLowFixesTest {
         try (ActivityController<GameDetailShellTest.Detail> controller =
                      Robolectric.buildActivity(GameDetailShellTest.Detail.class, intent).setup()) {
             GameDetailShellTest.Detail activity = controller.get();
-            GameDetailFactsBinder binder = new GameDetailFactsBinder(activity);
 
             JSONObject rich = new JSONObject()
                     .put("summary", "Think with portals.")
-                    .put("rating", 92.0)
+                    .put("rating", 92)
                     .put("rating_count", 1500)
                     .put("release_year", 2007)
                     .put("publisher", "Valve")
                     .put("genres", new JSONArray().put("Puzzle"))
                     .put("themes", new JSONArray().put("Sci-fi"))
-                    .put("time_to_beat", new JSONObject()
-                            .put("length", "short")
-                            .put("hastily", "3")
-                            .put("normally", "4")
-                            .put("completely", "8"));
+                    // As a lookup keeps them: seconds.
+                    .put("hastily", 3 * 3600)
+                    .put("normally", 4 * 3600)
+                    .put("completely", 8 * 3600);
             GameInfoModel.Details details = GameInfoModel.details(rich);
             assertNotNull(details);
 
-            binder.bind(rich, details);
+            activity.bindFactsForTest(rich);
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.detail_about).getVisibility());
+            assertEquals("Think with portals.", ((TextView) activity.findViewById(R.id.detail_synopsis)).getText().toString());
+            assertTrue(activity.findViewById(R.id.detail_rating_members).getContentDescription().toString().contains("92 / 100"));
+            assertEquals("nobody rated it for the press", View.GONE, activity.findViewById(R.id.detail_rating_critics).getVisibility());
+            Map<String, String> facts = new HashMap<>();
+            for (GameAbout.Fact fact : GameAbout.factsOf(activity, details)) facts.put(fact.name, fact.value);
+            assertEquals("Valve", facts.get(activity.getString(R.string.game_info_publisher)));
+            assertEquals("2007", facts.get(activity.getString(R.string.game_info_released)));
+            assertEquals("Puzzle", facts.get(activity.getString(R.string.game_info_genres)));
+            assertEquals("Sci-fi", facts.get(activity.getString(R.string.game_info_themes)));
+            String times = facts.get(activity.getString(R.string.game_info_time_to_beat));
+            for (String hours : new String[] {"3", "4", "8"}) {
+                assertTrue(times, times.contains(activity.getString(R.string.game_info_hours, hours)));
+            }
 
-            List<String> described = GameInfo.describe(activity, rich, details.timeToBeat);
-            assertFalse(described.isEmpty());
-            assertTrue(described.get(0).contains("Puzzle"));
-        }
-    }
-
-    @Test
-    public void aau58_playedWhenHandlesDstBoundariesAndTimezoneLocaleSwitches() {
-        TimeZone originalTz = TimeZone.getDefault();
-        Locale originalLocale = Locale.getDefault();
-        try {
-            // Spring-forward day in America/New_York (2024-03-10 has 23 hours).
-            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
-            Locale.setDefault(Locale.US);
-            TimeZone tz = TimeZone.getDefault();
-            long beforeDst = Instant.parse("2024-03-10T01:00:00-05:00").toEpochMilli();
-            long afterDst = Instant.parse("2024-03-10T22:00:00-04:00").toEpochMilli();
-            assertEquals("same local day across DST spring-forward is 0 days",
-                    0, PlayedWhen.daysBetween(beforeDst, afterDst, tz));
-
-            long nextDay = Instant.parse("2024-03-11T08:00:00-04:00").toEpochMilli();
-            assertEquals(1, PlayedWhen.daysBetween(beforeDst, nextDay, tz));
-
-            Context app = RuntimeEnvironment.getApplication();
-            assertNotNull(PlayedWhen.of(app, nextDay - 4 * 86_400_000L, nextDay));
-
-            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"));
-            Locale.setDefault(Locale.GERMANY);
-            CharSequence deOld = PlayedWhen.of(app, 0L, 1_700_000_000_000L);
-            assertNotNull(deOld);
-        } finally {
-            TimeZone.setDefault(originalTz);
-            Locale.setDefault(originalLocale);
+            activity.bindFactsForTest(null);
+            assertEquals("nothing known, nothing shown", View.GONE, activity.findViewById(R.id.detail_about).getVisibility());
         }
     }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One action in a dialog's list: full ink, unlike the message such a dialog could have instead. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/text1"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/touch_target"
+    android:gravity="center_vertical" android:paddingLeft="?attr/listPreferredItemPaddingLeft"
+    android:paddingRight="?attr/listPreferredItemPaddingRight" android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_s"
+    android:textAppearance="@style/TextAppearance.Nightjar.RowName" android:textColor="?attr/colorOnSurface" />

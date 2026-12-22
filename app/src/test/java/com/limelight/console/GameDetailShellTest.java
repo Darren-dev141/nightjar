@@ -83,26 +83,30 @@ public class GameDetailShellTest {
     }
 
     @Test
-    public void phoneDetailShowsCleanTopBackPillInsteadOfShellBarAndStudioCardGroupsRows() {
+    public void aPhonesGamePageHasTheFrameTheWayBackAndItsRowsInOneGroup() {
         ActivityController<Detail> controller = detail();
         try {
             Detail page = controller.get();
-            assertNull("no top [Home | PCs | Settings] bar on Game Detail", page.findViewById(R.id.shell_bar));
-            View back = page.findViewById(R.id.detail_back);
+            assertTrue("the bar marks Games, the page above", page.findViewById(R.id.shell_home).isSelected());
+            assertEquals("the page is no place to search", View.GONE, page.findViewById(R.id.home_search).getVisibility());
+            View back = page.findViewById(R.id.shell_back);
             assertEquals(View.VISIBLE, back.getVisibility());
             float density = page.getResources().getDisplayMetrics().density;
-            assertTrue("touch target >= 48dp", back.getMinimumHeight() >= Math.round(48 * density));
-            assertTrue("touch target >= 48dp", back.getMinimumWidth() >= Math.round(48 * density));
-            View studioCard = page.findViewById(R.id.detail_studio_card);
-            assertSame(studioCard, page.findViewById(R.id.detail_profile).getParent());
-            assertSame(studioCard, page.findViewById(R.id.detail_quit_on_leave).getParent());
-            assertSame(studioCard, page.findViewById(R.id.detail_controller).getParent());
-            for (int id : new int[]{R.id.detail_profile, R.id.detail_stream_options}) {
-                View loading = page.findViewById(id);
-                assertFalse(loading.isShown());
-                assertFalse(loading.isEnabled());
-                assertFalse(loading.performClick());
+            assertTrue("touch target >= 48dp", back.getLayoutParams().height >= Math.round(48 * density));
+            assertTrue("touch target >= 48dp", back.getLayoutParams().width >= Math.round(48 * density));
+            assertEquals("a phone's way back is the frame's", View.GONE, page.findViewById(R.id.detail_back).getVisibility());
+            android.view.ViewParent rows = page.findViewById(R.id.detail_profile).getParent();
+            for (int id : new int[] {R.id.detail_controller, R.id.detail_profile_choose, R.id.detail_quit_on_leave, R.id.detail_hide}) {
+                assertSame(rows, page.findViewById(id).getParent());
             }
+            View settings = page.findViewById(R.id.detail_profile);
+            assertFalse("no settings before the game is known", settings.isShown() || settings.isEnabled());
+            for (int id : new int[] {R.id.hero_play, R.id.detail_check, R.id.detail_favourite, R.id.detail_options, R.id.detail_end}) {
+                assertFalse(page.findViewById(id).isEnabled());
+            }
+            settings.performClick();
+            page.findViewById(R.id.detail_options).performClick();
+            assertNull(org.robolectric.shadows.ShadowDialog.getLatestDialog());
             assertNull(shadowOf(page).getNextStartedActivity());
         } finally {
             controller.pause().stop().destroy();
@@ -110,11 +114,11 @@ public class GameDetailShellTest {
     }
 
     @Test
-    public void backPillClosesThePageInsteadOfStackingAnotherHome() {
+    public void theWayBackClosesThePageInsteadOfStackingAnotherHome() {
         ActivityController<Detail> controller = detail();
         try {
             Detail page = controller.get();
-            View back = page.findViewById(R.id.detail_back);
+            View back = page.findViewById(R.id.shell_back);
             back.performClick();
             assertEquals(android.view.HapticFeedbackConstants.VIRTUAL_KEY, shadowOf(back).lastHapticFeedbackPerformed());
             assertTrue(page.isFinishing());
@@ -124,35 +128,68 @@ public class GameDetailShellTest {
         }
     }
 
-    @Test
-    public void runningOrSuspendedGameOmitsRedundantInstalledChipAndCapsPillsAtTwo() throws Exception {
+    /** Portal, running on Tower for this device. */
+    private GameDetailModel running() throws Exception {
         ConsoleRig rig = new ConsoleRig(temporary.newFolder());
-        ActivityController<Detail> controller = detail();
         try {
             rig.transport.reply("tower", "library", NativeApiFixtures.ok(NativeApiFixtures.library("t1",
                     "{\"install_id\":\"t-portal\",\"app_id\":11,\"title\":\"Portal\",\"installed\":true,\"running\":true,"
-                            + "\"hdr_supported\":true,\"store\":{\"source\":\"steam\",\"id\":\"400\"}}")));
+                            + "\"store\":{\"source\":\"steam\",\"id\":\"400\"}}")));
             rig.transport.reply("tower", "session", NativeApiFixtures.ok(NativeApiFixtures.session(
                     "active", "you", "{\"id\":11,\"title\":\"Portal\"}", "[\"close_game\"]")));
             ConsoleSnapshot snapshot = rig.repository.refresh(
                     Collections.singletonList(NativeApiFixtures.nativeHost("tower", "Tower", true)));
-            GameDetailModel running = GameDetailModel.of(snapshot, "tower", 11, "Portal", "Tower", true, true, true);
-            Detail page = loaded(controller);
-            ComputerDetails host = tower();
-            host.runningGameId = 11;
-            page.render(running, host);
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_status).getVisibility());
-            assertEquals("Installed omitted when Running", View.GONE, page.findViewById(R.id.detail_installed).getVisibility());
-            android.view.ViewGroup chips = page.findViewById(R.id.detail_chips);
-            int visible = 0;
-            for (int i = 0; i < chips.getChildCount(); i++) {
-                if (chips.getChildAt(i).getVisibility() == View.VISIBLE) visible++;
-            }
-            assertTrue("status pills capped at <= 2: " + visible, visible <= 2);
-            android.widget.Button end = page.findViewById(R.id.detail_end);
-            assertEquals(page.getString(R.string.applist_menu_quit), end.getText().toString());
+            return GameDetailModel.of(snapshot, "tower", 11, "Portal", "Tower", true, true, true);
         } finally {
             rig.close();
+        }
+    }
+
+    /** Portal on a PC without a library of its own, which says of each game whether it has HDR. */
+    private GameDetailModel withHdr() throws Exception {
+        ConsoleRig rig = new ConsoleRig(temporary.newFolder());
+        try {
+            rig.classicApps.put("tower", Collections.singletonList(new com.limelight.nvstream.http.NvApp("Portal", 11, true)));
+            ConsoleSnapshot snapshot = rig.repository.refresh(
+                    Collections.singletonList(NativeApiFixtures.classicHost("tower", "Tower")));
+            return GameDetailModel.of(snapshot, "tower", 11, "Portal", "Tower", true, false, false);
+        } finally {
+            rig.close();
+        }
+    }
+
+    private static ComputerDetails towerRunning() {
+        ComputerDetails host = tower();
+        host.runningGameId = 11;
+        return host;
+    }
+
+    private static String text(Detail page, int id) {
+        return ((android.widget.TextView) page.findViewById(id)).getText().toString();
+    }
+
+    @Test
+    public void aRunningGameSaysSoOverItsTitleAndOffersResumeAndQuit() throws Exception {
+        ActivityController<Detail> controller = detail();
+        try {
+            Detail page = loaded(controller);
+            page.render(running(), towerRunning());
+            assertEquals(page.getString(R.string.console_running_on, "Tower"), text(page, R.id.stage_status));
+            assertTrue("with the green dot", page.findViewById(R.id.stage_status_dot).isShown());
+            assertEquals("the store stands under the title", "Steam", text(page, R.id.hero_line));
+            assertEquals(page.getString(R.string.applist_menu_resume), text(page, R.id.hero_play));
+            View end = page.findViewById(R.id.detail_end);
+            assertTrue(end.isShown() && end.isEnabled());
+            assertEquals(page.getString(R.string.applist_menu_quit), String.valueOf(end.getContentDescription()));
+
+            page.render(portal(",\"installed\":true"), tower());
+            assertFalse("nothing runs, nothing to quit", end.isShown() || end.isEnabled());
+            assertFalse(page.findViewById(R.id.stage_status_dot).isShown());
+
+            page.render(withHdr(), tower());
+            assertTrue("HDR stands under the title: " + text(page, R.id.hero_line),
+                    text(page, R.id.hero_line).contains(page.getString(R.string.host_profile_hdr)));
+        } finally {
             controller.pause().stop().destroy();
         }
     }
@@ -177,94 +214,59 @@ public class GameDetailShellTest {
 
     @Test
     @Config(qualifiers = "television")
-    public void onTelevisionFullPageHasNoNavBarAndDpadWalksPlayThenTheStar() {
+    public void onTelevisionThePageHasTheFramesBarAndDpadWalksItsActions() throws Exception {
         ActivityController<Detail> controller = detail();
         try {
-            Detail page = controller.get();
-            assertNull("TV Game Detail has no nav bar (design/README.md)", page.findViewById(R.id.shell_bar));
-            assertNull(page.findViewById(R.id.detail_back));
-            View play = page.findViewById(R.id.detail_play);
-            play.setEnabled(true);
-            assertSame("then the star, beside Play in the TV action row", page.findViewById(R.id.detail_favourite),
-                    HomeShellTest.focusAfter(page, play, View.FOCUS_RIGHT));
-            assertSame("and back", play, HomeShellTest.focusAfter(page, page.findViewById(R.id.detail_favourite), View.FOCUS_LEFT));
+            Detail page = loaded(controller);
+            assertTrue("the frame is the same on every page (design/README.md)", page.findViewById(R.id.shell_home).isSelected());
+            assertNull("a remote has a key for the way back", page.findViewById(R.id.shell_back));
+            assertEquals(View.GONE, page.findViewById(R.id.detail_back).getVisibility());
+            page.render(running(), towerRunning());
+            int[] order = {R.id.hero_play, R.id.detail_favourite, R.id.detail_options, R.id.detail_end};
+            for (int i = 0; i + 1 < order.length; i++) {
+                View left = page.findViewById(order[i]), right = page.findViewById(order[i + 1]);
+                assertSame("right of action " + i, right, HomeShellTest.focusAfter(page, left, View.FOCUS_RIGHT));
+                assertSame("and back", left, HomeShellTest.focusAfter(page, right, View.FOCUS_LEFT));
+            }
+            View settings = page.findViewById(R.id.detail_profile);
+            for (int id : order) {
+                assertSame("down from any action are the rows", settings, HomeShellTest.focusAfter(page, page.findViewById(id), View.FOCUS_DOWN));
+            }
+            assertSame("up from the first row is Play", page.findViewById(R.id.hero_play), HomeShellTest.focusAfter(page, settings, View.FOCUS_UP));
         } finally {
             controller.pause().stop().destroy();
         }
     }
 
     /**
-     * German "Spiel schließen" beside Fortsetzen and the long star label did not fit the TV row, and the row squeezed it
-     * into a circle with its label over four lines. It is a one-line pill like the others, on its own line if need be,
-     * and the remote still reaches it from the star and back.
+     * German "Spiel beenden" beside Fortsetzen and the long star label did not fit the TV row, and the row squeezed it into a
+     * circle with its label over four lines. Every action is one line high and inside the row, whatever it says.
      */
     @Test
     @Config(qualifiers = "de-w960dp-h540dp-land-television-xhdpi")
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    public void onTelevisionCloseGameStaysAOneLinePillWhenTheRowIsFull() {
+    public void onTelevisionQuitGameStaysAOneLineButtonWhenTheRowIsFull() throws Exception {
         ActivityController<Detail> controller = detail();
         try {
-            Detail page = controller.get();
-            page.findViewById(R.id.detail_play).setEnabled(true);
-            android.widget.Button play = page.findViewById(R.id.detail_play);
-            android.widget.Button favourite = page.findViewById(R.id.detail_favourite);
-            android.widget.Button end = page.findViewById(R.id.detail_end);
-            play.setText(R.string.applist_menu_resume);
-            end.setVisibility(View.VISIBLE);
+            Detail page = loaded(controller);
+            page.render(running(), towerRunning());
             View decor = page.getWindow().getDecorView();
             decor.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
             decor.layout(0, 0, 1920, 1080);
-            assertEquals("one line, not a squeezed circle", 1, end.getLineCount());
-            assertEquals(1, favourite.getLineCount());
-            assertEquals("a pill of the row's height", favourite.getHeight(), end.getHeight());
+            android.widget.Button end = page.findViewById(R.id.detail_end);
+            assertEquals("Quit game keeps its word longest", page.getString(R.string.applist_menu_quit), end.getText().toString());
             assertTrue("wider than tall", end.getWidth() > 2 * end.getHeight());
             View row = (View) end.getParent();
-            assertTrue("inside the row", end.getRight() <= row.getWidth() && end.getLeft() >= 0);
-            assertTrue("on its own line under the others", end.getTop() >= favourite.getBottom());
-            assertEquals("Left still goes back to the star", R.id.detail_favourite, end.getNextFocusLeftId());
-        } finally {
-            controller.pause().stop().destroy();
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "television")
-    public void onTelevisionTheHostLinesIconIsTheSizeOfItsText() {
-        ActivityController<Detail> controller = detail();
-        try {
-            Detail page = controller.get();
-            android.widget.TextView host = page.findViewById(R.id.detail_host);
-            android.graphics.drawable.Drawable icon = host.getCompoundDrawablesRelative()[0];
-            float density = page.getResources().getDisplayMetrics().density;
-            assertTrue("ic_computer itself is 512dp", icon.getIntrinsicWidth() <= Math.round(24 * density));
-            assertTrue(icon.getIntrinsicHeight() <= Math.round(24 * density));
-        } finally {
-            controller.pause().stop().destroy();
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "television")
-    public void onTelevisionAScreenReaderHearsTheChipsAsOneLine() {
-        ActivityController<Detail> controller = detail();
-        try {
-            Detail page = controller.get();
-            android.view.ViewGroup chips = page.findViewById(R.id.detail_chips);
-            assertEquals(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES, chips.getImportantForAccessibility());
-            android.widget.TextView status = page.findViewById(R.id.detail_status);
-            android.widget.TextView installed = page.findViewById(R.id.detail_installed);
-            android.widget.TextView hdr = page.findViewById(R.id.detail_hdr);
-            status.setText("Running on Tower");
-            status.setVisibility(android.view.View.VISIBLE);
-            installed.setText(R.string.console_detail_installed);
-            installed.setVisibility(android.view.View.VISIBLE);
-            hdr.setVisibility(android.view.View.GONE);
-            assertEquals("Running on Tower, " + page.getString(R.string.console_detail_installed),
-                    String.valueOf(GameDetailActivity.chipsDescription(chips)));
-            hdr.setVisibility(android.view.View.VISIBLE);
-            assertTrue(String.valueOf(GameDetailActivity.chipsDescription(chips))
-                    .endsWith(", " + page.getString(R.string.host_profile_hdr)));
+            int before = -1;
+            for (int id : new int[] {R.id.hero_play, R.id.detail_favourite, R.id.detail_options, R.id.detail_end}) {
+                android.widget.Button action = page.findViewById(id);
+                assertTrue("one line, not a squeezed circle", action.getLineCount() <= 1);
+                assertEquals("as high as the others", end.getHeight(), action.getHeight());
+                assertTrue("beside the last one", action.getLeft() > before);
+                before = action.getRight();
+            }
+            assertTrue("inside the row", before <= row.getWidth());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -300,57 +302,53 @@ public class GameDetailShellTest {
     }
 
     @Test
-    public void aGameNotInstalledOnTheHostSaysSoUnderAnUnavailablePlay() throws Exception {
-        GameDetailModel model = portal(",\"installed\":false");
+    public void aGameNotInstalledOnTheHostSaysSoOverAnUnavailablePlay() throws Exception {
         ActivityController<Detail> controller = detail();
         try {
             Detail page = loaded(controller);
-            page.render(model, tower());
-            android.widget.TextView note = page.findViewById(R.id.detail_note);
-            assertEquals(View.VISIBLE, note.getVisibility());
-            assertEquals("Not installed on Tower", note.getText().toString());
-            assertFalse(page.findViewById(R.id.detail_play).isEnabled());
+            page.render(portal(",\"installed\":false,\"store\":{\"source\":\"steam\",\"id\":\"400\"}"), tower());
+            android.widget.TextView state = page.findViewById(R.id.stage_status);
+            assertTrue(state.isShown());
+            assertEquals("Not installed on Tower", state.getText().toString());
+            assertEquals("a screen reader hears it when it changes", View.ACCESSIBILITY_LIVE_REGION_POLITE, state.getAccessibilityLiveRegion());
+            assertTrue("the store is still said", text(page, R.id.hero_line).contains("Steam"));
+            assertFalse(page.findViewById(R.id.hero_play).isEnabled());
 
             page.render(portal(",\"installed\":true"), tower());
-            assertEquals(View.GONE, note.getVisibility());
-            assertTrue(page.findViewById(R.id.detail_play).isEnabled());
+            assertFalse(state.getText().toString().contains("Not installed"));
+            assertTrue(page.findViewById(R.id.hero_play).isEnabled());
         } finally {
             controller.pause().stop().destroy();
         }
     }
 
+    /** With one PC the line over the title is the store; without a store it says which PC has the game. */
     @Test
-    public void uprightAStoreGameNotInstalledRendersWithItsNoteAndItsChips() throws Exception {
-        // The sheet has the chip line of every other form: a store-owned game says its store, and why Play is off.
+    @Config(qualifiers = "television")
+    public void theLineOverTheTitleNamesTheStoreOrElseThePc() throws Exception {
         ActivityController<Detail> controller = detail();
         try {
             Detail page = loaded(controller);
-            assertTrue(page.findViewById(R.id.detail_sheet) != null);
-            page.render(portal(",\"installed\":false,\"store\":{\"source\":\"steam\",\"id\":\"400\"}"), tower());
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_chips).getVisibility());
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_store).getVisibility());
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_installed).getVisibility());
-            android.widget.TextView note = page.findViewById(R.id.detail_note);
-            assertEquals(View.VISIBLE, note.getVisibility());
-            assertEquals("Not installed on Tower", note.getText().toString());
-            assertFalse(page.findViewById(R.id.detail_play).isEnabled());
+            page.render(portal(",\"store\":{\"source\":\"steam\",\"id\":\"400\"}"), tower());
+            assertEquals("Steam", text(page, R.id.stage_status));
+            page.render(portal(""), tower());
+            assertEquals("Tower", text(page, R.id.stage_status));
         } finally {
             controller.pause().stop().destroy();
         }
     }
 
-    /** Held sideways the page is Home's hero: the chip line, glass buttons, and a Play that cannot start is dimmed. */
+    /** Held sideways the frame has its bar and the page its own way back, and a Play that cannot start is dimmed. */
     @Test
     @Config(qualifiers = "w800dp-h360dp-land")
-    public void sidewaysThePageHasTheChipLineAndADisabledPlayIsDimmed() throws Exception {
+    public void sidewaysThePageHasItsOwnWayBackAndADisabledPlayIsDimmed() throws Exception {
         ActivityController<Detail> controller = detail();
         try {
             Detail page = loaded(controller);
-            assertTrue(page.findViewById(R.id.detail_backdrop) != null);
             page.render(portal(",\"store\":{\"source\":\"steam\",\"id\":\"400\"}"), tower());
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_chips).getVisibility());
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_store).getVisibility());
-            View play = page.findViewById(R.id.detail_play);
+            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_back).getVisibility());
+            assertEquals("Steam", text(page, R.id.stage_status));
+            View play = page.findViewById(R.id.hero_play);
             assertTrue(play instanceof com.limelight.ui.GlassButton);
             assertTrue(page.findViewById(R.id.detail_favourite) instanceof com.limelight.ui.GlassButton);
             assertTrue(play.isEnabled());
@@ -362,30 +360,6 @@ public class GameDetailShellTest {
                     1f, play.getAlpha(), 0f);
             assertTrue("disabled text ink is clearly muted",
                     android.graphics.Color.alpha(((android.widget.TextView) play).getCurrentTextColor()) < enabledTextAlpha);
-        } finally {
-            controller.pause().stop().destroy();
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "television")
-    public void onTelevisionTheChipLineNamesTheStoreWithItsGlyph() throws Exception {
-        ActivityController<Detail> controller = detail();
-        try {
-            Detail page = loaded(controller);
-            android.widget.TextView store = page.findViewById(R.id.detail_store);
-            page.render(portal(",\"store\":{\"source\":\"steam\",\"id\":\"400\"}"), tower());
-            assertEquals(View.VISIBLE, store.getVisibility());
-            assertEquals("Steam", store.getText().toString());
-            android.graphics.drawable.Drawable glyph = store.getCompoundDrawablesRelative()[0];
-            assertTrue(glyph != null);
-            assertEquals(Math.round(store.getTextSize()), glyph.getBounds().width());
-            assertEquals(View.VISIBLE, page.findViewById(R.id.detail_chips).getVisibility());
-            assertTrue(String.valueOf(page.findViewById(R.id.detail_chips).getContentDescription()).contains("Steam"));
-
-            page.render(portal(""), tower());
-            assertEquals(View.GONE, store.getVisibility());
-            assertNull(store.getCompoundDrawablesRelative()[0]);
         } finally {
             controller.pause().stop().destroy();
         }
@@ -405,15 +379,15 @@ public class GameDetailShellTest {
             page.render(model, tower());
             View row = page.findViewById(R.id.detail_quit_on_leave);
             com.google.android.material.materialswitch.MaterialSwitch toggle =
-                    page.findViewById(R.id.detail_quit_on_leave_switch);
-            android.widget.TextView note = page.findViewById(R.id.detail_quit_on_leave_note);
+                    page.findViewById(R.id.detail_quit_on_leave).findViewById(R.id.preference_switch);
+            android.widget.TextView note = row.findViewById(android.R.id.summary);
             assertEquals(View.VISIBLE, row.getVisibility());
             assertFalse(toggle.isChecked());
             assertEquals(page.getString(R.string.library_quit_on_leave_off), note.getText().toString());
             android.view.accessibility.AccessibilityNodeInfo info = row.createAccessibilityNodeInfo();
             assertEquals(android.widget.Switch.class.getName(), String.valueOf(info.getClassName()));
             assertTrue(info.isCheckable());
-            assertEquals(page.getString(R.string.settings_joined, page.getString(R.string.library_quit_on_leave),
+            assertEquals(page.getString(R.string.settings_joined, page.getString(R.string.detail_quit_on_leave),
                     note.getText()), info.getContentDescription().toString());
 
             row.performClick();
@@ -421,7 +395,7 @@ public class GameDetailShellTest {
             assertTrue(com.limelight.preferences.AppQuitOnLeave.isEnabled(page, "tower", model.source.appUuid, 11));
             assertEquals(page.getString(R.string.library_quit_on_leave_on), note.getText().toString());
             assertTrue(row.createAccessibilityNodeInfo().isChecked());
-            assertEquals(page.getString(R.string.settings_joined, page.getString(R.string.library_quit_on_leave),
+            assertEquals(page.getString(R.string.settings_joined, page.getString(R.string.detail_quit_on_leave),
                     note.getText()), row.createAccessibilityNodeInfo().getContentDescription().toString());
             assertFalse(info.getContentDescription().toString().contains(note.getText()));
 
@@ -440,27 +414,102 @@ public class GameDetailShellTest {
             Detail page = loaded(controller);
             page.render(model, tower());
             assertEquals(View.GONE, page.findViewById(R.id.detail_profile_choose).getVisibility());
-            assertEquals(page.getString(R.string.game_uses_defaults),
-                    ((android.widget.TextView) page.findViewById(R.id.detail_profile_layers)).getText().toString());
-            for (int id : new int[]{R.id.detail_profile, R.id.detail_stream_options}) {
-                View row = page.findViewById(id);
-                assertTrue(row.isShown() && row.isFocusable());
-                assertTrue(row.getContentDescription().toString().contains(page.getString(R.string.game_settings_action)));
-                assertTrue(row.performClick());
-                Intent next = shadowOf(page).getNextStartedActivity();
-                assertEquals(com.limelight.preferences.HostStreamSettings.class.getName(), next.getComponent().getClassName());
-                assertEquals("GAME", next.getStringExtra("mode"));
-                assertEquals("tower", next.getStringExtra("host_uuid"));
-                assertEquals(model.appId, next.getIntExtra("app_id", -1));
-                assertEquals(model.source.appUuid, next.getStringExtra("app_uuid"));
-                assertEquals(model.title, next.getStringExtra("app_name"));
-                assertNull(shadowOf(page).getNextStartedActivity());
-            }
+            View row = page.findViewById(R.id.detail_profile);
+            assertTrue(((android.widget.TextView) row.findViewById(android.R.id.summary)).getText().toString()
+                    .contains(page.getString(R.string.game_uses_defaults)));
+            assertTrue(row.isShown() && row.isFocusable());
+            assertTrue(row.getContentDescription().toString().contains(page.getString(R.string.game_settings_action)));
+            assertTrue(row.performClick());
+            assertOpensGameSettings(page, model);
+            // The same from Options, where a remote's Menu key and a long press lead.
+            choose(page, page.getString(R.string.game_settings_action));
+            assertOpensGameSettings(page, model);
             View controls = page.findViewById(R.id.detail_controller);
             assertEquals(android.widget.Button.class.getName(), controls.createAccessibilityNodeInfo().getClassName());
             assertTrue(controls.getContentDescription().toString().contains(page.getString(R.string.controller_editor_summary)));
         } finally {
             controller.pause().stop().destroy();
+        }
+    }
+
+    private static void assertOpensGameSettings(Detail page, GameDetailModel model) {
+        Intent next = shadowOf(page).getNextStartedActivity();
+        assertEquals(com.limelight.preferences.HostStreamSettings.class.getName(), next.getComponent().getClassName());
+        assertEquals("GAME", next.getStringExtra("mode"));
+        assertEquals("tower", next.getStringExtra("host_uuid"));
+        assertEquals(model.appId, next.getIntExtra("app_id", -1));
+        assertEquals(model.source.appUuid, next.getStringExtra("app_uuid"));
+        assertEquals(model.title, next.getStringExtra("app_name"));
+        assertNull(shadowOf(page).getNextStartedActivity());
+    }
+
+    /** The page's Options, opened with its button. */
+    private static android.widget.ListView options(Detail page) {
+        assertTrue(page.findViewById(R.id.detail_options).performClick());
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        return ((androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog()).getListView();
+    }
+
+    private static java.util.List<String> labels(android.widget.ListView list) {
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (int i = 0; i < list.getCount(); i++) labels.add(list.getItemAtPosition(i).toString());
+        return labels;
+    }
+
+    private static void choose(Detail page, String label) {
+        android.widget.ListView list = options(page);
+        int at = labels(list).indexOf(label);
+        assertTrue(label + " is in " + labels(list), at >= 0);
+        list.performItemClick(null, at, list.getItemIdAtPosition(at));
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
+
+    /** A TV's page is low: hiding a game is in its Options and not a row, everywhere else it is both. */
+    @Test
+    @Config(qualifiers = "television")
+    public void onTelevisionOptionsHasEverythingTheRowsLeaveOut() throws Exception {
+        ActivityController<Detail> controller = detail();
+        try {
+            Detail page = loaded(controller);
+            page.render(running(), towerRunning());
+            assertEquals(View.GONE, page.findViewById(R.id.detail_hide).getVisibility());
+            java.util.List<String> labels = labels(options(page));
+            assertEquals(page.getString(R.string.applist_menu_quit), labels.get(0));
+            assertTrue(labels.contains(page.getString(R.string.game_settings_action)));
+            assertEquals(page.getString(R.string.applist_menu_hide_app), labels.get(labels.size() - 1));
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /** The page hides the game here, at once in its row and for good in the store that Home reads. */
+    @Test
+    public void hidingTheGameIsKeptForHomeAndCanBeTakenBack() throws Exception {
+        ConsoleRig rig = new ConsoleRig(temporary.newFolder());
+        ActivityController<Detail> controller = detail();
+        try {
+            rig.seedTower();
+            ComputerDetails host = NativeApiFixtures.nativeHost("tower", "Tower", true);
+            ConsoleSnapshot snapshot = rig.repository.refresh(Collections.singletonList(host));
+            Detail page = loaded(controller);
+            org.robolectric.util.ReflectionHelpers.setField(page, "repository", rig.repository);
+            HostFeed feed = org.robolectric.util.ReflectionHelpers.getField(page, "feed");
+            feed.update(host);
+            page.render(GameDetailModel.of(snapshot, "tower", 11, "Portal", "Tower", true, true, true), host);
+            View row = page.findViewById(R.id.detail_hide);
+            assertTrue(row.isShown());
+            for (boolean hidden : new boolean[] {true, false}) {
+                row.performClick();
+                assertEquals(hidden, ((android.widget.CompoundButton) row.findViewById(R.id.preference_switch)).isChecked());
+                org.robolectric.util.ReflectionHelpers.<java.util.concurrent.ExecutorService>getField(page, "worker")
+                        .submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+                for (ConsoleSnapshot.Source source : rig.repository.cached(Collections.singletonList(host)).host("tower").sources) {
+                    assertEquals(source.title, hidden && source.appId == 11, source.hidden);
+                }
+            }
+        } finally {
+            controller.pause().stop().destroy();
+            rig.close();
         }
     }
 
@@ -489,7 +538,7 @@ public class GameDetailShellTest {
             com.limelight.preferences.AppQuitOnLeave.setEnabled(page, "tower", "T-PORTAL", 99, true);
             page.render(model, launches);
             com.google.android.material.materialswitch.MaterialSwitch toggle =
-                    page.findViewById(R.id.detail_quit_on_leave_switch);
+                    page.findViewById(R.id.detail_quit_on_leave).findViewById(R.id.preference_switch);
             assertTrue("set in the PC's list, before the game's id moved", toggle.isChecked());
             page.findViewById(R.id.detail_quit_on_leave).performClick();
             assertFalse(com.limelight.preferences.AppQuitOnLeave.isEnabled(page, "tower", "T-PORTAL", 11));
@@ -505,8 +554,7 @@ public class GameDetailShellTest {
 
     /**
      * Android 7.1 and older take a next-focus target even when it is gone, and focus then stays put: Down from Favourite
-     * must reach the rows under the buttons while Quit game is hidden, and Right must reach Quit game, which stands
-     * beside Favourite on the sheet, when it shows.
+     * must reach the rows under the buttons while Quit game is hidden, and Right must reach Quit game when it shows.
      */
     @Test
     @Config(sdk = 25)
@@ -516,31 +564,42 @@ public class GameDetailShellTest {
         try {
             Detail page = loaded(controller);
             page.render(model, tower());
-            View favourite = page.findViewById(R.id.detail_favourite);
+            View favourite = page.findViewById(R.id.detail_favourite), options = page.findViewById(R.id.detail_options);
             View end = page.findViewById(R.id.detail_end);
-            View row = page.findViewById(R.id.detail_quit_on_leave);
+            View settings = page.findViewById(R.id.detail_profile), quitOnLeave = page.findViewById(R.id.detail_quit_on_leave);
             assertEquals(View.GONE, end.getVisibility());
-            assertEquals(View.VISIBLE, row.getVisibility());
-            assertEquals(View.NO_ID, favourite.getNextFocusDownId());
-            page.getWindow().getDecorView().measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(4000, View.MeasureSpec.EXACTLY));
-            page.getWindow().getDecorView().layout(0, 0, 1080, 4000);
-            assertEquals(View.NO_ID, favourite.getNextFocusRightId());
-            View settings = page.findViewById(R.id.detail_profile);
-            assertSame(settings, favourite.focusSearch(View.FOCUS_DOWN));
-            assertSame(row, settings.focusSearch(View.FOCUS_DOWN));
+            assertEquals(View.VISIBLE, quitOnLeave.getVisibility());
+            layOut(page);
+            for (View action : new View[] {favourite, options}) {
+                assertEquals(View.NO_ID, action.getNextFocusDownId());
+                assertEquals(View.NO_ID, action.getNextFocusRightId());
+                assertSame(settings, action.focusSearch(View.FOCUS_DOWN));
+            }
+            assertSame(page.findViewById(R.id.detail_controller), settings.focusSearch(View.FOCUS_DOWN));
+            assertSame(quitOnLeave, page.findViewById(R.id.detail_controller).focusSearch(View.FOCUS_DOWN));
 
-            end.setVisibility(View.VISIBLE);
-            page.getWindow().getDecorView().measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(4000, View.MeasureSpec.EXACTLY));
-            page.getWindow().getDecorView().layout(0, 0, 1080, 4000);
-            assertSame(end, favourite.focusSearch(View.FOCUS_RIGHT));
-            assertSame(settings, favourite.focusSearch(View.FOCUS_DOWN));
+            page.render(running(), towerRunning());
+            layOut(page);
+            assertSame(options, favourite.focusSearch(View.FOCUS_RIGHT));
+            assertSame(end, options.focusSearch(View.FOCUS_RIGHT));
             assertSame(settings, end.focusSearch(View.FOCUS_DOWN));
-            assertSame(row, settings.focusSearch(View.FOCUS_DOWN));
         } finally {
             controller.pause().stop().destroy();
         }
+    }
+
+    /** All of it anew, as the window does when something asks for it while it is laid out. */
+    private static void layOut(Detail page) {
+        View decor = page.getWindow().getDecorView();
+        forceLayout(decor);
+        decor.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(4000, View.MeasureSpec.EXACTLY));
+        decor.layout(0, 0, 1080, 4000);
+    }
+
+    private static void forceLayout(View view) {
+        view.forceLayout();
+        if (!(view instanceof android.view.ViewGroup)) return;
+        for (int i = 0; i < ((android.view.ViewGroup) view).getChildCount(); i++) forceLayout(((android.view.ViewGroup) view).getChildAt(i));
     }
 
     /**
@@ -576,36 +635,6 @@ public class GameDetailShellTest {
             page.render(model, launches);
             assertEquals(View.VISIBLE, row.getVisibility());
         } finally {
-            controller.pause().stop().destroy();
-        }
-    }
-
-    /** Regression (Bug #8): touch-only portrait detail hides controller glyph ("· B") on back pill; gamepad shows it. */
-    @Test
-    public void phoneBackPillOmitsControllerBadgeOnTouchAndShowsItWithGamepad() throws Exception {
-        com.limelight.ui.InputSource.remember(com.limelight.ui.InputSource.NONE);
-        ActivityController<Detail> controller = detail();
-        try {
-            Detail page = loaded(controller);
-            android.widget.TextView back = page.findViewById(R.id.detail_back);
-            assertEquals("touch-only phone shows clean circular back glyph without '· B'", "", back.getText().toString());
-            assertFalse(back.getText().toString().contains("·"));
-
-            // Simulate gamepad input activating the controller glyph on the back pill.
-            android.view.KeyEvent padKey = new android.view.KeyEvent(0L, 0L, android.view.KeyEvent.ACTION_DOWN,
-                    android.view.KeyEvent.KEYCODE_DPAD_DOWN, 0, 0, -1, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD);
-            page.dispatchKeyEvent(padKey);
-            assertTrue("gamepad mode shows Back · B hint: " + back.getText(), back.getText().toString().contains("·"));
-
-            // Returning to touch strips the controller badge cleanly.
-            android.view.MotionEvent touch = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN,
-                    10f, 10f, 0);
-            touch.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-            page.dispatchTouchEvent(touch);
-            touch.recycle();
-            assertEquals("returning to touch removes '· B'", "", back.getText().toString());
-        } finally {
-            com.limelight.ui.InputSource.remember(null);
             controller.pause().stop().destroy();
         }
     }

@@ -88,7 +88,7 @@ final class PadSkin70 {
         ink.setStrokeCap(Paint.Cap.ROUND);
         ink.setStrokeJoin(Paint.Join.ROUND);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTypeface(AppTheme.uiTypeface(context, true, Typeface.create("sans-serif-medium", Typeface.NORMAL)));
+        text.setTypeface(AppTheme.strongFace(context));
         text.setStrokeJoin(Paint.Join.ROUND);
     }
 

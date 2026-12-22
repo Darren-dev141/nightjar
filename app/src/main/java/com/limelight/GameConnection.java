@@ -71,6 +71,8 @@ final class GameConnection {
     HostLossWatch hostLossWatch;
     private Runnable openPlaySettled;
     volatile boolean streamFailed;
+    /** The stream did not start, or ended with an error: no stream tip follows it. */
+    private volatile boolean endedWithError;
     volatile String movedAwayTo;
     long moveWatchHandle;
     Runnable moveWatchTask;
@@ -346,6 +348,12 @@ final class GameConnection {
         }
     }
 
+    /** Known before the stream is taken down, which is when Home is in front again. */
+    void setEndedWithError(boolean failed) {
+        endedWithError = failed;
+        com.limelight.tips.StreamTips.failed(failed);
+    }
+
     void stopConnection() {
         if (game.conn != null) {
             ComputerDetails details = game.conn.getHostDetails();
@@ -353,6 +361,8 @@ final class GameConnection {
                 com.limelight.console.HostFeed.noteStreamEnded(details.uuid);
             }
         }
+        // The bitrate, the renderer and the settings are still the stream's.
+        if (game.connecting || game.connected || endedWithError) game.streamTips.stop(endedWithError);
         destroyMoveWatch();
         endPlayback();
         if (hostLossWatch != null) hostLossWatch.stop();
@@ -609,6 +619,7 @@ final class GameConnection {
             game.getIntent().removeExtra(Game.EXTRA_RECOVERY_MEDIA_FAILURE);
             game.bitrateHandler.removeCallbacks(game.adaptation.sampleStreamHealth);
             game.bitrateHandler.postDelayed(game.adaptation.sampleStreamHealth, 1000);
+            game.streamTips.start();
             game.bitrateHandler.removeCallbacks(game.videoOutput.pollContentRateVote);
             if (game.prefConfig.contentRateFrameRate) game.bitrateHandler.postDelayed(game.videoOutput.pollContentRateVote, 1000);
             game.videoOutput.startRefreshSwitchPolling();
@@ -641,7 +652,8 @@ final class GameConnection {
                 if (warning != null) {
                     boolean known = com.limelight.nvstream.http.LaunchWarning.VIRTUAL_DISPLAY_UNAVAILABLE.equals(warningCode)
                             || com.limelight.nvstream.http.LaunchWarning.VIRTUAL_DISPLAY_DISABLED_BY_CLIENT.equals(warningCode);
-                    if (known && !game.prefConfig.disableWarnings) game.messages.alert(warning, Toast.LENGTH_LONG);
+                    boolean always = com.limelight.nvstream.http.LaunchWarning.always(warningCode);
+                    if (always || known && !game.prefConfig.disableWarnings) game.messages.alert(warning, Toast.LENGTH_LONG);
                     else game.messages.note(warning);
                 }
             }

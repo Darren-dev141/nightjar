@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's focus ring (focus_ring_shape.xml) around a row that ends its group: the group's corners. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:left="@dimen/focus_gap_outset" android:top="@dimen/focus_gap_outset" android:right="@dimen/focus_gap_outset" android:bottom="@dimen/focus_gap_outset">
+        <shape><corners android:radius="@dimen/settings_group_gap_radius" /><stroke android:width="@dimen/glass_ring_gap" android:color="?attr/glassGap" /></shape>
+    </item>
+    <item android:left="?attr/nightjarFocusRingOutset" android:top="?attr/nightjarFocusRingOutset" android:right="?attr/nightjarFocusRingOutset" android:bottom="?attr/nightjarFocusRingOutset">
+        <shape><corners android:radius="@dimen/settings_group_ring_radius" /><stroke android:width="?attr/nightjarFocusRingWidth" android:color="?attr/glassRing" /></shape>
+    </item>
+</layer-list>

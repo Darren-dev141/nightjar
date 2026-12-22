@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a search on Home finds, on the plain canvas under the field: a chip for each store, then the covers. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <View android:id="@+id/home_search_sky" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="?attr/glassCanvas" android:visibility="gone" android:clickable="true" android:focusable="false"
+        android:importantForAccessibility="no" />
+    <com.limelight.console.SearchResultsView android:id="@+id/home_search_results"
+        android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone"
+        android:clipToPadding="false" android:clipChildren="false" android:scrollbars="none"
+        android:requiresFadingEdge="vertical" android:fadingEdgeLength="@dimen/space_l"
+        android:focusable="false" android:descendantFocusability="afterDescendants" />
+    <HorizontalScrollView android:id="@+id/home_search_filters_scroll" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:scrollbars="none" android:overScrollMode="never"
+        android:clipToPadding="false" android:clipChildren="false" android:focusable="false" android:visibility="gone">
+        <LinearLayout android:id="@+id/home_search_quick_filters" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"
+            android:clipChildren="false" />
+    </HorizontalScrollView>
+    <TextView android:id="@+id/home_search_none" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="center" android:gravity="center" android:padding="@dimen/space_xl" android:visibility="gone"
+        android:text="@string/library_no_matches" android:textAppearance="@style/TextAppearance.Nightjar.Body"
+        android:textColor="?attr/colorOnSurfaceVariant" />
+</merge>

@@ -409,17 +409,22 @@ final class HostFlowRoutes {
         TextView name = fields.findViewById(R.id.pair_otp_pc);
         if (android.text.TextUtils.isEmpty(computer.displayName())) name.setVisibility(View.GONE);
         else name.setText(computer.displayName());
+        com.limelight.ui.FieldLook.apply(fields.findViewById(R.id.pair_pin_field));
+        com.limelight.ui.FieldLook.apply(fields.findViewById(R.id.pair_passphrase_field));
         EditText pin = fields.findViewById(R.id.pair_pin);
         pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        // A password's type brings a typewriter's face with it.
+        pin.setTypeface(com.limelight.ui.AppTheme.face(activity));
         pin.setFilters(new InputFilter[] {new InputFilter.LengthFilter(4)});
         pin.setSaveEnabled(false);
         EditText passphrase = fields.findViewById(R.id.pair_passphrase);
         passphrase.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passphrase.setTypeface(com.limelight.ui.AppTheme.face(activity));
         passphrase.setSingleLine(true);
         passphrase.setSaveEnabled(false);
         pin.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
         passphrase.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        AlertDialog dialog = new NavigationDialogBuilder(activity).ownSurface()
+        AlertDialog dialog = new NavigationDialogBuilder(activity)
                 .setTitle(R.string.pair_otp_title).setView(fields)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.pcview_menu_pair_pc, null).create();

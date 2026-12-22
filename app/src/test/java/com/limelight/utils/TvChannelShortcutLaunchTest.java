@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
@@ -128,11 +129,12 @@ public class TvChannelShortcutLaunchTest {
                 MatrixCursor cursor = new MatrixCursor(new String[] {
                         TvContract.Channels._ID, TvContract.Channels.COLUMN_INTERNAL_PROVIDER_ID
                 });
+                if (projection != null && projection[1].equals(TvContract.Channels.COLUMN_BROWSABLE)) cursor = new MatrixCursor(projection);
                 for (Map.Entry<Long, ContentValues> entry : channels.entrySet()) {
-                    cursor.addRow(new Object[] {
-                            entry.getKey(),
-                            entry.getValue().getAsString(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_ID)
-                    });
+                    Object second = entry.getValue().get(cursor.getColumnName(1));
+                    // A channel is shown until the player takes it off the home screen.
+                    if (second == null && cursor.getColumnName(1).equals(TvContract.Channels.COLUMN_BROWSABLE)) second = 1;
+                    cursor.addRow(new Object[] {entry.getKey(), second});
                 }
                 return cursor;
             }
@@ -273,6 +275,32 @@ public class TvChannelShortcutLaunchTest {
         assertEquals("the PC itself stays", 1, tvProvider.channels.size());
         play(7, "Hades");
         assertTrue("and nothing new comes", tvProvider.programs.isEmpty());
+    }
+
+    @Test
+    public void aTvThatShowedGamesBeforeTheSwitchCameKeepsThem() {
+        SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(application);
+        settings.edit().remove(GamesOutside.PREF).commit();
+        GamesOutside.keepWhatTheTvShowed(application);
+        assertFalse("nothing there, nothing to keep", settings.contains(GamesOutside.PREF));
+
+        namesOutside(true);
+        play(7, "Hades");
+        settings.edit().remove(GamesOutside.PREF).commit();
+        ContentValues channel = tvProvider.channels.values().iterator().next();
+        channel.put(TvContract.Channels.COLUMN_BROWSABLE, 0);
+        GamesOutside.keepWhatTheTvShowed(application);
+        assertFalse("the player took the channel off the home screen", settings.contains(GamesOutside.PREF));
+
+        channel.put(TvContract.Channels.COLUMN_BROWSABLE, 1);
+        GamesOutside.keepWhatTheTvShowed(application);
+        GamesOutside.sync(application);
+        assertTrue(settings.getBoolean(GamesOutside.PREF, false));
+        assertFalse(tvProvider.programs.isEmpty());
+
+        namesOutside(false);
+        GamesOutside.keepWhatTheTvShowed(application);
+        assertFalse("the player's own choice stays", settings.getBoolean(GamesOutside.PREF, true));
     }
 
     @Test

@@ -66,7 +66,7 @@ pub(super) fn game_page_with_profiles(names: &[&str]) -> Frames {
 pub(super) fn last_text_at(f: &Frames, text: &str) -> egui::Pos2 {
     f.placed
         .iter()
-        .rfind(|(t, r, _)| t == text && r.top() > chrome::PAGE_TOP)
+        .rfind(|(t, r, _)| t == text && r.top() > frame::bar_end(&f.ctx))
         .map(|p| p.1.center())
         .unwrap_or_else(|| panic!("{text} in {:?}", f.drawn))
 }
@@ -187,6 +187,15 @@ pub(super) fn app_grid(count: i32, running: i32) -> Frames {
     f
 }
 
+/// Where the control that has the focus stands.
+pub(super) fn focused_rect(f: &Frames) -> Rect {
+    f.ctx
+        .memory(|m| m.focused())
+        .and_then(|id| f.ctx.read_response(id))
+        .expect("something has the focus")
+        .rect
+}
+
 /// The top bar over Den's page, with Attic not paired and Cellar asleep. Ids in that order.
 pub(super) fn three_pcs() -> (Frames, [u64; 3]) {
     let mut attic = record("Attic", false, false);
@@ -242,7 +251,7 @@ pub(super) fn focused_row(f: &Frames) -> Option<String> {
     f.placed
         .iter()
         .find(|(t, r, _)| {
-            rect.height() == 60.0
+            rect.height() == 52.0
                 && rect.contains_rect(*r)
                 && ["Den", "Attic", "Cellar"].contains(&t.as_str())
         })
@@ -263,7 +272,7 @@ pub(super) fn demo_art(ctx: &egui::Context, n: usize) -> Art {
         color_image.clone(),
         egui::TextureOptions::LINEAR,
     );
-    crate::ambient::register_cover(ctx, Some(tex.id()), None, &color_image);
+    crate::ambient::register_cover(ctx, tex.id(), &color_image);
     Art::Ready(tex)
 }
 
@@ -604,17 +613,6 @@ pub(super) fn read_out(f: &Frames) -> Vec<(String, egui::accesskit::Rect)> {
         .collect()
 }
 
-/// The screen's share of the live chain's first region in the last frame.
-pub(super) fn blurred_share(f: &Frames) -> f32 {
-    let boundary = f.shapes.iter().find_map(|c| match &c.shape {
-        egui::Shape::Callback(call) => (call.callback.as_ref() as &dyn std::any::Any)
-            .downcast_ref::<crate::live_glass::Boundary>(),
-        _ => None,
-    });
-    let regions = &boundary.expect("the live tier paints a boundary").regions;
-    regions[0].area() / (f.size.x * f.size.y)
-}
-
 /// The first full-window fill under the page, before any controls or dialogs.
 pub(super) fn canvas_fill(f: &Frames) -> Color32 {
     f.shapes
@@ -710,6 +708,19 @@ pub(super) fn click_in_dialog(f: &mut Frames, text: &str) -> Vec<Command> {
         .1
         .center();
     f.click_at(at, egui::PointerButton::Primary)
+}
+
+/// Where the control `id` stands. What is an icon has no words to find it by.
+pub(super) fn at_id(f: &Frames, id: &str) -> egui::Rect {
+    f.ctx.read_response(Id::unique(id)).expect(id).rect
+}
+
+/// Opens the menu under a stage's More, where what is done seldom is: the game page's or Home's.
+pub(super) fn open_options(f: &mut Frames, id: &str) {
+    let more = f.ctx.read_response(Id::unique(id)).expect(id).rect;
+    f.click_at(more.center(), egui::PointerButton::Primary);
+    f.settle();
+    assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }), "{id}");
 }
 
 pub(super) fn game_facts(

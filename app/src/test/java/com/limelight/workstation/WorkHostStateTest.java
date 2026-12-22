@@ -572,7 +572,7 @@ public class WorkHostStateTest {
 
         state.setPeripheralClassEnabled("webcam", true);
         assertTrue(transport.calls.isEmpty());
-        assertEquals("The webcam peripheral class is not granted.", state.lastError());
+        assertEquals("“webcam” is off for this device on the PC.", state.lastError());
 
         transport.reply("pc", "workstation.manage", NativeApiFixtures.ok(MANAGE_JSON));
         state.attachPeripheral(13);
@@ -585,7 +585,7 @@ public class WorkHostStateTest {
         transport.arguments.clear();
         state.openTerminal();
         assertTrue(transport.calls.isEmpty());
-        assertEquals("The terminal grant is required for the integrated terminal.", state.lastError());
+        assertEquals("“Integrated terminal” must be on for this device to use the terminal.", state.lastError());
 
         state.applyStatusJson(Json.parseObject(STATUS_JSON));
         state.openTerminal();
@@ -665,7 +665,7 @@ public class WorkHostStateTest {
         assertFalse(state.clipboardReadEnabled());
         assertFalse(state.clipboardWriteEnabled());
         state.setClipboardWriteEnabled(true);
-        assertEquals("Clipboard write is not granted on the host.", state.lastError());
+        assertEquals("“Write clipboard” is off for this device on the PC.", state.lastError());
         assertFalse(state.clipboardWriteEnabled());
         assertTrue(state.notificationsEnabled());
         state.setNotificationsEnabled(false);
@@ -892,7 +892,7 @@ public class WorkHostStateTest {
         assertFalse(state.sendClipboardFile("out.txt", 3, sha,
                 noClipStage.getAbsolutePath(), state.currentAttachmentIdentity()));
         assertFalse(noClipStage.exists());
-        assertTrue(state.lastError(), state.lastError().contains("Clipboard write"));
+        assertTrue(state.lastError(), state.lastError().contains("“Write clipboard”"));
         assertTrue(uploads.isEmpty());
 
         // Revoking Files write also blocks upload and deletes staging.
@@ -903,7 +903,7 @@ public class WorkHostStateTest {
         assertFalse(state.sendClipboardFile("out.txt", 3, sha,
                 noFilesStage.getAbsolutePath(), state.currentAttachmentIdentity()));
         assertFalse(noFilesStage.exists());
-        assertTrue(state.lastError(), state.lastError().contains("Files write"));
+        assertTrue(state.lastError(), state.lastError().contains("“Write files”"));
         assertTrue(uploads.isEmpty());
 
         // With both live grants, the explicit upload reaches the transfer handler.
@@ -928,7 +928,7 @@ public class WorkHostStateTest {
                 android.net.Uri.parse(
                         "content://com.android.externalstorage.documents/document/primary:clip.pdf")));
         assertTrue(downloads.isEmpty());
-        assertTrue(state.lastError(), state.lastError().contains("Clipboard read"));
+        assertTrue(state.lastError(), state.lastError().contains("“Read clipboard”"));
         state.applyStatusJson(Json.parseObject(both));
         assertTrue(state.acceptFileOffer(offer.id, true,
                 android.net.Uri.parse(

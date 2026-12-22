@@ -1,13 +1,24 @@
-//! Home, with a compact Play or Resume row above recent games, favourites, library and PCs.
+//! Home: the stage of the game to continue, then shelves of covers: recently played, favourites and the
+//! library.
 
 use super::design_tokens as t;
+use super::frame::{self, Form};
+use super::stage::{Picture, Sharp};
 use super::*;
+use egui::TextureHandle;
 
-mod recent;
-use recent::RecentCard;
+mod hero;
+mod shelves;
+pub mod tip;
+pub mod tip_flow;
+#[cfg(test)]
+pub(super) use hero::placed;
+pub(super) use hero::{Follow, Known, MainAction, game_lines, live_running};
+use shelves::Heading;
+pub(super) use shelves::cover_width;
 
-/// Above a shelf's heading, and under the hero before the first one.
-const SHELF_GAP: f32 = 16.0;
+/// How many games Recently played holds.
+const RECENTS: usize = 12;
 
 /// The game Home is about: running, else the last played, else the library's first.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,7 +28,7 @@ pub(super) struct Hero {
     pub title: String,
 }
 
-/// What Home shows, gathered once a frame: the chrome and the ambient need the hero before the page
+/// What Home shows, gathered once a frame: the chrome needs the hero before the page
 /// is drawn.
 pub(super) struct HomeData {
     /// The merged library: Home shows what of it is not hidden.
@@ -35,9 +46,25 @@ impl HomeData {
             &launcher.recents,
             &launcher.favourites,
             &launcher.hidden_games,
-            6,
+            RECENTS,
         );
-        let hero = slices
+        // A TV's stage turns to the game that has the focus.
+        let followed = launcher
+            .follow
+            .shown
+            .clone()
+            .filter(|game| library.shown_entry_for(game.host, game.app).is_some());
+        let hero = followed.or_else(|| Self::to_continue(&slices, entries));
+        Self {
+            library,
+            slices,
+            hero,
+        }
+    }
+
+    /// The game to go on with: what runs, else the last played, else the library's first.
+    fn to_continue(slices: &console::HomeSlices, entries: &[console::Entry]) -> Option<Hero> {
+        slices
             .playing
             .first()
             .map(|p| Hero {
@@ -65,12 +92,7 @@ impl HomeData {
                             title: e.title.clone(),
                         }
                     })
-            });
-        Self {
-            library,
-            slices,
-            hero,
-        }
+            })
     }
 }
 
@@ -89,7 +111,6 @@ struct HomeRowsCache {
     home_sort: crate::config::HomeSort,
     home_order: HomeOrder,
     recents: Vec<crate::config::Recent>,
-    shown_group: HomeGroup,
     rows: Vec<CachedHomeRow>,
 }
 
@@ -143,7 +164,6 @@ fn cached_home_rows(
         home_sort: settings.home_sort,
         home_order: settings.home_order,
         recents: recents.to_vec(),
-        shown_group,
         rows,
     });
     ctx.data_mut(|d| d.insert_temp(cache_id, std::sync::Arc::clone(&fresh)));
@@ -159,622 +179,525 @@ impl Launcher {
         data: HomeData,
         commands: &mut Vec<Command>,
     ) {
+        let to_top = self.chrome_to_top();
+        let mut first = true;
+        if !self.tv {
+            self.page_scrolled = stage_scroll(ui, "home", to_top, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                self.home_top(ui, view, sources, &data, &mut first, commands);
+                self.home_shelves(ui, view, sources, &data, &mut first, commands);
+            });
+            return;
+        }
+        // A TV names the focused game on the stage and not under its cover, so the stage stays while the
+        // shelves go by beneath it.
+        let page = frame::page_rect(ui.ctx());
+        let (left, right) = frame::margins(ui.ctx());
+        let inside = Rect::from_min_max(
+            pos2(page.left() + left, page.top()),
+            pos2(page.right() - right, page.bottom()),
+        );
+        self.page_scrolled = 0.0;
+        let below = ui
+            .scope_builder(UiBuilder::new().max_rect(inside), |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                self.home_top(ui, view, sources, &data, &mut first, commands);
+                ui.cursor().top()
+            })
+            .inner;
+        self.scroll_inset = shelves::HEAD_H;
+        let area = page.with_min_y(below.min(page.bottom() - 1.0));
+        scroll_area(ui, "home-shelves", to_top, area, 0.0, 0.0, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            self.home_shelves(ui, view, sources, &data, &mut first, commands);
+        });
+    }
+
+    /// The stage, and what a PC or another device has to say under it.
+    fn home_top(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        sources: &[Source<'_>],
+        data: &HomeData,
+        first: &mut bool,
+        commands: &mut Vec<Command>,
+    ) {
+        // Where the window starts on the page, which scrolls.
+        let top = ui.cursor().top();
+        let staged = self.home_stage(ui, view, sources, data, first, commands);
+        if staged.is_none() {
+            if library_loading(view) {
+                // The shelves take the stage's place under the bar until the first game is known.
+                ui.add_space(frame::bar_end(ui.ctx()) + space::S);
+            } else {
+                let _placed = self.no_games(ui, view, None, commands);
+                #[cfg(test)]
+                ui.data_mut(|d| d.insert_temp(hero::placed_id(), _placed));
+            }
+        }
+        self.phone_row(ui, view, top);
+        // A failed read stays on screen beside the last good data.
+        for host in &view.hosts.list {
+            if let Some(error) = &host.native.error {
+                ui.add_space(space::S);
+                ui.label(
+                    RichText::new(format!("{}: {}", host.display_name(), tr(error))).color(ERROR),
+                );
+            }
+        }
+        // Down from the stage stops on what stands under it before it goes on to the shelves.
+        let waits = |host: &Host| !host.waiting_to_pair().is_empty();
+        if view.hosts.list.iter().any(waits) {
+            self.below_stage(ui, Some("pairing-banner".into()));
+        } else if self.setup_card_words(view).is_some() {
+            self.below_stage(ui, Some("setup-card-dismiss".into()));
+        } else if self.tip_shows(view) {
+            self.below_stage(ui, Some("tip-main".into()));
+        }
+        let cards = ui.cursor().top();
+        self.pairing_banner(ui, view);
+        if self.setup_card(ui, view) {
+            commands.push(Command::SaveSettings);
+        }
+        let more_below = self.tip_card(ui, view, commands);
+        let cards = cards..=ui.cursor().top();
+        let on_card = ["pairing-banner", "setup-card-dismiss"]
+            .into_iter()
+            .chain(tip::KEYS)
+            .any(|key| self.focused_key.as_deref() == Some(key));
+        self.leaves_card = on_card
+            && !more_below
+            && ui
+                .memory(|m| m.focused())
+                .and_then(|id| ui.ctx().read_response(id))
+                .is_some_and(|at| {
+                    cards.contains(&at.rect.top()) && cards.contains(&at.rect.bottom())
+                });
+    }
+
+    /// The first thing Down from the stage, or from a card under it, goes to: what egui finds below may be a
+    /// heading or, from a wide window's end side, nothing at all.
+    fn below_stage(&mut self, ui: &Ui, next: Option<String>) {
+        let on_stage = ["hero-play", "hero-retry", "hero-options"]
+            .iter()
+            .any(|id| ui.memory(|m| m.has_focus(Id::unique(id))));
+        if (on_stage || std::mem::take(&mut self.leaves_card))
+            && next.is_some()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowDown))
+        {
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            self.restore_key = next;
+        }
+    }
+
+    fn home_shelves(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        sources: &[Source<'_>],
+        data: &HomeData,
+        first: &mut bool,
+        commands: &mut Vec<Command>,
+    ) {
         let HomeData {
             library,
             slices,
             hero,
-        } = &data;
-        let (playing, recent, starred) = (&slices.playing, &slices.recent, &slices.starred);
+        } = data;
+        let ctx = ui.ctx().clone();
         let entries = library.shown();
-        let home_rows = cached_home_rows(ui.ctx(), library, sources, &self.settings, &self.recents);
-        let group = home_rows.shown_group;
+        let home_rows = cached_home_rows(&ctx, library, sources, &self.settings, &self.recents);
         let rows = &home_rows.rows;
         let loading = library_loading(view);
         // Keep the original PC for each recent, even if another PC has the same game.
         let entry_for = |host: u64, app: u32| library.shown_entry_for(host, app);
-        let has_cover =
-            |host: u64, app: u32| entry_for(host, app).is_some_and(|e| e.cover().is_some());
-        let is_hero = |host: u64, app: u32| {
-            hero.as_ref()
-                .is_some_and(|h| h.host == host && h.app == app)
-        };
-        let mut recent_shelf = Vec::new();
-        for item in playing.iter().filter(|p| !is_hero(p.host, p.app_id)) {
-            recent_shelf.push(RecentCard {
-                key: format!("continue:{}:{}", item.host, item.app_id),
-                host: item.host,
-                app: item.app_id,
-                title: &item.title,
-                entry: entry_for(item.host, item.app_id),
-                playing: Some(item.playing),
-            });
-        }
-        for item in recent.iter().filter(|r| !is_hero(r.host, r.app_id)) {
-            recent_shelf.push(RecentCard {
-                key: format!("recent:{}:{}", item.host, item.app_id),
-                host: item.host,
-                app: item.app_id,
-                title: &item.title,
-                entry: entry_for(item.host, item.app_id),
-                playing: None,
-            });
-        }
-
-        let to_top = self.chrome_to_top();
-        let this = &mut *self;
-        // The whole window scrolls, beneath the chrome; only the words and covers keep the margin.
-        let scrolled = page_scroll(ui, "home", to_top, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let mut first = true;
-            // A failed read stays on screen beside the last good data.
-            for host in &view.hosts.list {
-                if let Some(error) = &host.native.error {
-                    ui.label(
-                        RichText::new(format!("{}: {}", host.display_name(), tr(error)))
-                            .color(ERROR),
-                    );
-                    ui.add_space(space::XS);
+        let recent: Vec<CoverItem<'_>> = slices
+            .playing
+            .iter()
+            .map(|p| ("continue", p.host, p.app_id, &p.title, Some(p.playing)))
+            .chain(
+                slices
+                    .recent
+                    .iter()
+                    .map(|r| ("recent", r.host, r.app_id, &r.title, None)),
+            )
+            .map(|(shelf, host, app, title, playing)| {
+                let entry = entry_for(host, app);
+                let key = format!("{shelf}:{host}:{app}");
+                CoverItem {
+                    host,
+                    app,
+                    title,
+                    cover: entry.and_then(|e| cover_of(e, host, app)),
+                    badge: match playing {
+                        Some(console::Playing::Running) => Badge::Running,
+                        Some(console::Playing::Suspended) => Badge::Suspended,
+                        None => entry
+                            .and_then(|e| copy_update(e, host, app))
+                            .map_or(Badge::None, Badge::Update),
+                    },
+                    game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
+                    key,
+                    star: None,
                 }
+            })
+            .collect();
+        let starred: Vec<CoverItem<'_>> = slices
+            .starred
+            .iter()
+            .map(|item| {
+                let key = favourite_key(item);
+                let entry = entry_for(item.host, item.app_id);
+                CoverItem {
+                    host: item.host,
+                    app: item.app_id,
+                    title: &item.title,
+                    cover: entry.and_then(|e| cover_of(e, item.host, item.app_id)),
+                    badge: entry.map_or(Badge::None, badge_of),
+                    game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
+                    key,
+                    star: Some(&item.favourite),
+                }
+            })
+            .collect();
+        let next = recent
+            .first()
+            .or(starred.first())
+            .map(|item| item.key.clone())
+            .or_else(|| {
+                let row = rows.first()?;
+                let entry = &entries[*row.game_indices.first()?];
+                Some(format!("{}:game:{}", row.key, entry.key))
+            });
+        self.below_stage(ui, next);
+
+        let mut gap = shelves::shelf_gap(&ctx, hero.is_some() || !loading);
+        let below = shelves::shelf_gap(&ctx, false);
+        let everything = |count: usize| trf("All games, {}", &[&count]);
+        for (key, name, items) in [
+            ("recent", tr("Recently played"), &recent),
+            ("favourites", tr("Favourites"), &starred),
+        ] {
+            if items.is_empty() {
+                continue;
             }
-            this.pairing_banner(ui, view);
-            if this.setup_card(ui, view) {
-                commands.push(Command::SaveSettings);
-            }
-            // iPhone Duo held sideways: the game at hand left of the fold, the library right of it.
-            let columns_at = ui.cursor().top();
-            let page = ui.available_rect_before_wrap();
-            let gap = safe_area::duo_column_gap(ui.ctx(), ui.ctx().content_rect());
-            if let Some(gap) = gap {
-                ui.set_max_width(gap.min - page.left());
-            }
-            let width = ui.available_width();
-            let card_w = card_grid_on(ui, CARD_GAP).1;
-            this.hero_stage(ui, view, sources, &data, &mut first, commands);
-            if hero.is_some() && gap.is_none() {
-                ui.add_space(space::S);
-                ui.painter().hline(
-                    page.x_range(),
-                    ui.cursor().top() + 2.0,
-                    Stroke::new(1.0, OUTLINE_VARIANT.gamma_multiply(0.65)),
+            let heading = Heading {
+                key,
+                name,
+                count: items.len(),
+                filter: console::LibraryFilter::All,
+                said: format!("{name}, {}", everything(entries.len())),
+                view: false,
+            };
+            self.shelf(ui, view, heading, items, gap, first, commands);
+            gap = below;
+        }
+        if entries.is_empty() {
+            if loading {
+                ui.add_space(gap + 12.0);
+                loading_covers(
+                    ui,
+                    tr("Loading the games…"),
+                    1,
+                    !self.tv,
+                    self.shelf_cover(&ctx),
                 );
             }
-            let mut actions_shown = false;
-            // The primary action may be to the right of a whole shelf. Down always
-            // moves to its first item, including in List where geometry would skip it.
-            if ui.memory(|m| m.has_focus(Id::unique("hero-play")))
-                && ui.input(|i| i.key_pressed(Key::ArrowDown))
-            {
-                let next = recent_shelf
-                    .first()
-                    .map(|item| item.key.clone())
-                    .or_else(|| starred.first().map(favourite_key))
-                    .or_else(|| {
-                        let row = rows.first()?;
-                        let idx = row.game_indices.iter().copied().find(|idx| {
-                            this.settings.home_layout != HomeLayout::Rows
-                                || row.game_indices.len() == 1
-                                || !entries[*idx]
-                                    .copies
-                                    .iter()
-                                    .any(|c| is_hero(c.host, c.app_id))
-                        })?;
-                        if this.settings.home_layout == HomeLayout::Rows
-                            && grid_up_to(width, this.cover_widest()).0 == 1
-                        {
-                            let whole = rows.len() == 1 && group == HomeGroup::Store;
-                            let filtered_len = row
-                                .game_indices
-                                .iter()
-                                .filter(|&&i| {
-                                    !entries[i].copies.iter().any(|c| is_hero(c.host, c.app_id))
-                                })
-                                .count();
-                            let effective_len = if row.game_indices.len() > 1 && filtered_len > 0 {
-                                filtered_len
-                            } else {
-                                row.game_indices.len()
-                            };
-                            if !whole && console::fit_row(effective_len, 1).1 {
-                                return Some(format!("all:{}", row.key));
-                            }
-                        }
-                        Some(format!("{}:game:{}", row.key, entries[idx].key))
-                    });
-                if let Some(next) = next
-                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowDown))
-                {
-                    ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-                    this.restore_key = Some(next);
-                }
-            }
-            if !recent_shelf.is_empty() {
-                this.shelf_head(ui, tr("Recently played"), None, &mut actions_shown);
-                // A Duo's screens are narrow enough for the cards to fill the row.
-                let widest = if safe_area::duo(ui.ctx()).is_some() {
-                    f32::INFINITY
-                } else {
-                    recent::WIDEST
-                };
-                let spacing = recent::gap(width);
-                let width = recent::card_width(width, recent_shelf.len(), widest);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(spacing);
-                    for item in &recent_shelf {
-                        if let Some(source) = sources.iter().find(|s| s.id == item.host) {
-                            this.recent_card(
-                                ui,
-                                view,
-                                source,
-                                item,
-                                width,
-                                std::mem::take(&mut first),
-                                commands,
-                            );
-                        }
-                    }
-                });
-            }
-            let mut beside = gap.map(|gap| {
-                let column = Rect::from_min_max(egui::pos2(gap.max, columns_at), page.max);
-                ui.new_child(
-                    egui::UiBuilder::new()
-                        .id_salt("duo-library")
-                        .max_rect(column)
-                        .layout(Layout::top_down(Align::Min)),
-                )
-            });
-            let left_column = ui;
-            let ui = beside.as_mut().unwrap_or(&mut *left_column);
-            let width = ui.available_width();
-            let (columns, cover_w) =
-                grid_up_to(width, POSTER_MAX_W * this.settings.home_card_size.scale());
-            if !starred.is_empty() {
-                this.shelf_head(ui, tr("Favourites"), None, &mut actions_shown);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(POSTER_GAP, GRID_ROW_GAP);
-                    for (index, item) in starred.iter().enumerate() {
-                        let covered = has_cover(item.host, item.app_id);
-                        let art = shown_cover_art(view, item.host, item.app_id, covered);
-                        let store_key = entry_for(item.host, item.app_id)
-                            .and_then(|e| e.best().store.as_deref());
-                        let badge = entry_for(item.host, item.app_id)
-                            .filter(|e| !e.running())
-                            .and_then(|e| {
-                                e.copies
-                                    .iter()
-                                    .find(|c| c.host == item.host && c.app_id == item.app_id)?
-                                    .update
-                            })
-                            .map_or(Badge::None, Badge::Update);
-                        let response = poster_with_store(
-                            ui,
-                            Id::unique(("cover-in", item.host, item.app_id)),
-                            &item.title,
-                            art,
-                            badge,
-                            store_key,
-                            cover_w,
-                        );
-                        if covered {
-                            request_cover(ui, view, item.host, item.app_id, &response, commands);
-                        }
-                        let key = favourite_key(item);
-                        let game = entry_for(item.host, item.app_id)
-                            .map_or(key.as_str(), |e| e.key.as_str());
-                        this.focus_card(&response, &key, game, std::mem::take(&mut first));
-                        if response.clicked() {
-                            this.open(Screen::Game {
-                                host: item.host,
-                                app: item.app_id,
-                            });
-                        }
-                        if response.has_focus() && unstar_pressed(ui) {
-                            commands.push(Command::ToggleFavourite(item.favourite.clone()));
-                            // The focus moves to the next favourite (else the previous), not back to the top.
-                            match favourite_neighbour(starred, index) {
-                                Some(near) => this.restore_key = Some(near),
-                                None => this.focus_screen = true,
-                            }
-                        }
-                        let dots = cover_dots(ui, &response, shelf_image(&response), badge);
-                        if let Some(anchor) = menu_request(ui, &response, dots.as_ref()) {
-                            this.open_menu(
-                                Dialog::GameMenu {
-                                    host: item.host,
-                                    game: GameTarget::Library {
-                                        app: item.app_id,
-                                        favourite: true,
-                                    },
-                                },
-                                anchor,
-                                key,
-                            );
-                        }
-                    }
-                });
-            }
-            if entries.is_empty() && (loading || hero.is_some()) {
-                this.shelf_head(ui, tr("Library"), None, &mut actions_shown);
-                if loading {
-                    ui.add_space(space::S);
-                    loading_covers(ui, tr("Loading the games…"), 1, true, this.cover_widest());
-                } else {
-                    ui.label(RichText::new(tr("No games to show yet. They appear here once a PC that shares its game library is online.")).color(ON_SURFACE_VARIANT));
-                    this.empty_library_way(ui, view, commands);
-                }
-            }
-            // One row per store (or one for the library), as many covers as fit and an All tile for
-            // the rest. The Grid view shows each row whole, as does a library of one kind by store.
-            let whole = this.settings.home_layout == HomeLayout::Grid
-                || (rows.len() == 1 && group == HomeGroup::Store);
-            for row in rows {
-                let name = match &row.kind {
-                    console::RowKind::Store { name, .. } => name.as_str(),
-                    console::RowKind::Games => tr("Games"),
-                    console::RowKind::Other => tr("Other apps"),
-                    console::RowKind::Library => tr("Library"),
-                    console::RowKind::Collection { name } => name.as_str(),
-                    console::RowKind::NoCollection => tr("No collection"),
-                    console::RowKind::Installed => tr("Installed"),
-                    console::RowKind::NotInstalled => tr("Not installed"),
-                };
-                this.shelf_head(ui, name, Some(row), &mut actions_shown);
-                // The List layout: every game of the row as a line, under each other.
-                if this.settings.home_layout == HomeLayout::List {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |d| d.as_secs());
-                    let row_key = row.key.as_str();
-                    let want_first = std::mem::take(&mut first);
-                    let mut pinned = Vec::with_capacity(3);
-                    if want_first
-                        && this.focus_screen
-                        && this.restore_key.is_none()
-                        && !row.game_indices.is_empty()
-                    {
-                        push_pinned_row(&mut pinned, Some(0));
-                    }
-                    for wanted in [&this.restore_key, &this.focused_key].into_iter().flatten() {
-                        if let Some(rest) = wanted.strip_prefix(row_key)
-                            && let Some(game_key) = rest.strip_prefix(":game:")
-                            && let Some(pos) = row
-                                .game_indices
-                                .iter()
-                                .position(|&idx| entries[idx].key == game_key)
-                        {
-                            push_pinned_row(&mut pinned, Some(pos));
-                        }
-                    }
-                    ui.push_id(row_key, |ui| {
-                        draw_culled_rows(
-                            ui,
-                            row.game_indices.len(),
-                            LIST_ROW_H + space::XS,
-                            &pinned,
-                            |ui, idx| {
-                                let entry = &entries[row.game_indices[idx]];
-                                let line = console::list_line(
-                                    entry,
-                                    console::last_played(entry, sources, &this.recents),
-                                    now,
-                                );
-                                this.library_line(
-                                    ui,
-                                    view,
-                                    row_key,
-                                    entry,
-                                    &line,
-                                    width.min(LIST_MAX_W),
-                                    want_first && idx == 0,
-                                    commands,
-                                );
-                                ui.add_space(space::XS);
-                            },
-                        );
-                    });
-                    continue;
-                }
-                // The hero stands above its own shelf (unless Grid shows every game whole); the count and All still hold it.
-                // A shelf that held only the hero keeps it, or it would stand empty under its count.
-                let entries_in_row = || row.game_indices.iter().map(|&idx| &entries[idx]);
-                let mut games: Vec<&console::Entry> = entries_in_row().collect();
-                if this.settings.home_layout != HomeLayout::Grid && games.len() > 1 {
-                    games.retain(|e| !e.copies.iter().any(|c| is_hero(c.host, c.app_id)));
-                    if games.is_empty() {
-                        games.extend(entries_in_row());
-                    }
-                }
-                let (shown, more) = if whole {
-                    (games.len(), false)
-                } else {
-                    console::fit_row(games.len(), columns)
-                };
-                // What a screen reader says for the tile: whose games it opens, and how many.
-                let total_in_row = row.game_indices.len();
-                let said = match &row.kind {
-                    console::RowKind::Store { name, .. }
-                    | console::RowKind::Collection { name } => {
-                        trf("All {} games, {}", &[name, &total_in_row])
-                    }
-                    console::RowKind::Other => trf("All other apps, {}", &[&total_in_row]),
-                    console::RowKind::Games
-                    | console::RowKind::Library
-                    | console::RowKind::NoCollection
-                    | console::RowKind::Installed
-                    | console::RowKind::NotInstalled => trf("All games, {}", &[&total_in_row]),
-                };
-                let games = &games[..shown];
-                // At one column no cover fits beside the tile: the tile is the row.
-                let lines: Vec<&[&console::Entry]> = if games.is_empty() && more {
-                    vec![games]
-                } else {
-                    games.chunks(columns).collect()
-                };
-                let row_key = row.key.as_str();
-                let want_first = std::mem::take(&mut first);
-                let mut pinned = Vec::with_capacity(3);
-                if want_first
-                    && this.focus_screen
-                    && this.restore_key.is_none()
-                    && !lines.is_empty()
-                {
-                    push_pinned_row(&mut pinned, Some(0));
-                }
-                for wanted in [&this.restore_key, &this.focused_key].into_iter().flatten() {
-                    if let Some(rest) = wanted.strip_prefix(row_key)
-                        && let Some(game_key) = rest.strip_prefix(":game:")
-                        && let Some(pos) = games.iter().position(|e| e.key == game_key)
-                    {
-                        push_pinned_row(&mut pinned, Some(pos / columns));
-                    } else if wanted.strip_prefix("all:").is_some_and(|k| k == row_key)
-                        && more
-                        && !lines.is_empty()
-                    {
-                        push_pinned_row(&mut pinned, Some(lines.len() - 1));
-                    }
-                }
-                ui.push_id(row_key, |ui| {
-                    draw_culled_rows(
-                        ui,
-                        lines.len(),
-                        cover_height(cover_w) + GRID_ROW_GAP,
-                        &pinned,
-                        |ui, line_idx| {
-                            let line = lines[line_idx];
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = POSTER_GAP;
-                                for (col_idx, entry) in line.iter().enumerate() {
-                                    this.library_cover(
-                                        ui,
-                                        view,
-                                        Some(row_key),
-                                        entry,
-                                        cover_w,
-                                        want_first && line_idx == 0 && col_idx == 0,
-                                        commands,
-                                    );
-                                }
-                                if more && line.len() < columns {
-                                    let tile = all_tile(ui, total_in_row, &said, cover_w);
-                                    this.focus_item(
-                                        &tile,
-                                        &format!("all:{row_key}"),
-                                        want_first && line_idx == 0 && line.is_empty(),
-                                    );
-                                    if tile.clicked() {
-                                        this.library_filter = row.filter.clone();
-                                        this.open(Screen::AllGames);
-                                    }
-                                }
-                            });
-                            ui.add_space(GRID_ROW_GAP);
-                        },
-                    );
-                });
-            }
-            // In two columns the PCs go under the game at hand, where the left one has room: below
-            // the library they would start under the screen's edge.
-            this.shelf_head(left_column, tr("PCs"), None, &mut actions_shown);
-            left_column.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::splat(CARD_GAP);
-                for (host, source) in view.hosts.list.iter().zip(sources) {
-                    // A PC to pair has no games to speak of yet: its state alone fits the card.
-                    let line = if host.paired() {
-                        console::host_line(source).text()
-                    } else {
-                        String::new()
-                    };
-                    let response = host_card(ui, host, &line, card_w);
-                    let key = format!("host:{}", host.id);
-                    this.focus_item(&response, &key, std::mem::take(&mut first));
-                    if pc_card_clicked(&response, host, this.settings.quick_resume) {
-                        host_clicked(host, this.settings.quick_resume, commands);
-                    }
-                    if let Some(anchor) = menu_request(ui, &response, None) {
-                        this.open_menu(Dialog::HostOptions { host: host.id }, anchor, key);
-                    }
-                }
-            });
-            if let Some(beside) = beside {
-                left_column.advance_cursor_after_rect(beside.min_rect());
-            }
-        });
-        self.page_scrolled = scrolled;
+            return;
+        }
+        for (n, row) in rows.iter().enumerate() {
+            self.library_row(
+                ui,
+                view,
+                sources,
+                entries,
+                row,
+                n == 0,
+                gap,
+                first,
+                commands,
+            );
+            gap = below;
+        }
     }
 
-    /// A shelf's heading. The first one on the page also holds Home's own actions at its right.
-    fn shelf_head(
+    /// The width of a cover on a shelf, at the player's size for covers.
+    fn shelf_cover(&self, ctx: &egui::Context) -> f32 {
+        (shelves::cover_width(ctx) * self.settings.home_card_size.scale()).round()
+    }
+
+    /// Covers side by side under their heading.
+    #[allow(clippy::too_many_arguments)]
+    fn shelf(
         &mut self,
         ui: &mut Ui,
-        name: &str,
-        row: Option<&CachedHomeRow>,
-        actions_shown: &mut bool,
+        view: &View<'_>,
+        heading: Heading<'_>,
+        items: &[CoverItem<'_>],
+        gap: f32,
+        first: &mut bool,
+        commands: &mut Vec<Command>,
     ) {
-        let with_actions = !std::mem::replace(actions_shown, true) && self.home_ready;
-        ui.add_space(if with_actions { space::M } else { SHELF_GAP });
-        let height = if with_actions {
-            48.0
-        } else {
-            ui.spacing().interact_size.y
-        };
-        ui.allocate_ui_with_layout(
-            vec2(ui.available_width(), height),
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = space::S;
-                let compact = ui.available_width() < 500.0;
-                let reserve = if !with_actions {
-                    0.0
-                } else if compact {
-                    112.0
-                } else {
-                    chrome::capsule_width(ui, tr("View"))
-                        + chrome::capsule_width(ui, tr("All games"))
-                        + space::S
-                };
-                if let Some(row) = row {
-                    self.library_heading(ui, name, row, (ui.available_width() - reserve).max(0.0));
-                } else {
-                    ui.label(
-                        RichText::new(name)
-                            .font(bold(t::TYPE_SECTION_SIZE))
-                            .color(ON_SURFACE),
-                    );
-                }
-                if with_actions {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let size = Size {
-                            height: 48.0,
-                            pad: 14.0,
-                            ..Size::CONTROL
-                        };
-                        let action = |ui: &mut Ui, icon, label| {
-                            if compact {
-                                let (rect, _) = ui
-                                    .allocate_exact_size(Vec2::splat(size.height), Sense::hover());
-                                quiet_icon(
-                                    ui,
-                                    rect,
-                                    Id::unique(("home-shelf", label)),
-                                    icon,
-                                    label,
-                                    true,
-                                )
-                            } else {
-                                button(ui, Some(icon), label, Tone::Quiet, size)
-                            }
-                        };
-                        let view = action(ui, Icon::Sliders, tr("View"));
-                        self.focus_item(&view, "home-view", false);
-                        if view.clicked() {
-                            self.open_menu(
-                                Dialog::HomeView,
-                                Anchor::Below(view.rect),
-                                "home-view".into(),
-                            );
-                        }
-                        let all = action(ui, Icon::Grid, tr("All games"));
-                        self.focus_item(&all, "home-all-games", false);
-                        if all.clicked() {
-                            self.library_filter = console::LibraryFilter::All;
-                            self.open(Screen::AllGames);
-                        }
-                    });
-                }
-            },
-        );
-        ui.add_space(if with_actions { space::S } else { space::M });
+        let before = self.focused_key.clone();
+        let id = Id::unique(("shelf", heading.key));
+        self.shelf_heading(ui, heading, gap);
+        let top = ui.cursor().top() - shelves::HEAD_H;
+        let caption = Caption::for_row(self.tv, items.iter().map(|item| item.badge));
+        let width = self.shelf_cover(ui.ctx());
+        let size = vec2(width, cover_height(width) + caption.height());
+        let wants_first = std::mem::take(first);
+        let mut pinned = Vec::new();
+        for key in [&self.restore_key, &self.focused_key].into_iter().flatten() {
+            push_pinned_row(&mut pinned, items.iter().position(|item| item.key == *key));
+        }
+        let mut unstarred = None;
+        let row = shelves::row_of_covers(ui, id, items.len(), size, &pinned, |ui, n| {
+            let takes = wants_first && n == 0;
+            if self.game_cover(ui, view, &items[n], caption, width, takes, commands) {
+                unstarred = Some(n);
+            }
+        });
+        // The focus moves to the next favourite (else the one before), not back to the top.
+        if let Some(n) = unstarred {
+            self.restore_key =
+                console::neighbour(items.len(), n).map(|near| items[near].key.clone());
+            self.focus_screen = true;
+        }
+        self.follow_shelf(ui, before.as_deref(), row.with_min_y(top));
     }
 
-    /// The store and its count open the same filter as the last tile, even when every game fits.
-    fn library_heading(&mut self, ui: &mut Ui, name: &str, row: &CachedHomeRow, width: f32) {
-        let store = match &row.kind {
-            console::RowKind::Store { id, .. } => Some(store_badges::StoreKind::from_key(Some(id))),
-            _ => None,
-        };
+    /// A part of the library: a shelf, or with the player's own layout a grid or a list of all of it.
+    #[allow(clippy::too_many_arguments)]
+    fn library_row(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        sources: &[Source<'_>],
+        entries: &[console::Entry],
+        row: &CachedHomeRow,
+        leads: bool,
+        gap: f32,
+        first: &mut bool,
+        commands: &mut Vec<Command>,
+    ) {
         let count = row.game_indices.len();
-        let number = ui.painter().layout_no_wrap(
-            count.to_string(),
-            semibold(text::LABEL),
-            *ON_SURFACE_VARIANT,
-        );
-        let badge_w = (number.size().x + 16.0).max(26.0);
-        let prefix = if store.is_some() { 30.0 } else { 0.0 };
-        let suffix = space::S + badge_w + if store.is_some() { 22.0 } else { 0.0 };
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            name.to_owned(),
-            bold(t::TYPE_SECTION_SIZE),
-            *ON_SURFACE,
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width((width - prefix - suffix).max(32.0));
-        let title = ui.painter().layout_job(job);
-        let (rect, label_response) =
-            ui.allocate_exact_size(vec2(prefix + title.size().x + suffix, 26.0), Sense::hover());
-        let y = rect.center().y;
-        if let Some(kind) = store {
-            let key = format!("heading:{}", row.key);
-            let hit = rect.expand2(vec2(0.0, 11.0));
-            let r = ui
-                .interact(hit, Id::unique(&key), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            r.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::Role::Button,
-                    true,
-                    trf("All {} games, {}", &[&name, &count]),
-                )
-            });
-            self.focus_item(&r, &key, false);
-            if r.clicked() {
-                self.library_filter = row.filter.clone();
-                self.open(Screen::AllGames);
+        let name = match &row.kind {
+            console::RowKind::Store { name, .. } => name.as_str(),
+            console::RowKind::Games => tr("Games"),
+            console::RowKind::Other => tr("Other apps"),
+            console::RowKind::Library => tr("Library"),
+            console::RowKind::Collection { name } => name.as_str(),
+            console::RowKind::NoCollection => tr("No collection"),
+            console::RowKind::Installed => tr("Installed"),
+            console::RowKind::NotInstalled => tr("Not installed"),
+        };
+        let said = match &row.kind {
+            console::RowKind::Store { name, .. } | console::RowKind::Collection { name } => {
+                trf("All {} games, {}", &[name, &count])
             }
-            if r.hovered() {
-                ui.painter()
-                    .rect_filled(rect.expand(6.0), 12, *SURFACE_HIGH);
+            console::RowKind::Other => trf("All other apps, {}", &[&count]),
+            _ => trf("All games, {}", &[&count]),
+        };
+        let heading = Heading {
+            key: &row.key,
+            name,
+            count,
+            filter: row.filter.clone(),
+            said,
+            view: leads,
+        };
+        let games = || row.game_indices.iter().map(move |&idx| &entries[idx]);
+        if self.settings.home_layout == HomeLayout::Rows || self.tv {
+            let items: Vec<CoverItem<'_>> = games()
+                .map(|entry| CoverItem::of(entry, format!("{}:game:{}", row.key, entry.key)))
+                .collect();
+            self.shelf(ui, view, heading, &items, gap, first, commands);
+            return;
+        }
+        self.shelf_heading(ui, heading, gap);
+        let list = self.settings.home_layout == HomeLayout::List;
+        let caption = Caption::for_row(self.tv, games().map(badge_of));
+        let grid = if list {
+            CoverGrid {
+                columns: 1,
+                width: ui.available_width().min(LIST_MAX_W),
+                gap: 0.0,
+                row_gap: 0.0,
             }
-            focus_ring(ui, rect.expand(4.0), &r, 12);
-            store_badges::paint_glyph(
-                ui.painter(),
-                Rect::from_center_size(rect.left_center() + vec2(11.0, 0.0), Vec2::splat(22.0)),
-                kind,
-                *ON_SURFACE,
-            );
-            let arrow = rect.right_center() - vec2(9.0, 0.0);
-            ui.painter().add(egui::Shape::line(
-                vec![
-                    arrow - vec2(2.5, 5.0),
-                    arrow + vec2(2.5, 0.0),
-                    arrow + vec2(-2.5, 5.0),
-                ],
-                Stroke::new(2.0, *ON_SURFACE_VARIANT),
-            ));
         } else {
-            label_response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}, {count}"))
+            CoverGrid::on(ui, self.grid_cover(ui.ctx()))
+        };
+        let height = if list {
+            LIST_ROW_H
+        } else {
+            cover_height(grid.width) + caption.height()
+        };
+        let lines = grid.rows(count);
+        let wants_first = std::mem::take(first);
+        let mut pinned = Vec::with_capacity(3);
+        if wants_first && self.focus_screen && self.restore_key.is_none() && lines > 0 {
+            push_pinned_row(&mut pinned, Some(0));
+        }
+        for wanted in [&self.restore_key, &self.focused_key].into_iter().flatten() {
+            if let Some(key) = wanted
+                .strip_prefix(row.key.as_str())
+                .and_then(|rest| rest.strip_prefix(":game:"))
+            {
+                let at = games().position(|entry| entry.key == key);
+                push_pinned_row(&mut pinned, at.map(|at| at / grid.columns));
+            }
+        }
+        let now = hero::unix_now();
+        ui.push_id(&row.key, |ui| {
+            if list {
+                ui.set_max_width(grid.width);
+            }
+            ui.spacing_mut().item_spacing.y = grid.row_gap;
+            draw_culled_rows(
+                ui,
+                lines,
+                |_| height,
+                &pinned,
+                |ui, line| {
+                    let shown = &row.game_indices[grid.row(line, count)];
+                    if list {
+                        let entry = &entries[shown[0]];
+                        let played = console::last_played(entry, sources, &self.recents);
+                        let words = console::list_line(entry, played, now);
+                        let takes = wants_first && line == 0;
+                        self.library_line(ui, view, &row.key, entry, &words, takes, commands);
+                        return;
+                    }
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = grid.gap;
+                        for (n, &idx) in shown.iter().enumerate() {
+                            let entry = &entries[idx];
+                            let key = format!("{}:game:{}", row.key, entry.key);
+                            let item = CoverItem::of(entry, key);
+                            let takes = wants_first && line == 0 && n == 0;
+                            let width = grid.width;
+                            self.game_cover(ui, view, &item, caption, width, takes, commands);
+                        }
+                    });
+                },
+            );
+        });
+    }
+
+    /// A game as a cover on a shelf or in a grid: pressing it opens its page, its menu offers the rest. True
+    /// when Delete took its star off.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn game_cover(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        item: &CoverItem<'_>,
+        caption: Caption,
+        width: f32,
+        first: bool,
+        commands: &mut Vec<Command>,
+    ) -> bool {
+        let art = item
+            .cover
+            .and_then(|(host, app)| shown_cover_art(view, host, app, true));
+        let (host, app) = item.cover.unwrap_or((item.host, item.app));
+        let id = Id::unique(("cover-in", host, app));
+        let response = poster(ui, id, item.title, art, item.badge, caption, width);
+        if item.cover.is_some() {
+            request_cover(ui, view, host, app, &response, commands);
+        }
+        self.focus_card(&response, &item.key, &item.game, first);
+        if response.has_focus() {
+            self.follow(ui.ctx(), item.host, item.app, item.title);
+        }
+        let image = Rect::from_min_size(response.rect.min, vec2(width, cover_height(width)));
+        let dots = cover_dots(ui, &response, image);
+        if response.clicked() {
+            self.open(Screen::Game {
+                host: item.host,
+                app: item.app,
             });
         }
-        let label = pos2(rect.left() + prefix, y - title.size().y / 2.0);
-        let badge = Rect::from_min_size(
-            pos2(label.x + title.size().x + space::S, y - 12.0),
-            vec2(badge_w, 24.0),
-        );
-        ui.painter().galley(label, title, *ON_SURFACE);
-        ui.painter().rect_filled(badge, 12, *SURFACE_HIGH);
-        ui.painter().galley(
-            badge.center() - number.size() / 2.0,
-            number,
-            *ON_SURFACE_VARIANT,
-        );
+        let star = item
+            .star
+            .filter(|_| response.has_focus() && unstar_pressed(ui));
+        if let Some(star) = star {
+            commands.push(Command::ToggleFavourite(star.clone()));
+        }
+        if let Some(anchor) = menu_request(ui, &response, dots.as_ref()) {
+            let game = GameTarget::Library {
+                app: item.app,
+                favourite: item.star.is_some(),
+            };
+            let menu = Dialog::GameMenu {
+                host: item.host,
+                game,
+            };
+            self.open_menu(menu, anchor, item.key.clone());
+        }
+        star.is_some()
     }
 }
 
-/// The picture of a shelf's cover, without the caption under it.
-fn shelf_image(cover: &Response) -> Rect {
-    Rect::from_min_size(
-        cover.rect.min,
-        vec2(cover.rect.width(), cover_height(cover.rect.width())),
-    )
+/// The copy whose cover stands for a game on `host`: its own where it has one, else the best there is.
+fn cover_of(entry: &console::Entry, host: u64, app: u32) -> Option<(u64, u32)> {
+    let own = entry
+        .copies
+        .iter()
+        .find(|c| c.host == host && c.app_id == app && c.has_cover);
+    own.or_else(|| entry.cover()).map(|c| (c.host, c.app_id))
+}
+
+/// What the store of a game's copy on `host` has to finish first.
+fn copy_update(entry: &console::Entry, host: u64, app: u32) -> Option<console::UpdateLine> {
+    let own = |c: &&console::Copy| c.host == host && c.app_id == app;
+    let copy = entry.copies.iter().find(own)?;
+    copy.update.filter(|_| !entry.running())
+}
+
+/// A game on a shelf or in a grid.
+pub(super) struct CoverItem<'a> {
+    /// The copy it opens.
+    pub host: u64,
+    pub app: u32,
+    pub title: &'a str,
+    /// The PC and app its art is from, if one has any.
+    pub cover: Option<(u64, u32)>,
+    pub badge: Badge,
+    /// Its focus key on this page.
+    pub key: String,
+    /// The game it is, on every shelf the same: the focus moves on when Hide takes it.
+    pub game: String,
+    /// The favourite it stands for on the favourites' shelf, where Delete takes the star off.
+    pub star: Option<&'a crate::config::Favourite>,
+}
+
+impl<'a> CoverItem<'a> {
+    pub(super) fn of(entry: &'a console::Entry, key: String) -> Self {
+        let best = entry.best();
+        Self {
+            host: best.host,
+            app: best.app_id,
+            title: &entry.title,
+            cover: entry.cover().map(|c| (c.host, c.app_id)),
+            badge: badge_of(entry),
+            key,
+            game: entry.key.clone(),
+            star: None,
+        }
+    }
+}
+
+/// How a game of the merged library stands on its PCs.
+pub(super) fn badge_of(entry: &console::Entry) -> Badge {
+    if entry.running() {
+        Badge::Running
+    } else if entry.installed() {
+        entry.update().map_or(Badge::None, Badge::Update)
+    } else {
+        Badge::NotInstalled
+    }
 }
 
 mod actions;

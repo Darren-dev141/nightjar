@@ -19,6 +19,8 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.limelight.R;
+
 /**
  * Hosts the {@link SurfaceView} that receives MediaCodec output for one Work display or
  * application window, keeps an opaque black cover over it whenever the decoder is blanked or the
@@ -97,15 +99,14 @@ public final class WorkSurfaceHost extends FrameLayout {
         addView(blankCover, new LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        blankMessage = new TextView(context);
-        blankMessage.setTextColor(Color.WHITE);
-        blankMessage.setGravity(Gravity.CENTER);
-        blankMessage.setPadding(WorkStyle.dp(context, 24), WorkStyle.dp(context, 24),
-                WorkStyle.dp(context, 24), WorkStyle.dp(context, 24));
+        blankMessage = WorkStyle.note(context);
         blankMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         blankMessage.setVisibility(GONE);
-        addView(blankMessage, new LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        LayoutParams middle = new LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        int clear = context.getResources().getDimensionPixelSize(R.dimen.nj_space_xl);
+        middle.setMargins(clear, clear, clear, clear);
+        addView(blankMessage, middle);
     }
 
     /** Says why there is no picture, for as long as the cover is there. */

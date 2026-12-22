@@ -854,6 +854,7 @@ fn device_and_client_config_debug_redact_secrets() {
         known: None,
         stun_servers: Vec::new(),
         bootstrap: Vec::new(),
+        head_start: Duration::ZERO,
     };
     let cfg_dbg = format!("{cfg:?}");
     assert!(!cfg_dbg.contains("secret"), "{cfg_dbg}");

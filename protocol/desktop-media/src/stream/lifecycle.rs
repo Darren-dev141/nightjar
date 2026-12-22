@@ -385,6 +385,7 @@ impl Streaming {
             held_logged: 1,
             held_stats: phase::StatsWatch::default(),
             no_wait_present: false,
+            #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
             reading_wait: Default::default(),
             skipped: present::SkippedPicture::new(std::env::var("NIGHTJAR_PRESENT_HOLD_US").ok().and_then(|us| us.parse().ok()).map_or(present::REFUSED_HOLD, Duration::from_micros))
                 .with_frame_pacing(settings.frame_pacing),
@@ -480,6 +481,7 @@ impl Streaming {
             host_abr_stop: None,
             doctor,
             doctor_v2: doctor_v2::DoctorV2::default(),
+            tips: tips::Tips::default(),
             rate_change,
             dvr,
             party_audio,

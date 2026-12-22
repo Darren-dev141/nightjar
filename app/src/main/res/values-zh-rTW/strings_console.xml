@@ -9,7 +9,6 @@
     <string name="console_hint_open">開啟</string>
     <string name="console_hint_key_ok">確定</string>
     <string name="console_hint_key_hold_ok">長按確定</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">加入我的最愛</string>
     <string name="console_favourite_remove">從我的最愛移除</string>
     <string name="console_favourite_description">我的最愛</string>
@@ -25,9 +24,8 @@
     <string name="console_empty_body">將 Nightjar 與電腦配對後，即可在此查看其遊戲。</string>
     <string name="console_empty_open_hosts">前往電腦</string>
     <string name="console_detail_profile">串流設定</string>
-    <string name="console_detail_replaces">%1$s 正在執行。開始此遊戲會將其關閉。</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">主要設定</string>
+    <string name="console_detail_replaces">%1$s 正在執行。啟動此遊戲會將其結束。</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">最近玩過</string>
     <string name="console_row_other">其他應用程式</string>
@@ -43,9 +41,6 @@
     <string name="console_filter_installed">已安裝</string>
     <string name="console_all_games_title">所有遊戲</string>
     <string name="console_all_games_empty">此篩選條件下沒有遊戲。</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="other">全部 %1$d 款</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="other">%1$s：全部 %2$d 款遊戲</item>
     </plurals>
@@ -53,7 +48,6 @@
         <item quantity="other">%1$s，%2$d 款遊戲</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">已安裝</string>
     <string name="console_wake_and_play">喚醒電腦並開始玩</string>
     <string name="console_wake_waiting">正在等待 %1$s 喚醒…</string>
     <string name="console_wake_timeout">%1$s 未能及時喚醒。請檢查是否已設定 Wake-on-LAN，然後重試。</string>
@@ -67,6 +61,9 @@
     <string name="console_pc_off_body">請確認電腦已喚醒且已連上網路，並正在執行串流應用程式。</string>
     <string name="console_pc_off_title">無法連線到電腦</string>
     <string name="console_host_cached_games">已儲存的遊戲：%1$d</string>
+    <string name="console_running_on">正在 %1$s 上執行</string>
+    <string name="console_suspended_on">已在 %1$s 上暫停</string>
+    <string name="console_played_time">已玩 %1$s</string>
     <string name="game_update_waiting">等待更新</string>
     <string name="game_update_waiting_size">等待更新，%1$s</string>
     <string name="game_update_running_percent">正在更新，%1$d%%</string>

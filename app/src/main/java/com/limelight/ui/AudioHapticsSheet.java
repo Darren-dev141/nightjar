@@ -101,14 +101,7 @@ public final class AudioHapticsSheet {
         targetBoth = addTargetButton(targetRow, R.string.audio_haptics_target_both, AudioHapticsEngine.TARGET_BOTH);
 
         sheet.addSection(root, R.string.audio_haptics_sheet_tuning);
-        LinearLayout sliderGroup = new LinearLayout(sheet.getContext());
-        sliderGroup.setOrientation(LinearLayout.VERTICAL);
-        ActionSheet.styleRowGroup(sliderGroup);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        int sp = sheet.spacing();
-        params.setMargins(sp, sp / 2, sp, sp / 2);
-        root.addView(sliderGroup, params);
+        LinearLayout sliderGroup = sheet.addRowGroup(root);
 
         // Intensity: 10% .. 200% in 5% steps (38 steps: pos 0 -> 10%, pos 38 -> 200%)
         intensitySlider = new StepSlider(sheet.getContext());

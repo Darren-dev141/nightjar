@@ -28,24 +28,25 @@ use crate::opus;
 #[derive(Default)]
 pub struct Timing {
     pub frames: u32,
-    /// The host's capture to send of each frame that reports it, in 1/10 ms.
+    /// The host's processing time of each frame that reports it, in 1/10 ms: the header's value,
+    /// which Moonlight and the other clients show as Host processing.
     pub host: Vec<u16>,
     /// The frame's first packet to its last: its transfer over the network.
     pub arrive_us: u64,
     pub arrive_max_us: u64,
     /// The frame complete to its hand-off: Nightjar's queue.
     pub queue_us: u64,
-    pub queue_max_us: u64,
     /// The hand-off itself (`NDL_DirectVideoPlay`), which blocks while NDL is full.
     pub submit_us: u64,
-    pub submit_max_us: u64,
+    /// The most one frame took for both, its queue and its hand-off.
+    pub handoff_max_us: u64,
     pub bytes: u64,
     pub bytes_max: u64,
 }
 
 /// A stretch of [`Timing`] in milliseconds and kilobytes.
 pub struct Summary {
-    /// The host's capture to send: average and 95th percentile, where the host reports it.
+    /// The host's processing time: average and 95th percentile, where the host reports it.
     pub host: Option<(f32, f32)>,
     /// A frame's transfer, first packet to last: average and most.
     pub arrive: (f32, f32),
@@ -77,7 +78,7 @@ impl Timing {
             arrive: (ms(self.arrive_us) / n, ms(self.arrive_max_us)),
             handoff: (
                 ms(self.queue_us.saturating_add(self.submit_us)) / n,
-                ms(self.queue_max_us.max(self.submit_max_us)),
+                ms(self.handoff_max_us),
             ),
             submit_avg_ms: ms(self.submit_us) / n,
             kb: (
@@ -262,9 +263,8 @@ impl MediaShared {
         t.arrive_us += arrive;
         t.arrive_max_us = t.arrive_max_us.max(arrive);
         t.queue_us += queue;
-        t.queue_max_us = t.queue_max_us.max(queue);
         t.submit_us += submit;
-        t.submit_max_us = t.submit_max_us.max(submit);
+        t.handoff_max_us = t.handoff_max_us.max(queue + submit);
         t.bytes += bytes;
         t.bytes_max = t.bytes_max.max(bytes);
         frame_count
@@ -374,6 +374,11 @@ impl MediaShared {
 
     pub fn hdr_active(&self) -> bool {
         self.hdr_active.load(Ordering::Relaxed)
+    }
+
+    /// The stream was started for HDR, whether the picture is in it right now or not.
+    pub fn hdr_asked(&self) -> bool {
+        self.hdr_asked
     }
 
     /// The host turned HDR on or off; its metadata (Sunshine sends it) goes to the decoder.
@@ -1709,6 +1714,11 @@ mod tests {
         shared.take_timing(&mut sample);
         assert_eq!(sample.host.as_ptr(), storage);
         assert_eq!((sample.frames, sample.bytes, sample.submit_us), (1, 7, 2));
+        // The longest hand-off is one frame's queue and call together, not the longer of the two.
+        frame.enqueue_time_us = 1_000;
+        shared.record_frame(&frame, 4_000, 9_000, 7);
+        shared.take_timing(&mut sample);
+        assert_eq!(sample.summary().unwrap().handoff, (8.0, 8.0));
         assert_eq!(sample.summary().unwrap().host, Some((1.0, 1.0)));
     }
 
@@ -1718,7 +1728,7 @@ mod tests {
             frames: 4,
             queue_us: 2_000,
             submit_us: 60_000,
-            submit_max_us: 20_000,
+            handoff_max_us: 20_000,
             ..Timing::default()
         };
         let summary = timing.summary().expect("non-empty timing");

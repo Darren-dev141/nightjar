@@ -27,12 +27,13 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../native-api/tests/fixtures");
-const NAMES: [&str; 40] = [
+const NAMES: [&str; 41] = [
     "capabilities",
     "library",
     "library_update",
     "session",
     "session_launcher",
+    "session_launch_step",
     "radeon",
     "settings_write",
     "error",
@@ -101,6 +102,7 @@ fn the_hosts_fixtures_parse_and_write_back() {
         (State::Suspended, Owner::You)
     );
     assert_eq!(session.actions.len(), 4);
+    let _: Session = round_trip("session_launch_step");
     let radeon: Radeon = round_trip("radeon");
     assert!(radeon.host_control && radeon.writable_now);
     let write: SettingsWrite = round_trip("settings_write");
@@ -196,6 +198,52 @@ fn error_body(code: ErrorCode, message: &str) -> String {
         error: ApiError::new(code, message),
     })
     .unwrap()
+}
+
+/// A library of 3,000 games is sent once while it stays the same.
+#[test]
+fn an_unchanged_library_is_not_sent_again() {
+    let games: Vec<_> = (0..3000)
+        .map(|at| {
+            json!({"install_id": format!("game-{at}"), "app_id": at + 1, "title": format!("Game {at}"),
+                   "running": false, "artwork": {"version": ""}})
+        })
+        .collect();
+    let body = json!({"revision": "r1", "games": games}).to_string();
+    let answers = std::sync::atomic::AtomicUsize::new(0);
+    let host = serve_tls(
+        host_identity(),
+        ServerOptions {
+            mandatory_client_cert: false,
+            read_body: true,
+            ignore_write_errors: false,
+        },
+        move |_, _, _| {
+            let held = answers.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1;
+            Reply {
+                status: if held { 304 } else { 200 },
+                content_type: "application/json; charset=utf-8",
+                cache_control: Some("no-store\r\nETag: \"one\""),
+                body: if held {
+                    Vec::new()
+                } else {
+                    body.clone().into_bytes()
+                },
+            }
+        },
+    );
+    let client = paired_client(&host);
+    let first = client.library().unwrap();
+    assert_eq!(first.library.games.len(), 3000);
+    assert_eq!(client.library().unwrap(), first);
+    // Another list than the one that is held is asked for in full.
+    client.library_with_unadded(true).unwrap();
+    let seen = host.seen.lock().unwrap();
+    let asked: Vec<bool> = seen
+        .iter()
+        .map(|request| request.head.contains("If-None-Match: \"one\"\r\n"))
+        .collect();
+    assert_eq!(asked, [false, true, false]);
 }
 
 #[test]

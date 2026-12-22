@@ -10,7 +10,9 @@ use nightjar_policy::http::{
     SessionGuests,
 };
 
+use crate::menu_style;
 use crate::strings::{en, tr, trf};
+use crate::ui::{Combo, Tone};
 
 const MIN_KBPS: u32 = 500;
 const MAX_KBPS: u32 = nightjar_policy::bitrate::MAX_BITRATE_KBPS;
@@ -223,11 +225,11 @@ fn bitrate_slider_inner(
     let response = ui
         .horizontal(|ui| {
             if show_label {
-                ui.add_space(crate::menu_style::PAD);
+                ui.add_space(menu_style::PAD);
                 ui.label(tr("Bitrate"));
             }
             ui.add_enabled_ui(enabled, |ui| {
-                crate::theme::slider(
+                crate::theme::column_slider(
                     ui,
                     &mut at,
                     0.0..=f64::from(positions_for(ceiling)),
@@ -287,18 +289,23 @@ pub fn permission_label(permission: &str) -> &'static str {
     }
 }
 
-/// One guest's line: its name, what it may do, the keyboard if it holds it, and away.
-pub fn guest_line(read: &SessionGuests, guest: &SessionGuest) -> String {
-    let mut line = format!("{} · {}", guest.name, permission_label(&guest.permission));
+/// What else is so about a guest now: it holds the keyboard, it is away.
+fn guest_facts(read: &SessionGuests, guest: &SessionGuest) -> Vec<&'static str> {
+    let mut facts = Vec::new();
     if read.keyboard_mouse == Some(guest.id) {
-        line.push_str(" · ");
-        line.push_str(tr("has the keyboard"));
+        facts.push(tr("has the keyboard"));
     }
     if !guest.streaming {
-        line.push_str(" · ");
-        line.push_str(tr("away"));
+        facts.push(tr("away"));
     }
-    line
+    facts
+}
+
+/// One guest's line: its name, what it may do, the keyboard if it holds it, and away.
+pub fn guest_line(read: &SessionGuests, guest: &SessionGuest) -> String {
+    let mut parts = vec![guest.name.as_str(), permission_label(&guest.permission)];
+    parts.extend(guest_facts(read, guest));
+    parts.join(" · ")
 }
 
 /// Invite status shown inside the Guests section of the stream menu.
@@ -329,9 +336,9 @@ pub fn show_guests(
     // Opened for a join request, nothing has the focus yet: Let in takes it, as on Android.
     let mut focus_first = ui.ctx().memory(|m| m.focused().is_none());
     for request in &read.waiting {
-        ui.add(egui::Label::new(trf("{} wants to join your game", &[&request.name])).wrap());
-        ui.horizontal_wrapped(|ui| {
-            let let_in = ui.button(tr("Let in"));
+        menu_style::name(ui, &trf("{} wants to join your game", &[&request.name]));
+        menu_style::buttons(ui, |ui| {
+            let let_in = menu_style::small_button(ui, tr("Let in"), Tone::Primary);
             if std::mem::take(&mut focus_first) {
                 let_in.request_focus();
             }
@@ -341,74 +348,45 @@ pub fn show_guests(
                     permission: None,
                 }));
             }
-            if ui.button(tr("Deny")).clicked() {
+            if menu_style::button(ui, tr("Deny")).clicked() {
                 actions.push(GuestUiAction::Guest(GuestAction::Deny(request.id)));
             }
         });
     }
     if read.guests.is_empty() && read.waiting.is_empty() {
-        ui.add(
-            egui::Label::new(egui::RichText::new(tr("Nobody has joined your game")).weak()).wrap(),
-        );
+        menu_style::note(ui, tr("Nobody has joined your game"));
     }
     for guest in &read.guests {
-        ui.separator();
-        ui.add(egui::Label::new(guest_line(read, guest)).wrap());
-        ui.horizontal_wrapped(|ui| {
-            for permission in [GUEST_VIEW, GUEST_CONTROLLER, GUEST_KEYBOARD_MOUSE] {
-                if permission != guest.permission
-                    && ui.button(permission_label(permission)).clicked()
-                {
-                    actions.push(GuestUiAction::Guest(GuestAction::Permission {
-                        id: guest.id,
-                        permission: permission.to_owned(),
-                    }));
-                }
-            }
-            if guest.permission == GUEST_KEYBOARD_MOUSE && guest.streaming {
-                if read.keyboard_mouse == Some(guest.id) {
-                    if ui.button(tr("Take back keyboard")).clicked() {
-                        actions.push(GuestUiAction::Guest(GuestAction::KeyboardMouse(None)));
-                    }
-                } else if ui.button(tr("Give keyboard")).clicked() {
-                    actions.push(GuestUiAction::Guest(GuestAction::KeyboardMouse(Some(
-                        guest.id,
-                    ))));
-                }
-            }
-            if ui.button(tr("Kick")).clicked() {
-                actions.push(GuestUiAction::Guest(GuestAction::Kick(guest.id)));
-            }
-            if ui.button(tr("Block")).clicked() {
-                actions.push(GuestUiAction::Guest(GuestAction::Revoke(guest.id)));
-            }
-        });
+        guest_rows(ui, read, guest, &mut actions);
     }
     if may_invite {
-        ui.separator();
+        ui.add_space(crate::theme::space::S);
         match invite {
             GuestsInviteView::None => {
-                if ui.button(tr("Invite a friend over the internet")).clicked() {
-                    actions.push(GuestUiAction::CreateInvite);
-                }
+                menu_style::buttons(ui, |ui| {
+                    if menu_style::button(ui, tr("Invite a friend over the internet")).clicked() {
+                        actions.push(GuestUiAction::CreateInvite);
+                    }
+                });
             }
-            GuestsInviteView::Making => {
-                ui.add(
-                    egui::Label::new(egui::RichText::new(tr("Making an invite…")).weak()).wrap(),
-                );
-            }
+            GuestsInviteView::Making => menu_style::note(ui, tr("Making an invite…")),
             GuestsInviteView::Made(made) => {
-                ui.add(egui::Label::new(tr("Send this invite to one person. It pairs their Nightjar as a guest once, and works for a day.")).wrap());
+                menu_style::note(
+                    ui,
+                    tr(
+                        "Send this invite to one person. It pairs their Nightjar as a guest once, and works for a day.",
+                    ),
+                );
                 let message = trf(
                     "Join my game with Nightjar: open this link in Nightjar, or copy it and paste it under Add PC.\n{}",
                     &[&made.link],
                 );
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button(tr("Copy invite")).clicked() {
+                menu_style::buttons(ui, |ui| {
+                    if menu_style::button(ui, tr("Copy invite")).clicked() {
                         ui.ctx().copy_text(message);
                         actions.push(GuestUiAction::Toast(en("Invite copied")));
                     }
-                    if ui.button(tr("New invite")).clicked() {
+                    if menu_style::button(ui, tr("New invite")).clicked() {
                         actions.push(GuestUiAction::ResetInvite);
                     }
                 });
@@ -416,6 +394,64 @@ pub fn show_guests(
         }
     }
     actions
+}
+
+/// One guest: the name and what is so about it, what it may do as a list, and what can be done.
+fn guest_rows(
+    ui: &mut Ui,
+    read: &SessionGuests,
+    guest: &SessionGuest,
+    actions: &mut Vec<GuestUiAction>,
+) {
+    menu_style::name(ui, &guest.name);
+    let facts = guest_facts(read, guest);
+    if !facts.is_empty() {
+        menu_style::note(ui, &facts.join(" · "));
+    }
+    menu_style::buttons(ui, |ui| {
+        let width = ui.available_width();
+        let mut picked = None;
+        let list = Combo::from_id_salt(("guest-permission", guest.id))
+            .width(width)
+            .selected_text(permission_label(&guest.permission))
+            .show_ui(ui, |ui| {
+                for permission in [GUEST_VIEW, GUEST_CONTROLLER, GUEST_KEYBOARD_MOUSE] {
+                    let current = permission == guest.permission;
+                    if ui
+                        .selectable_label(current, permission_label(permission))
+                        .clicked()
+                        && !current
+                    {
+                        picked = Some(permission);
+                    }
+                }
+            });
+        let line = guest_line(read, guest);
+        crate::ui::name_for_readers(ui, &list.response, &line, "");
+        if let Some(permission) = picked {
+            actions.push(GuestUiAction::Guest(GuestAction::Permission {
+                id: guest.id,
+                permission: permission.to_owned(),
+            }));
+        }
+        if guest.permission == GUEST_KEYBOARD_MOUSE && guest.streaming {
+            if read.keyboard_mouse == Some(guest.id) {
+                if menu_style::button(ui, tr("Take back keyboard")).clicked() {
+                    actions.push(GuestUiAction::Guest(GuestAction::KeyboardMouse(None)));
+                }
+            } else if menu_style::button(ui, tr("Give keyboard")).clicked() {
+                actions.push(GuestUiAction::Guest(GuestAction::KeyboardMouse(Some(
+                    guest.id,
+                ))));
+            }
+        }
+        if menu_style::button(ui, tr("Kick")).clicked() {
+            actions.push(GuestUiAction::Guest(GuestAction::Kick(guest.id)));
+        }
+        if menu_style::small_button(ui, tr("Block"), Tone::Danger).clicked() {
+            actions.push(GuestUiAction::Guest(GuestAction::Revoke(guest.id)));
+        }
+    });
 }
 
 /// Pure UI view of one plugged-in USB device.
@@ -477,8 +513,8 @@ pub enum UsbUiAction {
 
 /// The stream controls' USB section when the setting is on but the PC offers nothing: why.
 pub fn usb_show_refusal(ui: &mut egui::Ui, why: &str) {
-    crate::menu_style::row(ui, crate::glyphs::Icon::Usb, tr("USB devices"), |_| {});
-    crate::menu_style::problem(ui, tr(why));
+    menu_style::name(ui, tr("USB devices"));
+    menu_style::problem(ui, tr(why));
 }
 
 /// Devices usbipd-win still lends to the PC since Nightjar closed: a notice on the page and the
@@ -495,10 +531,10 @@ pub fn usb_leftover_notice(ui: &mut egui::Ui, left: usize, giving_back: bool) ->
         ),
     );
     if giving_back {
-        crate::menu_style::note(ui, tr("Giving back…"));
+        menu_style::note(ui, tr("Giving back…"));
         return false;
     }
-    crate::menu_style::action(
+    menu_style::action(
         ui,
         crate::glyphs::Icon::Usb,
         tr("Give back to Windows"),
@@ -510,108 +546,29 @@ pub fn usb_leftover_notice(ui: &mut egui::Ui, left: usize, giving_back: bool) ->
 /// The stream controls' USB section rendered from a pure `UsbPanelView`.
 pub fn usb_show(ui: &mut egui::Ui, view: &UsbPanelView) -> Vec<UsbUiAction> {
     let mut actions = Vec::new();
-    if ui.button(tr("Refresh")).clicked() {
-        actions.push(UsbUiAction::Refresh);
-    }
     let visible: Vec<&UsbDeviceView> = view.devices.iter().filter(|d| !d.ignored).collect();
     let hidden: Vec<&UsbDeviceView> = view.devices.iter().filter(|d| d.ignored).collect();
     if view.devices.is_empty() {
-        ui.add(
-            egui::Label::new(egui::RichText::new(tr("No USB devices are plugged in here.")).weak())
-                .wrap(),
-        );
+        menu_style::note(ui, tr("No USB devices are plugged in here."));
     } else if visible.is_empty() {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(tr("All plugged-in USB devices are hidden.")).weak(),
-            )
-            .wrap(),
-        );
+        menu_style::note(ui, tr("All plugged-in USB devices are hidden."));
     }
-    for device in visible {
-        ui.add_space(6.0);
-        ui.add(
-            egui::Label::new(format!(
-                "{} ({:04x}:{:04x}, {})",
-                device.name, device.vid, device.pid, device.busid
-            ))
-            .wrap(),
-        );
-        ui.horizontal_wrapped(|ui| {
-            if device.can_auto {
-                let mut on = device.auto_on;
-                if ui
-                    .checkbox(&mut on, tr("Automatic"))
-                    .on_hover_text(tr("Attach this device to the PC whenever it is plugged in during a stream."))
-                    .changed()
-                {
-                    actions.push(UsbUiAction::SetAuto(device.busid.clone(), on));
-                }
-            }
-            if device.opening {
-                ui.add(egui::Label::new(egui::RichText::new(tr("Waiting for your password")).weak()).wrap());
-                return;
-            }
-            match (&device.active, device.blocked_message.is_some()) {
-                (Some((request_id, phase_label)), _) => {
-                    ui.add(egui::Label::new(egui::RichText::new(phase_label).weak()).wrap());
-                    if ui.button(tr("Detach")).clicked() {
-                        actions.push(UsbUiAction::Detach(*request_id));
-                    }
-                }
-                (None, true) if device.usbipd => {
-                    if ui
-                        .add(egui::Button::new(tr("Forward with usbipd-win")).wrap())
-                        .on_hover_text(tr("Windows keeps its own driver on the device: usbipd-win lends it to the PC while it is attached. Windows asks for administrator rights to share it, and again to stop."))
-                        .clicked()
-                    {
-                        actions.push(UsbUiAction::AttachUsbipd(device.busid.clone()));
-                    }
-                }
-                (None, true) => {
-                    ui.add_enabled(false, egui::Button::new(tr("Attach")));
-                }
-                (None, false) => {
-                    if ui.button(tr("Attach")).clicked() {
-                        actions.push(UsbUiAction::Attach(device.busid.clone()));
-                    }
-                }
-            }
-            if ui
-                .button(tr("Hide"))
-                .on_hover_text(tr("Never offer this USB device model for forwarding."))
-                .clicked()
-            {
-                actions.push(UsbUiAction::SetIgnored(device.busid.clone(), true));
-            }
-        });
-        if let Some(blocked) = &device.blocked_message {
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(blocked)
-                        .font(crate::theme::regular(crate::theme::text::CAPTION))
-                        .color(crate::theme::ERROR),
-                )
-                .wrap(),
-            );
+    menu_style::buttons(ui, |ui| {
+        if menu_style::button(ui, tr("Refresh")).clicked() {
+            actions.push(UsbUiAction::Refresh);
         }
+    });
+    for device in visible {
+        usb_device(ui, device, &mut actions);
     }
     if !hidden.is_empty() {
-        ui.add_space(8.0);
-        ui.collapsing(trf("Hidden devices ({})", &[&hidden.len()]), |ui| {
+        let label = trf("Hidden devices ({})", &[&hidden.len()]);
+        menu_style::fold(ui, "usb-hidden", &label, |ui| {
             for device in hidden {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(format!(
-                                "{} ({:04x}:{:04x})",
-                                device.name, device.vid, device.pid
-                            ))
-                            .weak(),
-                        )
-                        .wrap(),
-                    );
-                    if ui.button(tr("Show")).clicked() {
+                menu_style::name(ui, &device.name);
+                menu_style::note(ui, &format!("{:04x}:{:04x}", device.vid, device.pid));
+                menu_style::buttons(ui, |ui| {
+                    if menu_style::button(ui, tr("Show")).clicked() {
                         actions.push(UsbUiAction::SetIgnored(device.busid.clone(), false));
                     }
                 });
@@ -622,38 +579,89 @@ pub fn usb_show(ui: &mut egui::Ui, view: &UsbPanelView) -> Vec<UsbUiAction> {
         actions.push(UsbUiAction::GiveBackUsbipd);
     }
     for failed in &view.failed_attachments {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(format!("{}: {}", failed.name, failed.phase_label))
-                    .font(crate::theme::regular(crate::theme::text::CAPTION))
-                    .color(crate::theme::ERROR),
-            )
-            .wrap(),
-        );
+        menu_style::problem(ui, &format!("{}: {}", failed.name, failed.phase_label));
     }
     if let Some(error) = &view.error {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(error)
-                    .font(crate::theme::regular(crate::theme::text::CAPTION))
-                    .color(crate::theme::ERROR),
-            )
-            .wrap(),
-        );
+        menu_style::problem(ui, error);
     }
-    if view.helper_installed {
-        ui.add_space(6.0);
-        if view.helper_removing {
-            ui.add(egui::Label::new(egui::RichText::new(tr("Waiting for your password")).weak()).wrap());
-        } else if ui
-            .add(egui::Button::new(tr("Remove the USB helper")).wrap())
-            .on_hover_text(tr("Nightjar’s USB helper takes the devices you allowed from macOS without asking for your password. Removing it forgets them, and takes your password."))
-            .clicked()
-        {
-            actions.push(UsbUiAction::RemoveHelper);
-        }
+    if view.helper_removing && view.helper_installed {
+        menu_style::note(ui, tr("Waiting for your password"));
+    } else if view.helper_installed {
+        menu_style::buttons(ui, |ui| {
+            if menu_style::button(ui, tr("Remove the USB helper"))
+                .on_hover_text(tr("Nightjar’s USB helper takes the devices you allowed from macOS without asking for your password. Removing it forgets them, and takes your password."))
+                .clicked()
+            {
+                actions.push(UsbUiAction::RemoveHelper);
+            }
+        });
     }
     actions
+}
+
+/// One plugged-in device: its name, what the system calls it and how it stands, and what can be done.
+fn usb_device(ui: &mut egui::Ui, device: &UsbDeviceView, actions: &mut Vec<UsbUiAction>) {
+    menu_style::name(ui, &device.name);
+    let mut facts = format!("{:04x}:{:04x} · {}", device.vid, device.pid, device.busid);
+    let phase = if device.opening {
+        Some(tr("Waiting for your password"))
+    } else {
+        device.active.as_ref().map(|(_, phase)| phase.as_str())
+    };
+    if let Some(phase) = phase {
+        facts.push_str(" · ");
+        facts.push_str(phase);
+    }
+    menu_style::note(ui, &facts);
+    if let Some(blocked) = &device.blocked_message {
+        menu_style::problem(ui, blocked);
+    }
+    if device.can_auto {
+        let mut on = device.auto_on;
+        if menu_style::switch(ui, crate::glyphs::Icon::Usb, tr("Automatic"), &mut on)
+            .on_hover_text(tr(
+                "Attach this device to the PC whenever it is plugged in during a stream.",
+            ))
+            .changed()
+        {
+            actions.push(UsbUiAction::SetAuto(device.busid.clone(), on));
+        }
+    }
+    if device.opening {
+        return;
+    }
+    menu_style::buttons(ui, |ui| {
+        match (&device.active, device.blocked_message.is_some()) {
+            (Some((request_id, _)), _) => {
+                if menu_style::button(ui, tr("Detach")).clicked() {
+                    actions.push(UsbUiAction::Detach(*request_id));
+                }
+            }
+            (None, true) if device.usbipd => {
+                if menu_style::button(ui, tr("Forward with usbipd-win"))
+                    .on_hover_text(tr("Windows keeps its own driver on the device: usbipd-win lends it to the PC while it is attached. Windows asks for administrator rights to share it, and again to stop."))
+                    .clicked()
+                {
+                    actions.push(UsbUiAction::AttachUsbipd(device.busid.clone()));
+                }
+            }
+            (None, blocked) => {
+                if ui
+                    .add_enabled_ui(!blocked, |ui| menu_style::button(ui, tr("Attach")))
+                    .inner
+                    .clicked()
+                {
+                    actions.push(UsbUiAction::Attach(device.busid.clone()));
+                }
+            }
+        }
+        if menu_style::button(ui, tr("Hide"))
+            .on_hover_text(tr("Never offer this USB device model for forwarding."))
+            .clicked()
+        {
+            actions.push(UsbUiAction::SetIgnored(device.busid.clone(), true));
+        }
+    });
 }
 
 #[cfg(test)]

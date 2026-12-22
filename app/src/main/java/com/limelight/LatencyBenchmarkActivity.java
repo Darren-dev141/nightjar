@@ -20,14 +20,16 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.limelight.ui.NightjarActivity;
+import com.limelight.ui.RowGroup;
 
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.binding.video.DecoderBenchmark;
 import com.limelight.preferences.GlPreferences;
+import com.limelight.preferences.RowPage;
+import com.limelight.preferences.SubPage;
 import com.limelight.utils.DeviceResults;
 import com.limelight.utils.HelpLauncher;
 import com.limelight.utils.LatencyBenchmarkStats;
-import com.limelight.ui.TopAppBar;
 import com.limelight.utils.UiHelper;
 
 /**
@@ -41,7 +43,13 @@ public class LatencyBenchmarkActivity extends NightjarActivity implements Choreo
     private boolean measured;
     private long nextTimerMs;
     private long lastUpdateMs;
-    private TextView results;
+    /** The names of the measured rows, in the order of {@link LatencyBenchmarkStats}'s metrics. */
+    private static final int[] METRICS = {R.string.latency_benchmark_frame, R.string.latency_benchmark_callback,
+            R.string.latency_benchmark_input, R.string.latency_benchmark_timer};
+    private TextView display, audio;
+    private final TextView[] values = new TextView[METRICS.length];
+    /** Says that the results were copied, which changes nothing else on screen. */
+    private TextView note;
     private Button start;
     private final Runnable finishTest = this::stopTest;
     private final Runnable timer = new Runnable() {
@@ -61,10 +69,11 @@ public class LatencyBenchmarkActivity extends NightjarActivity implements Choreo
     @Override protected void onCreate(Bundle savedInstanceState) {
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
-        FrameLayout content = TopAppBar.setUpPage(this, R.string.latency_benchmark_title, this::finish);
+        FrameLayout content = SubPage.alone(this, R.string.latency_benchmark_title, this::finish);
         android.view.View benchmark = getLayoutInflater().inflate(R.layout.latency_benchmark, content, false);
         content.addView(benchmark);
-        results = benchmark.findViewById(R.id.benchmark_results);
+        addRows(benchmark.findViewById(R.id.benchmark_results));
+        note = benchmark.findViewById(R.id.benchmark_note);
         start = benchmark.findViewById(R.id.benchmark_start);
         start.setOnClickListener(v -> {
             if (running) stopTest();
@@ -95,6 +104,7 @@ public class LatencyBenchmarkActivity extends NightjarActivity implements Choreo
         running = true;
         measured = true;
         start.setText(R.string.latency_benchmark_stop);
+        note.setVisibility(android.view.View.GONE);
         lastUpdateMs = SystemClock.uptimeMillis();
         nextTimerMs = lastUpdateMs + 100;
         handler.postAtTime(timer, nextTimerMs);
@@ -157,20 +167,30 @@ public class LatencyBenchmarkActivity extends NightjarActivity implements Choreo
         return context.getString(R.string.latency_benchmark_audio, rate, burst);
     }
 
+    private void addRows(RowGroup rows) {
+        RowPage page = new RowPage(rows);
+        display = page.row(rows, "", null, null).findViewById(android.R.id.title);
+        audio = page.row(rows, "", null, null).findViewById(android.R.id.title);
+        for (int i = 0; i < METRICS.length; i++) {
+            values[i] = page.row(rows, getString(METRICS[i]), getString(R.string.latency_unavailable), null).findViewById(android.R.id.summary);
+            values[i].setFontFeatureSettings("tnum");
+        }
+    }
+
     private void showResults() {
-        StringBuilder text = new StringBuilder(getString(R.string.latency_benchmark_display, panelHz()));
-        text.append('\n').append(audioLine(this, audioProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE),
+        display.setText(getString(R.string.latency_benchmark_display, panelHz()));
+        audio.setText(audioLine(this, audioProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE),
                 audioProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)));
-        String unknown = getString(R.string.latency_unavailable);
-        int[] labels = {R.string.latency_benchmark_frame, R.string.latency_benchmark_callback,
-                R.string.latency_benchmark_input, R.string.latency_benchmark_timer};
-        for (int metric = 0; metric < labels.length; metric++) {
+        for (int metric = 0; metric < values.length; metric++) {
             double[] summary = stats.summary(metric);
-            text.append("\n\n").append(getString(labels[metric])).append(":\n");
-            text.append(summary[0] == 0 ? unknown : getString(R.string.latency_values,
+            values[metric].setText(summary[0] == 0 ? getString(R.string.latency_unavailable) : getString(R.string.latency_values,
                     summary[1], summary[2], summary[3], (int) summary[0]));
         }
-        results.setText(text);
+    }
+
+    private void sayCopied() {
+        note.setText(R.string.latency_benchmark_copied);
+        note.setVisibility(android.view.View.VISIBLE);
     }
 
     private String exportResults() {
@@ -224,7 +244,7 @@ public class LatencyBenchmarkActivity extends NightjarActivity implements Choreo
             } catch (ActivityNotFoundException | SecurityException e) {
                 if (copyResults(json)) {
                     Toast.makeText(this, R.string.latency_benchmark_copied, Toast.LENGTH_LONG).show();
-                    results.append("\n\n" + getString(R.string.latency_benchmark_copied));
+                    sayCopied();
                 }
             }
         });
@@ -238,8 +258,7 @@ public class LatencyBenchmarkActivity extends NightjarActivity implements Choreo
         view.findViewById(R.id.device_results_copy).setOnClickListener(button -> {
             dialog.dismiss();
             if (copyResults(json)) {
-                // Copying changes nothing on screen: the results line says it copied.
-                results.append("\n\n" + getString(R.string.latency_benchmark_copied));
+                sayCopied();
             }
         });
         UiHelper.showDialog(this, dialog);

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_games_outside">Oyunları Nightjar dışında göster</string>
-    <string name="summary_games_outside">Televizyonun aramasının ve ana ekranının, telefonda ise Nightjar simgesinin PC’lerindeki oyunları adıyla göstermesine izin verir. Her televizyon veya başlatıcı bunları göstermez. Nightjar adları başka hiçbir yere göndermez. PIN kilidi bunu kapatır.</string>
+    <string name="summary_games_outside">Televizyonun aramasının ve ana ekranının, telefonda ise Nightjar simgesinin bilgisayarlarınızdaki oyunları adıyla göstermesine izin verir. Her televizyon veya başlatıcı bunları göstermez. Nightjar adları başka hiçbir yere göndermez. PIN kilidi bunu kapatır.</string>
     <string name="games_outside_locked">PIN kilidi açıkken kapalı</string>
-    <string name="games_outside_search">PC’lerindeki oyunlar</string>
+    <string name="games_outside_search">Bilgisayarlarınızdaki oyunlar</string>
 </resources>

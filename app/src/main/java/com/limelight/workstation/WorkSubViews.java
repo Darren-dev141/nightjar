@@ -21,7 +21,6 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -29,14 +28,13 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.AppCompatEditText;
 import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.limelight.R;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeWorkstation;
-import com.limelight.ui.WrapRow;
+import com.limelight.ui.StepSlider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -75,6 +73,7 @@ public final class WorkSubViews extends LinearLayout {
     private final MaterialButton webAuthnApproveButton;
     private final MaterialButton webAuthnCancelButton;
     private final LinearLayout tabRow;
+    private final HorizontalScrollView tabScroll;
     private final LinearLayout content;
     private final WorkOverviewView overviewView;
     private final LinearLayout appsPage = new LinearLayout(getContext());
@@ -100,6 +99,7 @@ public final class WorkSubViews extends LinearLayout {
     private final LinearLayout appsList;
     private final TextView appsSummary;
     private final LinearLayout taskManagerList;
+    private final MaterialButton refreshManage;
     private final LinearLayout terminalSection;
 
     private final LinearLayout displaysList;
@@ -241,65 +241,49 @@ public final class WorkSubViews extends LinearLayout {
         setSaveEnabled(false);
         setSaveFromParentEnabled(false);
 
-        webAuthnBanner = WorkStyle.card(context);
+        webAuthnBanner = WorkStyle.group(context);
         webAuthnBanner.setVisibility(GONE);
+        LinearLayout webAuthnAsk = WorkStyle.block(context);
+        webAuthnBanner.addView(webAuthnAsk);
         webAuthnMessage = WorkStyle.text(context, "");
         webAuthnMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
-        webAuthnBanner.addView(webAuthnMessage);
+        webAuthnAsk.addView(webAuthnMessage);
         webAuthnDetail = WorkStyle.supporting(context, "");
-        WorkStyle.addWithTopMargin(webAuthnBanner, webAuthnDetail, 4);
-        LinearLayout webAuthnActions = WorkStyle.row(context);
-        webAuthnApproveButton = WorkStyle.smallButton(context,
+        webAuthnAsk.addView(webAuthnDetail);
+        webAuthnApproveButton = WorkStyle.button(context,
                 context.getString(R.string.ws_webauthn_use_key), true);
         webAuthnApproveButton.setOnClickListener(v -> {
             WorkWebAuthnBridge bridge = boundWebAuthnBridge;
             if (bridge != null) bridge.approve();
         });
-        webAuthnActions.addView(webAuthnApproveButton);
-        webAuthnCancelButton = WorkStyle.smallButton(context,
+        webAuthnCancelButton = WorkStyle.button(context,
                 context.getString(R.string.ws_dialog_cancel), false);
         webAuthnCancelButton.setOnClickListener(v -> {
             WorkWebAuthnBridge bridge = boundWebAuthnBridge;
             if (bridge != null) bridge.cancel();
         });
-        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cancelParams.setMarginStart(WorkStyle.dp(context, 6));
-        webAuthnActions.addView(webAuthnCancelButton, cancelParams);
-        WorkStyle.addWithTopMargin(webAuthnBanner, webAuthnActions, 8);
-        addView(webAuthnBanner, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        WorkStyle.add(webAuthnAsk, WorkStyle.buttons(context, webAuthnApproveButton, webAuthnCancelButton), R.dimen.nj_space_m);
+        LayoutParams webAuthnParams = new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        webAuthnParams.bottomMargin = getResources().getDimensionPixelSize(R.dimen.nj_space_l);
+        addView(webAuthnBanner, webAuthnParams);
 
-        HorizontalScrollView tabScroll = new HorizontalScrollView(context);
-        tabScroll.setHorizontalScrollBarEnabled(false);
-        tabScroll.setFocusable(false);
-        tabScroll.setSaveEnabled(false);
-        tabRow = new LinearLayout(context);
-        tabRow.setOrientation(HORIZONTAL);
-        tabRow.setPadding(0, WorkStyle.dp(context, 4), 0, WorkStyle.dp(context, 4));
-        tabRow.setSaveEnabled(false);
-        tabRow.setSaveFromParentEnabled(false);
+        tabRow = WorkStyle.row(context);
         for (String tab : TABS) {
-            MaterialButton button = WorkStyle.smallButton(context, tabLabel(context, tab), false);
+            MaterialButton button = WorkStyle.segment(context, tabLabel(context, tab));
             button.setId(View.generateViewId());
             button.setOnClickListener(v -> selectTab(tab));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            params.setMarginEnd(WorkStyle.dp(context, 6));
+            params.setMarginEnd(getResources().getDimensionPixelSize(R.dimen.nj_space_xs));
             tabRow.addView(button, params);
             tabButtons.put(tab, button);
         }
-        tabScroll.addView(tabRow, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addView(tabScroll, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tabScroll = WorkStyle.strip(context, tabRow);
+        addView(tabScroll);
 
-        content = new LinearLayout(context);
-        content.setOrientation(VERTICAL);
-        content.setSaveEnabled(false);
-        content.setSaveFromParentEnabled(false);
-        addView(content, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        content = WorkStyle.column(context);
+        WorkStyle.add(this, content, R.dimen.nj_space_xl);
 
         overviewView = new WorkOverviewView(context, state);
         content.addView(overviewView, new LayoutParams(
@@ -319,143 +303,104 @@ public final class WorkSubViews extends LinearLayout {
         // Applications page structure with a stable search field and lists.
         appsSummary = WorkStyle.sectionTitle(context,
                 context.getString(R.string.ws_tab_applications));
-        appsPage.addView(appsSummary);
-        LinearLayout appControls = WorkStyle.row(context);
+        MaterialButton refreshApps = WorkStyle.link(context,
+                context.getString(R.string.ws_apps_refresh));
+        refreshApps.setOnClickListener(v -> state.refreshApps());
+        WorkStyle.addSection(appsPage, WorkRow.heading(context, appsSummary, refreshApps));
         appSearch = new AppCompatEditText(context);
         appSearch.setHint(context.getString(R.string.ws_apps_search_hint));
         appSearch.setInputType(InputType.TYPE_CLASS_TEXT);
         appSearch.setSingleLine(true);
         appSearch.setSaveEnabled(false);
+        WorkStyle.field(appSearch);
         appSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable s) { renderAppsList(); }
         });
-        appControls.addView(appSearch, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        MaterialButton refreshApps = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_apps_refresh), false);
-        refreshApps.setOnClickListener(v -> state.refreshApps());
-        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        refreshParams.setMarginStart(WorkStyle.dp(context, 6));
-        appControls.addView(refreshApps, refreshParams);
-        WorkStyle.addWithTopMargin(appsPage, appControls, 6);
+        WorkStyle.add(appsPage, appSearch, R.dimen.nj_space_xs);
 
-        appsList = new LinearLayout(context);
-        appsList.setOrientation(VERTICAL);
-        appsList.setSaveEnabled(false);
-        WorkStyle.addWithTopMargin(appsPage, appsList, 6);
+        appsList = WorkStyle.column(context);
+        WorkStyle.add(appsPage, appsList, R.dimen.work_heading_gap);
 
-        WorkStyle.addWithTopMargin(appsPage,
-                WorkStyle.sectionTitle(context,
-                        context.getString(R.string.ws_task_manager_title)), 14);
-        MaterialButton refreshManage = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_task_manager_refresh), false);
+        refreshManage = WorkStyle.link(context,
+                context.getString(R.string.ws_task_manager_refresh));
         refreshManage.setOnClickListener(v -> state.refreshManage());
-        appsPage.addView(refreshManage);
-        taskManagerList = new LinearLayout(context);
-        taskManagerList.setOrientation(VERTICAL);
-        taskManagerList.setSaveEnabled(false);
-        WorkStyle.addWithTopMargin(appsPage, taskManagerList, 6);
+        WorkStyle.addSection(appsPage, WorkRow.heading(context, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_task_manager_title)), refreshManage));
+        taskManagerList = WorkStyle.column(context);
+        WorkStyle.add(appsPage, taskManagerList, R.dimen.nj_space_xs);
 
-        WorkStyle.addWithTopMargin(appsPage,
-                WorkStyle.sectionTitle(context,
-                        context.getString(R.string.ws_terminal_title)), 14);
-        terminalSection = new LinearLayout(context);
-        terminalSection.setOrientation(VERTICAL);
-        terminalSection.setSaveEnabled(false);
-        appsPage.addView(terminalSection);
+        WorkStyle.addSection(appsPage, WorkRow.heading(context, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_terminal_title))));
+        terminalSection = WorkStyle.group(context);
+        WorkStyle.add(appsPage, terminalSection, R.dimen.nj_space_xs);
 
         // Displays page structure with a draft layout that only applies on request.
-        displaysPage.addView(WorkStyle.sectionTitle(context,
-                context.getString(R.string.ws_tab_displays)));
-        LinearLayout displayControls = WorkStyle.row(context);
-        MaterialButton refreshDisplays = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_displays_refresh), false);
+        MaterialButton refreshDisplays = WorkStyle.link(context,
+                context.getString(R.string.ws_displays_refresh));
         refreshDisplays.setOnClickListener(v -> state.refreshDisplays());
-        displayControls.addView(refreshDisplays);
-        MaterialButton matchClient = WorkStyle.smallButton(context,
+        WorkStyle.addSection(displaysPage, WorkRow.heading(context, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_tab_displays)), refreshDisplays));
+        displaysList = WorkStyle.column(context);
+        WorkStyle.add(displaysPage, displaysList, R.dimen.nj_space_xs);
+        MaterialButton matchClient = WorkStyle.button(context,
                 context.getString(R.string.ws_displays_match_client), false);
         matchClient.setOnClickListener(v -> matchClientDisplay());
-        LinearLayout.LayoutParams matchParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        matchParams.setMarginStart(WorkStyle.dp(context, 6));
-        displayControls.addView(matchClient, matchParams);
-        WorkStyle.addWithTopMargin(displaysPage, displayControls, 6);
-        displaysList = new LinearLayout(context);
-        displaysList.setOrientation(VERTICAL);
-        displaysList.setSaveEnabled(false);
-        WorkStyle.addWithTopMargin(displaysPage, displaysList, 6);
-        externalDisplayView = WorkStyle.supporting(context, "");
-        WorkStyle.addWithTopMargin(displaysPage, externalDisplayView, 8);
-        externalDisplayButton = WorkStyle.smallButton(context,
+        WorkStyle.add(displaysPage, WorkStyle.buttons(context, matchClient), R.dimen.nj_space_m);
+        externalDisplayButton = WorkStyle.button(context,
                 context.getString(R.string.ws_displays_map_external), false);
         externalDisplayButton.setOnClickListener(v -> mapToExternalDisplay());
-        WorkStyle.addWithTopMargin(displaysPage, externalDisplayButton, 4);
+        WorkRow external = new WorkRow(context, "", null).add(externalDisplayButton);
+        externalDisplayView = external.addNote("");
+        LinearLayout externals = WorkStyle.group(context);
+        externals.addView(external);
+        WorkStyle.add(displaysPage, externals, R.dimen.nj_space_xl);
 
         // Devices page structure with live grant gating.
-        devicesPage.addView(WorkStyle.sectionTitle(context,
-                context.getString(R.string.ws_tab_devices)));
-        WorkStyle.addWithTopMargin(devicesPage,
-                WorkStyle.supporting(context, context.getString(R.string.ws_devices_hint)), 2);
-        MaterialButton refreshDevices = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_devices_refresh), false);
+        MaterialButton refreshDevices = WorkStyle.link(context,
+                context.getString(R.string.ws_devices_refresh));
         refreshDevices.setOnClickListener(v -> state.refreshPeripherals());
-        WorkStyle.addWithTopMargin(devicesPage, refreshDevices, 4);
+        WorkStyle.addSection(devicesPage, WorkRow.heading(context, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_tab_devices)), refreshDevices));
+        devicesPage.addView(WorkStyle.supporting(context, context.getString(R.string.ws_devices_hint)));
+        LinearLayout peripherals = WorkStyle.group(context);
+        TextView microphoneNote = null;
         for (String cls : PERIPHERAL_CLASSES) {
-            LinearLayout row = WorkStyle.row(context);
-            String labelText = peripheralLabel(context, cls);
-            TextView label = WorkStyle.text(context, labelText);
-            row.addView(label, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            MaterialSwitch toggle = new MaterialSwitch(context);
-            toggle.setContentDescription(labelText);
-            toggle.setSaveEnabled(false);
-            row.addView(toggle);
-            WorkStyle.addWithTopMargin(devicesPage, row, 6);
-            peripheralSwitches.put(cls, toggle);
+            WorkRow row = switchRow(peripherals, peripheralLabel(context, cls));
+            peripheralSwitches.put(cls, (MaterialSwitch) row.getTag());
+            // What the microphone still needs stands with its switch.
+            if ("microphone".equals(cls)) microphoneNote = row.addNote("");
         }
-        WorkStyle.addWithTopMargin(devicesPage,
-                WorkStyle.sectionTitle(context,
-                        context.getString(R.string.ws_devices_clipboard_notifications)), 12);
-        clipboardReadSwitch = addSwitchRow(devicesPage,
-                context.getString(R.string.ws_devices_clipboard_read));
-        clipboardWriteSwitch = addSwitchRow(devicesPage,
-                context.getString(R.string.ws_devices_clipboard_write));
-        notificationsSwitch = addSwitchRow(devicesPage,
-                context.getString(R.string.ws_devices_notifications));
+        microphoneHint = microphoneNote;
+        WorkStyle.add(devicesPage, peripherals, R.dimen.work_heading_gap);
+        WorkStyle.addSection(devicesPage, WorkRow.heading(context, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_devices_clipboard_notifications))));
+        LinearLayout sharing = WorkStyle.group(context);
+        clipboardReadSwitch = (MaterialSwitch) switchRow(sharing,
+                context.getString(R.string.ws_devices_clipboard_read)).getTag();
+        clipboardWriteSwitch = (MaterialSwitch) switchRow(sharing,
+                context.getString(R.string.ws_devices_clipboard_write)).getTag();
+        notificationsSwitch = (MaterialSwitch) switchRow(sharing,
+                context.getString(R.string.ws_devices_notifications)).getTag();
+        WorkStyle.add(devicesPage, sharing, R.dimen.nj_space_xs);
 
-        // Files page is rebuilt on each render; Performance too.
-        performancePage.setPadding(0, 0, 0, 0);
+        // The files and performance pages are rebuilt on each render.
 
-        // Presentation mode selector and compact capability hints are created once and updated on render.
-        LinearLayout presentationRow = WorkStyle.row(context);
-        appsPresentationButton = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_presentation_apps), true);
+        // What the session shows stands with its other facts on the overview.
+        fullDesktopButton = WorkStyle.trackSegment(context,
+                context.getString(R.string.ws_presentation_full_desktop));
+        fullDesktopButton.setId(View.generateViewId());
+        fullDesktopButton.setOnClickListener(v -> switchToFullDesktop());
+        appsPresentationButton = WorkStyle.trackSegment(context,
+                context.getString(R.string.ws_presentation_apps));
+        appsPresentationButton.setId(View.generateViewId());
         appsPresentationButton.setOnClickListener(v -> state.setPresentationKind(
                 WorkHostState.PresentationKind.APPS));
-        presentationRow.addView(appsPresentationButton);
-        fullDesktopButton = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_presentation_full_desktop), false);
-        fullDesktopButton.setOnClickListener(v -> switchToFullDesktop());
-        LinearLayout.LayoutParams desktopParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        desktopParams.setMarginStart(WorkStyle.dp(context, 6));
-        presentationRow.addView(fullDesktopButton, desktopParams);
-        presentationHint = WorkStyle.supporting(context, "");
-        microphoneHint = WorkStyle.supporting(context, "");
-        LinearLayout.LayoutParams presRowParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        appsPage.addView(presentationRow, 0, presRowParams);
-        LinearLayout.LayoutParams presHintParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        presHintParams.topMargin = WorkStyle.dp(context, 4);
-        appsPage.addView(presentationHint, 1, presHintParams);
-        LinearLayout.LayoutParams micHintParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        micHintParams.topMargin = WorkStyle.dp(context, 2);
-        devicesPage.addView(microphoneHint, 2, micHintParams);
+        WorkRow presentation = new WorkRow(context, context.getString(R.string.pad_edit_show), null)
+                .add(WorkStyle.track(context, fullDesktopButton, appsPresentationButton));
+        presentationHint = presentation.addNote("");
+        overviewView.setPresentationRow(presentation);
 
         bindWebAuthnBridge(webAuthnBridge != null ? webAuthnBridge : state.webAuthnBridge());
         reattachExistingPicker();
@@ -823,17 +768,23 @@ public final class WorkSubViews extends LinearLayout {
         }
     }
 
-    private MaterialSwitch addSwitchRow(LinearLayout parent, String labelText) {
-        LinearLayout row = WorkStyle.row(getContext());
-        TextView label = WorkStyle.text(getContext(), labelText);
-        row.addView(label, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    /** A switch at the end of its row, which holds it as its tag; the words say what it is for. */
+    private WorkRow switchRow(LinearLayout group, String labelText) {
         MaterialSwitch toggle = new MaterialSwitch(getContext());
         toggle.setContentDescription(labelText);
         toggle.setSaveEnabled(false);
-        row.addView(toggle);
-        WorkStyle.addWithTopMargin(parent, row, 6);
-        return toggle;
+        toggle.setMinimumHeight(getResources().getDimensionPixelSize(R.dimen.touch_target));
+        WorkRow row = new WorkRow(getContext(), labelText, null).add(toggle);
+        row.name().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        // The whole row switches, as rows in Settings do.
+        row.setOnClickListener(v -> {
+            if (toggle.isEnabled()) toggle.performClick();
+        });
+        row.setFocusable(false);
+        row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.setTag(toggle);
+        group.addView(row);
+        return row;
     }
 
     private static String tabLabel(@NonNull Context context, @NonNull String tab) {
@@ -953,6 +904,9 @@ public final class WorkSubViews extends LinearLayout {
         if (label == null || !tabButtons.containsKey(label)) return;
         selectedTab = label;
         render();
+        MaterialButton tab = tabButtons.get(label);
+        tab.post(() -> tabScroll.requestChildRectangleOnScreen(tabRow,
+                new android.graphics.Rect(tab.getLeft(), tab.getTop(), tab.getRight(), tab.getBottom()), false));
     }
 
     public String selectedTab() {
@@ -1000,7 +954,6 @@ public final class WorkSubViews extends LinearLayout {
         appsPresentationButton.setSelected(!desktop);
         fullDesktopButton.setSelected(desktop);
         fullDesktopButton.setEnabled(canDesktop);
-        fullDesktopButton.setAlpha(canDesktop ? 1f : 0.5f);
         if (!state.supportsDesktopPresentation()) {
             presentationHint.setText(context.getString(R.string.ws_presentation_unavailable));
         } else if (!state.grants().control) {
@@ -1021,6 +974,10 @@ public final class WorkSubViews extends LinearLayout {
     }
 
     private void renderAppsList() {
+        WorkStyle.keepFocus(appsList, this::buildAppsList);
+    }
+
+    private void buildAppsList() {
         Context context = getContext();
         appsList.removeAllViews();
         String query = appSearch.getText() == null ? "" : appSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
@@ -1030,6 +987,7 @@ public final class WorkSubViews extends LinearLayout {
             else ordered.add(app);
         }
         int shown = 0;
+        LinearLayout group = WorkStyle.group(context);
         for (WorkHostState.App app : ordered) {
             String appLabel = context.getString(R.string.ws_apps_item_id, app.appId);
             String stateLabel = localizedAppState(context, app.state);
@@ -1041,48 +999,39 @@ public final class WorkSubViews extends LinearLayout {
                     .toLowerCase(Locale.ROOT);
             if (!query.isEmpty() && !haystack.contains(query)) continue;
             shown++;
-            LinearLayout card = WorkStyle.card(context);
-            String title = appLabel + " · " + stateLabel
-                    + (app.presentation == null ? "" : " · " + presLabel)
-                    + (state.isPinned(app.appId)
-                            ? " · " + context.getString(R.string.ws_apps_pinned) : "");
-            card.addView(WorkStyle.text(context, title));
-            LinearLayout actions = WorkStyle.row(context);
-            MaterialButton pin = WorkStyle.smallButton(context,
-                    context.getString(state.isPinned(app.appId)
-                            ? R.string.ws_apps_unpin : R.string.ws_apps_pin), false);
-            pin.setOnClickListener(v -> {
-                state.togglePinned(app.appId);
-                renderAppsList();
-            });
-            actions.addView(pin);
-            MaterialButton launch = WorkStyle.smallButton(context,
-                    context.getString(R.string.ws_apps_launch), true);
+            boolean pinned = state.isPinned(app.appId);
+            String fact = stateLabel + (app.presentation == null ? "" : " · " + presLabel)
+                    + (pinned ? " · " + context.getString(R.string.ws_apps_pinned) : "");
+            WorkRow row = new WorkRow(context, appLabel, fact);
+            MaterialButton launch = WorkStyle.button(context,
+                    context.getString(R.string.ws_apps_launch), false);
+            launch.setContentDescription(context.getString(R.string.library_item_description,
+                    launch.getText(), appLabel));
             launch.setOnClickListener(v -> state.launchApp(app.appId));
-            addAction(actions, launch);
-            if (WorkFreeformLauncher.isSupported(context)) {
-                MaterialButton window = WorkStyle.smallButton(context,
-                        context.getString(R.string.ws_apps_open_in_window), false);
-                window.setOnClickListener(v -> {
-                    if (!WorkFreeformLauncher.launch(context, app.appId, null)) {
-                        state.launchApp(app.appId);
-                    }
-                });
-                addAction(actions, window);
-            }
-            MaterialButton close = WorkStyle.smallButton(context,
-                    context.getString(R.string.ws_apps_close_window), false);
-            close.setOnClickListener(v -> state.closeAppWindow(app.appId));
-            addAction(actions, close);
+            row.add(launch);
             final long targetPresentation = app.presentation != null && app.presentation == 1L ? 2L : 1L;
-            MaterialButton transfer = WorkStyle.smallButton(context,
-                    context.getString(R.string.ws_apps_transfer), false);
-            transfer.setOnClickListener(v -> WorkLifecycleDialogs.confirmTransfer(context, app.appId,
-                    targetPresentation, () -> state.transferApp(app.appId, targetPresentation)));
-            addAction(actions, transfer);
-            WorkStyle.addWithTopMargin(card, actions, 6);
-            WorkStyle.addWithTopMargin(appsList, card, 6);
+            row.add(WorkStyle.more(context, appLabel, sheet -> {
+                WorkStyle.sheetAction(sheet, context.getString(pinned
+                        ? R.string.ws_apps_unpin : R.string.ws_apps_pin), false, () -> {
+                    state.togglePinned(app.appId);
+                    renderAppsList();
+                });
+                if (WorkFreeformLauncher.isSupported(context)) {
+                    WorkStyle.sheetAction(sheet, context.getString(R.string.ws_apps_open_in_window), false, () -> {
+                        if (!WorkFreeformLauncher.launch(context, app.appId, null)) {
+                            state.launchApp(app.appId);
+                        }
+                    });
+                }
+                WorkStyle.sheetAction(sheet, context.getString(R.string.ws_apps_transfer), false,
+                        () -> WorkLifecycleDialogs.confirmTransfer(context, app.appId, targetPresentation,
+                                () -> state.transferApp(app.appId, targetPresentation)));
+                WorkStyle.sheetAction(sheet, context.getString(R.string.ws_apps_close_window), true,
+                        () -> state.closeAppWindow(app.appId));
+            }));
+            group.addView(row);
         }
+        if (shown > 0) appsList.addView(group);
         if (state.apps().isEmpty()) {
             appsList.addView(WorkStyle.supporting(context,
                     context.getString(R.string.ws_apps_none_loaded)));
@@ -1092,14 +1041,11 @@ public final class WorkSubViews extends LinearLayout {
         }
     }
 
-    private static void addAction(ViewGroup row, View action) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.setMarginStart(WorkStyle.dp(row.getContext(), 6));
-        row.addView(action, params);
+    private void renderTaskManager() {
+        WorkStyle.keepFocus(taskManagerList, refreshManage, this::buildTaskManager);
     }
 
-    private void renderTaskManager() {
+    private void buildTaskManager() {
         Context context = getContext();
         taskManagerList.removeAllViews();
         if (state.processes().isEmpty()) {
@@ -1107,37 +1053,40 @@ public final class WorkSubViews extends LinearLayout {
                     context.getString(R.string.ws_task_manager_empty)));
             return;
         }
+        LinearLayout group = WorkStyle.group(context);
         for (WorkHostState.Process process : state.processes()) {
-            LinearLayout row = WorkStyle.card(context);
-            row.addView(WorkStyle.text(context, context.getString(
-                    R.string.ws_task_manager_process_row,
-                    process.pid, process.createdUnixMs, process.kind)));
-            MaterialButton terminate = WorkStyle.smallButton(context,
-                    context.getString(R.string.ws_task_manager_end_process), false);
+            String said = context.getString(R.string.ws_task_manager_process_row,
+                    process.pid, process.createdUnixMs, process.kind);
+            MaterialButton terminate = WorkStyle.actsOn(WorkStyle.danger(context,
+                    context.getString(R.string.ws_task_manager_end_process)), "end:" + process.pid + ":" + process.createdUnixMs);
+            terminate.setContentDescription(context.getString(R.string.library_item_description,
+                    terminate.getText(), said));
             terminate.setOnClickListener(v ->
                     state.terminateProcess(process.pid, process.createdUnixMs));
-            WorkStyle.addWithTopMargin(row, terminate, 6);
-            WorkStyle.addWithTopMargin(taskManagerList, row, 6);
+            WorkRow row = new WorkRow(context, "", null).add(terminate);
+            row.addNote(said);
+            group.addView(row);
         }
+        taskManagerList.addView(group);
     }
 
     private void renderTerminal() {
         Context context = getContext();
         terminalSection.removeAllViews();
+        WorkRow row = new WorkRow(context, "", null);
+        terminalSection.addView(row);
         if (!state.grants().terminal) {
-            terminalSection.addView(WorkStyle.supporting(context,
-                    context.getString(R.string.ws_terminal_grant_required)));
+            row.addNote(context.getString(R.string.ws_terminal_grant_required));
             return;
         }
-        MaterialButton open = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_terminal_open), true);
-        open.setOnClickListener(v -> state.openTerminal());
-        terminalSection.addView(open);
         if (state.terminal() != null) {
-            terminalSection.addView(WorkStyle.supporting(context, context.getString(
-                    R.string.ws_terminal_running,
-                    state.terminal().appId, state.terminal().sinceUnixMs)));
+            row.addNote(context.getString(R.string.ws_terminal_running,
+                    state.terminal().appId, state.terminal().sinceUnixMs));
         }
+        MaterialButton open = WorkStyle.button(context,
+                context.getString(R.string.ws_terminal_open), false);
+        open.setOnClickListener(v -> state.openTerminal());
+        row.add(open);
     }
 
     // ------------------------------------------------------------------
@@ -1169,6 +1118,10 @@ public final class WorkSubViews extends LinearLayout {
     }
 
     private void renderDisplaysList() {
+        WorkStyle.keepFocus(displaysList, this::buildDisplaysList);
+    }
+
+    private void buildDisplaysList() {
         Context context = getContext();
         displaysList.removeAllViews();
         if (displayDraft.isEmpty()) {
@@ -1176,48 +1129,38 @@ public final class WorkSubViews extends LinearLayout {
                     context.getString(R.string.ws_displays_none_loaded)));
             return;
         }
+        LinearLayout group = WorkStyle.group(context);
         for (int i = 0; i < displayDraft.size(); i++) {
             final int index = i;
             WorkHostState.Display display = displayDraft.get(i);
-            LinearLayout card = WorkStyle.card(context);
-            card.addView(WorkStyle.text(context, context.getString(
+            WorkRow row = new WorkRow(context, context.getString(
                     display.primary ? R.string.ws_displays_item_primary : R.string.ws_displays_item_title,
-                    display.id)));
-            card.addView(WorkStyle.supporting(context, context.getString(
-                    R.string.ws_displays_item_details,
+                    display.id), context.getString(R.string.ws_displays_item_details,
                     display.width, display.height, display.x, display.y,
-                    display.scalePct, localizedOrientation(context, display.orientation))));
-            LinearLayout actions = WorkStyle.row(context);
-            MaterialButton down = WorkStyle.smallButton(context,
-                    context.getString(R.string.ws_displays_scale_down), false);
-            down.setOnClickListener(v -> {
-                WorkHostState.Display current = displayDraft.get(index);
-                displayDraft.set(index, current.withScale(current.scalePct - 25));
-                renderDisplaysList();
-            });
-            actions.addView(down);
-            MaterialButton up = WorkStyle.smallButton(context,
-                    context.getString(R.string.ws_displays_scale_up), false);
-            up.setOnClickListener(v -> {
-                WorkHostState.Display current = displayDraft.get(index);
-                displayDraft.set(index, current.withScale(current.scalePct + 25));
-                renderDisplaysList();
-            });
-            addAction(actions, up);
-            MaterialButton rotate = WorkStyle.smallButton(context,
-                    context.getString(R.string.ws_displays_rotate), false);
-            rotate.setOnClickListener(v -> {
-                displayDraft.set(index, displayDraft.get(index).rotated());
-                renderDisplaysList();
-            });
-            addAction(actions, rotate);
-            WorkStyle.addWithTopMargin(card, actions, 6);
-            WorkStyle.addWithTopMargin(displaysList, card, 6);
+                    display.scalePct, localizedOrientation(context, display.orientation)));
+            row.add(displayAction(R.string.ws_displays_scale_down, index,
+                    current -> current.withScale(current.scalePct - 25)));
+            row.add(displayAction(R.string.ws_displays_scale_up, index,
+                    current -> current.withScale(current.scalePct + 25)));
+            row.add(displayAction(R.string.ws_displays_rotate, index, WorkHostState.Display::rotated));
+            group.addView(row);
         }
+        displaysList.addView(group);
         MaterialButton apply = WorkStyle.button(context,
                 context.getString(R.string.ws_displays_apply), true);
         apply.setOnClickListener(v -> state.applyDisplays(new ArrayList<>(displayDraft)));
-        WorkStyle.addWithTopMargin(displaysList, apply, 8);
+        WorkStyle.add(displaysList, WorkStyle.buttons(context, apply), R.dimen.nj_space_l);
+    }
+
+    /** Changes one display of the draft, which only Apply sends to the PC. */
+    private MaterialButton displayAction(int label, int index,
+                                         java.util.function.UnaryOperator<WorkHostState.Display> change) {
+        MaterialButton button = WorkStyle.button(getContext(), getContext().getString(label), false);
+        button.setOnClickListener(v -> {
+            displayDraft.set(index, change.apply(displayDraft.get(index)));
+            renderDisplaysList();
+        });
+        return button;
     }
 
     private void matchClientDisplay() {
@@ -1316,7 +1259,7 @@ public final class WorkSubViews extends LinearLayout {
                     checkedState = false;
                 }
                 toggle.setChecked(checkedState);
-                toggle.setAlpha(granted ? 1f : 0.5f);
+                dimRow(toggle, granted);
                 toggle.setOnCheckedChangeListener((button, checked) -> {
                     if (renderingDevices) return;
                     if ("microphone".equals(cls) && checked
@@ -1436,12 +1379,22 @@ public final class WorkSubViews extends LinearLayout {
         return null;
     }
 
+    /** A row that can't be used now fades with its switch. */
+    private static void dimRow(MaterialSwitch toggle, boolean usable) {
+        for (android.view.ViewParent at = toggle.getParent(); at != null; at = at.getParent()) {
+            if (at instanceof WorkRow) {
+                ((WorkRow) at).name().setAlpha(usable ? 1f : 0.5f);
+                return;
+            }
+        }
+    }
+
     private void configureGrantSwitch(MaterialSwitch toggle, boolean granted, boolean checked,
                                       java.util.function.Consumer<Boolean> setter) {
         toggle.setOnCheckedChangeListener(null);
         toggle.setEnabled(granted);
         toggle.setChecked(granted && checked);
-        toggle.setAlpha(granted ? 1f : 0.5f);
+        dimRow(toggle, granted);
         toggle.setOnCheckedChangeListener((button, isChecked) -> {
             if (!renderingDevices) setter.accept(isChecked);
         });
@@ -1467,8 +1420,8 @@ public final class WorkSubViews extends LinearLayout {
     private MaterialButton uploadButton(long shareId, @Nullable Long parent) {
         Context context = getContext();
         WorkHostState.AttachmentIdentity owner = state.currentAttachmentIdentity();
-        MaterialButton upload = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_files_upload), true);
+        MaterialButton upload = WorkStyle.button(context,
+                context.getString(R.string.ws_files_upload), false);
         upload.setOnClickListener(v -> {
             if (owner == null || !state.matchesAttachment(owner)) return;
             if (!state.canWriteFiles() || !writableShare(shareId)) {
@@ -1495,6 +1448,10 @@ public final class WorkSubViews extends LinearLayout {
     }
 
     private void renderFilesPage() {
+        WorkStyle.keepFocus(filesPage, this::buildFilesPage);
+    }
+
+    private void buildFilesPage() {
         Context context = getContext();
         WorkHostState.AttachmentIdentity owner = state.currentAttachmentIdentity();
         if (!java.util.Objects.equals(owner, filePageOwner)) {
@@ -1506,30 +1463,14 @@ public final class WorkSubViews extends LinearLayout {
         boolean canReadFiles = state.canReadFiles();
         boolean canWriteFiles = state.canWriteFiles();
         filesPage.removeAllViews();
-        filesPage.addView(WorkStyle.sectionTitle(context,
-                context.getString(R.string.ws_tab_files)));
 
         // Shared-folder browser (POST /workstation/files + RWBN kind 11 / kind 8).
-        filesPage.addView(WorkStyle.sectionTitle(context,
-                context.getString(R.string.ws_files_shared_folders)));
-        WrapRow shareActions = new WrapRow(context);
-        MaterialButton refreshShares = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_files_refresh_shares), false);
+        MaterialButton refreshShares = WorkStyle.link(context,
+                context.getString(R.string.ws_files_refresh_shares));
         refreshShares.setEnabled(canBrowse);
         refreshShares.setOnClickListener(v -> state.refreshShares());
-        shareActions.addView(refreshShares);
-        if (canReadFiles && state.currentShareId() != null) {
-            MaterialButton up = WorkStyle.smallButton(context,
-                    context.getString(R.string.ws_files_up), false);
-            up.setEnabled(canReadFiles && state.browseTrail().size() > 1);
-            up.setOnClickListener(v -> state.navigateUp());
-            addAction(shareActions, up);
-            MaterialButton refreshFolder = WorkStyle.smallButton(context,
-                    context.getString(R.string.ws_files_refresh_folder), false);
-            refreshFolder.setOnClickListener(v -> state.refreshDirectory());
-            addAction(shareActions, refreshFolder);
-        }
-        WorkStyle.addWithTopMargin(filesPage, shareActions, 6);
+        WorkStyle.addSection(filesPage, WorkRow.heading(context, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_files_shared_folders)), refreshShares));
 
         if (!canBrowse) {
             filesPage.addView(WorkStyle.supporting(context, filesBrowseDeniedMessage()));
@@ -1537,27 +1478,28 @@ public final class WorkSubViews extends LinearLayout {
             filesPage.addView(WorkStyle.supporting(context,
                     context.getString(R.string.ws_files_no_shares)));
         } else {
+            LinearLayout shares = WorkStyle.group(context);
             for (NativeWorkstation.ShareSummary share : state.shares()) {
-                LinearLayout card = WorkStyle.card(context);
                 boolean uploadOnly = !canReadFiles && canWriteFiles && !share.readOnly;
                 int access = uploadOnly ? R.string.ws_files_direction_upload
                         : share.readOnly || !canWriteFiles
                         ? R.string.ws_files_read_only : R.string.ws_files_read_write;
-                card.addView(WorkStyle.text(context, share.name + " · " + context.getString(access)));
+                WorkRow row = new WorkRow(context, share.name, context.getString(access));
                 if (uploadOnly) {
                     // A write-only grant permits an explicit root upload without a listing.
-                    WorkStyle.addWithTopMargin(card, uploadButton(share.shareId, null), 6);
+                    row.add(uploadButton(share.shareId, null));
                 } else {
-                    MaterialButton open = WorkStyle.smallButton(context,
-                            context.getString(R.string.ws_files_open),
-                            state.currentShareId() != null && state.currentShareId() == share.shareId);
+                    MaterialButton open = WorkStyle.button(context,
+                            context.getString(R.string.ws_files_open), false);
+                    open.setContentDescription(context.getString(R.string.library_item_description,
+                            open.getText(), share.name));
                     open.setEnabled(liveControl && canReadFiles);
-                    open.setAlpha(liveControl && canReadFiles ? 1f : 0.5f);
                     open.setOnClickListener(v -> state.openShare(share));
-                    WorkStyle.addWithTopMargin(card, open, 6);
+                    row.add(open);
                 }
-                WorkStyle.addWithTopMargin(filesPage, card, 6);
+                shares.addView(row);
             }
+            WorkStyle.add(filesPage, shares, R.dimen.nj_space_xs);
         }
 
         if (canReadFiles && state.currentShareId() != null) {
@@ -1567,33 +1509,41 @@ public final class WorkSubViews extends LinearLayout {
                 if (i > 0) trail.append(" / ");
                 trail.append(crumbs.get(i).name);
             }
-            TextView path = WorkStyle.text(context, trail.toString());
-            WorkStyle.addWithTopMargin(filesPage, path, 8);
+            MaterialButton up = WorkStyle.link(context, context.getString(R.string.ws_files_up));
+            up.setEnabled(canReadFiles && state.browseTrail().size() > 1);
+            up.setOnClickListener(v -> state.navigateUp());
+            MaterialButton refreshFolder = WorkStyle.link(context,
+                    context.getString(R.string.ws_files_refresh_folder));
+            refreshFolder.setOnClickListener(v -> state.refreshDirectory());
+            WorkStyle.addSection(filesPage, WorkRow.heading(context,
+                    WorkStyle.sectionTitle(context, trail.toString()), up, refreshFolder));
             if (state.directoryEntries().isEmpty()) {
                 filesPage.addView(WorkStyle.supporting(context,
                         context.getString(R.string.ws_files_empty)));
             } else {
+                LinearLayout entries = WorkStyle.group(context);
                 for (NativeWorkstation.FileEntrySummary entry : state.directoryEntries()) {
-                    LinearLayout card = WorkStyle.card(context);
                     String label = entry.isDir
                             ? context.getString(R.string.ws_files_entry_folder, entry.name)
                             : context.getString(R.string.ws_files_entry_bytes, entry.name,
                                     entry.size);
-                    card.addView(WorkStyle.text(context, label));
+                    WorkRow row = new WorkRow(context, label, null);
                     if (entry.isDir) {
-                        MaterialButton open = WorkStyle.smallButton(context,
+                        MaterialButton open = WorkStyle.button(context,
                                 context.getString(R.string.ws_files_open), false);
+                        open.setContentDescription(context.getString(R.string.library_item_description,
+                                open.getText(), entry.name));
                         open.setEnabled(liveControl && canReadFiles);
-                        open.setAlpha(liveControl && canReadFiles ? 1f : 0.5f);
                         open.setOnClickListener(v -> state.openDirectory(entry));
-                        WorkStyle.addWithTopMargin(card, open, 6);
+                        row.add(open);
                     } else {
                         boolean canDownload = state.supportsFilesDownload()
                                 && canReadFiles;
-                        MaterialButton download = WorkStyle.smallButton(context,
-                                context.getString(R.string.ws_files_download), canDownload);
+                        MaterialButton download = WorkStyle.button(context,
+                                context.getString(R.string.ws_files_download), false);
+                        download.setContentDescription(context.getString(R.string.library_item_description,
+                                download.getText(), entry.name));
                         download.setEnabled(canDownload);
-                        download.setAlpha(canDownload ? 1f : 0.5f);
                         download.setOnClickListener(v -> {
                             if (!state.canReadFiles()) {
                                 uploadStatus = filesReadDeniedMessage();
@@ -1617,45 +1567,46 @@ public final class WorkSubViews extends LinearLayout {
                                 renderFilesPage();
                             }
                         });
-                        WorkStyle.addWithTopMargin(card, download, 6);
+                        row.add(download);
                         if (!state.supportsFilesDownload()) {
-                            card.addView(WorkStyle.supporting(context,
-                                    context.getString(R.string.ws_files_no_downloads)));
+                            row.addNote(context.getString(R.string.ws_files_no_downloads));
                         }
                     }
-                    WorkStyle.addWithTopMargin(filesPage, card, 6);
+                    entries.addView(row);
                 }
+                WorkStyle.add(filesPage, entries, R.dimen.nj_space_xs);
             }
             if (state.nextDirectoryCursor() != null) {
-                MaterialButton more = WorkStyle.smallButton(context,
+                MaterialButton more = WorkStyle.button(context,
                         context.getString(R.string.ws_files_load_more), false);
                 more.setOnClickListener(v -> state.loadMoreDirectoryEntries());
-                WorkStyle.addWithTopMargin(filesPage, more, 6);
+                WorkStyle.add(filesPage, WorkStyle.buttons(context, more), R.dimen.nj_space_m);
             }
             if (!state.currentShareReadOnly() && canWriteFiles) {
                 Long parent = crumbs.isEmpty() ? null : crumbs.get(crumbs.size() - 1).directoryEntryId;
-                WorkStyle.addWithTopMargin(filesPage, uploadButton(state.currentShareId(), parent), 8);
+                WorkStyle.add(filesPage,
+                        WorkStyle.buttons(context, uploadButton(state.currentShareId(), parent)), R.dimen.nj_space_m);
             } else if (!state.currentShareReadOnly()) {
-                filesPage.addView(WorkStyle.supporting(context, filesWriteDeniedMessage()));
+                WorkStyle.add(filesPage, WorkStyle.supporting(context, filesWriteDeniedMessage()), R.dimen.nj_space_m);
             } else {
-                filesPage.addView(WorkStyle.supporting(context,
-                        context.getString(R.string.ws_files_read_only_hint)));
+                WorkStyle.add(filesPage, WorkStyle.supporting(context,
+                        context.getString(R.string.ws_files_read_only_hint)), R.dimen.nj_space_m);
             }
         }
         if (uploadStatus != null && !uploadStatus.isEmpty()) {
             TextView notice = WorkStyle.supporting(context, uploadStatus);
             notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            WorkStyle.addWithTopMargin(filesPage, notice, 6);
+            WorkStyle.add(filesPage, notice, R.dimen.nj_space_m);
         }
 
-        WorkStyle.addWithTopMargin(filesPage, WorkStyle.sectionTitle(context,
-                context.getString(R.string.ws_files_offers_title)), 14);
+        WorkRow offersHeading = WorkRow.heading(context, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_files_offers_title)));
+        WorkStyle.addSection(filesPage, offersHeading);
         if (state.hasAttachment()) {
             boolean canClipUpload = state.canSendClipboardFiles();
-            MaterialButton clipUpload = WorkStyle.smallButton(context,
+            MaterialButton clipUpload = WorkStyle.button(context,
                     context.getString(R.string.ws_files_clipboard_upload), false);
             clipUpload.setEnabled(canClipUpload);
-            clipUpload.setAlpha(canClipUpload ? 1f : 0.5f);
             clipUpload.setOnClickListener(v -> {
                 if (!state.canSendClipboardFiles()) {
                     uploadStatus = clipboardUploadDeniedMessage();
@@ -1672,7 +1623,7 @@ public final class WorkSubViews extends LinearLayout {
                     renderFilesPage();
                 }
             });
-            WorkStyle.addWithTopMargin(filesPage, clipUpload, 6);
+            offersHeading.add(clipUpload);
             if (!canClipUpload) {
                 filesPage.addView(WorkStyle.supporting(context, clipboardUploadDeniedMessage()));
             }
@@ -1681,21 +1632,19 @@ public final class WorkSubViews extends LinearLayout {
             filesPage.addView(WorkStyle.supporting(context,
                     context.getString(R.string.ws_files_no_offers)));
         } else {
+            LinearLayout offers = WorkStyle.group(context);
             for (WorkHostState.FileOffer offer : state.fileOffers()) {
-                LinearLayout card = WorkStyle.card(context);
-                card.addView(WorkStyle.text(context, offer.name
-                        + " · " + localizedDirection(context, offer.direction)
+                WorkRow row = new WorkRow(context, offer.name,
+                        localizedDirection(context, offer.direction)
                         + " · " + context.getString(R.string.ws_files_size_bytes,
-                                offer.sizeBytes)));
+                                offer.sizeBytes));
                 if (offer.requiresConsent) {
-                    card.addView(WorkStyle.supporting(context,
-                            context.getString(R.string.ws_files_consent_entry_only)));
+                    row.addNote(context.getString(R.string.ws_files_consent_entry_only));
                 }
                 boolean canAcceptOffer = canAcceptOffer(offer);
-                MaterialButton accept = WorkStyle.smallButton(context,
-                        context.getString(R.string.ws_files_accept), true);
+                MaterialButton accept = WorkStyle.actsOn(WorkStyle.button(context,
+                        context.getString(R.string.ws_files_accept), false), "accept:" + offer.id);
                 accept.setEnabled(canAcceptOffer);
-                accept.setAlpha(canAcceptOffer ? 1f : 0.5f);
                 accept.setOnClickListener(v -> {
                     if (!canAcceptOffer(offer)) {
                         uploadStatus = offerDeniedMessage(offer);
@@ -1737,57 +1686,50 @@ public final class WorkSubViews extends LinearLayout {
                                 }
                             });
                 });
-                MaterialButton decline = WorkStyle.smallButton(context,
-                        context.getString(R.string.ws_files_decline), false);
+                MaterialButton decline = WorkStyle.actsOn(WorkStyle.button(context,
+                        context.getString(R.string.ws_files_decline), false), "decline:" + offer.id);
                 decline.setOnClickListener(v -> state.declineFileOffer(offer));
-                WrapRow actions = new WrapRow(context);
-                actions.addView(accept);
-                addAction(actions, decline);
-                WorkStyle.addWithTopMargin(card, actions, 6);
-                if (!canAcceptOffer) {
-                    card.addView(WorkStyle.supporting(context, offerDeniedMessage(offer)));
-                }
-                WorkStyle.addWithTopMargin(filesPage, card, 6);
+                row.add(accept).add(decline);
+                if (!canAcceptOffer) row.addNote(offerDeniedMessage(offer));
+                offers.addView(row);
             }
+            WorkStyle.add(filesPage, offers, R.dimen.nj_space_xs);
         }
 
-        WorkStyle.addWithTopMargin(filesPage, WorkStyle.sectionTitle(context,
-                context.getString(R.string.ws_files_mounts_title)), 12);
+        WorkStyle.addSection(filesPage, WorkRow.heading(context, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_files_mounts_title))));
         if (state.mounts().isEmpty()) {
             filesPage.addView(WorkStyle.supporting(context, context.getString(
                     state.shares().isEmpty()
                             ? R.string.ws_files_no_mounts
                             : R.string.ws_files_no_extra_mounts)));
         } else {
+            LinearLayout mounts = WorkStyle.group(context);
             for (WorkHostState.MountSummary mount : state.mounts()) {
-                LinearLayout card = WorkStyle.card(context);
-                card.addView(WorkStyle.text(context, mount.name
-                        + " · " + localizedMountAccess(context, mount.access)));
-                card.addView(WorkStyle.supporting(context, mount.path));
-                WorkStyle.addWithTopMargin(filesPage, card, 6);
+                WorkRow row = new WorkRow(context, mount.name, localizedMountAccess(context, mount.access));
+                row.addNote(mount.path);
+                mounts.addView(row);
             }
+            WorkStyle.add(filesPage, mounts, R.dimen.nj_space_xs);
         }
 
-        WorkStyle.addWithTopMargin(filesPage, WorkStyle.sectionTitle(context,
-                context.getString(R.string.ws_files_transfers_title)), 12);
+        WorkStyle.addSection(filesPage, WorkRow.heading(context, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_files_transfers_title))));
         if (state.transfers().isEmpty()) {
             filesPage.addView(WorkStyle.supporting(context,
                     context.getString(R.string.ws_files_no_transfers)));
         } else {
+            LinearLayout transfers = WorkStyle.group(context);
             for (WorkHostState.FileTransfer transfer : state.transfers()) {
-                LinearLayout card = WorkStyle.card(context);
-                card.addView(WorkStyle.text(context, transfer.name
-                        + " · " + localizedTransferState(context, transfer.state)));
-                card.addView(WorkStyle.supporting(context, context.getString(
-                        R.string.ws_files_transfer_progress,
-                        transfer.bytesDone, transfer.totalBytes)));
-                WrapRow actions = new WrapRow(context);
+                WorkRow row = new WorkRow(context, transfer.name,
+                        localizedTransferState(context, transfer.state) + " · " + context.getString(
+                                R.string.ws_files_transfer_progress,
+                                transfer.bytesDone, transfer.totalBytes));
                 if (transfer.isResumable() && !transfer.isCancelled()) {
                     boolean canResume = state.canResumeTransfer(transfer);
-                    MaterialButton resume = WorkStyle.smallButton(context,
-                            context.getString(R.string.ws_files_resume), canResume);
+                    MaterialButton resume = WorkStyle.actsOn(WorkStyle.button(context,
+                            context.getString(R.string.ws_files_resume), false), "resume:" + transfer.id);
                     resume.setEnabled(canResume);
-                    resume.setAlpha(canResume ? 1f : 0.5f);
                     resume.setOnClickListener(v -> {
                         if (!state.canResumeTransfer(transfer)) {
                             uploadStatus = transferDeniedMessage(transfer);
@@ -1810,24 +1752,20 @@ public final class WorkSubViews extends LinearLayout {
                                     }
                                 });
                     });
-                    actions.addView(resume);
-                    if (!canResume) {
-                        card.addView(WorkStyle.supporting(context,
-                                transferDeniedMessage(transfer)));
-                    }
+                    row.add(resume);
+                    if (!canResume) row.addNote(transferDeniedMessage(transfer));
                 }
                 if (transfer.canCancel()) {
-                    MaterialButton cancel = WorkStyle.smallButton(context,
-                            context.getString(R.string.ws_dialog_cancel), false);
+                    MaterialButton cancel = WorkStyle.actsOn(WorkStyle.button(context,
+                            context.getString(R.string.ws_dialog_cancel), false), "cancel:" + transfer.id);
                     cancel.setOnClickListener(v -> {
                         if (state.transfers().contains(transfer)) state.cancelTransfer(transfer.id);
                     });
-                    if (actions.getChildCount() > 0) addAction(actions, cancel);
-                    else actions.addView(cancel);
+                    row.add(cancel);
                 }
-                if (actions.getChildCount() > 0) WorkStyle.addWithTopMargin(card, actions, 6);
-                WorkStyle.addWithTopMargin(filesPage, card, 6);
+                transfers.addView(row);
             }
+            WorkStyle.add(filesPage, transfers, R.dimen.nj_space_xs);
         }
     }
 
@@ -1836,59 +1774,35 @@ public final class WorkSubViews extends LinearLayout {
     // ------------------------------------------------------------------
 
     private void renderPerformancePage() {
+        WorkStyle.keepFocus(performancePage, this::buildPerformancePage);
+    }
+
+    private void buildPerformancePage() {
         Context context = getContext();
         performancePage.removeAllViews();
-        performancePage.addView(WorkStyle.sectionTitle(context,
-                context.getString(R.string.ws_tab_performance)));
-
-        performancePage.addView(WorkStyle.sectionTitle(context,
+        WorkStyle.addSection(performancePage, WorkStyle.sectionTitle(context,
                 context.getString(R.string.ws_perf_image_quality)));
-        LinearLayout qualityRow = WorkStyle.row(context);
+        List<View> qualities = new ArrayList<>();
         for (WorkHostState.QualityMode mode : WorkHostState.QualityMode.values()) {
-            MaterialButton button = WorkStyle.smallButton(context,
-                    qualityModeLabel(context, mode), false);
+            MaterialButton button = WorkStyle.segment(context, qualityModeLabel(context, mode));
             button.setSelected(mode == state.qualityMode());
             button.setOnClickListener(v -> state.setQualityMode(mode));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            params.setMarginEnd(WorkStyle.dp(context, 6));
-            qualityRow.addView(button, params);
+            qualities.add(button);
         }
-        HorizontalScrollView qualityScroll = new HorizontalScrollView(context);
-        qualityScroll.setHorizontalScrollBarEnabled(false);
-        qualityScroll.setFocusable(false);
-        qualityScroll.addView(qualityRow, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        WorkStyle.addWithTopMargin(performancePage, qualityScroll, 4);
-        TextView badge = WorkStyle.supporting(context,
-                context.getString(R.string.ws_perf_lossless_badge));
-        badge.setPadding(WorkStyle.dp(context, 10), WorkStyle.dp(context, 6),
-                WorkStyle.dp(context, 10), WorkStyle.dp(context, 6));
-        badge.setBackground(WorkStyle.rounded(context, WorkStyle.surfaceVariant(context),
-                state.qualityMode() == WorkHostState.QualityMode.LOSSLESS_DESKTOP
-                        ? WorkStyle.accent(context) : WorkStyle.separator(context), 8, 1));
-        WorkStyle.addWithTopMargin(performancePage, badge, 6);
+        WorkStyle.add(performancePage, choices(qualities), R.dimen.nj_space_s);
+        WorkStyle.add(performancePage, WorkStyle.supporting(context,
+                context.getString(R.string.ws_perf_lossless_badge)), R.dimen.nj_space_s);
 
-        WorkStyle.addWithTopMargin(performancePage,
-                WorkStyle.sectionTitle(context,
-                        context.getString(R.string.ws_perf_resource_profile)), 12);
-        LinearLayout profileRow = WorkStyle.row(context);
+        WorkStyle.addSection(performancePage, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_perf_resource_profile)));
+        List<View> profiles = new ArrayList<>();
         for (WorkHostState.ResourceProfile profile : WorkHostState.ResourceProfile.values()) {
-            MaterialButton button = WorkStyle.smallButton(context,
-                    resourceProfileLabel(context, profile), false);
+            MaterialButton button = WorkStyle.segment(context, resourceProfileLabel(context, profile));
             button.setSelected(profile == state.resourceProfile());
             button.setOnClickListener(v -> state.setResourceProfile(profile));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            params.setMarginEnd(WorkStyle.dp(context, 6));
-            profileRow.addView(button, params);
+            profiles.add(button);
         }
-        HorizontalScrollView profileScroll = new HorizontalScrollView(context);
-        profileScroll.setHorizontalScrollBarEnabled(false);
-        profileScroll.setFocusable(false);
-        profileScroll.addView(profileRow, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        WorkStyle.addWithTopMargin(performancePage, profileScroll, 4);
+        WorkStyle.add(performancePage, choices(profiles), R.dimen.nj_space_s);
 
         if (state.resourceProfile() == WorkHostState.ResourceProfile.CUSTOM) {
             if (!customInitialized) {
@@ -1898,35 +1812,38 @@ public final class WorkSubViews extends LinearLayout {
                 customGpu = state.customGpuLimitPercent();
                 customInitialized = true;
             }
-            performancePage.addView(WorkStyle.supporting(context,
-                    context.getString(R.string.ws_perf_custom_hint)));
-            addCustomSlider(context, context.getString(R.string.ws_perf_cpu_limit),
+            WorkStyle.add(performancePage, WorkStyle.supporting(context,
+                    context.getString(R.string.ws_perf_custom_hint)), R.dimen.nj_space_s);
+            LinearLayout limits = WorkStyle.group(context);
+            WorkStyle.add(performancePage, limits, R.dimen.work_heading_gap);
+            addCustomSlider(limits, context.getString(R.string.ws_perf_cpu_limit),
                     5, 100, customCpu, "%", value -> customCpu = value);
-            addCustomSlider(context, context.getString(R.string.ws_perf_bandwidth_limit),
+            addCustomSlider(limits, context.getString(R.string.ws_perf_bandwidth_limit),
                     1000, 100000, customBandwidth, " kbps", value -> customBandwidth = value);
-            addCustomSlider(context, context.getString(R.string.ws_perf_framerate_limit),
+            addCustomSlider(limits, context.getString(R.string.ws_perf_framerate_limit),
                     15, 240, customFrameRate, " Hz", value -> customFrameRate = value);
-            addCustomSlider(context, context.getString(R.string.ws_perf_gpu_limit),
+            addCustomSlider(limits, context.getString(R.string.ws_perf_gpu_limit),
                     5, 100, customGpu, "%", value -> customGpu = value);
-            MaterialButton apply = WorkStyle.smallButton(context,
+            MaterialButton apply = WorkStyle.button(context,
                     context.getString(R.string.ws_perf_apply_custom), true);
             apply.setOnClickListener(v -> state.setCustomLimits(customCpu, customBandwidth,
                     customFrameRate, customGpu));
-            WorkStyle.addWithTopMargin(performancePage, apply, 6);
+            WorkStyle.add(performancePage, WorkStyle.buttons(context, apply), R.dimen.nj_space_l);
         }
 
-        WorkStyle.addWithTopMargin(performancePage,
-                WorkStyle.sectionTitle(context,
-                        context.getString(R.string.ws_perf_telemetry_title)), 12);
+        WorkStyle.addSection(performancePage, WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_perf_telemetry_title)));
         WorkHostState.Telemetry telemetry = state.telemetry();
         if (telemetry == null) {
-            performancePage.addView(WorkStyle.supporting(context,
-                    context.getString(R.string.ws_perf_telemetry_empty)));
+            WorkStyle.add(performancePage, WorkStyle.supporting(context,
+                    context.getString(R.string.ws_perf_telemetry_empty)), R.dimen.nj_space_xs);
         } else {
             String hz = String.format(Locale.ROOT, "%.3f Hz", telemetry.videoRateMillihz / 1000.0);
-            performancePage.addView(WorkStyle.text(context, context.getString(
+            TextView figures = WorkStyle.supporting(context, context.getString(
                     R.string.ws_perf_telemetry_row,
-                    hz, telemetry.bitrateKbps, telemetry.sampleAgeMs)));
+                    hz, telemetry.bitrateKbps, telemetry.sampleAgeMs));
+            figures.setFontFeatureSettings("tnum");
+            WorkStyle.add(performancePage, figures, R.dimen.nj_space_xs);
         }
     }
 
@@ -1934,26 +1851,32 @@ public final class WorkSubViews extends LinearLayout {
         void set(int value);
     }
 
-    private void addCustomSlider(Context context, String label, int min, int max, int value,
+    /** Choices of which one is on, side by side and on as many lines as they need. */
+    private View choices(List<View> segments) {
+        return WorkStyle.buttons(getContext(), segments.toArray(new View[0]));
+    }
+
+    private void addCustomSlider(LinearLayout group, String label, int min, int max, int value,
                                  String unit, IntSetter setter) {
-        LinearLayout card = WorkStyle.card(context);
+        Context context = getContext();
+        LinearLayout block = WorkStyle.block(context);
         TextView labelView = WorkStyle.text(context, label + ": " + value + unit);
-        card.addView(labelView);
-        SeekBar seek = new SeekBar(context);
-        seek.setMax(max - min);
-        seek.setProgress(Math.max(0, Math.min(max - min, value - min)));
-        seek.setContentDescription(label);
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                int actual = min + progress;
-                setter.set(actual);
-                labelView.setText(label + ": " + actual + unit);
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        labelView.setFontFeatureSettings("tnum");
+        block.addView(labelView);
+        StepSlider slider = new StepSlider(context);
+        slider.setMax(max - min);
+        slider.setPosition(value - min);
+        slider.setContentDescription(label);
+        slider.setPositionText(position -> min + position + unit);
+        slider.showValueAboveOnly();
+        slider.setSaveEnabled(false);
+        slider.setOnPositionChangeListener((bar, position) -> {
+            int actual = min + position;
+            setter.set(actual);
+            labelView.setText(label + ": " + actual + unit);
         });
-        WorkStyle.addWithTopMargin(card, seek, 4);
-        WorkStyle.addWithTopMargin(performancePage, card, 6);
+        block.addView(slider);
+        group.addView(block);
     }
 
     static String localizedAppState(@NonNull Context context, @Nullable String state) {

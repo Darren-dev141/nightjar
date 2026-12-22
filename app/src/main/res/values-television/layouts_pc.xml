@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- A TV's PC is a card; so is a handheld's, which PcGridAdapter chooses in code as the form factor is. -->
-    <item name="pc_grid_item" type="layout">@layout/pc_grid_card</item>
+    <!-- A TV's PCs stand side by side; so do a handheld's, which PcView chooses in code as the form factor is. -->
     <item name="pc_grid_view" type="layout">@layout/pc_grid_cards</item>
 </resources>

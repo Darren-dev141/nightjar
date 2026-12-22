@@ -83,7 +83,8 @@ public class PresetChipsTest {
             for (int at = 0; at < chips.getChildCount(); at++) {
                 ViewGroup line = (ViewGroup) chips.getChildAt(at);
                 assertEquals("two slots a line", 2, line.getChildCount());
-                assertEquals("as wide as each other", line.getChildAt(0).getWidth(), line.getChildAt(1).getWidth());
+                // A width that does not halve leaves one of them a pixel more.
+                assertEquals("as wide as each other", line.getChildAt(0).getWidth(), line.getChildAt(1).getWidth(), 1);
                 for (int i = 0; i < line.getChildCount(); i++) {
                     View slot = line.getChildAt(i);
                     if (!(slot instanceof CheckedTextView)) continue;

@@ -39,12 +39,16 @@ final class StreamSettingsNavigation {
     int previousDisplayPixelCount;
     /** The next right-pane list takes focus: a section was opened by the D-pad, or a result or deep link picked a row. */
     boolean enterPane;
+    /** The section shown is the one a wide page has to show, not one that was picked. */
+    boolean unpicked;
     private boolean firstFocusPlaced;
     private boolean swallowReturnKeyUp;
     private boolean swallowEnterKeyUp;
     /** The row each section's pane had selected when focus last left it, so entering it again returns there. */
     private final Map<String, Integer> paneSelection = new HashMap<>();
     String returnSearchSection;
+    /** The section Back just left for a phone's list, whose row takes the focus there. */
+    String leftSection;
     /** The query search showed last, which opening search again brings back with its results; empty once cleared. */
     String lastSearchQuery = "";
     private boolean changingQuery;
@@ -109,7 +113,7 @@ final class StreamSettingsNavigation {
         if (fragment instanceof StreamSettings.RootFragment) ((StreamSettings.RootFragment) fragment).applyFold();
     }
 
-    /** The section the right pane shows before one is picked: Essentials, the first row of the list across all form factors. */
+    /** The section the right pane shows before one is picked: Essentials, the first row of the list. */
     private String defaultSection() {
         return SettingsEssentials.SECTION;
     }
@@ -131,6 +135,7 @@ final class StreamSettingsNavigation {
         activity.section = StreamSettings.normalizeSection(activity.section);
         if (activity.twoPane && activity.section == null) {
             activity.section = defaultSection();
+            unpicked = true;
         }
         // A section behind More settings shows with its row: the fold is open while it does, and on a phone when Back
         // returns from it to the list.
@@ -245,7 +250,14 @@ final class StreamSettingsNavigation {
         if (row == null || row.getTop() < list.getListPaddingTop() || row.getBottom() > list.getHeight() - list.getListPaddingBottom()) {
             list.setSelection(position);
         } else {
-            list.setSelectionFromTop(position, row.getTop() - list.getListPaddingTop());
+            int top = row.getTop();
+            list.setSelectionFromTop(position, top - list.getListPaddingTop());
+            // A row bound again before the list's next layout (a new summary, the mark) makes the list forget where the row should
+            // stand, and a rail longer than its screen jumped to its end. Put back before anything is drawn.
+            androidx.core.view.OneShotPreDrawListener.add(list, () -> {
+                View now = list.getChildAt(position - list.getFirstVisiblePosition());
+                if (now != null && list.getSelectedItemPosition() == position && now.getTop() != top) list.scrollListBy(now.getTop() - top);
+            });
         }
     }
 
@@ -385,13 +397,13 @@ final class StreamSettingsNavigation {
         activity.searchView.setQuery(query, false);
         changingQuery = false;
         activity.searchView.clearFocus();
-        activity.searchView.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+        activity.ui.showSearch(!query.isEmpty());
         reloadSettings(false);
     }
 
     /**
-     * Shows the search field under the top app bar and focuses it; search stays out of the way until asked for. A search
-     * left for a section or by Back comes back as it was, its query and its results.
+     * Focuses the search field, which a phone shows only then. A search left for a section or by Back comes back as it was, its
+     * query and its results.
      */
     void openSearch() {
         if (activity.searchQuery.isEmpty() && !lastSearchQuery.isEmpty()) {
@@ -399,9 +411,8 @@ final class StreamSettingsNavigation {
             returnSearchSection = null;
             setSearchQuery(lastSearchQuery);
         }
-        activity.searchView.setVisibility(View.VISIBLE);
+        activity.ui.showSearch(true);
         activity.ui.updateNavigation();
-        activity.ui.linkListsToSearch();
         activity.searchView.setIconified(false);
         activity.searchView.requestFocus();
     }
@@ -409,6 +420,7 @@ final class StreamSettingsNavigation {
     void openSearchResult(String targetSection, String key) {
         activity.returnSearchQuery = activity.searchQuery;
         returnSearchSection = activity.section;
+        unpicked = false;
         // The right pane always shows a section; a result that lives in the list of sections (the presets) keeps the one it had.
         if (targetSection != null || !activity.twoPane) {
             activity.section = targetSection;
@@ -425,8 +437,13 @@ final class StreamSettingsNavigation {
     }
 
     void bindSearchView(SearchView searchView) {
-        searchView.setVisibility(activity.searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
+        activity.ui.showSearch(!activity.searchQuery.isEmpty());
         searchView.setIconifiedByDefault(false);
+        android.widget.TextView text = searchView.findViewById(androidx.appcompat.R.id.search_src_text);
+        android.content.res.ColorStateList ink = text.getTextColors(), hint = text.getHintTextColors();
+        androidx.core.widget.TextViewCompat.setTextAppearance(text, R.style.TextAppearance_Nightjar_Body);
+        text.setTextColor(ink);
+        text.setHintTextColor(hint);
         searchView.setQueryHint(activity.getString(R.string.settings_search_hint));
         searchView.setQuery(activity.searchQuery, false);
         searchView.clearFocus();
@@ -451,7 +468,10 @@ final class StreamSettingsNavigation {
             }
         });
         // Once the focus has moved: while it moves, the field still counts as holding it.
+        com.limelight.ui.GlassSurface field = activity.findViewById(R.id.settings_search_field);
         searchView.setOnQueryTextFocusChangeListener((view, focused) -> {
+            // The ring stands around the whole field, not around the text in it.
+            field.setFocusShown(focused);
             if (!focused) searchView.post(activity.ui::closeEmptySearch);
         });
     }
@@ -483,6 +503,7 @@ final class StreamSettingsNavigation {
     }
 
     void showSection(String newSection) {
+        if (!java.util.Objects.equals(newSection, activity.section)) unpicked = false;
         activity.section = newSection;
         if (activity.twoPane && !activity.searchQuery.isEmpty()) {
             // Picking a section ends the search; setSearchQuery shows the section.
@@ -495,11 +516,10 @@ final class StreamSettingsNavigation {
     }
 
     void navigateBack() {
-        if (activity.searchQuery.isEmpty() && activity.searchView.getVisibility() == View.VISIBLE) {
+        if (!activity.twoPane && activity.searchQuery.isEmpty() && activity.searchView.getVisibility() == View.VISIBLE) {
             activity.searchView.clearFocus();
-            activity.searchView.setVisibility(View.GONE);
+            activity.ui.showSearch(false);
             activity.ui.updateNavigation();
-            activity.ui.linkListsToSearch();
             // Back to what opened it. By touch this asks for nothing: the button takes no focus there.
             activity.findViewById(R.id.settings_search_button).requestFocus();
         } else if (!activity.searchQuery.isEmpty()) {
@@ -512,8 +532,9 @@ final class StreamSettingsNavigation {
             setSearchQuery(query);
         } else if (activity.twoPane && inContentPane(focusOwner())) {
             focusSectionList();
-        } else if (!activity.twoPane && !SettingsEssentials.SECTION.equals(activity.section)) {
-            showSection(activity.section == null ? SettingsEssentials.SECTION : null);
+        } else if (!activity.twoPane && activity.section != null) {
+            leftSection = activity.section;
+            showSection(null);
         } else {
             finishSettings();
         }
@@ -553,6 +574,7 @@ final class StreamSettingsNavigation {
 
     void saveInstanceState(Bundle outState, String stateSection, String stateMoreOpen) {
         outState.putString(stateSection, activity.section);
+        outState.putBoolean("unpicked", unpicked);
         outState.putString("search", activity.searchQuery);
         outState.putString("return_search", activity.returnSearchQuery);
         outState.putString("return_section", returnSearchSection);
@@ -595,7 +617,7 @@ final class StreamSettingsNavigation {
     }
 
     boolean handlePaneKeyAfterSuper(KeyEvent event) {
-        // Left (Right in RTL) from the content pane returns to the list; rows that use the key, such as a slider, ran first.
+        // Left (Right in RTL) from the content pane returns to the list. A slider moves in the dialog that OK opens.
         int towardList = activity.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ?
                 KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
         if (activity.twoPane && event.getKeyCode() == towardList) {

@@ -8,10 +8,11 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
 import android.widget.RadioGroup;
-import android.widget.TextView;
 import android.widget.Toast;
 
+import com.limelight.ui.GlassButton;
 import com.limelight.ui.NightjarActivity;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.MutableLiveData;
@@ -19,13 +20,12 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.limelight.ui.TopAppBar;
-import com.google.android.material.button.MaterialButton;
 import com.limelight.ui.NavigationDialogBuilder;
-import com.google.android.material.radiobutton.MaterialRadioButton;
 import com.limelight.R;
 import com.limelight.binding.video.GpuDriverStore;
 import com.limelight.binding.video.PyroWaveDecoderRenderer;
 import com.limelight.binding.video.VulkanRendererBridge;
+import com.limelight.ui.WrapRow;
 import com.limelight.utils.UiHelper;
 
 import java.io.IOException;
@@ -40,12 +40,6 @@ import java.util.concurrent.Executors;
  * stored in {@link GpuDriverStore}.
  */
 public class GpuDriverSettings extends NightjarActivity {
-    /** A TV lays out Settings' screens at {@link com.limelight.ui.AppTheme#TV_COMPACT_PERCENT} of the interface size. */
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private static final int IMPORT_DRIVER = 1;
     private DriverWork work;
     /** The choice or button that had focus before the last rebuild, until it has focus again. */
@@ -59,20 +53,11 @@ public class GpuDriverSettings extends NightjarActivity {
         setContentView(R.layout.activity_gpu_driver_settings);
         MaterialToolbar toolbar = TopAppBar.configure(this, R.id.gpu_driver_toolbar, getString(R.string.gpu_driver_title), 0);
         TopAppBar.setUpNavigation(toolbar, R.id.gpu_driver_back, view -> finish());
+        SubPage.place(this, toolbar, Runnable::run);
         work = new ViewModelProvider(this).get(DriverWork.class);
         work.busy.observe(this, ignored -> refresh());
         work.message.observe(this, ignored -> refresh());
         UiHelper.notifyNewRootView(this);
-        View root = findViewById(android.R.id.content);
-        View content = findViewById(R.id.gpu_driver_root);
-        root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (content.getLeft() != view.getPaddingLeft() || content.getTop() != view.getPaddingTop() ||
-                    content.getRight() != view.getWidth() - view.getPaddingRight() ||
-                    content.getBottom() != view.getHeight() - view.getPaddingBottom()) {
-                // AdaptiveLayout can change padding during layout, after the children were positioned.
-                content.post(content::requestLayout);
-            }
-        });
     }
 
     private void refresh() {
@@ -83,16 +68,16 @@ public class GpuDriverSettings extends NightjarActivity {
         View focused = content.findFocus();
         if (focused != null && focused.getTag(R.id.focus_key) != null) focusKey = (String) focused.getTag(R.id.focus_key);
         content.removeAllViews();
+        RowPage page = new RowPage(content);
         boolean busy = Boolean.TRUE.equals(work.busy.getValue());
         boolean supported = supportsDrivers();
-        addText(content, getString(supported ? R.string.gpu_driver_explanation : R.string.gpu_driver_unsupported));
+        page.text(getString(supported ? R.string.gpu_driver_explanation : R.string.gpu_driver_unsupported));
         GpuDriverStore.Driver selected = GpuDriverStore.selected(this);
         List<GpuDriverStore.Driver> drivers = GpuDriverStore.list(this);
-        RadioGroup choices = new RadioGroup(this);
-        content.addView(choices);
-        addChoice(choices, getString(R.string.gpu_driver_system), null, selected == null, !busy);
+        RadioGroup choices = page.radios(null);
+        addChoice(page, choices, getString(R.string.gpu_driver_system), null, selected == null, !busy);
         for (GpuDriverStore.Driver driver : drivers) {
-            addChoice(choices, driver.name, driver, selected != null && selected.id.equals(driver.id), supported && !busy);
+            addChoice(page, choices, driver.name, driver, selected != null && selected.id.equals(driver.id), supported && !busy);
         }
         choices.setOnCheckedChangeListener((group, id) -> {
             GpuDriverStore.Driver driver = (GpuDriverStore.Driver) group.findViewById(id).getTag();
@@ -102,17 +87,16 @@ public class GpuDriverSettings extends NightjarActivity {
                 return app.getString(PyroWaveDecoderRenderer.getReadinessSummary(app, false));
             });
         });
-        if (selected != null && !selected.description.isEmpty()) addText(content, selected.description);
+        if (selected != null && !selected.description.isEmpty()) page.text(selected.description);
         String message = busy ? null : work.message.getValue();
         String fallback = GpuDriverStore.usedFallback(this) ? getString(GpuDriverStore.fallbackSummary(this)) : null;
         // The check that just ran may already say why the driver failed.
-        if (fallback != null && (message == null || !message.contains(fallback))) addText(content, fallback);
-        if (busy) addText(content, getString(R.string.gpu_driver_working));
-        else if (message != null) addText(content, message);
+        if (fallback != null && (message == null || !message.contains(fallback))) page.text(fallback);
+        if (busy) page.text(getString(R.string.gpu_driver_working));
+        else if (message != null) page.text(message);
 
-        MaterialButton importButton = button(content, R.string.gpu_driver_import, com.google.android.material.R.attr.materialButtonStyle);
-        importButton.setEnabled(supported && !busy);
-        importButton.setOnClickListener(view -> {
+        WrapRow buttons = page.buttons();
+        GlassButton importButton = page.button(buttons, R.string.gpu_driver_import, true, () -> {
             try {
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
@@ -121,19 +105,24 @@ public class GpuDriverSettings extends NightjarActivity {
                 Toast.makeText(this, R.string.gpu_driver_no_picker, Toast.LENGTH_LONG).show();
             }
         });
-        MaterialButton removeButton = button(content, R.string.gpu_driver_remove, R.attr.nightjarButtonDestructiveStyle);
-        removeButton.setEnabled(!drivers.isEmpty() && !busy);
-        removeButton.setOnClickListener(view -> new NavigationDialogBuilder(this)
-                .setTitle(R.string.gpu_driver_remove)
-                .setItems(drivers.stream().map(driver -> driver.name).toArray(String[]::new), (dialog, index) -> {
-                    Context app = getApplicationContext();
-                    work.run(() -> {
-                        GpuDriverStore.remove(app, drivers.get(index));
-                        return app.getString(R.string.gpu_driver_removed);
-                    });
-                }).setNegativeButton(android.R.string.cancel, null).show());
+        importButton.setEnabled(supported && !busy);
+        RowPage.downTo(choices.getChildAt(choices.getChildCount() - 1), importButton);
+        // Without a driver there is nothing to remove.
+        if (!drivers.isEmpty()) {
+            GlassButton removeButton = page.button(buttons, R.string.gpu_driver_remove, false, () -> new NavigationDialogBuilder(this)
+                    .setTitle(R.string.gpu_driver_remove)
+                    .setItems(drivers.stream().map(driver -> driver.name).toArray(String[]::new), (dialog, index) -> {
+                        Context app = getApplicationContext();
+                        work.run(() -> {
+                            GpuDriverStore.remove(app, drivers.get(index));
+                            return app.getString(R.string.gpu_driver_removed);
+                        });
+                    }).setNegativeButton(android.R.string.cancel, null).show());
+            removeButton.setDanger();
+            removeButton.setEnabled(!busy);
+            removeButton.setTag(R.id.focus_key, "remove");
+        }
         importButton.setTag(R.id.focus_key, "import");
-        removeButton.setTag(R.id.focus_key, "remove");
         restoreFocus(content, busy);
         com.limelight.ui.SubPageFocus.apply(this, content);
     }
@@ -169,36 +158,11 @@ public class GpuDriverSettings extends NightjarActivity {
         return GpuDriverStore.isSupported();
     }
 
-    private void addChoice(RadioGroup group, String label, GpuDriverStore.Driver driver, boolean checked, boolean enabled) {
-        MaterialRadioButton radio = new MaterialRadioButton(this);
-        radio.setId(View.generateViewId());
-        radio.setText(label);
+    private void addChoice(RowPage page, RadioGroup group, String label, GpuDriverStore.Driver driver, boolean checked, boolean enabled) {
+        RadioButton radio = page.radio(group, label, checked);
         radio.setTag(driver);
         radio.setTag(R.id.focus_key, "choice:" + (driver == null ? "system" : driver.id));
         radio.setEnabled(enabled);
-        // Full width: the label wraps inside the gutter instead of being cut at a measured width, the focus outline
-        // spans the row like every other Settings row, and Up/Down on a remote move straight from row to row.
-        radio.setMinHeight(getResources().getDimensionPixelSize(R.dimen.touch_target));
-        int inset = getResources().getDimensionPixelSize(R.dimen.space_s);
-        radio.setPaddingRelative(radio.getPaddingStart(), inset, inset, inset);
-        group.addView(radio, new RadioGroup.LayoutParams(RadioGroup.LayoutParams.MATCH_PARENT, RadioGroup.LayoutParams.WRAP_CONTENT));
-        if (checked) group.check(radio.getId());
-    }
-
-    private void addText(LinearLayout content, String text) {
-        TextView view = new TextView(this);
-        view.setTextAppearance(this, R.style.TextAppearance_Nightjar_Body);
-        view.setText(text);
-        int padding = Math.round(12 * getResources().getDisplayMetrics().density);
-        view.setPadding(0, padding, 0, padding);
-        content.addView(view);
-    }
-
-    private MaterialButton button(LinearLayout content, int title, int styleAttr) {
-        MaterialButton button = new MaterialButton(this, null, styleAttr);
-        button.setText(title);
-        content.addView(button);
-        return button;
     }
 
     @Override

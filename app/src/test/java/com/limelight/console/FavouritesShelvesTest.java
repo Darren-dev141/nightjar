@@ -68,17 +68,17 @@ public class FavouritesShelvesTest {
     }
 
     @Test
-    public void theShelvesRunContinuePlayingThenFavouritesThenTheLibraryThenThePcs() throws Exception {
+    public void theShelvesRunContinuePlayingThenFavouritesThenTheLibrary() throws Exception {
         rig.recents.add(new com.limelight.nativeapi.RecentsStore.Recent("tower", "Tower", 11, "Portal", 10));
         rig.repository.setFavourite("tower", "Tower", 12, "Zelda", true);
         ConsoleHomeAdapter adapter = new ConsoleHomeAdapter(context, null, uuid -> null, recorder);
         adapter.submit(model());
 
-        assertEquals(4, adapter.rowCount());
+        // The PCs have a page of their own and the picker in the bar.
+        assertEquals(3, adapter.rowCount());
         assertEquals("shelf:continue", adapter.rowKey(0));
         assertEquals("shelf:favourites", adapter.rowKey(1));
         assertEquals("shelf:store:steam", adapter.rowKey(2));
-        assertEquals("shelf:hosts", adapter.rowKey(3));
         FrameLayout parent = new FrameLayout(context);
         ConsoleHomeAdapter.ShelfHolder second = adapter.onCreateViewHolder(parent, 0);
         adapter.onBindViewHolder(second, 1);
@@ -90,15 +90,29 @@ public class FavouritesShelvesTest {
     public void aShelfWithNoCardsIsLeftOutAndAGameIsAlwaysACover() throws Exception {
         ConsoleHomeAdapter adapter = new ConsoleHomeAdapter(context, null, uuid -> null, recorder);
         adapter.submit(model());
-        // No recents and no stars: the library and the PCs.
-        assertEquals(2, adapter.rowCount());
+        // No recents and no stars: the library alone.
+        assertEquals(1, adapter.rowCount());
         assertEquals("shelf:store:steam", adapter.rowKey(0));
         assertTrue(card(adapter, 0, 0).cover);
-        assertFalse(card(adapter, 1, 0).cover);
+    }
+
+    /** Without a single game the PCs are all there is to show. */
+    @Test
+    public void withoutAGameThePcsStandOnTheShelf() throws Exception {
+        rig.transport.reply("tower", "library", ok(library("empty")));
+        ConsoleHomeAdapter adapter = new ConsoleHomeAdapter(context, null, uuid -> null, recorder);
+        adapter.submit(model());
+        assertEquals(1, adapter.rowCount());
+        assertEquals("shelf:hosts", adapter.rowKey(0));
+        assertFalse(card(adapter, 0, 0).cover);
+        // A host card has no game menu; its long press opens the PC's options instead.
+        assertTrue(card(adapter, 0, 0).itemView.performLongClick());
+        assertTrue(recorder.menus.isEmpty());
+        assertEquals(1, recorder.hostOptions.size());
     }
 
     @Test
-    public void aLongPressOnAGameCardOpensItsMenuAndAHostCardOpensTheHostOptions() throws Exception {
+    public void aLongPressOnAGameCardOpensItsMenu() throws Exception {
         rig.repository.setFavourite("tower", "Tower", 12, "Zelda", true);
         ConsoleHomeAdapter adapter = new ConsoleHomeAdapter(context, null, uuid -> null, recorder);
         HomeModel model = model();
@@ -112,12 +126,6 @@ public class FavouritesShelvesTest {
         assertTrue(recorder.menus.get(0).favourite);
         assertTrue(card.itemView.getContentDescription().toString()
                 .endsWith(context.getString(R.string.console_favourite_description)));
-
-        // A host card has no game menu; its long press opens the PC's options instead.
-        RecyclerView.ViewHolder host = card(adapter, adapter.rowCount() - 1, 0);
-        assertTrue(host.itemView.performLongClick());
-        assertEquals(1, recorder.menus.size());
-        assertEquals(1, recorder.hostOptions.size());
     }
 
     @Test
@@ -185,8 +193,9 @@ public class FavouritesShelvesTest {
         String open = context.getString(R.string.console_hint_open);
         String options = context.getString(R.string.console_hint_options);
         String remote = HomeHints.line(context, com.limelight.ui.InputSource.REMOTE, 0, open, options).toString();
-        assertEquals(context.getString(R.string.console_hint_line, context.getString(R.string.console_hint_key_ok), open,
-                context.getString(R.string.console_hint_key_hold_ok), options), remote);
+        // A key and its word stay together where a line ends.
+        assertEquals(context.getString(R.string.console_hint_key_ok) + "\u00a0" + open + "    "
+                + context.getString(R.string.console_hint_key_hold_ok) + "\u00a0" + options, remote);
         assertFalse("a game's A opens its page; it does not play", remote.contains("Play"));
 
         String pad = HomeHints.line(context, com.limelight.ui.InputSource.PAD, 0, open, options).toString();
@@ -201,31 +210,24 @@ public class FavouritesShelvesTest {
     }
 
     @Test
-    public void theHintFollowsTheKeyThatWasPressedLast() throws Exception {
-        android.widget.LinearLayout hero = new android.widget.LinearLayout(context);
-        android.widget.TextView hints = new android.widget.TextView(context);
-        hints.setId(R.id.home_hero_hints);
-        hero.addView(hints);
-        HomeAmbience ambience = new HomeAmbience(context, null, hero, uuid -> null, () -> null, () -> true);
-        ambience.setInput(com.limelight.ui.InputSource.REMOTE, 0);
-        ConsoleHomeAdapter adapter = new ConsoleHomeAdapter(context, null, uuid -> null, recorder);
-        adapter.submit(model());
-        ambience.refresh(adapter.itemAt(new ConsoleHomeAdapter.Cursor(0, 0)));
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS);
-        assertTrue(hints.getText().toString().contains("OK"));
+    public void theHintFollowsTheKeyThatWasPressedLast() {
+        android.widget.TextView line = new android.widget.TextView(context);
+        HomeHints hints = new HomeHints(context, line, com.limelight.ui.InputSource.REMOTE);
+        hints.onFocus(HomeAmbience.goWord(context, true), context.getString(R.string.console_hint_options));
+        assertTrue(line.getText().toString().contains("OK"));
 
-        ambience.setInput(com.limelight.ui.InputSource.of(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
+        hints.onInput(com.limelight.ui.InputSource.of(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
                 android.view.KeyEvent.KEYCODE_BUTTON_A, 0, 0, 0, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD)), 0);
-        assertTrue(hints.getText().toString(), hints.getText().toString().contains("A\u00a0"));
+        assertTrue(line.getText().toString(), line.getText().toString().contains("A\u00a0"));
         // A pad's D-pad arrives as a joystick-source key; it must not flip the hints back to a remote's.
-        ambience.setInput(com.limelight.ui.InputSource.of(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
+        hints.onInput(com.limelight.ui.InputSource.of(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
                 android.view.KeyEvent.KEYCODE_DPAD_DOWN, 0, 0, 0, 0, 0, android.view.InputDevice.SOURCE_JOYSTICK)), 0);
-        assertTrue(hints.getText().toString(), hints.getText().toString().contains("A\u00a0"));
+        assertTrue(line.getText().toString(), line.getText().toString().contains("A\u00a0"));
     }
 
     /** A held key moves focus card to card with no tween: the new card is at its focus scale and the old at rest at once. */
     @Test
-    public void aHeldKeyPutsTheNewHomeCardStraightIntoFocusAndTheOldOneAtRest() throws Exception {
+    public void focusNeverResizesACoverAndAHeldKeyLeavesTheOldOneAtRest() throws Exception {
         ConsoleHomeAdapter adapter = new ConsoleHomeAdapter(context, null, uuid -> null, recorder);
         adapter.submit(model());
         assertTrue(adapter.cardCount(0) >= 2);
@@ -240,24 +242,17 @@ public class FavouritesShelvesTest {
                 android.view.View.MeasureSpec.makeMeasureSpec(800, android.view.View.MeasureSpec.EXACTLY));
         row.layout(0, 0, 1200, 800);
 
-        // A single press tweens: the card has not reached its scale when focus arrives.
-        float lift = androidx.core.content.res.ResourcesCompat.getFloat(context.getResources(), R.dimen.nj_focus_scale_cover_tv);
-        // The current design uses just the ring. Exercise the animation path with a positive scale as well.
-        assertEquals(1f, lift, 0f);
-        lift = 1.05f;
-        org.robolectric.util.ReflectionHelpers.setField(first.itemView, "focusScale", lift);
-        org.robolectric.util.ReflectionHelpers.setField(second.itemView, "focusScale", lift);
+        // The ring alone says where the focus is: no press, single or held, moves or resizes a cover.
         assertTrue(first.itemView.requestFocus());
-        assertTrue("a press animates", first.itemView.getScaleX() < lift);
-        com.limelight.ui.Springs.finish(first.itemView);
-        assertEquals(lift, first.itemView.getScaleX(), 0.001f);
-
+        assertEquals(1f, first.itemView.getScaleX(), 0f);
         // A held key: the key listener sees the repeat, then focus moves to the next card.
         first.itemView.dispatchKeyEvent(new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
                 android.view.KeyEvent.KEYCODE_DPAD_RIGHT, 1));
         assertTrue(second.itemView.requestFocus());
-        assertEquals("the new card is focused at once", lift, second.itemView.getScaleX(), 0.001f);
-        assertEquals("the old card is at rest at once", 1f, first.itemView.getScaleX(), 0.001f);
+        assertTrue("the new card is focused at once", second.itemView.isFocused());
+        assertFalse("the old card is at rest at once", first.itemView.isFocused());
+        assertEquals(1f, second.itemView.getScaleX(), 0f);
+        assertEquals(1f, first.itemView.getScaleX(), 0f);
     }
 
     @Test

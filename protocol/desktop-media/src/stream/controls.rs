@@ -1495,7 +1495,7 @@ impl Streaming {
         )
     }
 
-    /// Ctrl+Alt+Shift+H, or Shortcuts & help in the stream controls: the shortcut sheet opens over
+    /// Ctrl+Alt+Shift+H, or Help in the stream controls: the shortcut sheet opens over
     /// the stream (from the controls when they or the Session page are open), and the chord again
     /// closes it and the controls. It draws only while shown, like the controls.
     pub fn toggle_shortcut_sheet(&mut self, window: *mut SDL_Window, pads: &mut Gamepads) {

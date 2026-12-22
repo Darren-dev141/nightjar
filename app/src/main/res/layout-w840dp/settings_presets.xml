@@ -1,21 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Presets on Settings' rail: its name and, under it, the preset in use. Wrapping chips made it the rail's tallest row, and
-     the D-pad scrolled inside it instead of reaching Video (nightjar#7); these two fixed lines keep Up and Down at one row a
-     press. A value beside the title cut German's title to one letter. Select opens the preset list. -->
+<!-- Presets beside a wide page: its name and, under it, the preset in use. Two fixed lines keep Up and Down at one row a press: wrapping
+     chips made it the tallest row, and the D-pad scrolled inside it instead of reaching Video (nightjar#7). Select opens the list. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/settings_rail_row"
-    android:gravity="center_vertical" android:paddingStart="@dimen/space_m" android:paddingEnd="@dimen/space_m"
-    android:descendantFocusability="blocksDescendants" android:background="@drawable/settings_rail_row">
-    <ImageView android:layout_width="20dp" android:layout_height="20dp"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/settings_entry_height"
+    android:gravity="center_vertical" android:descendantFocusability="blocksDescendants" android:background="@drawable/settings_rail_row"
+    android:paddingStart="14dp" android:paddingEnd="@dimen/space_m" android:paddingTop="@dimen/space_xs" android:paddingBottom="@dimen/space_xs">
+    <ImageView android:layout_width="@dimen/settings_entry_icon" android:layout_height="@dimen/settings_entry_icon"
         android:layout_marginEnd="@dimen/space_m" android:src="@drawable/ic_speed"
         app:tint="@color/tv_rail_icon" android:duplicateParentState="true" android:importantForAccessibility="no" />
-    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-        android:orientation="vertical">
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:maxLines="1" android:ellipsize="end" android:text="@string/stream_presets"
-            android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurface" />
-        <TextView android:id="@+id/preset_value" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:maxLines="1" android:ellipsize="end"
-            android:textAppearance="@style/TextAppearance.Nightjar.Supporting" android:textColor="?attr/colorOnSurfaceVariant" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:duplicateParentState="true"
+            android:text="@string/stream_presets" android:textAppearance="@style/TextAppearance.Nightjar.Label" android:textColor="@color/tv_rail_title" />
+        <TextView android:id="@+id/preset_value" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+            android:textAppearance="@style/TextAppearance.Nightjar.Caption" android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 </LinearLayout>

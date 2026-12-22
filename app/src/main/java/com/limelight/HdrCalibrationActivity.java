@@ -506,7 +506,7 @@ public class HdrCalibrationActivity extends AppCompatActivity {
                 | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
         input.setSingleLine(true);
         input.setText(initialValue);
-        parent.addView(input);
+        com.limelight.ui.FieldLook.add(parent, input);
         return input;
     }
 

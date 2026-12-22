@@ -343,7 +343,7 @@ public class PinLockActivity extends NightjarActivity {
         if (ready != confirmReady) {
             confirmReady = ready;
             MaterialButton confirm = keys[11];
-            confirm.setBackgroundResource(ready ? R.drawable.dialog_button_moon : R.drawable.dialog_button_control);
+            confirm.setBackgroundResource(ready ? R.drawable.button_moon : R.drawable.button_control);
             confirm.setIconTint(android.content.res.ColorStateList.valueOf(ready
                     ? androidx.core.content.ContextCompat.getColor(this, R.color.nj_color_on_moon)
                     : MaterialColors.getColor(confirm, com.google.android.material.R.attr.colorOnSurface)));

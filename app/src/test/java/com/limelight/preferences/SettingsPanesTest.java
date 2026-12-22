@@ -2,6 +2,7 @@ package com.limelight.preferences;
 
 import android.app.Application;
 import android.preference.Preference;
+import android.preference.PreferenceManager;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.ListView;
@@ -91,12 +92,23 @@ public class SettingsPanesTest {
         return false;
     }
 
+    /** One pane starts on the list of sections. */
+    private static void assertShowsTheList(StreamSettings screen) {
+        assertTrue("the list of sections", screen.getFragmentManager().findFragmentById(R.id.stream_settings) instanceof StreamSettings.RootFragment);
+        assertNull(screen.section);
+        assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
+    }
+
     @Test
     public void aPhoneKeepsOnePane() {
         ActivityController<StreamSettings> controller = open();
         try {
-            assertNull(controller.get().findViewById(R.id.settings_sections));
-            assertEquals("essentials", shownSection(controller.get()));
+            StreamSettings screen = controller.get();
+            assertNull(screen.findViewById(R.id.settings_sections));
+            assertShowsTheList(screen);
+            screen.showSection("essentials");
+            settle(screen);
+            assertEquals("a section takes the list's place", "essentials", shownSection(screen));
         } finally { controller.pause().stop().destroy(); }
     }
 
@@ -116,8 +128,8 @@ public class SettingsPanesTest {
                     instanceof StreamSettings.RootFragment);
             assertEquals("essentials", shownSection(screen));
             assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
-            assertNull("the selected tab names the page", ((com.google.android.material.appbar.MaterialToolbar)
-                    screen.findViewById(R.id.settings_toolbar)).getTitle());
+            assertEquals("the page is headed by the section it shows", screen.getString(R.string.settings_essentials),
+                    ((android.widget.TextView) screen.findViewById(R.id.settings_title)).getText().toString());
             assertEquals(View.VISIBLE, screen.findViewById(R.id.shell_bar).getVisibility());
             ListView list = sections(screen);
             assertTrue("the section on the right is marked on the left", list.isItemChecked(row(list, "essentials")));
@@ -134,6 +146,18 @@ public class SettingsPanesTest {
             assertTrue("first focus is on content, not the toolbar", list.hasFocus());
             assertTrue("Essentials is marked on the left", list.isItemChecked(row(list, "essentials")));
             assertFalse(content(screen).hasFocus());
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    /** The search over the sections is the first thing on the page, but what a remote starts on is a section. */
+    @Test @Config(qualifiers = TV)
+    public void theWindowsOwnFirstFocusIsASectionAndNotTheSearch() {
+        ActivityController<StreamSettings> controller = open();
+        try {
+            StreamSettings screen = controller.get();
+            screen.getWindow().getDecorView().clearFocus();
+            assertTrue(screen.getWindow().getDecorView().restoreDefaultFocus());
+            assertTrue(sections(screen).hasFocus());
         } finally { controller.pause().stop().destroy(); }
     }
 
@@ -279,7 +303,8 @@ public class SettingsPanesTest {
                 if (summary != null) assertEquals(Integer.MAX_VALUE, summary.getMaxLines());
             }
             View row = screen.getLayoutInflater().inflate(R.layout.settings_section, list, false);
-            assertEquals(Math.round(56 * screen.getResources().getDisplayMetrics().density), row.getMinimumHeight());
+            assertEquals(screen.getResources().getDimensionPixelSize(R.dimen.settings_entry_height), row.getMinimumHeight());
+            assertTrue(row.getMinimumHeight() >= screen.getResources().getDimensionPixelSize(R.dimen.touch_target));
         } finally { controller.pause().stop().destroy(); }
     }
 
@@ -305,11 +330,10 @@ public class SettingsPanesTest {
     }
 
     @Test @Config(qualifiers = WIDE)
-    public void theCapsuleSearchOpensAndResultsFillTheRightPane() {
+    public void theSearchOverTheSectionsIsAlwaysThereAndResultsFillTheRightPane() {
         ActivityController<StreamSettings> controller = open();
         try {
             StreamSettings screen = controller.get();
-            assertTrue(screen.findViewById(R.id.settings_search_button).performClick());
             SearchView view = screen.findViewById(R.id.settings_search);
             assertEquals(View.VISIBLE, view.getVisibility());
             view.setQuery("bitrate", false);
@@ -322,10 +346,25 @@ public class SettingsPanesTest {
             android.preference.PreferenceScreen results0 = ((StreamSettings.SettingsFragment) results).getPreferenceScreen();
             Preference result = firstLeaf(results0);
             assertNotNull(result);
+            // The slider has no row while the bitrate is automatic (SettingRules.bitrateShown): the switch leads to it.
+            assertEquals("the switch that is on", "search_result_" + StreamSettings.AUTOMATIC_BITRATE_KEY, result.getKey());
+            assertNull(results0.findPreference("search_result_seekbar_bitrate_kbps"));
             result.getOnPreferenceClickListener().onPreferenceClick(result);
             settle(screen);
-            assertEquals("simple", shownSection(screen));
+            assertEquals("video", shownSection(screen));
             assertEquals("", view.getQuery().toString());
+
+            PreferenceManager.getDefaultSharedPreferences(screen).edit()
+                    .putBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, true).commit();
+            screen.showSection("audio");
+            settle(screen);
+            view.setQuery("bitrate", false);
+            settle(screen);
+            result = firstLeaf(((StreamSettings.SettingsFragment) screen.getFragmentManager()
+                    .findFragmentById(R.id.stream_settings)).getPreferenceScreen());
+            assertNotNull(result);
+            assertEquals("with a bitrate of one's own the setting of that name comes first",
+                    "search_result_seekbar_bitrate_kbps", result.getKey());
         } finally { controller.pause().stop().destroy(); }
     }
 
@@ -447,7 +486,7 @@ public class SettingsPanesTest {
     }
 
     @Test @Config(qualifiers = WIDE)
-    public void narrowingTheScreenKeepsEssentialsWhenNoSectionWasPicked() {
+    public void narrowingTheScreenShowsTheListWhenNoSectionWasPicked() {
         ActivityController<StreamSettings> wide = open();
         assertEquals("essentials", shownSection(wide.get()));
         ActivityController<StreamSettings> phone = restore(PHONE, save(wide));
@@ -455,8 +494,7 @@ public class SettingsPanesTest {
             StreamSettings screen = phone.get();
             assertNull("one pane", screen.findViewById(R.id.settings_sections));
             assertNull("the pane of the wide layout is gone", screen.getFragmentManager().findFragmentById(R.id.settings_sections));
-            assertEquals("essentials", shownSection(screen));
-            assertEquals(screen.getString(R.string.settings), screen.getTitle().toString());
+            assertShowsTheList(screen);
         } finally { phone.pause().stop().destroy(); }
     }
 
@@ -529,13 +567,12 @@ public class SettingsPanesTest {
             result.getOnPreferenceClickListener().onPreferenceClick(result);
             settle(screen);
             assertEquals("", view.getQuery().toString());
-            assertEquals("simple", shownSection(screen));
+            assertEquals("video", shownSection(screen));
             screen.getOnBackPressedDispatcher().onBackPressed();
             settle(screen);
             assertEquals("the query is back", "bitrate", view.getQuery().toString());
             assertEquals("the results are showing", screen.getString(R.string.settings_search_results),
-                    ((com.google.android.material.appbar.MaterialToolbar) screen.findViewById(R.id.settings_toolbar))
-                            .getTitle().toString());
+                    screen.getTitle().toString());
             screen.getOnBackPressedDispatcher().onBackPressed();
             settle(screen);
             assertEquals("the section it came from", "audio", shownSection(screen));
@@ -609,5 +646,42 @@ public class SettingsPanesTest {
             }
         }
         return null;
+    }
+
+    /** Left is the way back from every row: on a slider's it changed the bitrate instead, and stored it. OK opens the slider. */
+    @Test @Config(qualifiers = TV)
+    public void leftOnASlidersRowGoesBackToTheSectionsAndChangesNothing() {
+        ActivityController<StreamSettings> controller = open();
+        try {
+            StreamSettings screen = controller.get();
+            android.content.SharedPreferences stored = android.preference.PreferenceManager.getDefaultSharedPreferences(screen);
+            // The slider has a row only with a bitrate of one's own.
+            stored.edit().putBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, true).commit();
+            ListView list = sections(screen);
+            list.setSelection(row(list, "video"));
+            settle(screen);
+            key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
+            settle(screen);
+            ListView pane = content(screen);
+            pane.setSelection(row(pane, "seekbar_bitrate_kbps"));
+            settle(screen);
+            assertTrue("on the slider", pane.getSelectedItem() instanceof SeekBarPreference);
+            Object before = stored.getAll().get("seekbar_bitrate_kbps");
+            org.robolectric.shadows.ShadowDialog.reset();
+            key(screen, KeyEvent.KEYCODE_DPAD_LEFT);
+            settle(screen);
+            assertTrue("Left returns to the sections", sections(screen).hasFocus());
+            assertEquals("and moves nothing", before, stored.getAll().get("seekbar_bitrate_kbps"));
+
+            key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
+            settle(screen);
+            assertTrue(content(screen).getSelectedItem() instanceof SeekBarPreference);
+            key(screen, KeyEvent.KEYCODE_DPAD_CENTER);
+            settle(screen);
+            android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertNotNull("OK opens the slider", dialog);
+            assertTrue(dialog.isShowing());
+            dialog.dismiss();
+        } finally { controller.pause().stop().destroy(); }
     }
 }

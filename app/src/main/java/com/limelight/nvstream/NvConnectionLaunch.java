@@ -318,11 +318,14 @@ final class NvConnectionLaunch {
         }
     }
 
-    /** Watches a launch or resume for the PC's question to the person playing; nothing without the native API. */
+    /** Watches a launch or resume for what the PC waits for before it answers; nothing without the native API. */
     private static JoinWait joinWait(NvConnection conn, ConnectionContext context) {
         NativeApiClient client = conn == null ? null : conn.nativeApiClient();
-        return JoinWait.watch(client == null ? null : client::guests, () -> {
+        if (client == null) return JoinWait.watch(null, null, null, null, 0, 0);
+        return JoinWait.watch(client::guests, client::session, () -> {
             if (!conn.stopRequested) context.connListener.joinWaiting();
+        }, () -> {
+            if (!conn.stopRequested) context.connListener.steamAccountWaiting();
         }, JoinWait.FIRST_READ_MS, NativeGuests.POLL_MS);
     }
 

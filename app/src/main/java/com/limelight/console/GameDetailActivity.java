@@ -1,15 +1,15 @@
 package com.limelight.console;
 
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.view.View;
-import android.view.ViewGroup;
 
 import androidx.annotation.VisibleForTesting;
 
+import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.computers.Away;
 import com.limelight.computers.GameAction;
@@ -22,10 +22,15 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.wol.WakeOnLanSender;
+import com.limelight.ui.InputSource;
 import com.limelight.ui.NightjarActivity;
+import com.limelight.ui.ShellBar;
+import com.limelight.utils.FrontendSync;
 import com.limelight.utils.LaunchSource;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
+
+import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.Collections;
@@ -97,7 +102,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     private NvApp wakeGame;
     private GameAction wakeTarget;
     Auto auto = Auto.OFF;
-    /** The way the device was held when the page was laid out: upright it is the sheet, sideways the hero grown to a page. */
+    /** The way the device was held when the page was laid out. */
     private int laidOutFor;
     /** The way it is held now, as the system last said: this screen's resources keep the configuration they were made with. */
     private int heldNow;
@@ -112,8 +117,10 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     boolean favouriteCache;
     /** An Update now is on its way to the PC. */
     private boolean askingUpdate;
-    /** Counts toggles, so a read that began before one cannot undo it. */
-    private int favouriteVersion;
+    /** Whether this device hides the game, as last read or chosen. */
+    boolean hiddenCache;
+    /** Count toggles, so a read that began before one cannot undo it. */
+    private int favouriteVersion, hiddenVersion;
     /** Host control as last read; a host that did not answer counts as without. */
     private volatile boolean controlCache;
     /** The PC's classic list, as last saved, has this id: a tile its native library does not list. */
@@ -123,7 +130,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     private final Runnable stopWaiting = () -> feed.stopWaiting();
 
     /** The page of {@code game} for a link to it. */
-    public static Intent fromLink(android.content.Context context, ComputerDetails pc, NvApp game) {
+    public static Intent fromLink(Context context, ComputerDetails pc, NvApp game) {
         return new Intent(context, GameDetailActivity.class)
                 .putExtra(EXTRA_HOST_UUID, pc.uuid)
                 .putExtra(EXTRA_HOST_NAME, pc.displayName())
@@ -221,7 +228,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         heldNow = laidOutFor;
         setContentView(R.layout.activity_game_detail);
         UiHelper.notifyNewRootView(this);
-        views.bind(hostUuid, appId, titleExtra, hostNameExtra, this::onEnd, this::onFavourite, this::onUpdate);
+        ShellBar.install(this, ShellBar.Destination.HOME);
+        views.bind(this::onEnd, this::onFavourite, this::onUpdate);
 
         feed = new HostFeed(this, this);
         feed.bind();
@@ -235,13 +243,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     }
 
     @VisibleForTesting
-    void bindFactsForTest(org.json.JSONObject facts) {
+    void bindFactsForTest(JSONObject facts) {
         views.applyFacts(facts);
-    }
-
-    @VisibleForTesting
-    com.limelight.ui.HeroStageView heroStageForTest() {
-        return views.heroStage();
     }
 
     @Override
@@ -250,17 +253,16 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         if (quiet()) {
             getIntent().removeExtra(EXTRA_QUIET);
             loadedSignature = null;
+            views.refreshPicture();
             scheduleReload();
         }
-        views.holdHeader();
+        views.onInteraction();
     }
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
         if (tooSoon(event.getDownTime())) return true;
-        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
-            views.onInput(com.limelight.ui.InputSource.of(event), 0);
-        }
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) remember(InputSource.of(event), 0);
         return super.dispatchTouchEvent(event);
     }
 
@@ -268,21 +270,22 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     public boolean dispatchKeyEvent(android.view.KeyEvent event) {
         // Back always works.
         if (event.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK && tooSoon(event.getDownTime())) return true;
-        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-            views.onInput(com.limelight.ui.InputSource.of(event), com.limelight.ui.InputSource.vendorOf(event));
-        }
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) remember(InputSource.of(event), InputSource.vendorOf(event));
+        if (views.onKeyEvent(event)) return true;
         return super.dispatchKeyEvent(event);
     }
 
     @Override
     public boolean dispatchGenericMotionEvent(android.view.MotionEvent event) {
-        com.limelight.ui.InputSource source = com.limelight.ui.InputSource.of(event);
-        if (source != null) {
-            int vendor = source == com.limelight.ui.InputSource.PAD && event.getDevice() != null
-                    ? event.getDevice().getVendorId() : 0;
-            views.onInput(source, vendor);
-        }
+        remember(InputSource.of(event), event.getDevice() == null ? 0 : event.getDevice().getVendorId());
         return super.dispatchGenericMotionEvent(event);
+    }
+
+    /** The keys' line names the keys of what is in the hand, and the next page starts with it. */
+    private void remember(InputSource source, int vendor) {
+        if (source == null || hostUuid == null) return;
+        InputSource.remember(source);
+        views.onInput(source, vendor);
     }
 
     /** Why Play cannot start the game on this page. */
@@ -330,10 +333,10 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     }
 
     /**
-     * The page has a layout for each way of holding the device and handles the turn itself, so it is laid out again for
-     * the new one. A turn that changes the form did that already; this is the turn that does not, a window under 600 dp
-     * wide on its side, which is a phone's form either way. A start or a wake under way keeps the page as it is
-     * ({@link #holdsForm}); it asks again when that ends, with each drawing of the page and on a resume.
+     * The page is laid out from the window's size and handles the turn itself, so it is laid out again for the new one. A
+     * turn that changes the form did that already; this is the turn that does not, a window under 600 dp wide on its side,
+     * which is a phone's form either way. A start or a wake under way keeps the page as it is ({@link #holdsForm}); it
+     * asks again when that ends, with each drawing of the page and on a resume.
      */
     private void followTurn() {
         int now = heldNow;
@@ -344,7 +347,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
 
     @Override
     protected void onDestroy() {
-        views.dismissDialogs();
+        views.destroy();
         com.limelight.utils.Dialog.closeDialogs(this);
         handler.removeCallbacksAndMessages(null);
         if (feed != null) {
@@ -359,7 +362,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
 
     @Override
     public void onCheckChanged() {
-        if (model != null && currentHost() != null) views.renderPlay(model);
+        if (model != null && currentHost() != null) views.renderCheck(model);
     }
 
     @Override
@@ -400,6 +403,13 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         reloadNow();
     }
 
+    /** On the worker: this reads the app's certificate and key, which takes a slow device a while. */
+    private ConsoleRepository openRepository(String uniqueId) {
+        ConsoleRepository open = repository;
+        if (open == null) repository = open = createRepository(uniqueId);
+        return open;
+    }
+
     private void reloadNow() {
         if (!shown || isFinishing() || isDestroyed()) {
             return;
@@ -409,20 +419,13 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         if (uniqueId == null || current == null) {
             return;
         }
-        if (repository == null) {
-            repository = createRepository(uniqueId);
-            // As wide as the cover is laid out: the sideways page's is larger than the portrait page's.
-            View cover = findViewById(R.id.detail_poster);
-            float coverWidth = cover != null && cover.getLayoutParams().width > 0 ? cover.getLayoutParams().width
-                    : getResources().getDimension(R.dimen.detail_cover_width);
-            covers = new CoverLoaders(this, uniqueId, Math.round(coverWidth / getResources().getDisplayMetrics().density));
-            if (views.hasBackdrop()) {
-                covers.setArtListener(app -> {
-                    if (app.getAppId() == appId) views.askBackdrop();
-                });
-            }
+        if (covers == null) {
+            covers = new CoverLoaders(this, uniqueId, ConsoleHomeActivity.COVER_WIDTH_DP);
+            covers.setArtListener(app -> {
+                if (app.getAppId() == appId) views.refreshPicture();
+            });
+            views.refreshPicture();
         }
-        final ConsoleRepository repo = repository;
         final ComputerDetails computer = new ComputerDetails(current);
         drawn.set(drawnFrom(current), feed.checking(hostUuid));
         final String signature = ConsoleHomeActivity.signature(Collections.singletonList(computer));
@@ -430,7 +433,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         final boolean refresh = !quiet() && (!signature.equals(loadedSignature) || (auto == Auto.GOING && !modelLive));
         loadedSignature = signature;
         final int mine = ++generation;
-        final int starVersion = favouriteVersion;
+        final int starVersion = favouriteVersion, hideVersion = hiddenVersion;
         final boolean online = computer.state == ComputerDetails.State.ONLINE;
         final boolean nativeHost = computer.caps.has(HostCapabilities.Feature.NATIVE_API);
         if (refresh) {
@@ -438,13 +441,14 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         }
         worker.execute(() -> {
             try {
+                ConsoleRepository repo = openRepository(uniqueId);
                 ConsoleSnapshot snapshot = repo.cached(Collections.singletonList(computer));
                 // Read here, after the saved library says which id the host gives the game, and in this task:
                 // a toggle made meanwhile bumps the version and the stale answer is dropped.
                 Boolean starred = repo.isFavourite(hostUuid, keyIn(snapshot), appId);
                 boolean control = false;
                 if (refresh) {
-                    show(mine, computer, online, nativeHost, snapshot, false, false, false, starVersion, starred);
+                    show(mine, computer, online, nativeHost, snapshot, false, false, false, starVersion, starred, hideVersion);
                     snapshot = repo.refresh(Collections.singletonList(computer));
                     NativeCapabilities capabilities = online ? repo.capabilities(computer) : null;
                     control = capabilities != null && capabilities.hostControl;
@@ -453,7 +457,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
                 } else {
                     control = controlCache;
                 }
-                show(mine, computer, online, nativeHost, snapshot, control, true, refresh, starVersion, starred);
+                show(mine, computer, online, nativeHost, snapshot, control, true, refresh, starVersion, starred, hideVersion);
                 if (refresh) {
                     redrawAtNextPoll(mine);
                 }
@@ -462,9 +466,9 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
                 clearLoadedSignature(mine);
                 redrawAtNextPoll(mine);
             } catch (RuntimeException e) {
-                com.limelight.LimeLog.warning("Game detail could not load: " + e);
+                LimeLog.warning("Game detail could not load: " + e);
                 clearLoadedSignature(mine);
-                show(mine, computer, online, nativeHost, ConsoleSnapshot.empty(), false, true, false, starVersion, null);
+                show(mine, computer, online, nativeHost, ConsoleSnapshot.empty(), false, true, false, starVersion, null, hideVersion);
                 redrawAtNextPoll(mine);
             }
         });
@@ -508,7 +512,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     }
 
     private void show(int mine, ComputerDetails computer, boolean online, boolean nativeHost, ConsoleSnapshot snapshot,
-                      boolean control, boolean done, boolean live, int starVersion, Boolean starred) {
+                      boolean control, boolean done, boolean live, int starVersion, Boolean starred, int hideVersion) {
         GameDetailModel next = modelOf(snapshot, computer, online, nativeHost, control);
         String listed = next.source == null ? ""
                 : new com.limelight.nativeapi.CachedAppListSource(getCacheDir()).uuidOf(computer, next.source.installId, next.appId);
@@ -525,6 +529,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
             if (starred != null && starVersion == favouriteVersion) {
                 favouriteCache = starred;
             }
+            if (hideVersion == hiddenVersion) hiddenCache = next.source != null && next.source.hidden;
             render(next, computer);
             actOnHomeWake();
             if (done) {
@@ -557,11 +562,25 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     }
 
     static boolean offersQuitOnLeave(GameDetailModel m, ComputerDetails computer) {
-        return GameDetailView.offersQuitOnLeave(m, computer);
+        return GameDetailRows.offersQuitOnLeave(m, computer);
     }
 
-    static CharSequence chipsDescription(ViewGroup chips) {
-        return GameDetailView.chipsDescription(chips);
+    /** With more than one PC the page says which one this copy of the game is on. */
+    boolean severalPcs() {
+        return feed.hosts().size() > 1;
+    }
+
+    /** What IGDB knows of {@code game}, kept on disk or looked up; {@code show} runs on the main thread, or never. The debug demo has its own. */
+    protected void lookUpFacts(GameInfo.Game game, Consumer<JSONObject> show) {
+        if (!GameInfo.factsWanted(this)) return;
+        GameInfo info = GameInfo.get(this);
+        Thread thread = new Thread(() -> {
+            JSONObject kept = info.cachedFacts(game);
+            if (kept != null) runOnUiThread(() -> show.accept(kept));
+            else info.facts(game, show);
+        }, "game-info-facts");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     /** The PC is away and Wake-on-LAN is enabled with a usable address. */
@@ -758,6 +777,32 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         String starHost = model.hostName;
         String starKey = model.source != null ? model.source.stableId() : "";
         worker.execute(() -> repo.setFavourite(hostUuid, starHost, starKey, appId, starTitle, starred));
+    }
+
+    /** Hides the game on this device or shows it again, on every PC that has it: Home shows them as one game. */
+    void setHidden(boolean hide) {
+        ConsoleRepository repo = repository;
+        ConsoleSnapshot.Source source = model == null ? null : model.source;
+        if (source == null || repo == null) return;
+        hiddenCache = hide;
+        hiddenVersion++;
+        views.renderHidden(hide);
+        List<ComputerDetails> hosts = feed.hosts();
+        worker.execute(() -> {
+            List<ConsoleSnapshot.Source> copies = Collections.singletonList(source);
+            try {
+                copies = HomeModel.of(repo.cached(hosts), Collections.emptySet()).copiesOf(source);
+                repo.setHidden(copies, hide);
+            } catch (RuntimeException e) {
+                LimeLog.warning("The game's page could not hide it: " + e);
+            }
+            List<ConsoleSnapshot.Source> changed = copies;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                for (ConsoleSnapshot.Source copy : changed) FrontendSync.appListChanged(this, feed.host(copy.hostUuid));
+                scheduleReload();
+            });
+        });
     }
 
     ComputerDetails currentHost() {

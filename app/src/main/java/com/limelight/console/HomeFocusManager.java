@@ -2,21 +2,17 @@ package com.limelight.console;
 
 import android.app.Activity;
 import android.content.res.Configuration;
-import android.graphics.drawable.ColorDrawable;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.ViewParent;
 
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
-import com.limelight.ui.AppTheme;
-import com.limelight.ui.BackdropView;
 import com.limelight.ui.InputSource;
 import com.limelight.ui.Motion;
+import com.limelight.ui.PageMetrics;
 import com.limelight.ui.ShellBar;
 import com.limelight.ui.StreamMenuHint;
 
@@ -65,38 +61,27 @@ final class HomeFocusManager {
         lastWidthPx = 0;
     }
 
-    /** Headers take the whole row; wide cards take two columns, or the whole row when it has at most three (and pair up on TV). */
-    static int spanOf(int viewType, int columns, boolean television) {
+    /** A cover takes one column; the stage, headings and lines the whole row; a PC half of it, or all of a narrow one. */
+    static int spanOf(int viewType, int columns) {
         switch (viewType) {
-            case ConsoleHomeListAdapter.HEADER:
-            case ConsoleHomeListAdapter.LIST_GAME:
-                return columns;
             case ConsoleHomeListAdapter.COVER_GAME:
                 return 1;
+            case ConsoleHomeListAdapter.HOST:
+                return columns <= 3 ? columns : Math.max(2, columns / 2);
             default:
-                if (columns <= 3) return columns;
-                return television ? Math.max(2, columns / 2) : 2;
+                return columns;
         }
     }
 
-    /** Columns for a list this wide at the chosen size: about 130 dp each at medium, even from four on. */
-    static int columnsFor(int widthDp, HomeView.Size size) {
-        int columns = Math.max(2, widthDp / Math.round(130 * size.scale));
-        return columns >= 4 && columns % 2 == 1 ? columns - 1 : columns;
+    /** As many columns as come closest to a shelf's covers at the chosen size, at least two. A cover fills its column. */
+    static int columnsFor(int contentPx, int cardPx) {
+        return Math.max(2, Math.round((float) contentPx / Math.max(1, cardPx)));
     }
 
-    /** TV posters across a grid this wide: as many as fit at the shelves' width times the size, at least two. */
-    static int tvColumnsFor(int contentPx, int cardPx) {
-        int columns = Math.max(2, contentPx / Math.max(1, cardPx));
-        // Even from four on, as on a tablet, so wide cards and PCs fill their rows.
-        return columns >= 4 && columns % 2 == 1 ? columns - 1 : columns;
-    }
-
-    /** Wires Home's in-page search and search buttons, falling back to All games when the layout has no field. */
+    /** Wires the frame's Search to the search on this page. */
     HomeSearch setUpSearch(androidx.activity.ComponentActivity activity, ShelfAdapter.Env searchEnv,
-                           java.util.function.Supplier<HomeModel> model, HomeDestinations destinations, Runnable openAllGames) {
-        HomeSearch search = HomeSearch.of(activity, searchEnv, model, () -> {
-            destinations.tabs().setVisibility(View.GONE);
+                           java.util.function.Supplier<HomeModel> model, HomeDestinations destinations) {
+        HomeSearch search = new HomeSearch(activity, searchEnv, model, () -> {
             View empty = activity.findViewById(R.id.console_empty);
             if (empty.getVisibility() == View.VISIBLE) empty.setVisibility(View.INVISIBLE);
             if (host.hints() != null) host.hints().onFocus(null, null);
@@ -107,19 +92,13 @@ final class HomeFocusManager {
                 empty.setVisibility(View.VISIBLE);
                 host.list().setVisibility(View.INVISIBLE);
             }
-            host.chrome().placeDestinations();
             host.chrome().fitSetupCard();
-            if (host.chrome().form() == com.limelight.ui.GlassForm.PHONE) {
-                activity.findViewById(R.id.home_bottom_row).setVisibility(View.VISIBLE);
-            }
         });
         host.chrome().setSearch(search);
-        View.OnClickListener open = v -> {
+        activity.findViewById(R.id.home_search).setOnClickListener(v -> {
             destinations.searchGames();
-            if (search != null) search.open(v);
-            else openAllGames.run();
-        };
-        activity.findViewById(R.id.home_search).setOnClickListener(open);
+            search.open(v);
+        });
         return search;
     }
 
@@ -135,28 +114,54 @@ final class HomeFocusManager {
         grid.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
             @Override
             public int getSpanSize(int position) {
-                return ConsoleHomeActivity.spanOf(host.adapter().viewTypeAt(position), columns, host.isTelevision());
+                return spanOf(host.adapter().viewTypeAt(position), columns);
             }
         });
         host.setGrid(grid);
         list.setLayoutManager(grid);
         list.setItemAnimator(null);
-        list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            fitColumns(r - l);
-            ConsoleHomeListAdapter.fadeHeaders(list);
-        });
-        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(RecyclerView view, int dx, int dy) {
-                ConsoleHomeListAdapter.fadeHeaders(view);
-            }
-        });
-        ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(
-                activity, null, host.feed()::host, listener, host.isTelevision());
+        list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitColumns(r - l));
+        ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(activity, null, host.feed()::host, listener);
         adapter.setListLayout(host.view().layout == HomeView.Layout.LIST);
-        adapter.setPcInFooter(com.limelight.ui.GlassForm.of(activity) == com.limelight.ui.GlassForm.PHONE);
+        adapter.setWithStage(!host.isTelevision());
         host.setAdapter(adapter);
         list.setAdapter(adapter);
+    }
+
+    /** Where the stage stands behind the frame's bar. It spans the window, also in a list that keeps its sides free. */
+    void placeStage(int left, int windowTop, int right, int barFoot, int listLeft, int listRight) {
+        if (host.shelves() != null) {
+            // A TV's shelves have a list of their own under the stage: nothing covers its top.
+            host.shelves().placeStage(left, windowTop, right, host.isTelevision() ? 0 : barFoot);
+            return;
+        }
+        host.adapter().placeStage(left, windowTop, right, barFoot, listLeft, listRight);
+        ((HomeGridLayoutManager) host.grid()).setBarFoot(host.isTelevision() ? 0 : barFoot);
+    }
+
+    /** A PC is being asked or has answered: the stage's button says so, with the same games on the page. */
+    void refreshStage() {
+        if (host.shelves() != null && host.shelves().heroItem() != null) host.shelves().notifyItemChanged(0);
+        else if (host.adapter() != null && host.adapter().heroItem() != null) host.adapter().notifyItemChanged(0);
+        else if (host.ambience() != null) host.ambience().refresh();
+    }
+
+    /** A cover that was still loading has arrived: the stage's may be the one. */
+    void onArt(com.limelight.nvstream.http.NvApp app) {
+        if (host.ambience() != null) host.ambience().onArt(app);
+        if (host.shelves() != null) host.shelves().onArt(app);
+        if (host.adapter() != null) host.adapter().onArt(app);
+    }
+
+    /** Whether the list starts with the stage now. */
+    boolean hasStageRow() {
+        return host.shelves() != null ? host.shelves().heroItem() != null : host.adapter() != null && host.adapter().heroItem() != null;
+    }
+
+    /** A TV's list has this height: one shelf at a time fills it. */
+    void setShelfHeight(int pixels) {
+        RecyclerView list = host.list();
+        if (host.shelves() != null) host.shelves().setRowHeight(pixels - list.getPaddingTop() - list.getPaddingBottom());
     }
 
     /** The shelves: a vertical list of rows that snaps the focused row to the top and returns to each row's last card. */
@@ -168,53 +173,36 @@ final class HomeFocusManager {
         ShelfLayoutManager rows = new ShelfLayoutManager(activity, LinearLayoutManager.VERTICAL,
                 () -> host.shelves().isFastTravel() || Motion.reduced(activity));
         rows.setRowFocus(shelves);
-        shelves.setAboveHero(from -> activity.findViewById(R.id.home_destinations).isShown()
-                ? activity.findViewById(R.id.home_games)
-                : ShellBar.nearestInTopRow(activity, from, R.id.home_pc, R.id.console_view, R.id.home_search));
+        shelves.setAboveFirst(from -> host.isTelevision() && ((GameStage) activity.findViewById(R.id.home_stage)).play().isShown()
+                ? ((GameStage) activity.findViewById(R.id.home_stage)).play()
+                : ShellBar.nearestInTopRow(activity, from, R.id.home_search, R.id.home_pc));
         list.setLayoutManager(rows);
         list.setItemAnimator(null);
         list.setItemViewCacheSize(2);
         shelves.setGroup(host.view().group);
         shelves.setCardScale(host.view().size.scale);
         shelves.setTelevision(host.isTelevision());
-        shelves.setHeroes(!host.isTelevision());
+        shelves.setWithStage(!host.isTelevision());
         list.setAdapter(shelves);
     }
 
-    void setUpAmbience() {
+    void setUpAmbience(ConsoleHomeAdapter.Listener listener) {
         Activity activity = host.activity();
         RecyclerView list = host.list();
-        BackdropView backdrop = activity.findViewById(R.id.home_backdrop);
-        View hero = activity.findViewById(R.id.home_hero);
-        // It fades at each change of game; its lines do not overlap, so that needs no offscreen layer.
-        if (hero != null) hero.forceHasOverlappingRendering(false);
-        int canvas = host.isTelevision() ? AppTheme.tvCanvas(activity)
-                : MaterialColors.getColor(backdrop, R.attr.glassCanvas);
-        host.chrome().setUpBackdrop(backdrop, canvas);
-        // The window shows the canvas until the first backdrop covers it, then stops painting under it.
-        activity.getWindow().setBackgroundDrawable(new ColorDrawable(canvas));
-        // The TV's safe-area padding sits on the content view, which would otherwise clip the backdrop that reaches past it.
-        ((ViewGroup) activity.findViewById(android.R.id.content)).setClipChildren(false);
-        backdrop.setCanvasColor(canvas);
-        backdrop.setDim(AppTheme.isHighContrast(activity) ? 0.85f : 1f);
-        backdrop.setOnCovered(() -> activity.getWindow().setBackgroundDrawable(null));
         BooleanSupplier fast = () -> host.shelves() != null
                 ? host.shelves().isFastTravel() : host.adapter().isFastTravel();
-        HomeAmbience ambience = new HomeAmbience(activity, host.isTelevision() ? backdrop : null, hero, host.feed()::host, host::covers, fast);
+        // A TV's stage stands over the list and follows the keys; elsewhere it is the list's first row.
+        GameStage fixed = host.isTelevision() ? activity.findViewById(R.id.home_stage) : null;
+        HomeAmbience ambience = new HomeAmbience(fixed == null ? null : new HomeStage(fixed, listener, host::covers, host.feed()::host), fast);
         host.setAmbience(ambience);
-        if (host.isTelevision()) {
-            ambience.setStage(new HomeHeroStage(activity, backdrop, canvas, host.feed()::host, host::covers));
-        }
         InputSource start = InputSource.last() != null ? InputSource.last() : host.isTelevision()
                 ? (StreamMenuHint.hasGamepad() ? InputSource.PAD : InputSource.REMOTE) : InputSource.NONE;
-        ambience.setInput(start, 0);
-        HomeHints hints = new HomeHints(activity, activity.findViewById(R.id.home_hints), start);
+        // A phone has no room for the line, and its page says what its keys do.
+        HomeHints hints = new HomeHints(activity, PageMetrics.of(activity).phone() ? null : activity.findViewById(R.id.home_hints), start);
         host.setHints(hints);
         ShelfAdapter.FocusListener focus = (shelf, item, card) -> {
-            hints.onFocus(HomeAmbience.goWord(activity, item.host == null),
-                    item.all != null ? null : activity.getString(R.string.console_hint_options));
-            // The hero's own lines leave the ambient on the hero's game.
-            if (!HomeHero.SHELF.equals(shelf)) ambience.onCardFocus(shelf, item, card);
+            hints.onFocus(HomeAmbience.goWord(activity, item.host == null), activity.getString(R.string.console_hint_options));
+            ambience.onCardFocus(shelf, item, card);
         };
         if (host.shelves() != null) {
             host.shelves().setFocusListener(focus);
@@ -226,9 +214,9 @@ final class HomeFocusManager {
             host.onInput(InputSource.leavingTouch(StreamMenuHint.hasGamepad(),
                     activity.getResources().getConfiguration().keyboard == Configuration.KEYBOARD_QWERTY), 0);
         });
-        // Focus on the chrome has nothing for the hints to say.
+        // Focus on the frame has nothing for the hints to say.
         list.getViewTreeObserver().addOnGlobalFocusChangeListener((before, now) -> {
-            if (now == null || !isInList(list, now)) hints.onFocus(null, null);
+            if (now == null || !isInList(list, now) && (fixed == null || !fixed.hasFocus())) hints.onFocus(null, null);
         });
     }
 
@@ -247,37 +235,36 @@ final class HomeFocusManager {
         Activity activity = host.activity();
         RecyclerView list = host.list();
         int content = widthPx - list.getPaddingLeft() - list.getPaddingRight();
-        if (host.isTelevision()) {
-            int card = Math.round(activity.getResources().getDimensionPixelSize(R.dimen.shelf_card_width)
-                    * host.view().size.scale);
-            int count = ConsoleHomeActivity.tvColumnsFor(content, card);
-            // Each poster fills its column, so the grid spans the screen.
-            int columnWidth = content / count;
-            list.post(() -> {
-                if (count != columns) {
-                    columns = count;
-                    host.grid().setSpanCount(count);
-                }
-                host.adapter().setCardWidth(columnWidth);
-                host.adapter().setCoverHeight(ShelfAdapter.coverHeight(activity, true, columnWidth));
-            });
-            return;
-        }
-        float density = activity.getResources().getDisplayMetrics().density;
-        int count = ConsoleHomeActivity.columnsFor(Math.round(widthPx / density), host.view().size);
-        // A card keeps its margin around it.
-        int margin = activity.getResources().getDimensionPixelSize(R.dimen.cover_inset);
-        int columnWidth = content / count - 2 * margin;
+        PageMetrics metrics = PageMetrics.of(activity);
+        int card = metrics.px(metrics.cover * host.view().size.scale) + 2 * activity.getResources().getDimensionPixelSize(R.dimen.cover_inset);
+        int count = columnsFor(content, card);
+        int columnWidth = content / count;
         list.post(() -> {
             if (count != columns) {
                 columns = count;
                 host.grid().setSpanCount(count);
+                ShelfAdapter.keepRows(list, ConsoleHomeListAdapter.COVER_GAME, count);
             }
-            host.adapter().setCoverHeight(Math.max(1, columnWidth * 4 / 3));
+            host.adapter().setCardWidth(columnWidth);
         });
     }
 
-    /** With a D-pad or controller the first card has focus from the start, so a press opens something. */
+    /** The stage's Play, while the stage is on the page: a TV's stands over the list, elsewhere it is the list's first row. */
+    private View stagePlay() {
+        GameStage stage = host.activity().findViewById(R.id.home_stage);
+        return stage != null && stage.isShown() && stage.play().isShown() ? stage.play() : null;
+    }
+
+    /** Focuses Play on the stage; false while no stage shows it. */
+    boolean focusPlay() {
+        View play = stagePlay();
+        return play != null && play.requestFocus();
+    }
+
+    /**
+     * With a D-pad or controller something has focus from the start, so a press opens something: Play on the stage of the game to
+     * continue, or on a TV without a game to resume the first cover.
+     */
     void focusFirstCard(boolean emptyShown) {
         if (!host.isFocusPending() && !host.isAtStart()) {
             return;
@@ -291,20 +278,26 @@ final class HomeFocusManager {
         RecyclerView list = host.list();
         HomeAmbience ambience = host.ambience();
         ConsoleHomeAdapter shelves = host.shelves();
-        if (shelves == null) {
-            ConsoleHomeListAdapter adapter = host.adapter();
-            int first = adapter.initialFocus();
-            if (ambience != null && first < 0) {
-                ambience.clear();
-            }
-            if (first < 0 || list.isInTouchMode()) {
-                // TV: no card takes focus until a key is pressed, but the hero shows the one focus would start on.
-                if (ambience != null && first >= 0 && list.getFocusedChild() == null) {
-                    ambience.refresh(adapter.itemAt(first));
-                }
-                return;
-            }
-            host.setFocusPending(false);
+        ConsoleHomeListAdapter adapter = host.adapter();
+        ShelfAdapter.Item front = shelves != null ? shelves.heroItem() : adapter.heroItem();
+        ShelfAdapter.Item start = front != null ? front
+                : shelves != null ? shelves.itemAt(shelves.initialFocus()) : adapter.itemAt(adapter.initialFocus());
+        if (start == null) {
+            if (ambience != null) ambience.clear();
+            return;
+        }
+        // Before the first key nothing has focus, but a TV's stage is not left blank: it shows the card the keys would start on.
+        if (front == null && ambience != null && list.getFocusedChild() == null) ambience.refresh(start);
+        if (list.isInTouchMode()) return;
+        host.setFocusPending(false);
+        if (front != null || start.game != null && start.game.badge != HomeModel.Badge.NONE) {
+            list.post(() -> {
+                View play = stagePlay();
+                if (play == null || !play.requestFocus()) host.setFocusPending(true);
+            });
+        } else if (shelves != null) {
+            restoreFocus(shelves.initialFocus(), 0);
+        } else {
             list.post(() -> {
                 // Asked again here: the hosts' answer may have changed the list since.
                 int now = host.adapter().initialFocus();
@@ -318,65 +311,37 @@ final class HomeFocusManager {
                     host.setFocusPending(true);
                 }
             });
-            return;
         }
-        ShelfAdapter.Item hero = shelves.heroItem();
-        if (hero != null) {
-            // The hero's game holds the ambient until focus goes elsewhere, and a key starts on its Play.
-            if (ambience != null && shelves.focusedCard(list) == null) ambience.refresh(hero);
-            if (list.isInTouchMode()) return;
-            host.setFocusPending(false);
-            list.post(() -> {
-                View play = host.shelves().heroPlay(list);
-                if (play != null) play.requestFocus();
-                else host.setFocusPending(true);
-            });
-            return;
-        }
-        ConsoleHomeAdapter.Cursor first = shelves.initialFocus();
-        if (first == null) {
-            if (ambience != null) ambience.clear();
-            return;
-        }
-        if (list.isInTouchMode()) {
-            // No card takes focus until a key is pressed, but the hero is not left blank: it shows the card focus would start on.
-            if (ambience != null && shelves.focusedCard(list) == null) ambience.refresh(shelves.itemAt(first));
-            return;
-        }
-        host.setFocusPending(false);
-        restoreFocus(first, 0);
     }
 
-    /** Moves D-pad Down focus from the TV/handheld top bar directly into the pairing banner, setup/empty action, hero Play, or first app card. */
-    boolean focusDownFromTopRow(View pairingBanner, View setupCard, View empty) {
+    /** Moves D-pad Down focus from the bar directly to the pairing banner, the card over the list, the empty page's action, Play or the first card. */
+    boolean focusDownFromTopRow(View pairingBanner, View cardEntry, View empty) {
         if (pairingBanner != null && pairingBanner.getVisibility() == View.VISIBLE
                 && pairingBanner.isFocusable() && pairingBanner.requestFocus()) {
             return true;
         }
-        if (setupCard != null && setupCard.getVisibility() == View.VISIBLE) {
-            View close = setupCard.findViewById(R.id.home_setup_dismiss);
-            if (close != null && close.isFocusable() && close.requestFocus()) return true;
-        }
+        // Under the stage the card comes after Play.
+        if (cardEntry != null && !hasStageRow() && cardEntry.isFocusable() && cardEntry.requestFocus()) return true;
         if (empty != null && empty.getVisibility() == View.VISIBLE) {
             LibraryRecovery recovery = empty.findViewById(R.id.library_recovery);
             if (recovery.firstAction().requestFocus()) return true;
         }
         RecyclerView list = host.list();
         if (list == null || list.getVisibility() != View.VISIBLE) return false;
+        View play = stagePlay();
+        if (play != null && play.requestFocus()) return true;
         ConsoleHomeAdapter shelves = host.shelves();
+        ConsoleHomeListAdapter adapter = host.adapter();
+        if ((shelves != null ? shelves.heroItem() : adapter == null ? null : adapter.heroItem()) != null) {
+            // The stage has scrolled away.
+            list.scrollToPosition(0);
+            list.post(() -> {
+                View back = stagePlay();
+                if (back != null) back.requestFocus();
+            });
+            return true;
+        }
         if (shelves != null) {
-            if (shelves.heroItem() != null) {
-                View play = shelves.heroPlay(list);
-                if (play != null && play.requestFocus()) return true;
-                list.scrollToPosition(0);
-                list.post(() -> {
-                    ConsoleHomeAdapter current = host.shelves();
-                    if (current == null || current.heroItem() == null) return;
-                    View p = current.heroPlay(list);
-                    if (p != null) p.requestFocus();
-                });
-                return true;
-            }
             ConsoleHomeAdapter.Cursor first = shelves.initialFocus();
             if (first != null) {
                 View card = shelves.cardView(list, first);
@@ -389,7 +354,6 @@ final class HomeFocusManager {
                 }
             }
         } else {
-            ConsoleHomeListAdapter adapter = host.adapter();
             int first = adapter != null ? adapter.initialFocus() : -1;
             if (first >= 0) {
                 RecyclerView.ViewHolder holder = list.findViewHolderForAdapterPosition(first);
@@ -564,7 +528,7 @@ final class HomeFocusManager {
                 return child.getHeight();
             }
         }
-        return host.activity().getResources().getDimensionPixelSize(R.dimen.home_head_tv);
+        return host.activity().getResources().getDimensionPixelSize(R.dimen.touch_target);
     }
 
     /** The height a row of cards like the one at {@code position} takes, from a laid-out one; 0 when none is. */

@@ -34,5 +34,5 @@
     <string name="wifi_warn_weak">Schwaches Signal: Geh näher an den Router oder entferne Hindernisse dazwischen.</string>
     <string name="wifi_line_rhythm">Ruckel-Rhythmus: etwa alle %1$s</string>
     <string name="wifi_period_seconds">%1$d s</string>
-    <string name="wifi_period_minutes">%1$s min</string>
+    <string name="wifi_period_minutes">%1$s min</string>
 </resources>

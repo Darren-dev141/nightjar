@@ -1,0 +1,432 @@
+//! Any page in any window, look and language as a picture, from a list of scenes, so another set of pictures
+//! needs no new build:
+//! `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib scene_screenshots -- --ignored` reads
+//! `<dir>/scenes.txt`, or without one the list beside this file, which has every page.
+//!
+//! A line is one picture: its name, its window with the scale it is drawn at, its look and whatever else it
+//! has, then what the demo's driver does in it ([`super::demo::parse`]):
+//!
+//! ```text
+//! home-night 1280x800@1.5 night | go home
+//! game-tv-de 960x540@2 day tv input=remote lang=German art=cover | go game; key ArrowDown
+//! phone 393x852@2 night safe=47,34 idle | go home; wheel -200
+//! ```
+//!
+//! `press <words>` stands for a click on what is called that, `write <text>` for typing it, and
+//! `ask <dialog>` opens a dialog that only the app itself can: `backup-save`, `backup-open`, `backup-review`,
+//! `moonlight` or `shortcut`.
+//!
+//! Looks are `night`, `day`, `oled` and `hc`. `art=cover` and `art=none` take the game on the stage or on the
+//! page its wide art and all of it, `long` gives it a long title, `idle` ends it, `empty` leaves the PC without games and
+//! `work` lets it offer Work, `moonlight` finds Moonlight on this computer. `tv`, `touch` and `safe=<top>,<bottom>` are the device's.
+
+use super::*;
+use crate::config::{Language, Theme};
+use crate::input_source::InputSource;
+use crate::ui::demo::{Page, Step, parse};
+use crate::ui::safe_area::{MobileContext, SafeAreaInsets, set_mobile_context};
+
+const LONG_TITLE: &str = "The Long Road Beyond the Northern Mountains: Anniversary Edition";
+
+/// One line of the list.
+#[derive(Debug)]
+struct Scene {
+    name: String,
+    size: Vec2,
+    scale: f32,
+    look: (Theme, bool),
+    language: Language,
+    /// The art of the game on the stage: wide art, a cover, or none.
+    art: String,
+    /// The flags as they stand in the line.
+    has: Vec<String>,
+    safe: (f32, f32),
+    input: Option<InputSource>,
+    steps: Vec<Do>,
+}
+
+/// One thing that happens in a scene.
+#[derive(Debug, PartialEq)]
+enum Do {
+    /// A step of the demo's driver.
+    Demo(Step),
+    /// A click on what is called this.
+    Press(String),
+    Write(String),
+    /// A dialog the app opens in answer to a command.
+    Ask(String),
+}
+
+fn scene(line: &str) -> Result<Scene, String> {
+    let (head, steps) = line.split_once('|').unwrap_or((line, "go home"));
+    let mut words = head.split_whitespace();
+    let mut next = |what: &str| words.next().ok_or_else(|| format!("{line:?}: {what}?"));
+    let name = next("a name")?.to_owned();
+    let window = next("a window")?;
+    let (size, scale) = window.split_once('@').unwrap_or((window, "1"));
+    let number = |text: &str| {
+        text.parse::<f32>()
+            .map_err(|_| format!("{line:?}: {text:?} is no number"))
+    };
+    let (w, h) = size
+        .split_once('x')
+        .ok_or_else(|| format!("{line:?}: a window is 1280x800"))?;
+    let look = match next("a look")? {
+        "night" => (Theme::Dark, false),
+        "day" => (Theme::Light, false),
+        "oled" => (Theme::Oled, false),
+        "hc" => (Theme::Dark, true),
+        other => return Err(format!("{line:?}: no look is called {other:?}")),
+    };
+    let mut scene = Scene {
+        name,
+        size: vec2(number(w)?, number(h)?),
+        scale: number(scale)?,
+        look,
+        language: Language::English,
+        art: "wide".into(),
+        has: Vec::new(),
+        safe: (0.0, 0.0),
+        input: None,
+        steps: Vec::new(),
+    };
+    for word in words {
+        match word.split_once('=') {
+            Some(("lang", name)) => {
+                scene.language = Language::ALL
+                    .into_iter()
+                    .find(|l| format!("{l:?}") == name)
+                    .ok_or_else(|| format!("{line:?}: no language is called {name:?}"))?;
+            }
+            Some(("art", art @ ("wide" | "cover" | "none"))) => scene.art = art.into(),
+            Some(("safe", insets)) => {
+                let (top, bottom) = insets.split_once(',').unwrap_or((insets, "0"));
+                scene.safe = (number(top)?, number(bottom)?);
+            }
+            Some(("input", "remote")) => scene.input = Some(InputSource::Remote),
+            Some(("input", device)) => match parse(&format!("input {device}"))? {
+                Step::Input(source) => scene.input = Some(source),
+                _ => unreachable!("an input"),
+            },
+            None if ["long", "idle", "empty", "work", "tv", "touch", "moonlight"]
+                .contains(&word) =>
+            {
+                scene.has.push(word.to_owned());
+            }
+            _ => return Err(format!("{line:?}: {word:?} says nothing")),
+        }
+    }
+    for step in steps.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        scene.steps.push(match step.split_once(' ') {
+            Some(("press", name)) => Do::Press(name.trim().to_owned()),
+            Some(("ask", name)) => {
+                asked(name.trim())?;
+                Do::Ask(name.trim().to_owned())
+            }
+            Some(("write", text)) => Do::Write(text.trim().to_owned()),
+            _ => Do::Demo(parse(step)?),
+        });
+    }
+    Ok(scene)
+}
+
+/// The languages Figtree has no letters for need one of the system's fonts.
+fn load_cjk_font(ctx: &egui::Context) {
+    let named = std::env::var_os("NIGHTJAR_SHOTS_JA_FONT").map(std::path::PathBuf::from);
+    let known = [
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "C:\\Windows\\Fonts\\YuGothM.ttc",
+        "C:\\Windows\\Fonts\\meiryo.ttc",
+        "C:\\Windows\\Fonts\\msgothic.ttc",
+    ]
+    .map(std::path::PathBuf::from);
+    let Some(bytes) = named
+        .into_iter()
+        .chain(known)
+        .find_map(|path| std::fs::read(path).ok())
+    else {
+        return;
+    };
+    let font = egui::FontData::from_owned(bytes);
+    ctx.data_mut(|d| d.insert_temp(crate::theme::fonts_key(), crate::strings::Lang::Ja));
+    ctx.set_fonts(crate::theme::definitions(crate::theme::SystemFonts {
+        regular: Some(font.clone()),
+        semibold: Some(font),
+        ..Default::default()
+    }));
+}
+
+/// The demo as `scene` wants it.
+fn dressed(scene: &Scene) -> Frames {
+    let has = |flag: &str| scene.has.iter().any(|h| h == flag);
+    let first_run = scene.steps.iter().find_map(|step| match step {
+        Do::Demo(Step::Go(page @ (Page::FirstRun | Page::FirstRunFound))) => Some(*page),
+        _ => None,
+    });
+    let mut f = match first_run {
+        Some(page) => {
+            let found = |name: &str| record(name, false, false);
+            let mut f = first_run_frames(if page == Page::FirstRunFound {
+                vec![found("Game Room PC"), found("Studio PC")]
+            } else {
+                Vec::new()
+            });
+            for pc in &mut f.hosts.list {
+                pc.reach = Reach::Online;
+            }
+            f
+        }
+        None if has("empty") => home_with_stores(&[]),
+        None => demo_frames(scene.size),
+    };
+    f.size = scene.size;
+    f.native_ppp = scene.scale;
+    f.shots = true;
+    if scene.steps.iter().any(|step| matches!(step, Do::Press(_))) {
+        f.ctx.enable_accesskit();
+    }
+    f.l.tv = has("tv");
+    f.l.ios = has("touch") && !has("tv");
+    f.l.settings.theme = scene.look.0;
+    f.l.settings.high_contrast = scene.look.1;
+    f.l.settings.language = scene.language;
+    f.l.settings.reduce_motion = crate::config::ReduceMotion::Reduce;
+    if has("moonlight") {
+        f.l.from_moonlight = Some(crate::ui::FromMoonlight {
+            found: true,
+            folder: None,
+        });
+    }
+    if let Some(source) = scene.input {
+        f.l.input_source = source;
+    }
+    let mobile = MobileContext {
+        safe: SafeAreaInsets {
+            top: scene.safe.0,
+            bottom: scene.safe.1,
+            ..SafeAreaInsets::ZERO
+        },
+        touch_device: has("touch"),
+        ..Default::default()
+    };
+    set_mobile_context(&f.ctx, mobile);
+    if matches!(
+        scene.language,
+        Language::Japanese
+            | Language::Korean
+            | Language::ChineseSimplified
+            | Language::ChineseTraditional
+    ) {
+        load_cjk_font(&f.ctx);
+    }
+    let Some(pc) = f.hosts.list.first_mut() else {
+        return f;
+    };
+    // The game the scene is about: the one whose page it opens, else the one on Home's stage.
+    let running = pc.info.as_ref().map_or(0, |info| info.current_game);
+    let staged = if has("idle") || scene.steps.contains(&Do::Demo(Step::Go(Page::Game))) {
+        crate::ui::demo::PLAYED_GAME as i32
+    } else {
+        running
+    };
+    if scene.art != "wide" {
+        Arc::make_mut(&mut pc.hero_art).insert(staged, Art::Missing);
+    }
+    if scene.art == "none" {
+        Arc::make_mut(&mut pc.art).insert(staged, Art::Missing);
+    }
+    if let Some(library) = pc.native.library.as_mut() {
+        let library = Arc::make_mut(library);
+        for game in &mut library.games {
+            if has("long") && game.app_id as i32 == staged {
+                game.title = LONG_TITLE.into();
+            }
+            game.running &= !has("idle");
+        }
+        library.revision.push_str("-scene");
+    }
+    if has("long") {
+        for recent in &mut f.l.recents {
+            if recent.app_id as i32 == staged {
+                recent.title = LONG_TITLE.into();
+            }
+        }
+    }
+    if has("idle")
+        && let Some(info) = pc.info.as_mut()
+    {
+        info.current_game = 0;
+    }
+    if has("work") {
+        let native = files::tests::native(r#""workstation.workspaces.v1""#, false, false);
+        if let Some(info) = pc.info.as_mut() {
+            crate::hosts::merge_native(info, Some(&native));
+        }
+        pc.native.work_offered = true;
+        pc.native.capabilities = Some(native);
+    }
+    f
+}
+
+fn asked(name: &str) -> Result<Dialog, String> {
+    Ok(match name {
+        "backup-save" => Dialog::BackupSave {
+            password: String::new(),
+            pairings: false,
+            error: None,
+        },
+        "backup-open" => Dialog::BackupOpen {
+            password: String::new(),
+            error: None,
+        },
+        "backup-review" => Dialog::BackupReview {
+            pcs: 3,
+            has_pairings: true,
+            pairings: false,
+            assistants: false,
+        },
+        "moonlight" => Dialog::FromMoonlight,
+        "shortcut" => Dialog::Shortcut {
+            id: None,
+            name: "Show the desktop".into(),
+            chord: "Win + D".into(),
+            combo: None,
+            error: None,
+        },
+        _ => return Err(format!("no dialog is called {name:?}")),
+    })
+}
+
+/// The middle of what a screen reader is told is called `name`: a control before a mere text.
+fn middle_of(f: &Frames, name: &str) -> Option<Pos2> {
+    let nodes = &f.access.as_ref()?.nodes;
+    let mut called = nodes
+        .iter()
+        .filter(|(_, node)| node.label() == Some(name) && node.bounds().is_some())
+        .collect::<Vec<_>>();
+    called.sort_by_key(|(_, node)| node.role() == egui::Role::Label);
+    let bounds = called.first()?.1.bounds()?;
+    Some(pos2(
+        (bounds.x0 + bounds.x1) as f32 / 2.0,
+        (bounds.y0 + bounds.y1) as f32 / 2.0,
+    ))
+}
+
+fn act(f: &mut Frames, step: &Do) {
+    let step = match step {
+        Do::Demo(step) => step,
+        Do::Press(name) => {
+            let at = middle_of(f, name)
+                .unwrap_or_else(|| panic!("nothing is called {name:?} in {:?}", f.drawn));
+            f.click_at(at, egui::PointerButton::Primary);
+            f.settle();
+            return;
+        }
+        Do::Ask(name) => {
+            f.l.ask(asked(name).expect("read with the list"));
+            f.settle();
+            return;
+        }
+        Do::Write(text) => {
+            f.frame(vec![egui::Event::Text(text.clone())]);
+            f.settle();
+            return;
+        }
+    };
+    match step {
+        Step::Go(Page::FirstRun | Page::FirstRunFound) => {
+            f.l.go(Screen::Hosts);
+            f.settle();
+        }
+        Step::Go(page) => demo_page(f, *page),
+        Step::Key(key) => {
+            f.press(*key);
+        }
+        Step::Click(x, y) => {
+            f.click_at(pos2(*x, *y), egui::PointerButton::Primary);
+        }
+        Step::Pointer(x, y) => {
+            f.frame(vec![egui::Event::PointerMoved(pos2(*x, *y))]);
+        }
+        Step::Wheel(points) => {
+            let middle = (f.size / 2.0).to_pos2();
+            wheel(f, middle, *points);
+        }
+        Step::Input(source) => f.l.input_source = *source,
+        Step::Contrast(on) => f.l.settings.high_contrast = *on,
+        Step::Setting(key, value) => {
+            let mut values = serde_json::to_value(&f.l.settings).expect("settings serialize");
+            values[key.as_str()] = value.clone();
+            f.l.settings = serde_json::from_value(values).expect("a setting of this kind");
+        }
+        other => panic!("a scene has no {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn scene_screenshots() {
+    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let list = std::fs::read_to_string(dir.join("scenes.txt"))
+        .unwrap_or_else(|_| include_str!("scenes.txt").to_owned());
+    let scenes: Vec<Scene> = list
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| scene(line).unwrap_or_else(|why| panic!("{why}")))
+        .collect();
+    let waiting = std::sync::Mutex::new(scenes.iter());
+    let workers = std::thread::available_parallelism().map_or(2, |n| n.get().min(6));
+    std::thread::scope(|threads| {
+        for _ in 0..workers {
+            threads.spawn(|| {
+                loop {
+                    let next = waiting.lock().expect("no scene panicked").next();
+                    let Some(scene) = next else { return };
+                    let mut f = dressed(scene);
+                    f.settle();
+                    for step in &scene.steps {
+                        act(&mut f, step);
+                    }
+                    // Past every fade and spring: what the page looks like at rest.
+                    for _ in 0..6 {
+                        f.settle();
+                    }
+                    f.shoot(&dir, &scene.name);
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn a_scene_says_its_window_its_look_and_what_happens_in_it() {
+    let line = "tv-de 960x540@2 day tv input=remote lang=German art=cover safe=10,20 | go game; key Tab; press Save a backup";
+    let scene = scene(line).expect("a scene");
+    assert_eq!((scene.name.as_str(), scene.scale), ("tv-de", 2.0));
+    assert_eq!(scene.size, vec2(960.0, 540.0));
+    assert_eq!(
+        (scene.language, scene.safe),
+        (Language::German, (10.0, 20.0))
+    );
+    assert_eq!(scene.input, Some(InputSource::Remote));
+    assert_eq!((scene.art.as_str(), scene.has.len()), ("cover", 1));
+    assert_eq!(
+        scene.steps,
+        [
+            Do::Demo(Step::Go(Page::Game)),
+            Do::Demo(Step::Key(Key::Tab)),
+            Do::Press("Save a backup".into()),
+        ]
+    );
+    for wrong in [
+        "name",
+        "name 1280",
+        "name 1280x800 dusk",
+        "name 1280x800 night neon",
+    ] {
+        assert!(super::scene_shots::scene(wrong).is_err(), "{wrong}");
+    }
+}

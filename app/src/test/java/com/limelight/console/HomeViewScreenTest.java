@@ -120,10 +120,29 @@ public class HomeViewScreenTest {
     private static List<String> headers(RecyclerView list) {
         List<String> titles = new ArrayList<>();
         for (int i = 0; i < list.getChildCount(); i++) {
-            View child = list.getChildAt(i);
-            if (child instanceof TextView) titles.add(((TextView) child).getText().toString());
+            TextView title = list.getChildAt(i).findViewById(R.id.section_title);
+            if (title != null) titles.add(title.getText().toString());
         }
         return titles;
+    }
+
+    /** The button for how Home is laid out. It stands in the first heading, so Home has to have games. */
+    private View viewButton(HomeShellTest.Home home) throws Exception {
+        HomeModel model = storeModel();
+        shadowOf(Looper.getMainLooper()).idle();
+        ConsoleHomeAdapter shelves = ReflectionHelpers.getField(home, "shelves");
+        if (shelves != null) {
+            shelves.submit(model);
+        } else {
+            ConsoleHomeListAdapter adapter = ReflectionHelpers.getField(home, "adapter");
+            adapter.submit(model, home.view().group);
+        }
+        View root = home.getWindow().getDecorView();
+        layout(root, root.getWidth(), root.getHeight());
+        View button = home.findViewById(R.id.console_view);
+        assertNotNull("the first heading has the View button", button);
+        assertEquals(View.VISIBLE, button.getVisibility());
+        return button;
     }
 
     private static ActionSheet openSheet() {
@@ -189,7 +208,8 @@ public class HomeViewScreenTest {
         assertNull(ReflectionHelpers.getField(home, "shelves"));
         ConsoleHomeListAdapter adapter = ReflectionHelpers.getField(home, "adapter");
         adapter.submit(storeModel(), home.view().group);
-        layout(list, 1920, 1080);
+        // Longer than the screen, so that every heading is there.
+        layout(list, 1920, 3240);
         List<String> headers = headers(list);
         assertEquals(java.util.Arrays.asList("Steam", "Epic Games"), headers.subList(0, 2));
         assertFalse(headers.contains(home.getString(R.string.console_section_library)));
@@ -198,7 +218,8 @@ public class HomeViewScreenTest {
         assertNotNull(holder);
         // The shelves' poster, which the hero names, not the phone's captioned cover.
         assertTrue(holder instanceof ShelfAdapter.CardHolder);
-        assertNull(holder.itemView.findViewById(R.id.console_title));
+        View name = holder.itemView.findViewById(R.id.console_title);
+        assertTrue("no caption under it", name == null || name.getVisibility() == View.GONE);
     }
 
     /** nightjar#7: a card brought in with its section's title above the list's edge read as a tile cut off beneath the hero. */
@@ -239,10 +260,10 @@ public class HomeViewScreenTest {
         ConsoleHomeListAdapter adapter = ReflectionHelpers.getField(home, "adapter");
         adapter.submit(storeModel(), home.view().group);
         RecyclerView list = home.findViewById(R.id.console_list);
-        layout(list, 1920, 1080);
-        // The library under one heading, then the PCs: no store's.
-        assertEquals(java.util.Arrays.asList(home.getString(R.string.console_section_library),
-                home.getString(R.string.console_section_hosts)), headers(list));
+        // Longer than the screen, so that every heading is there.
+        layout(list, 1920, 3240);
+        // The library under one heading, no store's; the PCs have a page of their own.
+        assertEquals(Collections.singletonList(home.getString(R.string.console_section_library)), headers(list));
     }
 
     @Test
@@ -253,11 +274,10 @@ public class HomeViewScreenTest {
         ConsoleHomeListAdapter adapter = ReflectionHelpers.getField(home, "adapter");
         adapter.submit(storeModel(), home.view().group);
         RecyclerView list = home.findViewById(R.id.console_list);
-        layout(list, 1920, 1080);
-        // The PCs follow below the fold.
+        // Longer than the screen, so that every heading is there. The PCs have a page of their own.
+        layout(list, 1920, 3240);
         assertEquals(java.util.Arrays.asList(home.getString(R.string.console_row_games),
-                home.getString(R.string.console_row_other)), headers(list).subList(0, 2));
-        assertFalse(headers(list).contains(home.getString(R.string.console_section_library)));
+                home.getString(R.string.console_row_other)), headers(list));
     }
 
     @Test
@@ -269,7 +289,8 @@ public class HomeViewScreenTest {
         shelves.submit(storeModel());
         List<String> keys = new java.util.ArrayList<>();
         for (int i = 0; i < shelves.rowCount(); i++) keys.add(shelves.rowKey(i));
-        assertEquals(java.util.Arrays.asList("shelf:games", "shelf:other", "shelf:hosts"), keys);
+        // The PCs have a page of their own.
+        assertEquals(java.util.Arrays.asList("shelf:games", "shelf:other"), keys);
         assertEquals(5, shelves.cardCount(0));
         assertEquals(1, shelves.cardCount(1));
     }
@@ -339,7 +360,8 @@ public class HomeViewScreenTest {
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void aTvListShowsALinePerGame() throws Exception {
-        showsTheLibraryAsLines(1920, 1080);
+        // Longer than the screen: 1080 pixels show three lines under the stage.
+        showsTheLibraryAsLines(1920, 2160);
     }
 
     @Test
@@ -354,7 +376,7 @@ public class HomeViewScreenTest {
                     if (method.getName().equals("onGameMenu")) menus.add(((HomeModel.GameCard) args[0]).title);
                     return method.getReturnType() == boolean.class ? false : null;
                 });
-        ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(home, null, uuid -> null, recorder, true);
+        ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(home, null, uuid -> null, recorder);
         adapter.setListLayout(true);
         // Home's span lookup reads its adapter field: this one, with a listener that records.
         ReflectionHelpers.setField(home, "adapter", adapter);
@@ -416,13 +438,17 @@ public class HomeViewScreenTest {
             TextView badge = line.findViewById(R.id.console_badge);
             TextView subtitle = line.findViewById(R.id.console_subtitle);
             if (away) {
-                assertEquals("no separator before it", home.getString(R.string.console_host_offline), subtitle.getText().toString());
-                assertEquals("nothing runs on a PC that is away", View.GONE, badge.getVisibility());
-                assertEquals("Desktop, " + home.getString(R.string.console_host_offline), line.getContentDescription().toString());
+                assertEquals("nothing runs on a PC that is away", home.getString(R.string.console_host_offline), badge.getText().toString());
+                assertFalse(badge.isActivated());
+                assertEquals("and it says so alone", View.GONE, subtitle.getVisibility());
+                assertEquals("Desktop, " + home.getString(R.string.console_card_on_host, "Tower") + ", "
+                        + home.getString(R.string.console_host_offline), line.getContentDescription().toString());
             } else {
                 assertEquals("", subtitle.getText().toString());
                 assertEquals(home.getString(R.string.console_badge_running), badge.getText().toString());
-                assertEquals("Desktop, " + home.getString(R.string.console_badge_running), line.getContentDescription().toString());
+                assertTrue(badge.isActivated());
+                assertEquals("Desktop, " + home.getString(R.string.console_badge_running) + ", "
+                        + home.getString(R.string.console_card_on_host, "Tower"), line.getContentDescription().toString());
             }
         }
     }
@@ -498,10 +524,10 @@ public class HomeViewScreenTest {
     }
 
     @Test
-    public void theViewSheetSavesTheChoiceAndRebuildsHome() {
+    public void theViewSheetSavesTheChoiceAndRebuildsHome() throws Exception {
         ActivityController<HomeShellTest.Home> controller = home();
         HomeShellTest.Home home = controller.get();
-        View button = home.findViewById(R.id.console_view);
+        View button = viewButton(home);
         assertEquals(home.getString(R.string.home_view), button.getContentDescription().toString());
         assertTrue(button.performClick());
         ActionSheet sheet = openSheet();
@@ -567,9 +593,9 @@ public class HomeViewScreenTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
-    public void onATelevisionTheViewSheetHangsUnderItsButtonNotOnTheFoot() {
+    public void onATelevisionTheViewSheetHangsUnderItsButtonNotOnTheFoot() throws Exception {
         HomeShellTest.Home home = home().get();
-        home.findViewById(R.id.console_view).performClick();
+        viewButton(home).performClick();
         ActionSheet sheet = openSheet();
         assertNotNull(sheet);
         assertTrue("a panel, not a sheet across the bottom", sheet.isPanel());
@@ -584,13 +610,13 @@ public class HomeViewScreenTest {
     @Test
     @Config(qualifiers = "de-w960dp-h540dp-land-television-xhdpi")
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    public void onATelevisionTheWholeViewSheetFitsWithNothingToScroll() {
+    public void onATelevisionTheWholeViewSheetFitsWithNothingToScroll() throws Exception {
         HomeShellTest.Home home = home().get();
         View root = home.getWindow().getDecorView();
         root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1920, 1080);
-        home.findViewById(R.id.console_view).performClick();
+        viewButton(home).performClick();
         ActionSheet sheet = openSheet();
         assertNotNull(sheet);
         // Closed even when an assertion fails: a sheet drawn natively and left open starves the tests after it of memory.
@@ -620,9 +646,9 @@ public class HomeViewScreenTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
-    public void onATelevisionTheViewSheetSetsItsPartsInTwoColumns() {
+    public void onATelevisionTheViewSheetSetsItsPartsInTwoColumns() throws Exception {
         HomeShellTest.Home home = home().get();
-        home.findViewById(R.id.console_view).performClick();
+        viewButton(home).performClick();
         ActionSheet sheet = openSheet();
         assertNotNull(sheet);
         try {
@@ -648,21 +674,26 @@ public class HomeViewScreenTest {
     }
 
     @Test
-    public void aPhonesListFadesOutUnderTheTopRowOnlyAtTheTop() {
+    public void aPhonesTopRowLeavesWithTheRowsAndTheCanvasStandsBehindTheStatusBar() {
         HomeShellTest.Home home = home().get();
         shadowOf(Looper.getMainLooper()).idle();
-        HomeList list = home.findViewById(R.id.console_list);
-        assertTrue("scrolled rows fade under the PC capsule instead of passing whole under it", list.isVerticalFadingEdgeEnabled());
-        assertTrue(list.getPaddingTop() > 0);
-        assertEquals("the fade covers the top row, down to where the list rests", list.getPaddingTop(), list.getVerticalFadingEdgeLength());
-        assertEquals("the foot has its own fade over the tabs", 0f,
-                (float) ReflectionHelpers.callInstanceMethod(list, "getBottomFadingEdgeStrength"), 0f);
+        com.limelight.ui.ShellFrame frame = home.findViewById(R.id.glass_host);
+        com.limelight.ui.ScreenShots.fit(home, 824, 1830);
+        View row = frame.topRow(), shade = ReflectionHelpers.getField(frame, "shade");
+        frame.setScroll(0);
+        assertEquals("at the start the art reaches the window's edge", 0f, shade.getAlpha(), 0f);
+        assertEquals(0f, row.getTranslationY(), 0f);
+        frame.setScroll(40);
+        assertEquals("the PC picker moves with the rows, so nothing passes under it", -40f, row.getTranslationY(), 0f);
+        frame.setScroll(4000);
+        assertEquals("scrolled, no row shows through the clock", 1f, shade.getAlpha(), 0f);
+        assertTrue("and the top row has left", row.getBottom() + row.getTranslationY() <= 0f);
     }
 
     @Test
-    public void closingTheSheetUnchangedStoresNothing() {
+    public void closingTheSheetUnchangedStoresNothing() throws Exception {
         HomeShellTest.Home home = home().get();
-        home.findViewById(R.id.console_view).performClick();
+        viewButton(home).performClick();
         ActionSheet sheet = openSheet();
         assertNotNull(sheet);
         sheet.dismiss();
@@ -671,22 +702,16 @@ public class HomeViewScreenTest {
         assertNull(prefs.getString(HomeView.KEY_SIZE, null));
     }
 
-    /** nightjar#7 (TCL C6K): a TV grid of five left PCs one per row in a narrow card; counts pair up from four on. */
+    /** nightjar#7 (TCL C6K): a TV grid left PCs one per row in a narrow card; from four columns on two stand beside each other. */
     @Test
-    public void aTvGridKeepsAnEvenCountAndPairsItsPcs() {
-        assertEquals(4, ConsoleHomeActivity.tvColumnsFor(1800, 360));
-        assertEquals(3, ConsoleHomeActivity.tvColumnsFor(1800, 600));
-        assertEquals(6, ConsoleHomeActivity.tvColumnsFor(1800, 257));
-        for (int columns : new int[]{2, 3, 4, 6, 8, 10}) {
-            int wide = ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HOST, columns, true);
-            assertEquals(wide, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.WIDE_GAME, columns, true));
-            assertEquals("wide cards fill rows evenly", 0, columns % wide);
-            assertTrue("at most two PCs across", columns / wide <= 2);
-            assertEquals(columns, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HEADER, columns, true));
-            assertEquals(1, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.COVER_GAME, columns, true));
+    public void aTvGridPairsItsPcs() {
+        for (int columns : new int[]{4, 5, 6, 7, 8, 10}) {
+            int pc = HomeFocusManager.spanOf(ConsoleHomeListAdapter.HOST, columns);
+            assertEquals("two PCs across " + columns, 2, columns / pc);
+            assertEquals(columns, HomeFocusManager.spanOf(ConsoleHomeListAdapter.HEADER, columns));
+            assertEquals(1, HomeFocusManager.spanOf(ConsoleHomeListAdapter.COVER_GAME, columns));
         }
-        // A phone and a tablet keep their wide cards as they were.
-        assertEquals(2, ConsoleHomeActivity.spanOf(ConsoleHomeListAdapter.HOST, 6));
+        for (int columns : new int[]{2, 3}) assertEquals("a narrow grid gives a PC the row", columns, HomeFocusManager.spanOf(ConsoleHomeListAdapter.HOST, columns));
     }
 
     @Test
@@ -698,7 +723,7 @@ public class HomeViewScreenTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1920, 1080);
-        home.findViewById(R.id.console_view).performClick();
+        viewButton(home).performClick();
         ActionSheet sheet = openSheet();
         assertNotNull(sheet);
         try {

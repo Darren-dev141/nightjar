@@ -98,7 +98,10 @@ final class GameAdaptation {
                     long rtt = MoonBridge.getEstimatedRttInfo();
                     return renderer.healthSample(SystemClock.uptimeMillis(), fps,
                             rtt == -1 ? -1 : (float) (rtt & 0xffffffffL));
-                }, game.streamHealth::add)) {
+                }, sample -> {
+                    game.streamHealth.add(sample);
+                    game.streamTips.sample(sample);
+                })) {
                     renderer.skipHealthSample();
                     LimeLog.info("Stream health: the last sample is still running; this one is skipped");
                 }
@@ -500,6 +503,11 @@ final class GameAdaptation {
                 LimeLog.warning("The PC's automatic bitrate did not stop: " + e.getMessage());
             }
         }, "FoundationAbr").start();
+    }
+
+    /** A Foundation PC's own controller changes the bitrate of this stream. */
+    boolean hostRunsAbr() {
+        return foundationAbr != null;
     }
 
     boolean supportsAdaptiveBitrate() {

@@ -28,6 +28,7 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
+import com.limelight.ui.AppTheme;
 import com.limelight.binding.input.ControllerTestModel;
 import com.limelight.binding.input.ControllerButtonMap;
 import com.limelight.binding.input.driver.AbstractController;
@@ -55,12 +56,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class ControllerTestActivity extends NightjarActivity implements UsbDriverListener,
         SensorEventListener, InputManager.InputDeviceListener {
-    /** A TV lays out Settings' screens at {@link com.limelight.ui.AppTheme#TV_COMPACT_PERCENT} of the interface size. */
-    @Override
-    protected boolean compactOnTelevision() {
-        return true;
-    }
-
     private static final long HOLD_TO_LEAVE_MS = 1000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -146,7 +141,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, holdBackCallback);
-        FrameLayout page = TopAppBar.setUpPage(this, R.string.controller_test_title, this::finish);
+        FrameLayout page = SubPage.alone(this, R.string.controller_test_title, this::finish);
         View body = getLayoutInflater().inflate(R.layout.controller_test, page, false);
         TopAppBar.addScrollingBody(page, body);
         deviceView = body.findViewById(R.id.controller_test_device);
@@ -820,7 +815,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
 
     private void renderMotion() {
         boolean hasMotion = outputs.hasMotion();
-        motionView.setTypeface(hasMotion ? Typeface.MONOSPACE : Typeface.DEFAULT);
+        motionView.setTypeface(hasMotion ? Typeface.MONOSPACE : AppTheme.face(this));
         if (!hasMotion) {
             boolean api = usbController != null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
             motionView.setText(device == null && usbController == null ? R.string.controller_test_waiting_short :

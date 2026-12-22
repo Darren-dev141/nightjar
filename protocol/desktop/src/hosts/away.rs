@@ -6,6 +6,7 @@ use std::net::IpAddr;
 
 use nightjar_core::http::ServerInfo;
 use nightjar_policy::away::{self, Advice, Readiness, Setup};
+use nightjar_policy::hosts::Whereabouts;
 
 use super::poll::{internet_enabled_for, internet_reply};
 use super::wake_relay::{Subnet, on_pc_network_in, pc_local_addresses};
@@ -91,6 +92,17 @@ fn is_away(record: &HostRecord, own: &[Subnet]) -> bool {
                 .is_ok_and(nightjar_policy::hosts::is_site_local_ipv4)
         });
     known && !own.is_empty() && !on_pc_network_in(own, &addresses, &record.wake_broadcasts)
+}
+
+/// Where a device on the subnets `own` is, for when the PC's path over the internet starts.
+pub(super) fn whereabouts(record: &HostRecord, own: &[Subnet]) -> Whereabouts {
+    if own.is_empty() {
+        Whereabouts::NoNetwork
+    } else if is_away(record, own) {
+        Whereabouts::Away
+    } else {
+        Whereabouts::MaybeHome
+    }
 }
 
 /// What to do about a paired PC that no address reached, `error` being the poll's words for it.
@@ -257,6 +269,36 @@ mod tests {
         );
         pc.pinned_address = Some("100.101.102.103".into());
         assert_eq!(readiness(&pc, Some(&says(1))), None, "a VPN's address");
+    }
+
+    /// The PC is Offline as soon as its own addresses said so, and the row says what still runs.
+    #[test]
+    fn away_a_pc_reads_offline_and_looked_for_until_its_path_has_failed() {
+        let mut pc = paired();
+        pc.settings = internet_on();
+        pc.internet_play = Some(format!(
+            r#"{{"version":1,"enabled":true,"secret":"{}","ports":{{"http":47989,"https":47984,"rtsp":48010,"video":47998,"audio":48000,"control":47999,"mic":48002}}}}"#,
+            "ab".repeat(32)
+        ));
+        let (away, home) = (on([10, 20, 30, 5]), on([192, 168, 50, 37]));
+        assert_eq!(whereabouts(&pc, &away), Whereabouts::Away);
+        assert_eq!(whereabouts(&pc, &home), Whereabouts::MaybeHome);
+        assert_eq!(whereabouts(&pc, &[]), Whereabouts::NoNetwork);
+
+        let mut hosts =
+            super::super::Hosts::without_discovery(vec![pc], std::sync::Arc::new(|| {}));
+        let host = &mut hosts.list[0];
+        let mut poll = |path: &str, own: &[Subnet]| {
+            unreached(host, format!("a direct internet path: {path}"), own);
+            assert_eq!(host.reach, Reach::Offline);
+            host.away_advice
+        };
+        for standing in ["not tried yet", "still looking for the PC"] {
+            assert_eq!(poll(standing, &away), Some(Advice::Looking), "{standing}");
+            assert_eq!(poll(standing, &home), None, "asleep at home: {standing}");
+        }
+        let silent = "the PC did not answer in time";
+        assert_eq!(poll(silent, &away), Some(Advice::PcSilent));
     }
 
     /// The poll says the same words on both networks, and only the network tells them apart.

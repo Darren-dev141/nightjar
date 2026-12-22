@@ -2,7 +2,6 @@ package com.limelight.ui;
 
 import android.app.Activity;
 import android.app.Application;
-import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.PorterDuff;
@@ -150,22 +149,17 @@ public class StreamMenuGlassTest {
     }
 
     @Test
-    public void theHeaderCarriesTheCoverAndReturnToStreamClosesTheMenu() {
+    public void theHeaderIsTheGamesNameOverItsFactsAndReturnToStreamClosesTheMenu() {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
-            Bitmap art = Bitmap.createBitmap(4, 6, Bitmap.Config.ARGB_8888);
-            StreamMenu menu = open(controller.get(), o -> o.cover = art);
-            assertEquals(View.VISIBLE, menu.sheet().cover().getVisibility());
+            StreamMenu menu = open(controller.get(), o -> {
+                o.appName = "Skybound";
+                o.streamFps = 120;
+            });
+            assertEquals("Skybound", menu.sheet().heading().toString());
+            assertEquals(View.VISIBLE, menu.sheet().subtitle().getVisibility());
+            assertTrue(menu.sheet().subtitle().getText().toString().contains("120 FPS"));
             menu.row(CLOSE).performClick();
             assertFalse(menu.sheet().isShowing());
-        }
-    }
-
-    @Test
-    public void withoutACoverTheHeaderIsNotLeftWithAHole() {
-        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
-            StreamMenu menu = open(controller.get(), null);
-            assertEquals(View.GONE, menu.sheet().cover().getVisibility());
-            menu.sheet().dismiss();
         }
     }
 
@@ -185,7 +179,7 @@ public class StreamMenuGlassTest {
             int rows = 0;
             for (String tab : menu.modules()) {
                 menu.select(tab);
-                List<StreamMenuModel.Cell> cards = menu.dock().tabPage(tab).cards;
+                List<StreamMenuModel.Cell> cards = menu.dock().page(tab).cards;
                 for (int at = 0; at < cards.size(); at++) {
                     View view = menu.cell(at);
                     assertNotNull("every card of the model has its view: " + cards.get(at).id, view);
@@ -224,14 +218,12 @@ public class StreamMenuGlassTest {
                     return kbps;
                 };
             });
-            assertNotNull("the live Bitrate slider sits directly on Quick", menu.bitrateSlider());
             assertEquals(ControlCenterModel.QUICK, menu.module());
-            StepSlider quickSlider = menu.bitrateSlider();
+            assertNull("the bitrate has one place, on Picture, as in the desktop app", menu.bitrateSlider());
             assertNotNull(menu.reveal(BITRATE));
             assertEquals(ControlCenterModel.PICTURE, menu.module());
             StepSlider slider = menu.bitrateSlider();
-            assertNotNull(slider);
-            assertNotSame(quickSlider, slider);
+            assertNotNull("the live Bitrate slider stands on its page", slider);
             assertTrue("nothing goes out before the slider moves", sent.isEmpty());
             int at = slider.getPosition();
             long now = android.os.SystemClock.uptimeMillis();
@@ -245,7 +237,7 @@ public class StreamMenuGlassTest {
         }
     }
 
-    /** Only a bitrate the player set can be kept; the row then says what it did and leaves the focus where it is. */
+    /** Only a bitrate the player set can be kept; the tile then says what it did and leaves the focus where it is. */
     @Test
     public void aBitrateThePlayerSetCanBeKeptForTheNextStreams() {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
@@ -260,22 +252,23 @@ public class StreamMenuGlassTest {
                     text[0] = "The next stream starts with 30 Mbps";
                 };
             });
-            View group = (View) menu.startBitrateRow().getParent();
-            assertEquals("nothing set yet", View.GONE, group.getVisibility());
+            menu.select(ControlCenterModel.PICTURE);
+            View tile = menu.startBitrateTile();
+            assertEquals("nothing set yet", View.GONE, tile.getVisibility());
             text[0] = "Start with this bitrate from now on";
             menu.showStartBitrate();
-            assertEquals(View.VISIBLE, group.getVisibility());
-            assertEquals(text[0], menu.startBitrateRow().getText().toString());
-            menu.startBitrateRow().requestFocusFromTouch();
-            assertTrue(menu.startBitrateRow().hasFocus());
-            menu.startBitrateRow().performClick();
+            assertEquals(View.VISIBLE, tile.getVisibility());
+            assertEquals(text[0], menu.startBitrateTile().getText().toString());
+            menu.startBitrateTile().requestFocusFromTouch();
+            assertTrue(menu.startBitrateTile().hasFocus());
+            menu.startBitrateTile().performClick();
             assertEquals(1, kept[0]);
-            assertEquals("The next stream starts with 30 Mbps", menu.startBitrateRow().getText().toString());
-            assertTrue(menu.startBitrateRow().hasFocus());
-            // Automatic bitrate is on again: the row goes, and the focus with it to the slider.
+            assertEquals("The next stream starts with 30 Mbps", menu.startBitrateTile().getText().toString());
+            assertTrue(menu.startBitrateTile().hasFocus());
+            // Automatic bitrate is on again: the tile goes, and the focus with it to the slider.
             text[0] = null;
             menu.refresh();
-            assertEquals(View.GONE, group.getVisibility());
+            assertEquals(View.GONE, tile.getVisibility());
             assertTrue(menu.bitrateSlider().hasFocus());
             menu.sheet().dismiss();
         }

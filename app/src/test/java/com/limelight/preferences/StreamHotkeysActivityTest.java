@@ -4,7 +4,6 @@ import android.app.Application;
 import android.content.SharedPreferences;
 import android.preference.PreferenceManager;
 import android.view.KeyEvent;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -47,31 +46,44 @@ public class StreamHotkeysActivityTest {
         controller.close();
     }
 
-    /** The row of an action: its title, its chord, then Change, Off and Reset. */
-    private int row(int title) {
+    private android.view.View row(int title) {
         LinearLayout content = ReflectionHelpers.getField(controller.get(), "content");
         String text = controller.get().getString(title);
-        for (int i = 0; i < content.getChildCount(); i++) {
-            if (content.getChildAt(i) instanceof TextView && text.contentEquals(((TextView) content.getChildAt(i)).getText())) return i;
+        android.view.ViewGroup rows = (android.view.ViewGroup) content.getChildAt(0);
+        for (int i = 0; i < rows.getChildCount(); i++) {
+            if (text.contentEquals(((TextView) rows.getChildAt(i).findViewById(android.R.id.title)).getText())) return rows.getChildAt(i);
         }
         throw new AssertionError("no row " + text);
     }
 
+    /** What stands on the row's control. */
     private String chord(int title) {
-        LinearLayout content = ReflectionHelpers.getField(controller.get(), "content");
-        return ((TextView) content.getChildAt(row(title) + 1)).getText().toString();
+        return ((TextView) row(title).findViewById(android.R.id.summary)).getText().toString();
     }
 
-    private Button button(int title, int index) {
-        LinearLayout content = ReflectionHelpers.getField(controller.get(), "content");
-        return (Button) ((LinearLayout) content.getChildAt(row(title) + 2)).getChildAt(index);
+    /** What the row's choice offers, by label. */
+    private java.util.Map<Integer, Runnable> actions(int title) {
+        try {
+            for (com.limelight.ui.StreamMenuModel.Hotkey hotkey : StreamHotkeys.load(prefs)) {
+                if (hotkey.id.equals(row(title).getTag())) return controller.get().actions(hotkey);
+            }
+        } catch (com.limelight.ui.StreamMenuModel.Refused e) {
+            throw new AssertionError(e);
+        }
+        throw new AssertionError("no hotkey");
     }
 
-    private static final int CHANGE = 0, OFF = 1, RESET = 2;
+    private void choose(int title, int action) {
+        Runnable run = actions(title).get(action);
+        assertNotNull("the row offers it", run);
+        run.run();
+    }
+
+    private static final int CHANGE = R.string.stream_hotkey_change, OFF = R.string.stream_hotkey_off, RESET = R.string.stream_hotkey_reset;
     private static final int CURSOR = R.string.stream_hotkey_action_cursor;
 
     private AlertDialog record(int... keys) {
-        button(CURSOR, CHANGE).performClick();
+        choose(CURSOR, CHANGE);
         AlertDialog dialog = controller.get().recordDialog();
         assertNotNull(dialog);
         for (int key : keys) {
@@ -88,15 +100,15 @@ public class StreamHotkeysActivityTest {
     @Test
     public void offIsOfferedWhileAChordIsSetAndResetOnceChanged() {
         assertEquals("Ctrl + Alt + Shift + P", chord(CURSOR));
-        assertTrue(button(CURSOR, OFF).isEnabled());
-        assertFalse(button(CURSOR, RESET).isEnabled());
-        button(CURSOR, OFF).performClick();
+        assertTrue(actions(CURSOR).containsKey(OFF));
+        assertFalse(actions(CURSOR).containsKey(RESET));
+        choose(CURSOR, OFF);
         assertEquals(controller.get().getString(R.string.stream_hotkey_off), chord(CURSOR));
-        assertFalse(button(CURSOR, OFF).isEnabled());
-        assertTrue(button(CURSOR, RESET).isEnabled());
-        button(CURSOR, RESET).performClick();
+        assertFalse(actions(CURSOR).containsKey(OFF));
+        assertTrue(actions(CURSOR).containsKey(RESET));
+        choose(CURSOR, RESET);
         assertEquals("Ctrl + Alt + Shift + P", chord(CURSOR));
-        assertFalse(button(CURSOR, RESET).isEnabled());
+        assertFalse(actions(CURSOR).containsKey(RESET));
     }
 
     @Test
@@ -161,7 +173,7 @@ public class StreamHotkeysActivityTest {
         StreamHotkeys.turnOff(prefs, StreamHotkeys.CURSOR);
         StreamHotkeys.record(prefs, StreamHotkeys.QUIT, new String[] {"CTRL", "ALT", "SHIFT", "P"});
         controller.recreate();
-        button(CURSOR, RESET).performClick();
+        choose(CURSOR, RESET);
         assertEquals(controller.get().getString(R.string.stream_hotkey_taken,
                 controller.get().getString(R.string.stream_hotkey_action_quit)),
                 org.robolectric.shadows.ShadowToast.getTextOfLatestToast());

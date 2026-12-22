@@ -3939,7 +3939,7 @@ kind = "bool"
 xml_default = "true"
 scope = "global"
 desktop_key = "internet_play"
-advice = "On by default. Away from home, Nightjar reaches a PC that offers Play over the internet (Rubylight with the option on) without port forwarding: it tries the local network, then the PC's IPv6 address, then a forwarded port, and only then a direct internet path that both sides punch through their routers, found through a public peer-to-peer directory that holds only encrypted notes (see Privacy). Connect once on the PC's network so it can give this device its key. At home nothing changes: the local network answers first. The host list shows the path in use. Turn it off to never look up or punch a path."
+advice = "On by default. Away from home, Nightjar reaches a PC that offers Play over the internet (Rubylight with the option on) without port forwarding: it tries the local network, the PC's IPv6 address and a forwarded port, and, if none of them answers within a second, also a direct internet path that both sides punch through their routers, found through public servers and a public peer-to-peer directory that holds only encrypted notes (see Privacy). Connect once at home or through a VPN so the PC can give this device its key. At home nothing changes: the local network answers first. The host list shows the path in use. Turn it off to never look up or punch a path."
 
 [[android_setting]]
 key = "conntest_auto"
@@ -4172,6 +4172,16 @@ xml_default = "true"
 scope = "global"
 desktop_key = "home_artwork"
 advice = "On by default. Shows the featured game's hero artwork and ambient wash behind Home without affecting tile covers or game detail pages. Turn off for a clean theme background without switching to High contrast. Applies immediately and stays separate from stream profiles."
+
+[[android_setting]]
+key = "stream_tips"
+category = "category_ui_settings"
+tier = "more"
+kind = "bool"
+xml_default = "true"
+scope = "global"
+desktop_key = "stream_tips"
+advice = "On by default. After a few evenings with the same PC, network and screen, Home may show one card: a codec, bitrate, frame rate, frame pacing or HDR choice that did better on this device, or a way around lost pictures, a slow decoder or heat, with the numbers behind it. It uses the measurement the Stream Doctor makes once a second anyway, keeps one small summary per stream in a private file outside every backup, and sends nothing. A tip changes this PC's own settings only when chosen, can be undone, and is checked after four more evenings. Turn it off to stop measuring and delete the measurements at once."
 
 [[android_setting]]
 key = "checkbox_show_debug_settings"
@@ -5108,6 +5118,14 @@ override_allowed = true
 android_key = "checkbox_disable_warnings"
 
 [[desktop_setting]]
+key = "stream_tips"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+android_key = "stream_tips"
+
+[[desktop_setting]]
 key = "client_roaming"
 rust_type = "bool"
 default_expr = "true"
@@ -5835,6 +5853,13 @@ android_key = "list_work_shortcut_mode"
 [[desktop_setting]]
 key = "mcp_computer_use_enabled"
 search = ["ai agent", "claude"]
+rust_type = "bool"
+default_expr = "false"
+scope = "global"
+override_allowed = false
+
+[[desktop_setting]]
+key = "mcp_troubleshooting_enabled"
 rust_type = "bool"
 default_expr = "false"
 scope = "global"

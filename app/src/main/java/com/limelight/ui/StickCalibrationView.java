@@ -1,7 +1,7 @@
 /**
  * Dual-stick live visualization for the Hardware Stick Calibration Wizard: draws left and right
  * circular reticles, measured outer range envelope, calibrated rest center, raw dot, and
- * calibrated output dot in Obsidian Ruby styling.
+ * calibrated output dot, in the page's own colours.
  */
 package com.limelight.ui;
 
@@ -9,10 +9,12 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.view.View;
 
+import androidx.core.graphics.ColorUtils;
+
+import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 
 /** Renders side-by-side live analog stick calibration reticles. */
@@ -48,41 +50,45 @@ public final class StickCalibrationView extends View {
         super(context, attrs, defStyleAttr);
         float density = context.getResources().getDisplayMetrics().density;
 
-        surfacePaint.setColor(0xFF141720);
+        int ink = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0xFFFFFFFF);
+        int muted = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFFB4B4BE);
+        int moon = MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, 0xFFCE1E49);
+
+        surfacePaint.setColor(MaterialColors.getColor(context, R.attr.glassGroupFill, 0xFF141318));
         surfacePaint.setStyle(Paint.Style.FILL);
 
-        ringPaint.setColor(0xFF474E63);
+        ringPaint.setColor(muted);
         ringPaint.setStyle(Paint.Style.STROKE);
         ringPaint.setStrokeWidth(1.5f * density);
 
-        guidePaint.setColor(0x55757D96);
+        guidePaint.setColor(ColorUtils.setAlphaComponent(muted, 0x55));
         guidePaint.setStyle(Paint.Style.STROKE);
         guidePaint.setStrokeWidth(density);
 
-        envelopeFillPaint.setColor(0x33CE1E49);
+        envelopeFillPaint.setColor(ColorUtils.setAlphaComponent(moon, 0x33));
         envelopeFillPaint.setStyle(Paint.Style.FILL);
 
-        envelopeStrokePaint.setColor(0xAAFF7596);
+        envelopeStrokePaint.setColor(moon);
         envelopeStrokePaint.setStyle(Paint.Style.STROKE);
         envelopeStrokePaint.setStrokeWidth(1.5f * density);
 
-        centerMarkPaint.setColor(0xCCF5F7FA);
+        centerMarkPaint.setColor(ink);
         centerMarkPaint.setStyle(Paint.Style.STROKE);
         centerMarkPaint.setStrokeWidth(1.5f * density);
 
-        rawDotPaint.setColor(0xFF8B92A6);
+        rawDotPaint.setColor(muted);
         rawDotPaint.setStyle(Paint.Style.FILL);
 
-        calibratedDotPaint.setColor(0xFFFF4D76);
+        calibratedDotPaint.setColor(moon);
         calibratedDotPaint.setStyle(Paint.Style.FILL);
 
-        pinpointPaint.setColor(0xFFFFFFFF);
+        pinpointPaint.setColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnPrimary, 0xFFFFFFFF));
         pinpointPaint.setStyle(Paint.Style.FILL);
 
-        labelPaint.setColor(0xFFDDE2F0);
+        labelPaint.setColor(ink);
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setTextSize(13f * density);
-        labelPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        labelPaint.setTypeface(AppTheme.boldFace(context));
     }
 
     public void updateState(float rawLx, float rawLy, float rawRx, float rawRy,

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The selector of Settings' own lists, whose place on the page is their container's: settings_row_focus with only the room a ring needs. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:state_pressed="true">
+        <inset android:insetLeft="@dimen/settings_list_inset" android:insetRight="@dimen/settings_list_inset">
+            <layer-list>
+                <item android:drawable="@drawable/settings_row_lift" />
+                <item android:drawable="@drawable/settings_row_ring" />
+            </layer-list>
+        </inset>
+    </item>
+    <item android:state_pressed="true">
+        <inset android:insetLeft="@dimen/settings_list_inset" android:insetRight="@dimen/settings_list_inset" android:drawable="@drawable/settings_row_lift" />
+    </item>
+    <item android:state_focused="true">
+        <inset android:insetLeft="@dimen/settings_list_inset" android:insetRight="@dimen/settings_list_inset" android:drawable="@drawable/settings_row_ring" />
+    </item>
+    <item>
+        <inset android:insetLeft="@dimen/settings_list_inset" android:insetRight="@dimen/settings_list_inset">
+            <color android:color="@android:color/transparent" />
+        </inset>
+    </item>
+</selector>

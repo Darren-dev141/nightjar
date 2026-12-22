@@ -30,6 +30,15 @@ listed, and never sends, logs or includes Wi-Fi names in reports. Without the
 access, every Wi-Fi counts as other Wi-Fi. Turn it off in Android's app
 settings at any time, and remove listed names under **Settings → Profiles**.
 
+**Stream tips** (on by default) keep one short record for each longer stream:
+its length, codec, resolution, frame rate and bitrate, how quickly and evenly
+pictures came, and whether pictures were lost or the device got hot. The
+network, screen and decoder are stored as short marks instead of names or
+addresses. The PC is stored as a mark on a computer and by its identifier on
+Android, beside the setting a tip changed so that it can be undone. The records
+stay on this device for at most 90 days and are never sent, backed up, synced or
+put into reports. Turning **Stream tips** off deletes them.
+
 A short, redacted event log is kept in memory. A redacted record of the latest
 crash or abnormal exit is saved locally. Frame-timing measurements are saved in
 a local CSV file that you can export. Preparing a problem report creates a temporary
@@ -107,12 +116,25 @@ your stream, clipboard or problem reports. Their operators' retention
 practices apply.
 
 **Play over the internet** (on by default, Settings → Streaming → Connection)
-acts only for a PC that offers it and that gave this device its key while you
-were on its network. When neither the local network, the PC's IPv6 address nor
-a forwarded port answers, Nightjar asks `stun.moonlight-stream.org` and
-`stun.cloudflare.com` for this device's public address and meets the PC
-through the Mainline DHT, a public peer-to-peer directory that BitTorrent apps
-also use (joined through `router.bittorrent.com`, `dht.transmissionbt.com`,
+acts only for a PC that offers it and that gave this device its key. A paired
+PC gives the key over the encrypted connection the two paired with, at home
+and also through a VPN such as Tailscale. An invite link from a friend brings
+one along.
+
+To find such a PC, Nightjar asks public servers. It doesn't wait until every
+other way has failed: from another network than the PC's, it asks them as
+early as one second after it starts looking, while the PC's own addresses
+(local network, VPN, IPv6 or a forwarded port) are still being tried. If the
+PC answers at one of those within that second, this search asks none of them.
+While you're on a network that may be the PC's, one attempt at its own
+addresses has to fail first. A PC that is asleep or switched off doesn't
+answer, so the servers are asked for it too, at home as well, and again about
+every two minutes while Nightjar is open and looking for it.
+
+The servers are `stun.moonlight-stream.org` and `stun.cloudflare.com`, which
+tell this device its public address, and the Mainline DHT, where it meets the
+PC: a public peer-to-peer directory that BitTorrent apps also use (joined
+through `router.bittorrent.com`, `dht.transmissionbt.com`,
 `router.utorrent.com` and `dht.libtorrent.org`). Nightjar only reads and
 leaves encrypted notes there; nothing is downloaded or shared through it.
 Directory nodes, run by anyone, see your public IP address and store notes
@@ -196,6 +218,8 @@ controller layouts, cached app lists and cover art, and its logs in
 (`~/.var/app/io.github.ramazankara.nightjar/config/nightjar` in the Flatpak)
 or `~/Library/Application Support/Nightjar` on macOS.
 Screenshots you take with F12 and statistics you export are saved there too.
+**Stream tips** keep their records in `tips.json` there, as described for Android
+above; turning the setting off deletes the file.
 The log keeps the last two runs and stays on the computer until you attach it
 to a report yourself. If you list a home Wi-Fi for named profiles, its name is
 stored in the settings and compared on this computer when a stream starts; it
@@ -207,7 +231,11 @@ stream from, as on Android. The one opt-in exception is **MCP Computer Use**
 (disabled by default): when you explicitly enable the local MCP bridge and
 connect a local MCP client, that MCP client receives screen captures and
 clipboard contents from your session and may forward them to the external AI
-provider you configure. Apart from your PCs, the desktop client contacts:
+provider you configure. **AI troubleshooting** (disabled by default, separate
+from MCP Computer Use) lets an AI assistant on this computer read stream
+measurements and settings for one hour each time you allow it, and the log, with
+the names, addresses and paths Nightjar recognizes removed, only if you turn that
+on for this access; it usually passes those to its provider too. Apart from your PCs, the desktop client contacts:
 
 - `api.github.com` on Windows, on a Mac and in the AppImage, once per launch, to check
   for a newer Nightjar release when **Check for updates automatically** is on,
@@ -219,13 +247,16 @@ provider you configure. Apart from your PCs, the desktop client contacts:
   to learn this network's public IPv4 address, so a PC on your home network
   can be reached from outside it. With that setting off, no such PC gets a
   remote address this way (local and manual addresses still work).
+- The servers and the public directory named above under **Play over the
+  internet**, only while that setting is on, to find a PC that does not answer
+  directly, as described there.
 - `qt.conntest.moonlight-stream.org`, Moonlight's port-test server, only when
   you choose **Test the network** on the card of a stream that could not
   start; never during a stream. It tries TCP ports 47984, 47989 and 48010 and
   UDP ports 47998 to 48000 and 48010, after port 443 as a reference, to tell
   whether a firewall blocks streaming.
 
-All three receive your public IP address. To remove the desktop client's data on
+All of them receive your public IP address. To remove the desktop client's data on
 Windows, choose "Remove them too" in the uninstaller: it deletes everything in
 `%APPDATA%\Nightjar\config` except the `screenshots` and `statistics`
 folders, which hold your own files; delete those yourself. On Linux, delete

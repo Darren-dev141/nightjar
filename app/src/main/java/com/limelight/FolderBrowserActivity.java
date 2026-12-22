@@ -93,7 +93,7 @@ public final class FolderBrowserActivity extends NightjarActivity {
             saveFile = state.getString(STATE_SAVE_FILE);
             saveSize = state.getLong(STATE_SAVE_SIZE, -1);
         }
-        FrameLayout page = TopAppBar.setUpPage(this, R.string.folders_title, this::navigateBack);
+        FrameLayout page = com.limelight.preferences.SubPage.alone(this, R.string.folders_title, this::navigateBack);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         TopAppBar.addScrollingBody(page, content);

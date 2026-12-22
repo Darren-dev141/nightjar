@@ -1,6 +1,7 @@
 package com.limelight.ui;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Outline;
@@ -17,17 +18,17 @@ import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 
 /**
- * A flat control inside a glass panel: a tint over the panel, never a blur of its own. Its rim is lit from above as the panel's
- * is. Checked it takes the selected tint; hovered or pressed it lifts. Focused, the one ring of the app's glass stands on the
- * control's edge with a gap inside it, so a panel's clip can never cut it and nothing moves.
+ * The background of a control made in code: a flat fill without an outline, which lifts under a pointer or a finger and takes the
+ * selected fill when checked. High contrast gives it a rim, and so does OLED to a group, whose black would have no edge. Focused,
+ * the app's one ring stands around it, outside its bounds: the containers around it must let that out (see {@link FocusRing}).
  */
 final class GlassControlDrawable extends Drawable {
     enum Kind {
-        /** A tile, a capsule, a round button. */
+        /** A tile, a button, a round button. */
         CONTROL,
-        /** The one red: Quit game. */
+        /** Quit game, Delete, Unpair. */
         DANGER,
-        /** A row inside a group: no fill until it is touched or focused. */
+        /** A row inside a group: no fill until it is touched. */
         ROW,
         /** Rows standing together. Never takes state. */
         GROUP,
@@ -39,19 +40,16 @@ final class GlassControlDrawable extends Drawable {
     }
 
     private final Kind kind;
-    private final float radius;
-    private final float ringWidth;
-    private final float gapWidth;
+    private float radius;
+    private final FocusRing ring;
     private final int fillColor;
     private final int checkedFill;
-    private final int lift;
-    private final int rimTop, checkedRimTop;
-    private final boolean highContrast;
+    private final int hover, press;
+    private final int rimColor, checkedRim;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private boolean focused, checked, active;
+    private boolean focused, checked, hovered, pressed, held;
     private float fillOpacity = 1f;
 
     /** Scales {@link Kind#KEY} fill opacity (0..1) while keeping rims and labels crisp. */
@@ -62,71 +60,72 @@ final class GlassControlDrawable extends Drawable {
         invalidateSelf();
     }
 
-    /** The fill at rest and the rim's top colour: for a test. */
+    /** A button whose menu is open stands on the selected fill until it closes. */
+    void setHeld(boolean held) {
+        this.held = held;
+        invalidateSelf();
+    }
+
+    /** A row takes its surface's corners where it lies in one ({@link RowGroup}). */
+    void setRadius(float radius) {
+        if (this.radius == radius) return;
+        this.radius = radius;
+        invalidateSelf();
+    }
+
+    /** The fill at rest and the rim's colour: for a test. */
     int restFill() {
         return fillColor;
     }
 
-    int restRimTop() {
-        return rimTop;
+    int restRim() {
+        return rimColor;
     }
 
     GlassControlDrawable(Context context, Kind kind, float radius) {
         this.kind = kind;
-        this.radius = Math.min(radius, context.getResources().getDimension(
-                kind == Kind.GROUP ? R.dimen.nj_radius_group : R.dimen.nj_radius_control));
-        android.content.res.Resources res = context.getResources();
-        this.highContrast = AppTheme.isHighContrast(context);
-        boolean day = !highContrast && GlassPanelDrawable.isDay(context);
-        boolean oled = !day && !highContrast && !StreamGlass.overStream(context) && AppTheme.isOledBlack(context);
+        Resources res = context.getResources();
+        this.radius = Math.min(radius, res.getDimension(kind == Kind.GROUP ? R.dimen.nj_radius_group : R.dimen.nj_radius_control));
+        boolean highContrast = AppTheme.isHighContrast(context);
         // Over a stream the app's overlays are not applied: high contrast's glass colours come from its overlay here.
         Context glass = StreamGlass.themed(context);
-        ringWidth = res.getDimension(highContrast ? R.dimen.nj_hc_focus_ring_width : R.dimen.dialog_button_ring);
-        gapWidth = res.getDimension(R.dimen.dialog_button_gap) - ringWidth / 2f;
-        // On a day sheet (or row), a white lift would disappear on light surfaces; use colorControlHighlight instead.
-        lift = (kind == Kind.ROW || day) ? MaterialColors.getColor(context, androidx.appcompat.R.attr.colorControlHighlight, 0)
-                : ResourcesCompat.getColor(res, R.color.nj_focus_fill_lift, null);
-        int controlRim = MaterialColors.getColor(glass, R.attr.glassControlRim, 0);
+        ring = new FocusRing(glass);
+        hover = color(glass, R.attr.glassHover);
+        press = color(glass, R.attr.glassPress);
+        int strokes = 0;
         switch (kind) {
             case DANGER:
-                fillColor = highContrast ? ResourcesCompat.getColor(res, R.color.nj_color_danger_fill, null)
-                        : ResourcesCompat.getColor(res, day ? R.color.nj_day_color_danger_soft_fill : R.color.nj_color_danger_soft_fill, null);
-                int dangerRim = highContrast ? controlRim
-                        : ResourcesCompat.getColor(res, day ? R.color.nj_day_color_danger_border : R.color.nj_color_danger_border, null);
-                rimTop = dangerRim;
+                fillColor = color(glass, R.attr.nightjarDangerFill);
+                if (highContrast) strokes = color(glass, R.attr.nightjarDangerBorder);
                 break;
             case ROW:
                 fillColor = 0;
-                rimTop = 0;
                 break;
             case GROUP:
-                fillColor = highContrast ? MaterialColors.getColor(glass, R.attr.glassControlFill, 0)
-                        : ResourcesCompat.getColor(res, day ? R.color.nj_day_tint_group_fill
-                                : (oled ? R.color.nj_oled_tint_group_fill : R.color.nj_tint_group_fill), null);
-                rimTop = highContrast ? controlRim : ResourcesCompat.getColor(res,
-                        day ? R.color.nj_day_tint_group_rim_top : R.color.nj_tint_group_rim_top, null);
+                fillColor = color(glass, R.attr.glassGroupFill);
+                strokes = color(glass, R.attr.glassGroupRim);
                 break;
             case KEY:
-                fillColor = highContrast ? MaterialColors.getColor(glass, R.attr.glassControlFill, 0)
+                fillColor = highContrast ? color(glass, R.attr.glassControlFill)
                         : ResourcesCompat.getColor(res, R.color.nj_color_surface_high, null);
-                rimTop = highContrast ? controlRim : ResourcesCompat.getColor(res,
-                        day ? R.color.nj_day_tint_control_rim_top : R.color.nj_tint_control_rim_top, null);
+                if (highContrast) strokes = color(glass, R.attr.glassControlRim);
                 break;
             default:
-                fillColor = MaterialColors.getColor(glass, R.attr.glassControlFill, 0);
-                rimTop = highContrast ? controlRim : ResourcesCompat.getColor(res,
-                        day ? R.color.nj_day_tint_control_rim_top : R.color.nj_tint_control_rim_top, null);
+                fillColor = color(glass, R.attr.glassControlFill);
+                if (highContrast) strokes = color(glass, R.attr.glassControlRim);
                 break;
         }
-        int selected = MaterialColors.getColor(glass, R.attr.glassSelectedFill, 0);
+        rimColor = strokes;
+        int selected = color(glass, R.attr.glassSelectedFill);
         // A key stays opaque when selected: the tint goes over its own fill.
         checkedFill = kind == Kind.KEY ? ColorUtils.compositeColors(selected, fillColor) : selected;
-        checkedRimTop = MaterialColors.getColor(glass, R.attr.glassSelectedRim, 0);
+        checkedRim = highContrast ? color(glass, R.attr.glassSelectedRim) : strokes;
         rim.setStyle(Paint.Style.STROKE);
-        rim.setStrokeWidth(Math.max(1f, res.getDisplayMetrics().density * (kind == Kind.DANGER ? 1.5f : 1f)));
-        ring.setStyle(Paint.Style.STROKE);
-        ring.setStrokeWidth(ringWidth);
-        ring.setColor(MaterialColors.getColor(glass, kind == Kind.DANGER ? R.attr.glassRingOnMoon : R.attr.glassRing, 0));
+        rim.setStrokeWidth(highContrast ? res.getDimension(R.dimen.nj_glass_chrome_solid_rim_width) : Math.max(1f, res.getDisplayMetrics().density));
+    }
+
+    private static int color(Context context, int attr) {
+        return MaterialColors.getColor(context, attr, 0);
     }
 
     private float corner(float width, float height, float inset) {
@@ -146,23 +145,25 @@ final class GlassControlDrawable extends Drawable {
 
     @Override
     protected boolean onStateChange(int[] state) {
-        boolean nowFocused = false, nowChecked = false, nowActive = false;
+        boolean nowFocused = false, nowChecked = false, nowHovered = false, nowPressed = false;
         for (int s : state) {
             if (s == android.R.attr.state_focused) nowFocused = true;
             else if (s == android.R.attr.state_checked) nowChecked = true;
             // A key's or toggle row's selection is its on state: a button with a custom background is not checkable (T9-18).
             else if (s == android.R.attr.state_selected && (kind == Kind.KEY || kind == Kind.ROW)) nowChecked = true;
-            else if (s == android.R.attr.state_pressed || s == android.R.attr.state_hovered) nowActive = true;
+            else if (s == android.R.attr.state_pressed) nowPressed = true;
+            else if (s == android.R.attr.state_hovered) nowHovered = true;
         }
-        if (nowFocused == focused && nowChecked == checked && nowActive == active) return false;
+        if (nowFocused == focused && nowChecked == checked && nowHovered == hovered && nowPressed == pressed) return false;
         focused = nowFocused;
         checked = nowChecked;
-        active = nowActive;
+        hovered = nowHovered;
+        pressed = nowPressed;
         return true;
     }
 
     float ringWidth() {
-        return ringWidth;
+        return ring.ringWidth();
     }
 
     Kind kind() {
@@ -170,11 +171,11 @@ final class GlassControlDrawable extends Drawable {
     }
 
     int fillNow() {
-        int base = checked ? checkedFill : fillColor;
-        int color = focused || active ? ColorUtils.compositeColors(lift, base) : base;
+        int base = checked || held ? checkedFill : fillColor;
+        int lift = pressed ? press : hovered ? hover : 0;
+        int color = lift == 0 ? base : base >>> 24 == 0 ? lift : ColorUtils.compositeColors(lift, base);
         if (kind == Kind.KEY && fillOpacity < 1f) {
-            int alpha = Math.round((color >>> 24) * fillOpacity);
-            return ColorUtils.setAlphaComponent(color, alpha);
+            return ColorUtils.setAlphaComponent(color, Math.round((color >>> 24) * fillOpacity));
         }
         return color;
     }
@@ -187,26 +188,22 @@ final class GlassControlDrawable extends Drawable {
     public void draw(Canvas canvas) {
         Rect b = getBounds();
         if (b.isEmpty()) return;
-        float inset = focused ? ringWidth + gapWidth : 0f;
+        float corner = corner(b.width(), b.height(), 0f);
         int color = fillNow();
         if (color >>> 24 != 0) {
             fill.setColor(color);
-            rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset);
-            float r = corner(b.width(), b.height(), inset);
-            canvas.drawRoundRect(rect, r, r, fill);
+            rect.set(b);
+            canvas.drawRoundRect(rect, corner, corner, fill);
         }
-        if (focused) {
-            float half = ringWidth / 2f;
-            rect.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
-            float r = corner(b.width(), b.height(), half);
-            canvas.drawRoundRect(rect, r, r, ring);
-        } else if ((checked ? checkedRimTop : rimTop) != 0) {
-            rim.setColor(checked ? checkedRimTop : rimTop);
+        int stroke = checked || held ? checkedRim : rimColor;
+        if (stroke >>> 24 != 0) {
+            rim.setColor(stroke);
             float half = rim.getStrokeWidth() / 2f;
             rect.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
             float r = corner(b.width(), b.height(), half);
             canvas.drawRoundRect(rect, r, r, rim);
         }
+        if (focused) ring.drawRing(canvas, b.left, b.top, b.right, b.bottom, corner);
     }
 
     @Override

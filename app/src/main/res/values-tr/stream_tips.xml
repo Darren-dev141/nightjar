@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_tip_sooner">Bu cihazda %1$s görüntüleri %3$s ile olduğundan %2$s ms daha erken gösterilir.</string>
+    <string name="stream_tip_sooner_pacing">Bu cihazda “%1$s”, görüntüleri “%3$s” seçeneğinden %2$s ms daha erken ve aynı akıcılıkta gösterir.</string>
+    <string name="stream_tip_steadier">Bu cihazda görüntü %1$s ile %2$s ile olduğundan daha dengeli.</string>
+    <string name="stream_tip_loss">%3$s ile yapılan son %2$s yayının %1$s tanesinde görüntü kaybı oldu.</string>
+    <string name="stream_tip_decoder">Bu cihazın bir %2$s görüntüsü için %1$s ms’ye ihtiyacı var, ancak her %3$s ms’de yeni bir görüntü geliyor.</string>
+    <string name="stream_tip_heat">Bu cihaz %2$s ile %1$s dakika sonra ısınıyor.</string>
+    <string name="stream_tip_heat_steady">Bu cihaz %2$s ile %1$s dakika sonra ısınıyor. %3$s sorunsuz çalıştı.</string>
+    <string name="stream_tip_room_wifi">Wi-Fi ağınız %1$s hızını kayıpsız taşıyor. Siz %2$s kullanıyorsunuz.</string>
+    <string name="stream_tip_room">Ağınız %1$s hızını kayıpsız taşıyor. Siz %2$s kullanıyorsunuz.</string>
+    <string name="stream_tip_missed">%1$s burada bekleneni vermedi. %2$s ayarına dönülsün mü?</string>
+    <string name="stream_tip_heading">Yayın ipucu</string>
+    <string name="stream_tip_switch">%1$s ayarına geç</string>
+    <string name="stream_tip_try">%1$s dene</string>
+    <string name="stream_tip_back">%1$s ayarına dön</string>
+    <string name="stream_tip_keep">%1$s kalsın</string>
+    <string name="stream_tip_no">Hayır, teşekkürler</string>
+    <string name="stream_tip_why">Neden?</string>
+    <string name="stream_tip_why_title">Neden bu ipucu?</string>
+    <string name="stream_tip_side">%1$s · Yayın: %2$s · %3$s dk</string>
+    <string name="stream_tip_shown">%1$s ms sonra gösterildi</string>
+    <string name="stream_tip_decoded">%1$s ms içinde çözüldü</string>
+    <string name="stream_tip_uneven">Saniyelerin %%%1$s kadarında eksik görüntü</string>
+    <string name="stream_tip_lossy">Saniyelerin %%%1$s kadarında kayıp görüntü</string>
+    <string name="stream_tip_hot">%1$s dk sonra ısındı</string>
+    <string name="stream_tip_large">Büyük görüntüler %1$s hızıyla geldi</string>
+    <string name="stream_tip_source">Bu cihaz tarafından %1$s bilgisayarından yaptığınız yayınlarda ölçüldü. Hiçbir yere bir şey gönderilmedi.</string>
+    <string name="stream_tip_promise">Değişiklik %1$s için bir sonraki yayından itibaren geçerli olur. Nightjar ardından işe yarayıp yaramadığını denetler.</string>
+    <string name="stream_tip_done">%2$s için artık %1$s ayarlı.</string>
+    <string name="stream_tip_undo">Geri al</string>
+    <string name="stream_tip_mbps">%1$s Mbps</string>
+    <string name="title_stream_tips">Yayın ipuçları</string>
+    <string name="summary_stream_tips">Birkaç yayından sonra Nightjar, bu cihazda daha iyi sonuç veren bir ayarı rakamlarıyla önerir. Yalnızca bu cihazda ölçer ve kendiliğinden hiçbir şeyi değiştirmez. Kapatıldığında ölçümler silinir.</string>
+    <string name="stream_tip_router">Wi-Fi yönlendiriciniz her %1$s saniyede bir diğer kanallara bakmak için kendi kanalından ayrılıyor ve görüntü her seferinde takılıyor.</string>
+    <string name="stream_tip_router_hint">Yönlendirici ayarlarında sabit bir Wi-Fi kanalı seçmek bunu önleyebilir.</string>
+    <string name="stream_tip_seen">Görüldüğü yayınlar: %1$s / %2$s</string>
+</resources>

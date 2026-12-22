@@ -295,7 +295,7 @@ fn poll_host_tries_internet_play_mapped_ipv4_while_state_is_unknown_without_punc
     entry.sync_shared_from_slots();
     mgr.upsert_tuple(entry);
 
-    // State starts at Unknown, where punches_now(...) is false; mapped IPv4 from internet_play
+    // State starts at Unknown, where no round waits for a path; mapped IPv4 from internet_play
     // must still be probed and bring the host Online without punching.
     assert_eq!(
         mgr.get_snapshot("pc-mapped").unwrap().state,

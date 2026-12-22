@@ -22,7 +22,10 @@ public class AppGridAdapterTest {
                 GenericGridAdapter<String> adapter = new GenericGridAdapter<>(controller.get(),
                         small ? R.layout.app_grid_item_small : R.layout.app_grid_item) {
                     @Override public void populateView(android.view.View parent, android.widget.ImageView image,
-                            android.widget.ProgressBar progress, android.widget.TextView text, String item) { }
+                            android.widget.ProgressBar progress, android.widget.TextView text, String item) {
+                        // As AppGridAdapter has it on a TV, where the name is in the page's head.
+                        parent.findViewById(R.id.grid_name).setVisibility(android.view.View.GONE);
+                    }
                 };
                 adapter.itemList.add("Game");
                 grid.setAdapter(adapter);

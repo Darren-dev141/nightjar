@@ -302,7 +302,7 @@ fn the_options_dialog_shows_every_option_whole_or_fades_the_edge_it_scrolls_past
                 .memory(|m| m.area_rect(menu_id))
                 .expect("PC options menu");
             assert!(
-                menu_rect.top() >= super::chrome::BAR_TOP + super::chrome::BAR_H - 1.0
+                menu_rect.top() >= frame::bar_band(&f.ctx).max - 1.0
                     && menu_rect.bottom() <= screen.bottom() - 8.0 + 1.0,
                 "{what}: menu {menu_rect:?} must stay below top bar and inside window {screen:?}"
             );
@@ -468,7 +468,7 @@ fn a_pcs_options_in_a_short_window_stay_below_the_top_bar() {
         .memory(|m| m.area_rect(Id::unique(("menu", "host-options"))))
         .expect("the menu was laid out");
     assert!(
-        menu.top() >= chrome::BAR_TOP + chrome::BAR_H,
+        menu.top() >= frame::bar_band(&f.ctx).max,
         "clear of the top bar: {menu:?}"
     );
     assert!(menu.bottom() <= 720.0, "{menu:?}");
@@ -571,6 +571,9 @@ fn at_150_percent_in_german_the_roaming_row_fits_with_each_choice() {
             f.l.settings.client_roaming = roaming;
             f.l.settings.roaming_metered = metered;
             f.l.go(screen);
+            f.settle();
+            // At 853 points the section is a page behind the list.
+            f.l.settings_view.page_open = true;
             f.settle();
             assert!(
                 shown(&f, "Netzwerkwechsel"),

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_tip_sooner">このデバイスでは、%1$s の映像が %3$s より %2$s ms 早く表示されます。</string>
+    <string name="stream_tip_sooner_pacing">このデバイスでは、「%1$s」は「%3$s」より %2$s ms 早く、同じくらい滑らかに表示します。</string>
+    <string name="stream_tip_steadier">このデバイスでは、%2$s より %1$s のほうが映像が安定します。</string>
+    <string name="stream_tip_loss">%3$s での直近 %2$s 回のストリームのうち %1$s 回で映像が失われました。</string>
+    <string name="stream_tip_decoder">このデバイスは %2$s の映像 1 枚に %1$s ms かかりますが、新しい映像は %3$s ms ごとに届きます。</string>
+    <string name="stream_tip_heat">このデバイスは %2$s で %1$s 分後に熱くなります。</string>
+    <string name="stream_tip_heat_steady">このデバイスは %2$s で %1$s 分後に熱くなります。%3$s では安定していました。</string>
+    <string name="stream_tip_room_wifi">Wi-Fi は損失なしで %1$s まで対応できます。現在の設定は %2$s です。</string>
+    <string name="stream_tip_room">ネットワークは損失なしで %1$s まで対応できます。現在の設定は %2$s です。</string>
+    <string name="stream_tip_missed">%1$s では期待した効果がありませんでした。%2$s に戻しますか？</string>
+    <string name="stream_tip_heading">ストリームのヒント</string>
+    <string name="stream_tip_switch">%1$s に切り替える</string>
+    <string name="stream_tip_try">%1$s を試す</string>
+    <string name="stream_tip_back">%1$s に戻す</string>
+    <string name="stream_tip_keep">%1$s のままにする</string>
+    <string name="stream_tip_no">いいえ</string>
+    <string name="stream_tip_why">理由</string>
+    <string name="stream_tip_why_title">このヒントの理由</string>
+    <string name="stream_tip_side">%1$s · ストリーム: %2$s 回 · %3$s 分</string>
+    <string name="stream_tip_shown">%1$s ms 後に表示</string>
+    <string name="stream_tip_decoded">%1$s ms でデコード</string>
+    <string name="stream_tip_uneven">%1$s %% の秒で映像が欠けました</string>
+    <string name="stream_tip_lossy">%1$s %% の秒で映像が失われました</string>
+    <string name="stream_tip_hot">%1$s 分後に高温</string>
+    <string name="stream_tip_large">大きな映像は %1$s で届きました</string>
+    <string name="stream_tip_source">%1$s からのご自身のストリームで、このデバイスが測定しました。どこにも送信されていません。</string>
+    <string name="stream_tip_promise">変更は次回のストリームから %1$s に適用されます。その後、効果があったかを Nightjar が確認します。</string>
+    <string name="stream_tip_done">%2$s に %1$s を設定しました。</string>
+    <string name="stream_tip_undo">元に戻す</string>
+    <string name="stream_tip_mbps">%1$s Mbps</string>
+    <string name="title_stream_tips">ストリームのヒント</string>
+    <string name="summary_stream_tips">数回ストリームすると、このデバイスでより良い結果になる設定を数値とともに提案します。測定はこのデバイス内だけで行い、自動では何も変更しません。オフにすると測定値は削除されます。</string>
+    <string name="stream_tip_router">Wi-Fi ルーターが %1$s 秒ごとに自分のチャンネルを離れてほかのチャンネルを調べており、そのたびに映像が一瞬止まります。</string>
+    <string name="stream_tip_router_hint">ルーターの設定で Wi-Fi チャンネルを固定すると、止まらなくなることがあります。</string>
+    <string name="stream_tip_seen">確認されたストリーム: %2$s 回中 %1$s 回</string>
+</resources>

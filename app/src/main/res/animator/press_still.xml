@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Reduced motion: nothing moves, and what press.xml left moved is put back.
+     One animator, not a set: see press.xml. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <objectAnimator android:duration="0">
+            <propertyValuesHolder android:propertyName="scaleX" android:valueTo="1" />
+            <propertyValuesHolder android:propertyName="scaleY" android:valueTo="1" />
+        </objectAnimator>
+    </item>
+</selector>

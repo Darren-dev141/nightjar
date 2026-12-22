@@ -2,8 +2,17 @@
 <resources>
     <!-- Extra space between a shell screen and the window edge, so nothing sits in a TV's overscan area. -->
     <dimen name="shell_overscan_horizontal">0dp</dimen>
+    <!-- The bar of a wide window and a TV; a phone's is nj_size_tab_bar_height. -->
+    <dimen name="shell_top_height">72dp</dimen>
     <dimen name="shell_overscan_vertical">0dp</dimen>
     <dimen name="shell_overscan_past_margin">0dp</dimen>
+    <!-- How far a shelf heading's target reaches past its words, and the target at its end past its icon. A TV has neither: its targets
+         keep out of the overscan. -->
+    <dimen name="shelf_head_side">10dp</dimen>
+    <dimen name="shelf_view_end">-13dp</dimen>
+    <!-- Where the look of a heading's target starts inside it: past its words at the sides, and clear of its neighbours above and below. -->
+    <dimen name="shelf_head_look_side">0dp</dimen>
+    <dimen name="shelf_head_look_edge">7dp</dimen>
     <!-- Where a shell screen's bar, title and header text start inside its overscan padding: the screen gutter on
          phones and tablets; on a TV the 8dp the shelves, All games and the game page start their content at. -->
     <dimen name="shell_inset">@dimen/screen_gutter</dimen>

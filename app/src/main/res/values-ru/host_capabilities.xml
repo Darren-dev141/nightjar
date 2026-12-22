@@ -17,7 +17,7 @@
     <string name="host_feature_network_path">Проверка сетевого маршрута</string>
     <string name="host_feature_frame_limiter">Статус ограничителя кадров</string>
     <string name="host_feature_controller_preparation">Переподключение контроллеров</string>
-    <string name="host_feature_remote_sessions">Remote Monitor и только ввод</string>
+    <string name="host_feature_remote_sessions">Удалённый монитор и «Только ввод»</string>
     <string name="host_feature_web_ui">Веб-интерфейс</string>
     <string name="host_feature_reason_update">Обновите приложение для трансляции на ПК</string>
     <string name="host_feature_reason_pair">Сначала выполните сопряжение с этим ПК</string>

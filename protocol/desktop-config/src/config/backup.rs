@@ -3,21 +3,27 @@
 //! and carried out by the next start, before anything reads the folder: the running app would write
 //! its own state over the files again. `nightjar_core::backup` encrypts it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use nightjar_policy::hosts::IdentityFile;
 
-use super::store::{HOTKEYS_FILE, PAD_SHORTCUTS_FILE, back_up, back_up_copy, write_private};
+use super::files::{LAST_WAIT, turn};
+use super::store::{
+    HOTKEYS_FILE, PAD_SHORTCUTS_FILE, back_up, back_up_copy, keep_readable_controller_mappings,
+    keep_readable_hosts, keep_readable_profiles, keep_readable_settings, parse_favourites,
+    put_in_place, read_hotkeys, read_text, unless_held, write_private,
+};
+use super::{Profiles, Settings};
 
 /// The files a backup takes along. Caches, the window's place and the last games stay behind, and so
 /// does the PIN lock: a restore must not lift it. The keys for game facts, wake relays and links to
 /// other services have files of their own and stay behind too.
 const FILES: [&str; 9] = [
     HOSTS,
-    "settings.json",
+    SETTINGS,
     "profiles.json",
     "controllers.json",
     "shortcuts.json",
@@ -27,6 +33,7 @@ const FILES: [&str; 9] = [
     "hidden-games.json",
 ];
 const HOSTS: &str = "hosts.json";
+const SETTINGS: &str = "settings.json";
 const IDENTITY: &str = "identity.json";
 /// The restore waiting for the next start. It may hold the pairing key, as private as that file.
 const PENDING: &str = "restore-pending.json";
@@ -54,11 +61,49 @@ struct Sections {
     desktop_identity: Option<Value>,
 }
 
+/// What lets an AI assistant in, and lets it act without asking. Each is this device's to say, so a
+/// backup never says it: a restore leaves all three as they are here, on a new device off and asking.
+const ASSISTANT_KEYS: [&str; 3] = [
+    "mcp_troubleshooting_enabled",
+    "mcp_computer_use_enabled",
+    "mcp_require_session_approval",
+];
+
+/// Takes [`ASSISTANT_KEYS`] out of `value`, wherever a file keeps settings: for all PCs, for one or
+/// in a profile. True when one of them had let an assistant in.
+fn without_assistants(value: &mut Value) -> bool {
+    match value {
+        Value::Object(fields) => {
+            let mut open = false;
+            for key in ASSISTANT_KEYS {
+                let safe = key == "mcp_require_session_approval";
+                open |= fields
+                    .remove(key)
+                    .is_some_and(|value| value != Value::Bool(safe) && !value.is_null());
+            }
+            for value in fields.values_mut() {
+                open |= without_assistants(value);
+            }
+            open
+        }
+        Value::Array(list) => {
+            let mut open = false;
+            // Every one of them is cleaned: `any` would stop at the first.
+            for value in list {
+                open |= without_assistants(value);
+            }
+            open
+        }
+        _ => false,
+    }
+}
+
 /// A backup that was opened, until the player says yes or no.
 pub struct Contents {
     files: Map<String, Value>,
     certificate: Option<String>,
     identity: Option<IdentityFile>,
+    assistants: bool,
 }
 
 /// Why an opened backup cannot be used here.
@@ -70,13 +115,68 @@ pub enum ContentsError {
     Damaged,
 }
 
+/// Why a waiting restore was not carried out. It does not wait any longer: a later start would write
+/// it over what was changed since.
+#[derive(Debug)]
+pub struct RestoreError {
+    pub why: std::io::Error,
+    /// Every file is as it was. Otherwise some hold the backup's contents, and their earlier ones
+    /// are beside them as `<name>.before-restore`.
+    pub as_before: bool,
+}
+
+impl From<std::io::Error> for RestoreError {
+    fn from(why: std::io::Error) -> Self {
+        Self {
+            why,
+            as_before: true,
+        }
+    }
+}
+
+fn entries(value: &Value) -> usize {
+    match value {
+        Value::Array(list) => list.len(),
+        Value::Object(map) => map.len(),
+        _ => 0,
+    }
+}
+
+/// Whether the store can use `value` as the file `name`. An entry it can't read costs only itself
+/// there, so it doesn't cost the backup either, but a file whose entries are all like that does.
+fn usable(name: &str, value: &Value) -> bool {
+    let kept = |keep_readable: fn(&mut Value)| {
+        let mut kept = value.clone();
+        keep_readable(&mut kept);
+        (entries(value) == 0 || entries(&kept) > 0).then_some(kept)
+    };
+    // As the restore writes it: the lists of shortcuts have a largest size.
+    let text = || serde_json::to_string_pretty(value).unwrap_or_default();
+    match name {
+        HOSTS => value.is_array() && kept(keep_readable_hosts).is_some(),
+        "favourites.json" | "hidden-games.json" => {
+            value.is_array() && (entries(value) == 0 || !parse_favourites(&text()).0.is_empty())
+        }
+        _ if !value.is_object() => false,
+        SETTINGS => kept(keep_readable_settings)
+            .is_some_and(|kept| serde_json::from_value::<Settings>(kept).is_ok()),
+        "profiles.json" => kept(keep_readable_profiles)
+            .is_some_and(|kept| serde_json::from_value::<Profiles>(kept).is_ok()),
+        "controllers.json" => kept(keep_readable_controller_mappings).is_some(),
+        "shortcuts.json" => crate::shortcuts::parse(&text()).is_ok(),
+        PAD_SHORTCUTS_FILE => nightjar_policy::shortcuts::pad::PadShortcuts::parse(&text()).is_ok(),
+        HOTKEYS_FILE => read_hotkeys(&Ok(text())).is_ok(),
+        _ => false,
+    }
+}
+
 fn read(dir: &Path, name: &str) -> std::io::Result<Option<Value>> {
-    let bytes = match std::fs::read(dir.join(name)) {
-        Ok(bytes) => bytes,
+    let text = match read_text(&dir.join(name)) {
+        Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(std::io::Error::new(e.kind(), format!("{name}: {e}"))),
     };
-    serde_json::from_slice(&bytes)
+    serde_json::from_str(&text)
         .map(Some)
         .map_err(|e| std::io::Error::other(format!("{name}: {e}")))
 }
@@ -88,8 +188,8 @@ fn certificate_of(identity: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The backup of the config folder `dir`. A file that cannot be read fails it: a backup without
-/// the PCs must not look like a good one.
+/// The backup of the config folder `dir`. A file that cannot be read or used fails it: a backup
+/// without the PCs must not look like a good one.
 pub fn collect(
     dir: &Path,
     with_pairings: bool,
@@ -99,6 +199,9 @@ pub fn collect(
     let mut files = Map::new();
     for name in FILES {
         if let Some(value) = read(dir, name)? {
+            if !usable(name, &value) {
+                return Err(std::io::Error::other(format!("{name}: damaged")));
+            }
             files.insert(name.to_owned(), value);
         }
     }
@@ -130,12 +233,12 @@ impl Contents {
             .ok_or(ContentsError::OtherApp)?;
         // Only names this list has: a file name in a backup never says where to write.
         files.retain(|name, _| FILES.contains(&name.as_str()));
-        let shaped = files.iter().all(|(name, value)| match name.as_str() {
-            HOSTS | "favourites.json" | "hidden-games.json" => value.is_array(),
-            _ => value.is_object(),
-        });
-        if files.is_empty() || !shaped {
+        if files.is_empty() || !files.iter().all(|(name, value)| usable(name, value)) {
             return Err(ContentsError::Damaged);
+        }
+        let mut assistants = false;
+        for (_, value) in &mut files {
+            assistants |= without_assistants(value);
         }
         let identity = match payload.sections.desktop_identity {
             Some(value) => Some(
@@ -150,14 +253,21 @@ impl Contents {
             files,
             certificate: payload.sections.desktop_certificate,
             identity,
+            assistants,
         })
     }
 
+    /// The backup's device let AI assistants in, and this one with the settings `here` does not and
+    /// will not: the player is told.
+    pub fn assistants(&self, here: &Settings) -> bool {
+        self.assistants && !here.mcp_troubleshooting_enabled && !here.mcp_computer_use_enabled
+    }
+
+    /// The PCs a restore brings, without entries that can't be read.
     pub fn pcs(&self) -> usize {
-        self.files
-            .get(HOSTS)
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len)
+        let mut hosts = self.files.get(HOSTS).cloned().unwrap_or_default();
+        keep_readable_hosts(&mut hosts);
+        entries(&hosts)
     }
 
     pub fn has_pairings(&self) -> bool {
@@ -202,35 +312,153 @@ impl Contents {
     }
 }
 
-/// Carries out a restore [`Contents::stage`] left. Call before anything opens the folder. Each file it
-/// replaces is kept as `<name>.before-restore`. If one cannot be written the rest waits for the
-/// next start, which begins again.
-pub fn apply_pending(dir: &Path) -> std::io::Result<bool> {
-    let path = dir.join(PENDING);
-    let files = match read(dir, PENDING) {
-        Ok(None) => return Ok(false),
-        Ok(Some(Value::Object(files))) => files,
-        Err(e) if e.kind() != std::io::ErrorKind::Other => return Err(e),
-        // Not one of ours: it would fail every start from now on.
-        _ => {
-            std::fs::remove_file(&path)?;
-            return Err(std::io::Error::other("the waiting restore is damaged"));
-        }
-    };
-    for (name, value) in &files {
-        if name != IDENTITY && !FILES.contains(&name.as_str()) {
-            continue;
-        }
-        let file = dir.join(name);
-        let bytes = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
-        if file.try_exists()? {
-            back_up(&file, "before-restore")?;
-        }
-        write_private(&file, &bytes)?;
-        back_up_copy(&file, &bytes)?;
+/// Carries out a restore [`Contents::stage`] left, whole or not at all. Call before anything opens the
+/// folder. Each file it replaces is kept as `<name>.before-restore`. Another window may be open: it
+/// holds the same lock for its saves, and puts only its own later changes into the restored files.
+pub fn apply_pending(dir: &Path) -> Result<bool, RestoreError> {
+    let waits = || !matches!(dir.join(PENDING).try_exists(), Ok(false));
+    if !waits() {
+        return Ok(false);
     }
-    std::fs::remove_file(&path)?;
-    Ok(true)
+    let Ok(_turn) = turn(dir, LAST_WAIT) else {
+        // The other one may be a start that carries it out.
+        if !waits() {
+            return Ok(false);
+        }
+        forget(dir);
+        return Err(std::io::Error::other("another window kept the files busy").into());
+    };
+    // Read under the lock: another start may have carried it out meanwhile.
+    let restored: Result<bool, RestoreError> = match read(dir, PENDING) {
+        Ok(None) => return Ok(false),
+        Ok(Some(Value::Object(files))) if files.is_empty() => Ok(false),
+        Ok(Some(Value::Object(files))) => replace(dir, files, put_in_place).map(|()| true),
+        Ok(Some(_)) => Err(std::io::Error::other("the waiting restore is damaged").into()),
+        Err(e) => Err(e.into()),
+    };
+    forget(dir);
+    restored
+}
+
+/// Removes the waiting restore, or empties it where a program has it open.
+fn forget(dir: &Path) {
+    let path = dir.join(PENDING);
+    match unless_held(|| std::fs::remove_file(&path)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            if let Err(e) = write_private(&path, b"{}") {
+                eprintln!("nightjar: cannot remove {}: {e}", path.display());
+            }
+        }
+        _ => {}
+    }
+}
+
+/// One file of a restore.
+struct Step {
+    file: PathBuf,
+    /// The backup's contents, written beside the file.
+    new: PathBuf,
+    bytes: Vec<u8>,
+    /// The copy of what the file held; None where there was no file.
+    old: Option<PathBuf>,
+}
+
+/// Replaces the files of `dir` by `files`. Everything that needs room on the disk comes first, so a
+/// full one replaces nothing; `put` then renames each new file into place. If one can't be, those
+/// before it get their old contents back. A file that has the backup's contents already may have them
+/// from a try that was cut off, so a failure then doesn't count as everything being as before.
+fn replace(
+    dir: &Path,
+    mut files: Map<String, Value>,
+    put: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), RestoreError> {
+    files.retain(|name, _| name == IDENTITY || FILES.contains(&name.as_str()));
+    keep_assistants(dir, &mut files);
+    let cut_off = files.iter().any(|(name, value)| {
+        let bytes = serde_json::to_vec_pretty(value);
+        bytes.is_ok_and(|bytes| std::fs::read(dir.join(name)).is_ok_and(|had| had == bytes))
+    });
+    let mut steps = Vec::new();
+    let done = prepare(dir, &files, &mut steps)
+        .map_err(RestoreError::from)
+        .and_then(|()| put_all(&steps, put))
+        .map_err(|e| RestoreError {
+            as_before: e.as_before && !cut_off,
+            ..e
+        });
+    if done.is_err() {
+        // The key may be in one of them.
+        for step in &steps {
+            let _ = std::fs::remove_file(&step.new);
+        }
+        return done;
+    }
+    for step in &steps {
+        if let Err(e) = back_up_copy(&step.file, &step.bytes) {
+            eprintln!("nightjar: {e}");
+        }
+    }
+    Ok(())
+}
+
+/// Puts this device's own answers on AI assistants into the restored settings.
+fn keep_assistants(dir: &Path, files: &mut Map<String, Value>) {
+    let Some(settings) = files.get_mut(SETTINGS).and_then(Value::as_object_mut) else {
+        return;
+    };
+    let here = read(dir, SETTINGS).ok().flatten().unwrap_or_default();
+    for key in ASSISTANT_KEYS {
+        match here.get(key) {
+            Some(value) => settings.insert(key.to_owned(), value.clone()),
+            None => settings.remove(key),
+        };
+    }
+}
+
+fn prepare(dir: &Path, files: &Map<String, Value>, steps: &mut Vec<Step>) -> std::io::Result<()> {
+    for (name, value) in files {
+        let file = dir.join(name);
+        let old = if file.try_exists()? {
+            Some(back_up(&file, "before-restore")?)
+        } else {
+            None
+        };
+        let new = dir.join(format!("{name}.restoring"));
+        let bytes = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
+        write_private(&new, &bytes)?;
+        steps.push(Step {
+            file,
+            new,
+            bytes,
+            old,
+        });
+    }
+    Ok(())
+}
+
+fn put_all(
+    steps: &[Step],
+    put: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), RestoreError> {
+    for (n, step) in steps.iter().enumerate() {
+        let Err(e) = put(&step.new, &step.file) else {
+            continue;
+        };
+        let mut as_before = true;
+        for replaced in &steps[..n] {
+            let back = match &replaced.old {
+                Some(old) => put(old, &replaced.file),
+                None => std::fs::remove_file(&replaced.file),
+            };
+            if let Err(e) = back {
+                eprintln!("nightjar: cannot put {} back: {e}", replaced.file.display());
+                as_before = false;
+            }
+        }
+        let why = std::io::Error::new(e.kind(), format!("{}: {e}", step.file.display()));
+        return Err(RestoreError { why, as_before });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -241,8 +469,12 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("nightjar-backup-{name}-{}", std::process::id()));
+            static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "nightjar-backup-{name}-{}-{next}",
+                std::process::id()
+            ));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
@@ -327,6 +559,244 @@ mod tests {
         assert_eq!(old.json(HOSTS)[0]["server_certificate"], "PC");
     }
 
+    /// Neither then nor at a later start, when it would undo what was changed since.
+    #[test]
+    fn a_restore_does_not_write_while_another_window_does() {
+        let new = Folder::new("beside-a-save");
+        new.put("settings.json", r#"{"fps":60}"#);
+        backup(&old_device(), false).stage(&new.0, false).unwrap();
+        let Ok(Some(other)) = turn(&new.0, LAST_WAIT) else {
+            panic!("the other window's lock");
+        };
+        assert!(apply_pending(&new.0).unwrap_err().as_before);
+        assert_eq!(new.json("settings.json")["fps"], 60, "nothing is written");
+        drop(other);
+        assert!(!apply_pending(&new.0).unwrap());
+        assert_eq!(new.json("settings.json")["fps"], 60);
+    }
+
+    impl Folder {
+        /// The files of the store and their contents, without the copies kept beside them.
+        fn state(&self) -> Vec<(&'static str, Option<Vec<u8>>)> {
+            FILES
+                .into_iter()
+                .chain([IDENTITY])
+                .map(|name| (name, std::fs::read(self.0.join(name)).ok()))
+                .collect()
+        }
+        fn has_leftovers(&self) -> bool {
+            std::fs::read_dir(&self.0).unwrap().any(|entry| {
+                let name = entry.unwrap().file_name();
+                let name = name.to_string_lossy();
+                name == PENDING || name.ends_with(".restoring") || name.ends_with(".tmp")
+            })
+        }
+    }
+
+    /// A device with some of the backup's files and without `controllers.json`, and the backup.
+    fn half_set_up(name: &str) -> (Folder, Contents) {
+        let old = old_device();
+        old.put("controllers.json", "{}");
+        let new = Folder::new(name);
+        new.put(HOSTS, r#"[{"unique_id":"B","name":"Mine"}]"#);
+        new.put(SETTINGS, r#"{"fps":60}"#);
+        new.put(IDENTITY, &identity("NEW"));
+        (new, backup(&old, true))
+    }
+
+    #[test]
+    fn a_restore_that_cannot_write_a_file_replaces_none_and_is_not_tried_again() {
+        let (new, contents) = half_set_up("in-the-way");
+        // Nothing can be read from it or put in its place.
+        std::fs::create_dir(new.0.join(SETTINGS).with_extension("json.restoring")).unwrap();
+        let before = new.state();
+        contents.stage(&new.0, true).unwrap();
+        assert!(apply_pending(&new.0).unwrap_err().as_before);
+        assert_eq!(new.state(), before);
+        std::fs::remove_dir(new.0.join("settings.json.restoring")).unwrap();
+        assert!(!new.has_leftovers());
+        new.put(SETTINGS, r#"{"fps":75}"#);
+        assert!(!apply_pending(&new.0).unwrap(), "not over a later change");
+        assert_eq!(new.json(SETTINGS)["fps"], 75);
+    }
+
+    #[test]
+    fn a_restore_that_fails_midway_puts_the_old_files_back() {
+        let (new, contents) = half_set_up("midway");
+        let before = new.state();
+        contents.stage(&new.0, true).unwrap();
+        let Some(Value::Object(files)) = read(&new.0, PENDING).unwrap() else {
+            panic!("the waiting restore");
+        };
+        // The last of them, so that every other one is in place already.
+        let last = files.keys().next_back().unwrap().clone();
+        let fails = |from: &Path, to: &Path| {
+            if to.ends_with(&last) {
+                assert_eq!(new.json(HOSTS)[0]["name"], "Den", "midway");
+                assert!(new.0.join("controllers.json").exists());
+                return Err(std::io::Error::other("held by another program"));
+            }
+            put_in_place(from, to)
+        };
+        let error = replace(&new.0, files.clone(), fails).unwrap_err();
+        assert!(error.as_before && error.why.to_string().contains(&last));
+        assert_eq!(new.state(), before);
+        forget(&new.0);
+        assert!(!new.has_leftovers());
+
+        // One that can't be put back either: the player hears of it, and its copy stays.
+        let stuck = |from: &Path, to: &Path| {
+            if to.ends_with(&last) || from.to_string_lossy().contains("hosts.json.before") {
+                return Err(std::io::Error::other("held by another program"));
+            }
+            put_in_place(from, to)
+        };
+        assert!(!replace(&new.0, files, stuck).unwrap_err().as_before);
+        assert_eq!(new.json("hosts.json.before-restore")[0]["name"], "Mine");
+    }
+
+    /// The power fails between two files, and at the next start one can't be replaced.
+    #[test]
+    fn a_restore_that_was_cut_off_and_then_fails_does_not_say_all_is_as_before() {
+        let (new, contents) = half_set_up("cut-off");
+        contents.stage(&new.0, true).unwrap();
+        let Some(Value::Object(files)) = read(&new.0, PENDING).unwrap() else {
+            panic!("the waiting restore");
+        };
+        // The PCs are the backup's already, the settings are still the old ones.
+        let hosts = new.0.join(HOSTS);
+        back_up(&hosts, "before-restore").unwrap();
+        std::fs::write(&hosts, serde_json::to_vec_pretty(&files[HOSTS]).unwrap()).unwrap();
+        let held = |from: &Path, to: &Path| {
+            if to.ends_with(SETTINGS) {
+                return Err(std::io::Error::other("held by another program"));
+            }
+            put_in_place(from, to)
+        };
+        assert!(!replace(&new.0, files, held).unwrap_err().as_before);
+        assert_eq!(new.json("hosts.json.before-restore")[0]["name"], "Mine");
+        assert_eq!(new.json(SETTINGS)["fps"], 60);
+    }
+
+    /// The question before a restore speaks of settings, not of other programs using the PCs.
+    #[test]
+    fn a_restore_leaves_computer_use_as_it_is_on_this_device() {
+        let [reads, enabled, asks] = ASSISTANT_KEYS;
+        let old = Folder::new("computer-use-from");
+        for (here, theirs) in [
+            (r#"{"fps":60}"#.to_owned(), (true, false)),
+            (
+                format!(r#"{{"{enabled}":false,"{asks}":true}}"#),
+                (true, false),
+            ),
+            (
+                format!(r#"{{"{reads}":true,"{enabled}":true,"{asks}":false}}"#),
+                (false, true),
+            ),
+        ] {
+            let (use_it, ask) = theirs;
+            old.put(
+                SETTINGS,
+                &format!(r#"{{"fps":90,"{reads}":{use_it},"{enabled}":{use_it},"{asks}":{ask}}}"#),
+            );
+            let new = Folder::new("computer-use-to");
+            new.put(SETTINGS, &here);
+            backup(&old, false).stage(&new.0, false).unwrap();
+            assert!(apply_pending(&new.0).unwrap());
+            let (now, here) = (
+                new.json(SETTINGS),
+                serde_json::from_str::<Value>(&here).unwrap(),
+            );
+            assert_eq!(now["fps"], 90);
+            for key in ASSISTANT_KEYS {
+                assert_eq!(now.get(key), here.get(key), "{key}");
+            }
+        }
+        // A new device has no settings yet: off, and asked about.
+        let new = Folder::new("computer-use-new");
+        old.put(SETTINGS, &format!(r#"{{"{enabled}":true,"{asks}":false}}"#));
+        backup(&old, false).stage(&new.0, false).unwrap();
+        assert!(apply_pending(&new.0).unwrap());
+        assert_eq!(new.json(SETTINGS), serde_json::json!({}));
+    }
+
+    /// The store leaves out what it can't read, so such a file would come out empty here.
+    #[test]
+    fn a_backup_whose_entries_cannot_be_read_is_refused_before_anything_is_replaced() {
+        let of = |name: &str, value: &str| {
+            let text = format!(
+                r#"{{"schemaVersion":1,"sections":{{"desktopFiles":{{"{name}":{value}}}}}}}"#
+            );
+            Contents::parse(text.as_bytes(), |_| true).map(|contents| contents.pcs())
+        };
+        for (name, value) in [
+            (HOSTS, r#"[1,"PC",{"unique_id":7}]"#),
+            (SETTINGS, r#"{"fps":"fast"}"#),
+            ("profiles.json", r#"{"entries":"none"}"#),
+            ("controllers.json", r#"{"pad":4}"#),
+            ("shortcuts.json", r#"{"version":1,"data":[{"id":3}]}"#),
+            (PAD_SHORTCUTS_FILE, r#"{"version":1,"data":7}"#),
+            (HOTKEYS_FILE, r#"{"bindings":{}}"#),
+            ("favourites.json", "[3]"),
+            ("hidden-games.json", r#"["game"]"#),
+        ] {
+            assert_eq!(of(name, value), Err(ContentsError::Damaged), "{name}");
+        }
+        // One bad entry costs only itself, and isn't counted.
+        assert_eq!(of(HOSTS, r#"[{"unique_id":"A"},{"unique_id":7}]"#), Ok(1));
+        assert_eq!(of(SETTINGS, r#"{"fps":"fast","hdr":true}"#), Ok(0));
+        for empty in [HOSTS, "favourites.json", "hidden-games.json"] {
+            assert_eq!(of(empty, "[]"), Ok(0), "{empty}");
+        }
+    }
+
+    #[test]
+    fn a_backup_lets_no_assistant_in() {
+        let old = Folder::new("assistants-old");
+        old.put(
+            "settings.json",
+            r#"{"fps":90,"mcp_troubleshooting_enabled":true,"mcp_computer_use_enabled":true,"mcp_require_session_approval":false,"mcp_max_actions_per_sec":5}"#,
+        );
+        old.put(
+            HOSTS,
+            r#"[{"name":"Den","settings":{"fps":120,"mcp_computer_use_enabled":true}},{"name":"Loft","settings":{"fps":60,"mcp_computer_use_enabled":true}}]"#,
+        );
+        let new = Folder::new("assistants-new");
+        let contents = backup(&old, false);
+        let mut here = Settings::default();
+        assert!(contents.assistants(&here), "the player is told");
+        // What this device allowed itself stays, so nothing comes back off.
+        here.mcp_computer_use_enabled = true;
+        assert!(!contents.assistants(&here));
+        contents.stage(&new.0, false).unwrap();
+        apply_pending(&new.0).unwrap();
+        assert_eq!(
+            new.json("settings.json"),
+            serde_json::json!({"fps": 90, "mcp_max_actions_per_sec": 5})
+        );
+        assert_eq!(
+            new.json(HOSTS)[0]["settings"],
+            serde_json::json!({"fps": 120})
+        );
+        // The first PC that let one in does not end the search.
+        assert_eq!(
+            new.json(HOSTS)[1]["settings"],
+            serde_json::json!({"fps": 60})
+        );
+        let settings: crate::config::Settings =
+            serde_json::from_value(new.json("settings.json")).unwrap();
+        assert!(!settings.mcp_troubleshooting_enabled && !settings.mcp_computer_use_enabled);
+        assert!(settings.mcp_require_session_approval);
+
+        // Switches that were off already are no news.
+        old.put(HOSTS, "[]");
+        old.put(
+            "settings.json",
+            r#"{"mcp_troubleshooting_enabled":false,"mcp_require_session_approval":true}"#,
+        );
+        assert!(!backup(&old, false).assistants(&Settings::default()));
+    }
+
     #[test]
     fn a_player_can_leave_the_key_in_the_backup() {
         let old = old_device();
@@ -403,7 +873,7 @@ mod tests {
         ] {
             old.put(name, r#"{"x":"STAYS"}"#);
         }
-        old.put(PAD_SHORTCUTS_FILE, r#"{"version":1}"#);
+        old.put(PAD_SHORTCUTS_FILE, r#"{"version":1,"data":[]}"#);
         let bytes = collect(&old.0, true, "8.0.3", 1).unwrap();
         let text = String::from_utf8(bytes).unwrap();
         assert!(!text.contains("STAYS"));
@@ -417,6 +887,8 @@ mod tests {
     fn a_file_that_cannot_be_read_fails_the_backup() {
         let old = old_device();
         old.put(HOSTS, "{ not json");
+        assert!(collect(&old.0, false, "8.0.2", 1).is_err());
+        old.put(HOSTS, "[1]");
         assert!(collect(&old.0, false, "8.0.2", 1).is_err());
     }
 }

@@ -30,14 +30,13 @@ WEBOS_READ_IN = {
     "language": "desktop-ui/src/ui/navigation.rs",
     "quick_resume": "desktop-ui/src/ui/pcs.rs",
     "home_card_size": "desktop-ui/src/ui/home.rs",
-    "home_artwork": "desktop-ui/src/ui/hero_stage.rs",
+    "home_artwork": "desktop-ui/src/ui/home/hero.rs",
     "deadzone": "desktop-config/src/gamepad_types.rs",
     "stick_outer_deadzone": "desktop-config/src/gamepad_types.rs",
     "trigger_deadzone": "desktop-config/src/gamepad_types.rs",
 }
 # Fields of Android's PreferenceConfiguration no other class reads, and why.
 UNREAD_FIELDS = {
-    "autoBitrate": "Aggressive, which streams take from rateChangeBitrate",
     "internetPlay": "read where a PC is polled, before a stream has a configuration",
     "jumboFrames": "read by PreferenceConfiguration.jumboFrames(Context), also before a stream",
 }

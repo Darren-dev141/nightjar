@@ -6,8 +6,6 @@
     <string name="radial_wheel_mouse">Maus</string>
     <string name="radial_wheel_keyboard">Tastatur</string>
     <string name="radial_wheel_hud">Overlay</string>
-    <string name="radial_wheel_win_key">Win</string>
-    <string name="radial_wheel_game_bar">Game Bar</string>
     <string name="radial_wheel_mic_mute">Mikro aus</string>
     <string name="radial_wheel_mic_unmute">Mikro\nan</string>
     <string name="radial_wheel_save_clip">Clip sichern</string>

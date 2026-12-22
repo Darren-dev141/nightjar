@@ -13,7 +13,6 @@
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Hold OK</string>
     <string name="console_hint_key_enter" translatable="false">Enter</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Add to favourites</string>
     <string name="console_favourite_remove">Remove from favourites</string>
     <string name="console_favourite_description">Favourite</string>
@@ -32,9 +31,8 @@
     <string name="console_pc_off_body">Check that the PC is awake, connected and running its streaming app.</string>
     <string name="console_empty_wake_pc">Wake up</string>
     <string name="console_detail_profile">Stream settings</string>
-    <string name="console_detail_replaces">%1$s is running. Playing this game closes it.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">Main settings</string>
+    <string name="console_detail_replaces">%1$s is running. Playing this game quits it.</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Recently played</string>
     <string name="console_row_other">Other apps</string>
@@ -50,10 +48,6 @@
     <string name="console_filter_installed">Installed</string>
     <string name="console_all_games_title">All games</string>
     <string name="console_all_games_empty">No games under this filter.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">All %1$d game</item>
-        <item quantity="other">All %1$d games</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: all %2$d game</item>
         <item quantity="other">%1$s: all %2$d games</item>
@@ -63,7 +57,6 @@
         <item quantity="other">%1$s, %2$d games</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Installed</string>
     <string name="console_wake_and_play">Wake up the PC and play</string>
     <string name="console_wake_waiting">Waiting for %1$s to wake up…</string>
     <string name="console_wake_timeout">%1$s did not wake up in time. Check that Wake-on-LAN is set up, then try again.</string>
@@ -75,6 +68,9 @@
     <string name="console_filter_only_pc">Show only this PC on Home</string>
     <string name="console_filter_all_pcs">Show all PCs on Home</string>
     <string name="console_host_cached_games">Saved games: %1$d</string>
+    <string name="console_running_on">Running on %1$s</string>
+    <string name="console_suspended_on">Suspended on %1$s</string>
+    <string name="console_played_time">%1$s played</string>
     <string name="game_update_waiting">Update waiting</string>
     <string name="game_update_waiting_size">Update waiting, %1$s</string>
     <string name="game_update_running_percent">Updating, %1$d%%</string>

@@ -9,7 +9,6 @@
     <string name="console_hint_open">打开</string>
     <string name="console_hint_key_ok">确定</string>
     <string name="console_hint_key_hold_ok">长按确定</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">添加到收藏</string>
     <string name="console_favourite_remove">从收藏中移除</string>
     <string name="console_favourite_description">已收藏</string>
@@ -25,9 +24,8 @@
     <string name="console_empty_body">将 Nightjar 与 PC 配对后，可在此查看其游戏。</string>
     <string name="console_empty_open_hosts">前往电脑</string>
     <string name="console_detail_profile">串流设置</string>
-    <string name="console_detail_replaces">%1$s 正在运行。开始此游戏会将其关闭。</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">主设置</string>
+    <string name="console_detail_replaces">%1$s 正在运行。启动此游戏会将其退出。</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">最近玩过</string>
     <string name="console_row_other">其他应用</string>
@@ -43,9 +41,6 @@
     <string name="console_filter_installed">已安装</string>
     <string name="console_all_games_title">全部游戏</string>
     <string name="console_all_games_empty">此筛选条件下没有游戏。</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="other">全部 %1$d 款</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="other">%1$s：全部 %2$d 款游戏</item>
     </plurals>
@@ -53,7 +48,6 @@
         <item quantity="other">%1$s，%2$d 款游戏</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">已安装</string>
     <string name="console_wake_and_play">唤醒电脑并开始玩</string>
     <string name="console_wake_waiting">正在等待 %1$s 完成唤醒…</string>
     <string name="console_wake_timeout">%1$s 未能及时唤醒。请检查是否已设置 Wake-on-LAN，然后重试。</string>
@@ -67,6 +61,9 @@
     <string name="console_pc_off_body">请确认电脑已唤醒并连接到网络，且串流应用正在运行。</string>
     <string name="console_pc_off_title">无法连接电脑</string>
     <string name="console_host_cached_games">已保存的游戏：%1$d</string>
+    <string name="console_running_on">正在 %1$s 上运行</string>
+    <string name="console_suspended_on">已在 %1$s 上暂停</string>
+    <string name="console_played_time">已玩 %1$s</string>
     <string name="game_update_waiting">等待更新</string>
     <string name="game_update_waiting_size">等待更新，%1$s</string>
     <string name="game_update_running_percent">正在更新，%1$d%%</string>

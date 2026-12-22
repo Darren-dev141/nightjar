@@ -1,4 +1,4 @@
-//! Opaque-surface RP ID confirmation banner for active Workstation Mode
+//! RP ID confirmation row for active Workstation Mode
 //! security-key (WebAuthn) ceremonies (`docs/designs/33-workstation-webauthn.md`).
 //!
 //! Always displays the exact plain-language prompt
@@ -6,19 +6,14 @@
 //! **Cancel** action so background apps can never trigger a silent signing
 //! operation without user visibility.
 
-use egui::{CornerRadius, Frame, Id, Label, Margin, RichText, Stroke, Ui, vec2};
+use egui::{Id, Ui};
 use nightjar_policy::workstation::webauthn::{CeremonyPrompt, CeremonyState};
 
 use crate::strings::tr;
-use crate::theme::{
-    MOON, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE_VARIANT, SURFACE_HIGH, regular,
-    semibold, space, text,
-};
 use crate::ui::Icon;
-use crate::ui::design_tokens as t;
 use crate::ui::widgets::Tone;
 
-use super::{badge, work_button};
+use super::rows::{self, Act, Line};
 
 pub const WEBAUTHN_APPROVE_ID: &str = "work-webauthn-approve";
 pub const WEBAUTHN_CANCEL_ID: &str = "work-webauthn-cancel";
@@ -32,100 +27,45 @@ pub enum WebAuthnBannerAction {
     Cancel { ceremony_id: [u8; 16] },
 }
 
-/// Renders an opaque, high-contrast confirmation banner whenever a WebAuthn
-/// ceremony is active (`AwaitingApproval` or `Approved`). Returns `None` when
-/// idle or when no button was clicked.
-pub fn show_banner(ui: &mut Ui, state: &CeremonyState, tv: bool) -> Option<WebAuthnBannerAction> {
+/// Shows what asks for a security key while a WebAuthn ceremony is active (`AwaitingApproval` or
+/// `Approved`). Returns `None` when idle or when no button was used.
+pub fn show_banner(ui: &mut Ui, state: &CeremonyState, _tv: bool) -> Option<WebAuthnBannerAction> {
     let (prompt, awaiting_approval) = match state {
         CeremonyState::Idle => return None,
         CeremonyState::AwaitingApproval(prompt) => (prompt, true),
         CeremonyState::Approved(prompt) => (prompt, false),
     };
-    show_prompt_banner(ui, prompt, awaiting_approval, tv)
+    show_prompt_banner(ui, prompt, awaiting_approval)
 }
 
-/// Renders the opaque RP ID banner directly for a [`CeremonyPrompt`].
-pub fn show_prompt_banner(
+fn show_prompt_banner(
     ui: &mut Ui,
     prompt: &CeremonyPrompt,
     awaiting_approval: bool,
-    tv: bool,
 ) -> Option<WebAuthnBannerAction> {
-    let mut action = None;
-    let message = prompt.message();
-
-    Frame::new()
-        .fill(*SURFACE_HIGH)
-        .stroke(Stroke::new(1.0, *OUTLINE_VARIANT))
-        .corner_radius(CornerRadius::same(t::RADIUS_GROUP as u8))
-        .inner_margin(Margin::symmetric(space::L as i8, space::M as i8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                badge(ui, tr("Security key"), *MOON, *ON_MOON);
-                ui.add(
-                    Label::new(
-                        RichText::new(&message)
-                            .font(semibold(text::CARD_TITLE))
-                            .color(*ON_SURFACE),
-                    )
-                    .wrap(),
-                );
-            });
-
-            ui.add_space(space::XS);
-            let detail = if awaiting_approval {
-                tr("Confirm to use a security key or passkey on this device, or cancel to refuse.")
-            } else {
-                tr("Touch your security key or complete the prompt on this device to continue.")
-            };
-            ui.add(
-                Label::new(
-                    RichText::new(detail)
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
-                )
-                .wrap(),
-            );
-
-            ui.add_space(space::S);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                if awaiting_approval {
-                    let approve_btn = work_button(
-                        ui,
-                        Id::unique(WEBAUTHN_APPROVE_ID),
-                        Some(Icon::Key),
-                        tr("Use security key"),
-                        Tone::Primary,
-                        true,
-                        tv,
-                    );
-                    if approve_btn.clicked() {
-                        action = Some(WebAuthnBannerAction::Approve {
-                            ceremony_id: prompt.ceremony_id,
-                        });
-                    }
-                }
-                let cancel_btn = work_button(
-                    ui,
-                    Id::unique(WEBAUTHN_CANCEL_ID),
-                    Some(Icon::Close),
-                    tr("Cancel"),
-                    Tone::Quiet,
-                    true,
-                    tv,
-                );
-                if cancel_btn.clicked() {
-                    action = Some(WebAuthnBannerAction::Cancel {
-                        ceremony_id: prompt.ceremony_id,
-                    });
-                }
-            });
-        });
-
-    action
+    let detail = if awaiting_approval {
+        tr("Confirm to use a security key or passkey on this device, or cancel to refuse.")
+    } else {
+        tr("Touch your security key or complete the prompt on this device to continue.")
+    };
+    let cancel = Act::new(Id::unique(WEBAUTHN_CANCEL_ID), tr("Cancel"));
+    let approve = Act::new(Id::unique(WEBAUTHN_APPROVE_ID), tr("Use security key"))
+        .icon(Icon::Key)
+        .tone(Tone::Primary);
+    let acts = [cancel, approve];
+    let shown = if awaiting_approval {
+        &acts[..]
+    } else {
+        &acts[..1]
+    };
+    let ceremony_id = prompt.ceremony_id;
+    rows::row(ui, &prompt.message(), &[Line::facts(detail)], shown).map(|n| {
+        if n == 0 {
+            WebAuthnBannerAction::Cancel { ceremony_id }
+        } else {
+            WebAuthnBannerAction::Approve { ceremony_id }
+        }
+    })
 }
 
 #[cfg(test)]
@@ -135,7 +75,7 @@ mod tests {
         PeripheralClass, WorkDeviceSettings, WorkGrants, WorkHostState, WorkPeripheralDevice,
         WorkUiState, devices,
     };
-    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
+    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
     use nightjar_policy::workstation::webauthn::WebAuthnCeremony;
     use std::collections::BTreeSet;
 
@@ -294,7 +234,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut intents = Vec::new();
         run_frame(&ctx, Vec::new(), |ui| {
-            devices::show(ui, &work, false, &mut intents);
+            devices::show(ui, &work, &mut intents);
         });
         assert!(intents.is_empty());
     }

@@ -3,30 +3,23 @@ package com.limelight.console;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.res.ColorStateList;
-import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.content.res.AppCompatResources;
-import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
-import androidx.core.widget.ImageViewCompat;
 import androidx.core.widget.TextViewCompat;
 
 import com.google.android.material.button.MaterialButton;
@@ -34,7 +27,9 @@ import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeWorkstationAgent;
-import com.limelight.ui.AppTheme;
+import com.limelight.ui.PageMetrics;
+import com.limelight.ui.RowGroup;
+import com.limelight.ui.WrapRow;
 import com.limelight.workstation.WorkHostState;
 import com.limelight.workstation.WorkSessionController;
 import com.limelight.workstation.WorkSubViews;
@@ -47,9 +42,9 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
- * Renders the active PC's live Work continuity header and truthful unbound guidance inside
- * {@code R.id.home_work_area}, preserving {@code R.id.home_work_status} for the unbound state
- * and mounting any live {@link com.limelight.workstation.WorkspacePanel} beneath the header divider.
+ * Work's page in {@code R.id.home_work_area}: the PC's state, its name as the page's title and how the session stands, as Home's stage
+ * has them for a game. Under them come the session's actions and sections, a live {@link com.limelight.workstation.WorkspacePanel},
+ * or in {@code R.id.home_work_status} what this PC still needs before Work can start.
  */
 final class WorkDestinationView {
     interface Callbacks {
@@ -65,28 +60,23 @@ final class WorkDestinationView {
     private final FrameLayout contentSlot;
     private final TextView titleView;
     private final TextView onlineView;
-    private final LinearLayout sessionBadge;
-    private final View sessionDot;
+    private final View stateDot;
     private final TextView sessionStatusView;
     private final MaterialButton detailsButton;
     private final TextView workspacesTitle;
     private final TextView limitationView;
     private final TextView hostStepView;
-    private final WrapLayout actionsRow;
+    private final TextView countsView;
     private final MaterialButton refreshButton;
     private final MaterialButton gamesButton;
     private final MaterialButton pcsButton;
 
-    private final int touchTargetPx;
+    private final PageMetrics metrics;
     private final int spaceXs;
     private final int spaceS;
     private final int spaceM;
     private final int spaceL;
-    private final int controlRadiusPx;
-    private final int panelRadiusPx;
-    private final int iconSizePx;
-    private final boolean highContrast;
-    private final boolean television;
+    private final int spaceXl;
 
     private enum Session { NONE, CONNECTED, INTERRUPTED }
     @Nullable private Session session;
@@ -123,29 +113,25 @@ final class WorkDestinationView {
         }
     };
 
+    /** The widest a line of guidance runs. */
+    private static final int WORDS_MOST_DP = 600;
+
     WorkDestinationView(@NonNull Context context, @NonNull FrameLayout area, @NonNull ScrollView status,
                         @NonNull Callbacks callbacks) {
         this.context = context;
         this.status = status;
 
         Resources res = context.getResources();
-        float density = res.getDisplayMetrics().density;
-        touchTargetPx = Math.max(res.getDimensionPixelSize(R.dimen.touch_target),
-                res.getDimensionPixelSize(R.dimen.home_destination_height));
+        metrics = PageMetrics.of(context);
         spaceXs = res.getDimensionPixelSize(R.dimen.nj_space_xs);
         spaceS = res.getDimensionPixelSize(R.dimen.nj_space_s);
         spaceM = res.getDimensionPixelSize(R.dimen.nj_space_m);
         spaceL = res.getDimensionPixelSize(R.dimen.nj_space_l);
-        controlRadiusPx = res.getDimensionPixelSize(R.dimen.nj_radius_control);
-        panelRadiusPx = res.getDimensionPixelSize(R.dimen.nj_radius_panel);
-        iconSizePx = Math.round(18 * density);
-        highContrast = AppTheme.isHighContrast(context);
-        television = (res.getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
-                == Configuration.UI_MODE_TYPE_TELEVISION;
+        spaceXl = res.getDimensionPixelSize(R.dimen.nj_space_xl);
 
-        // The safe area includes the stationary destination tabs and the bottom navigation.
+        // The area ends at the frame's bars. The page scrolls inside it and keeps room for a focus ring at its edges.
         area.setClipChildren(true);
-        area.setClipToPadding(true);
+        area.setClipToPadding(false);
         area.setSaveEnabled(false);
         area.setSaveFromParentEnabled(false);
 
@@ -161,12 +147,18 @@ final class WorkDestinationView {
         viewport.setSaveEnabled(false);
         viewport.setSaveFromParentEnabled(false);
         viewport.setSmoothScrollingEnabled(false);
-        viewport.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
-        area.addView(viewport, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        viewport.setVerticalScrollBarEnabled(false);
+        viewport.setClipToPadding(false);
+        viewport.setVerticalFadingEdgeEnabled(true);
+        viewport.setFadingEdgeLength(spaceL);
+        int ring = res.getDimensionPixelSize(R.dimen.work_ring_room);
+        FrameLayout.LayoutParams whole = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        whole.setMargins(-ring, 0, -ring, 0);
+        area.addView(viewport, whole);
 
-        int maxWidthPx = res.getDimensionPixelSize(R.dimen.nj_layout_settings_max_width);
-        MaxWidthLinearLayout shell = new MaxWidthLinearLayout(context, maxWidthPx);
+        MaxWidthLinearLayout shell = new MaxWidthLinearLayout(context, res.getDimensionPixelSize(R.dimen.work_page_most) + 2 * ring);
+        shell.setPadding(ring, metrics.px(metrics.large ? 32 : metrics.phone() ? 20 : 8), ring, 0);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setClipChildren(false);
         shell.setClipToPadding(false);
@@ -175,10 +167,12 @@ final class WorkDestinationView {
         viewport.addView(shell, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START));
 
-        int minTitleWidthPx = Math.round(160 * density);
-        HeaderBandLayout headerBand = new HeaderBandLayout(context, spaceM, spaceS, minTitleWidthPx);
-        int headerPadV = television ? spaceS : spaceM;
-        headerBand.setPadding(0, headerPadV, 0, headerPadV);
+        LinearLayout headerBand = new LinearLayout(context);
+        headerBand.setOrientation(LinearLayout.HORIZONTAL);
+        headerBand.setClipChildren(false);
+        headerBand.setClipToPadding(false);
+        headerBand.setSaveEnabled(false);
+        headerBand.setSaveFromParentEnabled(false);
         shell.addView(headerBand, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -188,86 +182,63 @@ final class WorkDestinationView {
         identity.setClipToPadding(false);
         identity.setSaveEnabled(false);
         identity.setSaveFromParentEnabled(false);
-        headerBand.addView(identity, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        headerBand.addView(identity, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        titleView = new TextView(context);
-        TextViewCompat.setTextAppearance(titleView, R.style.TextAppearance_Nightjar_Glass_PaneTitle);
-        titleView.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
+        LinearLayout stateLine = new LinearLayout(context);
+        stateLine.setOrientation(LinearLayout.HORIZONTAL);
+        stateLine.setGravity(Gravity.CENTER_VERTICAL);
+        stateLine.setSaveEnabled(false);
+        int dotPx = metrics.px(8);
+        stateDot = new View(context);
+        stateDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        stateLine.addView(stateDot, new LinearLayout.LayoutParams(dotPx, dotPx));
+        onlineView = text(R.style.TextAppearance_Nightjar_Body, com.google.android.material.R.attr.colorOnSurface);
+        onlineView.setText(R.string.pc_status_online);
+        LinearLayout.LayoutParams onlineParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        onlineParams.setMarginStart(spaceS);
+        stateLine.addView(onlineView, onlineParams);
+        identity.addView(stateLine);
+
+        titleView = text(GameStage.titleStyle(metrics), com.google.android.material.R.attr.colorOnSurface);
+        titleView.setIncludeFontPadding(false);
         titleView.setMaxLines(2);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        titleView.setFocusable(false);
-        titleView.setSaveEnabled(false);
         ViewCompat.setAccessibilityHeading(titleView, true);
-        identity.addView(titleView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        identity.addView(titleView, below(metrics.px(metrics.titleTop)));
 
-        WrapLayout statusRow = new WrapLayout(context, spaceS, spaceXs);
-        LinearLayout.LayoutParams statusRowParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusRowParams.topMargin = spaceXs;
-        identity.addView(statusRow, statusRowParams);
-
-        LinearLayout onlineBadge = new LinearLayout(context);
-        onlineBadge.setOrientation(LinearLayout.HORIZONTAL);
-        onlineBadge.setGravity(Gravity.CENTER_VERTICAL);
-        onlineBadge.setSaveEnabled(false);
-        int okDotPx = Math.round(8 * density);
-        View okDot = new View(context);
-        okDot.setBackground(circleDrawable(colorAttr(R.attr.glassOk)));
-        okDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        onlineBadge.addView(okDot, new LinearLayout.LayoutParams(okDotPx, okDotPx));
-
-        onlineView = new TextView(context);
-        onlineView.setText(R.string.pc_status_online);
-        TextViewCompat.setTextAppearance(onlineView, R.style.TextAppearance_Nightjar_Supporting);
-        onlineView.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant));
-        onlineView.setFocusable(false);
-        onlineView.setSaveEnabled(false);
-        LinearLayout.LayoutParams onlineLabelParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        onlineLabelParams.setMarginStart(spaceXs);
-        onlineBadge.addView(onlineView, onlineLabelParams);
-        statusRow.addView(onlineBadge);
-
-        sessionBadge = new LinearLayout(context);
-        sessionBadge.setOrientation(LinearLayout.HORIZONTAL);
-        sessionBadge.setGravity(Gravity.CENTER_VERTICAL);
-        sessionBadge.setPadding(spaceS, spaceXs, spaceS, spaceXs);
-        sessionBadge.setSaveEnabled(false);
-        int sessionDotPx = Math.round(6 * density);
-        sessionDot = new View(context);
-        sessionDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        sessionBadge.addView(sessionDot, new LinearLayout.LayoutParams(sessionDotPx, sessionDotPx));
-
-        sessionStatusView = new TextView(context);
-        TextViewCompat.setTextAppearance(sessionStatusView, R.style.TextAppearance_Nightjar_Caption);
-        sessionStatusView.setFocusable(false);
-        sessionStatusView.setSaveEnabled(false);
+        WrapRow factsLine = new WrapRow(context);
+        factsLine.setSaveEnabled(false);
+        sessionStatusView = text(R.style.TextAppearance_Nightjar_Body, com.google.android.material.R.attr.colorOnSurfaceVariant);
         ViewCompat.setAccessibilityLiveRegion(sessionStatusView, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
-        LinearLayout.LayoutParams sessionLabelParams = new LinearLayout.LayoutParams(
+        factsLine.addView(sessionStatusView);
+        countsView = text(R.style.TextAppearance_Nightjar_Body, com.google.android.material.R.attr.colorOnSurfaceVariant);
+        ViewGroup.MarginLayoutParams countsParams = new ViewGroup.MarginLayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sessionLabelParams.setMarginStart(spaceXs);
-        sessionBadge.addView(sessionStatusView, sessionLabelParams);
-        statusRow.addView(sessionBadge);
+        countsParams.setMarginStart(spaceM);
+        factsLine.addView(countsView, countsParams);
+        identity.addView(factsLine, below(metrics.px(metrics.factsTop)));
 
-        detailsButton = createTonalButton(context.getString(R.string.title_details), R.drawable.ic_info);
-        detailsButton.setId(View.generateViewId());
+        // The PC's own menu, where a PC's card has it.
+        detailsButton = button(R.layout.work_button, "", R.drawable.ic_glass_more);
+        detailsButton.setText(null);
+        detailsButton.setIconPadding(0);
+        detailsButton.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        int inset = (res.getDimensionPixelSize(R.dimen.touch_target) - detailsButton.getIconSize()) / 2;
+        detailsButton.setPadding(inset, 0, inset, 0);
         detailsButton.setOnClickListener(v -> callbacks.onDetails());
         detailsButton.setVisibility(View.GONE);
-        headerBand.addView(detailsButton, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        shell.addView(createHairline(density), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(density))));
+        LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        detailsParams.setMarginStart(spaceM);
+        headerBand.addView(detailsButton, detailsParams);
 
         contentSlot = new FrameLayout(context);
         contentSlot.setClipChildren(false);
         contentSlot.setClipToPadding(false);
         contentSlot.setSaveEnabled(false);
         contentSlot.setSaveFromParentEnabled(false);
-        shell.addView(contentSlot, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        shell.addView(contentSlot, below(metrics.px(metrics.actionsTop)));
 
         status.setFocusable(false);
         status.setFocusableInTouchMode(false);
@@ -275,6 +246,8 @@ final class WorkDestinationView {
         status.setSaveFromParentEnabled(false);
         status.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         status.setVerticalScrollBarEnabled(false);
+        status.setClipChildren(false);
+        status.setClipToPadding(false);
         status.removeAllViews();
 
         LinearLayout body = new LinearLayout(context);
@@ -283,123 +256,33 @@ final class WorkDestinationView {
         body.setClipToPadding(false);
         body.setSaveEnabled(false);
         body.setSaveFromParentEnabled(false);
-        body.setPadding(0, spaceL, 0, spaceL);
+        body.setPadding(0, 0, 0, spaceXl);
 
-        LinearLayout card = new LinearLayout(context);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setClipChildren(false);
-        card.setClipToPadding(false);
-        card.setSaveEnabled(false);
-        card.setSaveFromParentEnabled(false);
-        card.setPadding(spaceL, spaceL, spaceL, spaceL);
-        card.setBackground(flatSurfaceDrawable(
-                colorAttr(R.attr.glassDetailCardFill),
-                colorAttr(R.attr.glassDetailCardRim),
-                panelRadiusPx,
-                highContrast ? 2 : 1,
-                density));
-
-        LinearLayout cardHeadingRow = new LinearLayout(context);
-        cardHeadingRow.setOrientation(LinearLayout.HORIZONTAL);
-        cardHeadingRow.setGravity(Gravity.CENTER_VERTICAL);
-        cardHeadingRow.setSaveEnabled(false);
-
-        View rubyAccent = new View(context);
-        int accentColor = ContextCompat.getColor(context,
-                highContrast ? R.color.nj_hc_color_moon : R.color.nj_color_moon);
-        GradientDrawable accentDrawable = new GradientDrawable();
-        accentDrawable.setShape(GradientDrawable.RECTANGLE);
-        accentDrawable.setCornerRadius(Math.round(2 * density));
-        accentDrawable.setColor(accentColor);
-        rubyAccent.setBackground(accentDrawable);
-        rubyAccent.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams accentParams = new LinearLayout.LayoutParams(
-                Math.max(2, Math.round(3 * density)), Math.round(18 * density));
-        accentParams.setMarginEnd(spaceS);
-        cardHeadingRow.addView(rubyAccent, accentParams);
-
-        workspacesTitle = new TextView(context);
-        workspacesTitle.setText(R.string.home_workspaces);
-        TextViewCompat.setTextAppearance(workspacesTitle, R.style.TextAppearance_Nightjar_Glass_Section);
-        workspacesTitle.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
-        workspacesTitle.setFocusable(false);
-        workspacesTitle.setSaveEnabled(false);
-        ViewCompat.setAccessibilityHeading(workspacesTitle, true);
-        cardHeadingRow.addView(workspacesTitle, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        card.addView(cardHeadingRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        limitationView = new TextView(context);
-        limitationView.setText(R.string.ws_cannot_start);
-        TextViewCompat.setTextAppearance(limitationView, R.style.TextAppearance_Nightjar_Body);
-        limitationView.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
-        limitationView.setFocusable(false);
-        limitationView.setSaveEnabled(false);
-        LinearLayout.LayoutParams limitationParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        limitationParams.topMargin = spaceS;
-        card.addView(limitationView, limitationParams);
-
-        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(density)));
-        dividerParams.topMargin = spaceM;
-        dividerParams.bottomMargin = spaceM;
-        card.addView(createHairline(density), dividerParams);
-
-        LinearLayout stepRow = new LinearLayout(context);
-        stepRow.setOrientation(LinearLayout.HORIZONTAL);
-        stepRow.setGravity(Gravity.TOP);
-        stepRow.setSaveEnabled(false);
-
-        ImageView hostIcon = new ImageView(context);
-        Drawable pcDrawable = AppCompatResources.getDrawable(context, R.drawable.ic_computer);
-        if (pcDrawable != null) hostIcon.setImageDrawable(pcDrawable);
-        ImageViewCompat.setImageTintList(hostIcon,
-                ColorStateList.valueOf(colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant)));
-        hostIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(iconSizePx, iconSizePx);
-        iconParams.topMargin = Math.round(2 * density);
-        iconParams.setMarginEnd(spaceS);
-        stepRow.addView(hostIcon, iconParams);
-
-        hostStepView = new TextView(context);
-        TextViewCompat.setTextAppearance(hostStepView, R.style.TextAppearance_Nightjar_Supporting);
-        hostStepView.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant));
-        hostStepView.setFocusable(false);
-        hostStepView.setSaveEnabled(false);
-        stepRow.addView(hostStepView, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        card.addView(stepRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        body.addView(card, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        actionsRow = new WrapLayout(context, spaceS, spaceS);
-        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        actionsParams.topMargin = spaceL;
-        body.addView(actionsRow, actionsParams);
-
-        refreshButton = new MaterialButton(context);
-        configureButton(refreshButton, context.getString(R.string.ws_refresh), R.drawable.ic_refresh);
-        contrastFocus(refreshButton);
-        refreshButton.setId(View.generateViewId());
+        WrapRow actionsRow = wrapRow();
+        refreshButton = button(R.layout.work_button_primary, context.getString(R.string.ws_refresh), R.drawable.ic_refresh);
         refreshButton.setOnClickListener(v -> callbacks.onRefresh());
-        actionsRow.addView(refreshButton);
-
-        gamesButton = createTonalButton(context.getString(R.string.home_games), R.drawable.ic_gamepad);
-        gamesButton.setId(View.generateViewId());
+        addTo(actionsRow, refreshButton);
+        gamesButton = button(R.layout.work_button, context.getString(R.string.home_games), 0);
         gamesButton.setOnClickListener(v -> callbacks.onGames());
-        actionsRow.addView(gamesButton);
-
-        pcsButton = createTonalButton(context.getString(R.string.console_empty_open_hosts),
-                R.drawable.ic_glass_pcs);
-        pcsButton.setId(View.generateViewId());
+        addTo(actionsRow, gamesButton);
+        pcsButton = button(R.layout.work_button, context.getString(R.string.console_empty_open_hosts), 0);
         pcsButton.setOnClickListener(v -> callbacks.onPcs());
         pcsButton.setVisibility(View.GONE);
-        actionsRow.addView(pcsButton);
+        addTo(actionsRow, pcsButton);
+
+        // What is missing and where to change it, then what can be done from here.
+        workspacesTitle = text(R.style.TextAppearance_Nightjar_Title, com.google.android.material.R.attr.colorOnSurface);
+        workspacesTitle.setText(R.string.home_workspaces);
+        ViewCompat.setAccessibilityHeading(workspacesTitle, true);
+        body.addView(workspacesTitle, below(spaceS));
+        limitationView = text(R.style.TextAppearance_Nightjar_Body, com.google.android.material.R.attr.colorOnSurface);
+        limitationView.setText(R.string.ws_cannot_start);
+        limitationView.setMaxWidth(metrics.px(WORDS_MOST_DP));
+        body.addView(limitationView, below(spaceS));
+        hostStepView = text(R.style.TextAppearance_Nightjar_Body, com.google.android.material.R.attr.colorOnSurfaceVariant);
+        hostStepView.setMaxWidth(metrics.px(WORDS_MOST_DP));
+        body.addView(hostStepView, below(spaceXs));
+        body.addView(actionsRow, below(spaceXl));
 
         status.addView(body, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -477,8 +360,7 @@ final class WorkDestinationView {
                 status.setVisibility(View.GONE);
                 FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                params.topMargin = television ? spaceXs : spaceM;
-                params.bottomMargin = television ? spaceS : spaceL;
+                params.bottomMargin = spaceXl;
                 contentSlot.addView(attachedPanel, params);
             } else {
                 status.setVisibility(View.VISIBLE);
@@ -494,7 +376,7 @@ final class WorkDestinationView {
         root.setClipToPadding(false);
         root.setSaveEnabled(false);
         root.setSaveFromParentEnabled(false);
-        root.setPadding(0, television ? spaceXs : spaceS, 0, television ? spaceS : spaceL);
+        root.setPadding(0, 0, 0, spaceXl);
 
         WorkToolbar toolbar = new WorkToolbar(context, state, new WorkToolbar.Callbacks() {
             @Override
@@ -512,35 +394,25 @@ final class WorkDestinationView {
                 dispatchAgentAction(NativeWorkstationAgent.Action.PAUSE);
             }
         });
-        root.addView(toolbar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // The session's actions stand under the PC's name whatever section is open, so the bar leaves them out.
+        toolbar.setActionsInHead();
+        WorkSubViews subViews = new WorkSubViews(context, state);
+        root.addView(subViews.overviewView().releaseActions(), below(0));
+        root.addView(toolbar, below(spaceL));
 
         LinearLayout agentBanner = createAgentSupervisionBanner();
-        LinearLayout.LayoutParams agentBannerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        agentBannerParams.topMargin = spaceS;
-        root.addView(agentBanner, agentBannerParams);
+        root.addView(agentBanner, below(spaceM));
 
         WorkWindowSwitcher switcher = new WorkWindowSwitcher(context, state);
-        LinearLayout.LayoutParams switcherParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        switcherParams.topMargin = spaceS;
-        root.addView(switcher, switcherParams);
+        root.addView(switcher, below(spaceM));
 
         WorkSurfaceHost surfaceHost = new WorkSurfaceHost(context);
         surfaceHost.setBlanked(true);
         surfaceHost.setVisibility(state.hasAttachment() ? View.VISIBLE : View.GONE);
-        float density = context.getResources().getDisplayMetrics().density;
-        LinearLayout.LayoutParams surfaceParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(220 * density));
-        surfaceParams.topMargin = spaceS;
+        LinearLayout.LayoutParams surfaceParams = below(spaceM);
+        surfaceParams.height = context.getResources().getDimensionPixelSize(R.dimen.work_surface_height);
         root.addView(surfaceHost, surfaceParams);
-
-        WorkSubViews subViews = new WorkSubViews(context, state);
-        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subParams.topMargin = spaceS;
-        root.addView(subViews, subParams);
+        root.addView(subViews, below(spaceXl));
 
         boundRoot = root;
         boundToolbar = toolbar;
@@ -564,89 +436,52 @@ final class WorkDestinationView {
     }
 
     private LinearLayout createAgentSupervisionBanner() {
-        float density = context.getResources().getDisplayMetrics().density;
-        LinearLayout banner = new LinearLayout(context);
+        RowGroup banner = new RowGroup(context);
         banner.setId(View.generateViewId());
-        banner.setOrientation(LinearLayout.VERTICAL);
-        banner.setClipChildren(false);
-        banner.setClipToPadding(false);
         banner.setSaveEnabled(false);
         banner.setSaveFromParentEnabled(false);
-        banner.setPadding(spaceM, spaceS, spaceM, spaceS);
-        banner.setBackground(flatSurfaceDrawable(
-                colorAttr(R.attr.glassDetailCardFill),
-                colorAttr(R.attr.glassDetailCardRim),
-                panelRadiusPx,
-                highContrast ? 2 : 1,
-                density));
         banner.setVisibility(View.GONE);
+        LinearLayout words = new LinearLayout(context);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setClipChildren(false);
+        words.setClipToPadding(false);
+        words.setPadding(spaceL, spaceL, spaceL, spaceL);
+        banner.addView(words, below(0));
 
-        TextView title = new TextView(context);
+        TextView title = text(R.style.TextAppearance_Nightjar_Title, com.google.android.material.R.attr.colorOnSurface);
         title.setId(View.generateViewId());
-        TextViewCompat.setTextAppearance(title, R.style.TextAppearance_Nightjar_Glass_Section);
-        title.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
-        title.setFocusable(false);
-        title.setSaveEnabled(false);
         ViewCompat.setAccessibilityLiveRegion(title, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
-        banner.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        words.addView(title, below(0));
 
-        TextView detail = new TextView(context);
+        TextView detail = text(R.style.TextAppearance_Nightjar_Supporting, com.google.android.material.R.attr.colorOnSurfaceVariant);
         detail.setId(View.generateViewId());
-        TextViewCompat.setTextAppearance(detail, R.style.TextAppearance_Nightjar_Supporting);
-        detail.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant));
-        detail.setFocusable(false);
-        detail.setSaveEnabled(false);
         detail.setVisibility(View.GONE);
-        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        detailParams.topMargin = spaceXs;
-        banner.addView(detail, detailParams);
+        words.addView(detail, below(spaceXs));
 
-        WrapLayout buttonRow = new WrapLayout(context, spaceS, spaceS);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowParams.topMargin = spaceS;
-        banner.addView(buttonRow, rowParams);
+        WrapRow buttonRow = wrapRow();
+        words.addView(buttonRow, below(spaceM));
 
-        MaterialButton approveButton = createAgentActionButton(
-                context.getString(R.string.pairing_approve), NativeWorkstationAgent.Action.APPROVE);
-        MaterialButton denyButton = createAgentActionButton(
-                context.getString(R.string.pairing_deny), NativeWorkstationAgent.Action.DENY);
-        MaterialButton pauseButton = createAgentActionButton(
-                context.getString(R.string.ws_toolbar_agent_pause), NativeWorkstationAgent.Action.PAUSE);
-        MaterialButton takeOverButton = createAgentActionButton(
-                context.getString(R.string.ws_toolbar_agent_take_over), NativeWorkstationAgent.Action.TAKEOVER);
-        MaterialButton resetButton = createAgentActionButton(
-                context.getString(R.string.stream_hotkey_reset), NativeWorkstationAgent.Action.RESET);
-
-        buttonRow.addView(approveButton);
-        buttonRow.addView(denyButton);
-        buttonRow.addView(pauseButton);
-        buttonRow.addView(takeOverButton);
-        buttonRow.addView(resetButton);
+        MaterialButton approveButton = createAgentActionButton(R.string.pairing_approve, NativeWorkstationAgent.Action.APPROVE);
+        MaterialButton denyButton = createAgentActionButton(R.string.pairing_deny, NativeWorkstationAgent.Action.DENY);
+        MaterialButton pauseButton = createAgentActionButton(R.string.ws_toolbar_agent_pause, NativeWorkstationAgent.Action.PAUSE);
+        MaterialButton takeOverButton = createAgentActionButton(R.string.ws_toolbar_agent_take_over, NativeWorkstationAgent.Action.TAKEOVER);
+        MaterialButton resetButton = createAgentActionButton(R.string.stream_hotkey_reset, NativeWorkstationAgent.Action.RESET);
+        for (MaterialButton button : new MaterialButton[] {approveButton, denyButton, pauseButton, takeOverButton, resetButton}) {
+            addTo(buttonRow, button);
+        }
 
         LinearLayout auditList = new LinearLayout(context);
         auditList.setOrientation(LinearLayout.VERTICAL);
         auditList.setFocusable(false);
         auditList.setSaveEnabled(false);
         auditList.setVisibility(View.GONE);
-        LinearLayout.LayoutParams auditParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        auditParams.topMargin = spaceS;
-        banner.addView(auditList, auditParams);
+        words.addView(auditList, below(spaceM));
 
-        TextView feedbackView = new TextView(context);
+        TextView feedbackView = text(R.style.TextAppearance_Nightjar_Supporting, com.google.android.material.R.attr.colorOnSurfaceVariant);
         feedbackView.setId(View.generateViewId());
-        TextViewCompat.setTextAppearance(feedbackView, R.style.TextAppearance_Nightjar_Caption);
-        feedbackView.setFocusable(false);
-        feedbackView.setSaveEnabled(false);
         feedbackView.setVisibility(View.GONE);
         ViewCompat.setAccessibilityLiveRegion(feedbackView, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
-        LinearLayout.LayoutParams fbParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        fbParams.topMargin = spaceXs;
-        banner.addView(feedbackView, fbParams);
+        words.addView(feedbackView, below(spaceXs));
 
         boundAgentTitle = title;
         boundAgentDetail = detail;
@@ -660,35 +495,8 @@ final class WorkDestinationView {
         return banner;
     }
 
-    private MaterialButton createAgentActionButton(@NonNull String label,
-                                                   @NonNull NativeWorkstationAgent.Action action) {
-        MaterialButton button = new MaterialButton(context, null, R.attr.nightjarButtonTonalStyle);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setCornerRadius(controlRadiusPx);
-        button.setMinHeight(touchTargetPx);
-        button.setMinimumHeight(touchTargetPx);
-        button.setMinWidth(touchTargetPx);
-        button.setMinimumWidth(touchTargetPx);
-        button.setInsetTop(0);
-        button.setInsetBottom(0);
-        button.setPadding(spaceM, spaceXs, spaceM, spaceXs);
-        button.setMaxLines(2);
-        button.setEllipsize(TextUtils.TruncateAt.END);
-        button.setElevation(0f);
-        button.setStateListAnimator(null);
-        button.setFocusable(true);
-        button.setFocusableInTouchMode(false);
-        button.setSaveEnabled(false);
-        button.setSaveFromParentEnabled(false);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            button.setDefaultFocusHighlightEnabled(false);
-        }
-        int ink = colorAttr(com.google.android.material.R.attr.colorOnSurface);
-        button.setBackgroundTintList(ColorStateList.valueOf(colorAttr(R.attr.glassControlFill)));
-        button.setTextColor(ink);
-        contrastFocus(button);
-        button.setId(View.generateViewId());
+    private MaterialButton createAgentActionButton(int label, @NonNull NativeWorkstationAgent.Action action) {
+        MaterialButton button = button(R.layout.work_button, context.getString(label), 0);
         button.setVisibility(View.GONE);
         button.setOnClickListener(v -> dispatchAgentAction(action));
         return button;
@@ -816,7 +624,6 @@ final class WorkDestinationView {
         boundAgentAuditList.removeAllViews();
         if (available && !status.auditTail.isEmpty()) {
             boundAgentAuditList.setVisibility(View.VISIBLE);
-            int ink = colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant);
             for (NativeWorkstationAgent.AuditRow row : status.auditTail) {
                 String line = row.summary.isEmpty()
                         ? row.tool
@@ -824,14 +631,10 @@ final class WorkDestinationView {
                 if (!row.outcome.isEmpty()) {
                     line = line + " [" + row.outcome + "]";
                 }
-                TextView tv = new TextView(context);
-                TextViewCompat.setTextAppearance(tv, R.style.TextAppearance_Nightjar_Caption);
+                TextView tv = text(R.style.TextAppearance_Nightjar_Supporting, com.google.android.material.R.attr.colorOnSurfaceVariant);
                 tv.setText(line);
-                tv.setTextColor(ink);
                 tv.setSingleLine(true);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
-                tv.setFocusable(false);
-                tv.setSaveEnabled(false);
                 boundAgentAuditList.addView(tv, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
@@ -860,7 +663,10 @@ final class WorkDestinationView {
 
     private void renderBoundChrome() {
         if (hostState == null) return;
-        if (boundToolbar != null) boundToolbar.render();
+        if (boundToolbar != null) {
+            boundToolbar.render();
+            boundToolbar.setVisibility(boundToolbar.isNeeded() ? View.VISIBLE : View.GONE);
+        }
         updateAgentBanner();
         if (boundSwitcher != null) boundSwitcher.render();
         if (boundSurfaceHost != null) {
@@ -894,8 +700,7 @@ final class WorkDestinationView {
         }
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = television ? spaceXs : spaceM;
-        params.bottomMargin = television ? spaceS : spaceL;
+        params.bottomMargin = spaceXl;
         contentSlot.addView(panel, params);
         status.setVisibility(View.GONE);
         viewport.scrollTo(0, 0);
@@ -970,9 +775,9 @@ final class WorkDestinationView {
         } else if (attachedPanel == null) {
             downId = refreshButton.getId();
         }
-        detailsButton.setNextFocusUpId(R.id.home_work);
+        detailsButton.setNextFocusUpId(R.id.shell_work);
         detailsButton.setNextFocusDownId(downId);
-        actionsRow.setNextFocusUpId(detailsButton.getVisibility() == View.VISIBLE ? detailsButton.getId() : R.id.home_work);
+        refreshButton.setNextFocusUpId(detailsButton.getVisibility() == View.VISIBLE ? detailsButton.getId() : R.id.shell_work);
     }
 
     private void updateSession() {
@@ -992,110 +797,75 @@ final class WorkDestinationView {
             next = attachedPanel == null ? Session.NONE
                     : attachedPanel.isInterrupted() ? Session.INTERRUPTED : Session.CONNECTED;
         }
+        updateCounts();
         if (session == next) return;
         session = next;
-        float density = context.getResources().getDisplayMetrics().density;
-        int strokeDp = highContrast ? 2 : 1;
-        if (session == Session.CONNECTED) {
-            int fill = colorAttr(R.attr.glassSelectedFill);
-            int rim = colorAttr(R.attr.glassSelectedRim);
-            int text = colorAttr(R.attr.glassOnSelected);
-            int dotColor = highContrast
-                    ? ContextCompat.getColor(context, R.color.nj_hc_color_on_moon)
-                    : ContextCompat.getColor(context, R.color.nj_color_moon);
-            sessionBadge.setBackground(flatSurfaceDrawable(fill, rim, controlRadiusPx, strokeDp, density));
-            sessionDot.setBackground(circleDrawable(dotColor));
-            sessionStatusView.setText(R.string.ws_session_connected);
-            sessionStatusView.setTextColor(text);
-            sessionStatusView.setTypeface(AppTheme.uiTypeface(context, true, Typeface.DEFAULT_BOLD));
-        } else {
-            int fill = colorAttr(R.attr.glassControlFill);
-            int rim = colorAttr(R.attr.glassControlRim);
-            int text = colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant);
-            sessionBadge.setBackground(flatSurfaceDrawable(fill, rim, controlRadiusPx, strokeDp, density));
-            sessionDot.setBackground(circleDrawable(text));
-            sessionStatusView.setText(session == Session.INTERRUPTED ? R.string.ws_interrupted : R.string.ws_no_active_session);
-            sessionStatusView.setTextColor(text);
-            sessionStatusView.setTypeface(AppTheme.uiTypeface(context, false, Typeface.DEFAULT));
-        }
+        boolean interrupted = session == Session.INTERRUPTED;
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(colorAttr(interrupted ? R.attr.glassWarn : R.attr.glassOk));
+        stateDot.setBackground(dot);
+        sessionStatusView.setText(session == Session.CONNECTED ? R.string.ws_session_connected
+                : interrupted ? R.string.ws_interrupted : R.string.ws_no_active_session);
+        // What needs a look is in the page's own ink.
+        sessionStatusView.setTextColor(colorAttr(interrupted ? com.google.android.material.R.attr.colorOnSurface
+                : com.google.android.material.R.attr.colorOnSurfaceVariant));
     }
 
-    private MaterialButton createTonalButton(@NonNull String label, int iconRes) {
-        MaterialButton button = new MaterialButton(context, null, R.attr.nightjarButtonTonalStyle);
-        configureButton(button, label, iconRes);
-        int ink = colorAttr(com.google.android.material.R.attr.colorOnSurface);
-        button.setBackgroundTintList(ColorStateList.valueOf(colorAttr(R.attr.glassControlFill)));
-        button.setTextColor(ink);
-        button.setIconTint(ColorStateList.valueOf(ink));
-        contrastFocus(button);
-        return button;
+    /** What runs in the workstation, once the PC has said so. */
+    private void updateCounts() {
+        boolean known = hostState != null && hostState.hasStatus() && !hostState.isEnded();
+        countsView.setVisibility(known ? View.VISIBLE : View.GONE);
+        if (!known) return;
+        String counts = context.getString(R.string.ws_apps) + ": " + hostState.appCount()
+                + " · " + context.getString(R.string.ws_displays) + ": " + hostState.displayCount();
+        if (!TextUtils.equals(counts, countsView.getText())) countsView.setText(counts);
     }
 
-    private void contrastFocus(MaterialButton button) {
-        if (!highContrast) return;
-        // The high-contrast theme outlines controls in white at rest. Invert the surface
-        // on focus so a remote user can still tell which action is about to run.
-        int[][] states = {{android.R.attr.state_focused}, {}};
-        int light = colorAttr(R.attr.glassRing);
-        int dark = colorAttr(R.attr.glassOnSelected);
-        button.setBackgroundTintList(new ColorStateList(states,
-                new int[]{light, button.getBackgroundTintList().getDefaultColor()}));
-        ColorStateList label = new ColorStateList(states, new int[]{dark, button.getTextColors().getDefaultColor()});
-        button.setTextColor(label);
-        button.setIconTint(label);
-        button.setStrokeColor(new ColorStateList(states, new int[]{dark, button.getStrokeColor().getDefaultColor()}));
+    private TextView text(int appearance, int ink) {
+        TextView view = new TextView(context);
+        TextViewCompat.setTextAppearance(view, appearance);
+        view.setTextColor(colorAttr(ink));
+        view.setFocusable(false);
+        view.setSaveEnabled(false);
+        return view;
     }
 
-    private void configureButton(@NonNull MaterialButton button, @NonNull String label, int iconRes) {
+    /** The app's own button, reached by a remote and never focused by a touch. */
+    private MaterialButton button(int layout, CharSequence label, int icon) {
+        MaterialButton button = (MaterialButton) LayoutInflater.from(context).inflate(layout, null);
+        button.setId(View.generateViewId());
         button.setText(label);
-        button.setAllCaps(false);
-        button.setCornerRadius(controlRadiusPx);
-        button.setMinHeight(touchTargetPx);
-        button.setMinimumHeight(touchTargetPx);
-        button.setMinWidth(touchTargetPx);
-        button.setMinimumWidth(touchTargetPx);
-        button.setInsetTop(0);
-        button.setInsetBottom(0);
-        button.setPadding(spaceL, spaceS, spaceL, spaceS);
-        button.setMaxLines(2);
-        button.setEllipsize(TextUtils.TruncateAt.END);
-        button.setIconResource(iconRes);
-        button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
-        button.setIconSize(iconSizePx);
-        button.setIconPadding(spaceS);
-        button.setElevation(0f);
-        button.setStateListAnimator(null);
-        button.setFocusable(true);
+        if (icon != 0) button.setIconResource(icon);
         button.setFocusableInTouchMode(false);
         button.setSaveEnabled(false);
         button.setSaveFromParentEnabled(false);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            button.setDefaultFocusHighlightEnabled(false);
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) button.setDefaultFocusHighlightEnabled(false);
+        return button;
     }
 
-    private View createHairline(float density) {
-        View line = new View(context);
-        line.setBackgroundColor(colorAttr(R.attr.glassSeparator));
-        line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        line.setSaveEnabled(false);
-        return line;
+    private WrapRow wrapRow() {
+        WrapRow row = new WrapRow(context);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        row.setSaveEnabled(false);
+        row.setSaveFromParentEnabled(false);
+        return row;
     }
 
-    private static Drawable flatSurfaceDrawable(int fill, int rim, int radiusPx, int strokeDp, float density) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setShape(GradientDrawable.RECTANGLE);
-        drawable.setCornerRadius(radiusPx);
-        drawable.setColor(fill);
-        drawable.setStroke(Math.max(1, Math.round(strokeDp * density)), rim);
-        return drawable;
+    private void addTo(WrapRow row, View button) {
+        ViewGroup.MarginLayoutParams params = new ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMarginStart(spaceS);
+        row.addView(button, params);
     }
 
-    private static Drawable circleDrawable(int color) {
-        GradientDrawable dot = new GradientDrawable();
-        dot.setShape(GradientDrawable.OVAL);
-        dot.setColor(color);
-        return dot;
+    /** Over the whole width, {@code gap} pixels under what is above it. */
+    private static LinearLayout.LayoutParams below(int gap) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = gap;
+        return params;
     }
 
     private int colorAttr(int attr) {
@@ -1146,260 +916,6 @@ final class WorkDestinationView {
                 widthMeasureSpec = MeasureSpec.makeMeasureSpec(maxWidthPx, mode);
             }
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-        }
-    }
-
-    /** Places the PC identity block beside Details when spacious, or stacks cleanly on narrow/scaled layouts. */
-    @SuppressLint("ViewConstructor")
-    private static final class HeaderBandLayout extends ViewGroup {
-        private final int horizontalGap;
-        private final int verticalGap;
-        private final int minTitleWidth;
-        private boolean stacked;
-
-        HeaderBandLayout(Context context, int horizontalGap, int verticalGap, int minTitleWidth) {
-            super(context);
-            this.horizontalGap = horizontalGap;
-            this.verticalGap = verticalGap;
-            this.minTitleWidth = minTitleWidth;
-            setClipChildren(false);
-            setClipToPadding(false);
-            setSaveEnabled(false);
-            setSaveFromParentEnabled(false);
-        }
-
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int padH = getPaddingLeft() + getPaddingRight();
-            int padV = getPaddingTop() + getPaddingBottom();
-            int widthMode = MeasureSpec.getMode(widthMeasureSpec);
-            int avail = widthMode == MeasureSpec.UNSPECIFIED
-                    ? Integer.MAX_VALUE : Math.max(0, MeasureSpec.getSize(widthMeasureSpec) - padH);
-
-            View primary = getChildCount() > 0 ? getChildAt(0) : null;
-            View action = getChildCount() > 1 ? getChildAt(1) : null;
-            boolean hasAction = action != null && action.getVisibility() != GONE;
-
-            int actionW = 0;
-            int actionH = 0;
-            if (hasAction) {
-                int actionSpec = widthMode == MeasureSpec.UNSPECIFIED
-                        ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                        : MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST);
-                action.measure(actionSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-                actionW = action.getMeasuredWidth();
-                actionH = action.getMeasuredHeight();
-            }
-
-            stacked = hasAction && widthMode != MeasureSpec.UNSPECIFIED
-                    && (avail - actionW - horizontalGap) < minTitleWidth;
-
-            int primaryW = 0;
-            int primaryH = 0;
-            if (primary != null && primary.getVisibility() != GONE) {
-                int targetW;
-                if (widthMode == MeasureSpec.UNSPECIFIED) {
-                    targetW = 0;
-                } else if (hasAction && !stacked) {
-                    targetW = Math.max(0, avail - actionW - horizontalGap);
-                } else {
-                    targetW = avail;
-                }
-                int primarySpec = widthMode == MeasureSpec.UNSPECIFIED
-                        ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                        : MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY);
-                primary.measure(primarySpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-                primaryW = primary.getMeasuredWidth();
-                primaryH = primary.getMeasuredHeight();
-            }
-
-            int totalW;
-            int totalH;
-            if (!hasAction) {
-                totalW = primaryW;
-                totalH = primaryH;
-            } else if (stacked) {
-                totalW = Math.max(primaryW, actionW);
-                totalH = primaryH + verticalGap + actionH;
-            } else {
-                totalW = primaryW + horizontalGap + actionW;
-                totalH = Math.max(primaryH, actionH);
-            }
-
-            setMeasuredDimension(
-                    resolveSize(totalW + padH, widthMeasureSpec),
-                    resolveSize(totalH + padV, heightMeasureSpec));
-        }
-
-        @Override
-        protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            int width = r - l;
-            int padLeft = getPaddingLeft();
-            int padTop = getPaddingTop();
-            int padRight = getPaddingRight();
-
-            View primary = getChildCount() > 0 ? getChildAt(0) : null;
-            View action = getChildCount() > 1 ? getChildAt(1) : null;
-            boolean hasAction = action != null && action.getVisibility() != GONE;
-
-            int pw = primary != null && primary.getVisibility() != GONE ? primary.getMeasuredWidth() : 0;
-            int ph = primary != null && primary.getVisibility() != GONE ? primary.getMeasuredHeight() : 0;
-            int aw = hasAction ? action.getMeasuredWidth() : 0;
-            int ah = hasAction ? action.getMeasuredHeight() : 0;
-
-            if (!hasAction) {
-                if (primary != null && primary.getVisibility() != GONE) {
-                    int left = rtl ? width - padRight - pw : padLeft;
-                    primary.layout(left, padTop, left + pw, padTop + ph);
-                }
-                return;
-            }
-
-            if (stacked) {
-                if (primary != null && primary.getVisibility() != GONE) {
-                    int pLeft = rtl ? width - padRight - pw : padLeft;
-                    primary.layout(pLeft, padTop, pLeft + pw, padTop + ph);
-                }
-                int aTop = padTop + ph + verticalGap;
-                int aLeft = rtl ? width - padRight - aw : padLeft;
-                action.layout(aLeft, aTop, aLeft + aw, aTop + ah);
-            } else {
-                int rowH = Math.max(ph, ah);
-                if (primary != null && primary.getVisibility() != GONE) {
-                    int pTop = padTop + (rowH - ph) / 2;
-                    int pLeft = rtl ? width - padRight - pw : padLeft;
-                    primary.layout(pLeft, pTop, pLeft + pw, pTop + ph);
-                }
-                int aTop = padTop + (rowH - ah) / 2;
-                int aLeft = rtl ? padLeft : width - padRight - aw;
-                action.layout(aLeft, aTop, aLeft + aw, aTop + ah);
-            }
-        }
-    }
-
-    /** Wrapping flow layout for status cues and action buttons across narrow phones and scaled fonts. */
-    @SuppressLint("ViewConstructor")
-    private static final class WrapLayout extends ViewGroup {
-        private final int horizontalGap;
-        private final int verticalGap;
-
-        WrapLayout(Context context, int horizontalGap, int verticalGap) {
-            super(context);
-            this.horizontalGap = horizontalGap;
-            this.verticalGap = verticalGap;
-            setClipChildren(false);
-            setClipToPadding(false);
-            setSaveEnabled(false);
-            setSaveFromParentEnabled(false);
-        }
-
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int widthMode = MeasureSpec.getMode(widthMeasureSpec);
-            int widthSize = MeasureSpec.getSize(widthMeasureSpec);
-            int padH = getPaddingLeft() + getPaddingRight();
-            int padV = getPaddingTop() + getPaddingBottom();
-            int maxLineWidth = widthMode == MeasureSpec.UNSPECIFIED
-                    ? Integer.MAX_VALUE : Math.max(0, widthSize - padH);
-
-            int childWidthSpec = widthMode == MeasureSpec.UNSPECIFIED
-                    ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                    : MeasureSpec.makeMeasureSpec(maxLineWidth, MeasureSpec.AT_MOST);
-            int childHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-
-            int lineWidth = 0;
-            int lineHeight = 0;
-            int maxWidth = 0;
-            int totalHeight = 0;
-            boolean hasVisible = false;
-
-            for (int i = 0; i < getChildCount(); i++) {
-                View child = getChildAt(i);
-                if (child.getVisibility() == GONE) continue;
-                child.measure(childWidthSpec, childHeightSpec);
-                int cw = child.getMeasuredWidth();
-                int ch = child.getMeasuredHeight();
-                if (!hasVisible) {
-                    hasVisible = true;
-                    lineWidth = cw;
-                    lineHeight = ch;
-                } else if (lineWidth + horizontalGap + cw <= maxLineWidth) {
-                    lineWidth += horizontalGap + cw;
-                    lineHeight = Math.max(lineHeight, ch);
-                } else {
-                    maxWidth = Math.max(maxWidth, lineWidth);
-                    totalHeight += lineHeight + verticalGap;
-                    lineWidth = cw;
-                    lineHeight = ch;
-                }
-            }
-            if (hasVisible) {
-                maxWidth = Math.max(maxWidth, lineWidth);
-                totalHeight += lineHeight;
-            }
-            setMeasuredDimension(
-                    resolveSize(maxWidth + padH, widthMeasureSpec),
-                    resolveSize(totalHeight + padV, heightMeasureSpec));
-        }
-
-        @Override
-        protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            int width = r - l;
-            int padLeft = getPaddingLeft();
-            int padRight = getPaddingRight();
-            int maxLineWidth = Math.max(0, width - padLeft - padRight);
-
-            int count = getChildCount();
-            int rowStart = 0;
-            int y = getPaddingTop();
-            while (rowStart < count) {
-                int rowWidth = 0;
-                int rowHeight = 0;
-                int rowEnd = rowStart;
-                boolean rowHasItem = false;
-                while (rowEnd < count) {
-                    View child = getChildAt(rowEnd);
-                    if (child.getVisibility() == GONE) {
-                        rowEnd++;
-                        continue;
-                    }
-                    int cw = child.getMeasuredWidth();
-                    int ch = child.getMeasuredHeight();
-                    if (!rowHasItem) {
-                        rowHasItem = true;
-                        rowWidth = cw;
-                        rowHeight = ch;
-                        rowEnd++;
-                    } else if (rowWidth + horizontalGap + cw <= maxLineWidth) {
-                        rowWidth += horizontalGap + cw;
-                        rowHeight = Math.max(rowHeight, ch);
-                        rowEnd++;
-                    } else {
-                        break;
-                    }
-                }
-                if (!rowHasItem) break;
-
-                int x = 0;
-                for (int i = rowStart; i < rowEnd; i++) {
-                    View child = getChildAt(i);
-                    if (child.getVisibility() == GONE) continue;
-                    int cw = child.getMeasuredWidth();
-                    int ch = child.getMeasuredHeight();
-                    int childTop = y + (rowHeight - ch) / 2;
-                    int childLeft = rtl ? (width - padRight - x - cw) : (padLeft + x);
-                    child.layout(childLeft, childTop, childLeft + cw, childTop + ch);
-                    // Up from a wrapped control should reach the preceding row before Details.
-                    if (getNextFocusUpId() != NO_ID) {
-                        child.setNextFocusUpId(rowStart == 0 ? getNextFocusUpId() : NO_ID);
-                    }
-                    x += cw + horizontalGap;
-                }
-                y += rowHeight + verticalGap;
-                rowStart = rowEnd;
-            }
         }
     }
 }

@@ -1372,8 +1372,11 @@ mod tests {
                 ..Default::default()
             });
             pads.announce_all(&mut queue);
-            let _ = queue.send_controller_motion(0, motion_type::GYRO, 1.0, 2.0, 3.0);
+            // What every stream starts with.
             let mut out = Vec::new();
+            queue.drain(Instant::now(), false, &mut out);
+            out.clear();
+            let _ = queue.send_controller_motion(0, motion_type::GYRO, 1.0, 2.0, 3.0);
             queue.drain(Instant::now(), false, &mut out);
             !out.is_empty()
         };

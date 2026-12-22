@@ -13,6 +13,7 @@ fn session(state: SessionState, actions: &[(ActionId, bool, Option<ErrorCode>)])
         since_unix_ms: None,
         suspended_until_unix_ms: None,
         launcher: None,
+        launch_step: None,
         radeon_profile: None,
         microphone_busy: false,
         playing_on: None,
@@ -1001,4 +1002,80 @@ fn slow_reads_do_not_starve_buttons_between_or_across_cycles() {
     // At most one read may start before it: one that was starting as it was sent.
     let between = reads_at_action.load(Ordering::SeqCst) - started_before;
     assert!(between <= 1, "action waited for {between} reads");
+}
+
+/// Pictures of the Session and graphics page and its question:
+/// `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib session_overlay_screenshots -- --ignored`.
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn session_overlay_screenshots() {
+    use crate::theme::{self, Look};
+    use crate::ui::control_center as center;
+    use nightjar_policy::control_center::{Dock, Surface};
+    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
+    let size = egui::vec2(1280.0, 1000.0);
+    for (name, look, asked) in [
+        ("night", Look::Night, None),
+        ("contrast", Look::HighContrast, None),
+        ("question", Look::Night, Some(HostExit::CloseGame)),
+    ] {
+        let mut page = open(fake(true).0, 60_000, 60_000);
+        until("the page", || {
+            let state = page.state();
+            state.session.is_some() && state.radeon.panel.is_some()
+        });
+        page.confirming = asked;
+        theme::own_look(look);
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        theme::set_over_video(&ctx, true);
+        let mut state = center::State::default();
+        let (mut shapes, mut textures) = (Vec::new(), egui::TexturesDelta::default());
+        let facts = [
+            ("Video", "2560×1440 · 120 FPS · HEVC".to_owned()),
+            ("Audio", "Stereo".to_owned()),
+        ];
+        for _ in 0..5 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                let screen = ui.ctx().content_rect();
+                ui.painter()
+                    .rect_filled(screen, 0, egui::Color32::from_gray(150));
+                let frame = center::Frame {
+                    title: "Session and graphics",
+                    line: "Open World · Living Room PC",
+                    telemetry_dot: None,
+                    surface: Surface::Baked,
+                    input: crate::input_source::InputSource::Keyboard,
+                    sub_page: true,
+                };
+                let ctx = ui.ctx().clone();
+                center::show(
+                    &ctx,
+                    &mut state,
+                    &Dock::default(),
+                    &frame,
+                    |ui, _| {
+                        crate::session_ui::show(ui, &mut page, &facts, Hints::default());
+                    },
+                    |_| {},
+                );
+            });
+            textures.append(output.textures_delta);
+            shapes = output.shapes;
+        }
+        let primitives = ctx.tessellate(shapes, 1.0);
+        let mut canvas = crate::shot::Canvas::new(size.x as usize, size.y as usize);
+        canvas.update_textures(&textures);
+        canvas.paint(&primitives, 1.0);
+        textures.clear();
+        canvas.save(&dir.join(format!("session-{name}.png")));
+        theme::own_palette();
+    }
 }

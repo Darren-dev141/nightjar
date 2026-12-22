@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn opening_search_hides_top_bar_pill_and_focuses_single_stage_input() {
+fn opening_search_turns_the_bars_button_into_the_one_field() {
     let mut f = store_mix();
     f.settle();
     assert!(
@@ -18,13 +18,14 @@ fn opening_search_hides_top_bar_pill_and_focuses_single_stage_input() {
         f.ctx
             .read_response(Id::unique("top-search-button"))
             .is_none()
-            && !f
-                .placed
+            && f.placed
                 .iter()
-                .any(|(t, r, _)| t == "Search" && r.top() < 68.0),
-        "top-bar search pill hides while the full-screen Search stage is open so there is no duplicate search bar"
+                .filter(|(t, r, _)| t == "Search" && r.top() < 68.0)
+                .count()
+                <= 1,
+        "the search has one field: the button that opened it is gone while it is typed in"
     );
-    let stage_id = egui::Id::unique(crate::ui::search::STAGE_SEARCH_ID);
+    let stage_id = egui::Id::unique(crate::ui::search::FIELD);
     assert_eq!(
         f.ctx.memory(|m| m.focused()),
         Some(stage_id),
@@ -50,7 +51,7 @@ fn empty_search_allows_keyboard_and_pointer_recovery_without_losing_filters() {
     f.l.open_search();
     f.l.library_filter = console::LibraryFilter::Installed;
     f.settle();
-    let stage_id = Id::unique(crate::ui::search::STAGE_SEARCH_ID);
+    let stage_id = Id::unique(crate::ui::search::FIELD);
     for keyboard in [true, false] {
         f.frame(vec![egui::Event::Text("zzzz".into())]);
         f.settle();
@@ -58,7 +59,7 @@ fn empty_search_allows_keyboard_and_pointer_recovery_without_losing_filters() {
         assert!(read_out(&f).iter().any(|(s, _)| s == "Clear search"));
         let clear = f
             .ctx
-            .read_response(Id::unique("stage-search-clear"))
+            .read_response(Id::unique(crate::ui::search::FIELD).with("clear"))
             .unwrap();
         assert!(clear.rect.width() >= 44. && clear.rect.height() >= 44.);
         if keyboard {
@@ -334,26 +335,12 @@ fn glass_page_screenshots() {
                 [image.width() as usize, image.height() as usize],
                 &image,
             );
-            let ambient_img = crate::ambient::bake(&image);
-            Arc::make_mut(&mut pc.ambient_glow)
-                .insert(app.id, crate::ambient::glow_of(&ambient_img));
-            let ambient_tex = f.ctx.load_texture(
-                format!("ambient-{n}"),
-                ambient_img,
-                egui::TextureOptions::LINEAR,
-            );
             let cover_tex = f.ctx.load_texture(
                 format!("cover-{n}"),
                 image.clone(),
                 egui::TextureOptions::LINEAR,
             );
-            crate::ambient::register_cover(
-                &f.ctx,
-                Some(cover_tex.id()),
-                Some(ambient_tex.id()),
-                &image,
-            );
-            Arc::make_mut(&mut pc.ambient).insert(app.id, ambient_tex);
+            crate::ambient::register_cover(&f.ctx, cover_tex.id(), &image);
             Arc::make_mut(&mut pc.art).insert(app.id, Art::Ready(cover_tex));
         }
         let uuid = f.hosts.list[0].record.unique_id.clone();
@@ -461,7 +448,7 @@ fn glass_page_screenshots() {
         at_rest(&mut f);
         f.shoot(&dir, &format!("dialog-{look}"));
     }
-    // By day on the baked tier, whose glass samples the ambient instead of the page.
+    // By day on the baked tier.
     let mut f = library(Tier::Baked, 1.0, 1, &[]);
     f.l.settings.theme = crate::config::Theme::System;
     f.l.system_light = true;
@@ -621,25 +608,12 @@ fn polish_screenshots() {
                     [raw.width() as usize, raw.height() as usize],
                     &raw,
                 );
-                let amb = crate::ambient::bake(&img);
-                Arc::make_mut(&mut pc.ambient_glow).insert(app.id, crate::ambient::glow_of(&amb));
-                let amb_tex = f.ctx.load_texture(
-                    format!("polish-amb-{n}"),
-                    amb,
-                    egui::TextureOptions::LINEAR,
-                );
                 let art_tex = f.ctx.load_texture(
                     format!("polish-art-{n}"),
                     img.clone(),
                     egui::TextureOptions::LINEAR,
                 );
-                crate::ambient::register_cover(
-                    &f.ctx,
-                    Some(art_tex.id()),
-                    Some(amb_tex.id()),
-                    &img,
-                );
-                Arc::make_mut(&mut pc.ambient).insert(app.id, amb_tex);
+                crate::ambient::register_cover(&f.ctx, art_tex.id(), &img);
                 Arc::make_mut(&mut pc.art).insert(app.id, Art::Ready(art_tex));
             }
         }
@@ -915,7 +889,7 @@ fn polish_screenshots() {
         f.waking = Some(WakingView::new("Office PC"));
         shoot(&mut f, "waking");
         f.waking = None;
-        // The launch scene: the game's cover in its ambient with its ring, then the card of a
+        // The launch scene: the game's picture behind its words, then the card of a
         // start that failed; then the stream menu over a game, with More open.
         let launch = ConnectingView {
             app: apps[0].name.clone(),

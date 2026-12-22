@@ -6,8 +6,6 @@
     <string name="radial_wheel_mouse">Mouse</string>
     <string name="radial_wheel_keyboard">Tastiera</string>
     <string name="radial_wheel_hud">HUD</string>
-    <string name="radial_wheel_win_key">Win</string>
-    <string name="radial_wheel_game_bar">Game Bar</string>
     <string name="radial_wheel_mic_mute">Silenzia mic</string>
     <string name="radial_wheel_mic_unmute">Riattiva\nmic</string>
     <string name="radial_wheel_save_clip">Salva clip</string>

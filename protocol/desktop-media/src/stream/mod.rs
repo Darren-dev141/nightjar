@@ -6,6 +6,7 @@
 //! contributors): positional keys, the Ctrl+Alt+Shift combos, raising every key when focus
 //! is lost, relative capture with absolute fallback.
 
+mod assist;
 mod automatic_mouse;
 mod bitrate;
 pub mod color_probe;
@@ -30,6 +31,7 @@ mod quality;
 mod rate_change;
 pub(crate) mod recovery;
 mod system_keys;
+pub mod tips;
 mod tone_map;
 #[cfg(windows)]
 mod voice_capture;
@@ -432,6 +434,7 @@ pub struct Streaming {
     /// DXGI swap chain, a Linux display without sync control, or macOS 13, without a display link.
     no_wait_present: bool,
     /// Presents that wait here, reading this thread's input (`present::ReadingWait`).
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
     reading_wait: present::ReadingWait,
     /// The picture skipped last, drawn after all if no newer one comes, and how long a refused
     /// present tries again (from `NIGHTJAR_PRESENT_HOLD_US` for measurement runs).
@@ -615,6 +618,8 @@ pub struct Streaming {
     /// The stream doctor: its report in the stream menu and after the stream, and the bitrate trial.
     doctor: doctor::Doctor,
     doctor_v2: doctor_v2::DoctorV2,
+    /// What this stream leaves for the stream tips.
+    tips: tips::Tips,
     /// Rate changes over 0x553C, on a stream that takes them.
     pub rate_change: Option<rate_change::RateChange>,
     /// Instant replay over 0x554A, on a stream that offers it.
@@ -1377,7 +1382,7 @@ impl Streaming {
         {
             self.macos_display_link = None;
             self.macos_display_link_probed = false;
-            self.one_waiting.restart();
+            self.one_waiting.new_display();
             self.one_waiting_said.restart();
         }
         // A stream that moved to or from an Adaptive-Sync display begins or ends Real VRR.

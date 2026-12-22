@@ -192,11 +192,11 @@ final class HostStreamProfileSummary {
         if (rtxVideo != null) {
             rtxVideo.setValue(Field.RTX_VIDEO, enhancementText(activity, config.rtxVideo), activity.getString(R.string.summary_rtx_video));
         }
-        Preference preset = fragment.findPreference("preset");
+        HostStreamRow preset = fragment.setting("preset");
         if (preset != null) {
             GameProfilePreset current = GameProfilePreset.of(own, activity.qualityBitrate());
-            preset.setSummary(own.isEmpty() ? activity.getString(R.string.game_settings_note_none)
-                    : activity.getString(current.title) + "\n" + activity.getString(current.summary));
+            if (own.isEmpty()) preset.setChoice(activity.getString(R.string.game_settings_note_none), null);
+            else preset.setChoice(activity.getString(current.title), activity.getString(current.summary));
         }
         fragment.findPreference("reset").setEnabled(!own.isEmpty());
         boolean pc = activity.mode == HostStreamSettings.Mode.PC;

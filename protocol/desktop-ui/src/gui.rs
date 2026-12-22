@@ -33,18 +33,22 @@ fn follow_focus_inset(ui: &mut egui::Ui, last: &mut Option<egui::Id>, top_inset:
     if let Some(response) = focused.and_then(|id| ui.ctx().read_response(id))
         && holds(ui, &response)
     {
-        // Clear of the screen's bottom safe area too (a TV's overscan, a phone's home indicator),
-        // and a little more, so the focus ring is not cut at the edge.
-        let below = crate::ui::safe_area::safe_area(ui.ctx()).bottom;
-        let below = if below > 0.0 { below + 16.0 } else { 0.0 };
-        ui.scroll_to_rect(
-            response
-                .rect
-                .with_min_y(response.rect.top() - top_inset)
-                .with_max_y(response.rect.bottom() + below),
-            None,
-        );
+        scroll_into_view(ui, response.rect, top_inset);
     }
+}
+
+/// Scrolls just as far as `rect` needs to stand whole in the enclosing scroll area, `top_inset` below its
+/// top edge.
+pub fn scroll_into_view(ui: &egui::Ui, rect: egui::Rect, top_inset: f32) {
+    // Clear of the screen's bottom safe area too (a TV's overscan, a phone's home indicator),
+    // and a little more, so the focus ring is not cut at the edge.
+    let below = crate::ui::safe_area::safe_area(ui.ctx()).bottom;
+    let below = if below > 0.0 { below + 16.0 } else { 0.0 };
+    ui.scroll_to_rect(
+        rect.with_min_y(rect.top() - top_inset)
+            .with_max_y(rect.bottom() + below),
+        None,
+    );
 }
 
 fn holds(ui: &egui::Ui, response: &egui::Response) -> bool {

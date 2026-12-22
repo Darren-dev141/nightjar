@@ -16,6 +16,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 
 import com.limelight.R;
+import com.limelight.ui.AppTheme;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.StreamGlass;
@@ -122,6 +123,7 @@ final class PadEditor extends FrameLayout {
         // The stream's dark surfaces whatever theme the activity has, like the stream menu.
         super(new androidx.appcompat.view.ContextThemeWrapper(context, R.style.StreamTheme));
         context = getContext();
+        AppTheme.applyFace(context);
         this.controller = controller;
         this.painter = painter;
         this.draft = draft;
@@ -339,6 +341,14 @@ final class PadEditor extends FrameLayout {
 
     void savePanelPosition(int left, int top) {
         controller.savePanelPosition(left, top);
+    }
+
+    int[] barPosition() {
+        return controller.barPosition();
+    }
+
+    void saveBarPosition(int left, int top) {
+        controller.saveBarPosition(left, top);
     }
 
     void finishEditing(boolean save) {

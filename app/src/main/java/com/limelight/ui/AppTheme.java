@@ -278,9 +278,9 @@ public final class AppTheme {
     public static void apply(Activity activity) {
         if (isOledBlack(activity)) activity.setTheme(R.style.OledBlackTheme);
         else if (isDark(activity) && !(activity instanceof StreamWindow)) activity.setTheme(R.style.DarkTheme);
-        // The stream and its menu keep their own look; the overlays are for the app's screens.
-        if (activity instanceof StreamWindow) return;
-        applyOverlays(activity, activity.getTheme());
+        // The stream and its menu keep their own look: only the app's face goes on it.
+        if (activity instanceof StreamWindow) applyFace(activity);
+        else applyOverlays(activity, activity.getTheme());
     }
 
     /**
@@ -297,18 +297,48 @@ public final class AppTheme {
         }
     }
 
-    /** Returns the bundled Figtree typeface when covered by the current locale, or {@code fallback} otherwise. */
-    public static android.graphics.Typeface uiTypeface(Context context, boolean strong, android.graphics.Typeface fallback) {
-        if (context == null || "robolectric".equals(android.os.Build.FINGERPRINT)) return fallback;
-        java.util.Locale locale = context.getResources().getConfiguration().getLocales().get(0);
-        if (!figtreeCovers(locale)) return fallback;
+    /** The interface's regular weight, for text that is drawn or styled in code. */
+    public static android.graphics.Typeface face(Context context) {
+        return face(context, R.font.figtree, android.graphics.Typeface.DEFAULT);
+    }
+
+    /** Its semibold: names, buttons, labels. */
+    public static android.graphics.Typeface strongFace(Context context) {
+        return face(context, R.font.figtree_600, android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+    }
+
+    /** Its bold: titles and headings. */
+    public static android.graphics.Typeface boldFace(Context context) {
+        return face(context, R.font.figtree_700, android.graphics.Typeface.DEFAULT_BOLD);
+    }
+
+    private static android.graphics.Typeface face(Context context, int font, android.graphics.Typeface system) {
+        if (!hasFigtree(context)) return system;
         try {
-            android.graphics.Typeface face = androidx.core.content.res.ResourcesCompat.getFont(
-                    context, strong ? R.font.figtree_600 : R.font.figtree);
-            return face != null ? face : fallback;
+            android.graphics.Typeface face = androidx.core.content.res.ResourcesCompat.getFont(context, font);
+            return face != null ? face : system;
         } catch (android.content.res.Resources.NotFoundException e) {
-            return fallback;
+            return system;
         }
+    }
+
+    /** Robolectric's native graphics cannot build a font family from a resource, so unit tests keep the system face. */
+    private static boolean hasFigtree(Context context) {
+        return context != null && !"robolectric".equals(android.os.Build.FINGERPRINT)
+                && figtreeCovers(androidx.core.os.ConfigurationCompat.getLocales(context.getResources().getConfiguration()).get(0));
+    }
+
+    /** The interface's face for a window with a theme of its own, whose styles name the system one. Before its views are made. */
+    public static void applyFace(Context context) {
+        if (hasFigtree(context)) context.getTheme().applyStyle(R.style.ThemeOverlay_Nightjar_Figtree, true);
+    }
+
+    /** {@code context} in the app's own look, for a window that can open over any screen, a stream's too. */
+    public static Context wrapped(Context context) {
+        ContextThemeWrapper wrapped = new ContextThemeWrapper(context, isOledBlack(context) ? R.style.OledBlackTheme
+                : isDark(context) ? R.style.DarkTheme : R.style.AppTheme);
+        applyOverlays(context, wrapped.getTheme());
+        return wrapped;
     }
 
     /** The look of an app screen; the design's tokens come in these sets. High contrast wins over everything. */
@@ -345,11 +375,7 @@ public final class AppTheme {
     static void applyOverlays(Context context, android.content.res.Resources.Theme theme) {
         // OledBlackTheme is the stream's too, so it names no window animation: the app's screens get theirs here.
         if (isOledBlack(context)) theme.applyStyle(R.style.ThemeOverlay_Nightjar_WindowAnimation, true);
-        // Robolectric's native graphics cannot build a font family from a resource.
-        if (!"robolectric".equals(android.os.Build.FINGERPRINT)
-                && figtreeCovers(androidx.core.os.ConfigurationCompat.getLocales(context.getResources().getConfiguration()).get(0))) {
-            theme.applyStyle(R.style.ThemeOverlay_Nightjar_Figtree, true);
-        }
+        if (hasFigtree(context)) theme.applyStyle(R.style.ThemeOverlay_Nightjar_Figtree, true);
         boolean highContrast = isHighContrast(context);
         boolean reduced = Motion.reduced(context);
         if (highContrast) theme.applyStyle(R.style.ThemeOverlay_Nightjar_HighContrast, true);

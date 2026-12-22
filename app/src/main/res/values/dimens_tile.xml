@@ -1,24 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The PC grid's minimum cell width includes room for the focus ring on each side. -->
-    <dimen name="tile_glow">10dp</dimen>
-    <dimen name="tile_glow_back">-10dp</dimen>
-    <dimen name="tile_height">272dp</dimen>
-    <dimen name="tile_cell">296dp</dimen>
-    <dimen name="tile_screen">204dp</dimen>
-    <dimen name="tile_glyph">60dp</dimen>
-    <dimen name="tile_pad_top">26dp</dimen>
-    <dimen name="tile_pad_bottom">0dp</dimen>
-    <dimen name="tile_name_top">18dp</dimen>
-    <integer name="tile_name_lines">1</integer>
-    <!-- The text stack (name, status and update lines) at font scale 1: a larger font scale grows the card by the stack's growth. -->
-    <dimen name="tile_text_stack">80dp</dimen>
-    <!-- The gap between groups in a phone's list of PCs. -->
-    <dimen name="pc_group_gap">14dp</dimen>
-    <!-- The PCs screen's column cap and how far its grid reaches past the screen margin. -->
-    <dimen name="pcs_max_width">@dimen/content_max_width</dimen>
-    <dimen name="pcs_grid_bleed">0dp</dimen>
-    <dimen name="pcs_list_top">136dp</dimen>
-    <dimen name="pcs_hero_title">36sp</dimen>
-    <dimen name="tile_update_text">14sp</dimen>
 </resources>

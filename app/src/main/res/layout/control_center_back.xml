@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The way back from a page of the Control Center to its module. -->
+<com.limelight.ui.GlassButton xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/action_sheet_back" style="@style/Widget.Nightjar.Glass.Control"
+    android:layout_width="48dp" android:layout_height="48dp" android:padding="0dp" android:paddingStart="14dp" android:paddingLeft="14dp" android:paddingEnd="14dp" android:paddingRight="14dp"
+    android:contentDescription="@string/sheet_back" app:icon="@drawable/ic_arrow_back" app:iconPadding="0dp" />

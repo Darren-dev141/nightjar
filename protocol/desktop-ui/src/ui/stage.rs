@@ -1,0 +1,632 @@
+//! The stage: a game's art from edge to edge, up behind the bar, with the words that name the game at its
+//! start side and what can be done with it right under them. Home and a game's page stand under the same one.
+
+use super::design_tokens as t;
+use super::frame::{self, Form};
+use super::glass;
+use super::*;
+
+mod art;
+#[cfg(test)]
+pub(super) use art::words_scrim;
+use art::{Above, Fade};
+pub(super) use art::{Picture, Sharp};
+
+/// Between a stage's buttons: the ring around one stays clear of the next.
+pub(super) const ACTION_GAP: f32 = 12.0;
+/// The widest the words get beside the art, and their share of the page: a narrow window gives them more.
+const WORDS_MOST: f32 = 600.0;
+const WORDS_SHARE: f32 = 0.4;
+const WORDS_SHARE_NARROW: f32 = 0.62;
+/// A low screen lets its title out a little further than the other words: it is one line there.
+const TITLE_SHARE_LOW: f32 = 0.5;
+/// How far an upright stage's actions stand under its art's end.
+const UPRIGHT_FOOT: f32 = 74.0;
+/// The widest an upright stage's cover gets at the end side, over the words, and the air around it.
+const UPRIGHT_COVER: f32 = 148.0;
+const UPRIGHT_AIR: f32 = 12.0;
+/// The highest any cover is drawn: what covers are kept for.
+pub(super) const COVER_MOST: f32 = crate::hosts::COVER_POINTS[1];
+/// A launch's cover: its share of the window's height, and on an upright screen the most it gets.
+const LAUNCH_COVER: f32 = 0.6;
+const LAUNCH_COVER_UPRIGHT: f32 = 360.0;
+
+/// One line of a stage's words.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Line {
+    pub dot: Option<Color32>,
+    pub words: String,
+    pub ink: Color32,
+    /// How many rows it may take: the state and the facts keep to one, what the player has to know is whole.
+    pub rows: usize,
+}
+
+impl Line {
+    pub(super) fn new(words: impl Into<String>, ink: Color32) -> Self {
+        Self {
+            dot: None,
+            words: words.into(),
+            ink,
+            rows: 1,
+        }
+    }
+
+    pub(super) fn dot(mut self, dot: Color32) -> Self {
+        self.dot = Some(dot);
+        self
+    }
+
+    pub(super) fn rows(mut self, rows: usize) -> Self {
+        self.rows = rows;
+        self
+    }
+}
+
+/// What a stage shows.
+pub(super) struct Stage<'a> {
+    /// Home's stage or one game's page: each fades for itself.
+    pub id: Id,
+    /// The game it is about.
+    pub game: Id,
+    pub picture: Picture,
+    /// Over the title: where it runs, or where it is from and how long it was played.
+    pub status: Option<Line>,
+    pub title: &'a str,
+    /// Under the title: its facts, then what the player has to know.
+    pub lines: Vec<Line>,
+    /// What a page keeps free over the words, under the bar: its way back.
+    pub over: f32,
+}
+
+/// Where the sharp cover goes on a stage, by its foot in window coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum CoverAt {
+    /// On a page: at the end side beside the words, on an upright screen over them.
+    Page(f32),
+    /// On a launch, which has the window to itself: larger, on an upright screen in the middle of the room over
+    /// the words.
+    Launch(f32),
+}
+
+/// Where a stage put its parts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Placed {
+    /// Everything it covers, from the window's top to where the page goes on.
+    pub stage: Rect,
+    /// The title as drawn.
+    pub title: Rect,
+    /// The room of the actions: from the start side to as far as they may go.
+    pub actions: Rect,
+    /// The sharp cover.
+    pub cover: Option<Rect>,
+    /// The words are over the art's foot and the primary action takes the width that is left.
+    pub upright: bool,
+    /// The actions stand over a picture: a neutral one needs the fill that shows on it by day. A phone's
+    /// stand under it.
+    pub over_art: bool,
+}
+
+/// One size of a title: its font, line and track.
+type Type = (f32, f32, f32);
+
+const DISPLAY: Type = (
+    t::TYPE_DISPLAY_SIZE,
+    t::TYPE_DISPLAY_LINE,
+    t::TYPE_DISPLAY_TRACK,
+);
+const DISPLAY_LOW: Type = (40.0, 44.0, t::TYPE_DISPLAY_TRACK);
+const HERO: Type = (t::TYPE_HERO_SIZE, t::TYPE_HERO_LINE, t::TYPE_HERO_TRACK);
+const LARGE: Type = (
+    t::TYPE_LARGE_TITLE_SIZE,
+    t::TYPE_LARGE_TITLE_LINE,
+    t::TYPE_LARGE_TITLE_TRACK,
+);
+
+/// How a stage sets its title: the sizes it may take, largest first, how many rows it may run to before the
+/// next one is taken, and how many rows the last may have before it is cut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Title {
+    sizes: &'static [Type],
+    wraps: usize,
+    rows: usize,
+}
+
+/// The sizes of a stage on one screen, in points from the window's top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Plan {
+    upright: bool,
+    /// How far down the art goes, and where the actions end.
+    art: f32,
+    actions: f32,
+    /// Where the page goes on.
+    end: f32,
+    title: Title,
+    /// Over the title, the facts and the actions.
+    gaps: (f32, f32, f32),
+}
+
+/// Whether words fit beside the art: a phone and a tablet held upright have them over its foot.
+pub(super) fn is_upright(ctx: &egui::Context) -> bool {
+    let size = ctx.content_rect().size();
+    match Form::of(ctx) {
+        Form::Phone => true,
+        Form::Desktop => size.x < size.y,
+        Form::Handheld | Form::Tv => false,
+    }
+}
+
+fn plan(ctx: &egui::Context) -> Plan {
+    let height = ctx.content_rect().height();
+    let safe = safe_area::safe_area(ctx).top;
+    let form = Form::of(ctx);
+    if is_upright(ctx) {
+        let phone = Title {
+            sizes: &[HERO],
+            wraps: 3,
+            rows: 3,
+        };
+        // The half of an iPhone Duo that stands up is the stage, down to the fold.
+        if let Some(fold) = safe_area::duo_fold_across(ctx) {
+            let top = ctx.content_rect().top();
+            return Plan {
+                upright: true,
+                art: fold.top() - top,
+                actions: fold.top() - top - 16.0,
+                end: fold.bottom() - top,
+                title: phone,
+                gaps: (2.0, 4.0, 16.0),
+            };
+        }
+        let art = (height * 0.45).clamp(300.0, 460.0) + (safe - 44.0).max(0.0);
+        return Plan {
+            upright: true,
+            art,
+            actions: art + UPRIGHT_FOOT,
+            end: art + UPRIGHT_FOOT,
+            title: if form == Form::Phone {
+                phone
+            } else {
+                Title {
+                    sizes: &[DISPLAY_LOW, HERO],
+                    ..phone
+                }
+            },
+            gaps: (2.0, 4.0, 16.0),
+        };
+    }
+    let low = |sizes: &'static [Type]| Title {
+        sizes,
+        wraps: 1,
+        rows: 2,
+    };
+    let (end, foot, title, gaps) = match form {
+        Form::Desktop | Form::Phone => (
+            (height * 0.56).clamp(400.0, 760.0),
+            24.0,
+            Title {
+                sizes: &[DISPLAY, HERO],
+                wraps: 2,
+                rows: 3,
+            },
+            (6.0, 8.0, 24.0),
+        ),
+        Form::Tv => (
+            height * 0.511,
+            12.0,
+            low(&[DISPLAY, HERO, LARGE]),
+            (2.0, 4.0, 16.0),
+        ),
+        Form::Handheld => (
+            (height * 0.474).clamp(230.0, 420.0),
+            12.0,
+            low(&[DISPLAY_LOW, HERO, LARGE]),
+            (2.0, 4.0, 16.0),
+        ),
+    };
+    let end = end + safe;
+    Plan {
+        upright: false,
+        art: end + 64.0,
+        actions: end - foot,
+        end,
+        title,
+        gaps,
+    }
+}
+
+/// A title `width` wide. A long one gets smaller before it runs to many rows, and only then is cut; its rows
+/// come out about as long as each other.
+fn title_galley(ui: &Ui, title: &str, plan: Title, width: f32) -> std::sync::Arc<egui::Galley> {
+    let job = |(size, line, track): Type, rows: usize, width: f32, anywhere: bool| {
+        let format = egui::TextFormat {
+            font_id: bold(size),
+            color: *ON_SURFACE,
+            extra_letter_spacing: track,
+            line_height: Some(line),
+            ..Default::default()
+        };
+        let mut job = egui::text::LayoutJob::single_section(title.to_owned(), format);
+        job.wrap = egui::text::TextWrapping {
+            max_width: width,
+            max_rows: rows,
+            break_anywhere: anywhere,
+            overflow_character: Some('\u{2026}'),
+        };
+        job
+    };
+    let set = |size: Type, rows: usize, width: f32, anywhere: bool| {
+        ui.painter().layout_job(job(size, rows, width, anywhere))
+    };
+    // egui lets a word that is wider than the row stand out of it.
+    let overruns = |galley: &egui::Galley| galley.size().x > width + 0.5;
+    for (n, &size) in plan.sizes.iter().enumerate() {
+        let last = n + 1 == plan.sizes.len();
+        let rows = if last { plan.rows } else { plan.wraps };
+        let galley = set(size, rows, width, false);
+        if overruns(&galley) {
+            if last {
+                return set(size, rows, width, true);
+            }
+            continue;
+        }
+        if galley.elided {
+            if last {
+                return cut_after_a_word(ui, job(size, rows, width, false));
+            }
+            continue;
+        }
+        let rows = galley.rows.len();
+        if rows < 2 {
+            return galley;
+        }
+        // The narrowest it can be without another row.
+        let (mut least, mut most) = (width / rows as f32, width);
+        for _ in 0..6 {
+            let middle = (least + most) / 2.0;
+            let tried = set(size, rows, middle, false);
+            if tried.elided || tried.size().x > middle + 0.5 {
+                least = middle;
+            } else {
+                most = middle;
+            }
+        }
+        return set(size, rows, most, false);
+    }
+    set(HERO, plan.rows, width, true)
+}
+
+const DOT: f32 = 8.0;
+const DOT_GAP: f32 = 8.0;
+
+/// A line of a stage's words, `width` wide with its dot.
+pub(super) fn line_galley(ui: &Ui, line: &Line, width: f32) -> std::sync::Arc<egui::Galley> {
+    let format = egui::TextFormat {
+        font_id: regular(text::BODY),
+        color: line.ink,
+        line_height: Some(t::TYPE_BODY_LINE),
+        ..Default::default()
+    };
+    let indent = if line.dot.is_some() {
+        DOT + DOT_GAP
+    } else {
+        0.0
+    };
+    let mut job = egui::text::LayoutJob::single_section(line.words.clone(), format);
+    job.wrap = egui::text::TextWrapping {
+        max_width: (width - indent).max(1.0),
+        max_rows: line.rows,
+        break_anywhere: line.rows == 1,
+        overflow_character: Some('\u{2026}'),
+    };
+    ui.painter().layout_job(job)
+}
+
+/// How wide a line that [`line_galley`] set is with its dot.
+pub(super) fn line_width(line: &Line, galley: &egui::Galley) -> f32 {
+    let indent = line.dot.map_or(0.0, |_| DOT + DOT_GAP);
+    indent + galley.size().x
+}
+
+/// [`paint_line`] for words that nothing else on the page says: a screen reader finds them under `id`.
+pub(super) fn say_line(
+    ui: &Ui,
+    id: Id,
+    at: Pos2,
+    line: &Line,
+    galley: std::sync::Arc<egui::Galley>,
+) {
+    let size = vec2(line_width(line, &galley), galley.size().y);
+    ui.interact(Rect::from_min_size(at, size), id, Sense::hover())
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &line.words));
+    paint_line(ui, at, line, galley);
+}
+
+/// Paints what [`line_galley`] set, with its dot.
+pub(super) fn paint_line(ui: &Ui, at: Pos2, line: &Line, galley: std::sync::Arc<egui::Galley>) {
+    let mut left = at.x;
+    if let Some(dot) = line.dot {
+        let center = pos2(left + DOT / 2.0, at.y + t::TYPE_BODY_LINE / 2.0);
+        ui.painter().circle_filled(center, DOT / 2.0, dot);
+        left += DOT + DOT_GAP;
+    }
+    ui.painter().galley(pos2(left, at.y), galley, line.ink);
+}
+
+/// The art of a stage without its words: `picture` of `game` over `rect`, faded from the last one shown under
+/// `id`, the scrim that makes words readable on it, and the sharp cover, whose place it returns. A page's art
+/// is darker under the bar; [`CoverAt::Launch`] has none and leaves its top as it is. The words of an upright
+/// screen start [`UPRIGHT_AIR`] under the cover's foot.
+pub(super) fn backdrop(
+    ui: &Ui,
+    id: Id,
+    game: Id,
+    picture: Picture,
+    rect: Rect,
+    cover: CoverAt,
+) -> Option<Rect> {
+    let ctx = ui.ctx();
+    let upright = is_upright(ctx);
+    let fade = Fade::step(ctx, id, game, picture);
+    let painted = !matches!((&fade.now, &fade.was), (Picture::Plain, None));
+    if painted && ui.is_rect_visible(rect) {
+        let safe = safe_area::safe_area(ctx).top;
+        let (above, foot) = match cover {
+            CoverAt::Launch(foot) => (Above::Nothing, foot),
+            CoverAt::Page(foot) if Form::of(ctx) == Form::Phone => (Above::Buttons, foot),
+            CoverAt::Page(foot) => (Above::Bar, foot),
+        };
+        fade.paint(ui, rect, upright);
+        if upright {
+            art::paint_scrim_upright(ui, rect, safe, above, foot + UPRIGHT_AIR);
+        } else {
+            art::paint_scrim(ui, rect, safe, above);
+        }
+    }
+    let place = cover_place(ctx, rect, cover);
+    paint_covers(ui, &fade, place);
+    fade.now.sharp().map(|_| place)
+}
+
+/// Where a cover stands on the art `rect`. A wide page has it from under the bar to the actions' foot. On an
+/// upright one it takes the room the words leave, so a long title makes it smaller and never meets it.
+fn cover_place(ctx: &egui::Context, rect: Rect, cover: CoverAt) -> Rect {
+    let screen = ctx.content_rect();
+    let end = screen.right() - frame::margins(ctx).1;
+    let upright = is_upright(ctx);
+    let sized = |height: f32| {
+        let height = height.clamp(1.0, COVER_MOST);
+        vec2((height * t::COVER_ASPECT).round(), height)
+    };
+    match cover {
+        CoverAt::Page(foot) if upright => {
+            let under = if Form::of(ctx) == Form::Phone {
+                frame::bar_band(ctx).max
+            } else {
+                frame::bar_end(ctx)
+            };
+            let room = foot - (rect.top() + under + UPRIGHT_AIR);
+            let size = sized(cover_height(UPRIGHT_COVER).min(room));
+            Rect::from_min_size(pos2(end - size.x, foot - size.y), size)
+        }
+        CoverAt::Page(foot) => {
+            // As high as on a stage whose words need no more than it has.
+            let size = sized(plan(ctx).actions - (frame::bar_end(ctx) + 8.0));
+            Rect::from_min_size(pos2(end - size.x, foot - size.y), size)
+        }
+        CoverAt::Launch(foot) if upright => {
+            let top = rect.top() + safe_area::safe_area(ctx).top.max(UPRIGHT_AIR) + UPRIGHT_AIR;
+            let size = sized(LAUNCH_COVER_UPRIGHT.min(foot - top));
+            Rect::from_center_size(pos2(screen.center().x, (top + foot) / 2.0), size)
+        }
+        CoverAt::Launch(foot) => {
+            let size = sized((LAUNCH_COVER * screen.height()).round());
+            Rect::from_min_size(pos2(end - size.x, foot - size.y), size)
+        }
+    }
+}
+
+/// A title set as every stage sets one on this screen, `width` wide.
+pub(super) fn title(ui: &Ui, words: &str, width: f32) -> std::sync::Arc<egui::Galley> {
+    title_galley(ui, words, plan(ui.ctx()).title, width)
+}
+
+impl Stage<'_> {
+    /// Paints the stage at the top of a page that starts at the window's top, and leaves the page where it
+    /// goes on. The caller puts the actions in their room.
+    pub(super) fn show(self, ui: &mut Ui) -> Placed {
+        let ctx = ui.ctx().clone();
+        let screen = ctx.content_rect();
+        let page = ui.available_rect_before_wrap();
+        let top = page.top();
+        let form = Form::of(&ctx);
+        let mut plan = plan(&ctx);
+        let share = |share: f32| (page.width() * share).min(WORDS_MOST);
+        let width = if plan.upright {
+            share(1.0)
+        } else if frame::is_narrow(&ctx) {
+            share(WORDS_SHARE_NARROW)
+        } else {
+            share(WORDS_SHARE)
+        };
+        let title_width = if form.is_low() {
+            share(TITLE_SHARE_LOW)
+        } else {
+            width
+        };
+        // Without art a stage is only as high as its words.
+        let bare = matches!(self.picture, Picture::Plain);
+
+        let status = self
+            .status
+            .as_ref()
+            .map(|line| line_galley(ui, line, width));
+        let title = title_galley(ui, self.title, plan.title, title_width);
+        let lines: Vec<_> = self
+            .lines
+            .iter()
+            .map(|line| line_galley(ui, line, width))
+            .collect();
+        let (over_title, over_facts, over_actions) = plan.gaps;
+        // The title keeps the air over it where no line stands there.
+        let mut height = over_title + title.size().y + over_actions + Size::STAGE.height;
+        if let Some(status) = &status {
+            height += status.size().y;
+        }
+        for line in &lines {
+            height += line.size().y + over_facts;
+        }
+        // Words that need more than the stage has make it taller, so they never reach the bar or the way back.
+        let under = if form == Form::Phone {
+            frame::bar_band(&ctx).max
+        } else {
+            frame::bar_end(&ctx)
+        };
+        let (air, foot) = match form {
+            _ if !bare => (
+                if plan.upright { 12.0 } else { 4.0 },
+                plan.end - plan.actions,
+            ),
+            Form::Desktop => (32.0, 32.0),
+            Form::Phone => (24.0, 24.0),
+            Form::Handheld | Form::Tv => (16.0, 24.0),
+        };
+        let least = under + self.over.max(air) + height;
+        let actions = if bare { least } else { plan.actions.max(least) };
+        plan.art += actions - plan.actions;
+        plan.actions = actions;
+        plan.end = actions + foot;
+
+        let mut y = top + plan.actions - height;
+        let words_top = y;
+        let art = Rect::from_min_max(
+            pos2(screen.left(), top),
+            pos2(screen.right(), top + plan.art),
+        );
+        let foot = if plan.upright {
+            words_top - UPRIGHT_AIR
+        } else {
+            top + plan.actions
+        };
+        let at = CoverAt::Page(foot);
+        let cover = backdrop(ui, self.id, self.game, self.picture, art, at);
+
+        if let (Some(line), Some(galley)) = (&self.status, status) {
+            let h = galley.size().y;
+            let id = self.id.with("status");
+            say_line(ui, id, pos2(page.left(), y), line, galley);
+            y += h;
+        }
+        y += over_title;
+        let title_rect = Rect::from_min_size(pos2(page.left(), y), title.size());
+        ui.painter().galley(title_rect.min, title, *ON_SURFACE);
+        y = title_rect.bottom();
+        for (n, (line, galley)) in self.lines.iter().zip(lines).enumerate() {
+            y += over_facts;
+            let h = galley.size().y;
+            let id = self.id.with(("line", n));
+            say_line(ui, id, pos2(page.left(), y), line, galley);
+            y += h;
+        }
+        let row = top + plan.actions - Size::STAGE.height;
+        let end = match cover.filter(|_| !plan.upright) {
+            Some(cover) => cover.left() - 24.0,
+            None => page.right(),
+        };
+        let actions =
+            Rect::from_min_max(pos2(page.left(), row), pos2(end, row + Size::STAGE.height));
+        let stage = Rect::from_min_max(
+            pos2(screen.left(), top),
+            pos2(screen.right(), top + plan.end),
+        );
+        ui.advance_cursor_after_rect(Rect::from_min_max(
+            page.min,
+            pos2(page.right(), stage.bottom()),
+        ));
+        Placed {
+            stage,
+            title: title_rect,
+            actions,
+            cover,
+            upright: plan.upright,
+            over_art: !bare && form != Form::Phone,
+        }
+    }
+}
+
+/// The sharp cover, fading from the one before it in the same place.
+fn paint_covers(ui: &Ui, fade: &Fade, rect: Rect) {
+    let paint = |sharp: &Sharp, alpha: f32| {
+        if alpha <= 0.0 {
+            return;
+        }
+        let mut shapes = Vec::new();
+        let (r, art) = (t::RADIUS_COVER, sharp.art.as_ref());
+        let width = rect.width();
+        cover_art(
+            ui,
+            &mut shapes,
+            rect,
+            width,
+            r,
+            sharp.id,
+            &sharp.title,
+            art,
+            true,
+        );
+        let mut painter = ui.painter().clone();
+        painter.multiply_opacity(alpha);
+        painter.extend(shapes);
+    };
+    let now = fade.now.sharp();
+    if let Some(was) = fade.was.as_ref().and_then(Picture::sharp) {
+        let stays = if now.is_some() { 1.0 } else { fade.leaving() };
+        paint(was, stays);
+    }
+    if let Some(now) = now {
+        paint(now, fade.along);
+    }
+}
+
+/// A play time in the words the launcher uses for one: "45 min", "2.5 h", "42 h".
+pub(super) fn format_playtime(minutes: u64) -> Option<String> {
+    if minutes == 0 {
+        return None;
+    }
+    if minutes < 60 {
+        return Some(trf("{} min", &[&minutes.to_string()]));
+    }
+    let hours = if minutes >= 600 || minutes.is_multiple_of(60) {
+        ((minutes + 30) / 60).to_string()
+    } else {
+        let rounded = ((minutes as f64 / 60.0) * 10.0).round() / 10.0;
+        if (rounded - rounded.round()).abs() < 0.05 {
+            (rounded.round() as u64).to_string()
+        } else {
+            format!("{rounded:.1}")
+        }
+    };
+    Some(trf("{} h", &[&hours]))
+}
+
+/// Whether `minutes` of play are worth a line, and that line: "24 h played".
+pub(super) fn played_words(minutes: Option<u64>) -> Option<String> {
+    minutes
+        .and_then(format_playtime)
+        .map(|time| trf("{} played", &[&time]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_playtime_covers_minutes_tenths_and_whole_hours() {
+        assert_eq!(format_playtime(0), None);
+        assert_eq!(format_playtime(45).as_deref(), Some("45 min"));
+        assert_eq!(format_playtime(60).as_deref(), Some("1 h"));
+        assert_eq!(format_playtime(90).as_deref(), Some("1.5 h"));
+        assert_eq!(format_playtime(150).as_deref(), Some("2.5 h"));
+        assert_eq!(format_playtime(600).as_deref(), Some("10 h"));
+        assert_eq!(format_playtime(2520).as_deref(), Some("42 h"));
+    }
+}

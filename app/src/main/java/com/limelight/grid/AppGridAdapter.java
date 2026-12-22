@@ -18,6 +18,7 @@ import com.limelight.computers.GameAction;
 import com.limelight.console.HomeView;
 import com.limelight.ui.GlassForm;
 import com.limelight.console.LibraryOrder;
+import com.limelight.grid.assets.ArtMemory;
 import com.limelight.grid.assets.CachedAppAssetLoader;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.MemoryAssetLoader;
@@ -53,7 +54,6 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
             Comparator.comparing((AppView.AppObject app) -> !app.isRunning)
                     .thenComparing((lhs, rhs) -> lhs.app.compareForDisplay(rhs.app));
     /** The covers that step back while one has the selection. */
-    private final com.limelight.ui.CoverCard.Group coverGroup = new com.limelight.ui.CoverCard.Group();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private ComputerDetails computer;
@@ -194,6 +194,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
             loader.shutdown();
         }
 
+        ArtMemory.watch(context);
         this.loader = new CachedAppAssetLoader(computer, scalingDivisor,
                 new NetworkAssetLoader(context, uniqueId),
                 new MemoryAssetLoader(),
@@ -427,21 +428,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
     @Override public int getViewTypeCount() { return 2; }
     @Override public int getItemViewType(int position) { return showsRows() ? 1 : 0; }
 
-    /** The loader supplies the full title whenever an image is unavailable. The row already
-     * names the item beside it, so the cover shows just its initial, including combining marks. */
-    private static final android.text.method.TransformationMethod INITIAL =
-            new android.text.method.SingleLineTransformationMethod() {
-        @Override public CharSequence getTransformation(CharSequence source, View view) {
-            String name = source == null ? "" : source.toString().trim();
-            if (name.isEmpty()) return "";
-            java.text.BreakIterator letters = java.text.BreakIterator.getCharacterInstance();
-            letters.setText(name);
-            return name.substring(0, letters.next());
-        }
-    };
-
-    private void bindRow(View card, TextView label, TextView title, AppView.AppObject obj, int roleLabel) {
-        if (label.getTransformationMethod() != INITIAL) label.setTransformationMethod(INITIAL);
+    private void bindRow(View card, TextView title, AppView.AppObject obj, int roleLabel) {
         title.setText(obj.app.getAppName());
         boolean tv = GlassForm.of(context) == GlassForm.TELEVISION;
         float dp = context.getResources().getDisplayMetrics().density;
@@ -487,11 +474,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         // Let the cached asset loader handle it
         loader.populateImageView(obj.app, imgView, txtView);
 
-        if (parentView instanceof com.limelight.ui.GridCover) {
-            com.limelight.ui.GridCover cover = (com.limelight.ui.GridCover) parentView;
-            cover.setGroup(coverGroup);
-            cover.reset();
-        }
+        if (parentView instanceof com.limelight.ui.GridCover) ((com.limelight.ui.GridCover) parentView).reset();
         // A hidden game, shown on request, stands back.
         float art = obj.isHidden ? HIDDEN_ALPHA : 1f;
         imgView.setAlpha(art);
@@ -499,10 +482,16 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
 
         TextView roleView = parentView.findViewById(R.id.grid_role);
         TextView title = parentView.findViewById(R.id.library_item_title);
+        TextView name = parentView.findViewById(R.id.grid_name);
+        if (name != null) {
+            name.setText(obj.app.getAppName());
+            name.setVisibility(GlassForm.of(context) == GlassForm.TELEVISION ? View.GONE : View.VISIBLE);
+            name.setAlpha(art);
+        }
         NvApp.Role role = obj.app.getRole();
         int roleLabel = roleLabel(obj.app);
         if (title != null) {
-            bindRow(parentView, txtView, title, obj, roleLabel);
+            bindRow(parentView, title, obj, roleLabel);
             roleView.setCompoundDrawableTintList(roleView.getTextColors());
         }
         roleView.setVisibility(roleLabel == 0 ? View.GONE : View.VISIBLE);

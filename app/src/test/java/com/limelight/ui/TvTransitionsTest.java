@@ -225,37 +225,37 @@ public class TvTransitionsTest {
     }
 
     /**
-     * The list runs under Home's glass chrome, which blurs what passes behind it, so nothing clips it there; the rows
-     * do not clip each other either: a focused card's glow spills past its row.
+     * The list runs under Home's bar, so nothing clips it there; the rows do not clip each other either: a focused card's ring stands
+     * outside the card.
      */
     @Test
-    public void homeClipsNeitherTheListNorItsRowsSoTheFocusGlowIsKept() throws Exception {
+    public void homeClipsNeitherTheListNorItsRowsSoTheFocusRingIsKept() throws Exception {
         Element layout = parse("src/main/res/layout/activity_console_home.xml");
-        NodeList lists = layout.getElementsByTagName("com.limelight.console.HomeList");
-        // Home's list and the search's results keep the glow alike.
+        NodeList lists = layout.getElementsByTagName("androidx.recyclerview.widget.RecyclerView");
+        // Home's list and the search's results keep the ring alike.
         assertEquals(1, lists.getLength());
         Element list = (Element) lists.item(0);
         assertEquals("@+id/console_list", list.getAttribute("android:id"));
         assertEquals("false", list.getAttribute("android:clipChildren"));
-        NodeList results = layout.getElementsByTagName("com.limelight.console.SearchResultsView");
+        NodeList results = parse("src/main/res/layout/view_home_results.xml").getElementsByTagName("com.limelight.console.SearchResultsView");
         assertEquals(1, results.getLength());
         assertEquals("false", ((Element) results.item(0)).getAttribute("android:clipChildren"));
         assertEquals("false", ((Element) list.getParentNode()).getAttribute("android:clipChildren"));
     }
 
-    /** TV UI #1-#3 (#7): TV Home preserves 176dp top margin and vertical fading edge, and Retry containers don't clip. */
+    /** TV UI #1-#3 (#7): a TV's rows and a search's fade at the top and let the ring out, and Retry containers don't clip. */
     @Test
-    public void tvHomeHeadroomNoFadingEdgeAndRetryContainersDoNotClip() throws Exception {
+    public void tvRowsFadeAtTheTopAndRetryContainersDoNotClip() throws Exception {
         Element tvHome = parse("src/main/res/layout-television/activity_console_home.xml");
-        Element tvList = (Element) tvHome.getElementsByTagName("com.limelight.console.HomeList").item(0);
-        assertEquals("176dp", tvList.getAttribute("android:layout_marginTop"));
-        assertEquals("", tvList.getAttribute("android:paddingTop"));
-        assertEquals("vertical", tvList.getAttribute("android:requiresFadingEdge"));
-        Element tvSearch = (Element) tvHome.getElementsByTagName("com.limelight.console.SearchResultsView").item(0);
+        Element tvList = (Element) tvHome.getElementsByTagName("com.limelight.console.TopFadeRecyclerView").item(0);
+        assertEquals("@+id/console_list", tvList.getAttribute("android:id"));
+        assertEquals("false", tvList.getAttribute("android:clipChildren"));
+        assertEquals("false", tvList.getAttribute("android:clipToPadding"));
+        Element tvSearch = (Element) parse("src/main/res/layout/view_home_results.xml").getElementsByTagName("com.limelight.console.SearchResultsView").item(0);
         assertEquals("vertical", tvSearch.getAttribute("android:requiresFadingEdge"));
 
         Element appView = parse("src/main/res/layout/activity_app_view.xml");
-        NodeList layouts = appView.getElementsByTagName("LinearLayout");
+        NodeList layouts = appView.getElementsByTagName("*");
         int checked = 0;
         for (int i = 0; i < layouts.getLength(); i++) {
             Element el = (Element) layouts.item(i);

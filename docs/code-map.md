@@ -22,7 +22,7 @@ All Rust is one Cargo workspace in `protocol/`.
 
 A feature lands in both apps in one change. What they share goes into `nightjar-policy` or `nightjar-core`; an app only draws it and binds it to its platform.
 
-Most features keep one name everywhere: `quick_suspend`, `dvr`, `party_audio`, `launch_curtain`, `hub_sync`, `wake_relay`, `invite`, `game_info` or `frame_warp` finds the message, the engine's part, both apps and the tests (`QuickSuspend` in Java).
+Most features keep one name everywhere: `quick_suspend`, `dvr`, `party_audio`, `launch_curtain`, `hub_sync`, `wake_relay`, `invite`, `away` (playing from outside the home network), `game_info` or `frame_warp` finds the message, the engine's part, both apps and the tests (`QuickSuspend` in Java).
 
 ## A stream in the engine
 
@@ -47,17 +47,19 @@ The library is merged and filtered in [policy](../protocol/policy/src/console/),
 | --- | --- | --- |
 | Program and command line | `desktop/src/main.rs` (`App` and its loop), `desktop/src/cli.rs` | `nightjar json` ([JSON for other programs](json-interface.md)) asks open windows through `desktop/src/control_channel.rs`. |
 | What the app does | `desktop/src/app/launcher.rs` (events, frames), `desktop/src/app/command.rs` (what the pages ask for), `desktop/src/app/launch.rs`, `desktop/src/app/session.rs` | One worker per task on PCs in `desktop/src/hosts.rs` and `hosts/`, their results come back as events. |
-| Pages | `desktop-ui/src/ui/home.rs`, `desktop-ui/src/ui/settings.rs`, `desktop-ui/src/theme/obsidian_ruby.rs` (colours) | Tests in `desktop-ui/src/ui/tests.rs` draw them without a window. Interface size: `ui/viewport_scale.rs`. |
+| Pages | `desktop-ui/src/ui/home.rs`, `desktop-ui/src/ui/settings.rs`, `desktop-ui/src/theme/obsidian_ruby.rs` (colours) | Shared by every page in `desktop-ui/src/ui/`: sizes `frame.rs`, bar, titles and way back `chrome/`, the art behind `stage/`, rows and buttons `widgets/`, covers and lists `covers.rs`. `tests.rs` there draws pages without a window. Interface size: `viewport_scale.rs`. |
 | Control Center, over a stream | `desktop-ui/src/ui/control_center.rs`, `desktop-ui/src/stream_menu.rs`, `desktop/src/app/control_center.rs` | What it offers is `nightjar_policy::control_center`, for Android too. Tests: `control_center::tests`, `ui::stream_hud::tests`, `menu_style::tests`, `ui::doctor_card::tests`, `stream::doctor_v2::tests`. |
 | Glass | `desktop-ui/src/live_glass.rs`, `desktop-ui/src/ui/glass.rs`, `desktop/src/live_glass.rs` (the SDL chain) | A crash guard and a speed probe decide whether it runs; the result is kept in `glass_probe.txt`. |
 | Stream | `desktop-media/src/stream/mod.rs`, `desktop-media/src/stream/pipeline.rs` (pictures, decoder order), `desktop-media/src/stream/present/pacer.rs` (when a picture is shown) | One file per feature in `stream/`. |
 | Decoders | `desktop-media/src/media.rs` (FFmpeg), `desktop-media/src/native_decode.rs` (own parsers with Vulkan, D3D12VA, VA-API, V4L2), `desktop-media/src/vulkan_video.rs` | Kept for a reconnect: `stream/decoder_cache.rs`. |
-| Controllers, USB | `desktop-media/src/gamepad.rs`, `desktop-media/src/usb.rs` | A controller forwarded over USB pauses as a gamepad (`usb_arbitration.rs`). |
+| Controllers, USB | `desktop-media/src/gamepad.rs`, `desktop-media/src/usb.rs` | A controller forwarded over USB pauses as a gamepad (`usb_arbitration.rs`). When the gyro counts is decided once for every app in `policy/src/controller/gyro_button.rs`. |
 | Windows only | `desktop-media/src/stream/d3d11.rs`, `desktop-media/src/stream/direct.rs` | |
 | Linux only | `desktop-media/src/dmabuf.rs`, `desktop-media/src/stream/wl_scanout.rs`, `desktop-media/src/stream/steamos_vrr/`, `desktop-media/src/kms/` with `desktop-media/src/stream/kms_scanout.rs` | `kms` is output without a desktop session. |
 | macOS and iOS | `desktop-media/src/metal/`, `desktop-media/src/stream/macos_metal_present.rs`, `desktop-media/src/ios_bridge.rs` | Packages: `desktop/package-macos.py`, `desktop/package-ios.py` ([Nightjar on iOS and iPadOS](ios.md)). iOS keyboard: `nightjar-desktop-media` tests matching `stream::text_field`, `stream::mobile_runtime` and `stream::touch`. |
 | [Apple TV](tvos.md) | `desktop-ui/src/ui/settings/tv.rs`, `desktop/src/gui.rs` (Siri Remote), `desktop/src/startup.rs` (Keychain, preferences) | `desktop/package-ios.py --tvos`, `desktop-media/ios-deps.sh`. Check `desktop/tests/config_backup.rs` and `desktop/tests/test_package_ios.py`. |
-| Settings, texts | `desktop-config/src/config.rs`, `desktop-config/src/strings.rs` | The words around a host's error: `desktop-config/src/host_error.rs`. |
+| Settings, texts | `desktop-config/src/config.rs`, `desktop-config/src/strings.rs` | Several windows write the same files, a launcher and a stream started from Steam for example: save through `desktop-config/src/config/files.rs`, which merges only what this window changed (`merge.rs`; tests `config::tests::windows`). The words around a host's error: `desktop-config/src/host_error.rs`. |
+| Stream tips | `native-api/src/advice.rs` (the rules, shared with the PC), `desktop/src/app/tips.rs` | A stream's record is `policy/src/advice.rs`, the change and its undo `desktop-config/src/tips.rs`. Test `-p rubylight-native-api -E 'test(advice::)'`. |
+| AI troubleshooting, computer use | `desktop/src/assist.rs` (consent, answers, names taken out), `desktop/src/mcp_bridge.rs` (the local pipe or socket) | What an assistant may suggest: `desktop-config/src/assist.rs`. Tests: `cargo nextest run -p nightjar-desktop -p nightjar-desktop-config -E 'test(assist)'`. |
 | Steam Deck plugin | `decky/main.py`, `decky/src/` | Package `decky/package_plugin.py`, listing `decky/DECKYHUB.md`, tests `decky/tests/`. |
 
 `cfg(unix)` includes macOS: Linux-only code takes `target_os = "linux"`. A changed shader `.spv` needs its Metal translation from `protocol/desktop-media/src/metal/generate.py`.
@@ -71,12 +73,13 @@ A stream and the shared JSON models run on the Rust engine, `nightjar-core`, thr
 | Part | Start (`app/src/main/java/com/limelight/`) | Good to know |
 | --- | --- | --- |
 | Stream | `Game.java` and the `Game*.java` files beside it | The connection is `nvstream/NvConnection.java`. |
-| Control Center | `ui/StreamMenu.java` (what it offers), `ui/ControlCenterDock.java` (window, keys) | Tests `ControlCenter*Test`, `StreamMenu*Test`, `StreamDoctorControllerTest`. |
+| Control Center | `ui/StreamMenu.java` (what it offers), `ui/ControlCenterDock.java` (window, keys), `ui/ControlCenterPage.java` | Tests `ControlCenter*Test`, `StreamMenu*Test`, `StreamDoctorControllerTest`. |
 | Video | `binding/video/MediaCodecDecoderRenderer.java` | PyroWave: `binding/video/PyroWaveDecoderRenderer.java`; own GPU drivers: `binding/video/GpuDriverStore.java`. |
-| Input, audio | `binding/input/ControllerHandler.java`, `binding/audio/AndroidAudioRenderer.java` | USB and Bluetooth controllers `binding/input/driver/`, on-screen controller `binding/input/pad/`, USB forwarding `binding/usb/`. |
+| Input, audio | `binding/input/ControllerHandler.java`, `binding/audio/AndroidAudioRenderer.java` | USB and Bluetooth controllers `binding/input/driver/`, on-screen controller `binding/input/pad/`, the touch zone that turns the gyro on `binding/input/TouchGyroSensor.java`, USB forwarding `binding/usb/`. |
 | Controller Studio | `ui/ControllerStudioCardView.java`, `preferences/ControllerTestActivity.java` | Tests `ControllerLiveTest`. |
 | Settings | `preferences/PreferenceConfiguration.java`, `preferences/StreamSettings.java` (the page), `preferences/HostStreamSettings.java` (per PC) | Backup and folder sync `backup/ClientBackupManager.java`, [touch presets](sharing.md#move-saved-touch-presets-between-android-devices) `backup/TouchPresetTransfer.java`. Tests `PreviewGeometryTest`, `SettingsPreviewCardTest`, `PresetChipsTest`, `TouchPresetTransferTest`, `PresetPcTransferTest`. |
-| Home, PCs, library | `console/ConsoleHomeAdapter.java` (shelves), `console/HomeHero.java`, `computers/` | Test [HomeHeroStageTest](../app/src/test/java/com/limelight/console/HomeHeroStageTest.java). |
+| Home, PCs, library | `console/ConsoleHomeAdapter.java` (shelves), `console/HomeHero.java`, `computers/` | Test [HomeStageTest](../app/src/test/java/com/limelight/console/HomeStageTest.java). |
+| Stream tips | `tips/StreamTips.java`, `tips/TipCard.java` | Decided in `protocol/android/src/advice.rs` with its `advice_contract.json`. Tests `TipCallsTest`, `StreamTipsTest`, `GameStreamTipsTest`. |
 | PIN lock, updates, native API, files | `pin/`, `update/`, `nativeapi/`, `files/` | Thin layers over `nightjar_core` and `nightjar_policy`; their JNI side has the same names in `protocol/android/src/`. |
 | Workstation | `workstation/WorkSessionController.java`, `workstation/WorkHostState.java` | Rust side `protocol/android/src/work_session.rs`, `protocol/android/src/workspaces.rs`. |
 

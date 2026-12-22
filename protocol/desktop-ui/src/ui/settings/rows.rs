@@ -14,7 +14,17 @@ pub(super) fn mobile_bitrate_name(kbps: u32) -> String {
     if kbps == 0 {
         tr("Off").to_owned()
     } else {
-        format!("{} Mbps", f64::from(kbps) / 1000.0)
+        megabits(kbps)
+    }
+}
+
+/// A bitrate in the player's language: 12.5 Mbps, in German 12,5 Mbit/s.
+fn megabits(kbps: u32) -> String {
+    let number = (f64::from(kbps) / 1000.0).to_string();
+    if crate::strings::current().decimal_comma() {
+        trf("{} Mbps", &[&number.replace('.', ",")])
+    } else {
+        trf("{} Mbps", &[&number])
     }
 }
 
@@ -174,7 +184,7 @@ pub(in crate::ui) fn value_text_for(
         "fps" if s.fps == 0 => trf("Display ({} Hz)", &[&(display.refresh_hz.round() as u32)]),
         "fps" => trf("{} fps", &[&s.fps]),
         "bitrate_kbps" if s.bitrate_kbps == 0 => tr("Automatic").to_owned(),
-        "bitrate_kbps" => format!("{} Mbps", f64::from(s.bitrate_kbps) / 1000.0),
+        "bitrate_kbps" => megabits(s.bitrate_kbps),
         "adaptive_quality" => tr(s.adaptive_quality.label()).to_owned(),
         "quality_min_short_edge" => short_edge_name(s.quality_min_short_edge),
         "quality_min_fps" => trf("{} fps", &[&s.quality_min_fps]),
@@ -513,6 +523,7 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("internet_play", "checkbox_internet_play"),
     ("wake_on_lan", "checkbox_wake_on_lan"),
     ("hide_connection_warnings", "checkbox_disable_warnings"),
+    ("stream_tips", "stream_tips"),
     (
         "compact_overlay_device_info",
         "checkbox_compact_overlay_device_info",
@@ -657,6 +668,10 @@ pub(in crate::ui) struct Rows<'a> {
     /// The heading waiting for the first row drawn under it: the section's while searching
     /// (true), a group's title (empty: a gap only).
     pub(super) heading: Option<(bool, &'static str)>,
+    /// Each Reset or Keep button drawn, with the control of its row.
+    pub(super) actions: Vec<(Id, Id)>,
+    /// On the page of the essential settings, the rows of this pass over the sections.
+    pub(super) only: &'static [&'static str],
     /// Rows drawn, per section.
     pub(super) found: [usize; SECTION_COUNT],
     /// On a TV, whose rows for the desktop alone are left out (`super::tv`).
@@ -731,6 +746,16 @@ pub(super) struct FoldRow {
 impl Rows<'_> {
     pub(super) fn searching(&self) -> bool {
         !self.query.is_empty()
+    }
+
+    /// Whether this is the page of the essential settings.
+    pub(super) fn essentials(&self) -> bool {
+        self.open == ESSENTIALS && !self.searching()
+    }
+
+    /// Whether this pass over the sections leaves the row `id` to another one.
+    pub(super) fn elsewhere(&self, id: &str) -> bool {
+        self.essentials() && !self.only.contains(&id)
     }
 
     /// Starts `title`'s rows.
@@ -845,7 +870,7 @@ impl Rows<'_> {
                 || super::finger_tap_rows::here(id, self.touch_screen))
             && (self.searching()
                 || self.section == self.open
-                || (self.open == ESSENTIALS && essentials::includes(id)))
+                || (self.open == ESSENTIALS && !self.elsewhere(id)))
     }
 
     /// Whether the row `id` is drawn; draws the fold and the headings waiting for it. An `idle`
@@ -899,7 +924,16 @@ impl Rows<'_> {
         if !visible {
             return false;
         }
-        if let Some((section, title)) = self.heading.take() {
+        let heading = self.heading.take();
+        if self.essentials() {
+            // The groups of the sections these rows come from say nothing here.
+            let of = |id: &str| essentials::group(id);
+            let before = self.drawn.last().and_then(|(id, _)| of(id));
+            if let Some(group) = of(id).filter(|group| before != Some(*group)) {
+                let above = if before.is_some() { space::XL } else { 0.0 };
+                group_heading(ui, group, above);
+            }
+        } else if let Some((section, title)) = heading {
             if section {
                 search_heading(ui, title);
                 // The group this row is in, right under the section, as close as a row would be.
@@ -978,24 +1012,27 @@ impl Rows<'_> {
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let painter = ui.painter().clone();
-        if response.is_pointer_button_down_on() {
-            painter.rect_filled(spot, CornerRadius::same(radius::CONTROL), *SURFACE_HIGHEST);
-        } else if super::safe_area::shows_hover(ui.ctx(), response.hovered()) {
-            painter.rect_filled(spot, CornerRadius::same(radius::CONTROL), *SURFACE_HIGH);
-        }
+        let feel = glass::feel(ui.ctx(), &response, 1.0, 1.0);
+        let mut lift = Vec::new();
+        paint_lift(
+            &mut lift,
+            ui.ctx(),
+            spot,
+            f32::from(radius::CONTROL),
+            feel.lift,
+        );
+        painter.extend(lift);
         let words = painter.add(egui::Shape::Noop);
         // A chevron that points where the rows go: down to open, up to close.
-        let c = Pos2::new(rect.right() - 30.0, rect.center().y);
-        let (tip, wing) = if open { (-3.5, 3.5) } else { (3.5, -3.5) };
-        let stroke = Stroke::new(2.0, *ON_SURFACE_VARIANT);
-        painter.add(egui::Shape::line(
-            vec![
-                c + vec2(-6.0, wing),
-                c + vec2(0.0, tip),
-                c + vec2(6.0, wing),
-            ],
-            stroke,
-        ));
+        icons::paint(
+            &painter,
+            if open { Icon::Up } else { Icon::Down },
+            Rect::from_center_size(
+                Pos2::new(rect.right() - 28.0, rect.center().y),
+                Vec2::splat(20.0),
+            ),
+            *ON_SURFACE_VARIANT,
+        );
         focus_ring(ui, spot, &response, radius::CONTROL);
         if response.clicked() {
             self.toggled = Some(at);
@@ -1014,7 +1051,10 @@ impl Rows<'_> {
         if let Some(at) = self.fold_at.take() {
             self.fold_row(ui, at);
         }
-        flush_group_run(ui.ctx());
+        // The rows of several sections share a surface there.
+        if !self.essentials() {
+            flush_group_run(ui.ctx());
+        }
         let Some(fold) = self.fold.take() else { return };
         let name = tr(self.section);
         let words = if fold.open {
@@ -1041,7 +1081,7 @@ impl Rows<'_> {
 
 /// A section's heading among search results.
 pub(super) fn search_heading(ui: &mut Ui, title: &str) {
-    ui.add_space(space::L);
+    ui.add_space(space::XL);
     ui.label(
         RichText::new(tr(title))
             .font(bold(text::SECTION))
@@ -1276,6 +1316,8 @@ mod tests {
                 section: "Advanced",
                 group: "",
                 heading: None,
+                only: &[],
+                actions: Vec::new(),
                 shown: true,
                 more: [false; SECTION_COUNT],
                 mains: 0,

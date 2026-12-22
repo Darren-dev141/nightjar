@@ -1,25 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="glass_canvas">@color/nj_day_tint_fade</color>
-    <color name="glass_placeholder">@color/nj_cover_placeholder</color>
+    <color name="glass_placeholder">@color/nj_day_cover_placeholder</color>
     <color name="glass_selectedfill">@color/nj_day_tint_selected_fill</color>
-    <color name="glass_selectedrim">@color/nj_day_tint_selected_rim_top</color>
+    <color name="glass_selectedrim">@android:color/transparent</color>
     <color name="glass_onselected">@color/nj_day_color_on_selected</color>
     <color name="glass_controlfill">@color/nj_day_tint_control_fill</color>
-    <color name="glass_controlrim">@color/nj_day_tint_control_rim_top</color>
-    <color name="glass_control_over_art">#E6FFFFFF</color>
-    <color name="glass_grouponart">@color/nj_day_tint_group_on_art_fill</color>
-    <color name="glass_grouprim">@color/nj_day_tint_group_rim_top</color>
+    <color name="glass_controlrim">@android:color/transparent</color>
+    <color name="glass_control_over_art">@color/nj_day_tint_control_fill</color>
+    <color name="glass_grouprim">@android:color/transparent</color>
+    <color name="glass_groupfill">@color/nj_day_tint_group_fill</color>
+    <color name="glass_hover">@color/nj_day_hover_fill_lift</color>
+    <color name="glass_press">@color/nj_day_press_fill_lift</color>
+    <color name="glass_track">@color/nj_day_tint_track_fill</color>
+    <color name="glass_segment_on">@color/nj_day_tint_seg_on_fill</color>
     <color name="glass_separator">@color/nj_day_tint_separator</color>
     <color name="glass_ring">@color/nj_day_focus_ring_color</color>
-    <color name="glass_ringonmoon">@color/nj_day_focus_ring_color</color>
     <color name="glass_gap">@color/nj_day_focus_gap_color</color>
-    <color name="glass_halo">@color/nj_day_focus_halo_color</color>
     <color name="glass_ok">@color/nj_day_color_ok</color>
+    <color name="glass_warn">@color/nj_day_color_warn</color>
+    <color name="glass_offline">@color/nj_day_color_offline</color>
     <color name="glass_detail_card_fill">@color/nj_day_detail_card_fill</color>
-    <color name="glass_detail_card_rim">@color/nj_day_detail_card_rim</color>
     <color name="glass_search_sky_top">@color/nj_day_search_sky_top</color>
     <color name="glass_search_sky_bottom">@color/nj_day_search_sky_bottom</color>
-    <color name="glass_settings_search_fill">@color/nj_day_glass_chrome_baked_fill</color>
-    <color name="glass_settings_search_rim">@color/nj_day_glass_chrome_live_hairline</color>
+    <color name="glass_settings_search_fill">@color/nj_day_tint_control_fill</color>
+    <color name="glass_settings_search_rim">@color/nj_day_tint_control_rim_top</color>
 </resources>

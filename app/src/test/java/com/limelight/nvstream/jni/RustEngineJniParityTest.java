@@ -43,6 +43,7 @@ public class RustEngineJniParityTest {
         AUTHORIZED_JNI_HOLDERS.put("Java_com_limelight_nvstream_jni_NightjarPolicyJni_", NightjarPolicyJni.class);
         AUTHORIZED_JNI_HOLDERS.put("Java_com_limelight_nvstream_jni_NightjarInputJni_", NightjarInputJni.class);
         AUTHORIZED_JNI_HOLDERS.put("Java_com_limelight_nvstream_jni_NightjarPinJni_", NightjarPinJni.class);
+        AUTHORIZED_JNI_HOLDERS.put("Java_com_limelight_nvstream_jni_NightjarAdviceJni_", NightjarAdviceJni.class);
         AUTHORIZED_JNI_HOLDERS.put("Java_com_limelight_nvstream_jni_NightjarHttpJni_", NightjarHttpJni.class);
         AUTHORIZED_JNI_HOLDERS.put("Java_com_limelight_nvstream_jni_NightjarConsoleJni_", NightjarConsoleJni.class);
         AUTHORIZED_JNI_HOLDERS.put("Java_com_limelight_nvstream_jni_NightjarDiscoveryJni_", NightjarDiscoveryJni.class);
@@ -254,6 +255,7 @@ public class RustEngineJniParityTest {
                 "com/limelight/nvstream/jni/NightjarPolicyJni",
                 "com/limelight/nvstream/jni/NightjarInputJni",
                 "com/limelight/nvstream/jni/NightjarPinJni",
+                "com/limelight/nvstream/jni/NightjarAdviceJni",
                 "com/limelight/nvstream/jni/NightjarHttpJni",
                 "com/limelight/nvstream/jni/NightjarConsoleJni",
                 "com/limelight/nvstream/jni/NightjarDiscoveryJni",

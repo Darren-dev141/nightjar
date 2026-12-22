@@ -33,6 +33,8 @@ import com.limelight.utils.ProblemReport;
 final class MediaCodecTelemetry {
     // 32 MiB holds ~20-25 minutes of per-frame 60 fps diagnostics before rotating (nightjar#7).
     static final long MAX_LATENCY_CSV_BYTES = 32 * 1024 * 1024;
+    /** A picture of so many packets that its own length says how fast the network brings it. */
+    static final int LARGE_PICTURE_BYTES = 48 * 1024;
 
     private final MediaCodecDecoderRenderer r;
 
@@ -104,6 +106,8 @@ final class MediaCodecTelemetry {
     };
     volatile String latencyOverlay = "";
     volatile double[][] latencySummary = new double[10][5];
+    /** The same stages over the last two seconds, for the Statistics lines and the custom HUD. */
+    volatile double[][] recentLatencySummary = new double[10][4];
     volatile String decoderDiagnostics = "";
     volatile String phaseLockOff;
 
@@ -210,6 +214,7 @@ final class MediaCodecTelemetry {
         r.frameLatencyStats.setPresentJitterEnabled(r.prefs.enablePerfOverlay);
         if (r.prefs.enablePerfOverlay) {
             latencySummary = r.frameLatencyStats.summarizeWithMedian();
+            recentLatencySummary = r.frameLatencyStats.summarizeForStatistics(System.nanoTime());
             StringBuilder text = new StringBuilder(formatLatencyOverlay(r.context, latencySummary, shownDecodeTimeMs,
                     (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0));
             if (r.latencyCsv == null) {
@@ -444,6 +449,37 @@ final class MediaCodecTelemetry {
     float getDecodeTimeMs() { return decodeTimeMs; }
     float getQueueDelayMs() { return queueDelayMs; }
 
+    // Large pictures' bytes and time on the way, first packet to last, since the stream started. Written by the thread
+    // that takes the pictures, read once a second.
+    private volatile long largeBytes, largeUs;
+    // The device reports when pictures reach the screen. It stays so for the stream: one way of measuring at a time.
+    private boolean measuresScreen;
+
+    /** A complete picture, from its first packet to its last. Only one of many packets says how fast the way is. */
+    void onCompletePicture(int bytes, long receiveTimeUs, long enqueueTimeUs) {
+        if (bytes < LARGE_PICTURE_BYTES || receiveTimeUs <= 0 || enqueueTimeUs <= receiveTimeUs) return;
+        largeBytes += bytes;
+        largeUs += enqueueTimeUs - receiveTimeUs;
+    }
+
+    private com.limelight.utils.StreamHealth.Pictures pictures(double[][] timing, float shownFps) {
+        if (timing[FrameLatencyStats.SCREEN_STAGE][0] > 0) measuresScreen = true;
+        else if (shownFps < 0) measuresScreen = false;
+        return new com.limelight.utils.StreamHealth.Pictures(shownMs(timing, measuresScreen), measuresScreen,
+                largeBytes, largeUs, thermalMonitor != null);
+    }
+
+    /** A picture's usual time from complete to the screen, or to the hand-off; -1 when a part of it is not known. */
+    static float shownMs(double[][] timing, boolean onScreen) {
+        int[] parts = onScreen ? new int[] {0, 1, FrameLatencyStats.SCREEN_STAGE} : new int[] {3};
+        double total = 0;
+        for (int stage : parts) {
+            if (timing[stage][0] <= 0) return -1;
+            total += timing[stage][1];
+        }
+        return (float) total;
+    }
+
     com.limelight.utils.StreamHealth.Sample healthSample(long nowMs, int fps, float jitterMs) {
         r.vulkanHelper.drainVulkanPresentReports(r.vulkanRenderer);
         long nowNs = System.nanoTime();
@@ -458,7 +494,7 @@ final class MediaCodecTelemetry {
                 timing[2][0] > 0 ? (float) timing[2][2] : -1, rates[0], rates[1], rates[2], r.getThermalLevel(),
                 hostReports, r.lateFrames.tick(lateFramesNowUs(nowNs)),
                 timing[FrameLatencyStats.SCREEN_STAGE][0] > 0 ? (float) timing[FrameLatencyStats.SCREEN_STAGE][2] : -1,
-                r.lateFrames.channelScan());
+                pictures(timing, rates[FrameLatencyStats.PRESENTED_STAGE]), r.lateFrames.channelScan());
     }
 
     void skipHealthSample() {

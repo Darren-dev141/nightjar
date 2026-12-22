@@ -1,10 +1,9 @@
 /**
- * One module's page of the Control Center for {@link StreamMenu}: the cards nightjar-policy's {@code control_center::dock}
- * gives the module, a switch among its rows as one more card, the
- * bitrate as a wide card with its track inside, the rows that say something about the stream with their value, then the
- * rows that lead one level down. Quick starts with what the stream had to say when it started and what is wrong now, the
- * picture's colours with the PC's remedy as a button, Picture ends with the
- * video encoder's load while the PC reports it, and Clips with Instant Replay's state.
+ * One module's page of the Control Center for {@link StreamMenu}: the tiles nightjar-policy's {@code control_center::dock}
+ * gives the module, a switch or an action among its rows as one more tile, a slider as a wide tile with its track inside, the rows that say
+ * something about the stream with their value, then the rows that lead one level down. Quick starts with what is wrong now, the
+ * picture's colours with the PC's remedy as a tile, what a call paused and what the stream had to say when it started,
+ * Picture ends with the video encoder's load while the PC reports it, and Clips with Instant Replay's state.
  */
 package com.limelight.ui;
 
@@ -49,7 +48,6 @@ final class StreamMenuModulePage {
     private final ControlCenterPage view;
     private final Host host;
     private final Map<Item, CharSequence> names = new EnumMap<>(Item.class);
-    private final Map<String, View> cellsById = new java.util.HashMap<>();
     private TileGrid grid;
     // What each of the model's cards became: a card or a status row. Hotkeys go by the model's order.
     private View[] cells = new View[0];
@@ -58,18 +56,18 @@ final class StreamMenuModulePage {
     private boolean problemsReconnectShown;
     // The lines about the picture's colours and the button under each, null for a line without one.
     private final List<TextView> colourTexts = new ArrayList<>();
-    private final List<MaterialButton> colourButtons = new ArrayList<>();
-    private MaterialButton hostUpdateBanner, startBitrate;
-    private java.util.function.Supplier<CharSequence> startBitrateText;
+    private final List<TileGrid.Tile> colourButtons = new ArrayList<>();
     // What a call paused, on Quick: a line, or the button that turns it on again.
     private TextView callNote;
-    private MaterialButton keepPlayingBanner;
+    private MaterialButton keepPlayingTile;
     private String hostUpdateShown;
     private MenuRow bitrateRow, monitorSwitchRow;
+    private TileGrid.Tile startBitrate;
+    private java.util.function.Supplier<CharSequence> startBitrateText;
     private TileGrid.Tile streamMuteCard, privacyCurtainCard;
-    // What Quick shows of Instant Replay's state; null on another page.
+    // What Clips shows of Instant Replay's state; null on another page.
     private String dvrShown;
-    // Whether the Controls & PC tab rendered the quick touch-preset switcher row (#302).
+    // Whether Controller has the row that switches the touch preset (#302).
     private boolean padPresetRowShown;
     private String padPresetNameShown;
     private boolean streamVolumeShown, streamMuteShown, privacyCurtainShown, monitorSwitchShown, screenshotShown;
@@ -83,7 +81,6 @@ final class StreamMenuModulePage {
 
     void clear() {
         names.clear();
-        cellsById.clear();
         grid = null;
         cells = new View[0];
         bitrateSlider = volumeSlider = null;
@@ -91,12 +88,12 @@ final class StreamMenuModulePage {
         problemsReconnectShown = false;
         colourTexts.clear();
         colourButtons.clear();
-        hostUpdateBanner = startBitrate = null;
-        startBitrateText = null;
         hostUpdateShown = null;
         callNote = null;
-        keepPlayingBanner = null;
+        keepPlayingTile = null;
         bitrateRow = monitorSwitchRow = null;
+        startBitrate = null;
+        startBitrateText = null;
         streamMuteCard = privacyCurtainCard = null;
         dvrShown = null;
         padPresetRowShown = false;
@@ -113,17 +110,12 @@ final class StreamMenuModulePage {
         return index >= 0 && index < cells.length ? cells[index] : null;
     }
 
-    /** The view of a card/row by model tile id on the rendered tab page, or null if absent. */
-    View cellById(String id) {
-        return cellsById.get(id);
-    }
-
     StepSlider bitrateSlider() {
         return bitrateSlider;
     }
 
-    /** The row under the slider for a bitrate the player set, gone without one; null on a page without the slider. */
-    MaterialButton startBitrateRow() {
+    /** The tile under the slider for a bitrate the player set, gone without one; null on a page without the slider. */
+    TileGrid.Tile startBitrateTile() {
         return startBitrate;
     }
 
@@ -140,6 +132,7 @@ final class StreamMenuModulePage {
         return launchNotice;
     }
 
+    /** The line with what is wrong with the stream now, on Quick; null while nothing is. */
     TextView problems() {
         return problems;
     }
@@ -148,7 +141,7 @@ final class StreamMenuModulePage {
         return colourTexts;
     }
 
-    List<MaterialButton> colourButtons() {
+    List<TileGrid.Tile> colourButtons() {
         return colourButtons;
     }
 
@@ -158,21 +151,20 @@ final class StreamMenuModulePage {
     }
 
     /** Whether the page showing now has the lines this stream calls for: a refresh rebuilds it when it has not. */
-    boolean notesMatch(String tab, Options o) {
-        boolean quick = ControlCenterModel.QUICK.equals(tab);
+    boolean notesMatch(String module, Options o) {
+        boolean quick = ControlCenterModel.QUICK.equals(module);
         boolean audio = quick && o.role == com.limelight.nvstream.http.NvApp.Role.STREAM && o.hostAudioUnread;
         boolean notice = quick && o.launchNotice != null && !o.launchNotice.isEmpty();
         String wrong = quick ? o.problems : null;
-        boolean encoder = ControlCenterModel.PICTURE.equals(tab) && o.encoderLoad != null;
-        String dvr = quick && o.dvr != null ? o.dvr.structureKey() : null;
+        boolean encoder = ControlCenterModel.PICTURE.equals(module) && o.encoderLoad != null;
+        String dvr = ControlCenterModel.CLIPS.equals(module) && o.dvr != null ? o.dvr.structureKey() : null;
         String update = quick && o.hostUpdateVersion != null && !o.hostUpdateVersion.isEmpty() ? o.hostUpdateVersion : null;
-        boolean padPreset = (ControlCenterModel.CONTROLS_PC.equals(tab) || ControlCenterModel.CONTROLLER.equals(tab))
-                && o.padPresetSwitch != null;
+        boolean padPreset = ControlCenterModel.CONTROLLER.equals(module) && o.padPresetSwitch != null;
         String padPresetName = padPreset ? o.activePadPresetName : null;
-        boolean volume = ControlCenterModel.AUDIO.equals(tab) && o.streamVolumeChange != null;
-        boolean mute = ControlCenterModel.AUDIO.equals(tab) && o.streamMuteAvailable;
-        boolean curtain = ControlCenterModel.CONTROLS_PC.equals(tab) && o.privacyCurtainOffered;
-        boolean monitorSwitch = ControlCenterModel.PICTURE.equals(tab)
+        boolean volume = ControlCenterModel.AUDIO.equals(module) && o.streamVolumeChange != null;
+        boolean mute = ControlCenterModel.AUDIO.equals(module) && o.streamMuteAvailable;
+        boolean curtain = ControlCenterModel.PC.equals(module) && o.privacyCurtainOffered;
+        boolean monitorSwitch = ControlCenterModel.PICTURE.equals(module)
                 && o.monitorDisplays != null && o.monitorDisplays.canSwitch();
         boolean screenshot = quick && o.screenshotAvailable;
         boolean keepPlaying = quick && o.keepPlayingOffered;
@@ -190,7 +182,7 @@ final class StreamMenuModulePage {
                 && curtain == privacyCurtainShown
                 && monitorSwitch == monitorSwitchShown
                 && screenshot == screenshotShown
-                && keepPlaying == (keepPlayingBanner != null) && call == (callNote != null);
+                && keepPlaying == (keepPlayingTile != null) && call == (callNote != null);
     }
 
     // The same number of lines with a button under the same ones: showColours changes them in place.
@@ -208,10 +200,10 @@ final class StreamMenuModulePage {
             com.limelight.nativeapi.StreamProblems.Colour colour = o.colours.get(i);
             String text = colour.text(activity.getResources());
             if (!text.contentEquals(colourTexts.get(i).getText())) colourTexts.get(i).setText(text);
-            MaterialButton button = colourButtons.get(i);
+            TileGrid.Tile button = colourButtons.get(i);
             if (button == null) continue;
             String label = colour.button(activity.getResources());
-            if (label != null && !label.contentEquals(button.getText())) button.setText(label);
+            if (label != null && !label.contentEquals(button.getText())) ControlCenterCards.write(button, label, null);
             button.setOnClickListener(pressed -> {
                 if (o.colourPress != null) o.colourPress.accept(colour);
             });
@@ -219,8 +211,8 @@ final class StreamMenuModulePage {
     }
 
     /**
-     * Whether anything of {@code page} can be shown: a tab whose cards this client has nothing for stays off the bar,
-     * Quick too unless the stream has something to say or live bitrate control there.
+     * Whether anything of {@code page} can be shown: a module this client has nothing for is left out, Quick too unless the
+     * stream has something to say there.
      */
     static boolean shows(ControlCenterModel.Page page, List<Entry> offered, Options o) {
         if (ControlCenterModel.QUICK.equals(page.module) && (o.problems != null || !o.colours.isEmpty() || (o.launchNotice != null && !o.launchNotice.isEmpty())
@@ -234,9 +226,8 @@ final class StreamMenuModulePage {
                 && o.monitorDisplays != null && o.monitorDisplays.canSwitch()) {
             return true;
         }
-        if (ControlCenterModel.CONTROLS_PC.equals(page.module) && o.privacyCurtainOffered) {
-            return true;
-        }
+        if (ControlCenterModel.PC.equals(page.module) && o.privacyCurtainOffered) return true;
+        if (ControlCenterModel.CONTROLLER.equals(page.module) && o.padPresetSwitch != null) return true;
         for (StreamMenuModel.Cell card : page.cards) {
             if (card.kind != StreamMenuModel.Cell.Kind.TILE || StreamMenuCatalog.find(offered, card.id) != null) return true;
         }
@@ -253,31 +244,31 @@ final class StreamMenuModulePage {
     void render(ControlCenterModel.Page page, Options o, List<Entry> offered, Map<String, String> labels,
                 List<KeyboardShortcuts.Shortcut> saved, boolean capsShown) {
         boolean quick = ControlCenterModel.QUICK.equals(page.module);
+        // What is wrong now comes before what a call or the start had to say.
+        if (quick && o.problems != null) problems = view.addProblem(o.problems);
+        if (quick) {
+            for (com.limelight.nativeapi.StreamProblems.Colour colour : o.colours) {
+                String label = colour.button(activity.getResources());
+                colourTexts.add(view.addNotice(R.drawable.ic_info, colour.text(activity.getResources())));
+                TileGrid.Tile remedy = label == null ? null : view.addPassingTile(label, null);
+                if (remedy != null) remedy.setIconResource(R.drawable.ic_monitor);
+                colourButtons.add(remedy);
+            }
+            showColours(o);
+        }
         // Above the cards, but not the first one the focus lands on: A pressed too often must not choose it.
         if (quick && o.keepPlayingOffered) {
             Entry keepEntry = StreamMenuCatalog.action(Section.QUICK, Item.KEEP_PLAYING, R.string.during_calls_keep, R.drawable.ic_speaker);
-            keepPlayingBanner = view.addUpdateBanner(activity.getString(R.string.during_calls_keep),
+            keepPlayingTile = view.addPassingTile(activity.getString(R.string.during_calls_keep),
                     activity.getString(R.string.call_paused_stream));
-            keepPlayingBanner.setIconResource(R.drawable.ic_speaker);
-            host.put(keepEntry, keepPlayingBanner);
-            cellsById.put(StreamMenuCatalog.id(Item.KEEP_PLAYING), keepPlayingBanner);
-            keepPlayingBanner.setOnClickListener(pressed -> host.choose(keepEntry));
+            keepPlayingTile.setIconResource(R.drawable.ic_speaker);
+            host.put(keepEntry, keepPlayingTile);
+            keepPlayingTile.setOnClickListener(pressed -> host.choose(keepEntry));
         } else if (quick && o.callPaused) {
             callNote = view.addNotice(R.drawable.ic_info, activity.getString(R.string.call_paused_stream));
         }
         if (quick && o.launchNotice != null && !o.launchNotice.isEmpty()) {
             launchNotice = view.addNotice(R.drawable.ic_info, o.launchNotice);
-        }
-        if (quick && o.problems != null) {
-            problems = view.addNotice(R.drawable.ic_info, o.problems);
-        }
-        if (quick) {
-            for (com.limelight.nativeapi.StreamProblems.Colour colour : o.colours) {
-                colourTexts.add(view.addNotice(R.drawable.ic_info, colour.text(activity.getResources())));
-                colourButtons.add(colour.button(activity.getResources()) == null ? null
-                        : view.addPassingAction(view.addRowGroup(), R.drawable.ic_monitor, ""));
-            }
-            showColours(o);
         }
         if (quick && o.role == com.limelight.nvstream.http.NvApp.Role.STREAM && o.hostAudioUnread) {
             audioNote = view.addNote(view.addGroup(), activity.getString(R.string.stream_audio_unread), false);
@@ -309,21 +300,19 @@ final class StreamMenuModulePage {
                     continue;
                 }
                 card = card(entry, name(entry, labels), cell.on, cell.hotkey, capsShown);
-                cellsById.put(cell.id, card);
             }
             grid.addView(card);
             cells[at] = card;
             if (grid.getChildCount() == 1) view.setFirstAction(card);
         }
-        // A switch among the rows is a card too: on and off read the same wherever the model put it.
+        // A switch or an action among the rows is a tile too: a row always leads on, wherever the model put it.
         List<Entry> below = new ArrayList<>();
         for (String id : page.rows) {
             Entry entry = StreamMenuCatalog.find(offered, id);
             if (entry == null) continue;
-            if (entry.section == Section.QUICK && entry.checked != null) {
+            if (StreamMenuCatalog.isTile(entry)) {
                 TileGrid.Tile card = card(entry, activity.getString(entry.label), entry.checked, null, capsShown);
                 grid.addView(card);
-                cellsById.put(id, card);
                 if (grid.getChildCount() == 1) view.setFirstAction(card);
             } else {
                 below.add(entry);
@@ -337,10 +326,9 @@ final class StreamMenuModulePage {
             TileGrid.Tile shotCard = card(shotEntry, activity.getString(R.string.stream_screenshot),
                     null, null, capsShown);
             grid.addView(shotCard);
-            cellsById.put(StreamMenuCatalog.id(Item.SCREENSHOT), shotCard);
             if (grid.getChildCount() == 1) view.setFirstAction(shotCard);
         }
-        // The way out of what the PC reports, right under it; the same action stands on Controls & PC. The page still opens
+        // The way out of what the PC reports, right under it; the same action stands on Power. The page still opens
         // on its first card, so a press meant for that never reconnects.
         if (quick && o.problems != null && o.problemsReconnect) {
             problemsReconnectShown = true;
@@ -348,7 +336,6 @@ final class StreamMenuModulePage {
             if (reconnect != null) {
                 TileGrid.Tile card = card(reconnect, activity.getString(reconnect.label), null, null, capsShown);
                 grid.addView(card, 0);
-                cellsById.put(StreamMenuCatalog.id(Item.RECONNECT), card);
             }
         }
         // Client-side local stream quick mute card on Audio (works on every host).
@@ -361,11 +348,10 @@ final class StreamMenuModulePage {
             streamMuteCard = card(muteEntry, activity.getString(R.string.stream_audio_mute),
                     o.streamAudioMuted, null, capsShown);
             grid.addView(streamMuteCard);
-            cellsById.put(StreamMenuCatalog.id(Item.STREAM_MUTE), streamMuteCard);
             if (grid.getChildCount() == 1) view.setFirstAction(streamMuteCard);
         }
-        // Live physical monitor privacy curtain cycle card on Controls & PC (Feature.PRIVACY_CURTAIN).
-        if (ControlCenterModel.CONTROLS_PC.equals(page.module) && o.privacyCurtainOffered) {
+        // The PC's own monitors covered or not (Feature.PRIVACY_CURTAIN): each press goes on to the next way.
+        if (ControlCenterModel.PC.equals(page.module) && o.privacyCurtainOffered) {
             privacyCurtainShown = true;
             boolean curtainActive = privacyCurtainActive(o);
             Entry curtainEntry = StreamMenuCatalog.entry(Section.HOST, Item.PRIVACY_CURTAIN,
@@ -380,36 +366,29 @@ final class StreamMenuModulePage {
             host.put(curtainEntry, privacyCurtainCard);
             privacyCurtainCard.setOnClickListener(pressed -> host.choose(curtainEntry));
             grid.addView(privacyCurtainCard);
-            cellsById.put(StreamMenuCatalog.id(Item.PRIVACY_CURTAIN), privacyCurtainCard);
             if (grid.getChildCount() == 1) view.setFirstAction(privacyCurtainCard);
         }
         if (grid.getChildCount() == 0) grid.setVisibility(View.GONE);
-        // Live Bitrate slider directly on Quick when the stream offers runtime bitrate control.
-        if (quick && hasRuntimeBitrate(offered, o)) {
-            addBitrateSlider(o);
-        }
         // Client-side local stream volume slider directly on Audio (works on every host).
         if (ControlCenterModel.AUDIO.equals(page.module) && o.streamVolumeChange != null) {
             streamVolumeShown = true;
             addVolumeSlider(o);
         }
-        // One-tap host update banner directly on Quick when the host advertises Feature.HOST_UPDATE and an available update.
+        // The PC has an update it can install from here (Feature.HOST_UPDATE).
         if (quick && o.hostUpdateVersion != null && !o.hostUpdateVersion.isEmpty()) {
             hostUpdateShown = o.hostUpdateVersion;
             Entry updateEntry = StreamMenuCatalog.action(Section.HOST, Item.UPDATE_HOST, R.string.host_menu_update, R.drawable.ic_download);
-            hostUpdateBanner = view.addUpdateBanner(
+            MaterialButton update = view.addUpdateTile(
                     activity.getString(R.string.host_update_stream_action, o.hostUpdateVersion),
                     activity.getString(R.string.host_update_stream_detail));
-            host.put(updateEntry, hostUpdateBanner);
-            cellsById.put(StreamMenuCatalog.id(Item.UPDATE_HOST), hostUpdateBanner);
-            hostUpdateBanner.setOnClickListener(pressed -> host.choose(updateEntry));
+            host.put(updateEntry, update);
+            update.setOnClickListener(pressed -> host.choose(updateEntry));
         }
         addStatus(page, o, offered, status, labels);
         if (ControlCenterModel.PICTURE.equals(page.module) && o.encoderLoad != null) {
             encoderLoad = view.addNotice(R.drawable.ic_speed, activity.getString(R.string.hardware_gpu_encoder, o.encoderLoad));
         }
-        // Instant Replay buffer/recording status folded into Quick when Stream DVR is active.
-        if (quick && o.dvr != null) {
+        if (ControlCenterModel.CLIPS.equals(page.module) && o.dvr != null) {
             dvrShown = o.dvr.structureKey();
             TextView[] dvrNotes = o.dvr.addNotes(view);
             dvrSaveNote = dvrNotes[0];
@@ -417,8 +396,7 @@ final class StreamMenuModulePage {
         }
         boolean showMonitorSwitch = ControlCenterModel.PICTURE.equals(page.module)
                 && o.monitorDisplays != null && o.monitorDisplays.canSwitch();
-        boolean showPadPresetRow = (ControlCenterModel.CONTROLS_PC.equals(page.module)
-                || ControlCenterModel.CONTROLLER.equals(page.module)) && o.padPresetSwitch != null;
+        boolean showPadPresetRow = ControlCenterModel.CONTROLLER.equals(page.module) && o.padPresetSwitch != null;
         if (!below.isEmpty() || showPadPresetRow || showMonitorSwitch) {
             LinearLayout group = view.addRowGroup();
             if (showMonitorSwitch) {
@@ -430,18 +408,11 @@ final class StreamMenuModulePage {
                 monitorSwitchRow = view.addStatusRow(group,
                         activity.getString(R.string.stream_switch_display), value, null);
                 host.put(displayEntry, monitorSwitchRow);
-                cellsById.put(StreamMenuCatalog.id(Item.SWITCH_DISPLAY), monitorSwitchRow);
                 monitorSwitchRow.setOnClickListener(pressed -> host.choose(displayEntry));
             }
             for (Entry entry : below) {
-                MaterialButton row = entry.opensPage() ? view.addPageAction(group, entry.icon, activity.getString(entry.label))
-                        : view.addAction(group, entry.icon, activity.getString(entry.label));
-                if (entry.checked != null) {
-                    if (entry.icon == R.drawable.ic_check) StreamMenuCatalog.markChoice(row, entry.checked);
-                    else StreamMenuCatalog.markToggleRow(row, entry.checked);
-                }
+                MenuRow row = view.addStatusRow(group, activity.getString(entry.label), null, null);
                 host.put(entry, row);
-                cellsById.put(StreamMenuCatalog.id(entry.item), row);
                 row.setOnClickListener(pressed -> host.choose(entry));
             }
             if (showPadPresetRow) {
@@ -452,12 +423,6 @@ final class StreamMenuModulePage {
                 presetRow.setOnClickListener(pressed -> o.padPresetSwitch.run());
             }
         }
-    }
-
-    private static boolean hasRuntimeBitrate(List<Entry> offered, Options o) {
-        if (o.bitrateKbps <= 0 || o.bitrateChange == null) return false;
-        return StreamMenuCatalog.find(offered, StreamMenuCatalog.id(Item.BITRATE)) != null
-                || StreamMenuCatalog.find(offered, StreamMenuCatalog.id(Item.RATE_CHANGE)) != null;
     }
 
     private void addBitrateSlider(Options o) {
@@ -472,7 +437,7 @@ final class StreamMenuModulePage {
         bitrateSlider.setEnabled(!o.bitrateWaiting);
         if (o.startBitrateText == null || o.startBitrateKeep == null) return;
         startBitrateText = o.startBitrateText;
-        startBitrate = view.addPassingAction(view.addRowGroup(), R.drawable.ic_speed, "");
+        startBitrate = view.addPassingTile("", null);
         startBitrate.setOnClickListener(pressed -> {
             o.startBitrateKeep.run();
             showStartBitrate();
@@ -480,13 +445,16 @@ final class StreamMenuModulePage {
         showStartBitrate();
     }
 
-    /** Pressed, the row stays and says what it did, so the focus keeps its place. */
+    /** Pressed, the tile stays and says what it did, so the focus keeps its place. */
     void showStartBitrate() {
         if (startBitrate == null) return;
         CharSequence text = startBitrateText.get();
         if (text == null && startBitrate.hasFocus() && bitrateSlider != null) bitrateSlider.requestFocus();
-        ((View) startBitrate.getParent()).setVisibility(text == null ? View.GONE : View.VISIBLE);
-        if (text != null) startBitrate.setText(text);
+        startBitrate.setVisibility(text == null ? View.GONE : View.VISIBLE);
+        if (text == null || android.text.TextUtils.equals(text, startBitrate.getText())) return;
+        boolean offers = android.text.TextUtils.equals(text, activity.getString(R.string.stream_bitrate_keep));
+        startBitrate.setIconResource(offers ? R.drawable.ic_speed : R.drawable.ic_check);
+        ControlCenterCards.write(startBitrate, text, null);
     }
 
     private void addVolumeSlider(Options o) {
@@ -642,6 +610,7 @@ final class StreamMenuModulePage {
     private void addStatus(ControlCenterModel.Page page, Options o, List<Entry> offered, List<StreamMenuModel.Cell> status,
                            Map<String, String> labels) {
         if (status.isEmpty()) return;
+        // Its facts stand on the PC's own row where there is one.
         boolean nativeOffered = StreamMenuCatalog.find(offered, StreamMenuCatalog.id(Item.NATIVE_PAGE)) != null;
         boolean quality = false;
         for (StreamMenuModel.Cell cell : status) {
@@ -664,7 +633,6 @@ final class StreamMenuModulePage {
                     cell.hotkey == null ? null : cell.hotkey.toUpperCase(Locale.ROOT));
             if (entry.item == Item.BITRATE) bitrateRow = row;
             host.put(entry, row);
-            cellsById.put(cell.id, row);
             row.setOnClickListener(pressed -> host.choose(entry));
             cells[page.cards.indexOf(cell)] = row;
         }
@@ -685,7 +653,7 @@ final class StreamMenuModulePage {
         if (encoderLoad != null && percent != null) encoderLoad.setText(activity.getString(R.string.hardware_gpu_encoder, percent));
     }
 
-    /** Whether the rendered Quick page already matches {@code dvr}'s structural layout. */
+    /** Whether the rendered Clips page already matches {@code dvr}'s structural layout. */
     boolean dvrStructureMatches(StreamMenuDvrSection dvr) {
         String wanted = dvr != null ? dvr.structureKey() : null;
         return java.util.Objects.equals(wanted, dvrShown);

@@ -9,7 +9,6 @@
     <string name="console_hint_open">Ouvrir</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Maintenir OK</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Ajouter aux favoris</string>
     <string name="console_favourite_remove">Retirer des favoris</string>
     <string name="console_favourite_description">Favori</string>
@@ -25,9 +24,8 @@
     <string name="console_empty_body">Associez Nightjar à un PC pour voir ici ses jeux.</string>
     <string name="console_empty_open_hosts">Aller aux PC</string>
     <string name="console_detail_profile">Paramètres du stream</string>
-    <string name="console_detail_replaces">%1$s est en cours. Lancer ce jeu le fermera.</string>
+    <string name="console_detail_replaces">%1$s est en cours. Lancer ce jeu le quittera.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbit/s</string>
-    <string name="console_profile_main">Paramètres principaux</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Joués récemment</string>
     <string name="console_row_other">Autres applications</string>
@@ -43,11 +41,6 @@
     <string name="console_filter_installed">Installés</string>
     <string name="console_all_games_title">Tous les jeux</string>
     <string name="console_all_games_empty">Aucun jeu avec ce filtre.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">%1$d jeu</item>
-        <item quantity="many">Les %1$d jeux</item>
-        <item quantity="other">Les %1$d jeux</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s : %2$d jeu</item>
         <item quantity="many">%1$s : les %2$d jeux</item>
@@ -59,7 +52,6 @@
         <item quantity="other">%1$s, %2$d jeux</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Installé</string>
     <string name="console_wake_and_play">Réveiller le PC et jouer</string>
     <string name="console_wake_waiting">En attente du réveil de %1$s…</string>
     <string name="console_wake_timeout">%1$s ne s’est pas réveillé à temps. Vérifiez que Wake-on-LAN est configuré, puis réessayez.</string>
@@ -73,6 +65,9 @@
     <string name="console_pc_off_body">Vérifiez que le PC est allumé et connecté, et que son application de streaming est lancée.</string>
     <string name="console_pc_off_title">PC inaccessible</string>
     <string name="console_host_cached_games">Jeux enregistrés : %1$d</string>
+    <string name="console_running_on">En cours sur %1$s</string>
+    <string name="console_suspended_on">Suspendu sur %1$s</string>
+    <string name="console_played_time">%1$s de jeu</string>
     <string name="game_update_waiting">Mise à jour en attente</string>
     <string name="game_update_waiting_size">Mise à jour en attente, %1$s</string>
     <string name="game_update_running_percent">Mise à jour, %1$d%%</string>

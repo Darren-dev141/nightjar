@@ -239,12 +239,7 @@ fn home_groups_by_collection_only_when_the_pc_names_any() {
         &mut f,
         &[("install-0", &["VR", "Couch"]), ("install-12", &["Couch"])],
     );
-    let view = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "View")
-        .map(|p| p.1)
-        .expect("View in the top row");
+    let view = at_id(&f, "home-view");
     f.click_at(view.center(), egui::PointerButton::Primary);
     let row = |f: &Frames, label: &str| {
         f.placed
@@ -327,12 +322,7 @@ fn home_groups_by_installation_and_sorts_from_the_view_menu() {
         "{:?}",
         f.drawn
     );
-    let view = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "View")
-        .map(|p| p.1)
-        .expect("View in the top row");
+    let view = at_id(&f, "home-view");
     f.click_at(view.center(), egui::PointerButton::Primary);
     let row = |f: &Frames, label: &str| {
         f.placed
@@ -394,6 +384,12 @@ fn a_game_in_two_rows_has_a_focus_key_in_each() {
         "the second card, not the first"
     );
     assert!(f.l.restore_key.is_none());
+    // The row's heading leads to all of its games and is a stop of its own.
+    f.press(Key::ArrowUp);
+    assert_eq!(
+        f.l.focused_key.as_deref(),
+        Some("heading:row:collection:vr")
+    );
     f.press(Key::ArrowUp);
     assert_eq!(
         f.l.focused_key.as_ref(),
@@ -486,7 +482,7 @@ fn hiding_a_game_from_its_menu_focuses_the_next_card() {
 #[test]
 fn hiding_a_favourite_focuses_the_next_game_not_its_own_library_card() {
     let mut f = home_with_stores(&[
-        ("00 Hero", "steam", true),
+        ("Zeta", "steam", true),
         ("Alpha", "steam", true),
         ("Beta", "steam", true),
     ]);
@@ -631,75 +627,41 @@ fn the_hero_opens_its_games_menu_and_gives_focus_back() {
     f.press(Key::Escape);
     let focused = f.ctx.memory(|m| m.focused()).expect("focus");
     assert_eq!(focused, egui::Id::unique("hero-cover"));
-    let star = egui::Id::unique("hero-star");
-    f.ctx.memory_mut(|m| m.request_focus(star));
-    f.settle();
-    f.press(Key::F2);
-    assert!(
-        matches!(f.l.dialog, Dialog::GameMenu { .. }),
-        "F2 opens the game's menu"
-    );
-}
-
-/// Every no-art pair clears the night canvas by a visible step, gradient direction kept:
-/// the darkest stops are lifted toward their pair's top, never past it.
-#[test]
-fn every_tile_pair_clears_the_night_canvas() {
-    let canvas = cards::tile_luminance(crate::theme::obsidian_ruby::NIGHT_CANVAS);
-    let contrast = |c: Color32| {
-        let l = cards::tile_luminance(c);
-        (l.max(canvas) + 0.05) / (l.min(canvas) + 0.05)
-    };
-    for pair in 0..12 {
-        let (top, bottom) = super::cards::tile_colors(pair);
+    for button in ["hero-play", "hero-options"] {
+        let id = egui::Id::unique(button);
+        f.ctx.memory_mut(|m| m.request_focus(id));
+        f.settle();
+        f.press(Key::F2);
         assert!(
-            contrast(top) >= 1.49,
-            "pair {pair} top {top:?}: {}",
-            contrast(top)
+            matches!(f.l.dialog, Dialog::GameMenu { .. }),
+            "F2 on {button} opens the game's menu"
         );
-        assert!(
-            contrast(bottom) >= 1.49,
-            "pair {pair} bottom {bottom:?}: {}",
-            contrast(bottom)
-        );
-        assert!(
-            cards::tile_luminance(bottom) <= cards::tile_luminance(top),
-            "pair {pair}: a flat tile or descending gradient"
-        );
+        f.press(Key::Escape);
+        assert_eq!(f.ctx.memory(|m| m.focused()), Some(id));
     }
 }
 
-/// On a landscape thumb the disc is a whole circle: its radius scales by the shorter side and
-/// its centre keeps the whole disc between the top and bottom. On a portrait tile it is unchanged.
+/// Every no-art tile stands off the night canvas: its light end by far, its dark end by the cover's rim.
+/// The name is read on both ends, and the light falls from the top.
 #[test]
-fn the_tile_disc_stays_a_circle_on_a_landscape_thumb() {
-    use nightjar_policy::tile::title_hash;
-    let landscape = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0));
-    let portrait = Rect::from_min_size(Pos2::ZERO, vec2(200.0, 300.0));
-    for title in [
-        "Brightwater",
-        "Racing Game",
-        "Celeste",
-        "A Very Long Game Title Indeed",
-    ] {
-        let hash = title_hash(title);
-        let (center, radius) = super::cards::tile_disc(landscape, hash);
+fn every_tile_pair_clears_the_night_canvas() {
+    let contrast = |a: Color32, b: Color32| {
+        let (a, b) = (cards::tile_luminance(a), cards::tile_luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
+    let canvas = design_tokens::COLOR_CANVAS;
+    assert!(contrast(design_tokens::COVER_RIM_BOTTOM, canvas) >= 1.2);
+    for pair in 0..nightjar_policy::tile::TILE_HUES as usize {
+        let (top, bottom) = super::covers::tile_colors(pair);
+        let clears = contrast(top, canvas);
+        assert!(clears >= 2.5, "pair {pair} top {top:?}: {clears}");
+        for end in [top, bottom] {
+            let name = contrast(Color32::WHITE, end);
+            assert!(name >= 4.5, "pair {pair}: white on {end:?}: {name}");
+        }
         assert!(
-            (radius - 200.0 * super::design_tokens::TILE_DISC_SCALE / 2.0).abs() < 1e-3,
-            "{title}: radius {radius}"
-        );
-        assert!(
-            center.y - radius >= landscape.top() && center.y + radius <= landscape.bottom(),
-            "{title}: disc escapes top/bottom: {center:?} r={radius}"
-        );
-        let (p_center, p_radius) = super::cards::tile_disc(portrait, hash);
-        assert!(
-            (p_radius - 200.0 * super::design_tokens::TILE_DISC_SCALE / 2.0).abs() < 1e-3,
-            "{title}: portrait radius {p_radius}"
-        );
-        assert!(
-            p_center.y - p_radius >= portrait.top() && p_center.y + p_radius <= portrait.bottom(),
-            "{title}: portrait disc escapes: {p_center:?} r={p_radius}"
+            cards::tile_luminance(bottom) < cards::tile_luminance(top),
+            "pair {pair}: the light falls from the top"
         );
     }
 }
@@ -735,59 +697,43 @@ fn a_long_word_on_a_tile_stays_whole() {
     assert_eq!(rows, [1], "one line");
 }
 
-/// At 760 wide the Help tab ran under the search button. The tabs give way to what is on their right:
-/// first their padding, then their words, and each keeps its name for a screen reader and the pointer.
+/// The bar's buttons stand beside each other in every window that has it, whole and reachable, and every
+/// destination keeps its name for a screen reader.
 #[test]
-fn the_tabs_never_run_under_the_search_button_in_a_narrow_window() {
-    for (width, worded) in [
-        (1280.0, true),
-        (900.0, true),
-        (760.0, false),
-        (506.0, false),
-    ] {
-        let mut f = demo_frames(vec2(width, 700.0));
-        // The global navigation remains available on the full library.
-        // Home has its own Games / Work tabs, covered by destination_tests.
-        f.l.go(Screen::AllGames);
-        f.settle();
-        let in_bar = |rect: &&Rect| rect.top() < 60.0;
-        let pc = f
-            .placed
-            .iter()
-            .filter(|(text, ..)| text.contains("Living Room PC"))
-            .map(|(_, rect, _)| rect)
-            .rfind(in_bar)
-            .copied()
-            .or_else(|| f.ctx.read_response(Id::unique("top-pc")).map(|r| r.rect))
-            .expect("the PC capsule");
-        let help = f
-            .placed
-            .iter()
-            .filter(|(text, ..)| text == "Help")
-            .map(|(_, rect, _)| rect)
-            .find(in_bar)
-            .copied();
-        assert_eq!(help.is_some(), worded, "{width}: the tabs' words");
-        if let Some(help) = help {
-            // The search button, its gaps and the PC capsule's own padding sit between them.
+fn the_bars_buttons_never_meet_in_any_window() {
+    use crate::config::Language;
+    for language in [Language::English, Language::German, Language::Japanese] {
+        for width in [
+            600.0, 640.0, 720.0, 840.0, 960.0, 1099.0, 1100.0, 1280.0, 1920.0,
+        ] {
+            let mut f = demo_frames(vec2(width, 700.0));
+            f.l.settings.language = language;
+            f.settle();
+            let ids = [
+                Id::unique(("nav", "Games")),
+                Id::unique(("nav", "PCs")),
+                Id::unique(("nav", "Settings")),
+                Id::unique("top-search-button"),
+                Id::unique("top-pc"),
+                Id::unique(("nav", "Help")),
+                Id::unique("top-power"),
+            ];
+            let slots = ids.map(|id| f.ctx.read_response(id).expect("in the bar").rect);
+            let what = format!("{width} in {language:?}: {slots:?}");
             assert!(
-                help.right() + 40.0 < pc.left(),
-                "{width}: Help ends at {}, the PC's name starts at {}",
-                help.right(),
-                pc.left()
+                slots.windows(2).all(|w| w[0].right() <= w[1].left() + 0.5),
+                "{what}"
             );
+            assert!(
+                slots
+                    .iter()
+                    .all(|r| r.width() >= 48.0 && r.height() >= 48.0),
+                "{what}"
+            );
+            // The last one's empty edge may reach past the margin, never past the window.
+            assert!(slots[0].left() > 0.0 && slots[6].right() <= width, "{what}");
         }
     }
-    assert_eq!(
-        super::chrome::nav_fit(&[50.0, 30.0, 60.0, 35.0], 1000.0),
-        (18.0, true)
-    );
-    let (pad, worded) = super::chrome::nav_fit(&[50.0, 30.0, 60.0, 35.0], 400.0);
-    assert!(worded && (10.0..18.0).contains(&pad), "{pad}");
-    assert_eq!(
-        super::chrome::nav_fit(&[50.0, 30.0, 60.0, 35.0], 250.0),
-        (10.0, false)
-    );
 }
 
 /// Every page is one area the size of the window: what it holds moves up beneath the chrome and is
@@ -822,6 +768,16 @@ fn every_page_scrolls_whole_beneath_the_chrome() {
             &mut demo
         };
         demo_page(f, page);
+        // Files lists on a thread of its own, late on a busy machine; what it lists moves the page.
+        if page == Page::Files {
+            for _ in 0..200 {
+                f.settle();
+                if f.l.files.page.as_ref().is_some_and(|page| !page.busy()) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        }
         wheel(f, margin, 4000.0);
         assert!(
             f.l.page_scrolled < 0.5,
@@ -829,16 +785,6 @@ fn every_page_scrolls_whole_beneath_the_chrome() {
         );
         let before = f.placed.clone();
         wheel(f, margin, -160.0);
-        // Files lists on a thread of its own, late on a busy machine; until then the page is short.
-        if page == Page::Files {
-            for _ in 0..200 {
-                if f.l.page_scrolled > 50.0 {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25));
-                wheel(f, margin, -160.0);
-            }
-        }
         let offset = f.l.page_scrolled;
         assert!(
             offset > 50.0,
@@ -890,6 +836,12 @@ fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
         // both settings pages must actually scroll while focus walks down and back up.
         (f.l.settings_view.rail_more, f.l.settings_view.section) = (true, "Video");
         f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
+        // Fewer covers to a row, so the demo's games make enough rows to walk.
+        f.size.x = if matches!(page, Page::AllGames | Page::Apps) {
+            960.0
+        } else {
+            size.x
+        };
         demo_page(&mut f, page);
         let focused = |f: &Frames| {
             let id = f.ctx.memory(|m| m.focused()).expect("something is focused");
@@ -936,7 +888,7 @@ fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
             last = id;
             walked += 1;
             assert!(
-                rect.top() >= chrome::PAGE_TOP - 8.0,
+                rect.top() >= frame::bar_end(&f.ctx) - 8.0,
                 "{name}: {rect:?} rests beneath the chrome"
             );
             assert!(
@@ -1007,7 +959,7 @@ fn the_side_list_stays_below_the_chrome_while_the_rows_scroll() {
         .map(|p| p.1.top())
         .fold(f32::MAX, f32::min);
     assert!(
-        search_top >= chrome::PAGE_TOP,
+        search_top >= frame::bar_end(&f.ctx),
         "and stops below the chrome: {search_top}"
     );
     // The window too short for the list: it goes with the page, or its end could never be seen.
@@ -1045,7 +997,7 @@ fn a_help_section_jump_lands_below_the_chrome() {
         .collect();
     assert!(f.l.page_scrolled > 50.0, "the page moved to it");
     let heading = tops.iter().copied().fold(f32::MIN, f32::max);
-    // The chips stay under the chrome, and the heading rests just below them, clear of the fade.
+    // The chips stay where the page starts under the chrome, and the heading rests just below them, clear of the fade.
     let chip = f
         .placed
         .iter()
@@ -1056,7 +1008,7 @@ fn a_help_section_jump_lands_below_the_chrome() {
         })
         .expect("the chips");
     assert!(
-        (chrome::PAGE_TOP - 1.0..chrome::PAGE_TOP + 24.0).contains(&chip.top()),
+        (frame::page_top(&f.ctx) - 1.0..frame::page_top(&f.ctx) + 24.0).contains(&chip.top()),
         "the chips are held: {chip:?}"
     );
     assert!(
@@ -1355,10 +1307,10 @@ fn a_dialog_stays_on_either_screen_of_a_duo_and_ok_closes_it() {
     }
 }
 
-/// On a closed iPhone Duo the section chips are one line that scrolls: More settings moves it, so
-/// the chips it adds past the end come into view.
+/// On a closed iPhone Duo the settings start as the list of sections: More settings unfolds the ones it
+/// holds right there, in view, and the list stays.
 #[test]
-fn more_settings_shows_the_chips_it_adds_on_a_closed_duo() {
+fn more_settings_unfolds_the_list_on_a_closed_duo() {
     use super::super::safe_area::{Duo, MobileContext, set_mobile_context};
     let mut f = Frames::new(record("PC", true, true), Reach::Online);
     set_mobile_context(
@@ -1372,40 +1324,20 @@ fn more_settings_shows_the_chips_it_adds_on_a_closed_duo() {
     f.size = vec2(466.0, 678.0);
     f.l.go(Screen::Settings);
     f.settle();
-    let chip = |f: &Frames, name: &str| {
+    let in_view = |f: &Frames, name: &str| {
         f.placed
             .iter()
-            .find(|(t, ..)| t == name)
-            .map(|&(_, r, clip)| (r, clip))
-            .unwrap_or_else(|| panic!("{name} is drawn"))
+            .any(|(t, r, clip)| t == name && clip.contains_rect(*r))
     };
-    // To the line's end, as a finger drags it there.
-    let (rect, clip) = chip(&f, "Controller");
-    f.frame(vec![
-        egui::Event::PointerMoved(Pos2::new(clip.center().x, rect.center().y)),
-        egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: vec2(-2000.0, 0.0),
-            phase: egui::TouchPhase::Move,
-            modifiers: egui::Modifiers::NONE,
-            source: egui::MouseWheelSource::Wheel,
-        },
-    ]);
+    assert!(in_view(&f, "Controller") && !in_view(&f, "Profiles"));
+    click_text(&mut f, "More settings");
     f.settle();
-    f.settle();
-    let (before, clip) = chip(&f, "More settings");
-    assert!(before.right() <= clip.right(), "{before:?} in {clip:?}");
-    f.click_at(before.center(), egui::PointerButton::Primary);
-    f.settle();
-    f.settle();
-    let (after, clip) = chip(&f, "More settings");
-    assert!(after.left() < clip.left() + 40.0, "{after:?} in {clip:?}");
     assert!(
-        f.placed
-            .iter()
-            .any(|(t, r, clip)| t == "Profiles" && clip.contains_rect(*r)),
-        "Profiles is in view"
+        in_view(&f, "Profiles"),
+        "Profiles is in view: {:?}",
+        f.drawn
     );
+    assert!(!f.l.settings_view.page_open, "the list stays");
 }
 
 /// On an open iPhone Duo held sideways the section list stands left of the fold and the rows right

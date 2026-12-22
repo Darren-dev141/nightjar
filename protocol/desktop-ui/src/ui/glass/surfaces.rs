@@ -1,4 +1,5 @@
-//! Soft shadow nine-slices, glass surface finishes, hero play fills, feel springs, and deferred painting.
+//! Soft shadow nine-slices, the surfaces and controls of the design, the focus ring, feel springs, and
+//! deferred painting.
 
 use super::*;
 
@@ -251,19 +252,28 @@ pub(super) fn slice_middle(side: egui::Rangef, baked: f32) -> (f32, f32) {
 
 /// The ring's width and gap: the TV's (`focus.ringWidthTv`, `focus.gapTv`) on an Apple TV, read
 /// from across a room.
-fn ring_width() -> f32 {
-    if cfg!(target_os = "tvos") {
-        crate::ui::design_tokens::FOCUS_RING_WIDTH_TV
+fn ring_width(ctx: &Context) -> f32 {
+    if crate::ui::safe_area::is_tv(ctx) {
+        t::FOCUS_RING_WIDTH_TV
     } else {
-        ob::FOCUS_RING_WIDTH
+        t::FOCUS_RING_WIDTH
     }
 }
 
-fn ring_gap() -> f32 {
-    if cfg!(target_os = "tvos") {
-        crate::ui::design_tokens::FOCUS_GAP_TV
+fn ring_gap(ctx: &Context) -> f32 {
+    if crate::ui::safe_area::is_tv(ctx) {
+        t::FOCUS_GAP_TV
     } else {
-        ob::FOCUS_GAP
+        t::FOCUS_GAP
+    }
+}
+
+/// How far the ring stands out of what has the focus, to keep it clear of a scroll area's edge.
+pub fn focus_reach(ctx: &Context) -> f32 {
+    if high_contrast() {
+        t::HC_FOCUS_GAP + t::HC_FOCUS_RING_WIDTH
+    } else {
+        ring_gap(ctx) + ring_width(ctx)
     }
 }
 
@@ -273,129 +283,71 @@ pub fn focus(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, on_moon: b
         return;
     }
     let r = r.min(rect.height() / 2.0).min(rect.width() / 2.0);
-    let high = high_contrast();
-    let (ring, width, gap) = if high {
+    let (ring, width, gap, gap_color) = if high_contrast() {
         (
-            ob::HC_FOCUS_RING_COLOR,
-            ob::HC_FOCUS_RING_WIDTH,
-            ob::HC_FOCUS_GAP,
-        )
-    } else if on_moon {
-        (
-            shade::FOCUS_RING_COLOR_ON_MOON.get(),
-            ring_width(),
-            ring_gap(),
+            t::HC_FOCUS_RING_COLOR,
+            t::HC_FOCUS_RING_WIDTH,
+            t::HC_FOCUS_GAP,
+            Color32::BLACK,
         )
     } else {
-        (shade::FOCUS_RING_COLOR.get(), ring_width(), ring_gap())
+        let ring = if on_moon {
+            shade::FOCUS_RING_COLOR_ON_MOON
+        } else {
+            shade::FOCUS_RING_COLOR
+        };
+        (
+            ring.get(),
+            ring_width(ctx),
+            ring_gap(ctx),
+            shade::FOCUS_GAP_COLOR.get(),
+        )
     };
     let gap_rect = rect.expand(gap);
-    let gap_color = if high {
-        Color32::BLACK
-    } else {
-        shade::FOCUS_GAP_COLOR.get()
-    };
     rim(out, ctx, gap_rect, r + gap, gap, &|_| gap_color);
     let ring_rect = rect.expand(gap + width);
     rim(out, ctx, ring_rect, r + gap + width, width, &|_| ring);
 }
 
-fn halo_reach_id() -> Id {
-    Id::unique("nightjar-halo-reach")
+/// High contrast's edge around everything that is a thing of its own, `width` wide.
+fn hc_rim(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, width: f32) {
+    rim(out, ctx, rect, r, width, &|_| t::HC_COLOR_RIM);
 }
 
-/// Runs `add` with every focus halo fading out within `reach` points of its ring: for a panel whose
-/// edge would otherwise cut the glow in a hard line.
-pub fn with_halo_reach<R>(ctx: &Context, reach: f32, add: impl FnOnce() -> R) -> R {
-    ctx.data_mut(|d| d.insert_temp(halo_reach_id(), reach));
-    let inner = add();
-    ctx.data_mut(|d| d.remove::<f32>(halo_reach_id()));
-    inner
-}
-
-/// Crisp vertical specular rim for non-HC opaque surfaces: luminous 1 px top catchlight in
-/// Night/OLED, clean mineral hairline in Day. Strictly zero blur and inside `rect`.
-fn surface_rim(
-    out: &mut Vec<Shape>,
-    ctx: &Context,
-    rect: Rect,
-    r: f32,
-    high: bool,
-    hc_width: f32,
-    crisp_control: bool,
-) {
-    if high {
-        rim(out, ctx, rect, r, hc_width, &|_| {
-            *crate::theme::OUTLINE_VARIANT
-        });
-        return;
-    }
-    if look() == Look::Day {
-        let edge = if crisp_control {
-            Color32::from_rgb(0xCA, 0xD0, 0xDC)
-        } else {
-            ob::DAY_TINT_RIM
-        };
-        rim(out, ctx, rect, r, 1.0, &|_| edge);
-        return;
-    }
-    let body = *crate::theme::OUTLINE_VARIANT;
-    let top = if crisp_control {
-        Color32::from_rgb(0x4E, 0x58, 0x72)
-    } else {
-        Color32::from_rgb(0x44, 0x4D, 0x66)
-    };
-    let grad = gradient(rect, 180.0, &[(0.0, top), (0.32, body), (1.0, body)]);
-    rim(out, ctx, rect, r, 1.0, &grad);
-}
-
-/// All desktop surfaces are opaque. No backdrop read, glow or shadow on any renderer.
+/// A material of the design, opaque on every renderer: a control is a flat fill without an edge; a
+/// panel or menu stands one step up with a hairline. High contrast is black with a strong edge.
 pub fn surface(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, material: Material) {
-    let day = look() == Look::Day;
-    let fill = if day {
-        ob::DAY_SURFACE_LOWEST
-    } else {
-        match material {
-            Material::Chrome | Material::Chip => *crate::theme::SURFACE_HIGH,
-            Material::Panel | Material::Menu => *crate::theme::SURFACE,
-        }
-    };
     let r = r.min(match material {
         Material::Chrome | Material::Chip => t::RADIUS_CONTROL,
-        Material::Panel | Material::Menu => t::RADIUS_PANEL,
+        Material::Panel => t::RADIUS_SHEET,
+        Material::Menu => t::RADIUS_GROUP,
     });
-    let high = high_contrast();
-    solid(
-        out,
-        ctx,
-        rect,
-        r,
-        if high { ob::GLASS_SOLID_FILL } else { fill },
-    );
-    let is_control = matches!(material, Material::Chrome | Material::Chip);
-    surface_rim(out, ctx, rect, r, high, 2.0, is_control);
+    if high_contrast() {
+        solid(out, ctx, rect, r, t::HC_COLOR_NIGHT);
+        hc_rim(out, ctx, rect, r, 2.0);
+        return;
+    }
+    match material {
+        Material::Chrome | Material::Chip => {
+            solid(out, ctx, rect, r, shade::TINT_CONTROL_FILL.get());
+        }
+        Material::Panel | Material::Menu => {
+            solid(out, ctx, rect, r, shade::POPOVER_FILL.get());
+            let edge = shade::POPOVER_SEPARATOR.get();
+            rim(out, ctx, rect, r, 1.0, &|_| edge);
+        }
+    }
 }
 
 pub use surface as without_backdrop;
 
-/// Where `rect` lies inside `area`, as a uv rectangle: glass samples the screen behind it.
-pub(super) fn uv_in(area: Rect, rect: Rect) -> Rect {
-    let at = |p: Pos2| {
-        pos2(
-            (p.x - area.min.x) / area.width().max(1e-3),
-            (p.y - area.min.y) / area.height().max(1e-3),
-        )
-    };
-    Rect::from_min_max(at(rect.min), at(rect.max))
-}
-
+#[cfg(test)]
 fn tinted_id() -> Id {
     Id::unique("nightjar-glass-tinted")
 }
 
-/// Notes where a see-through tint went this pass. A tint blurs nothing, so the sky's stars, which
-/// are sharp dots over its texture, would read through it as specks on a card or a button: the
-/// backdrop leaves them out there ([`tinted`]).
+/// Notes where a group went this pass, for the tests that count the cards of a page ([`tinted`]).
+#[cfg(test)]
 fn note_tint(ctx: &Context, rect: Rect) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| {
@@ -407,7 +359,8 @@ fn note_tint(ctx: &Context, rect: Rect) {
     });
 }
 
-/// Where see-through tints went this pass, so far.
+/// Where groups went this pass, so far.
+#[cfg(test)]
 pub fn tinted(ctx: &Context) -> Vec<Rect> {
     let pass = ctx.cumulative_pass_nr();
     ctx.data(|d| d.get_temp::<(u64, Vec<Rect>)>(tinted_id()))
@@ -416,23 +369,27 @@ pub fn tinted(ctx: &Context) -> Vec<Rect> {
         .unwrap_or_default()
 }
 
-/// Cards and settings groups share a neutral fill and one subdued divider.
+/// A surface on the page: a group of rows, a PC's card. The ramp's step sets it off at night; a
+/// hairline does where the step is small (by day) or its fill is the page's own (OLED black).
 pub fn group(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, fill: Color32) {
+    #[cfg(test)]
     note_tint(ctx, rect);
-    let high = high_contrast();
-    let base = if !high
-        && look() == Look::Day
-        && (fill.a() < 255 || fill == ob::DAY_SURFACE || fill == ob::DAY_SURFACE_LOW)
-    {
-        ob::DAY_SURFACE_LOWEST
-    } else if fill.a() == 255 {
+    let r = r.min(t::RADIUS_GROUP);
+    if high_contrast() {
+        solid(out, ctx, rect, r, t::HC_COLOR_NIGHT);
+        hc_rim(out, ctx, rect, r, 1.5);
+        return;
+    }
+    let base = if fill.a() == 255 {
         fill
     } else {
-        *crate::theme::SURFACE
+        shade::TINT_GROUP_FILL.get()
     };
-    let r = r.min(t::RADIUS_GROUP);
     solid(out, ctx, rect, r, base);
-    surface_rim(out, ctx, rect, r, high, 1.5, false);
+    if look() == Look::Day || base == shade::COLOR_CANVAS.get() {
+        let edge = shade::TINT_GROUP_RIM.get();
+        rim(out, ctx, rect, r, 1.0, &|_| edge);
+    }
 }
 
 pub fn control(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32) {
@@ -443,69 +400,23 @@ pub fn on_play() -> Color32 {
     *crate::theme::ON_MOON
 }
 
+/// The primary action: a flat ruby.
 pub fn play(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32) {
     let r = r.min(t::RADIUS_CONTROL);
     solid(out, ctx, rect, r, *crate::theme::MOON);
     if high_contrast() {
-        rim(out, ctx, rect, r, 1.5, &|_| ob::HC_RIM);
-    } else {
-        let bottom = if look() == Look::Day {
-            ob::DAY_PLAY_RIM_BOTTOM
-        } else {
-            ob::NIGHT_PLAY_RIM_BOTTOM
-        };
-        let bevel = gradient(
-            rect,
-            180.0,
-            &[
-                (0.0, ob::PLAY_RIM_TOP),
-                (0.32, Color32::TRANSPARENT),
-                (0.75, Color32::TRANSPARENT),
-                (1.0, bottom),
-            ],
-        );
-        rim(out, ctx, rect, r, 1.0, &bevel);
+        hc_rim(out, ctx, rect, r, 1.5);
     }
 }
 
-/// A cover's crisp 1 px hairline lip over its art (zero heavy glossy sheen).
-pub fn cover_finish(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, hover_boost: f32) {
+/// A cover's one hairline, so art as dark or as light as the page keeps its edge.
+pub fn cover_finish(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32) {
     if high_contrast() {
-        rim(out, ctx, rect, r, 1.5, &|_| ob::HC_RIM);
+        hc_rim(out, ctx, rect, r, 1.5);
         return;
     }
-    if look() == Look::Day {
-        // Keep bright/white covers grounded cleanly on the pale Alabaster Mineral canvas.
-        let top_a = (44.0 * hover_boost).min(110.0).round() as u8;
-        let bot_a = (68.0 * hover_boost).min(150.0).round() as u8;
-        let day_edge = |a: u8| {
-            let pm = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
-            Color32::from_rgba_premultiplied(pm(0x11), pm(0x13), pm(0x18), a)
-        };
-        let color = gradient(
-            rect,
-            180.0,
-            &[(0.0, day_edge(top_a)), (1.0, day_edge(bot_a))],
-        );
-        rim(out, ctx, rect, r, 1.0, &color);
-        return;
-    }
-    // Every channel, as the colour is premultiplied: restrained hairline lip only.
-    let boost = |c: Color32| {
-        let up = |v: u8| (f32::from(v) * hover_boost).min(255.0) as u8;
-        let a = up(c.a());
-        Color32::from_rgba_premultiplied(up(c.r()).min(a), up(c.g()).min(a), up(c.b()).min(a), a)
-    };
-    let color = gradient(
-        rect,
-        168.0,
-        &[
-            (0.0, boost(shade::COVER_RIM_TOP.get())),
-            (0.3, boost(shade::COVER_RIM_BOTTOM.get())),
-            (1.0, boost(shade::COVER_RIM_BOTTOM.get())),
-        ],
-    );
-    rim(out, ctx, rect, r, 1.0, &color);
+    let edge = shade::COVER_RIM.get();
+    rim(out, ctx, rect, r, 1.0, &|_| edge);
 }
 
 /// How a control or cover feels this frame: the current input and eased visual feedback.
@@ -595,12 +506,10 @@ pub fn defer(ui: &Ui, shapes: Vec<Shape>) {
     push_deferred(ui, ui.clip_rect(), shapes);
 }
 
-/// [`defer`] for what has the focus: its halo may reach past the scroll area, whose edge would cut it
+/// [`defer`] for what has the focus: its ring may reach past the scroll area, whose edge would cut it
 /// straight. A focused thing has been scrolled into view, so nothing else shows over its neighbours.
 pub fn defer_focused(ui: &Ui, shapes: Vec<Shape>) {
-    let clip = ui
-        .clip_rect()
-        .expand(t::FOCUS_HALO_BLUR + t::FOCUS_GAP + t::FOCUS_RING_WIDTH);
+    let clip = ui.clip_rect().expand(focus_reach(ui.ctx()));
     push_deferred(ui, clip, shapes);
 }
 

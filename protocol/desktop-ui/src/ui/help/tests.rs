@@ -401,10 +401,13 @@ fn the_launcher_keys_do_what_the_list_says() {
 #[test]
 fn help_is_in_the_header_and_its_links_open_the_guides_and_logs() {
     let mut page = Page::new(Vec::new());
+    page.ctx.enable_accesskit();
+    page.settle();
+    // An icon in the header, by its name.
+    let names = page.names();
     assert!(
-        page.drawn.iter().any(|t| t == tr("Help")),
-        "the header offers Help: {:?}",
-        page.drawn
+        names.iter().any(|n| n == tr("Help")),
+        "the header offers Help: {names:?}"
     );
     page.l.switch(Screen::Help);
     page.size = vec2(1280.0, 9000.0);
@@ -426,8 +429,6 @@ fn help_is_in_the_header_and_its_links_open_the_guides_and_logs() {
         .expect("the focused widget")
         .rect;
     assert!(first.top() < 140.0, "the first chip has focus: {first:?}");
-    page.ctx.enable_accesskit();
-    page.settle();
     let names = page.names();
     for name in [
         tr("Open log folder"),
@@ -459,6 +460,7 @@ fn every_problem_and_its_fix_are_on_the_page() {
     page.l.settings.language = crate::config::Language::German;
     page.l.switch(Screen::Help);
     page.size = vec2(1280.0, 9000.0);
+    page.ctx.enable_accesskit();
     page.settle();
     let names = page.names();
     for symptom in [
@@ -476,6 +478,24 @@ fn every_problem_and_its_fix_are_on_the_page() {
             assert!(names.iter().any(|n| n == tr(text)), "{text} is on the page");
         }
     }
+}
+
+/// On a phone the chips take several lines. They keep their height from frame to frame and the page starts
+/// right under them; it was pushed out of reach.
+#[test]
+fn a_phones_help_page_has_its_sections_under_the_chips() {
+    let mut page = Page::new(Vec::new());
+    page.l.switch(Screen::Help);
+    page.size = vec2(390.0, 844.0);
+    for _ in 0..12 {
+        page.settle();
+    }
+    let started = page
+        .drawn
+        .iter()
+        .filter(|t| *t == tr("Getting started"))
+        .count();
+    assert_eq!(started, 2, "the chip and its section: {:?}", page.drawn);
 }
 
 /// The page in German fits: every section heading and row label is translated.
@@ -618,7 +638,7 @@ fn the_jump_chips_keep_their_height_on_a_duo() {
         let height = |page: &Page| {
             page.ctx
                 .data(|d| d.get_temp::<f32>(Id::unique("help-chips-height")))
-                .unwrap_or(Size::CHIP.height)
+                .unwrap_or(Size::COMPACT.height)
         };
         page.settle();
         let settled = height(&page);

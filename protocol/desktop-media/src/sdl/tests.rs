@@ -16,7 +16,7 @@ fn every_file_dialog_has_its_ios_counterpart() {
         let name = body.split('(').next().unwrap_or(body);
         assert!(body.contains("cfg!(target_os = \"ios\")"), "{name}");
     }
-    assert_eq!(dialogs, 5);
+    assert_eq!(dialogs, 7);
 }
 
 #[test]

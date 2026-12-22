@@ -6,8 +6,6 @@
     <string name="radial_wheel_mouse">鼠标</string>
     <string name="radial_wheel_keyboard">键盘</string>
     <string name="radial_wheel_hud">性能层</string>
-    <string name="radial_wheel_win_key">Win 键</string>
-    <string name="radial_wheel_game_bar">Game Bar</string>
     <string name="radial_wheel_mic_mute">麦克风静音</string>
     <string name="radial_wheel_mic_unmute">取消\n静音</string>
     <string name="radial_wheel_save_clip">保存片段</string>

@@ -74,9 +74,9 @@
     <string name="stream_tile_zoom">Thu phóng</string>
     <string name="stream_tile_magnifier">Kính lúp</string>
     <string name="stream_magnifier_help">Kéo kính lúp để di chuyển và chụm hai ngón tay trên đó để thu phóng. Kéo góc dưới để đổi kích thước.</string>
-    <string name="stream_magnifier_direct">Chưa thể phóng to hình ảnh của luồng này. Bật “%1$s” trong Cài đặt, rồi bắt đầu lại luồng.</string>
-    <string name="stream_magnifier_front_buffer">Kính lúp không dùng được cùng “%1$s”. Tắt tùy chọn này trong Cài đặt, rồi bắt đầu lại luồng.</string>
-    <string name="stream_magnifier_unavailable">Thiết bị này không thể phóng to hình ảnh của luồng này.</string>
+    <string name="stream_magnifier_direct">Chưa thể phóng to hình ảnh của stream này. Bật “%1$s” trong Cài đặt, rồi bắt đầu lại stream.</string>
+    <string name="stream_magnifier_front_buffer">Kính lúp không dùng được cùng “%1$s”. Tắt tùy chọn này trong Cài đặt, rồi bắt đầu lại stream.</string>
+    <string name="stream_magnifier_unavailable">Thiết bị này không thể phóng to hình ảnh của stream này.</string>
     <string name="stream_magnifier_starting">Hình ảnh chưa sẵn sàng. Hãy thử lại sau giây lát.</string>
     <string name="stream_magnifier_no_room">Hình ảnh ở đây quá nhỏ cho kính lúp.</string>
     <string name="stream_tile_send_clipboard">Gửi bảng nhớ tạm</string>

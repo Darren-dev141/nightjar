@@ -26,7 +26,7 @@
         <item>繼續上次的遊戲</item>
         <item>選定的遊戲</item>
     </string-array>
-    <string name="summary_pace_calibration_row">量測並儲存適合您網路的最快安全 PyroWave 封包傳輸節奏（適合 USB 乙太網路擴充座）。需時 1-3 分鐘。</string>
+    <string name="summary_pace_calibration_row">量測並儲存適合你網路的最快安全 PyroWave 封包傳輸節奏（適合 USB 乙太網路擴充座）。需時 1-3 分鐘。</string>
     <string name="summary_network_tests">測試與電腦之間的網路延遲、抖動、封包遺失與下載速度。</string>
     <string name="settings_category_touch_mouse">觸控與滑鼠</string>
     <string name="settings_category_connection">連線</string>

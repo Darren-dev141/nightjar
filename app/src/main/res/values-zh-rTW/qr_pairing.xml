@@ -12,6 +12,6 @@
     <string name="qr_scan_help">將相機對準電腦「裝置」頁面上的 QR 碼。</string>
     <string name="qr_scan_not_pairing">此 QR 碼不是電腦的配對碼。</string>
     <string name="qr_scan_camera_failed">相機無法啟動。請改為輸入電腦的位址。</string>
-    <string name="pair_qr_cert_mismatch">此電腦的憑證與 QR 碼不符，因此 Nightjar 未進行配對。請只掃描您自己電腦上顯示的代碼。</string>
+    <string name="pair_qr_cert_mismatch">此電腦的憑證與 QR 碼不符，因此 Nightjar 未進行配對。請只掃描你自己電腦上顯示的代碼。</string>
     <string name="pair_qr_incorrect_pin">電腦拒絕了這個 QR 碼。每個 QR 碼只能使用一次，有效期為 3 分鐘：請在電腦上顯示新的 QR 碼，然後重新掃描。</string>
 </resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One of two choices inside a track. -->
+<com.google.android.material.button.MaterialButton xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" style="@style/Widget.Material3.Button"
+    android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/work_track_segment" app:backgroundTint="@null"
+    app:rippleColor="@null" android:stateListAnimator="@null" android:insetTop="0dp" android:insetBottom="0dp"
+    android:minWidth="@dimen/touch_target" android:minHeight="@dimen/touch_target" android:paddingStart="@dimen/nj_space_m" android:paddingLeft="@dimen/nj_space_m" android:paddingEnd="@dimen/nj_space_m" android:paddingRight="@dimen/nj_space_m"
+    android:paddingTop="0dp" android:paddingBottom="0dp" android:maxLines="2" android:textAppearance="@style/TextAppearance.Nightjar.Label" android:textColor="@color/work_segment_text" />

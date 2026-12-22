@@ -6,7 +6,11 @@ use std::sync::mpsc::channel;
 use std::time::Instant;
 
 use nightjar_core::http::native_api::session::{ActionId, Session};
-use nightjar_core::http::{App, InfoPath, PcPower, ServerInfo, StreamMove, certificate_sha256};
+use nightjar_core::http::{
+    App, ClientIdentity, InfoPath, InternetPlay, PcPower, ServerInfo, StreamMove,
+    certificate_sha256,
+};
+use nightjar_core::internet;
 
 use super::{
     ANOTHER_PC_ANSWERS, Art, Hosts, Lane, MDNS_SERVICE, NativeRead, PcJob, PcPowerStep,
@@ -16,9 +20,9 @@ use crate::config::HostRecord;
 
 use super::host::Target;
 use nightjar_core::hosts::manager::LinkAddOutcome;
-use nightjar_core::hosts::poll::{PollIpError, PollIpSuccess, try_poll_ip};
+use nightjar_core::hosts::poll::{PollCancel, PollIpError, PollIpSuccess, try_poll_ip};
 use nightjar_core::hosts::siblings::{Service, same_address};
-use nightjar_policy::hosts::{CandidateSlot, ProbeCandidate};
+use nightjar_policy::hosts::{CandidateSlot, HostReachState, ProbeCandidate, path_plan};
 
 /// The worker cannot know a new sighting's server ID before serverinfo. Keep
 /// potential owners until then, and compare only the relevant group on return.
@@ -437,9 +441,7 @@ pub enum Event {
         app: i32,
         version: String,
         image: Option<egui::ColorImage>,
-        ambient: Option<egui::ColorImage>,
-        /// Worker-computed `HERO_SIZE` thumbnail & blurred hero wash so the UI thread never clones
-        /// or blurs the cover on registration.
+        /// What a stage and an app's card draw beside it, made on the worker.
         prepared: Option<crate::ambient::PreparedCover>,
         /// The pixels per point `image` was made smaller for, None when it is at its own size.
         sized: Option<f32>,
@@ -472,6 +474,8 @@ pub enum Event {
         app: i32,
         version: String,
         image: Option<egui::ColorImage>,
+        /// What a stage draws beside it, made on the worker.
+        prepared: Option<crate::ambient::PreparedCover>,
     },
     /// Wide hero key art was not on disk while the PC was away; clear loading without a retry penalty.
     HeroArtAway {
@@ -1167,7 +1171,11 @@ impl Hosts {
         let announced = host.announced.clone();
         let strangers = Arc::clone(&host.strangers);
         let likely_online = host.reach == Reach::Online;
-        let away = host.reach == Reach::Offline;
+        let state = match host.reach {
+            Reach::Online => HostReachState::Online,
+            Reach::Offline => HostReachState::Offline,
+            Reach::Unknown => HostReachState::Unknown,
+        };
         let mut selected = self.selection(self.get(id), record.server_id());
         let blocked: Vec<_> = selected.peers.iter().filter_map(Target::primary).collect();
         let manual = record.manual;
@@ -1177,6 +1185,46 @@ impl Hosts {
         let poll = move || {
             let internet_enabled = !lan_only && internet_enabled_for(&record);
             let mut failure = PollFailure::default();
+            let reply = internet_reply(&record)
+                .filter(|_| internet_enabled && record.pinned_address.is_none());
+            let plan = path_plan(
+                state,
+                0,
+                nightjar_policy::hosts::is_tunnel_address(&record.address),
+                || super::away::whereabouts(&record, &super::wake_relay::own_subnets()),
+            );
+            let answered = |(address, (info, path)): (String, (ServerInfo, InfoPath))| {
+                Some(Event::Info {
+                    id,
+                    seq,
+                    address,
+                    path,
+                    result: Ok(Box::new(info)),
+                })
+            };
+            let through_the_path = |reply: &InternetPlay, tried| {
+                poll_through_the_path(&identity, &record, reply, tried, &internet_polls)
+            };
+            let mut path_silent = false;
+            if let Some(reply) = &reply {
+                if plan.beside {
+                    internet::start_beside(&record.unique_id, reply, &internet_polls);
+                }
+                // It came through since the last poll, whose addresses were all silent.
+                if !likely_online && internet::came_through_beside(&record.unique_id) {
+                    match through_the_path(reply, internet::Tried::default()) {
+                        Ok(answer) => return answered(answer),
+                        Err(fail) => {
+                            path_silent = true;
+                            failure.another_pc |= fail.another_pc;
+                        }
+                    }
+                }
+            }
+            if !lan_only && reply.is_none() {
+                // Switched off for this PC, or one address chosen, since the path started.
+                internet::end_beside(&record.unique_id);
+            }
             let mut addresses = if lan_only {
                 lan_check_addresses(&record, &announced)
             } else {
@@ -1228,14 +1276,10 @@ impl Hosts {
                         Err(e) => Err(e),
                     }
                 }) {
-                    Ok((address, (info, path))) => {
-                        return Some(Event::Info {
-                            id,
-                            seq,
-                            address,
-                            path,
-                            result: Ok(Box::new(info)),
-                        });
+                    Ok((address, answer)) => {
+                        // Whatever still looks for the PC over the internet can end.
+                        internet::end_beside(&record.unique_id);
+                        return answered((address, answer));
                     }
                     Err((failed_addresses, errors)) => {
                         for error in errors {
@@ -1247,52 +1291,31 @@ impl Hosts {
             if lan_only {
                 return Some(Event::LanMiss { id, seq });
             }
-            // Every direct path failed: a punched one, where the PC gave this device its key, once
-            // the PC reads as away (`punches_now`), or while its stored address is a tunnel or a
-            // tunnel is already active/punching (for example right after redeeming a punched invite).
-            let punch = punches_now(away, || {
-                should_punch_for_tunnel(&record.address, || {
-                    nightjar_core::internet::active(&record.unique_id)
-                })
-            });
-            if internet_enabled
-                && record.pinned_address.is_none()
-                && punch
-                && let Some(reply) = internet_reply(&record)
-            {
+            // Every direct path failed. The punched one is waited for once the PC reads as away, or
+            // where somebody already does (right after redeeming a punched invite). Until then it
+            // only says how it stands, and answers if it came through during this poll.
+            if let Some(reply) = &reply {
                 let asked = |address: String| tried.contains(&address);
-                let tried = nightjar_core::internet::Tried {
+                let tried = internet::Tried {
                     lan: asked(record.address.clone()),
                     ipv6: reply.ipv6.iter().any(|ip| asked(ip.to_string())),
                     mapped: reply.external_ipv4.is_some_and(|ip| asked(ip.to_string())),
                 };
-                let punched = nightjar_core::internet::punch_for_poll(
-                    &record.unique_id,
-                    &reply,
-                    tried,
-                    Some(&internet_polls),
-                )
-                .and_then(|at| {
-                    let address = at.ip().to_string();
-                    client_for(&identity, &record, &address)
-                        .and_then(|c| c.server_info_polled(true).map_err(|e| poll_error(&e)))
-                        .map(|info| (address, info))
-                        .map_err(|e| {
-                            failure.another_pc |= e == ANOTHER_PC_ANSWERS;
-                            nightjar_core::internet::unreachable(&reply, tried, Some(e))
-                        })
-                });
-                match punched {
-                    Ok((address, (info, path))) => {
-                        return Some(Event::Info {
-                            id,
-                            seq,
-                            address,
-                            path,
-                            result: Ok(Box::new(info)),
-                        });
+                let uid = &record.unique_id;
+                if !path_silent
+                    && (plan.waits
+                        || internet::waited_for(uid)
+                        || internet::connected(uid).is_some())
+                {
+                    match through_the_path(reply, tried) {
+                        Ok(answer) => return answered(answer),
+                        Err(fail) => {
+                            failure.another_pc |= fail.another_pc;
+                            failure.failed(fail.words);
+                        }
                     }
-                    Err(words) => failure.failed(words),
+                } else {
+                    failure.failed(internet::unreachable(reply, tried, internet::so_far(uid)));
                 }
             }
             Some(Event::Info {
@@ -1337,13 +1360,12 @@ impl Hosts {
         }
     }
 
-    /// A new renderer (Linux's switch to the GPU renderer): the covers and ambients went with the
-    /// old one and load again from the art cache as they are asked for ([`Self::request_art`]).
+    /// A new renderer (Linux's switch to the GPU renderer): the covers went with the old
+    /// one and load again from the art cache as they are asked for ([`Self::request_art`]).
     pub fn renderer_changed(&mut self) {
         for host in &mut self.list {
             Arc::make_mut(&mut host.art).retain(|_, art| !matches!(art, Art::Ready(_)));
             Arc::make_mut(&mut host.hero_art).retain(|_, art| !matches!(art, Art::Ready(_)));
-            Arc::make_mut(&mut host.ambient).clear();
             Arc::make_mut(&mut host.art_sized).clear();
         }
         self.art_used.clear();
@@ -1362,10 +1384,6 @@ impl Hosts {
                     [30, 40],
                     egui::Color32::from_rgb(20, 200, 20),
                 )),
-                ambient: Some(egui::ColorImage::filled(
-                    [16, 16],
-                    egui::Color32::from_rgb(10, 40, 20),
-                )),
                 prepared: None,
                 sized: Some(1.0),
             })
@@ -1379,19 +1397,36 @@ impl Hosts {
     }
 }
 
-/// Whether a poll whose direct paths failed tries the punched path now.
-pub(super) fn punches_now(away: bool, tunnel_up: impl FnOnce() -> bool) -> bool {
-    if away {
-        nightjar_policy::hosts::punches_now(false, true, false)
-    } else {
-        nightjar_policy::hosts::punches_now(false, false, tunnel_up())
-    }
+/// Why the punched path gave no answer.
+struct PathSilent {
+    another_pc: bool,
+    words: String,
 }
 
-/// Whether the host's active address or in-flight tunnel requires punching immediately even before
-/// the host has transitioned to `Reach::Offline`.
-pub(super) fn should_punch_for_tunnel(address: &str, tunnel_active: impl FnOnce() -> bool) -> bool {
-    nightjar_policy::hosts::is_tunnel_address(address) || tunnel_active()
+/// Asks the PC through the punched path, waiting for it where it is not through yet: this device's
+/// end of it, and the PC's answer there.
+fn poll_through_the_path(
+    identity: &Arc<ClientIdentity>,
+    record: &HostRecord,
+    reply: &InternetPlay,
+    tried: internet::Tried,
+    polls: &PollCancel,
+) -> Result<(String, (ServerInfo, InfoPath)), PathSilent> {
+    let at = internet::punch_for_poll(&record.unique_id, reply, tried, Some(polls));
+    let address = at
+        .map_err(|words| PathSilent {
+            another_pc: false,
+            words,
+        })?
+        .ip()
+        .to_string();
+    client_for(identity, record, &address)
+        .and_then(|c| c.server_info_polled(true).map_err(|e| poll_error(&e)))
+        .map(|answer| (address, answer))
+        .map_err(|e| PathSilent {
+            another_pc: e == ANOTHER_PC_ANSWERS,
+            words: internet::unreachable(reply, tried, Some(e)),
+        })
 }
 
 /// Who answered instead of the saved PC. Its certificate is all a paired PC's check learns, so

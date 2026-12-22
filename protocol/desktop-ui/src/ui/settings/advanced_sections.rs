@@ -113,6 +113,25 @@ pub(super) fn draw_advanced_sections(
     // Desktop-only MCP computer-use safety controls, disabled by default and never overridable
     // per PC, game, or profile.
     if !layered {
+        rows.group(en("AI troubleshooting"));
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["mcp_troubleshooting_enabled"],
+            en("Let an AI assistant find stream problems"),
+            en(
+                "An assistant on this device may ask to read stream measurements, settings, and the log, with the names and addresses Nightjar knows removed. You allow each access for one hour, and settings change only when you apply a suggestion. Off by default.",
+            ),
+            |ui, s| toggle(ui, &mut s.mcp_troubleshooting_enabled),
+        );
+        let drew_assist_toggle = rows
+            .drawn
+            .iter()
+            .any(|(key, _)| *key == "mcp_troubleshooting_enabled");
+        if s.mcp_troubleshooting_enabled && drew_assist_toggle {
+            super::assist_card::draw(ui, ctx.assist, ctx.mcp_bridge_status, commands);
+        }
         rows.group(en("MCP Computer Use"));
         if s.mcp_computer_use_enabled {
             rows.note(
@@ -478,7 +497,7 @@ pub(super) fn draw_advanced_sections(
 }
 
 /// Renders the MCP Setup Card directly under "Enable MCP computer use" when enabled:
-/// real runtime bridge status badge (Ready, Failed with actual error + Retry, or Stopped),
+/// the bridge's real state (Ready, Failed with the actual error + Retry, or Stopped),
 /// safe read-only JSON snippet, and 1-click Copy MCP config button.
 fn draw_mcp_setup_card(
     ui: &mut Ui,
@@ -486,13 +505,6 @@ fn draw_mcp_setup_card(
     toast: &mut Option<String>,
     commands: &mut Vec<Command>,
 ) {
-    let hc = high_contrast();
-    let fill = if hc { Color32::BLACK } else { *SURFACE_LOW };
-    let stroke = if hc {
-        Stroke::new(1.5, *ON_SURFACE)
-    } else {
-        Stroke::new(1.0, *OUTLINE_VARIANT)
-    };
     let (badge_color, badge_label, show_retry, error_detail) = match status {
         McpBridgeStatus::Ready => (*OK, tr(en("MCP bridge ready")), false, None),
         McpBridgeStatus::Failed(err) => (
@@ -503,73 +515,41 @@ fn draw_mcp_setup_card(
         ),
         McpBridgeStatus::Stopped => (*WARN, tr(en("MCP bridge not running")), true, None),
     };
-    ui.add_space(space::XS);
-    Frame::new()
-        .fill(fill)
-        .stroke(stroke)
-        .corner_radius(CornerRadius::same(radius::CONTROL))
-        .inner_margin(Margin::symmetric(14, 12))
-        .show(ui, |ui| {
-            ui.set_width((ui.available_width()).max(180.0));
-            ui.horizontal_wrapped(|ui| {
-                // Status badge pill reflecting actual bridge startup state.
-                let badge_fill = if hc {
-                    Color32::BLACK
-                } else {
-                    badge_color.gamma_multiply(0.16)
-                };
-                let badge_stroke = Stroke::new(1.0, badge_color);
-                Frame::new()
-                    .fill(badge_fill)
-                    .stroke(badge_stroke)
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(8, 3))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.0;
-                            let (dot_rect, _) =
-                                ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
-                            ui.painter()
-                                .circle_filled(dot_rect.center(), 3.5, badge_color);
-                            ui.label(
-                                RichText::new(badge_label)
-                                    .font(semibold(text::CAPTION))
-                                    .color(if hc { *ON_SURFACE } else { badge_color }),
-                            );
-                        });
-                    });
-                ui.add_space(space::S);
+    group_row(ui, |ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            // The bridge's own state, as it started or did not.
+            ui.horizontal(|ui| {
+                let (dot, _) = ui.allocate_exact_size(vec2(8.0, 20.0), Sense::hover());
+                ui.painter().circle_filled(dot.center(), 4.0, badge_color);
                 ui.label(
-                    RichText::new(tr(en("Paste into your MCP client’s server settings.")))
-                        .font(regular(text::CAPTION))
-                        .color(*ON_SURFACE_VARIANT),
+                    RichText::new(badge_label)
+                        .font(semibold(text::BODY))
+                        .color(ON_SURFACE),
                 );
             });
             if let Some(err) = error_detail {
-                ui.add_space(space::XS);
                 ui.label(
                     RichText::new(err)
-                        .font(regular(text::CAPTION))
-                        .color(if hc { *ON_SURFACE } else { *ERROR }),
+                        .font(regular(text::LABEL))
+                        .color(ON_SURFACE),
                 );
             }
+            ui.label(
+                RichText::new(tr(en("Paste into your MCP client’s server settings.")))
+                    .font(regular(text::LABEL))
+                    .color(ON_SURFACE_VARIANT),
+            );
             ui.add_space(space::S);
-            Frame::new()
-                .fill(if hc { Color32::BLACK } else { *SURFACE })
-                .stroke(Stroke::new(1.0, *OUTLINE_VARIANT))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(10, 8))
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(MCP_CLIENT_CONFIG_JSON)
-                                .monospace()
-                                .size(text::CAPTION)
-                                .color(*ON_SURFACE),
-                        )
-                        .wrap(),
-                    );
-                });
+            ui.add(
+                egui::Label::new(
+                    RichText::new(MCP_CLIENT_CONFIG_JSON)
+                        .monospace()
+                        .size(text::LABEL)
+                        .color(ON_SURFACE_VARIANT),
+                )
+                .wrap(),
+            );
             ui.add_space(space::S);
             ui.horizontal(|ui| {
                 let copy = quiet_button(ui, en("Copy MCP config"));
@@ -590,7 +570,7 @@ fn draw_mcp_setup_card(
                 }
             });
         });
-    ui.add_space(space::XS);
+    });
 }
 
 #[cfg(test)]

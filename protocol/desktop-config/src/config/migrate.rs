@@ -125,6 +125,24 @@ fn lowest_latency_unexplained(values: &serde_json::Map<String, serde_json::Value
         && text("simple_smoothness").is_none_or(|smoothness| smoothness == "auto")
 }
 
+/// Brings a settings file another version may have written onto what this one saves, as a load does.
+pub(super) fn tidy_settings(saved: &mut serde_json::Value) {
+    if let Some(values) = saved.as_object_mut() {
+        migrate_raw_settings(values);
+        normalize_values(values);
+    }
+}
+
+/// The same for a layer of settings: a profile's, a PC's or a game's.
+pub(super) fn tidy_layer(saved: &mut serde_json::Value) {
+    if let Some(values) = saved.as_object_mut() {
+        fold_sharp_color(values);
+        fold_lower_bitrate(values);
+        drop_retired_keys(values);
+        normalize_values(values);
+    }
+}
+
 /// Folds the retired `experimental_packed_444` key into `prefer_yuv444` (either key true -> true).
 pub(super) fn fold_sharp_color(values: &mut serde_json::Map<String, serde_json::Value>) {
     if let Some(packed) = values

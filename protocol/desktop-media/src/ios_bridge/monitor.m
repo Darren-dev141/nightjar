@@ -58,13 +58,26 @@ typedef void (*NJMonitorTick)(void *context);
 @end
 
 // Pictures handed to the monitor that it has not shown yet. An object of its own, so a late answer
-// for a window that is gone does not count for the next one.
+// for a window that is gone does not count for the next one. Each picture on its way holds it, so as
+// many are alive as layers whose pictures the system has not let go, with the one in use.
+static _Atomic uint32_t g_queues = 0;
+
 @interface NJMonitorQueue : NSObject {
 @public
     _Atomic uint32_t waiting;
 }
 @end
 @implementation NJMonitorQueue
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        atomic_fetch_add(&g_queues, 1);
+    }
+    return self;
+}
+- (void)dealloc {
+    atomic_fetch_sub(&g_queues, 1);
+}
 @end
 
 static NJMonitorTick g_tick = NULL;
@@ -272,16 +285,18 @@ bool nj_ios_monitor_show(void) {
 }
 
 // Gives the window a new layer. One whose pictures the monitor keeps, asleep, has none left, and
-// nextDrawable would wait up to a second for it on the main thread.
-void nj_ios_monitor_renew(void) {
+// nextDrawable would wait up to a second for it on the main thread. False while the system still keeps
+// pictures of `most` layers, this one among them: another would only take more memory.
+bool nj_ios_monitor_renew(uint32_t most) {
     @autoreleasepool {
         UIScreen *screen = g_window.windowScene.screen;
-        if (!screen) {
-            return;
+        if (!screen || atomic_load(&g_queues) >= most) {
+            return false;
         }
         g_window.rootViewController = [NJMonitorController new];
         [g_window layoutIfNeeded];
         nj_monitor_fit(screen);
+        return true;
     }
 }
 

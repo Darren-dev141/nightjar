@@ -23,4 +23,23 @@
     <item name="cover_bound_tuple" type="id" />
     <item name="glass_filter_popover_overlay" type="id" />
     <item name="glass_filter_popover_card" type="id" />
+    <!-- Home's stage, its More button and the button for Home's view, which only code creates. -->
+    <item name="page_title" type="id" />
+    <item name="page_count" type="id" />
+    <item name="page_name" type="id" />
+    <item name="home_stage" type="id" />
+    <item name="hero_more" type="id" />
+    <item name="console_view" type="id" />
+    <!-- A game's page: the stage's quiet actions and the rows under it, which only code creates. -->
+    <item name="detail_check" type="id" />
+    <item name="detail_update" type="id" />
+    <item name="detail_copy_link" type="id" />
+    <item name="detail_favourite" type="id" />
+    <item name="detail_options" type="id" />
+    <item name="detail_end" type="id" />
+    <item name="detail_profile" type="id" />
+    <item name="detail_controller" type="id" />
+    <item name="detail_profile_choose" type="id" />
+    <item name="detail_quit_on_leave" type="id" />
+    <item name="detail_hide" type="id" />
 </resources>

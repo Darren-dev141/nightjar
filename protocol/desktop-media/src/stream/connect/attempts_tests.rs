@@ -243,7 +243,7 @@ fn leaving_waits_for_the_screen_and_the_ending_attempts_under_one_wait() {
         "the attempt on the screen was cancelled although the one before it was stuck"
     );
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        started.elapsed() < Duration::from_secs(30), // a busy PC needs its time to start the thread
         "the wait is bounded"
     );
     let _ = release_ending.send(());

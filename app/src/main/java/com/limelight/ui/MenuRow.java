@@ -14,15 +14,20 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 
-/** A status row in a stream menu group: its name at the start, its value in the quiet colour at the end, a chevron after it. */
+/**
+ * A row of the Control Center, and of a failed start's page: its name at the start, its value in the quiet colour at the end, and after
+ * it a chevron where it leads somewhere, or a check on the chosen one of several.
+ */
 public final class MenuRow extends MaterialButton {
     private final Drawable chevron;
     private final TextPaint valuePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final int chevronSize;
     private final int gap;
+    /** From the row's edges to its name and to its chevron. */
+    private int insetStart, insetEnd;
     private CharSequence value;
-    private final Paint capPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final android.graphics.RectF capBox = new android.graphics.RectF();
+    private final KeyCap key;
+    private Drawable mark;
     private String hotkey;
     private boolean capShown;
 
@@ -37,10 +42,7 @@ public final class MenuRow extends MaterialButton {
         android.content.res.Resources res = context.getResources();
         boolean tv = ControlCenterCards.television(context);
         setAllCaps(false);
-        setTextAppearance(context, R.style.TextAppearance_Nightjar_Label);
-        if (!tv) {
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        }
+        setTextAppearance(context, R.style.TextAppearance_Nightjar_RowName);
         setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0));
         setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         setSingleLine(false);
@@ -52,16 +54,17 @@ public final class MenuRow extends MaterialButton {
         setMinHeight(height);
         setMinimumHeight(height);
         gap = Math.round(res.getDisplayMetrics().density * 8);
+        insetStart = insetEnd = gap;
         chevronSize = Math.round(res.getDisplayMetrics().density * 18);
-        setPaddingRelative(gap * 2, gap / 2, gap * 2 + chevronSize, gap / 2);
+        setPaddingRelative(insetStart, gap / 2, baseEndPadding(), gap / 2);
         setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.ROW, res.getDimension(R.dimen.nj_radius_control)));
         chevron = AppCompatResources.getDrawable(context, R.drawable.settings_chevron);
-        valuePaint.setTextSize(tv ? res.getDimension(R.dimen.stream_menu_row_value)
-                : android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f, res.getDisplayMetrics()));
+        valuePaint.setTextSize(res.getDimension(R.dimen.nj_type_sub_size));
         valuePaint.setColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
-        valuePaint.setTypeface(getTypeface());
-        capPaint.setTextSize(res.getDimension(R.dimen.stream_tile_cap_text));
-        capPaint.setFakeBoldText(true);
+        valuePaint.setTypeface(AppTheme.face(context));
+        valuePaint.setFontFeatureSettings("tnum");
+        key = new KeyCap(context);
+        mark = chevron;
     }
 
     /**
@@ -78,13 +81,35 @@ public final class MenuRow extends MaterialButton {
         requestLayout();
     }
 
+    /** A row on a surface of its own stands further in than one straight on a panel. */
+    void setInsets(int start, int end) {
+        if (insetStart == start && insetEnd == end) return;
+        insetStart = start;
+        insetEnd = end;
+        setPaddingRelative(insetStart, getPaddingTop(), baseEndPadding(), getPaddingBottom());
+        requestLayout();
+        invalidate();
+    }
+
+    /** One of several to choose from: a check stands on the chosen one, which is announced as selected. */
+    void setChoice(boolean chosen) {
+        mark = chosen ? AppCompatResources.getDrawable(getContext(), R.drawable.ic_check).mutate() : null;
+        if (mark != null) {
+            mark.setTint(androidx.core.content.ContextCompat.getColor(getContext(),
+                    AppTheme.isHighContrast(getContext()) ? R.color.nj_hc_color_moon : R.color.nj_color_moon_ink));
+        }
+        androidx.core.view.ViewCompat.setStateDescription(this, getContext().getString(chosen
+                ? R.string.stream_choice_selected : R.string.stream_choice_not_selected));
+        invalidate();
+    }
+
     void setCapShown(boolean shown) {
         if (capShown == shown) return;
         setHotkey(hotkey, shown);
     }
 
     private int baseEndPadding() {
-        return gap * 2 + chevronSize + (capShown() ? Math.round(capWidth()) + gap : 0);
+        return insetEnd + gap + chevronSize + (capShown() ? Math.round(capWidth()) + gap : 0);
     }
 
     String hotkey() {
@@ -96,9 +121,7 @@ public final class MenuRow extends MaterialButton {
     }
 
     private float capWidth() {
-        if (!capShown()) return 0;
-        float text = capPaint.measureText(hotkey);
-        return Math.max(text + capPaint.getTextSize() * 0.8f, capPaint.getTextSize() * 1.6f);
+        return capShown() ? key.width(hotkey) : 0;
     }
 
     /** Its name over a quieter line, for a value too long to stand beside the name. */
@@ -111,7 +134,7 @@ public final class MenuRow extends MaterialButton {
         text.setSpan(new android.text.style.ForegroundColorSpan(valuePaint.getColor()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         setSingleLine(false);
         setMaxLines(2);
-        setPaddingRelative(gap * 2, gap, gap * 2 + chevronSize, gap);
+        setPaddingRelative(insetStart, gap, baseEndPadding(), gap);
         setText(text);
         value = null;
         setContentDescription(label + ", " + detail);
@@ -152,26 +175,18 @@ public final class MenuRow extends MaterialButton {
         super.onDraw(canvas);
         boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
         int top = (getHeight() - chevronSize) / 2;
-        int inset = gap;
+        int inset = insetEnd;
         int chevronLeft = rtl ? inset : getWidth() - inset - chevronSize;
-        chevron.setAutoMirrored(true);
-        androidx.core.graphics.drawable.DrawableCompat.setLayoutDirection(chevron, getLayoutDirection());
-        chevron.setBounds(chevronLeft, top, chevronLeft + chevronSize, top + chevronSize);
-        chevron.draw(canvas);
+        if (mark != null) {
+            mark.setAutoMirrored(mark == chevron);
+            androidx.core.graphics.drawable.DrawableCompat.setLayoutDirection(mark, getLayoutDirection());
+            mark.setBounds(chevronLeft, top, chevronLeft + chevronSize, top + chevronSize);
+            mark.draw(canvas);
+        }
         float cap = capWidth();
         if (cap > 0) {
-            float density = getResources().getDisplayMetrics().density;
-            float h = capPaint.getTextSize() * 1.45f;
             float left = rtl ? inset + chevronSize + gap : getWidth() - inset - chevronSize - gap - cap;
-            capBox.set(left, (getHeight() - h) / 2, left + cap, (getHeight() + h) / 2);
-            capPaint.setColor(getCurrentTextColor());
-            capPaint.setStyle(Paint.Style.STROKE);
-            capPaint.setStrokeWidth(density);
-            canvas.drawRoundRect(capBox, 3 * density, 3 * density, capPaint);
-            capPaint.setStyle(Paint.Style.FILL);
-            float text = capPaint.measureText(hotkey);
-            Paint.FontMetrics capMetrics = capPaint.getFontMetrics();
-            canvas.drawText(hotkey, capBox.centerX() - text / 2, capBox.centerY() - (capMetrics.ascent + capMetrics.descent) / 2, capPaint);
+            key.draw(canvas, hotkey, left + cap / 2f, getHeight() / 2f, 255);
             cap += gap;
         }
         if (value == null || value.length() == 0) return;

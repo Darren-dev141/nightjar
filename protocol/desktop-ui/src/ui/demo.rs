@@ -74,7 +74,8 @@ pub(crate) const COVERS: [&[u8]; 36] = covers!(
 const RUNNING: usize = 1;
 /// What Continue holds, as in the design's Home: a game's place and the days since it was played.
 const RECENTS: [(usize, u64); 3] = [(2, 1), (8, 3), (3, 8)];
-const PLAYED_GAME: u32 = 1002;
+/// The first of [`RECENTS`]: what Home continues when nothing runs, and whose page the demo opens.
+pub(super) const PLAYED_GAME: u32 = 1002;
 const FIRST_APP: u32 = 1000;
 const PROFILE: u64 = 1;
 pub const PAD: &str = "054c:0ce6";
@@ -218,7 +219,7 @@ pub fn fill(hosts: &mut Hosts, launcher: &mut Launcher, ctx: &egui::Context) {
     launcher.go(Screen::Home);
 }
 
-/// The demo covers and their ambients on the library PC: at the start, and again on a new renderer
+/// The demo covers on the library PC: at the start, and again on a new renderer
 /// (Linux's switch to the GPU renderer), as the art cache does for a real PC.
 pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
     let pc = &mut hosts.list[0];
@@ -232,13 +233,6 @@ pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
             [image.width() as usize, image.height() as usize],
             &image,
         );
-        let ambient = crate::ambient::bake(&image);
-        Arc::make_mut(&mut pc.ambient_glow).insert(app, crate::ambient::glow_of(&ambient));
-        let ambient_tex = ctx.load_texture(
-            format!("demo-ambient-{n}"),
-            ambient,
-            egui::TextureOptions::LINEAR,
-        );
         let art_tex = ctx.load_texture(
             format!("demo-cover-{n}"),
             image.clone(),
@@ -247,13 +241,14 @@ pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
         let hero_img = hero_art::flagship_hero(n)
             .cloned()
             .unwrap_or_else(|| synthesize_hero_banner(&image));
+        let hero_soft = crate::ambient::PreparedCover::from_wide(&hero_img);
         let hero_tex = ctx.load_texture(
             format!("demo-hero-{n}"),
             hero_img,
             egui::TextureOptions::LINEAR,
         );
-        crate::ambient::register_cover(ctx, Some(art_tex.id()), Some(ambient_tex.id()), &image);
-        Arc::make_mut(&mut pc.ambient).insert(app, ambient_tex);
+        crate::ambient::register_cover(ctx, art_tex.id(), &image);
+        crate::ambient::register_prepared(ctx, hero_tex.id(), hero_soft);
         Arc::make_mut(&mut pc.art).insert(app, Art::Ready(art_tex));
         Arc::make_mut(&mut pc.hero_art).insert(app, Art::Ready(hero_tex));
     }

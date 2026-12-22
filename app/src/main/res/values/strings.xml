@@ -460,6 +460,7 @@
     <string name="toast_reset_settings">Settings reset to defaults</string>
     <string name="addpc_button">Add</string>
     <string name="title_about">About</string>
+    <!-- A chip on a cover 80dp wide on a TV: its words have 55dp at 10sp, about 11 letters. Longer names stay in the other texts. -->
     <string name="role_view_only">View only</string>
     <string name="role_input_only">Input only</string>
     <string name="stream_monitor_title">Remote Monitor</string>
@@ -563,7 +564,7 @@
     <string name="game_info_story">Story</string>
     <string name="game_info_extras">Story + extras</string>
     <string name="game_info_everything">Everything</string>
-    <string name="game_info_hours">%1$s h</string>
+    <string name="game_info_hours">%1$s h</string>
     <string name="game_info_genre">Genre</string>
     <string name="game_info_any_genre">Any genre</string>
     <string name="game_info_length">Length</string>
@@ -807,9 +808,9 @@
     <string name="ws_files_read_only">read-only</string>
     <string name="ws_files_read_write">read/write</string>
     <string name="ws_files_no_shares">No shared folders loaded. Refresh shares to browse approved folders.</string>
-    <string name="ws_files_no_grant">The files grant is required before shared folders can be listed.</string>
-    <string name="ws_files_read_denied">Files read access is not granted on the host.</string>
-    <string name="ws_files_write_denied">Files write access is not granted on the host.</string>
+    <string name="ws_files_no_grant">“Read files” must be on for this device to browse shared folders.</string>
+    <string name="ws_files_read_denied">“Read files” is off for this device on the PC.</string>
+    <string name="ws_files_write_denied">“Write files” is off for this device on the PC.</string>
     <string name="ws_files_empty">This folder is empty or still loading.</string>
     <string name="ws_files_no_downloads">This host does not advertise shared-folder downloads.</string>
     <string name="ws_files_picker_unavailable">The document picker is unavailable in this window.</string>
@@ -819,9 +820,9 @@
     <string name="ws_presentation_unavailable">Full desktop presentation is not advertised by this host.</string>
     <string name="ws_presentation_hint">Switch between approved application windows and the full desktop.</string>
     <string name="ws_microphone_unavailable">Isolated microphone capture is not advertised by this host; playback remains available.</string>
-    <string name="ws_microphone_permission">Microphone permission is required before this grant can capture audio.</string>
-    <string name="ws_microphone_ready">Microphone ready; audio is forwarded only while the toggle and grant are live.</string>
-    <string name="ws_microphone_not_granted">The host has not granted the Microphone peripheral class.</string>
+    <string name="ws_microphone_permission">Allow microphone access on this device so its sound can be sent.</string>
+    <string name="ws_microphone_ready">Microphone ready. Sound is sent only while this switch and “Microphone” on the PC are on.</string>
+    <string name="ws_microphone_not_granted">“Microphone” is off for this device on the PC.</string>
     <string name="ws_confirm_desktop_title">Switch to full desktop?</string>
     <string name="ws_confirm_desktop_disconnect">Disconnect viewers</string>
     <string name="ws_files_preparing">Preparing %1$s…</string>
@@ -844,17 +845,14 @@
     <string name="ws_err_download_metadata_missing">The host did not return download metadata for this file.</string>
     <string name="ws_err_download_save_failed">Could not save the downloaded file.</string>
     <string name="ws_err_files_download_not_advertised">This host does not advertise file downloads.</string>
-    <string name="ws_err_files_grant_required">The files grant is required to browse shared folders.</string>
-    <string name="ws_err_files_read_denied">Files read access is not granted on the host.</string>
-    <string name="ws_err_files_write_denied">Files write access is not granted on the host.</string>
+    <string name="ws_err_files_grant_required">“Read files” must be on for this device to browse shared folders.</string>
+    <string name="ws_err_files_read_denied">“Read files” is off for this device on the PC.</string>
+    <string name="ws_err_files_write_denied">“Write files” is off for this device on the PC.</string>
     <string name="ws_err_full_desktop_controller_only">Only the workstation controller can switch to full desktop.</string>
     <string name="ws_err_full_desktop_in_progress">Full desktop transition is already in progress.</string>
     <string name="ws_err_full_desktop_not_advertised">This host does not advertise full desktop presentation.</string>
     <string name="ws_err_full_desktop_refused">Host presentation could not switch to full desktop.</string>
-    <string name="ws_err_full_desktop_remove_failed">Could not verify viewer removal on the host.</string>
-    <string name="ws_err_full_desktop_viewer_joined">A viewer joined while confirming. Confirm again before switching to full desktop.</string>
     <string name="ws_err_full_desktop_viewers_confirm">Disconnect viewers before switching to full desktop.</string>
-    <string name="ws_err_full_desktop_viewers_remain">Viewers are still connected; staying in Apps presentation.</string>
     <string name="ws_err_offer_consent_required">Consent is required before accepting a file offer.</string>
     <string name="ws_err_offer_unavailable">That file offer is no longer available.</string>
     <string name="ws_err_open_share_first">Open a shared folder first.</string>
@@ -919,7 +917,6 @@
     <string name="ws_dialog_cancel">Cancel</string>
     <string name="ws_apps_multi_app_suffix"> · Multi-app</string>
     <string name="ws_presentation_controller_only">Only the workstation controller can switch presentation mode.</string>
-    <string name="ws_tablet_unavailable">Pen input is not advertised by this host.</string>
     <string name="ws_err_display_refresh_required">Refresh displays before applying a display layout.</string>
     <string name="ws_displays_none_loaded">No display layout loaded. Refresh displays to read the workstation topology.</string>
     <string name="ws_peripheral_playback">Playback</string>
@@ -967,7 +964,7 @@
     <string name="ws_dialog_end_title">End workstation?</string>
     <string name="ws_dialog_end_message">Ending the workstation signs it out. Unsaved documents and work may be lost.\n\nUse Disconnect instead to leave work running.</string>
     <string name="ws_dialog_handoff_title">Hand off control?</string>
-    <string name="ws_dialog_handoff_message">Release control so another granted device can take over? Work keeps running and viewers stay connected.</string>
+    <string name="ws_dialog_handoff_message">Release control so another allowed device can take over? Work keeps running and viewers stay connected.</string>
     <string name="ws_dialog_transfer_title">Transfer app?</string>
     <string name="ws_dialog_transfer_message">Transfer app %1$d to presentation %2$d? The original window may close or change on the PC. Nothing moves silently.</string>
     <string name="ws_dialog_file_accept_title">Accept file?</string>
@@ -1040,11 +1037,11 @@
     <string name="ws_displays_external_mapped">Nightjar Work — mapped workstation display</string>
     <string name="ws_displays_work_label">Work display %1$d · %2$d×%3$d · %4$d%% · %5$s</string>
     <string name="ws_displays_work_label_primary">Work display %1$d (primary) · %2$d×%3$d · %4$d%% · %5$s</string>
-    <string name="ws_devices_hint">Peripheral classes are enabled only while granted on the host.</string>
+    <string name="ws_devices_hint">These work only while the PC allows them for this device.</string>
     <string name="ws_devices_refresh">Refresh devices</string>
     <string name="ws_devices_clipboard_notifications">Clipboard and notifications</string>
-    <string name="ws_devices_clipboard_read">Clipboard read</string>
-    <string name="ws_devices_clipboard_write">Clipboard write</string>
+    <string name="ws_devices_clipboard_read">Read clipboard</string>
+    <string name="ws_devices_clipboard_write">Write clipboard</string>
     <string name="ws_devices_notifications">Notifications</string>
     <string name="ws_switcher_load_apps">Load apps</string>
     <string name="ws_switcher_load_displays">Load displays</string>
@@ -1073,9 +1070,9 @@
     <string name="ws_err_full_desktop_audience_changed">Viewers changed before confirmation; review the updated audience and try again.</string>
     <string name="ws_msg_switching_desktop">Switching to full desktop presentation…</string>
     <string name="ws_msg_switching_apps">Switching to applications presentation…</string>
-    <string name="ws_err_clipboard_read_denied">Clipboard read is not granted on the host.</string>
-    <string name="ws_err_clipboard_write_denied">Clipboard write is not granted on the host.</string>
-    <string name="ws_err_notifications_denied">Notifications are not granted on the host.</string>
+    <string name="ws_err_clipboard_read_denied">“Read clipboard” is off for this device on the PC.</string>
+    <string name="ws_err_clipboard_write_denied">“Write clipboard” is off for this device on the PC.</string>
+    <string name="ws_err_notifications_denied">“Forward notifications” is off for this device on the PC.</string>
     <string name="ws_msg_app_launch_requested">Launch requested for app %1$d.</string>
     <string name="ws_msg_app_window_closed">Window closed for app %1$d.</string>
     <string name="ws_msg_app_transfer_requested">Transfer requested for app %1$d.</string>
@@ -1083,7 +1080,7 @@
     <string name="ws_msg_terminal_opened">Terminal opened in the workstation.</string>
     <string name="ws_msg_process_terminated">Process %1$d terminated.</string>
     <string name="ws_msg_peripheral_updated">Peripheral updated.</string>
-    <string name="ws_err_peripheral_not_granted">The %1$s peripheral class is not granted.</string>
+    <string name="ws_err_peripheral_not_granted">“%1$s” is off for this device on the PC.</string>
     <string name="ws_msg_browser_grant_issued">Browser code ready.</string>
     <string name="ws_msg_browser_grant_revoked">Browser access ended.</string>
     <string name="ws_err_action_failed">Workstation action failed.</string>

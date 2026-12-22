@@ -2,9 +2,11 @@ package com.limelight.preferences;
 
 import android.content.Context;
 import android.preference.SwitchPreference;
+import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.View;
 import android.widget.ImageButton;
+import android.widget.TextView;
 
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.limelight.ui.Haptics;
@@ -15,8 +17,10 @@ import com.limelight.utils.UiHelper;
 import java.lang.ref.WeakReference;
 
 /**
- * A settings switch: the title, the switch showing its state, and android:summary only when a
- * short line is needed. The longer android:dialogMessage explanation sits behind an info button.
+ * A settings switch: its name, one muted line and the switch. The line is android:summary, or else the first sentence of the
+ * android:dialogMessage explanation, so a list explains itself without buttons beside every switch. All of the explanation opens
+ * from the row: a long press, Right or F1, and a screen reader's action. A button for it stands beside a switch whose explanation
+ * says more than the line, and beside one that cannot be used, since the explanation says why and a disabled row takes no long press.
  */
 public class MaterialSwitchPreference extends SwitchPreference {
     private static final String ANDROID_SCHEMA_URL = "http://schemas.android.com/apk/res/android";
@@ -40,7 +44,7 @@ public class MaterialSwitchPreference extends SwitchPreference {
     @Override
     public CharSequence getSummary() {
         CharSequence state = isChecked() ? getSummaryOn() : getSummaryOff();
-        return android.text.TextUtils.isEmpty(state) ? super.getSummary() : state;
+        return TextUtils.isEmpty(state) ? super.getSummary() : state;
     }
 
     public CharSequence getExplanation() {
@@ -73,8 +77,14 @@ public class MaterialSwitchPreference extends SwitchPreference {
         Runnable showExplanation = explanation == null ? null : () -> UiHelper.showDialog(getContext(),
                 new NavigationDialogBuilder(getContext()).setTitle(getTitle()).setMessage(explanation)
                         .setPositiveButton(android.R.string.ok, null).create());
+        TextView line = view.findViewById(android.R.id.summary);
+        if (line != null && explanation != null && TextUtils.isEmpty(getSummary())) {
+            line.setText(HelpLine.of(getContext(), explanation));
+            line.setVisibility(View.VISIBLE);
+        }
         ImageButton info = view.findViewById(R.id.preference_info);
-        info.setVisibility(showExplanation == null ? View.GONE : View.VISIBLE);
+        boolean more = explanation != null && (line == null || HelpLine.leavesOut(line.getText(), explanation));
+        info.setVisibility(more || (explanation != null && !isEnabled()) ? View.VISIBLE : View.GONE);
         info.setContentDescription(getContext().getString(R.string.setting_help, getTitle()));
         info.setOnClickListener(showExplanation == null ? null : v -> showExplanation.run());
         // The explanation also says why a switch is unavailable, so it still opens on a disabled row,

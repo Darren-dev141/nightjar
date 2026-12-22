@@ -9,11 +9,12 @@
 //!   gamepad-friendly numeric keypad popover with digits `0–9`, optional `.`, backspace, LT/RT
 //!   coarse stepping, Clear, Cancel (`B`/`Esc`), and Confirm (`Apply`).
 
-use egui::{Align, Context, Id, Key, Layout, RichText, vec2};
+use egui::{Context, Id, Key, Rect, RichText, Ui, UiBuilder, vec2};
 
+use crate::menu_style::exit_button;
 use crate::strings::{tr, trf};
-use crate::theme::{ON_SURFACE, ON_SURFACE_VARIANT, regular, semibold, text};
-use crate::ui::{Tone, modal, name_dialog, pin_key, primary_button, quiet_button};
+use crate::theme::{ON_SURFACE, ON_SURFACE_VARIANT, bold, regular, space, text};
+use crate::ui::{DIALOG_MARGIN, Size, Tone, dialog_width, dialogs, modal, pin_key};
 
 /// Synthetic egui key emitted by the launcher when Left Trigger (LT) crosses its press threshold.
 pub const KEY_TRIGGER_LEFT: Key = Key::F13;
@@ -237,6 +238,125 @@ pub fn take_committed(ctx: &Context, owner: Id) -> Option<f64> {
     })
 }
 
+/// A key's size, the space between two, and how wide and high the twelve digit keys are.
+const KEY: egui::Vec2 = vec2(92.0, 52.0);
+const KEY_GAP: f32 = space::S;
+const KEYS_W: f32 = 3.0 * KEY.x + 2.0 * KEY_GAP;
+const KEYS_H: f32 = 4.0 * KEY.y + 3.0 * KEY_GAP;
+/// Between the value and the digits where they stand side by side, and the least width of each then.
+const BESIDE_GAP: f32 = space::XL;
+const LEAST_COLUMN: f32 = 180.0;
+/// A window lower than this has no room for the digits under the value: a TV, a handheld on its side.
+const LOW: f32 = 620.0;
+/// What stays free between the pad and each edge of the window.
+const EDGE: f32 = space::M;
+
+/// How wide the value and the digits each are where they stand side by side; None where the window is
+/// high enough for one under the other, or too narrow for two.
+fn beside(window: egui::Vec2) -> Option<f32> {
+    let room = window.x - 2.0 * (DIALOG_MARGIN + EDGE) - BESIDE_GAP;
+    let column = (room / 2.0).floor().min(KEYS_W);
+    (window.y < LOW && column >= LEAST_COLUMN).then_some(column)
+}
+
+/// What is set and the value so far.
+fn value(ui: &mut Ui, state: &NumpadState) {
+    ui.vertical_centered(|ui| {
+        dialogs::dialog_title(ui, tr("Enter value"));
+        ui.label(
+            RichText::new(trf("Range: {}", &[&state.range_label()]))
+                .font(regular(text::LABEL))
+                .color(ON_SURFACE_VARIANT),
+        );
+        ui.add_space(space::S);
+        let shown = if state.buffer.is_empty() {
+            "—"
+        } else {
+            &state.buffer
+        };
+        ui.label(
+            RichText::new(shown)
+                .font(bold(text::LARGE_TITLE))
+                .color(ON_SURFACE),
+        );
+    });
+}
+
+/// The digits, a dot or Clear, and Delete, across the page's width.
+fn digits(ui: &mut Ui, state: &mut NumpadState, focus_first: bool) {
+    let width = ((ui.available_width() - 2.0 * KEY_GAP) / 3.0).floor();
+    let key = vec2(width, KEY.y);
+    ui.spacing_mut().item_spacing = vec2(KEY_GAP, KEY_GAP);
+    for row in [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']] {
+        ui.horizontal(|ui| {
+            for digit in row {
+                let label = digit.to_string();
+                let pressed = pin_key(ui, None, &label, &label, Tone::Quiet, key);
+                if focus_first && digit == '1' {
+                    pressed.request_focus();
+                }
+                if pressed.clicked() {
+                    state.push_char(digit);
+                }
+            }
+        });
+    }
+    ui.horizontal(|ui| {
+        if state.allow_decimal {
+            if pin_key(ui, None, ".", ".", Tone::Quiet, key).clicked() {
+                state.push_char('.');
+            }
+        } else if pin_key(ui, None, tr("Clear"), tr("Clear"), Tone::Quiet, key).clicked() {
+            state.clear();
+        }
+        if pin_key(ui, None, "0", "0", Tone::Quiet, key).clicked() {
+            state.push_char('0');
+        }
+        let delete = Some(crate::ui::Icon::Backspace);
+        if pin_key(ui, delete, "", tr("Delete"), Tone::Quiet, key).clicked() {
+            state.backspace();
+        }
+    });
+}
+
+/// The big steps, then Cancel and Apply. Some(true) to apply, Some(false) to cancel.
+fn steps_and_answer(ui: &mut Ui, state: &mut NumpadState) -> Option<bool> {
+    let coarse = format_number(state.coarse_step, state.allow_decimal);
+    let (less, more) = (format!("LT −{coarse}"), format!("RT +{coarse}"));
+    let mut steps = vec![(less.as_str(), -1), (more.as_str(), 1)];
+    if state.allow_decimal {
+        steps.push((tr("Clear"), 0));
+    }
+    ui.spacing_mut().item_spacing = vec2(KEY_GAP, KEY_GAP);
+    let share = |ui: &Ui, count: usize| {
+        let gaps = KEY_GAP * (count as f32 - 1.0);
+        ((ui.available_width() - gaps) / count as f32).floor()
+    };
+    let width = share(ui, steps.len());
+    ui.horizontal(|ui| {
+        for (label, step) in steps {
+            if !exit_button(ui, width, None, label, None, Tone::Quiet).clicked() {
+                continue;
+            }
+            match step {
+                0 => state.clear(),
+                step => state.apply_coarse_step(step),
+            }
+        }
+    });
+    let width = share(ui, 2);
+    ui.horizontal(|ui| {
+        let cancel = exit_button(ui, width, None, tr("Cancel"), None, Tone::Quiet);
+        let apply = exit_button(ui, width, None, tr("Apply"), None, Tone::Primary);
+        if apply.clicked() {
+            Some(true)
+        } else {
+            cancel.clicked().then_some(false)
+        }
+    })
+    .inner
+}
+
 /// Draws the controller numeric keypad popover when open and handles trigger/keyboard shortcuts.
 pub fn show(ctx: &Context) {
     let Some(mut state) = ctx.data(|d| d.get_temp::<NumpadState>(state_id())) else {
@@ -286,126 +406,37 @@ pub fn show(ctx: &Context) {
     if !close {
         let focus_first = std::mem::take(&mut state.just_opened);
         modal(ctx, "controller-numpad-modal", |ui| {
-            ui.set_min_width(300.0);
-            ui.vertical_centered(|ui| {
-                name_dialog(
-                    ui.label(
-                        RichText::new(tr("Enter value"))
-                            .font(semibold(text::SECTION))
-                            .color(ON_SURFACE),
-                    ),
-                );
-                ui.label(
-                    RichText::new(trf("Range: {}", &[&state.range_label()]))
-                        .font(regular(text::CAPTION))
-                        .color(ON_SURFACE_VARIANT),
-                );
-                ui.add_space(10.0);
-                let display = if state.buffer.is_empty() {
-                    "—".to_owned()
-                } else {
-                    state.buffer.clone()
-                };
-                ui.label(
-                    RichText::new(display)
-                        .font(semibold(28.0))
-                        .color(ON_SURFACE),
-                );
-                ui.add_space(12.0);
-                let key_size = vec2(76.0, 44.0);
-                let gap = 8.0;
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(gap, gap);
-                    for (row_idx, row) in [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']]
-                        .iter()
-                        .enumerate()
-                    {
-                        ui.horizontal(|ui| {
-                            let pad = ((ui.available_width() - key_size.x * 3.0 - gap * 2.0) / 2.0)
-                                .max(0.0);
-                            ui.add_space(pad);
-                            for (col_idx, &digit) in row.iter().enumerate() {
-                                let label = digit.to_string();
-                                let r = pin_key(ui, None, &label, &label, Tone::Quiet, key_size);
-                                if focus_first && row_idx == 0 && col_idx == 0 {
-                                    r.request_focus();
-                                }
-                                if r.clicked() {
-                                    state.push_char(digit);
-                                }
-                            }
-                        });
-                    }
-                    ui.horizontal(|ui| {
-                        let pad =
-                            ((ui.available_width() - key_size.x * 3.0 - gap * 2.0) / 2.0).max(0.0);
-                        ui.add_space(pad);
-                        if state.allow_decimal {
-                            if pin_key(ui, None, ".", ".", Tone::Quiet, key_size).clicked() {
-                                state.push_char('.');
-                            }
-                        } else if pin_key(ui, None, tr("Clear"), tr("Clear"), Tone::Quiet, key_size)
-                            .clicked()
-                        {
-                            state.clear();
-                        }
-                        if pin_key(ui, None, "0", "0", Tone::Quiet, key_size).clicked() {
-                            state.push_char('0');
-                        }
-                        if pin_key(
-                            ui,
-                            Some(crate::ui::Icon::Backspace),
-                            "",
-                            tr("Delete"),
-                            Tone::Quiet,
-                            key_size,
-                        )
-                        .clicked()
-                        {
-                            state.backspace();
-                        }
+            let answer = match beside(ui.ctx().content_rect().size()) {
+                Some(column) => {
+                    dialog_width(ui, 2.0 * column + BESIDE_GAP);
+                    let (_, area) = ui.allocate_space(vec2(2.0 * column + BESIDE_GAP, KEYS_H));
+                    let part = |left: f32, top: f32| {
+                        let size = vec2(column, area.bottom() - top);
+                        UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(left, top), size))
+                    };
+                    let right = area.right() - column;
+                    let low = area.bottom() - 2.0 * Size::CONTROL.height - KEY_GAP;
+                    ui.scope_builder(part(area.left(), area.top()), |ui| value(ui, &state));
+                    ui.scope_builder(part(right, area.top()), |ui| {
+                        digits(ui, &mut state, focus_first);
                     });
-                });
-                ui.add_space(10.0);
-                let coarse_label = format_number(state.coarse_step, state.allow_decimal);
-                let lt_label = format!("LT −{coarse_label}");
-                let rt_label = format!("RT +{coarse_label}");
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if crate::ui::button(ui, None, &lt_label, Tone::Chip, crate::ui::Size::CHIP)
-                        .clicked()
-                    {
-                        state.apply_coarse_step(-1);
-                    }
-                    if crate::ui::button(ui, None, &rt_label, Tone::Chip, crate::ui::Size::CHIP)
-                        .clicked()
-                    {
-                        state.apply_coarse_step(1);
-                    }
-                    if state.allow_decimal
-                        && crate::ui::button(
-                            ui,
-                            None,
-                            tr("Clear"),
-                            Tone::Chip,
-                            crate::ui::Size::CHIP,
-                        )
-                        .clicked()
-                    {
-                        state.clear();
-                    }
-                });
-                ui.add_space(12.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, "Apply").clicked() {
-                        commit = true;
-                        close = true;
-                    }
-                    if quiet_button(ui, "Cancel").clicked() {
-                        close = true;
-                    }
-                });
-            });
+                    ui.scope_builder(part(area.left(), low), |ui| {
+                        steps_and_answer(ui, &mut state)
+                    })
+                    .inner
+                }
+                None => {
+                    dialog_width(ui, KEYS_W);
+                    value(ui, &state);
+                    ui.add_space(space::M);
+                    ui.scope(|ui| digits(ui, &mut state, focus_first));
+                    ui.add_space(space::S);
+                    ui.scope(|ui| steps_and_answer(ui, &mut state)).inner
+                }
+            };
+            if let Some(apply) = answer {
+                (commit, close) = (apply, true);
+            }
         });
     }
 
@@ -431,6 +462,40 @@ pub fn show(ctx: &Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On a TV (960 x 540) and in small windows the pad kept no margin and lost its top edge.
+    #[test]
+    fn the_pad_stays_clear_of_every_edge() {
+        crate::theme::own_palette();
+        for (w, h) in [
+            (960.0, 540.0),
+            (720.0, 480.0),
+            (640.0, 360.0),
+            (1280.0, 720.0),
+            (1920.0, 1080.0),
+        ] {
+            let ctx = Context::default();
+            crate::theme::apply(&ctx);
+            let window = Rect::from_min_size(egui::Pos2::ZERO, vec2(w, h));
+            open(&ctx, Id::unique("pad"), 120.0, 10.0, 500.0, 0.5, true);
+            for _ in 0..4 {
+                let input = egui::RawInput {
+                    screen_rect: Some(window),
+                    ..Default::default()
+                };
+                ctx.run_ui(input, |ui| show(ui.ctx()))
+                    .textures_delta
+                    .clear();
+            }
+            let pad = ctx
+                .memory(|m| m.area_rect(Id::unique("controller-numpad-modal")))
+                .expect("the pad shows");
+            assert!(
+                window.shrink(EDGE).contains_rect(pad) && pad.height() >= KEYS_H,
+                "{pad:?} in {window:?}"
+            );
+        }
+    }
 
     #[test]
     fn coarse_step_scales_cleanly_for_bitrate_fps_and_deadzones() {

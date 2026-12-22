@@ -222,7 +222,17 @@ If GitHub has the latest stable release but Flatpak or LG webOS still lists an o
 
 ### Google Play
 
-Publishing a GitHub release (directly from `.github/workflows/release.yml` via `workflow_call`, or making a draft public by hand; prereleases and release candidates are skipped) runs `.github/workflows/play.yml`. It downloads that release's `nightjar-<version>.aab`, the bundle's mapping and the native symbols and runs `scripts/play_upload.py`, which uploads them to Google Play and sets the release on one track with the notes from `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt` (`de` becomes `de-DE`; Play allows 500 characters per language). The track is the `PLAY_TRACK` repository variable (`production` when unset; set `alpha` for closed testing).
+Publishing a GitHub release (directly from `.github/workflows/release.yml` via `workflow_call`, or making a draft public by hand; prereleases and release candidates are skipped) runs `.github/workflows/play.yml`. It downloads that release's `nightjar-<version>.aab`, the bundle's mapping and the native symbols and runs `scripts/play_upload.py`, which uploads them to Google Play and sets the release on one track with the notes from `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt` (`de` becomes `de-DE`; Play allows 500 characters per language). The track is the `PLAY_TRACK` repository variable (`beta` when unset; set `alpha` for closed testing). Production takes no uploads.
+
+To release to everyone, wait until Google has approved the beta and it has proved itself, then run the workflow with `promote`:
+
+```sh
+gh workflow run play.yml -R RamazanKara/nightjar -f promote=true -f tag=v8.0.2
+```
+
+It sends the bundle the beta testers have, with its notes, to production in place of whatever still waits there. It refuses a version that Google has not approved for beta, one halted on beta, and one no newer than production's public release. A beta that turns out broken therefore just isn't promoted; halt it in Play Console.
+
+To take back a production release that is not public yet, run it with `withdraw_production=true`. Production goes back to its public release. This cancels the open review, and Google reviews the remaining changes again, a beta included. It cannot recall a release that users already get, and it stops when it can't tell which release to go back to, for example after a halted rollout; use Play Console then. An upload or listing sync with `cancel_in_review=true` refuses while production has a release in review, because Google would submit that one again too.
 
 Set the `PLAY_AUTO_UPLOAD` repository variable to `false` to pause automatic uploads on GitHub releases while still allowing manual `workflow_dispatch` runs:
 
@@ -239,7 +249,7 @@ It needs the `PLAY_SERVICE_ACCOUNT_JSON` secret: the JSON key of a Google Cloud 
 Get-Content -Raw C:\path\to\key.json | gh secret set PLAY_SERVICE_ACCOUNT_JSON -R RamazanKara/nightjar
 ```
 
-To check the key and its Play Console access without uploading anything, run the workflow by hand with `check_only`: it opens an edit, lists the tracks and discards it. To push updated store listing copy and screenshots from `fastlane/metadata/android` without uploading a bundle, run it with `sync_listing=true`.
+To check the key and its Play Console access without uploading anything, run the workflow by hand with `check_only`: it opens an edit, lists the tracks with the review state of the beta and production releases, and discards it. To push updated store listing copy and screenshots from `fastlane/metadata/android` without uploading a bundle, run it with `sync_listing=true`.
 
 ```sh
 gh workflow run play.yml -R RamazanKara/nightjar -f check_only=true

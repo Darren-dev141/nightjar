@@ -7,7 +7,6 @@ import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextPaint;
@@ -554,7 +553,7 @@ final class PadCustomInspector {
         tile.setHorizontallyScrolling(false);
         tile.setEllipsize(TextUtils.TruncateAt.END);
         tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tile.setTypeface(Typeface.DEFAULT_BOLD);
+        tile.setTypeface(AppTheme.boldFace(context));
         tile.setMinHeight(Math.round(48 * d));
         tile.setMinWidth(Math.round(96 * d));
         tile.setPadding(padH, padV, padH, padV);
@@ -591,7 +590,7 @@ final class PadCustomInspector {
             badgeRim.setStyle(Paint.Style.STROKE);
             text.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f,
                     context.getResources().getDisplayMetrics()));
-            text.setTypeface(Typeface.DEFAULT_BOLD);
+            text.setTypeface(AppTheme.boldFace(context));
         }
 
         void draw(Context context, Canvas canvas, PadLayout draft, float w, float h, String selectedZoneId) {
@@ -795,7 +794,7 @@ final class PadCustomInspector {
         label.setText(title);
         label.setTextColor(ContextCompat.getColor(context, R.color.nj_surface_control_center_label_secondary));
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setTypeface(AppTheme.boldFace(context));
         ViewCompat.setAccessibilityHeading(label, true);
         return label;
     }
@@ -825,7 +824,7 @@ final class PadCustomInspector {
         int textCol = ContextCompat.getColor(context,
                 hc ? R.color.nj_surface_control_center_label : R.color.nj_color_danger_text);
         chip.setTextColor(ColorStateList.valueOf(textCol));
-        chip.setTypeface(Typeface.DEFAULT_BOLD);
+        chip.setTypeface(AppTheme.boldFace(context));
         chip.setBackground(destructiveChipBackground(context, density));
         return chip;
     }

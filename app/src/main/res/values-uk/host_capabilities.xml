@@ -17,7 +17,7 @@
     <string name="host_feature_network_path">Перевірка мережевого маршруту</string>
     <string name="host_feature_frame_limiter">Стан обмежувача кадрів</string>
     <string name="host_feature_controller_preparation">Перепідключення контролерів</string>
-    <string name="host_feature_remote_sessions">Віддалений перегляд і «Лише введення»</string>
+    <string name="host_feature_remote_sessions">Віддалений монітор і «Лише введення»</string>
     <string name="host_feature_web_ui">Вебінтерфейс</string>
     <string name="host_feature_reason_update">Щоб користуватися цим, оновіть застосунок для трансляції на ПК</string>
     <string name="host_feature_reason_pair">Спершу сполучіть цей ПК</string>

@@ -408,7 +408,7 @@ impl Launcher {
         use crate::strings::tr;
         use crate::ui::control_center as center;
         use crate::ui::control_center_cards as cards;
-        use nightjar_policy::control_center::{Gates, Surface};
+        use nightjar_policy::control_center::{Gates, Module, Surface};
         let ctx = ui.ctx().clone();
         let full = ctx.content_rect();
         if menu == DemoMenu::White {
@@ -461,11 +461,10 @@ impl Launcher {
             &Default::default(),
             &Gates::default(),
         );
-        // The 6.x pages map onto the 4-tab Obsidian Ruby drawer: Quality -> Picture, More -> Controls & PC.
         let tab = match menu {
-            DemoMenu::Quality => center::DrawerTab::Picture,
-            DemoMenu::More => center::DrawerTab::ControlsPc,
-            DemoMenu::Grid | DemoMenu::White | DemoMenu::Confirm => center::DrawerTab::Quick,
+            DemoMenu::Quality => Module::Picture,
+            DemoMenu::More => Module::Pc,
+            DemoMenu::Grid | DemoMenu::White | DemoMenu::Confirm => Module::Quick,
         };
         let question = menu == DemoMenu::Confirm;
         let mut state = center::State::default();
@@ -499,7 +498,7 @@ impl Launcher {
                     return;
                 }
                 stream_menu::tab_cards(ui, &dock, tab, saved, None, focus_first);
-                if matches!(tab, center::DrawerTab::Quick | center::DrawerTab::Picture) {
+                if tab == Module::Picture {
                     ui.add_space(cards::GAP);
                     let mut kbps = 80_000;
                     cards::wide(ui, Glyph::Gauge, tr("Bitrate"), None, |ui| {

@@ -77,6 +77,10 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
     }
 
     private void save(boolean stick, PadGyroConfig config) {
+        save(stick, config, false);
+    }
+
+    private void save(boolean stick, PadGyroConfig config, boolean toggles) {
         PadLayout layout = new PadLayout();
         PadTouchZone zone = new PadTouchZone();
         zone.kind = stick ? PadTouchZone.Kind.LOOK_STICK : PadTouchZone.Kind.LOOK_MOUSE;
@@ -85,7 +89,7 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
         layout.addTouchZone(zone);
         for (String id : Arrays.asList("a", "b", "c")) {
             PadCustomButton button = PadCustomButton.key(id, 65, id, .2f, .2f);
-            button.toggle = true;
+            button.toggle = toggles;
             layout.addCustomButton(button);
         }
         pad.save(layout, false);
@@ -111,13 +115,16 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
     private void turn() {
         SensorEventListener active = listener();
         assertTrue(sensors.hasListener(active));
+        // A button let go before eases back for longer than two samples may be apart, and here every frame of it
+        // moves the clock. A device's gyro goes on sending meanwhile, so let it finish before the two samples.
+        ShadowLooper.idleMainLooper(PadPainter.RELEASE_MS, TimeUnit.MILLISECONDS);
         post(active, -1);
         ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS);
         post(active, -1);
         ShadowLooper.idleMainLooper();
     }
 
-    @Test public void buttonHoldsCoexistWithBothAimSlotsAndNeverFollowAToggle() {
+    @Test public void buttonHoldsCoexistWithBothAimSlots() {
         save(false, null);
         assertNull(pad.customOverlay().gyro);
         save(false, PadGyroConfig.always().hold(Arrays.asList("a", "b")));
@@ -151,6 +158,137 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
         pad.refreshGyro();
         assertNull(listener());
         assertTrue(pointerButtons.isEmpty());
+    }
+
+    private static void tap(View button) {
+        press(button, MotionEvent.ACTION_DOWN);
+        press(button, MotionEvent.ACTION_UP);
+    }
+
+    @Test public void aToggleButtonAimsUntilItIsSwitchedOff() {
+        save(false, PadGyroConfig.always().hold(Arrays.asList("a", "b")), true);
+        View a = pad.customOverlay().buttonViews().get(0), b = pad.customOverlay().buttonViews().get(1);
+        press(a, MotionEvent.ACTION_DOWN);
+        SensorEventListener first = listener();
+        assertNotNull(first);
+        press(a, MotionEvent.ACTION_UP);
+        assertSame("Still on without a finger", first, listener());
+        turn();
+        assertEquals(10, pointerMoves.get(0)[0]);
+        // Two of them: the gyro goes with the last one.
+        tap(b);
+        tap(a);
+        assertSame(first, listener());
+        press(b, MotionEvent.ACTION_DOWN);
+        assertNull("Off with the button, not with the finger", listener());
+        press(b, MotionEvent.ACTION_UP);
+        assertNull(listener());
+        assertFalse(sensors.hasListener(first));
+    }
+
+    @Test public void everyWayOutOfASwitchedOnToggleEndsTheGyro() {
+        java.util.Map<String, Runnable> ways = new java.util.LinkedHashMap<>();
+        ways.put("released, as when the focus goes", () -> pad.releaseInput());
+        ways.put("hidden", () -> { pad.hide(); pad.show(); });
+        ways.put("a touch the system takes", () -> press(pad.customOverlay().buttonViews().get(1), MotionEvent.ACTION_CANCEL));
+        ways.put("edited", () -> { pad.startEditing(); settle(); pad.finishEditing(false); });
+        ways.put("another layout", () -> pad.save(pad.layout().copy(), false));
+        ways.put("built again", () -> pad.refreshLayout());
+        ways.put("detached", () -> frame.removeView(pad.customOverlay().buttonViews().get(0)));
+        ways.put("the stream ends", () -> handler.stop());
+        for (java.util.Map.Entry<String, Runnable> way : ways.entrySet()) {
+            boolean cancel = way.getKey().startsWith("a touch");
+            save(true, PadGyroConfig.always().hold(Arrays.asList(cancel ? "b" : "a")), true);
+            tap(pad.customOverlay().buttonViews().get(cancel ? 1 : 0));
+            turn();
+            assertEquals(way.getKey(), 16383, last()[3]);
+            SensorEventListener on = listener();
+            way.getValue().run();
+            settle();
+            assertNull(way.getKey(), listener());
+            assertFalse(way.getKey(), sensors.hasListener(on));
+            assertEquals(way.getKey(), 0, last()[3]);
+            pad.refreshGyro();
+            assertNull(way.getKey() + ": it does not come back by itself", listener());
+        }
+    }
+
+    @Test public void builtInButtonsHoldTheGyroAndAGripFromOneTapToTheNext() {
+        prefs.oscSteamControls = true;
+        pad.refreshLayout();
+        PadLayout.Control[] chosen = {PadLayout.Control.LT, PadLayout.Control.LEFT_GRIP};
+        save(false, PadGyroConfig.always().hold(Arrays.asList(PadGyroConfig.id(chosen[0]), PadGyroConfig.id(chosen[1]))));
+        assertNull(listener());
+        press(pad.view(PadLayout.Control.RT), MotionEvent.ACTION_DOWN);
+        assertNull("Not chosen", listener());
+        press(pad.view(PadLayout.Control.RT), MotionEvent.ACTION_UP);
+        press(pad.view(chosen[0]), MotionEvent.ACTION_DOWN);
+        assertNotNull(listener());
+        assertEquals("The trigger is pressed too", 255, last()[5]);
+        turn();
+        assertFalse(pointerMoves.isEmpty());
+        press(pad.view(chosen[0]), MotionEvent.ACTION_UP);
+        assertNull(listener());
+        tap(pad.view(chosen[1]));
+        assertNotNull(listener());
+        tap(pad.view(chosen[1]));
+        assertNull(listener());
+        tap(pad.view(chosen[1]));
+        pad.releaseInput();
+        assertNull(listener());
+        pad.refreshGyro();
+        assertNull(listener());
+        // A layout without it lets every control go.
+        save(false, null);
+        press(pad.view(chosen[0]), MotionEvent.ACTION_DOWN);
+        assertNull(pad.customOverlay().gyro);
+        assertNull(pad.view(chosen[0]).gyro);
+    }
+
+    @Test public void theListOffersTheControllersButtonsAndTheEditorMarksTheChosenOnes() {
+        save(false, PadGyroConfig.always());
+        pad.startEditing();
+        settle();
+        PadEditor editor = (PadEditor) frame.getChildAt(frame.getChildCount() - 1);
+        int before = roundRects(editor).size();
+        editor.selectZone("zone1");
+        PadGyroPicker.show(frame.getContext(), editor);
+        AlertDialog dialog = ReflectionHelpers.getField(editor, "activeDialog");
+        dialog.getListView().performItemClick(null, 2, 2);
+        dialog = ReflectionHelpers.getField(editor, "activeDialog");
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (int i = 0; i < dialog.getListView().getCount(); i++) {
+            names.add(dialog.getListView().getItemAtPosition(i).toString());
+        }
+        assertTrue(names.toString(), names.containsAll(Arrays.asList("LT", "RT", "LB", "RB")));
+        assertFalse("A stick is no button", names.contains(frame.getContext().getString(R.string.pad_left_stick)));
+        int lt = names.indexOf("LT");
+        dialog.getListView().performItemClick(null, 0, 0);
+        dialog.getListView().performItemClick(null, lt, lt);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        ShadowLooper.idleMainLooper();
+        assertEquals(Arrays.asList("a", "@LT"), editor.draft().touchZone("zone1").gyro.buttons);
+        editor.selectZone(null);
+        settle();
+        java.util.List<android.graphics.RectF> marked = roundRects(editor);
+        assertEquals("a tint and a line for each", before + 4, marked.size());
+        float density = frame.getResources().getDisplayMetrics().density;
+        float[] box = editor.draft().bounds(PadLayout.Control.LT, editor.getWidth(), editor.getHeight(), density, new float[4]);
+        float pad = PadEditorSurface.OUTLINE_DP * density;
+        assertEquals("LT's own outline, the tint and the line", 3, java.util.Collections.frequency(marked,
+                new android.graphics.RectF(box[0] - pad, box[1] - pad, box[0] + box[2] + pad, box[1] + box[3] + pad)));
+        this.pad.finishEditing(false);
+    }
+
+    private static java.util.List<android.graphics.RectF> roundRects(PadEditor editor) {
+        java.util.List<android.graphics.RectF> drawn = new java.util.ArrayList<>();
+        editor.getChildAt(0).draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(
+                editor.getWidth(), editor.getHeight(), android.graphics.Bitmap.Config.ARGB_8888)) {
+            @Override public void drawRoundRect(android.graphics.RectF rect, float rx, float ry, android.graphics.Paint paint) {
+                drawn.add(new android.graphics.RectF(rect));
+            }
+        });
+        return drawn;
     }
 
     @Test public void lateSamplesCannotMoveOrHoldTheStick() {
@@ -280,7 +418,43 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
         assertEquals(16383, last()[3]);
     }
 
-    @Test public void rotationAndSensorPauseCancelAnOldHoldWithoutResurrectingIt() {
+    @Test public void aTurnThatKeepsTheLayoutKeepsTheToggleAndItsGyro() {
+        save(true, PadGyroConfig.always().hold(Arrays.asList("a")), true);
+        View button = pad.customOverlay().buttonViews().get(0);
+        tap(button);
+        turn();
+        assertEquals(16383, last()[3]);
+        SensorEventListener old = listener();
+        shadowOf(frame.getDisplay()).setRotation((frame.getDisplay().getRotation() + 2) % 4);
+        pad.onOrientationChanged();
+        // Only the sensor notices this turn.
+        post(old, -1);
+        ShadowLooper.idleMainLooper();
+        assertSame("The same button", button, pad.customOverlay().buttonViews().get(0));
+        assertEquals("Its key is still held", Arrays.asList("+A"), keys);
+        SensorEventListener now = listener();
+        assertNotNull("So the gyro goes on", now);
+        assertNotSame(old, now);
+        assertFalse(sensors.hasListener(old));
+        assertTrue(sensors.hasListener(now));
+        assertEquals("Centered across the turn", 0, last()[3]);
+        ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS);
+        post(old, -1);
+        post(now, -1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("No jump from the first sample", 0, last()[3]);
+        ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS);
+        post(now, -1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("The same way on the turned screen", 16383, last()[3]);
+        tap(button);
+        assertNull("One tap ends both", listener());
+        assertFalse(sensors.hasListener(now));
+        assertEquals(Arrays.asList("+A", "-A"), keys);
+        assertEquals(0, last()[3]);
+    }
+
+    @Test public void aTurnStartsAHoldAgainAndASensorPauseEndsIt() {
         save(true, PadGyroConfig.always().hold(Arrays.asList("a", "b")));
         View button = pad.customOverlay().buttonViews().get(0);
         press(button, MotionEvent.ACTION_DOWN);
@@ -288,10 +462,12 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
         SensorEventListener old = listener();
         shadowOf(frame.getDisplay()).setRotation((frame.getDisplay().getRotation() + 2) % 4);
         pad.refreshGyro();
-        assertNull(listener());
+        assertNotNull("The finger is still down", listener());
+        assertNotSame(old, listener());
         assertFalse(sensors.hasListener(old));
         assertEquals(0, last()[3]);
         press(button, MotionEvent.ACTION_UP);
+        assertNull(listener());
         press(button, MotionEvent.ACTION_DOWN);
         turn();
         post(listener(), -1);

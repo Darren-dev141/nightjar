@@ -217,7 +217,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_classif
         InviteErrorKind::Other => match nightjar_core::internet::path_failure(&text) {
             PathFailure::PcSilent => 6,
             PathFailure::NetworkBlocks => 7,
-            PathFailure::Unknown => 5,
+            PathFailure::Unknown | PathFailure::Looking => 5,
         },
     }
 }

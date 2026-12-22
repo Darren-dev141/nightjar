@@ -9,7 +9,6 @@
     <string name="console_hint_open">Apri</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Tieni premuto OK</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Aggiungi ai preferiti</string>
     <string name="console_favourite_remove">Rimuovi dai preferiti</string>
     <string name="console_favourite_description">Preferito</string>
@@ -26,8 +25,7 @@
     <string name="console_empty_open_hosts">Vai ai PC</string>
     <string name="console_detail_profile">Impostazioni dello stream</string>
     <string name="console_detail_replaces">%1$s è in esecuzione e verrà chiuso se avvii questo gioco.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">Impostazioni principali</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Giocati di recente</string>
     <string name="console_row_other">Altre app</string>
@@ -43,11 +41,6 @@
     <string name="console_filter_installed">Installati</string>
     <string name="console_all_games_title">Tutti i giochi</string>
     <string name="console_all_games_empty">Nessun gioco con questo filtro.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">%1$d gioco</item>
-        <item quantity="many">Tutti i %1$d giochi</item>
-        <item quantity="other">Tutti i %1$d giochi</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: %2$d gioco</item>
         <item quantity="many">%1$s: tutti i %2$d giochi</item>
@@ -59,7 +52,6 @@
         <item quantity="other">%1$s, %2$d giochi</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Installato</string>
     <string name="console_wake_and_play">Riattiva il PC e gioca</string>
     <string name="console_wake_waiting">In attesa che %1$s si riattivi…</string>
     <string name="console_wake_timeout">%1$s non si è riattivato in tempo. Controlla che Wake-on-LAN sia configurato e riprova.</string>
@@ -73,6 +65,9 @@
     <string name="console_pc_off_body">Verifica che il PC sia attivo e connesso e che l’app di streaming sia in esecuzione.</string>
     <string name="console_pc_off_title">PC non raggiungibile</string>
     <string name="console_host_cached_games">Giochi salvati: %1$d</string>
+    <string name="console_running_on">In corso su %1$s</string>
+    <string name="console_suspended_on">Sospeso su %1$s</string>
+    <string name="console_played_time">%1$s di gioco</string>
     <string name="game_update_waiting">Aggiornamento in attesa</string>
     <string name="game_update_waiting_size">Aggiornamento in attesa, %1$s</string>
     <string name="game_update_running_percent">Aggiornamento, %1$d%%</string>

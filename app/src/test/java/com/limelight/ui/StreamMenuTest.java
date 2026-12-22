@@ -680,26 +680,25 @@ public class StreamMenuTest {
             com.google.android.material.button.MaterialButton autoBitrate = menu.reveal(AUTOMATIC_BITRATE);
             assertNotNull("Automatic bitrate row shown on its module", autoBitrate);
             assertEquals(ControlCenterModel.PICTURE, menu.module());
-            assertFalse("starts unselected", autoBitrate.isSelected());
-            android.content.res.ColorStateList tint = autoBitrate.getIconTint();
-            assertNotEquals("feature icon must not be tinted transparent when OFF",
-                    android.graphics.Color.TRANSPARENT, tint == null ? -1 : tint.getDefaultColor());
+            String on = activity.getString(com.limelight.R.string.native_on), off = activity.getString(com.limelight.R.string.native_off);
+            assertTrue("a switch, said as one", autoBitrate.isCheckable());
+            assertFalse("starts off", autoBitrate.isChecked());
+            assertTrue(autoBitrate.getText().toString().endsWith("\n" + off));
+            assertNotNull("its icon stays while it is off", autoBitrate.getIcon());
             opts.automaticBitrateOn = true;
             menu.refresh();
-            assertTrue("refresh() updates the switch to ON in place", autoBitrate.isSelected());
-            assertEquals(activity.getString(com.limelight.R.string.stream_choice_selected),
-                    androidx.core.view.ViewCompat.getStateDescription(autoBitrate));
+            assertTrue("refresh() updates the switch to ON in place", autoBitrate.isChecked());
+            assertTrue(autoBitrate.getText().toString().endsWith("\n" + on));
             opts.automaticBitrateOn = false;
             menu.refresh();
-            assertFalse("refresh() updates the switch back to OFF in place", autoBitrate.isSelected());
-            assertEquals(activity.getString(com.limelight.R.string.stream_choice_not_selected),
-                    androidx.core.view.ViewCompat.getStateDescription(autoBitrate));
+            assertFalse("refresh() updates the switch back to OFF in place", autoBitrate.isChecked());
+            assertTrue(autoBitrate.getText().toString().endsWith("\n" + off));
             android.app.Dialog shown = org.robolectric.shadows.ShadowDialog.getLatestDialog();
             if (shown != null) shown.dismiss();
         }
     }
 
-    /** Party Audio sits on the Audio tab of the 4-tab Control Center strictly behind its capability gate. */
+    /** Party Audio sits on the Control Center's Audio module strictly behind its capability gate. */
     @Test
     public void partyMixAppearsOnAudioTabOnlyWhenGatedAndOffered() {
         try (var controller = org.robolectric.Robolectric.buildActivity(StreamGlassTest.Stream.class).setup().visible()) {

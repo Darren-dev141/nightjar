@@ -37,8 +37,6 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.StreamSettings;
-import com.limelight.ui.BackdropView;
-import com.limelight.ui.HeroStageView;
 import com.limelight.ui.InputSource;
 import com.limelight.ui.ScreenShots;
 import com.limelight.ui.ShellBar;
@@ -68,7 +66,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.AbstractExecutorService;
-import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -499,13 +496,7 @@ public class ObsidianShowcaseScreenshotTest {
         return 0;
     }
 
-    private ComputerDetails populateHome(HomeHeroStageTest.Home home) throws Exception {
-        BackdropView backdrop = home.findViewById(R.id.home_backdrop);
-        View lastLayer = backdrop.getChildAt(backdrop.getChildCount() - 1);
-        HeroStageView stage = lastLayer instanceof HeroStageView ? (HeroStageView) lastLayer : null;
-        if (stage != null) stage.setWorker(Runnable::run);
-        ReflectionHelpers.setField(backdrop, "executor", (Executor) Runnable::run);
-
+    private ComputerDetails populateHome(HomeStageTest.Home home) throws Exception {
         ComputerDetails tower = nativeHost("tower", "Gaming Rig", true);
         tower.caps = HostCapabilities.UNKNOWN;
         HostFeed feed = ReflectionHelpers.getField(home, "feed");
@@ -541,8 +532,6 @@ public class ObsidianShowcaseScreenshotTest {
         shelves.submit(model);
         home.findViewById(R.id.console_loading).setVisibility(View.GONE);
         settle(home);
-        if (stage != null) stage.show(illustratedArt(0, 960, 540, false), false);
-        settle(home);
         return tower;
     }
 
@@ -575,10 +564,10 @@ public class ObsidianShowcaseScreenshotTest {
     @Config(qualifiers = "w412dp-h915dp-port-night-xhdpi")
     public void capturePortraitHome() throws Exception {
         File dir = outputDir();
-        ActivityController<HomeHeroStageTest.Home> controller =
-                Robolectric.buildActivity(HomeHeroStageTest.Home.class).setup().visible();
+        ActivityController<HomeStageTest.Home> controller =
+                Robolectric.buildActivity(HomeStageTest.Home.class).setup().visible();
         try {
-            HomeHeroStageTest.Home home = controller.get();
+            HomeStageTest.Home home = controller.get();
             populateHome(home);
             ScreenShots.capture(home, home.getResources().getDisplayMetrics().widthPixels,
                     home.getResources().getDisplayMetrics().heightPixels, new File(dir, "portrait_home.png"));
@@ -592,10 +581,10 @@ public class ObsidianShowcaseScreenshotTest {
     @Config(qualifiers = "w891dp-h411dp-land-night-xxhdpi")
     public void captureLandscapeHome() throws Exception {
         File dir = outputDir();
-        ActivityController<HomeHeroStageTest.Home> controller =
-                Robolectric.buildActivity(HomeHeroStageTest.Home.class).setup().visible();
+        ActivityController<HomeStageTest.Home> controller =
+                Robolectric.buildActivity(HomeStageTest.Home.class).setup().visible();
         try {
-            HomeHeroStageTest.Home home = controller.get();
+            HomeStageTest.Home home = controller.get();
             populateHome(home);
             ScreenShots.capture(home, home.getResources().getDisplayMetrics().widthPixels,
                     home.getResources().getDisplayMetrics().heightPixels, new File(dir, "landscape_home.png"));
@@ -605,7 +594,7 @@ public class ObsidianShowcaseScreenshotTest {
         }
     }
 
-    private static void captureConnected(HomeHeroStageTest.Home home, File file) throws Exception {
+    private static void captureConnected(HomeStageTest.Home home, File file) throws Exception {
         HostCapsule capsule = ReflectionHelpers.getField(home, "capsule");
         capsule.show(ReflectionHelpers.getField(home, "model"));
         settle(home);
@@ -617,10 +606,10 @@ public class ObsidianShowcaseScreenshotTest {
     @Config(qualifiers = "w412dp-h915dp-port-night-xhdpi")
     public void captureSearchStage() throws Exception {
         File dir = outputDir();
-        ActivityController<HomeHeroStageTest.Home> controller =
-                Robolectric.buildActivity(HomeHeroStageTest.Home.class).setup().visible();
+        ActivityController<HomeStageTest.Home> controller =
+                Robolectric.buildActivity(HomeStageTest.Home.class).setup().visible();
         try {
-            HomeHeroStageTest.Home home = controller.get();
+            HomeStageTest.Home home = controller.get();
             populateHome(home);
             View searchBtn = home.findViewById(R.id.home_search);
             assertTrue("Home search button is present", searchBtn != null);
@@ -703,10 +692,9 @@ public class ObsidianShowcaseScreenshotTest {
             GameDetailShellTest.Detail detail = controller.get();
             covers = new CoverLoaders(detail, "unique", 200);
             ReflectionHelpers.setField(detail, "covers", covers);
-            HeroStageView stage = detail.heroStageForTest();
-            stage.setWorker(Runnable::run);
             detail.render(model, tower);
-            stage.show(illustratedArt(0, 960, 540, false), false);
+            ((GameStage) detail.findViewById(R.id.detail_stage)).art()
+                    .show("wide", illustratedArt(0, 960, 540, false), null, model.title, false);
             JSONObject facts = new JSONObject()
                     .put("summary", "An open-world action-adventure RPG set in Night City, a megalopolis obsessed with power, glamour, and body modification.")
                     .put("rating", 87.6)

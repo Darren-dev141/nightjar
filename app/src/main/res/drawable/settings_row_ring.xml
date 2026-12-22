@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A row's focus ring by its place in the group, the level GroupedListView sets: 0 inside it, 1 to 3 at its first or last row, 4 for a row
+     that stands on the canvas. -->
+<level-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:maxLevel="0" android:drawable="@drawable/focus_ring_shape" />
+    <item android:maxLevel="3" android:drawable="@drawable/settings_group_ring" />
+    <item android:maxLevel="4" android:drawable="@drawable/focus_ring_shape" />
+</level-list>

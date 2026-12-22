@@ -11,4 +11,6 @@
     <string name="away_ready_connect_at_home">Quasi pronto: apri Nightjar una volta sulla rete di casa mentre il PC è acceso. Dopo, questo dispositivo potrà raggiungere il PC da altre reti.</string>
     <string name="away_ready_not_offered">L’app di streaming di questo PC non offre «Gioca via internet». Per giocare fuori casa, usa una VPN come Tailscale sul PC e su questo dispositivo.</string>
     <string name="away_wake_unlikely">Questo dispositivo non è nella rete di %1$s, quindi un segnale di riattivazione inviato da qui di solito non arriva. Chiedi a qualcuno a casa di accendere il PC oppure lascialo acceso prima di uscire.</string>
+    <string name="away_looking">Questo dispositivo non è sulla rete di questo PC, quindi Nightjar lo sta cercando via internet. Può richiedere uno o due minuti.</string>
+    <string name="pc_offline_looking">Offline · Ricerca via internet…</string>
 </resources>

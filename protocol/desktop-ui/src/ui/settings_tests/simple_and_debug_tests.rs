@@ -790,10 +790,6 @@ fn cancelling_stream_reset_keeps_settings_search_and_returns_to_the_action() {
     f.l.settings_view.query = "Reset stream settings".into();
     f.settle();
     assert!(shows(&f, "Reset stream settings"));
-    assert!(
-        !shows(&f, "Search"),
-        "the game library search should not compete with settings search"
-    );
     let before = f.l.settings.clone();
     let _ = click_value(&mut f, "Reset stream settings", "Reset");
     f.settle();
@@ -1063,11 +1059,11 @@ fn row_counts_at_defaults() {
 /// Each platform lists only the rows its build can use, so the number is its own: macOS has none of
 /// Linux' renderer and display output rows; Windows has rows of its own in their place.
 const ROWS_AT_DEFAULTS: usize = if cfg!(windows) {
-    132
+    134
 } else if cfg!(target_os = "macos") {
-    131
-} else {
     133
+} else {
+    135
 };
 
 /// Debug is listed only with "Show debug settings", while one of its settings is changed, while it

@@ -50,6 +50,11 @@ public final class HostSheet extends FrameLayout {
             this.dot = dot;
             this.current = current;
         }
+
+        /** The same PC on a page that is about another one, or about this one. */
+        Row current(boolean current) {
+            return current == this.current ? this : new Row(card, status, dot, current);
+        }
     }
 
     /** What the row of this PC says. {@code game} is what Home knows it runs; {@code details} is null while the PC is not known yet. */
@@ -68,7 +73,7 @@ public final class HostSheet extends FrameLayout {
                 status = context.getString(R.string.pc_status_not_paired);
                 break;
             case OFFLINE:
-                status = context.getString(R.string.pc_offline);
+                status = context.getString(com.limelight.computers.Away.offlineText(details));
                 break;
             default:
                 status = context.getString(R.string.pc_checking);

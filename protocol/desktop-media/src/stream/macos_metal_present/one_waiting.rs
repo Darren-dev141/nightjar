@@ -131,7 +131,10 @@ impl OneWaiting {
     pub fn shown(&mut self, serial: u64, shown_us: Option<i64>) -> Option<i64> {
         match self.lead.shown(serial, shown_us) {
             Told::Nothing => None,
-            Told::Learned(way_us) => Some(way_us),
+            Told::Learned(way_us) => {
+                self.depth.learned(shown_us.unwrap_or(0).max(0) as u64);
+                Some(way_us)
+            }
             Told::Queued(until_us) => {
                 self.shown_at_us = self.shown_at_us.map(|at| at.max(until_us));
                 None
@@ -141,17 +144,24 @@ impl OneWaiting {
 
     /// How long before a refresh the phase lock asks for a picture: `usual_us`, or longer where this
     /// display needs it earlier than that, and a quarter of a refresh longer as a reserve
-    /// (`Reserve::Earlier`). At most 4/5 of a refresh, 9/10 with the reserve.
+    /// (`Reserve::Earlier`). At most 9/10 of a refresh, 19/20 with the reserve: with 4/5 a display that
+    /// needs 6 ms at 120 Hz had half a millisecond of room, and even a cable's pictures gave way.
     pub fn deadline_us(&self, usual_us: i64, refresh_hz: f32) -> i64 {
         // From the picture's arrival to its present, with some room.
         const DRAW_US: i64 = 1_500;
         let refresh_us = (1e6 / f64::from(refresh_hz.max(1.0))) as i64;
-        let needed_us = usual_us.max((self.lead.lead_us() + DRAW_US).min(refresh_us * 4 / 5));
+        let needed_us = usual_us.max((self.lead.lead_us() + DRAW_US).min(refresh_us * 9 / 10));
         if self.depth.reserve() == Reserve::Earlier {
-            (needed_us + refresh_us / 4).min(refresh_us * 9 / 10)
+            (needed_us + refresh_us / 4).min(refresh_us * 19 / 20)
         } else {
             needed_us
         }
+    }
+
+    /// The stream moved to another display.
+    pub fn new_display(&mut self) {
+        self.restart();
+        self.depth.new_display();
     }
 
     /// Another display, or one whose refreshes are not known: nothing is known about the last

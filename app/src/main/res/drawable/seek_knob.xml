@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The slider's knob, with the focus ring around it when the slider has focus. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="@dimen/slider_knob" android:height="@dimen/slider_knob">
+        <shape android:shape="oval"><size android:width="@dimen/slider_knob" android:height="@dimen/slider_knob" /><solid android:color="@color/slider_knob" /><stroke android:width="3dp" android:color="@color/slider_active" /></shape>
+    </item>
+    <item android:left="?attr/nightjarFocusRingOutset" android:top="?attr/nightjarFocusRingOutset" android:right="?attr/nightjarFocusRingOutset" android:bottom="?attr/nightjarFocusRingOutset">
+        <selector>
+            <item android:state_focused="true"><shape android:shape="oval"><stroke android:width="?attr/nightjarFocusRingWidth" android:color="?attr/glassRing" /></shape></item>
+            <item android:drawable="@android:color/transparent" />
+        </selector>
+    </item>
+</layer-list>

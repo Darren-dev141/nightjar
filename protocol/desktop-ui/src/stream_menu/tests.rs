@@ -510,9 +510,9 @@ fn frame(
     (nodes, focus)
 }
 
-/// Quit game in the footer is a quiet outlined soft-danger pill with red words.
+/// Quit game in the footer has danger's soft fill and ink.
 #[test]
-fn quit_game_in_the_footer_is_quiet_with_red_words() {
+fn quit_game_in_the_footer_has_dangers_ink() {
     crate::theme::own_palette();
     let ctx = egui::Context::default();
     crate::theme::apply(&ctx);
@@ -528,6 +528,8 @@ fn quit_game_in_the_footer_is_quiet_with_red_words() {
         egui::Window::new("Control Center")
             .id(egui::Id::unique("footer-test"))
             .title_bar(false)
+            // A window that fades in would dim every ink.
+            .fade_in(false)
             .min_width(412.0)
             .max_width(412.0)
             .show(ui.ctx(), |ui| {
@@ -542,6 +544,8 @@ fn quit_game_in_the_footer_is_quiet_with_red_words() {
             egui::Window::new("Control Center")
                 .id(egui::Id::unique("footer-test"))
                 .title_bar(false)
+                // A window that fades in would dim every ink.
+                .fade_in(false)
                 .min_width(412.0)
                 .max_width(412.0)
                 .show(ui.ctx(), |ui| {
@@ -555,7 +559,7 @@ fn quit_game_in_the_footer_is_quiet_with_red_words() {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, quit_ink)),
             egui::Shape::Text(t) if t.galley.text() == "Quit game" => {
-                *quit_ink = t.galley.job.sections.first().map(|s| s.format.color)
+                *quit_ink = Some(t.fallback_color)
             }
             _ => {}
         }
@@ -567,8 +571,8 @@ fn quit_game_in_the_footer_is_quiet_with_red_words() {
         .for_each(|c| walk(&c.shape, &mut quit_ink));
     assert_eq!(
         quit_ink,
-        Some(*crate::theme::ERROR),
-        "Quit game's words are red"
+        Some(*crate::theme::ON_ERROR_CONTAINER),
+        "Quit game's words are danger's"
     );
 }
 
@@ -929,8 +933,8 @@ fn pc_keyboard_tile_is_offered_on_desktop_and_assignable_to_controller_buttons()
         Some("pc_keyboard")
     );
     assert_eq!(
-        d.tab_of("pc_keyboard"),
-        Some(nightjar_policy::control_center::DrawerTab::ControlsPc)
+        nightjar_policy::control_center::module_of("pc_keyboard"),
+        Some(Module::Controller)
     );
 }
 

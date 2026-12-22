@@ -1,13 +1,12 @@
 /**
- * The Control Center over a stream: compact live telemetry header, focused 4-pill top tab bar
- * ({@code Quick | Picture | Audio | Controls & PC}), scrollable page of 2-column pill cards and rows,
- * and pinned Obsidian Ruby footer ({@code Return to stream}, {@code Disconnect}, {@code Quit game}).
- * Sits as a right-edge dock on wide screens (TV, handheld, unfolded fold, landscape phone) and as a
- * bottom sheet on upright phones ({@link ControlCenterFrame}).
+ * The Control Center over a stream: one floating panel with the game's name over a line of facts, the modules, the chosen module's
+ * page of tiles, switches and rows, and under every page Return to stream, Disconnect and Quit game. It stands at the end edge of a
+ * wide window (a TV, a handheld, an unfolded fold, a phone on its side) and at the bottom of an upright phone
+ * ({@link ControlCenterFrame}).
  *
- * <p>Closed, it holds nothing. Open, {@code LB}/{@code RB} and {@code LT}/{@code RT} step across the
- * 4 tabs; {@code Y}/{@code X} run bound card hotkeys; {@code B}, {@code Escape}, and {@code Back}
- * return from subpages then close. Surface policy is {@link ControlCenterSurface}'s.
+ * <p>Closed, it holds nothing. Open, {@code LB}/{@code RB} and {@code LT}/{@code RT} step through the modules, {@code Y}/{@code X} run
+ * the tiles bound to them, and {@code B}, {@code Escape} and {@code Back} leave a page a level down and then close. What it is drawn on
+ * is {@link ControlCenterSurface}'s decision.
  */
 package com.limelight.ui;
 
@@ -25,7 +24,6 @@ import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 
@@ -44,25 +42,28 @@ import java.util.function.IntPredicate;
 public final class ControlCenterDock extends Dialog implements ControlCenterFrame.Listener {
     private static final int START = 1, SELECT = 2, LB = 4, RB = 8, CHORD = START | SELECT | LB | RB;
 
+    /** A sheet in a window lower than this, for type at its usual size, has its ways out in the page. */
+    private static final int LOW_SHEET_DP = 400;
+
     private final Activity owner;
     private final Context context;
     private final boolean television;
     private final int spacing;
-    private final LinearLayout panel, column, footer;
+    private final LinearLayout panel, footer;
+    private final android.widget.FrameLayout pageBox;
     private final ActionSheet.FooterBar exits;
-    private final ActionSheetRows.HeaderViews header;
-    private final ControlCenterTabs tabs;
+    private final Map<MaterialButton, Integer> exitMarks = new LinkedHashMap<>();
+    private final ControlCenterHeader header;
+    private final ControlCenterModules rail;
     private final ControlCenterFrame frame;
     private final ControlCenterPage page;
     private final ControlCenterSurface.Glass glass;
     private final ControlCenterSurface surface;
     private final DpadEchoFilter dpadEchoes = new DpadEchoFilter();
     private final Set<Integer> handledKeys = new HashSet<>();
-    // The ways out and the mark each has where there is room for it.
-    private final Map<MaterialButton, Integer> exitMarks = new LinkedHashMap<>();
     private List<String> modules = new ArrayList<>();
-    private String placement;
-    private boolean compact;
+    private String placement, shownModule;
+    private boolean compact, footInPage;
     private MaterialButton primary;
     private CharSequence primaryLabel;
     private Runnable backHandler, onClosed, onClosing;
@@ -87,7 +88,6 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         television = ControlCenterCards.television(context);
         Resources res = context.getResources();
         spacing = Math.round(8 * res.getDisplayMetrics().density);
-        int edge = res.getDimensionPixelSize(R.dimen.stream_menu_edge);
         Window window = getWindow();
         window.requestFeature(Window.FEATURE_NO_TITLE);
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
@@ -110,39 +110,35 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         panel.setBackground(glass);
         panel.setClipToOutline(true);
         ViewCompat.setAccessibilityPaneTitle(panel, title);
-        column = new LinearLayout(context);
-        column.setOrientation(LinearLayout.VERTICAL);
-        header = ActionSheetRows.buildHeader(context, title, true, spacing, edge,
-                () -> { if (backHandler != null) backHandler.run(); }, this::dismiss);
-        // Return to stream stands under every page: the header needs no close of its own.
-        header.panelClose.setVisibility(View.GONE);
-        int label = ContextCompat.getColor(context, R.color.nj_surface_control_center_label);
-        header.heading.setTextColor(label);
-        header.subtitle.setTextColor(ContextCompat.getColor(context, R.color.nj_surface_control_center_label_secondary));
-        if (!television) {
-            header.heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f);
-            header.subtitle.setTextAppearance(context, R.style.TextAppearance_Nightjar_Caption);
-            header.subtitle.setTextColor(ContextCompat.getColor(context, R.color.nj_surface_control_center_label_secondary));
-        }
-        column.addView(header.header);
-        tabs = new ControlCenterTabs(context, spacing, edge, padVendor);
-        tabs.setCallbacks(tab -> { if (onSelect != null) onSelect.accept(tab); }, () -> {
+        // The ring of a control at the panel's side stands in the panel's own padding.
+        panel.setClipChildren(false);
+        panel.setClipToPadding(false);
+        header = new ControlCenterHeader(context, title, () -> { if (backHandler != null) backHandler.run(); });
+        panel.addView(header.view);
+        rail = new ControlCenterModules(context);
+        rail.setCallbacks(module -> { if (onSelect != null) onSelect.accept(module); }, () -> {
             View target = first();
             if (!panel.isInTouchMode() && target != null) target.requestFocus();
         });
-        column.addView(tabs.view());
+        panel.addView(rail.view(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
         page = new ControlCenterPage(context);
-        column.addView(page.scroll(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        // What scrolls ends at this box, whose sides reach into the panel's padding by the room the page keeps for the focus ring.
+        pageBox = new android.widget.FrameLayout(context);
+        pageBox.addView(page.scroll(), new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams pageParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+        pageParams.setMarginStart(-spacing);
+        pageParams.setMarginEnd(-spacing);
+        panel.addView(pageBox, pageParams);
         footer = new LinearLayout(context);
         footer.setOrientation(LinearLayout.VERTICAL);
-        footer.setPadding(edge, spacing, edge, edge);
-        if (television) {
-            footer.setClipChildren(false);
-            footer.setClipToPadding(false);
-        }
+        footer.setClipChildren(false);
+        footer.setClipToPadding(false);
         exits = new ActionSheet.FooterBar(context, res.getDimensionPixelSize(R.dimen.control_center_gap));
-        if (television) exits.setClipChildren(false);
-        column.addView(footer, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+        exits.setClipChildren(false);
+        exits.setClipToPadding(false);
+        panel.addView(footer, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         frame = new ControlCenterFrame(context, panel, this);
         setContentView(frame);
@@ -155,7 +151,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         assemble();
     }
 
-    // Where it sits in a window of this size, whether at compact width, and whether cards take the low height.
+    // Where it sits in a window of this size, whether at the narrower width, and which height the tiles take.
     private boolean decide(int width, int height) {
         Resources res = context.getResources();
         float density = res.getDisplayMetrics().density;
@@ -163,15 +159,16 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         float heightDp = height / density;
         String form = ViewportScaler.form(res.getConfiguration(), widthDp);
         String now = ControlCenterModel.placement(form, widthDp, heightDp);
-        boolean tight = !television && (widthDp < 600f || heightDp < 480f);
         int nextHeightDp = Math.round(heightDp);
-        boolean wasLow = ControlCenterCards.isLowWindow(context, windowHeightDp);
-        boolean nowLow = ControlCenterCards.isLowWindow(context, nextHeightDp);
-        boolean changed = !now.equals(placement) || tight != compact || nowLow != wasLow;
+        boolean tight = television || widthDp < 600f || ControlCenterCards.isMediumWindow(context, nextHeightDp);
+        boolean inPage = ControlCenterModel.SHEET.equals(now) && heightDp < LOW_SHEET_DP * res.getConfiguration().fontScale;
+        boolean changed = !now.equals(placement) || tight != compact || inPage != footInPage
+                || ControlCenterCards.cardHeight(context, nextHeightDp) != ControlCenterCards.cardHeight(context, windowHeightDp);
         placement = now;
         compact = tight;
+        footInPage = inPage;
         windowHeightDp = nextHeightDp;
-        if (page != null) page.setWindowHeightDp(nextHeightDp);
+        page.setWindowHeightDp(nextHeightDp);
         return changed;
     }
 
@@ -179,39 +176,61 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         return ControlCenterModel.SHEET.equals(placement);
     }
 
-    // Always a single vertical column with the 4-pill top tab bar across every form factor; upright phone adds a grabber.
+    // The same parts everywhere, one under the other; a low window and a TV have a little less around and between them.
     private void assemble() {
         Resources res = context.getResources();
-        float density = res.getDisplayMetrics().density;
-        int edge = res.getDimensionPixelSize(R.dimen.stream_menu_edge);
-        boolean sheet = isSheet();
-        boolean low = ControlCenterCards.isLowWindow(context, windowHeightDp);
-        panel.removeAllViews();
-        panel.setOrientation(LinearLayout.VERTICAL);
-        float r = res.getDimension(sheet ? R.dimen.nj_radius_sheet : R.dimen.nj_radius_panel);
-        float[] radii = sheet ? new float[] {r, r, r, r, 0, 0, 0, 0} : new float[] {r, r, r, r, r, r, r, r};
+        boolean sheet = isSheet(), low = ControlCenterCards.isLowWindow(context, windowHeightDp);
+        boolean tight = compact && !sheet;
+        float r = res.getDimension(R.dimen.nj_radius_sheet);
+        float[] radii = new float[] {r, r, r, r, r, r, r, r};
         glass.setRadii(radii);
-        int headerTop = low ? spacing : television ? Math.round(12 * density) : edge;
-        int headerBottom = low ? 0 : television ? Math.round(4 * density) : spacing;
-        LinearLayout.LayoutParams art = (LinearLayout.LayoutParams) header.cover.getLayoutParams();
-        art.width = low ? Math.round(30 * density) : res.getDimensionPixelSize(R.dimen.stream_menu_cover_width);
-        art.height = low ? Math.round(45 * density) : res.getDimensionPixelSize(R.dimen.stream_menu_cover_height);
-        header.cover.setLayoutParams(art);
-        header.header.setPaddingRelative(edge, headerTop, edge, headerBottom);
-        tabs.setCompactChrome(low || television, edge, spacing);
-        int footerTop = low ? Math.round(4 * density) : television ? Math.round(4 * density) : spacing;
-        int footerBottom = low ? Math.round(6 * density) : television ? Math.round(8 * density) : edge;
-        footer.setPadding(edge, footerTop, edge, footerBottom);
-        if (sheet) ActionSheetRows.addGrabber(panel, context, spacing);
-        panel.addView(column, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        int side = res.getDimensionPixelSize(tight ? R.dimen.control_center_pad_tight : R.dimen.control_center_pad);
+        panel.setPadding(side, res.getDimensionPixelSize(tight ? R.dimen.control_center_pad_top_tight : R.dimen.control_center_pad_top), side, side);
+        int gap = res.getDimensionPixelSize(tight && !television ? R.dimen.control_center_part_gap_tight : R.dimen.control_center_part_gap);
+        rail.setOneRow(low);
+        // A long name has two lines where the window is tall enough for them.
+        header.heading.setMaxLines(low ? 1 : 2);
+        header.subtitle.setMaxLines(low ? 1 : 2);
+        margins(rail.view(), gap, 0);
+        // The page brings the ring's room itself: it starts and ends this much closer to its neighbours.
+        margins(pageBox, gap - spacing, footInPage ? 0 : gap - spacing);
+        placeFooter();
         placeActions();
-        frame.place(sheet, compact, television, radii, page.scroll());
+        frame.place(sheet, compact, radii, page.scroll());
     }
 
-    /** The 4-pill top tab bar: the tabs that have something, in order, and the active one. */
+    // Under the page, always in sight; a phone's low window with large type has no room for both, so there they scroll with it.
+    private void placeFooter() {
+        ViewGroup home = footInPage ? page.holder() : panel;
+        if (footer.getParent() != home) {
+            if (footer.getParent() != null) ((ViewGroup) footer.getParent()).removeView(footer);
+            home.addView(footer);
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        // The page is wider than its tiles by the focus ring's room.
+        if (footInPage) params.setMargins(spacing, 0, spacing, spacing);
+        footer.setLayoutParams(params);
+    }
+
+    private static void margins(View view, int top, int bottom) {
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) view.getLayoutParams();
+        params.topMargin = top;
+        params.bottomMargin = bottom;
+        view.setLayoutParams(params);
+    }
+
+    /** The modules that have something, in order, and the chosen one. */
     void setRail(List<String> shown, String selected) {
         modules = new ArrayList<>(shown);
-        tabs.setTabs(shown, selected);
+        rail.setModules(shown, selected);
+        shownModule = selected;
+        showTriggers();
+    }
+
+    private void showTriggers() {
+        int at = modules.indexOf(shownModule);
+        header.showTriggers(capsShown && modules.size() > 1, at > 0, at < modules.size() - 1);
     }
 
     /** {@link ControlCenterModel#SHEET} or {@link ControlCenterModel#DOCK}. */
@@ -232,19 +251,19 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         return panel;
     }
 
-    /** The 4-pill top tab bar container view. */
-    View tabBar() {
-        return tabs.view();
+    /** The surface the modules stand on. */
+    View railView() {
+        return rail.view();
     }
 
-    /** A tab's pill in the top tab bar, or null when not shown. */
-    MaterialButton railEntry(String tab) {
-        return tabs.entry(tab);
+    /** A module's name on it, or null when it is not shown. */
+    MaterialButton railEntry(String module) {
+        return rail.entry(module);
     }
 
-    /** The bumper hint cap flanking the top tab bar: forward (RB) or back (LB). */
+    /** The key of the trigger that steps on (RT) or back (LT), in the header. */
     TextView hint(boolean forward) {
-        return tabs.hint(forward);
+        return header.hint(forward);
     }
 
     ControlCenterSurface surface() {
@@ -256,13 +275,13 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         return surface.blurWindow();
     }
 
-    /** A tab pill was chosen; LB/RB, triggers, tab arrows or a swipe asked for the next tab (true) or previous. */
+    /** A module was chosen; LB/RB, the triggers, an arrow or a swipe asked for the next one (true) or the one before. */
     void setNavigation(Consumer<String> onSelect, Consumer<Boolean> onStep) {
         this.onSelect = onSelect;
         this.onStep = onStep;
     }
 
-    /** Y and X card hotkeys: true when the key ran something. */
+    /** The tiles' buttons: true when the key ran something. */
     public void setKeyHandler(IntPredicate handler) {
         keyHandler = handler;
     }
@@ -287,11 +306,12 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         super.dismiss();
     }
 
-    /** While set, Back, Escape and B run {@code handler} instead of closing: a subpage hides the top tab bar. */
+    /** While set, Back, Escape and B run {@code handler} instead of closing: a page a level down has no modules over it. */
     public void setBackHandler(Runnable handler) {
         backHandler = handler;
-        header.back.setVisibility(handler != null ? View.VISIBLE : View.GONE);
-        tabs.view().setVisibility(handler != null ? View.GONE : View.VISIBLE);
+        header.setOnPage(handler != null);
+        rail.view().setVisibility(handler != null ? View.GONE : View.VISIBLE);
+        showTriggers();
     }
 
     public void setHeading(CharSequence title) {
@@ -303,7 +323,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         return header.heading.getText();
     }
 
-    /** The compact live telemetry line under the title; null or empty for none. */
+    /** The line of facts under the title; null or empty for none. */
     public void setSubtitle(CharSequence text) {
         header.subtitle.setText(text);
         header.subtitle.setVisibility(text != null && text.length() > 0 ? View.VISIBLE : View.GONE);
@@ -313,31 +333,21 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         return header.subtitle;
     }
 
-    /** The game's cover beside the title; null for none. */
-    public void setCover(android.graphics.Bitmap art) {
-        header.cover.setImageBitmap(art);
-        header.cover.setVisibility(art == null ? View.GONE : View.VISIBLE);
-    }
-
-    android.widget.ImageView cover() {
-        return header.cover;
-    }
-
-    /** Shows the controller caps (including LB/RB on the tab bar); the buttons work either way. */
+    /** Shows the controller's buttons beside what they run; they work either way. */
     void setCapsShown(boolean shown) {
         capsShown = shown;
         page.setCapsShown(shown);
-        tabs.setCapsShown(shown);
+        showTriggers();
     }
 
-    /** The exit buttons keep their names even in landscape, where Return to stream becomes a play button. */
+    /** The ways out keep their names even where the window is low and Return to stream is its icon beside them. */
     MaterialButton setPrimary(CharSequence label) {
         boolean had = primary != null && primary.hasFocus();
         footer.removeAllViews();
         exits.removeAllViews();
         exitMarks.clear();
         primaryLabel = label;
-        primary = ControlCenterCards.primary(context, label, capsShown ? "B" : null);
+        primary = ControlCenterCards.primary(context, footer, label, capsShown ? "B" : null);
         primary.setOnClickListener(view -> dismiss());
         footer.addView(primary);
         footer.addView(exits);
@@ -358,18 +368,28 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         footer.setBaselineAligned(false);
         primary.setText(inline ? null : primaryLabel);
         ViewCompat.setTooltipText(primary, inline ? primaryLabel : null);
-        primary.setIconPadding(inline ? 0 : gap);
-        int primaryPadH = inline ? 0 : gap * 2;
-        primary.setPaddingRelative(primaryPadH, 0, primaryPadH, 0);
+        if (inline) primary.setIconResource(R.drawable.ic_glass_play);
+        else primary.setIcon(null);
+        primary.setIconPadding(0);
+        int side = inline ? (touch - primary.getIconSize()) / 2 : gap * 2;
+        primary.setPaddingRelative(side, 0, side, 0);
         primary.setLayoutParams(new LinearLayout.LayoutParams(inline ? touch : full, inline ? touch : wrap));
         LinearLayout.LayoutParams actions = new LinearLayout.LayoutParams(inline ? 0 : full, wrap, inline ? 1f : 0f);
         if (inline) actions.setMarginStart(gap);
-        else actions.topMargin = television ? Math.round(6 * res.getDisplayMetrics().density) : gap;
+        else actions.topMargin = gap;
         exits.setLayoutParams(actions);
-        markExits();
+        markExits(!inline);
     }
 
-    /** A way out under Return to stream; {@code destructive} uses outlined soft-danger styling. */
+    // Beside Return to stream's icon the ways out are their names alone: with icons a long one would take a line of its own.
+    private void markExits(boolean marks) {
+        for (Map.Entry<MaterialButton, Integer> exit : exitMarks.entrySet()) {
+            if (!marks) exit.getKey().setIcon(null);
+            else if (exit.getKey().getIcon() == null) exit.getKey().setIconResource(exit.getValue());
+        }
+    }
+
+    /** A way out under Return to stream; a {@code destructive} one ends something and is in the danger ink. */
     MaterialButton addExit(int icon, CharSequence label, boolean destructive, String hotkey) {
         MaterialButton button = ActionSheetRows.addFooterAction(context, exits, icon, label, destructive, hotkey, spacing,
                 capsShown, television);
@@ -377,16 +397,8 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         button.setMinHeight(touch);
         button.setMinimumHeight(touch);
         exitMarks.put(button, icon);
-        markExits();
+        markExits(footer.getOrientation() == LinearLayout.VERTICAL);
         return button;
-    }
-
-    private void markExits() {
-        boolean marks = !compact || isSheet();
-        for (Map.Entry<MaterialButton, Integer> exit : exitMarks.entrySet()) {
-            if (!marks) exit.getKey().setIcon(null);
-            else if (exit.getKey().getIcon() == null) exit.getKey().setIconResource(exit.getValue());
-        }
     }
 
     /** Return to stream. */
@@ -430,12 +442,12 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
     }
 
     boolean railFocused() {
-        return tabs.isFocused(getCurrentFocus());
+        return rail.isFocused(getCurrentFocus());
     }
 
-    /** Puts the focus on the selected tab's pill. */
+    /** Puts the focus on the chosen module. */
     void focusRail() {
-        tabs.focusSelected(panel);
+        rail.focusSelected(panel);
     }
 
     @Override
@@ -514,10 +526,10 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         if (!decide(width, height)) return;
         panel.post(() -> {
             View focus = getCurrentFocus();
-            boolean onTabs = railFocused();
+            boolean onRail = railFocused();
             surface.bake();
             assemble();
-            if (onTabs) focusRail();
+            if (onRail) focusRail();
             else if (focus != null && focus.isAttachedToWindow()) focus.requestFocus();
         });
     }
@@ -531,12 +543,10 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
     private void padSeen(int vendor) {
         if (vendor != padVendor) {
             padVendor = vendor;
-            tabs.setPadVendor(vendor);
+            header.setPadVendor(vendor);
         }
         if (!capsShown) {
-            capsShown = true;
-            tabs.setCapsShown(true);
-            page.setCapsShown(true);
+            setCapsShown(true);
             if (primary != null && primaryLabel != null) {
                 primary.setContentDescription(primaryLabel + ", B");
             }
@@ -619,7 +629,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         }
     }
 
-    // Keys handled by the Control Center: LB/RB and LT/RT step across the 4 top tabs; Y/X invoke bound hotkeys.
+    // Keys handled by the Control Center: LB/RB and LT/RT step through the modules; Y/X run the tiles bound to them.
     private boolean steer(int key, KeyEvent event) {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN, up = event.getAction() == KeyEvent.ACTION_UP;
         boolean first = down && event.getRepeatCount() == 0;
@@ -670,7 +680,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
                 return true;
             }
         }
-        if (railFocused() && tabs.onKey(panel, key, down, first, this::step)) return true;
+        if (railFocused() && rail.onKey(panel, key, down, first, this::step)) return true;
         return UiNavigation.swallowsPadY(key, getCurrentFocus());
     }
 

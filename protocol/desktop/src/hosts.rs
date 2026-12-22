@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use nightjar_core::hosts::IdentityStore;
 use nightjar_core::hosts::client_pool::PooledHostClient;
 use nightjar_core::hosts::pairing::PairSecret as Secret;
 #[cfg(test)]
@@ -58,8 +59,6 @@ pub use pairing::*;
 pub(crate) use poll::poll_addresses;
 #[cfg(test)]
 pub(crate) use poll::poll_addresses_for;
-#[cfg(test)]
-use poll::punches_now;
 pub use poll::{Event, WorkstationEvent};
 use poll::{Stranger, away_address, internet_reply, public_ipv4};
 pub use power::*;
@@ -130,6 +129,8 @@ const SLEEP_TOKEN_REFRESH: Duration =
 pub struct Hosts {
     pub list: Vec<Host>,
     identity: Option<Arc<ClientIdentity>>,
+    /// Where the key is saved, for [`Self::use_saved_identity`].
+    identity_store: Option<IdentityStore>,
     events: Receiver<Event>,
     sender: Sender<Event>,
     waker: Waker,
@@ -339,6 +340,7 @@ impl Hosts {
         let mut hosts = Self {
             list: Vec::new(),
             identity: None,
+            identity_store: None,
             events,
             sender,
             waker,
@@ -405,6 +407,25 @@ impl Hosts {
         self.identity.as_ref()
     }
 
+    /// Every pairing from here on uses the key `store` has then.
+    pub fn pair_with_key_of(&mut self, store: IdentityStore) {
+        self.identity_store = Some(store);
+    }
+
+    /// Before a pairing: another window may have taken over Moonlight's key since this one started,
+    /// or a backup brought one, and the PC has to know the key the next start will use.
+    fn use_saved_identity(&mut self) {
+        let (Some(store), Some(own)) = (&self.identity_store, &self.identity) else {
+            return;
+        };
+        if let Ok(Some(saved)) = store.load_existing_client()
+            && saved.certificate_pem() != own.certificate_pem()
+        {
+            eprintln!("nightjar: another window changed the pairing key; this one uses it too");
+            self.set_identity(Arc::new(saved));
+        }
+    }
+
     fn insert(&mut self, record: HostRecord) -> u64 {
         crate::logfile::add_secrets(&record);
         let id = self.next_id;
@@ -417,8 +438,6 @@ impl Hosts {
             apps: Apps::NotLoaded,
             art: Arc::new(HashMap::new()),
             hero_art: Arc::new(HashMap::new()),
-            ambient: Arc::new(HashMap::new()),
-            ambient_glow: Arc::new(HashMap::new()),
             art_versions: Arc::new(HashMap::new()),
             hero_art_versions: Arc::new(HashMap::new()),
             art_sized: Arc::new(HashMap::new()),
@@ -549,6 +568,7 @@ impl Hosts {
             (self.waker)();
             return;
         }
+        self.use_saved_identity();
         let Some(identity) = self.identity.clone() else {
             let _ = self.sender.send(Event::Invited {
                 result: Err(tr(
@@ -926,6 +946,7 @@ impl Hosts {
         let uid = self.get(id).map(|h| h.record.unique_id.clone());
         for host in self.list.iter().filter(|h| h.id == id) {
             host.internet_polls.cancel();
+            nightjar_core::internet::end_beside(&host.record.unique_id);
             host.hub_persist_epoch
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             if let Some(dir) = self.store_dir.as_deref()
@@ -1017,8 +1038,6 @@ impl Hosts {
                 host.apps = model.apps;
                 host.art = model.art;
                 host.hero_art = model.hero_art;
-                host.ambient = model.ambient;
-                host.ambient_glow = model.ambient_glow;
                 host.art_versions = model.art_versions;
                 host.hero_art_versions = model.hero_art_versions;
                 host.art_sized = model.art_sized;

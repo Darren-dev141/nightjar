@@ -1,7 +1,6 @@
-//! Moonlit glass as meshes: rounded shapes with a feathered edge, rim gradients as ring meshes,
-//! sheen as vertex colours, blurred shadows and focus halos as baked nine-slices, and the backdrop
-//! sampled in screen space under the material's fill. Every shape here has circular corners and
-//! is built in points. No per-frame CPU blur: textures are baked once and reused.
+//! The design's shapes as meshes: rounded fills with a feathered edge, hairlines and focus rings as
+//! ring meshes, blurred shadows as baked nine-slices, and the art behind a page. Every shape here has
+//! circular corners and is built in points. No per-frame CPU blur: textures are baked once and reused.
 
 use std::sync::Arc;
 
@@ -15,9 +14,10 @@ pub use crate::live_glass::{Boundary, LIVE_BACKDROP, Tier, tier};
 
 use super::design_tokens as t;
 use super::spring;
-use crate::theme::{Look, high_contrast, look, obsidian_ruby as ob, shade};
+use crate::theme::{Look, high_contrast, look, shade};
 
-/// A glass material of the spec.
+/// What a shape is made of ([`surface`]): a control or a small label in one, or a panel or menu that
+/// floats over the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Material {
     Chrome,
@@ -26,136 +26,9 @@ pub enum Material {
     Chip,
 }
 
-/// One material on one tier: the layers from the backdrop's brightness up to the rim.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Recipe {
-    pub brightness: f32,
-    pub fill: Color32,
-    /// Subtle specular catchlight fading from the top edge down to transparent; transparent on
-    /// solid high-contrast and stream-time menus.
-    pub sheen_top: Color32,
-    pub rim_top: Color32,
-    pub rim_mid: Color32,
-    pub rim_bottom: Color32,
-    pub rim_width: f32,
-    pub shadow: Color32,
-    pub shadow_y: f32,
-    pub shadow_blur: f32,
-    /// The day glass's thin dark edge, where its light rim would vanish on a pale page; none at night.
-    pub hairline: Color32,
-}
-
-/// `material` on `tier`, in the look in use: Smoked Obsidian liquid glass at night and on OLED,
-/// Alabaster Mineral by day, solid black with 2 px rim in high contrast.
-pub fn recipe(material: Material, tier: Tier) -> Recipe {
-    if look() == Look::Day && tier != Tier::Solid {
-        return day_recipe(material, tier);
-    }
-    night_recipe(material, tier)
-}
-
-fn day_recipe(material: Material, tier: Tier) -> Recipe {
-    let (brightness, fill, shadow_y, shadow_blur) = match (material, tier) {
-        (Material::Chrome, Tier::Live) => (0.96, ob::GLASS_DAY_CHROME_LIVE_FILL, 6.0, 20.0),
-        (Material::Chrome, _) => (0.96, ob::GLASS_DAY_CHROME_BAKED_FILL, 6.0, 20.0),
-        (Material::Panel | Material::Menu, Tier::Live) => {
-            (0.92, ob::GLASS_DAY_PANEL_LIVE_FILL, 12.0, 32.0)
-        }
-        (Material::Panel | Material::Menu, _) => (0.94, ob::GLASS_DAY_PANEL_BAKED_FILL, 12.0, 32.0),
-        (Material::Chip, _) => (0.96, ob::GLASS_DAY_CHIP_FILL, 4.0, 14.0),
-    };
-    Recipe {
-        brightness,
-        fill,
-        sheen_top: ob::GLASS_DAY_SHEEN_TOP,
-        rim_top: ob::GLASS_DAY_RIM_TOP,
-        rim_mid: ob::GLASS_DAY_RIM_BODY,
-        rim_bottom: ob::GLASS_DAY_RIM_BODY,
-        rim_width: 1.0,
-        shadow: ob::GLASS_DAY_SHADOW,
-        shadow_y,
-        shadow_blur,
-        hairline: ob::GLASS_DAY_HAIRLINE,
-    }
-}
-
-fn night_recipe(material: Material, tier: Tier) -> Recipe {
-    if tier == Tier::Solid {
-        return Recipe {
-            brightness: 0.0,
-            fill: ob::GLASS_SOLID_FILL,
-            sheen_top: Color32::TRANSPARENT,
-            rim_top: ob::GLASS_SOLID_RIM,
-            rim_mid: ob::GLASS_SOLID_RIM,
-            rim_bottom: ob::GLASS_SOLID_RIM,
-            rim_width: 2.0,
-            shadow: Color32::TRANSPARENT,
-            shadow_y: 0.0,
-            shadow_blur: 0.0,
-            hairline: Color32::TRANSPARENT,
-        };
-    }
-    let (brightness, fill, sheen_top, shadow_y, shadow_blur) = match (material, tier) {
-        (Material::Chrome, Tier::Live) => (
-            0.48,
-            ob::GLASS_NIGHT_CHROME_LIVE_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            9.0,
-            28.0,
-        ),
-        (Material::Chrome, _) => (
-            0.50,
-            ob::GLASS_NIGHT_CHROME_BAKED_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            9.0,
-            28.0,
-        ),
-        (Material::Panel, Tier::Live) => (
-            0.42,
-            ob::GLASS_NIGHT_PANEL_LIVE_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            14.0,
-            38.0,
-        ),
-        (Material::Panel, _) => (
-            0.45,
-            ob::GLASS_NIGHT_PANEL_BAKED_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            14.0,
-            38.0,
-        ),
-        // Stream-time menus stay zero-blur and zero-sheen.
-        (Material::Menu, _) => (
-            0.0,
-            ob::GLASS_NIGHT_MENU_FILL,
-            Color32::TRANSPARENT,
-            14.0,
-            36.0,
-        ),
-        (Material::Chip, _) => (
-            0.48,
-            ob::GLASS_NIGHT_CHIP_FILL,
-            ob::GLASS_NIGHT_SHEEN_TOP,
-            6.0,
-            18.0,
-        ),
-    };
-    Recipe {
-        brightness,
-        fill,
-        sheen_top,
-        rim_top: ob::GLASS_NIGHT_RIM_TOP,
-        rim_mid: ob::GLASS_NIGHT_RIM_BODY,
-        rim_bottom: ob::GLASS_NIGHT_RIM_BOTTOM,
-        rim_width: 1.0,
-        shadow: ob::GLASS_NIGHT_SHADOW,
-        shadow_y,
-        shadow_blur,
-        hairline: Color32::TRANSPARENT,
-    }
-}
-
-/// One layer of what baked glass samples: a texture covering `area` of the screen.
+/// A picture behind the page, for the tests that no glass samples one: a texture covering `area` of
+/// the screen.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layer {
     pub texture: TextureId,
@@ -163,93 +36,15 @@ pub struct Layer {
     pub area: Rect,
 }
 
-/// What lies behind chrome on the baked tier: the ambient, cross-fading from `base` to `top`.
+/// The pictures behind the page a test sets up, `top` over `base`.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Backdrop {
     pub base: Option<Layer>,
     pub top: Option<Layer>,
 }
 
-/// The ambient cross-fade baked glass samples and the backdrop paints: show a texture (`Host.ambient`)
-/// and take this frame's [`Backdrop`]. Frames are asked for only while it runs.
-#[derive(Default)]
-pub struct CrossFade {
-    current: Option<(u64, TextureHandle)>,
-    previous: Option<(u64, TextureHandle)>,
-    started: f64,
-}
-
-impl CrossFade {
-    /// Fades to `texture`, unless `key` already shows.
-    pub fn show(&mut self, ctx: &Context, key: u64, texture: TextureHandle) {
-        if self.current.as_ref().is_some_and(|(k, _)| *k == key) {
-            return;
-        }
-        let now = ctx.input(|i| i.time);
-        // Back to what it fades from, while it runs: it turns where it stands, not from the full.
-        if self.previous.as_ref().is_some_and(|(k, _)| *k == key) && self.running(ctx) {
-            let back = 1.0 - self.along(ctx);
-            std::mem::swap(&mut self.previous, &mut self.current);
-            self.started = now - f64::from(back) * f64::from(ambient_ms(ctx)) / 1000.0;
-            return;
-        }
-        // A second change in the frame the fade started changes its mind: the fade still runs from
-        // what showed, not from what never did.
-        if self.current.is_none() || self.started != now {
-            self.previous = self.current.take();
-        }
-        self.current = Some((key, texture));
-        self.started = now;
-    }
-
-    /// Puts `texture` in the place of what fades in, the fade going on as it was.
-    pub fn swap(&mut self, key: u64, texture: TextureHandle) {
-        self.current = Some((key, texture));
-    }
-
-    /// Whether a fade still runs.
-    pub fn running(&self, ctx: &Context) -> bool {
-        self.along(ctx) < 1.0
-    }
-
-    fn along(&self, ctx: &Context) -> f32 {
-        let ms = ambient_ms(ctx);
-        if ms == 0 {
-            1.0
-        } else {
-            let elapsed = (ctx.input(|i| i.time) - self.started) as f32 * 1000.0;
-            (elapsed / ms as f32).clamp(0.0, 1.0)
-        }
-    }
-
-    /// The layers [`Self::backdrop`] handed out this frame.
-    pub fn layers(&self, ctx: &Context) -> Backdrop {
-        backdrop(ctx)
-    }
-
-    /// This frame's layers, covering `area` of the screen; also hands them to glass.
-    pub fn backdrop(&mut self, ctx: &Context, area: Rect) -> Backdrop {
-        let along = self.along(ctx);
-        if along < 1.0 {
-            ctx.request_repaint();
-        } else {
-            self.previous = None;
-        }
-        let layer = |texture: &TextureHandle, alpha| Layer {
-            texture: texture.id(),
-            alpha,
-            area,
-        };
-        let backdrop = Backdrop {
-            base: self.previous.as_ref().map(|(_, p)| layer(p, 1.0)),
-            top: self.current.as_ref().map(|(_, c)| layer(c, along)),
-        };
-        set_backdrop(ctx, backdrop);
-        backdrop
-    }
-}
-
-/// How long the ambient takes to fade, none with reduced motion.
+/// How long a stage's picture takes to fade into the next, none with reduced motion.
 pub fn ambient_ms(ctx: &Context) -> u32 {
     if spring::motion(ctx) {
         t::MOTION_AMBIENT_MS
@@ -258,10 +53,12 @@ pub fn ambient_ms(ctx: &Context) -> u32 {
     }
 }
 
+#[cfg(test)]
 fn backdrop_id() -> Id {
     Id::unique("nightjar-glass-backdrop")
 }
 
+#[cfg(test)]
 pub fn set_backdrop(ctx: &Context, backdrop: Backdrop) {
     ctx.data_mut(|d| d.insert_temp(backdrop_id(), backdrop));
 }
@@ -269,51 +66,7 @@ pub fn set_backdrop(ctx: &Context, backdrop: Backdrop) {
 /// The layers handed out this frame, for a test to look at.
 #[cfg(test)]
 pub fn backdrop_of(ctx: &Context) -> Backdrop {
-    backdrop(ctx)
-}
-
-fn backdrop(ctx: &Context) -> Backdrop {
     ctx.data(|d| d.get_temp(backdrop_id())).unwrap_or_default()
-}
-
-/// The screen's backdrop over `rect` again, nothing at its left and whole at its right: what a line
-/// that scrolls sideways there dissolves into.
-pub fn dissolve_right(ctx: &Context, rect: Rect) -> Vec<Shape> {
-    let over = |layer: Option<Layer>, color: Color32| {
-        let (texture, area) = layer.map_or((egui::TextureId::default(), None), |l| {
-            (l.texture, Some(l.area))
-        });
-        let mut mesh = egui::Mesh::with_texture(texture);
-        for (pos, whole) in [
-            (rect.left_top(), false),
-            (rect.right_top(), true),
-            (rect.left_bottom(), false),
-            (rect.right_bottom(), true),
-        ] {
-            let uv = area.map_or(egui::epaint::WHITE_UV, |a| {
-                ((pos - a.min) / a.size()).to_pos2()
-            });
-            mesh.vertices.push(egui::epaint::Vertex {
-                pos,
-                uv,
-                color: if whole { color } else { Color32::TRANSPARENT },
-            });
-        }
-        mesh.indices.extend([0, 1, 2, 1, 3, 2]);
-        Shape::mesh(mesh)
-    };
-    if crate::theme::high_contrast() {
-        return vec![over(None, *crate::theme::NIGHT)];
-    }
-    let behind = backdrop(ctx);
-    let layers: Vec<Layer> = [behind.base, behind.top].into_iter().flatten().collect();
-    if layers.is_empty() {
-        return vec![over(None, crate::theme::shade::COLOR_CANVAS.get())];
-    }
-    layers
-        .into_iter()
-        .map(|l| over(Some(l), Color32::WHITE.gamma_multiply(l.alpha)))
-        .collect()
 }
 
 /// The boundary between content and chrome, on the lens and live tiers: everything painted before
@@ -326,59 +79,6 @@ pub fn boundary(painter: &Painter, regions: Vec<Rect>) {
             callback: Arc::new(Boundary { regions }),
         }));
     }
-}
-
-fn page_slot_id() -> Id {
-    Id::unique("nightjar-glass-page-slot")
-}
-
-/// The place [`keep_page_slot`] kept: the pass it is for, its layer and its index there.
-type PageSlot = Option<(u64, egui::LayerId, egui::layers::ShapeIdx)>;
-
-/// Keeps a place right after the boundary, under the chrome `painter` paints after it, for the
-/// blurred page a dialog asks for ([`page_behind`]). Only on the live tier; for this pass only.
-pub fn keep_page_slot(painter: &Painter) {
-    let ctx = painter.ctx();
-    let slot: PageSlot = tier(ctx).probed().then(|| {
-        (
-            ctx.cumulative_pass_nr(),
-            painter.layer_id(),
-            painter.add(Shape::Noop),
-        )
-    });
-    ctx.data_mut(|d| d.insert_temp(page_slot_id(), slot));
-}
-
-/// The page behind a dialog, blurred as the panel's glass sees it (Android's `PageBlur`): the
-/// live chain's output over the whole screen, which the chain already blurs whole while a dialog
-/// is up (`Launcher::panel_is_up`), so this costs one textured quad and no pass of its own. It
-/// goes into the place the chrome kept under itself ([`keep_page_slot`]): past the boundary, so
-/// the chain never blurs it again, and under the bar, which stays itself above it, both under the
-/// dialog's dim. `opacity`: the dialog's own fade. Only on the live tier, which is never over a
-/// stream's video, and only in a pass that kept the place. True when it drew.
-pub fn page_behind(ctx: &Context, opacity: f32) -> bool {
-    if !tier(ctx).probed() {
-        return false;
-    }
-    let slot = ctx
-        .data(|d| d.get_temp::<PageSlot>(page_slot_id()))
-        .flatten();
-    let Some((_, layer, idx)) = slot.filter(|(pass, ..)| *pass == ctx.cumulative_pass_nr()) else {
-        return false;
-    };
-    let screen = ctx.content_rect();
-    let mut out = Vec::new();
-    image(
-        &mut out,
-        ctx,
-        screen,
-        0.0,
-        LIVE_BACKDROP,
-        uv_in(screen, screen),
-        Color32::WHITE.gamma_multiply(opacity),
-    );
-    ctx.layer_painter(layer).set(idx, Shape::Vec(out));
-    true
 }
 
 pub(super) fn ppp(ctx: &Context) -> f32 {
@@ -637,15 +337,6 @@ pub fn scaled_rect(rect: Rect, scale: f32) -> Rect {
     Rect::from_center_size(rect.center(), rect.size() * scale)
 }
 
-/// `rect` scaled up from the middle of its foot.
-pub fn risen_rect(rect: Rect, scale: f32) -> Rect {
-    let size = rect.size() * scale;
-    Rect::from_min_size(
-        pos2(rect.center().x - size.x / 2.0, rect.bottom() - size.y),
-        size,
-    )
-}
-
 /// A flat rounded fill.
 pub fn solid(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, color: Color32) {
     let mut mesh = Mesh::default();
@@ -688,6 +379,50 @@ pub fn image(
     out.push(Shape::mesh(mesh));
 }
 
+/// A flat convex face of a rounded shape: `corners` cut along the rounded edge of `rect`.
+pub fn facet(
+    out: &mut Vec<Shape>,
+    ctx: &Context,
+    rect: Rect,
+    r: f32,
+    corners: &[Pos2],
+    color: Color32,
+) {
+    let r = fit_radius(rect, r);
+    let face = clipped(corners, &outline(rect, r, ppp(ctx)), r);
+    if face.len() > 2 {
+        out.push(Shape::convex_polygon(face, color, egui::Stroke::NONE));
+    }
+}
+
+/// The part of the convex `corners` that lies inside the rounded `edge`.
+fn clipped(corners: &[Pos2], edge: &[Node], r: f32) -> Vec<Pos2> {
+    let mut face = corners.to_vec();
+    for (i, node) in edge.iter().enumerate() {
+        let next = edge[(i + 1) % edge.len()];
+        let from = node.c + node.n * r;
+        let along = next.c + next.n * r - from;
+        // The outline runs clockwise, so what is inside lies at its right.
+        let depth = |p: Pos2| along.x * (p.y - from.y) - along.y * (p.x - from.x);
+        let mut kept = Vec::with_capacity(face.len() + 1);
+        for (n, &p) in face.iter().enumerate() {
+            let q = face[(n + 1) % face.len()];
+            let (a, b) = (depth(p), depth(q));
+            if a >= 0.0 {
+                kept.push(p);
+            }
+            if (a > 0.0 && b < 0.0) || (a < 0.0 && b > 0.0) {
+                kept.push(p + (q - p) * (a / (a - b)));
+            }
+        }
+        face = kept;
+        if face.is_empty() {
+            break;
+        }
+    }
+    face
+}
+
 /// A rim following `color`.
 pub fn rim(
     out: &mut Vec<Shape>,
@@ -704,16 +439,15 @@ pub fn rim(
 
 mod surfaces;
 
-#[cfg(test)]
-pub use surfaces::take_deferred;
-use surfaces::uv_in;
 pub use surfaces::{
     Feel, SoftTextures, control, cover_finish, defer, defer_focused, deferred, deferred_sig, feel,
-    flush_deferred, focus, forget_soft, group, on_play, play, soft, soft_around, soft_textures,
-    surface, tinted, with_halo_reach, without_backdrop,
+    flush_deferred, focus, focus_reach, forget_soft, group, on_play, play, soft, soft_around,
+    soft_textures, surface, without_backdrop,
 };
 #[cfg(test)]
 use surfaces::{bake_soft, deferred_id};
+#[cfg(test)]
+pub use surfaces::{take_deferred, tinted};
 
 #[cfg(test)]
 mod tests;

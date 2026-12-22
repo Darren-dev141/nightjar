@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_tip_sooner">Trên thiết bị này, hình ảnh %1$s hiển thị sớm hơn %2$s ms so với %3$s.</string>
+    <string name="stream_tip_sooner_pacing">Trên thiết bị này, “%1$s” hiển thị hình ảnh sớm hơn %2$s ms so với “%3$s” và đều như nhau.</string>
+    <string name="stream_tip_steadier">Trên thiết bị này, hình ảnh ổn định hơn với %1$s so với %2$s.</string>
+    <string name="stream_tip_loss">Hình ảnh bị mất trong %1$s trên %2$s lần stream gần nhất ở %3$s.</string>
+    <string name="stream_tip_decoder">Thiết bị này cần %1$s ms cho một hình ảnh %2$s, nhưng cứ %3$s ms lại có hình ảnh mới.</string>
+    <string name="stream_tip_heat">Thiết bị này nóng lên sau %1$s phút ở %2$s.</string>
+    <string name="stream_tip_heat_steady">Thiết bị này nóng lên sau %1$s phút ở %2$s. %3$s vẫn ổn định.</string>
+    <string name="stream_tip_room_wifi">Wi-Fi của bạn truyền được %1$s mà không mất gói. Bạn đang dùng %2$s.</string>
+    <string name="stream_tip_room">Mạng của bạn truyền được %1$s mà không mất gói. Bạn đang dùng %2$s.</string>
+    <string name="stream_tip_missed">%1$s không mang lại kết quả như mong đợi. Quay lại %2$s?</string>
+    <string name="stream_tip_heading">Mẹo stream</string>
+    <string name="stream_tip_switch">Chuyển sang %1$s</string>
+    <string name="stream_tip_try">Thử %1$s</string>
+    <string name="stream_tip_back">Quay lại %1$s</string>
+    <string name="stream_tip_keep">Giữ %1$s</string>
+    <string name="stream_tip_no">Không, cảm ơn</string>
+    <string name="stream_tip_why">Tại sao?</string>
+    <string name="stream_tip_why_title">Tại sao có mẹo này?</string>
+    <string name="stream_tip_side">%1$s · Lần stream: %2$s · %3$s phút</string>
+    <string name="stream_tip_shown">Hiển thị sau %1$s ms</string>
+    <string name="stream_tip_decoded">Giải mã trong %1$s ms</string>
+    <string name="stream_tip_uneven">Thiếu hình ảnh trong %1$s %% số giây</string>
+    <string name="stream_tip_lossy">Mất hình ảnh trong %1$s %% số giây</string>
+    <string name="stream_tip_hot">Nóng sau %1$s phút</string>
+    <string name="stream_tip_large">Hình ảnh lớn đến với tốc độ %1$s</string>
+    <string name="stream_tip_source">Thiết bị này đo trong các lần stream của chính bạn từ %1$s. Không có gì được gửi đi.</string>
+    <string name="stream_tip_promise">Thay đổi áp dụng cho %1$s từ lần stream tiếp theo. Sau đó Nightjar kiểm tra xem nó có giúp ích không.</string>
+    <string name="stream_tip_done">Đã đặt %1$s cho %2$s.</string>
+    <string name="stream_tip_undo">Hoàn tác</string>
+    <string name="stream_tip_mbps">%1$s Mbps</string>
+    <string name="title_stream_tips">Mẹo stream</string>
+    <string name="summary_stream_tips">Sau vài lần stream, Nightjar gợi ý thiết lập cho kết quả tốt hơn trên thiết bị này, kèm số liệu. Ứng dụng chỉ đo trên thiết bị này và không tự thay đổi gì. Tắt mục này sẽ xóa các số đo.</string>
+    <string name="stream_tip_router">Bộ định tuyến Wi-Fi của bạn cứ %1$s giây lại rời kênh để dò các kênh khác, và hình ảnh bị khựng mỗi lần như vậy.</string>
+    <string name="stream_tip_router_hint">Đặt kênh Wi-Fi cố định trong cài đặt bộ định tuyến có thể khắc phục việc này.</string>
+    <string name="stream_tip_seen">Đã thấy trong số lần stream: %1$s/%2$s</string>
+</resources>

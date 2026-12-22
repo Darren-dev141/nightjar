@@ -698,7 +698,7 @@ pub(super) fn fades(f: &Frames) -> Vec<Rect> {
         if let egui::Shape::Mesh(mesh) = &clipped.shape {
             let colours: Vec<Color32> = mesh.vertices.iter().map(|v| v.color).collect();
             if mesh.vertices.len() == 4
-                && (colours.contains(&*SURFACE_HIGH) || colours.contains(&dialogs::MENU_FADE))
+                && (colours.contains(&*SURFACE_HIGH) || colours.contains(&dialogs::menu_fill()))
                 && colours.contains(&Color32::TRANSPARENT)
             {
                 found.push(Rect::from_points(

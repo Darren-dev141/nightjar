@@ -30,4 +30,5 @@
     <string name="session_error_not_owner">只有正在游玩的设备或拥有主机控制权限的设备才能执行此操作。</string>
     <string name="session_error_guests_watching">有访客正在观看另一台设备上的串流。请先在那台设备上结束，或等他们离开。</string>
     <string name="guests_failed_gone">对方已离开，或不再想加入。</string>
+    <string name="steam_account_waiting">正在切换电脑上的 Steam 账户…</string>
 </resources>

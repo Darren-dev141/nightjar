@@ -7,6 +7,9 @@
 //! is enough at 60 Hz. A second picture hides the rest for a refresh of delay, still less than Metal's
 //! own queue, which never gets shorter again after a stall. The reserve grows when pictures keep
 //! giving way, and shrinks when they stopped.
+//!
+//! While it is still being learned how early the display needs a picture (`Lead`), pictures give way
+//! for the wrong guess, however evenly they come. What they caused is taken back.
 
 const SECOND_US: u64 = 1_000_000;
 /// The seconds looked back at, and in how many of them a picture has to have given way.
@@ -15,6 +18,9 @@ const UNEVEN_SECONDS: u32 = 3;
 /// How long a step stays before the one below is tried again, doubled each time that was too early.
 const KEEP_SECONDS: u64 = 30;
 const KEEP_MOST_SECONDS: u64 = 480;
+/// The first seconds of a display, in which what is learned about it takes the reserve back. Only
+/// those: a display that is learned anew again and again would never get one.
+const LEARNING_SECONDS: u64 = 5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reserve {
@@ -39,6 +45,9 @@ pub struct Depth {
     /// The second the reserve shrank last.
     shrank: Option<u64>,
     keep: u64,
+    /// The first second of this display, and the reserve, `shrank` and `keep` it began with.
+    first: Option<u64>,
+    began: (Reserve, Option<u64>, u64),
 }
 
 impl Depth {
@@ -61,6 +70,29 @@ impl Depth {
         }
     }
 
+    /// The stream moved to another display, whose need is learned anew.
+    pub fn new_display(&mut self) {
+        self.first = None;
+        self.began = (self.reserve, self.shrank, self.keep);
+    }
+
+    /// At `now_us` the display taught how early it needs a picture. Those that gave way until then did
+    /// so for the wrong guess. Returns true when that took a reserve back.
+    pub fn learned(&mut self, now_us: u64) -> bool {
+        let second = now_us / SECOND_US;
+        let first = *self.first.get_or_insert(second);
+        if self.whole || second.saturating_sub(first) >= LEARNING_SECONDS {
+            return false;
+        }
+        self.uneven = 0;
+        if self.reserve <= self.began.0 {
+            return false;
+        }
+        (self.reserve, self.shrank, self.keep) = self.began;
+        self.since = second;
+        true
+    }
+
     /// A picture was presented (`gave_way` false) or gave way at `now_us`. Returns true when the
     /// reserve changed.
     pub fn picture(&mut self, now_us: u64, gave_way: bool) -> bool {
@@ -68,6 +100,7 @@ impl Depth {
             return false;
         }
         let second = now_us / SECOND_US;
+        self.first.get_or_insert(second);
         let passed = second.saturating_sub(self.second);
         self.second = second;
         self.uneven = if passed >= u64::from(LOOK_BACK) {

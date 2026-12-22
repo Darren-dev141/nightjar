@@ -9,7 +9,6 @@
     <string name="console_hint_open">Öffnen</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">OK halten</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Zu Favoriten hinzufügen</string>
     <string name="console_favourite_remove">Aus Favoriten entfernen</string>
     <string name="console_favourite_description">Favorit</string>
@@ -27,7 +26,6 @@
     <string name="console_detail_profile">Stream-Einstellungen</string>
     <string name="console_detail_replaces">%1$s läuft und wird beendet, wenn du dieses Spiel startest.</string>
     <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbit/s</string>
-    <string name="console_profile_main">Haupteinstellungen</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Zuletzt gespielt</string>
     <string name="console_row_other">Andere Apps</string>
@@ -43,10 +41,6 @@
     <string name="console_filter_installed">Installiert</string>
     <string name="console_all_games_title">Alle Spiele</string>
     <string name="console_all_games_empty">Mit diesem Filter gibt es keine Spiele.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="one">%1$d Spiel</item>
-        <item quantity="other">Alle %1$d Spiele</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="one">%1$s: %2$d Spiel</item>
         <item quantity="other">%1$s: alle %2$d Spiele</item>
@@ -56,7 +50,6 @@
         <item quantity="other">%1$s, %2$d Spiele</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Installiert</string>
     <string name="console_wake_and_play">PC aufwecken und spielen</string>
     <string name="console_wake_waiting">Warte darauf, dass %1$s aufwacht…</string>
     <string name="console_wake_timeout">%1$s ist nicht rechtzeitig aufgewacht. Prüfe, ob Wake-on-LAN eingerichtet ist, und versuche es erneut.</string>
@@ -70,6 +63,9 @@
     <string name="console_pc_off_body">Prüfe, ob der PC wach und verbunden ist und die Streaming-App läuft.</string>
     <string name="console_pc_off_title">PC nicht erreichbar</string>
     <string name="console_host_cached_games">Gespeicherte Spiele: %1$d</string>
+    <string name="console_running_on">Läuft auf %1$s</string>
+    <string name="console_suspended_on">Pausiert auf %1$s</string>
+    <string name="console_played_time">%1$s gespielt</string>
     <string name="game_update_waiting">Update steht aus</string>
     <string name="game_update_waiting_size">Update steht aus, %1$s</string>
     <string name="game_update_running_percent">Wird aktualisiert, %1$d %%</string>

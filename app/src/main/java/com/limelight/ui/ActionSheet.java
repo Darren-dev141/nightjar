@@ -18,8 +18,8 @@ import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 
 /**
- * Moonlit Glass bottom sheet and floating panel dialog shared by the home screens and the in-stream
- * menu, handling TV D-pad focus, backdrop blur, anchored placement, and controller/keyboard dismissal.
+ * The bottom sheet and floating panel shared by the home screens and the in-stream menu, handling TV D-pad focus,
+ * anchored placement, and controller/keyboard dismissal.
  */
 public final class ActionSheet extends BottomSheetDialog {
     private final LinearLayout body;
@@ -142,7 +142,8 @@ public final class ActionSheet extends BottomSheetDialog {
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(edge - spacing, 0, edge - spacing, panel ? spacing / 2 : spacing * 2);
-        if (television) content.setClipToPadding(false);
+        content.setClipToPadding(false);
+        content.setClipChildren(false);
         ActionSheetRows.HeaderViews header = ActionSheetRows.buildHeader(context, title, panel, spacing, edge,
                 () -> { if (backHandler != null) backHandler.run(); }, this::dismiss);
         heading = header.heading;
@@ -371,11 +372,8 @@ public final class ActionSheet extends BottomSheetDialog {
     public LinearLayout addToggleRow(android.view.ViewGroup group) {
         LinearLayout row = new ToggleRow(getContext(), spacing, compactTile());
         row.setPadding(spacing, spacing, spacing, spacing);
-        // A focused toggle grows past the row's padding on TV; clipping there cut off its rounded ends.
-        if (television) {
-            row.setClipToPadding(false);
-            row.setClipChildren(false);
-        }
+        row.setClipToPadding(false);
+        row.setClipChildren(false);
         (group == null ? content : group).addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         return row;
@@ -432,14 +430,13 @@ public final class ActionSheet extends BottomSheetDialog {
         return ActionSheetRows.addFooterAction(getContext(), footer, icon, label, destructive, hotkey, spacing, capsShown, television);
     }
 
-    /** Rows standing together on one flat tint, hairlines between them. */
+    /** Rows standing together, straight on the sheet. */
     public LinearLayout addRowGroup() {
-        return ActionSheetRows.addRowGroup(content, getContext(), spacing);
+        return addRowGroup(content);
     }
 
-    /** The flat tint and hairlines of {@link #addRowGroup}, also for a group a layout holds. */
-    static void styleRowGroup(LinearLayout group) {
-        ActionSheetRows.styleRowGroup(group);
+    LinearLayout addRowGroup(LinearLayout parent) {
+        return ActionSheetRows.addRowGroup(parent, getContext(), spacing);
     }
 
     /** A status row in {@link #addRowGroup}: its name, a value at its end, a chevron. */

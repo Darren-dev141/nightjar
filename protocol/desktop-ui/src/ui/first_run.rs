@@ -1,45 +1,34 @@
-//! Discovery on first run. A manual address and local help remain available as PCs arrive.
-//! Each discovered PC names the device that its Pair action will target.
+//! Discovery on first run: what the search is doing, the scan beside it, and each PC as it is found.
+//! Adding a PC by its address and the instructions stay in reach the whole time.
 
-mod card;
-mod pulse;
+mod radar;
 
-use super::chrome::{capsule_width, control_capsule, play_button, play_width};
-use super::design_tokens as t;
-use super::pcs::{action_button, pc_line_of};
+use super::frame::{self, Form};
+use super::pcs::{card, pc_line_of};
+use super::stage;
 use super::*;
-use super::{glass, spring};
-use egui::Shape;
-use pulse::Pulse;
+use radar::{Place, Scan};
 use std::sync::Arc;
 
 /// Past this many PCs found it is a list, whatever their state.
 const MOST_FOUND: usize = 3;
-/// The widest a line of the first run's words runs.
-const TEXT_MEASURE: f32 = 560.0;
-/// The pulse's radius in a window 800 points tall. It follows the window's height within bounds,
-/// and gives way to the words under it in a short one.
-const PULSE_R: f32 = 84.0;
-const PULSE_LEAST_R: f32 = 48.0;
-const PULSE_TO_WORDS: f32 = 20.0;
-/// Of the room a block of the page leaves, the share above it: a little over the middle, where
-/// the eye rests.
-const ABOVE: f32 = 0.4;
-const WORDS_TO_ADD: f32 = 24.0;
-/// Between the head line and the not-seen guidance under it, on the empty list.
-const HEAD_TO_HINT: f32 = 12.0;
-const ADD_H: f32 = 52.0;
-/// Between Add PC and Search again: room for the focus ring of the one beside the other.
-const ACTIONS_GAP: f32 = 16.0;
+/// The widest the words run.
+const WORDS_MOST: f32 = 560.0;
+/// A sentence instead of a heading (macOS and iOS explain a permission) is set smaller.
+const SENTENCE_CHARS: usize = 60;
+/// Under the heading, over the actions, and between two actions, which each keep a ring of their own.
+const HEAD_TO_HINT: f32 = 8.0;
+const WORDS_TO_ACTIONS: f32 = 24.0;
+const ACTIONS_GAP: f32 = 12.0;
+/// Between the actions and the PCs found, and between their heading and the cards.
+const TO_FOUND: f32 = space::XXL;
+const FOUND_HEAD: f32 = 36.0;
 /// How far a found card rises in.
 const RISE: f32 = 28.0;
 const RISE_TUNE: spring::Tune = spring::Tune {
-    stiffness: t::MOTION_SHEET_STIFFNESS,
-    ratio: t::MOTION_SHEET_RATIO,
+    stiffness: design_tokens::MOTION_SHEET_STIFFNESS,
+    ratio: design_tokens::MOTION_SHEET_RATIO,
 };
-const CARDS_TO_LINE: f32 = 24.0;
-const LINE_TO_ADD: f32 = 20.0;
-const STEPPED_DOWN_H: f32 = 48.0;
 /// How long a search with nothing found is given before it counts as settled: while the
 /// browse runs `discovering` stands, so elapsed time is the only settle signal there is.
 const SEARCH_SETTLED_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
@@ -64,63 +53,76 @@ fn settle_repaint_delay(
         .then(|| SEARCH_SETTLED_AFTER - elapsed)
 }
 
-/// How to connect under Add PC: its words, which stand in the middle of the link's own height,
-/// keep 12 points clear of Add PC's focus ring (its gap and its width, 7 points in high contrast).
-const LINK_GAP: f32 = 16.0;
-const LINK_H: f32 = t::SIZE_TOUCH_MIN;
-
-/// Coordinates for manual discovery, relative to the top of the action row.
-struct SearchActions {
-    add: Rect,
-    again: Option<Rect>,
-    /// The system's settings page of this app, under the words that ask for a permission there.
-    settings: Option<Rect>,
-}
-
 /// The button to the page [`help::LOCAL_NETWORK_IOS`] describes.
 pub(super) const OPEN_APP_SETTINGS: &str = en("Open system settings");
 
-impl SearchActions {
-    fn new(ui: &Ui, primary: bool, retry: bool, permission: bool) -> Self {
-        let room = ui.max_rect();
-        let middle = room.center().x;
-        let label = tr("Add PC");
-        let add_w = if primary {
-            play_width(ui, label)
-        } else {
-            capsule_width(ui, label)
-        };
-        let again_w = capsule_width(ui, tr("Search again"));
-        let beside = retry && add_w + ACTIONS_GAP + again_w <= room.width();
-        let height = if primary { ADD_H } else { STEPPED_DOWN_H };
-        let row_w = if beside {
-            add_w + ACTIONS_GAP + again_w
-        } else {
-            add_w
-        };
-        let add = Rect::from_min_size(pos2(middle - row_w / 2.0, 0.0), vec2(add_w, height));
-        let again = retry.then(|| {
-            let at = if beside {
-                pos2(add.right() + ACTIONS_GAP, 0.0)
-            } else {
-                pos2(middle - again_w / 2.0, height + ACTIONS_GAP)
-            };
-            Rect::from_min_size(at, vec2(again_w, height))
-        });
-        let settings = permission.then(|| {
-            let wide = capsule_width(ui, tr(OPEN_APP_SETTINGS)).min(room.width());
-            let top = again.unwrap_or(add).bottom() + ACTIONS_GAP;
-            Rect::from_min_size(pos2(middle - wide / 2.0, top), vec2(wide, height))
-        });
-        Self {
-            add,
-            again,
-            settings,
-        }
-    }
+/// Where the page's parts go in this window, before anything is scrolled.
+struct Plan {
+    scan: Place,
+    /// Where the words start, and the widest they get.
+    left: f32,
+    width: f32,
+    /// The room for the actions beside each other, which may run past the words up to the scan's bird.
+    across: f32,
+    /// The words end here with their actions, unless they need more room under `top`.
+    foot: f32,
+    top: f32,
+}
 
-    fn height(&self) -> f32 {
-        self.settings.or(self.again).unwrap_or(self.add).bottom()
+impl Plan {
+    /// `card`: Moonlight's PCs are offered under the words, which takes the scan's place in a small window.
+    fn new(ui: &Ui, card: bool) -> Self {
+        let ctx = ui.ctx();
+        let screen = ctx.content_rect();
+        let page = ui.max_rect();
+        let top = screen.top() + frame::page_top(ctx);
+        let (width, height) = (screen.width(), screen.height());
+        if stage::is_upright(ctx) {
+            // Over the words, in the middle. A window too low for that has the words alone, and the
+            // scan behind them at the end.
+            let step = (height * 0.083).min(width * 0.18).clamp(36.0, 96.0);
+            let low = height < if card { 760.0 } else { 560.0 };
+            let center = if low {
+                pos2(page.right() - step, top + step)
+            } else {
+                pos2(page.center().x, top + 0.6 * step + 1.4 * step)
+            };
+            let foot = if low { top } else { center.y + 1.3 * step };
+            return Self {
+                scan: Place { center, step },
+                left: page.left(),
+                width: page.width().min(WORDS_MOST),
+                across: page.width(),
+                foot,
+                top: foot,
+            };
+        }
+        let form = Form::of(ctx);
+        let (share, along) = if frame::is_narrow(ctx) {
+            (0.58, 0.8)
+        } else {
+            (0.44, 0.73)
+        };
+        // The stage's own line: the actions stand where Play stands on Home.
+        let foot = if form.is_low() {
+            height * 0.5 - 12.0
+        } else {
+            (height * 0.56).clamp(400.0, 760.0) - 24.0
+        };
+        let scan = Place {
+            center: pos2(screen.left() + width * along, screen.top() + height * 0.34),
+            step: (height * 0.096).clamp(40.0, 104.0),
+        };
+        let words = (page.width() * share).min(WORDS_MOST);
+        let bird = scan.center.x - scan.step - space::M;
+        Self {
+            scan,
+            left: page.left(),
+            width: words,
+            across: words.max(bird - page.left()),
+            foot: screen.top() + foot,
+            top,
+        }
     }
 }
 
@@ -133,18 +135,103 @@ pub(super) fn message(
     text: Arc<egui::Galley>,
     ink: Color32,
 ) {
-    let rect = Rect::from_min_size(at - vec2(text.size().x / 2.0, 0.0), text.size());
+    let rect = Rect::from_min_size(at, text.size());
     ui.interact(rect, Id::unique(key), Sense::hover())
         .widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), text.text()));
     ui.painter().galley(at, text, ink);
 }
 
-fn content_room(ctx: &egui::Context) -> Rect {
-    let room = ctx.content_rect();
-    room.with_min_y(room.top() + chrome::page_top(ctx) - chrome::PAGE_TOP)
-        .with_max_y(
-            room.bottom() - safe_area::safe_area(ctx).bottom - chrome::home_footer_height(ctx),
-        )
+/// One of the page's actions: how it looks, and how the page knows it.
+pub(super) struct Action {
+    pub icon: Option<Icon>,
+    pub words: &'static str,
+    pub tone: Tone,
+    pub size: Size,
+    pub id: Id,
+    pub key: &'static str,
+}
+
+impl Action {
+    pub(super) fn face(&self) -> Face<'static> {
+        Face::new(self.icon, self.words, self.tone, self.size)
+    }
+}
+
+/// The actions of the page: each one's place from the start of the first row, wrapped at `room`. On a
+/// phone those that do not fit beside each other take the page's width, one under the other.
+pub(super) fn rows(ui: &Ui, actions: &[Action], room: f32) -> Vec<Rect> {
+    let mut at = Pos2::ZERO;
+    let gaps = ACTIONS_GAP * actions.len().saturating_sub(1) as f32;
+    let asked: f32 = actions.iter().map(|a| a.face().width(ui)).sum();
+    if Form::of(ui.ctx()) == Form::Phone && asked + gaps > room {
+        return actions
+            .iter()
+            .map(|action| {
+                let rect = Rect::from_min_size(at, vec2(room, action.size.height));
+                at.y = rect.bottom() + ACTIONS_GAP;
+                rect
+            })
+            .collect();
+    }
+    actions
+        .iter()
+        .map(|action| {
+            let size = vec2(action.face().width(ui).min(room), action.size.height);
+            if at.x > 0.0 && at.x + size.x > room {
+                at = pos2(0.0, at.y + action.size.height + ACTIONS_GAP);
+            }
+            let rect = Rect::from_min_size(at, size);
+            at.x = rect.right() + ACTIONS_GAP;
+            rect
+        })
+        .collect()
+}
+
+/// Add by address, search again once the search has ended, open the system's settings page of this
+/// app where a permission is missing, or open instructions in Nightjar. Add PC steps down once there is a
+/// PC to pair with.
+fn first_run_actions(found: bool, retry: bool, permission: bool) -> Vec<Action> {
+    let (id, tone, size) = if found {
+        ("first-run-add-small", Tone::Quiet, Size::STAGE)
+    } else {
+        ("first-run-add", Tone::Primary, Size::PLAY)
+    };
+    let add = Action {
+        icon: Some(Icon::Plus),
+        words: tr("Add PC"),
+        tone,
+        size,
+        id: Id::unique(id),
+        key: "first-run-add",
+    };
+    let again = retry.then(|| Action {
+        icon: Some(Icon::Refresh),
+        words: tr("Search again"),
+        tone: Tone::Quiet,
+        size: Size::STAGE,
+        id: Id::unique("first-run-search-again"),
+        key: "first-run-search-again",
+    });
+    let settings = permission.then(|| Action {
+        icon: Some(Icon::Gear),
+        words: tr(OPEN_APP_SETTINGS),
+        tone: Tone::Quiet,
+        size: Size::STAGE,
+        id: Id::unique("first-run-app-settings"),
+        key: "first-run-app-settings",
+    });
+    let help = Action {
+        icon: None,
+        words: tr("How to connect"),
+        tone: Tone::Bare,
+        size: Size::STAGE,
+        id: Id::unique("first-run-help"),
+        key: "how-to-connect",
+    };
+    [Some(add), again, settings, Some(help)]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -180,40 +267,6 @@ fn arrive(ctx: &egui::Context, id: Id) -> f32 {
     spring::animate(ctx, id, 0.0, RISE_TUNE)
 }
 
-/// Where a block `height` tall starts in this window: [`ABOVE`] of the room the chrome leaves over
-/// it, and at that room's top once the window is too short (the page scrolls then).
-fn block_top(screen: Rect, height: f32) -> f32 {
-    let top = screen.top() + chrome::PAGE_TOP;
-    let room = screen.bottom() - space::M - top;
-    top + ((room - height) * ABOVE).max(0.0)
-}
-
-/// The pulse's centre and radius in this window, over `under` of words and actions.
-fn pulse_place(screen: Rect, under: f32) -> (Pos2, f32) {
-    let room = screen.bottom() - space::M - screen.top() - chrome::PAGE_TOP;
-    let wanted = PULSE_R * (screen.height() / 800.0).clamp(0.75, 1.5);
-    let radius = wanted
-        .min((room - under - PULSE_TO_WORDS) / 2.0)
-        .max(PULSE_LEAST_R);
-    let top = block_top(screen, 2.0 * radius + PULSE_TO_WORDS + under);
-    (pos2(screen.center().x, top + radius), radius)
-}
-
-fn pulse_id() -> Id {
-    Id::unique("first-run-pulse")
-}
-
-/// Where the pulse last stood, for the frames it fades on once a PC is found.
-fn pulse_stood() -> Id {
-    pulse_id().with("stood")
-}
-
-/// How much of the pulse shows on its way to `target`: it yields to a found PC on the spring the
-/// card rises on, and is back the same way when the PC is gone again.
-fn pulse_shown(ctx: &egui::Context, target: f32) -> f32 {
-    spring::animate(ctx, pulse_id(), target, RISE_TUNE).clamp(0.0, 1.0)
-}
-
 impl Launcher {
     pub(super) fn first_run(
         &mut self,
@@ -233,14 +286,51 @@ impl Launcher {
             self.focus_screen = true;
         }
         self.found_shown = found;
-        let foot = match state {
-            FirstRun::Searching => self.first_run_searching(ui, view, commands),
-            FirstRun::Found => self.first_run_found(ui, view, commands),
+        let ctx = ui.ctx().clone();
+        let elapsed = self.search_elapsed(&ctx, view);
+        if let Some(delay) = settle_repaint_delay(
+            self.identity_error.is_none(),
+            view.hosts.discovering,
+            view.hosts.list.is_empty(),
+            elapsed,
+        ) {
+            ctx.request_repaint_after(delay);
+        }
+        let card = from_moonlight::Card::of(ui, self);
+        let plan = Plan::new(ui, card.is_some());
+        let scroll = vec2(0.0, -self.page_scrolled);
+        let (words, searching) = self.search_words(view, elapsed);
+        let words = words.to_owned();
+        let mut out = Vec::new();
+        let scan = if searching && !found {
+            Scan::Running
+        } else {
+            Scan::Still {
+                found: view.hosts.list.len(),
+            }
+        };
+        let place = Place {
+            center: plan.scan.center + scroll,
+            ..plan.scan
+        };
+        radar::paint(&ctx, &mut out, place, scan);
+        // The rings run to the window's edge, under the bar and the button hints.
+        ui.painter().with_clip_rect(ctx.content_rect()).extend(out);
+        let mut y = self.first_run_words(ui, view, &plan, &words, searching, commands);
+        // Over the PCs found: it can save them the PIN.
+        if let Some(card) = card {
+            let at = pos2(plan.left, y + TO_FOUND);
+            y = self.moonlight_card(ui, card, at, commands);
+        }
+        let foot = if found {
+            self.first_run_found(ui, view, y + TO_FOUND, &words, searching, commands)
+        } else {
+            y
         };
         let page = ui.max_rect();
         ui.advance_cursor_after_rect(Rect::from_min_max(
             ui.cursor().min,
-            pos2(page.right(), foot + space::M),
+            pos2(page.right(), foot + space::XL),
         ));
     }
 
@@ -308,374 +398,177 @@ impl Launcher {
         }
     }
 
-    /// Add by address, restart a stopped search, or open instructions in Nightjar.
-    fn first_run_actions(
-        &mut self,
-        ui: &mut Ui,
-        actions: SearchActions,
-        y: f32,
-        commands: &mut Vec<Command>,
-    ) -> f32 {
-        let shift = vec2(0.0, y);
-        let label = tr("Add PC");
-        let rect = actions.add.translate(shift);
-        let add = if self.found_shown {
-            control_capsule(
-                ui,
-                rect,
-                Id::unique("first-run-add-small"),
-                Icon::Plus,
-                label,
-                label,
-                true,
-            )
-        } else {
-            play_button(
-                ui,
-                rect,
-                Id::unique("first-run-add"),
-                Icon::Plus,
-                label,
-                true,
-                false,
-            )
-        };
-        self.focus_item(&add, "first-run-add", !self.found_shown);
-        if add.clicked() {
-            self.focused_key = Some("first-run-add".into());
-            self.add_host_dialog();
+    /// What to do next, under what the search does.
+    fn search_hint(&self, view: &View<'_>, searching: bool) -> Option<&'static str> {
+        if self.found_shown {
+            return Some(tr(PAIRING_STEPS[1].1));
         }
-        if let Some(again) = actions.again {
-            let label = tr("Search again");
-            let r = control_capsule(
-                ui,
-                again.translate(shift),
-                Id::unique("first-run-search-again"),
-                Icon::Refresh,
-                label,
-                label,
-                true,
-            );
-            self.focus_item(&r, "first-run-search-again", false);
-            if r.clicked() {
-                // The page searches again too, from its first second.
-                ui.data_mut(|d| {
-                    d.remove_temp::<Option<std::time::Instant>>(Id::unique(
-                        "first-run-search-since",
-                    ))
-                });
-                // This button goes while it searches: the focus moves to the page's first.
-                self.focus_screen = true;
-                commands.push(Command::SearchAgain);
-            }
+        if !self.identity_ready || self.identity_error.is_some() {
+            return None;
         }
-        if let Some(settings) = actions.settings {
-            let label = tr(OPEN_APP_SETTINGS);
-            let r = control_capsule(
-                ui,
-                settings.translate(shift),
-                Id::unique("first-run-app-settings"),
-                Icon::Gear,
-                label,
-                label,
-                true,
-            );
-            self.focus_item(&r, "first-run-app-settings", false);
-            if r.clicked() {
-                commands.push(Command::OpenAppSettings);
-            }
-        }
-        let top = y + actions.height() + LINK_GAP;
-        let page = ui.max_rect();
-        let room = Rect::from_min_max(pos2(page.left(), top), pos2(page.right(), top + LINK_H));
-        let help = ui
-            .scope_builder(
-                UiBuilder::new()
-                    .max_rect(room)
-                    .layout(Layout::top_down(Align::Center)),
-                |ui| {
-                    let size = Size {
-                        height: LINK_H,
-                        ..Size::CONTROL
-                    };
-                    button_at_least(
-                        ui,
-                        Some(Id::unique("first-run-help")),
-                        Some(Icon::Help),
-                        tr("How to connect"),
-                        None,
-                        Tone::Plain,
-                        size,
-                        0.0,
-                    )
-                },
-            )
-            .inner;
-        self.focus_item(&help, "how-to-connect", false);
-        if help.clicked() {
-            self.focused_key = Some("how-to-connect".to_owned());
-            self.ask(Dialog::PairingHelp);
-        }
-        room.bottom()
-    }
-
-    fn first_run_searching(
-        &mut self,
-        ui: &mut Ui,
-        view: &View<'_>,
-        commands: &mut Vec<Command>,
-    ) -> f32 {
-        let ctx = ui.ctx().clone();
-        let page = ui.max_rect();
-        let middle = page.center().x;
-        let dy = -self.page_scrolled;
-        let elapsed = self.search_elapsed(&ctx, view);
-        let (words, searching) = self.search_words(view, elapsed);
-        if let Some(delay) = settle_repaint_delay(
-            self.identity_error.is_none(),
-            view.hosts.discovering,
-            view.hosts.list.is_empty(),
-            elapsed,
-        ) {
-            ctx.request_repaint_after(delay);
-        }
-        let ink = *ON_SURFACE;
-        let mut job = egui::text::LayoutJob::simple(
-            words.to_owned(),
-            bold(if page.width() < 480.0 || words.chars().count() > 60 {
-                text::TITLE
-            } else {
-                text::LARGE_TITLE
-            }),
-            ink,
-            page.width().min(TEXT_MEASURE),
-        );
-        job.halign = Align::Center;
-        let head = ui.painter().layout_job(job);
-        let head_h = head.size().y;
         // On a Mac, iPhone or iPad the heading of an empty search asks for the permission. What the PC
         // needs stays under it: the permission may be there and the PC's streaming app not.
         let asks_permission = cfg!(any(target_os = "macos", target_os = "ios"));
-        let hint = (self.identity_ready && self.identity_error.is_none()).then(|| {
-            let mut job = egui::text::LayoutJob::simple(
-                if searching || (view.hosts.discovering && asks_permission) {
-                    tr(PAIRING_STEPS[0].1)
-                } else if view.hosts.discovering {
-                    tr("No PC found yet. The PC needs a free streaming app, such as Apollo, Rubylight, Sunshine or Vibepollo. Check that it is running and that both devices are on the same network.")
-                } else {
-                    tr("Not seen on this network? Check both devices are on the same network, or add the PC by address.")
-                }.to_owned(),
-                regular(text::BODY),
-                *ON_SURFACE_VARIANT,
-                page.width().min(TEXT_MEASURE),
-            );
-            job.halign = Align::Center;
-            ui.painter().layout_job(job)
-        });
-        let hint_h = hint
-            .as_ref()
-            .map_or(0.0, |galley| HEAD_TO_HINT + galley.size().y);
-        // A search that could not start (no network yet, or its port held) or found nothing can
-        // start over: after allowing Nightjar on the network, as the words above ask on Apple's
-        // systems, or after starting the PC's streaming app.
-        let actions = SearchActions::new(
-            ui,
-            true,
-            !searching && self.identity_ready && self.identity_error.is_none(),
-            crate::device::HAS_APP_SETTINGS && words == tr(help::LOCAL_NETWORK_IOS),
-        );
-        let moonlight = from_moonlight::Card::of(ui, self);
-        let moonlight_h = moonlight
-            .as_ref()
-            .map_or(0.0, |card| card.height() + WORDS_TO_ADD);
-        let under =
-            head_h + hint_h + WORDS_TO_ADD + moonlight_h + actions.height() + LINK_GAP + LINK_H;
-        let (center, radius) = pulse_place(content_room(&ctx), under);
-        ctx.data_mut(|d| d.insert_temp(pulse_stood(), (center, radius)));
-        let mut rings = Vec::new();
-        let pulse = if searching {
-            Pulse::Scanning
-        } else {
-            Pulse::Still
-        };
-        pulse::paint(
-            &ctx,
-            &mut rings,
-            pos2(middle, center.y + dy),
-            radius,
-            pulse_shown(&ctx, 1.0),
-            pulse,
-        );
-        ui.painter().extend(rings);
-        let glyph = Rect::from_center_size(
-            pos2(middle, center.y + dy),
-            Vec2::splat((radius * 0.48).min(44.0)),
-        );
-        ui.painter()
-            .circle_filled(glyph.center(), glyph.width() * 0.65, *NIGHT);
-        icons::paint(ui.painter(), Icon::Monitor, glyph, *ACCENT_TEXT);
-        let mut y = center.y + radius + PULSE_TO_WORDS + dy;
-        // A centred galley is placed by its middle line.
-        message(
-            ui,
-            "first-run-progress",
-            egui::Role::Heading,
-            pos2(middle, y),
-            head,
-            ink,
-        );
-        y += head_h;
-        if let Some(hint) = hint {
-            let h = hint.size().y;
-            y += HEAD_TO_HINT;
-            message(
-                ui,
-                "first-run-hint",
-                egui::Role::Label,
-                pos2(middle, y),
-                hint,
-                *ON_SURFACE_VARIANT,
-            );
-            y += h;
-        }
-        y += WORDS_TO_ADD;
-        if let Some(card) = moonlight {
-            self.moonlight_card(ui, card, pos2(middle, y), commands);
-            y += moonlight_h;
-        }
-        self.first_run_actions(ui, actions, y, commands)
+        Some(
+            if searching || (view.hosts.discovering && asks_permission) {
+                tr(PAIRING_STEPS[0].1)
+            } else if view.hosts.discovering {
+                tr(
+                    "No PC found yet. The PC needs a free streaming app, such as Apollo, Rubylight, Sunshine or Vibepollo. Check that it is running and that both devices are on the same network.",
+                )
+            } else {
+                tr(
+                    "Not seen on this network? Check both devices are on the same network, or add the PC by address.",
+                )
+            },
+        )
     }
 
+    /// The heading, the next step and the actions; where they end.
+    fn first_run_words(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        plan: &Plan,
+        words: &str,
+        searching: bool,
+        commands: &mut Vec<Command>,
+    ) -> f32 {
+        let (key, heading) = if self.found_shown {
+            ("first-run-title", tr("Connect to your PC"))
+        } else {
+            ("first-run-progress", words)
+        };
+        let head = if heading.chars().count() > SENTENCE_CHARS {
+            let font = bold(text::TITLE);
+            ui.painter()
+                .layout(heading.to_owned(), font, *ON_SURFACE, plan.width)
+        } else {
+            stage::title(ui, heading, plan.width)
+        };
+        let hint = self.search_hint(view, searching).map(|hint| {
+            let font = regular(text::BODY);
+            ui.painter()
+                .layout(hint.to_owned(), font, *ON_SURFACE_VARIANT, plan.width)
+        });
+        // A search that could not start (no network yet, or its port held) or found nothing can start
+        // over: after allowing Nightjar on the network, as the words above ask on Apple's systems, or
+        // after starting the PC's streaming app.
+        let retry = !searching && self.identity_ready && self.identity_error.is_none();
+        // Where the words ask for a permission, the system's page for it is one press away.
+        let permission = crate::device::HAS_APP_SETTINGS
+            && !self.found_shown
+            && words == tr(help::LOCAL_NETWORK_IOS);
+        let actions = first_run_actions(self.found_shown, retry, permission);
+        let places = rows(ui, &actions, plan.across);
+        let actions_h = places.iter().map(|r| r.bottom()).fold(0.0, f32::max);
+        let hint_h = hint
+            .as_ref()
+            .map_or(0.0, |hint| HEAD_TO_HINT + hint.size().y);
+        let height = head.size().y + hint_h + WORDS_TO_ACTIONS + actions_h;
+        let mut y = (plan.foot - height).max(plan.top) - self.page_scrolled;
+        let head_h = head.size().y;
+        let at = pos2(plan.left, y);
+        message(ui, key, egui::Role::Heading, at, head, *ON_SURFACE);
+        y += head_h;
+        if let Some(hint) = hint {
+            let at = pos2(plan.left, y + HEAD_TO_HINT);
+            let ink = *ON_SURFACE_VARIANT;
+            message(ui, "first-run-hint", egui::Role::Label, at, hint, ink);
+        }
+        y += hint_h + WORDS_TO_ACTIONS;
+        for (action, place) in actions.iter().zip(places) {
+            let rect = place.translate(vec2(plan.left, y));
+            let response = button_in(ui, rect, action.id, action.face(), true);
+            let first = action.key == "first-run-add" && !self.found_shown;
+            self.focus_item(&response, action.key, first);
+            if response.clicked() {
+                self.focused_key = Some(action.key.to_owned());
+                match action.key {
+                    "first-run-add" => self.add_host_dialog(),
+                    "first-run-search-again" => {
+                        // The page searches again too, from its first second.
+                        ui.data_mut(|d| {
+                            d.remove_temp::<Option<std::time::Instant>>(Id::unique(
+                                "first-run-search-since",
+                            ))
+                        });
+                        // This button goes while it searches: the focus moves to the page's first.
+                        self.focused_key = None;
+                        self.focus_screen = true;
+                        commands.push(Command::SearchAgain);
+                    }
+                    "first-run-app-settings" => commands.push(Command::OpenAppSettings),
+                    _ => self.ask(Dialog::PairingHelp),
+                }
+            }
+        }
+        y + actions_h
+    }
+
+    /// The PCs found so far, under a heading that says whether the search goes on.
     fn first_run_found(
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
+        mut y: f32,
+        words: &str,
+        searching: bool,
         commands: &mut Vec<Command>,
     ) -> f32 {
-        let ctx = ui.ctx().clone();
         let page = ui.max_rect();
-        let middle = page.center().x;
-        let dy = -self.page_scrolled;
-        // The pulse yields where it stood while the first card lands on it.
-        let shown = pulse_shown(&ctx, 0.0);
-        if shown > 0.0
-            && let Some((center, radius)) = ctx.data(|d| d.get_temp::<(Pos2, f32)>(pulse_stood()))
-        {
-            let mut rings = Vec::new();
-            pulse::paint(
-                &ctx,
-                &mut rings,
-                pos2(middle, center.y + dy),
-                radius,
-                shown,
-                Pulse::Leaving,
-            );
-            ui.painter().extend(rings);
-        }
-        let list = &view.hosts.list;
-        let card_w = page.width().min(card::WIDTH);
-        // One width for every card's action, so they stand in a column.
-        let action_w = list
-            .iter()
-            .map(|host| play_width(ui, self.pc_action(host).words()))
-            .fold(0.0, f32::max);
-        let card_h = card::height(card_w, action_w);
-        let cards_h = list.len() as f32 * (card_h + card::GAP) - card::GAP;
-        // The search goes on, under what it found.
-        let (words, searching) = self.search_words(view, self.search_elapsed(&ctx, view));
-        let retry = !searching && self.identity_ready && self.identity_error.is_none();
-        let actions = SearchActions::new(ui, false, retry, false);
-        let mut title = egui::text::LayoutJob::simple(
-            tr("Connect to your PC").to_owned(),
-            bold(text::LARGE_TITLE),
-            *ON_SURFACE,
-            card_w,
-        );
-        title.halign = Align::Center;
-        let title = ui.painter().layout_job(title);
-        let mut guidance = egui::text::LayoutJob::simple(
-            tr(PAIRING_STEPS[1].1).to_owned(),
-            regular(text::BODY),
-            *ON_SURFACE_VARIANT,
-            card_w,
-        );
-        guidance.halign = Align::Center;
-        let guidance = ui.painter().layout_job(guidance);
-        let before = title.size().y + space::S + guidance.size().y + space::XL;
-        let ink = *ON_SURFACE_VARIANT;
-        let font = regular(t::TYPE_SUB_SIZE);
-        let one_line = ui
-            .painter()
-            .layout_no_wrap(words.to_owned(), font.clone(), ink)
-            .size()
-            .y;
-        let mut job = egui::text::LayoutJob::simple(
-            words.to_owned(),
-            font,
-            ink,
-            page.width().min(TEXT_MEASURE) - 24.0,
-        );
-        job.halign = Align::Center;
-        let line = ui.painter().layout_job(job);
-        let line_size = line.size();
-        // A stopped browser can still leave manually added PCs. Keep the
-        // macOS permission instructions when they explain how to restart it.
-        let show_status = !retry || cfg!(target_os = "macos");
-        let line_h = if show_status {
-            line_size.y + LINE_TO_ADD
-        } else {
-            0.0
-        };
-        let under = CARDS_TO_LINE + line_h + actions.height() + LINK_GAP + LINK_H;
-        // Over the PCs found: it can save them the PIN.
-        let moonlight = from_moonlight::Card::of(ui, self);
-        let moonlight_h = moonlight
-            .as_ref()
-            .map_or(0.0, |card| card.height() + card::GAP);
-        let mut y = block_top(content_room(&ctx), before + moonlight_h + cards_h + under) + dy;
-        let hint_at = pos2(middle, y + title.size().y + space::S);
-        message(
-            ui,
-            "first-run-title",
-            egui::Role::Heading,
-            pos2(middle, y),
-            title,
-            *ON_SURFACE,
-        );
-        message(
-            ui,
-            "first-run-hint",
-            egui::Role::Label,
-            hint_at,
-            guidance,
-            *ON_SURFACE_VARIANT,
-        );
-        y += before;
-        if let Some(card) = moonlight {
-            self.moonlight_card(ui, card, pos2(middle, y), commands);
-            y += moonlight_h;
-        }
-        for (n, host) in list.iter().enumerate() {
-            let slot = Rect::from_min_size(pos2(middle - card_w / 2.0, y), vec2(card_w, card_h));
-            self.found_card(ui, host, slot, action_w, n == 0, commands);
-            y += card_h + card::GAP;
-        }
-        y += CARDS_TO_LINE - card::GAP;
-        if show_status {
-            // Only say discovery is running while the host list reports it.
-            let dot = pos2(middle + 6.0 - line_size.x / 2.0 - 12.0, y + one_line / 2.0);
+        let head =
             ui.painter()
-                .circle_filled(dot, 4.0, if searching { *ACCENT_TEXT } else { *OUTLINE });
-            message(
-                ui,
-                "first-run-progress",
-                egui::Role::Label,
-                pos2(middle + 6.0, y),
-                line,
-                ink,
+                .layout_no_wrap(tr("PCs").to_owned(), bold(text::SECTION), *ON_SURFACE);
+        let head_size = head.size();
+        ui.painter().galley(pos2(page.left(), y), head, *ON_SURFACE);
+        // Only say discovery is running while the host list reports it. A stopped one says so where the
+        // instructions explain how to restart it.
+        if searching || cfg!(target_os = "macos") {
+            let left = page.left() + head_size.x + space::M;
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                words.to_owned(),
+                regular(text::BODY),
+                *ON_SURFACE_VARIANT,
             );
+            job.wrap = egui::text::TextWrapping::truncate_at_width(page.right() - left);
+            let line = ui.painter().layout_job(job);
+            let at = pos2(left, y + (head_size.y - line.size().y) / 2.0 + 1.0);
+            let ink = *ON_SURFACE_VARIANT;
+            message(ui, "first-run-progress", egui::Role::Label, at, line, ink);
         }
-        self.first_run_actions(ui, actions, y + line_h, commands)
+        y += FOUND_HEAD;
+        let (columns, width) = card::grid(page.width());
+        let mut first = true;
+        for chunk in view.hosts.list.chunks(columns) {
+            let heads: Vec<card::Head> = chunk
+                .iter()
+                .map(|host| {
+                    let line = pc_line_of(host);
+                    let status = line.words().to_owned();
+                    let place = host.connect_address();
+                    card::Head::new(ui, host, line, &status, Some(place), width)
+                })
+                .collect();
+            let size = vec2(width, card::height(&heads));
+            // iPhone Duo held sideways: a card at each side of the fold, none across it.
+            let halves = (columns == 2)
+                .then(|| super::safe_area::duo_columns(ui.ctx(), page.left(), page.right()))
+                .flatten();
+            for (n, (host, head)) in chunk.iter().zip(&heads).enumerate() {
+                let slot = match halves {
+                    Some(halves) => Rect::from_x_y_ranges(halves[n], y..=y + size.y),
+                    None => {
+                        let x = page.left() + n as f32 * (width + CARD_GAP);
+                        Rect::from_min_size(pos2(x, y), size)
+                    }
+                };
+                self.found_card(ui, host, head, slot, first, commands);
+                first = false;
+            }
+            y += size.y + CARD_GAP;
+        }
+        y - CARD_GAP
     }
 
     /// Only the first card has a solid ruby action.
@@ -683,8 +576,8 @@ impl Launcher {
         &mut self,
         ui: &mut Ui,
         host: &Host,
+        head: &card::Head,
         slot: Rect,
-        action_w: f32,
         first: bool,
         commands: &mut Vec<Command>,
     ) {
@@ -697,40 +590,33 @@ impl Launcher {
         card.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
         let rising = arrive(&ctx, id.with("arrive"));
         let rect = slot.translate(vec2(0.0, RISE * rising));
-        let parts = card::parts(rect, action_w);
+        let foot = card::Foot::of(rect);
         let action = self.pc_action(host);
         let words = action.words();
-        let mut pair = None;
-        let mut cut = false;
-        ui.scope(|ui| {
-            ui.multiply_opacity((1.0 - rising).clamp(0.0, 1.0));
-            let mut out = Vec::new();
-            let lift = (card.hovered(), card.is_pointer_button_down_on());
-            cut = card::paint(ui, &mut out, rect, &parts, host, &line, lift);
-            ui.painter().extend(out);
-            let id = id.with("pair");
-            pair = Some(if first {
-                play_button(
+        let options = tr("Options");
+        let (pair, more) = ui
+            .scope(|ui| {
+                ui.multiply_opacity((1.0 - rising).clamp(0.0, 1.0));
+                let lift = (card.contains_pointer(), card.is_pointer_button_down_on());
+                card::paint(ui, rect, host, head, lift);
+                let width = pcs::action_width(ui, action, foot.room());
+                let pair = card::action_button_as(
                     ui,
-                    parts.action,
-                    id,
-                    action.icon().unwrap_or(Icon::Lock),
-                    words,
-                    true,
-                    false,
-                )
-            } else {
-                action_button(
-                    ui,
-                    parts.action,
-                    id,
+                    Rect::from_min_size(foot.start, vec2(width, foot.more.height())),
+                    id.with("pair"),
                     action,
+                    if first { Tone::Primary } else { Tone::Quiet },
                     &format!("{words}, {name}"),
                     false,
-                )
-            });
+                );
+                let dots = Icon::Dots;
+                let more = quiet_icon(ui, foot.more, id.with("options"), dots, options, true);
+                (pair, more)
+            })
+            .inner;
+        more.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{options}, {name}"))
         });
-        let pair = pair.expect("the scope ran");
         if action == pcs::PcAction::Pair {
             pair.widget_info(|| {
                 egui::WidgetInfo::labeled(
@@ -743,7 +629,14 @@ impl Launcher {
         // The same PC can change between this layout and the regular cards
         // while its menu is open. Back still belongs to that PC.
         let key = format!("host:{}", host.id);
-        self.focus_item(&pair, &key, first);
+        // Focus on either control brings the whole card into view.
+        let whole = |control: &Response| {
+            let mut whole = control.clone();
+            whole.rect = slot;
+            whole
+        };
+        self.focus_item(&whole(&pair), &key, first);
+        self.focus_item(&whole(&more), &format!("options:{}", host.id), false);
         let pressed = clicked_for(&pair, (action, host.id, &host.record.unique_id));
         let open = pc_card_clicked(&card, host, self.settings.quick_resume);
         if pressed || open {
@@ -757,11 +650,11 @@ impl Launcher {
         }
         // Pair holds the focus for its card: its keys, its word, and the options by the card.
         let keys = menu_request_going(ui, &pair, None, words).map(|_| Anchor::Beside(card.rect));
-        let asked = menu_request(ui, &card, None).or(keys);
+        let asked = menu_request(ui, &card, Some(&more)).or(keys);
         if let Some(anchor) = asked {
             self.open_menu(Dialog::HostOptions { host: host.id }, anchor, key);
         }
-        if cut {
+        if head.cut() {
             let _ = card.on_hover_text(said);
         }
     }
@@ -770,46 +663,6 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn window(w: f32, h: f32) -> Rect {
-        Rect::from_min_size(Pos2::ZERO, vec2(w, h))
-    }
-
-    #[test]
-    fn the_pulse_stands_in_the_middle_over_its_words_in_every_window() {
-        let under = 158.0;
-        for (w, h) in [
-            (1280.0, 800.0),
-            (720.0, 480.0),
-            (2560.0, 1080.0),
-            (853.0, 320.0),
-        ] {
-            let screen = window(w, h);
-            let (center, radius) = pulse_place(screen, under);
-            assert_eq!(center.x, w / 2.0, "{w}x{h}");
-            assert!(
-                (PULSE_LEAST_R..=PULSE_R * 1.5).contains(&radius),
-                "{w}x{h}: {radius}"
-            );
-            assert!(
-                center.y - radius >= chrome::PAGE_TOP - 0.5,
-                "{w}x{h}: under the chrome, {center:?} {radius}"
-            );
-            let foot = center.y + radius + PULSE_TO_WORDS + under;
-            // A window with the room for it shows it whole; a shorter one scrolls.
-            if h >= 480.0 {
-                assert!(
-                    foot <= h - space::M + 0.5,
-                    "{w}x{h}: its words end at {foot}"
-                );
-                assert!(center.y < h / 2.0, "{w}x{h}: above the middle, {center:?}");
-            }
-        }
-        let (_, tall) = pulse_place(window(1280.0, 800.0), under);
-        let (_, short) = pulse_place(window(720.0, 480.0), under);
-        assert_eq!(tall, PULSE_R);
-        assert!(short < tall, "a short window has a smaller pulse: {short}");
-    }
 
     #[test]
     fn a_search_still_discovering_with_no_results_settles_into_guidance() {
@@ -843,42 +696,6 @@ mod tests {
         ));
     }
 
-    /// The button to the system's settings joins the others without covering them, in a phone's
-    /// width as in a window's, and the page counts it when it places what stands above.
-    #[test]
-    fn the_settings_button_stands_under_the_other_actions() {
-        for width in [320.0, 390.0, 1024.0] {
-            let ctx = egui::Context::default();
-            crate::theme::apply(&ctx);
-            let input = egui::RawInput {
-                screen_rect: Some(window(width, 700.0)),
-                ..Default::default()
-            };
-            let mut output = ctx.run_ui(input, |ui| {
-                let without = SearchActions::new(ui, true, true, false);
-                assert!(without.settings.is_none());
-                let with = SearchActions::new(ui, true, true, true);
-                let settings = with.settings.expect("the permission's button");
-                assert!(settings.top() >= without.height() + ACTIONS_GAP - 0.5);
-                assert!(ui.max_rect().x_range().contains(settings.left()));
-                assert!(ui.max_rect().x_range().contains(settings.right()));
-                assert_eq!(with.height(), settings.bottom());
-            });
-            output.textures_delta.clear();
-        }
-    }
-
-    #[test]
-    fn a_block_too_tall_for_the_window_starts_under_the_chrome() {
-        let screen = window(1280.0, 480.0);
-        assert_eq!(block_top(screen, 900.0), chrome::PAGE_TOP);
-        let top = block_top(screen, 200.0);
-        assert!(
-            top > chrome::PAGE_TOP && top + 200.0 < 480.0 - space::M,
-            "{top}"
-        );
-    }
-
     #[test]
     fn settle_schedules_repaint_while_searching_empty_even_without_pulse_motion() {
         use std::time::Duration;
@@ -902,5 +719,42 @@ mod tests {
             settle_repaint_delay(true, true, false, Duration::from_secs(3)),
             None
         );
+    }
+
+    /// The button to the system's settings joins the others without covering them, in a phone's width as in
+    /// a window's.
+    #[test]
+    fn the_settings_button_stands_clear_of_the_other_actions() {
+        for (width, height) in [(320.0, 700.0), (390.0, 844.0), (1024.0, 700.0)] {
+            let ctx = egui::Context::default();
+            crate::theme::apply(&ctx);
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, height))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let settings = |permission| {
+                    let actions = first_run_actions(false, true, permission);
+                    actions
+                        .iter()
+                        .position(|a| a.key == "first-run-app-settings")
+                };
+                assert_eq!(settings(false), None);
+                assert!(settings(true).is_some(), "the permission's button");
+                let room = ui.max_rect().width();
+                let places = rows(ui, &first_run_actions(false, true, true), room);
+                for (n, place) in places.iter().enumerate() {
+                    assert!(
+                        place.left() >= 0.0 && place.right() <= room + 0.5,
+                        "{places:?}"
+                    );
+                    let clear = places[..n]
+                        .iter()
+                        .all(|other| !other.expand(ACTIONS_GAP - 0.5).intersects(*place));
+                    assert!(clear, "{width}: {places:?}");
+                }
+            });
+            output.textures_delta.clear();
+        }
     }
 }

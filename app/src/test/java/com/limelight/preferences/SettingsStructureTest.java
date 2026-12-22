@@ -83,6 +83,13 @@ public class SettingsStructureTest {
         return (StreamSettings.SettingsFragment) shown(screen);
     }
 
+    /** Empties the search field; a phone's list of sections comes back when no section was open. */
+    static android.app.Fragment clearSearch(StreamSettings screen) {
+        ((SearchView) screen.findViewById(R.id.settings_search)).setQuery("", false);
+        settle(screen);
+        return shown(screen);
+    }
+
     /** The group title above the search result for a setting, or null when the setting is not found. */
     static CharSequence resultGroup(StreamSettings.SettingsFragment fragment, String key) {
         PreferenceScreen results = fragment.getPreferenceScreen();
@@ -120,8 +127,10 @@ public class SettingsStructureTest {
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
             StreamSettings screen = controller.get();
             settle(screen);
-            assertEquals("essentials", screen.section);
-            assertEquals(screen.getString(R.string.settings_defaults_scope), screen.contextLabel.getText());
+            assertNull("a phone opens on the list of sections", screen.section);
+            screen.showSection("essentials");
+            settle(screen);
+            assertEquals(View.VISIBLE, screen.findViewById(R.id.settings_scope).getVisibility());
             StreamSettings.SettingsFragment landing = (StreamSettings.SettingsFragment) shown(screen);
             PreferenceScreen page = landing.getPreferenceScreen();
             assertNotNull(page.findPreference("list_resolution"));
@@ -135,15 +144,6 @@ public class SettingsStructureTest {
             assertNull(page.findPreference("list_mobile_bitrate_kbps"));
             assertNull(page.findPreference("checkbox_vrr"));
             assertNull(page.findPreference("stream_profiles"));
-            FoldPreference customize = (FoldPreference) page.findPreference("customize");
-            for (int i = 0; i < 2; i++) {
-                customize.getOnPreferenceClickListener().onPreferenceClick(customize);
-                assertNotNull(page.findPreference("custom_pc"));
-                assertNotNull(page.findPreference("custom_game"));
-                assertNotNull(page.findPreference("stream_profiles"));
-                customize.getOnPreferenceClickListener().onPreferenceClick(customize);
-                assertNull(page.findPreference("stream_profiles"));
-            }
             Preference automatic = page.findPreference("automatic_bitrate");
             assertNull(page.findPreference("seekbar_bitrate_kbps"));
             assertTrue(automatic.getOnPreferenceChangeListener().onPreferenceChange(automatic, false));
@@ -173,8 +173,8 @@ public class SettingsStructureTest {
                 if (item instanceof PreferenceGroup && ((PreferenceGroup) item).findPreference("search_result_list_resolution") != null) matches++;
             }
             assertEquals(1, matches);
-            assertNotNull(search(screen, "").getPreferenceScreen().findPreference("customize"));
-            assertEquals("essentials", screen.section);
+            assertTrue("the list of sections is back", clearSearch(screen) instanceof StreamSettings.RootFragment);
+            assertNull(screen.section);
         }
     }
 
@@ -187,7 +187,7 @@ public class SettingsStructureTest {
             screen.showSection("video");
             settle(screen);
             StreamSettings.SettingsFragment video = (StreamSettings.SettingsFragment) shown(screen);
-            assertEquals(R.layout.settings_preference_value, video.findPreference("seekbar_bitrate_kbps").getLayoutResource());
+            assertEquals("a slider of its own", R.layout.settings_preference_slider, video.findPreference("seekbar_bitrate_kbps").getLayoutResource());
             screen.showSection("input");
             settle(screen);
             StreamSettings.SettingsFragment input = (StreamSettings.SettingsFragment) shown(screen);
@@ -203,11 +203,11 @@ public class SettingsStructureTest {
             settle(screen);
             PreferenceScreen root = ((StreamSettings.RootFragment) shown(screen)).getPreferenceScreen();
             // Debug only on request (Show debug settings) or while one of its settings is changed.
-            assertEquals(Arrays.asList("simple", "controller", "input", "audio", "app", "more_sections", "stream_presets", "stream_profiles", "video", "display",
+            assertEquals(Arrays.asList("essentials", "simple", "controller", "input", "audio", "app", "more_sections", "stream_presets", "stream_profiles", "video", "display",
                 "streaming", "advanced"), keys(root));
             prefs().edit().putBoolean(SettingRules.SHOW_DEBUG, true).commit();
             settle(screen);
-            assertEquals(Arrays.asList("simple", "controller", "input", "audio", "app", "more_sections", "stream_presets", "stream_profiles", "video", "display",
+            assertEquals(Arrays.asList("essentials", "simple", "controller", "input", "audio", "app", "more_sections", "stream_presets", "stream_profiles", "video", "display",
                 "streaming", "advanced", "debug"), keys(root));
             assertEquals(screen.getString(R.string.settings_section_display), root.findPreference("display").getTitle());
             assertNotNull(root.findPreference("display").getSummary());
@@ -588,8 +588,18 @@ public class SettingsStructureTest {
             FrameLayout parent = new FrameLayout(screen);
             SwitchPreference color = (SwitchPreference) open(screen, "video").findPreference("checkbox_enable_sdr_10bit");
             View row = color.getView(null, parent);
-            assertEquals(View.GONE, row.findViewById(android.R.id.summary).getVisibility());
-            assertEquals(View.VISIBLE, row.findViewById(R.id.preference_info).getVisibility());
+            // Its line says what it does, never On or Off, which its switch shows; the whole explanation is a long press away.
+            TextView line = row.findViewById(android.R.id.summary);
+            assertEquals(View.VISIBLE, line.getVisibility());
+            assertEquals(HelpLine.of(screen, screen.getString(R.string.summary_enable_sdr10)).toString(), line.getText().toString());
+            assertNotNull(row.getTag(R.id.preference_help));
+            // Two sentences: the line has the first, and a button beside the switch says there is more.
+            View more = row.findViewById(R.id.preference_info);
+            assertEquals(View.VISIBLE, more.getVisibility());
+            more.performClick();
+            AlertDialog whole = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertTrue(whole.isShowing());
+            whole.dismiss();
             int enabledTitle = ((TextView) row.findViewById(android.R.id.title)).getCurrentTextColor();
 
             // Rows that do not apply are hidden now; a row greyed for another reason (old SHIELD HDR) looks disabled.
@@ -625,7 +635,7 @@ public class SettingsStructureTest {
             android.widget.Button positive = confirm.getButton(AlertDialog.BUTTON_POSITIVE);
             assertEquals(com.google.android.material.color.MaterialColors.getColor(positive, R.attr.nightjarDangerText, 0),
                     positive.getCurrentTextColor());
-            assertEquals(R.drawable.dialog_button_danger, shadowOf(confirm.getButton(AlertDialog.BUTTON_POSITIVE).getBackground())
+            assertEquals(R.drawable.button_danger, shadowOf(confirm.getButton(AlertDialog.BUTTON_POSITIVE).getBackground())
                     .getCreatedFromResId());
             confirm.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
         }
@@ -695,5 +705,39 @@ public class SettingsStructureTest {
             help.dismiss();
             picker.dismiss();
         }
+    }
+
+    /** A button only where it has something to add: a row whose line is the whole explanation stays plain. */
+    @Test
+    public void aSwitchHasTheButtonExactlyWhereItsLineLeavesSomethingOut() {
+        touchscreen();
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            FrameLayout parent = new FrameLayout(screen);
+            int plain = 0, more = 0;
+            for (String section : new String[] {"video", "display", "audio", "controller", "app"}) {
+                android.preference.PreferenceScreen page = open(screen, section).getPreferenceScreen();
+                for (MaterialSwitchPreference row : switches(page, new java.util.ArrayList<>())) {
+                    if (!row.isEnabled() || row.getExplanation() == null) continue;
+                    View view = row.getView(null, parent);
+                    String line = ((TextView) view.findViewById(android.R.id.summary)).getText().toString();
+                    String said = row.getExplanation().toString().trim();
+                    boolean whole = said.equals(line) || said.equals(line + ".");
+                    assertEquals(row.getKey() + ": " + line, whole ? View.GONE : View.VISIBLE, view.findViewById(R.id.preference_info).getVisibility());
+                    if (whole) plain++;
+                    else more++;
+                }
+            }
+            assertTrue("both kinds: " + plain + " and " + more, plain > 0 && more > 0);
+        }
+    }
+
+    private static java.util.List<MaterialSwitchPreference> switches(android.preference.PreferenceGroup group, java.util.List<MaterialSwitchPreference> into) {
+        for (int i = 0; i < group.getPreferenceCount(); i++) {
+            Preference row = group.getPreference(i);
+            if (row instanceof MaterialSwitchPreference) into.add((MaterialSwitchPreference) row);
+            else if (row instanceof android.preference.PreferenceGroup) switches((android.preference.PreferenceGroup) row, into);
+        }
+        return into;
     }
 }

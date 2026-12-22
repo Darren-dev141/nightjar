@@ -6,7 +6,10 @@ mod art;
 pub mod backup;
 mod defaults_gen;
 mod enums;
+mod files;
 mod host;
+mod kinds;
+mod merge;
 mod migrate;
 mod override_fields;
 mod profiles;
@@ -32,6 +35,8 @@ pub use defaults_gen::{
 };
 pub use enums::*;
 pub use host::*;
+pub use kinds::SETTINGS_TOGETHER;
+pub(crate) use override_fields::{apply_field, capture_field};
 pub use profiles::*;
 pub use start_bitrate::*;
 #[cfg(test)]
@@ -234,6 +239,9 @@ pub struct Settings {
     /// hints, and stutter popups (Android's `checkbox_disable_warnings`). On by default; manual
     /// Stream Doctor in the Control Center remains available on demand.
     pub hide_connection_warnings: bool,
+    /// "Stream tips": keeps a small summary of each stream on this device and suggests a setting
+    /// that did better here (`crate::tips`). Off deletes the summaries.
+    pub stream_tips: bool,
     /// Client roaming (Experimental): keep the stream when this device changes networks, with a
     /// Rubylight PC that supports it. On by default.
     pub client_roaming: bool,
@@ -471,6 +479,10 @@ pub struct Settings {
     /// Desktop-only: master switch allowing a local MCP computer-use client to capture frames and
     /// inject input. Disabled by default; never overridable per PC, game, or profile.
     pub mcp_computer_use_enabled: bool,
+    /// Desktop-only: an AI assistant on this device may ask to read stream measurements, settings
+    /// and the redacted log, and to propose settings (`crate::assist`). Each access needs the
+    /// player's Allow. Apart from computer use, off by default, never overridable.
+    pub mcp_troubleshooting_enabled: bool,
     /// Desktop-only: require explicit human approval before an MCP agent can send input.
     pub mcp_require_session_approval: bool,
     /// Desktop-only: cooldown after human input before an MCP agent may resume (500..=60000 ms).

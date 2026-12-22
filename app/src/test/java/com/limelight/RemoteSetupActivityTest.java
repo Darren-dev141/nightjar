@@ -78,9 +78,9 @@ public class RemoteSetupActivityTest {
         }
         assertFalse(text(R.string.remote_prepare, "en", true).toLowerCase(java.util.Locale.ROOT).contains("phone"));
         assertFalse(text(R.string.remote_vpn, "en", true).toLowerCase(java.util.Locale.ROOT).contains("phone"));
-        assertFalse(text(R.string.remote_prepare, "de", true).contains("Telefon"));
-        assertFalse(text(R.string.remote_vpn, "de", true).contains("Telefon"));
-        assertTrue("phones keep their text", text(R.string.remote_prepare, "de", false).contains("Das Telefon allein"));
+        assertFalse(text(R.string.remote_prepare, "de", true).contains("Smartphone"));
+        assertFalse(text(R.string.remote_vpn, "de", true).contains("Smartphone"));
+        assertTrue("phones keep their text", text(R.string.remote_prepare, "de", false).contains("Das Smartphone allein"));
     }
 
     /**
@@ -100,8 +100,8 @@ public class RemoteSetupActivityTest {
         }
         assertFalse(text(R.string.remote_verify, "en", true).contains("mobile data"));
         assertTrue(text(R.string.remote_verify, "en", true).contains("Disconnect this device"));
-        assertFalse(text(R.string.remote_verify, "de", true).contains("Mobilfunk"));
-        assertTrue("phones keep their text", text(R.string.remote_verify, "de", false).contains("nutze Mobilfunk"));
+        assertFalse(text(R.string.remote_verify, "de", true).contains("mobile Daten"));
+        assertTrue("phones keep their text", text(R.string.remote_verify, "de", false).contains("nutze mobile Daten"));
         assertTrue("phones keep their text", text(R.string.remote_verify, "en", false).contains("use mobile data"));
     }
 

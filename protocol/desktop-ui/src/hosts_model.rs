@@ -217,8 +217,6 @@ pub struct Host {
     /// The cover worker can check this PC's disk cache without a network request.
     pub offline_covers: bool,
     pub hero_art: Arc<HashMap<i32, Art>>,
-    pub ambient: Arc<HashMap<i32, egui::TextureHandle>>,
-    pub ambient_glow: Arc<HashMap<i32, egui::Color32>>,
     pub art_versions: Arc<HashMap<i32, String>>,
     pub hero_art_versions: Arc<HashMap<i32, String>>,
     pub art_sized: Arc<HashMap<i32, f32>>,
@@ -248,8 +246,6 @@ impl Host {
             art: Arc::new(HashMap::new()),
             offline_covers: false,
             hero_art: Arc::new(HashMap::new()),
-            ambient: Arc::new(HashMap::new()),
-            ambient_glow: Arc::new(HashMap::new()),
             art_versions: Arc::new(HashMap::new()),
             hero_art_versions: Arc::new(HashMap::new()),
             art_sized: Arc::new(HashMap::new()),
@@ -330,8 +326,6 @@ impl Host {
         let known = self.art_versions.get(&app);
         if known.is_some_and(|known| !version.is_empty() && known != version) {
             Arc::make_mut(&mut self.art).remove(&app);
-            Arc::make_mut(&mut self.ambient).remove(&app);
-            Arc::make_mut(&mut self.ambient_glow).remove(&app);
             Arc::make_mut(&mut self.art_sized).remove(&app);
         }
         if self.has_art(app) {
@@ -355,6 +349,31 @@ impl Host {
                 .is_none_or(|&at| Instant::now() < at),
             art => matches!(art, Some(Art::Loading | Art::Ready(_))),
         }
+    }
+
+    /// The version of a game's wide art to ask for; None while it is here, on its way or known to be
+    /// missing. `offered` when an art service may have it where the PC has none.
+    pub fn wide_request(&self, app: i32, offered: bool) -> Option<String> {
+        let game = self
+            .library()?
+            .games
+            .iter()
+            .find(|g| g.app_id as i32 == app)?;
+        if game.artwork.hero.is_none() && !offered {
+            return None;
+        }
+        let version = game.artwork.version.as_str();
+        let known = self.hero_art_versions.get(&app);
+        if known.is_some_and(|known| known != version && !version.is_empty()) {
+            return Some(version.to_owned());
+        }
+        // Away, one look at the disk is enough: it is asked for again once the PC is back. One given up
+        // for room is on the disk.
+        let looked = known.is_some() && !matches!(self.hero_art.get(&app), Some(Art::Dropped));
+        if self.has_hero_art(app) || (self.reach != Reach::Online && looked) {
+            return None;
+        }
+        Some(version.to_owned())
     }
 
     pub fn begin_hero_art(&mut self, app: i32, version: &str) -> Option<String> {
@@ -859,7 +878,7 @@ pub fn invite_error(error: &str, failure: PathFailure) -> String {
             PathFailure::NetworkBlocks => Some(en(
                 "No direct connection to your friend’s PC is possible from this network. Try another network or a phone’s hotspot, then open the invite again. It hasn’t been used up.",
             )),
-            PathFailure::Unknown => None,
+            PathFailure::Unknown | PathFailure::Looking => None,
         })
         .map_or_else(|| error.to_owned(), |known| tr(known).to_owned())
 }

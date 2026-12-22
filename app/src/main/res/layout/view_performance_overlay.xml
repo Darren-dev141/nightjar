@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The stats over the game: one quiet line, or a longer layout, on the HUD's flat fill (StreamGlass.dressHud). -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/performanceOverlayScroll"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:layout_margin="8dp"
     android:layout_gravity="top|start"
-    android:paddingVertical="4dp"
+    android:paddingVertical="@dimen/stream_hud_pad_y"
     android:clipToPadding="true"
-    android:background="@drawable/bg_stream_overlay"
     android:focusable="false"
     android:descendantFocusability="blocksDescendants"
     android:preferKeepClear="true"
@@ -23,13 +23,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="start"
-            android:textAppearance="@style/TextAppearance.Nightjar.Mono"
-            android:textColor="@android:color/white"
-            android:shadowColor="#FF000000"
+            android:textAppearance="@style/TextAppearance.Nightjar.Hud"
+            android:textColor="@color/nj_surface_hud_label"
+            android:shadowColor="@android:color/black"
             android:shadowRadius="2"
             android:lineSpacingExtra="1dp"
             android:maxWidth="@dimen/stream_overlay_column"
-            android:paddingHorizontal="10dp" />
+            android:paddingHorizontal="@dimen/stream_hud_pad" />
 
         <!-- Where nothing can scroll the overlay (a TV's remote or HDMI output goes to the PC), the rest of its text. -->
         <TextView
@@ -37,13 +37,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="start"
-            android:textAppearance="@style/TextAppearance.Nightjar.Mono"
-            android:textColor="@android:color/white"
-            android:shadowColor="#FF000000"
+            android:textAppearance="@style/TextAppearance.Nightjar.Hud"
+            android:textColor="@color/nj_surface_hud_label"
+            android:shadowColor="@android:color/black"
             android:shadowRadius="2"
             android:lineSpacingExtra="1dp"
             android:maxWidth="@dimen/stream_overlay_column"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="@dimen/stream_hud_pad"
             android:visibility="gone" />
     </LinearLayout>
 </ScrollView>

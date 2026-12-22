@@ -404,6 +404,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public int getAnnouncedHdrFormat() { return announcedHdrFormat; }
     public int getStreamTransfer() { return HdrFormatPolicy.transfer(announcedHdrFormat); }
     private MediaCodecInfo dolbyVisionDecoderForStream() { return codecSelector.dolbyVisionDecoderForStream(); }
+    /** The decoder in use, or null before the first and with PyroWave. */
+    public String getActiveDecoderName() { return activeDecoderName; }
+    /** The codecs the PC announced for this stream (ServerCodecModeSupport). */
+    public int getHostCodecModeSupport() { return codecSelector.hostCodecModeSupport; }
     public Boolean getHostHdrReport() { return currentHdrMode; }
     public HdrPolicy.Metadata getHdrMetadataState() { return HdrPolicy.metadata(currentHdrMetadata); }
     public boolean isVulkanHdrToneMapped() { return vulkanHelper.isVulkanHdrToneMapped(); }
@@ -844,7 +848,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         if (stopping) return MoonBridge.DR_OK;
         long enqueueTimeNs = receiveTimeNs + (enqueueTimeUs - receiveTimeUs) * 1000;
         int pre = decodeLoop.beforeDecodeUnit(decodeUnitLength, frameNumber, frameType,
-                frameHostProcessingLatency, receiveTimeUs, receiveTimeNs, presentationTimeUs);
+                frameHostProcessingLatency, receiveTimeUs, receiveTimeNs, presentationTimeUs, enqueueTimeUs);
         if (pre != 0) return pre == 1 ? MoonBridge.DR_OK : MoonBridge.DR_NEED_IDR;
         if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0) {
             return submitPyroWaveFrame(decodeUnitData, decodeUnitLength, frameNumber, frameHostProcessingLatency,

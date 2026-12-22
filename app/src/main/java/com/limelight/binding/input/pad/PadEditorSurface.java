@@ -63,7 +63,7 @@ final class PadEditorSurface extends View {
             faint = new Paint(Paint.ANTI_ALIAS_FLAG), picked = new Paint(Paint.ANTI_ALIAS_FLAG),
             under = new Paint(Paint.ANTI_ALIAS_FLAG), ghostEdge = new Paint(Paint.ANTI_ALIAS_FLAG),
             ghostFill = new Paint(Paint.ANTI_ALIAS_FLAG), hudFill = new Paint(Paint.ANTI_ALIAS_FLAG),
-            hudRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+            hudRim = new Paint(Paint.ANTI_ALIAS_FLAG), gyroEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint hudText = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF(), auxRect = new RectF();
     private final Paint touchFill = new Paint(), touchEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -131,6 +131,9 @@ final class PadEditorSurface extends View {
         ghostEdge.setColor(ColorUtils.setAlphaComponent(guideColor, highContrast ? 235 : 170));
         ghostEdge.setPathEffect(new DashPathEffect(new float[] {6 * density, 4 * density}, 0));
         ghostFill.setColor(ColorUtils.setAlphaComponent(guideColor, highContrast ? 28 : 22));
+        gyroEdge.setStyle(Paint.Style.STROKE);
+        gyroEdge.setStrokeWidth((highContrast ? 3f : 2f) * density);
+        gyroEdge.setColor(guideColor);
         hudFill.setColor(highContrast ? 0xFF000000 : 0xEB151821);
         hudRim.setStyle(Paint.Style.STROKE);
         hudRim.setStrokeWidth((highContrast ? 1.5f : 1f) * density);
@@ -138,7 +141,7 @@ final class PadEditorSurface extends View {
         hudText.setColor(0xFFFFFFFF);
         hudText.setTextAlign(Paint.Align.CENTER);
         hudText.setTextSize(12f * density);
-        hudText.setTypeface(AppTheme.uiTypeface(context, true, Typeface.create("sans-serif-medium", Typeface.NORMAL)));
+        hudText.setTypeface(AppTheme.strongFace(context));
         // Every control's touch box, faintly; the picked one's in the studio's accent over a dark hairline.
         faint.setStyle(Paint.Style.STROKE);
         faint.setStrokeWidth(Math.max(1, (highContrast ? 1.5f : 1f) * density));
@@ -274,6 +277,7 @@ final class PadEditorSurface extends View {
             button.bounds(width, height, density, box);
             outline(canvas, false);
         }
+        drawGyroButtons(canvas, width, height);
         // The picked control, button, or zone's outline and handles over every item.
         if (selectedBounds(width, height, box)) {
             outline(canvas, true);
@@ -284,6 +288,25 @@ final class PadEditorSurface extends View {
         // Live floating precision badge while actively moving, resizing, or pinching an item.
         if (changing && (dragging || resizing >= 0 || pinching) && selectedBounds(width, height, box)) {
             drawEditPrecisionBadge(canvas, width, height);
+        }
+    }
+
+    /** The buttons that hold gyro aiming, tinted inside a solid line, so they are seen without opening the list. */
+    private void drawGyroButtons(Canvas canvas, float width, float height) {
+        PadTouchZone zone = PadGyroConfig.owner(draft);
+        if (zone == null) return;
+        float pad = OUTLINE_DP * density, radius = OUTLINE_RADIUS_DP * density;
+        for (String id : zone.gyro.buttons) {
+            PadLayout.Control control = PadGyroConfig.control(id);
+            if (control != null) {
+                if (!editor.onSurface(control)) continue;
+                draft.bounds(control, width, height, density, box);
+            } else {
+                draft.customButton(id).bounds(width, height, density, box);
+            }
+            rect.set(box[0] - pad, box[1] - pad, box[0] + box[2] + pad, box[1] + box[3] + pad);
+            canvas.drawRoundRect(rect, radius, radius, ghostFill);
+            canvas.drawRoundRect(rect, radius, radius, gyroEdge);
         }
     }
 

@@ -30,4 +30,5 @@
     <string name="session_error_not_owner">Это может только устройство, на котором идёт игра, или устройство с управлением хостом.</string>
     <string name="session_error_guests_watching">Трансляцию на другом устройстве смотрят гости. Сначала завершите её там или дождитесь, пока они выйдут.</string>
     <string name="guests_failed_gone">Гость уже вышел или больше не хочет присоединиться.</string>
+    <string name="steam_account_waiting">Смена аккаунта Steam на ПК…</string>
 </resources>

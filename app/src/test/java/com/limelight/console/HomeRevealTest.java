@@ -61,7 +61,7 @@ public class HomeRevealTest {
 
     private ConsoleHomeListAdapter adapter(boolean television) throws Exception {
         ConsoleHomeListAdapter adapter =
-                new ConsoleHomeListAdapter(context, null, uuid -> null, null, television);
+                new ConsoleHomeListAdapter(context, null, uuid -> null, null);
         adapter.submit(HomeModel.of(rig.repository.refresh(Collections.singletonList(nativeHost("tower", "Tower", true))),
                 new HashSet<>(Collections.singletonList("tower"))));
         return adapter;

@@ -37,6 +37,7 @@ public final class DemoConsoleHome extends ConsoleHomeActivity {
 
     @Override protected void onStart() {
         super.onStart();
+        DemoLibraryTime.watch(this, R.id.console_list);
         // "--ez focusLatency true": scripts/home-speed.py reads D-pad press to moved-focus frame from logcat.
         if (focusLatency == null && DemoFocusLatency.wanted) {
             focusLatency = new DemoFocusLatency(this);
