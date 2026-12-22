@@ -592,9 +592,30 @@ fn a_stale_punched_invite_does_not_replace_a_readded_pc() {
     assert!(!changed);
     assert!(matches!(
         events.as_slice(),
-        [Event::Invited { result: Err(_), .. }]
+        [Event::Invited { result: Err(why), .. }] if why == tr("This PC is no longer in your list.")
     ));
     assert_eq!(hosts.list[0].record, record);
+
+    // A failure of its own is told as it came, whatever changed meanwhile.
+    let selected = |hosts: &Hosts| hosts.selection(hosts.get(hosts.list[0].id), "pc");
+    let invited = selected(&hosts).checked(Event::Invited {
+        id: None,
+        result: Err("expired".into()),
+    });
+    let paired = selected(&hosts).checked(Event::Paired {
+        id: hosts.list[0].id,
+        request: hosts.pairing_generation,
+        result: Err(PAIR_PIN_WRONG.into()),
+    });
+    hosts.list[0].record.server_certificate = Some("replacement".into());
+    hosts.sender.send(invited).unwrap();
+    hosts.sender.send(paired).unwrap();
+    let (events, _) = hosts.drain(&egui::Context::default());
+    assert!(matches!(
+        events.as_slice(),
+        [Event::Invited { result: Err(invite), .. }, Event::Paired { result: Err(pin), .. }]
+            if invite == "expired" && pin == PAIR_PIN_WRONG
+    ));
 }
 
 #[test]

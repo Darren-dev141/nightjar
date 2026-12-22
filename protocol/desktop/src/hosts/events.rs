@@ -55,19 +55,35 @@ impl Hosts {
                                 }
                                 continue;
                             }
-                            Event::Paired { id, request, .. } => Event::Paired {
+                            // What went wrong by itself says more than the change meanwhile.
+                            Event::Paired {
                                 id,
                                 request,
-                                result: Err(PAIR_UNVERIFIED.into()),
+                                result,
+                            } => Event::Paired {
+                                id,
+                                request,
+                                result: result.and(Err(PAIR_UNVERIFIED.into())),
                             },
                             Event::Unpaired { id, .. } => Event::Unpaired {
                                 id,
                                 result: Err(UNPAIR_FAILED.into()),
                             },
-                            Event::Invited { .. } => Event::Invited {
-                                id: None,
-                                result: Err(INVITE_KNOWN_PC.into()),
-                            },
+                            Event::Invited { result, .. } => {
+                                let gone = selection
+                                    .peers
+                                    .iter()
+                                    .any(|p| self.get(self.canonical_id(p.id)).is_none());
+                                let why = if gone {
+                                    tr("This PC is no longer in your list.")
+                                } else {
+                                    tr(INVITE_KNOWN_PC)
+                                };
+                                Event::Invited {
+                                    id: None,
+                                    result: result.and(Err(why.into())),
+                                }
+                            }
                             _ => continue,
                         }
                     }
