@@ -248,15 +248,22 @@ fn loss_patterns_are_concealed_without_silence_or_added_latency() {
 
 #[test]
 fn late_packets_are_concealed_and_the_queue_shrinks_back() {
-    // Every packet from 100 on arrives 40 ms late at once, none lost. Two seconds without
-    // another stall show that it was a single one; within four its delay is gone.
-    let late = run_for(800, 480, |n| {
+    // Every packet from 100 on arrives 40 ms late at once, none lost.
+    let stall = |n| {
         if (100..108).contains(&n) {
             (540, false)
         } else {
             on_time(n)
         }
-    });
+    };
+    let clean = |count| run_for(count, 480, on_time).late_max;
+    // In a stream's first seconds one stall can be the first of many: 10 ms stay for now, or
+    // regular jitter would run it dry again. Two seconds without another show that it was a
+    // single one, and within four all of its delay is gone.
+    let early = run_for(400, 480, stall);
+    assert_eq!((early.silent, early.underruns), (0, 0));
+    assert!(early.late_max <= clean(400) + 480, "{}", early.late_max);
+    let late = run_for(800, 480, stall);
     assert_eq!((late.silent, late.underruns), (0, 0));
     assert!(
         late.concealed >= 6 && late.dropped > 0,
@@ -264,7 +271,23 @@ fn late_packets_are_concealed_and_the_queue_shrinks_back() {
         late.concealed,
         late.dropped
     );
-    assert!(late.late_max <= run_for(800, 480, on_time).late_max + 240);
+    assert!(late.late_max <= clean(800) + 240);
+}
+
+#[test]
+fn a_stall_later_in_a_stream_costs_no_delay_a_moment_after_it() {
+    // The same stall five seconds in, once the network is known: 160 ms later nothing is left.
+    let stalled = run_for(1060, 480, |n| {
+        if (1000..1008).contains(&n) {
+            (5040, false)
+        } else {
+            on_time(n)
+        }
+    });
+    assert_eq!((stalled.silent, stalled.underruns), (0, 0));
+    assert!(stalled.concealed >= 6, "{} concealed", stalled.concealed);
+    let clean = run_for(1060, 480, on_time).late_max;
+    assert!(stalled.late_max <= clean, "{} > {clean}", stalled.late_max);
 }
 
 #[test]
