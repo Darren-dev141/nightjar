@@ -207,8 +207,9 @@ fn picture_peaks(picture: &media::Picture) -> super::super::tone_map::Dynamic {
 
 impl VideoTexture {
     /// The headroom that has SDL tone map the current PQ picture by its own peak, as Windows'
-    /// draw pass does; None leaves the texture to the static metadata. Needs the patched SDL,
-    /// whose draws read a texture's headroom anew.
+    /// draw pass does; None leaves the texture to the peak the stream names, or the one taken where
+    /// it names none (`unnamed_headroom`). Needs the patched SDL, whose draws read a texture's
+    /// headroom anew.
     // Linux and macOS (unix), whose SDL is built with that patch.
     #[cfg(unix)]
     fn followed_headroom(&mut self, renderer: *mut SDL_Renderer, white_level: f32) -> Option<f32> {
@@ -1984,9 +1985,11 @@ impl VideoTexture {
             let (peak, texture_headroom) = super::super::packed444::tone::plan(
                 self.packed_own_tone && hdr,
                 peak,
-                self.hdr_metadata
-                    .filter(|_| self.hdr_mode == Some(true))
-                    .and_then(static_peak),
+                stream_peak(
+                    crate::sdl::hdr_available(renderer),
+                    white_level,
+                    self.hdr_metadata.filter(|_| self.hdr_mode == Some(true)),
+                ),
             );
             // SAFETY: The live renderer belongs to the presenting thread.
             let headroom = unsafe {

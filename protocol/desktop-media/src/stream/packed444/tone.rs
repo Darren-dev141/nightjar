@@ -31,12 +31,13 @@ pub fn set(parameters: &mut Parameters, peak: Option<f32>, white_level: f32, hea
 /// Who tone maps a packed HDR picture, as the peak in nits the shader maps it by and the headroom
 /// SDL's texture of the result is made with (None: SDL's own, from the static metadata).
 /// `own`: a picture of this stream has had an HDR10+ `peak`. From then on the shader does all of
-/// it, a picture without a peak by the `static_peak`, and SDL nothing, since no output has less
-/// headroom than 1: SDL reads a texture's headroom only as it makes it, and would map the mapped
-/// picture again. Until then SDL maps by the static metadata, as without HDR10+.
-pub fn plan(own: bool, peak: Option<f32>, static_peak: Option<f32>) -> (Option<f32>, Option<f32>) {
+/// it, a picture without a peak by the `stream_peak` (`present::color::stream_peak`), and SDL
+/// nothing, since no output has less headroom than 1: SDL reads a texture's headroom only as it
+/// makes it, and would map the mapped picture again. Until then SDL maps by the stream's peak, as
+/// without HDR10+.
+pub fn plan(own: bool, peak: Option<f32>, stream_peak: Option<f32>) -> (Option<f32>, Option<f32>) {
     if own {
-        (peak.or(static_peak), Some(1.0))
+        (peak.or(stream_peak), Some(1.0))
     } else {
         (None, None)
     }
