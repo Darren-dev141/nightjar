@@ -78,7 +78,9 @@ public final class RedactedLog {
     // either separator, doubled when escaped), Documents and Settings, /Users/ and /home/. A name
     // with spaces counts up to the separator after it; at the end of the path its first word goes.
     // The lookbehind is Rust's ASCII \b: Android's \b counts letters past ASCII as word characters.
-    private static final String PATH_NAME = "[^\\\\/ \\t\\n\\x0B\\f\\r\"'<>|:*?]+";
+    // An apostrophe belongs to the name before a letter (O'Brien), else it ends a quoted path.
+    private static final String PATH_NAME = "[^\\\\/ \\t\\n\\x0B\\f\\r\"'<>|:*?]+"
+            + "(?:'[A-Za-z\\x{80}-\\x{10FFFF}][^\\\\/ \\t\\n\\x0B\\f\\r\"'<>|:*?]*)*";
     private static final java.util.regex.Pattern USER_PATH = java.util.regex.Pattern.compile(
             "((?<![A-Za-z0-9_])[A-Za-z]:[\\\\/]+(?i:users|documents and settings)[\\\\/]+|/(?:Users|home)/+)(?:"
                     + PATH_NAME + "(?: +" + PATH_NAME + ")*([\\\\/])|" + PATH_NAME + ")");
