@@ -45,9 +45,6 @@ public final class SpatialSound {
     private boolean pcSurround, pc714;
     // now: the device's answer when it was last asked; followed: the one the PC's rendering was last fitted to
     private int plan, channels, now, followed;
-    // wrote: the PC's headphone surround was last switched by following the output; chosen: by the player, -1 not yet
-    private boolean wrote;
-    private int chosen = -1;
 
     public SpatialSound(Context context, String outputPreference) {
         this(() -> read(context, outputPreference));
@@ -112,29 +109,14 @@ public final class SpatialSound {
      * The PC's headphone surround to write after the output changed and {@link #refresh}; null leaves it. Asks again
      * until {@link #followed} says the PC took it.
      */
-    public synchronized Boolean follow(boolean pcOn) {
-        return asSwitch(NightjarPolicyJni.spatialSoundFollow(by(), followed, now, pcOn));
+    public synchronized Boolean follow(boolean pcOn, boolean endsWithStream) {
+        int wanted = NightjarPolicyJni.spatialSoundFollow(by(), followed, now, pcOn, endsWithStream);
+        return wanted < 0 ? null : (Boolean) (wanted == 1);
     }
 
-    /** The PC's rendering fits the output now; {@code written}: it had to be switched for that. */
-    public synchronized void followed(boolean written) {
+    /** The PC's rendering fits the output now, or stays as it is. */
+    public synchronized void followed() {
         followed = now;
-        wrote |= written;
-    }
-
-    /** The player switched the PC's headphone surround in the menu, and the PC took it. */
-    public synchronized void chose(boolean on) {
-        chosen = on ? 1 : 0;
-        wrote = false;
-    }
-
-    /** The PC's headphone surround to write as the stream ends; null leaves it. */
-    public synchronized Boolean putBack() {
-        return asSwitch(NightjarPolicyJni.spatialSoundPutBack(wrote, chosen));
-    }
-
-    private static Boolean asSwitch(int value) {
-        return value < 0 ? null : (Boolean) (value == 1);
     }
 
     /** Calls {@code changed} on {@code handler} when outputs come and go; run the result to stop. */

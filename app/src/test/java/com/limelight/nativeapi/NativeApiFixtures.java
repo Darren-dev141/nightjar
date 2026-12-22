@@ -212,7 +212,7 @@ public final class NativeApiFixtures {
             settings += ",{\"id\":\"audio.headphone_surround\",\"group\":\"sound\",\"kind\":\"toggle\","
                     + "\"state\":\"configurable\",\"value\":" + surround + "}";
         }
-        return "{\"revision\":3,\"settings\":[" + settings + "]}";
+        return "{\"revision\":3,\"changes_end_with_stream\":true,\"settings\":[" + settings + "]}";
     }
 
     /** The host's {@code /audio} answer without a stream: nothing to change yet. */

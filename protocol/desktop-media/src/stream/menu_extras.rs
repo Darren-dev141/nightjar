@@ -68,8 +68,6 @@ pub struct HostAudio {
     unread: bool,
     /// A read or a change is on its way.
     busy: bool,
-    /// The change the player made that is on its way.
-    changing: Option<(&'static str, bool)>,
 }
 
 /// What came back from the PC for [`HostAudio`].
@@ -173,15 +171,6 @@ impl HostAudio {
             .then(|| tr("The PC’s audio settings could not be read"))
     }
 
-    /// The headphone surround the player picked, once `answer` says the PC took it.
-    pub(super) fn chose_surround(&mut self, answer: &AudioAnswer) -> Option<bool> {
-        let AudioAnswer::Changed(answer) = answer else {
-            return None;
-        };
-        let (id, on) = self.changing.take()?;
-        (answer.is_ok() && id == HEADPHONE_SURROUND).then_some(on)
-    }
-
     /// Takes the PC's answer; a failed change is the text to show.
     pub fn answered(&mut self, answer: AudioAnswer) -> Result<(), String> {
         self.busy = false;
@@ -282,7 +271,6 @@ impl Streaming {
         };
         let shared = self.shared.clone();
         self.host_audio.busy = true;
-        self.host_audio.changing = Some((id, on));
         if let Err(error) = std::thread::Builder::new()
             .name("host-audio-write".into())
             .spawn(move || {
@@ -446,22 +434,6 @@ mod tests {
                 .unwrap_err()
                 .contains("refused")
         );
-    }
-
-    #[test]
-    fn the_players_own_switch_is_told_from_other_answers() {
-        let changing = |id| HostAudio {
-            changing: Some((id, true)),
-            ..HostAudio::default()
-        };
-        let taken = || AudioAnswer::Changed(Ok(audio()));
-        let mut menu = changing(HEADPHONE_SURROUND);
-        assert_eq!(menu.chose_surround(&read(None, Ok(None))), None);
-        assert_eq!(menu.chose_surround(&taken()), Some(true));
-        assert_eq!(menu.chose_surround(&taken()), None, "told once");
-        assert_eq!(changing(NIGHT_MODE).chose_surround(&taken()), None);
-        let refused = AudioAnswer::Changed(Err("refused".into()));
-        assert_eq!(changing(HEADPHONE_SURROUND).chose_surround(&refused), None);
     }
 
     #[test]

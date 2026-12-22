@@ -19,6 +19,32 @@ use nightjar_core::connect::{
     jumbo_memory::JumboPath, launch as core_launch, preflight as core_preflight,
 };
 
+/// Reads the PC's own list of what it can before a stream that may ask for its headphone
+/// surround, where nobody has yet. Without an answer the stream starts as if the PC had none.
+pub(super) fn read_the_list(
+    plan: &mut LaunchPlan,
+    role: AppRole,
+    read: impl FnOnce() -> Result<NativeCapabilities, nightjar_core::http::Error>,
+) -> Result<(), String> {
+    let known = plan.native.is_some();
+    let capabilities = &plan.info.capabilities;
+    if !spatial_sound::Start::needs_the_list(&plan.settings, role, capabilities, known) {
+        return Ok(());
+    }
+    match read() {
+        Ok(native) => {
+            plan.record
+                .check_server_id(&native.capabilities.host.unique_id)?;
+            plan.native = Some(native);
+            crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
+        }
+        Err(error) => eprintln!(
+            "nightjar: spatial sound: the PC's list of features couldn't be read: {error}"
+        ),
+    }
+    Ok(())
+}
+
 pub(crate) fn connect(
     plan: &mut LaunchPlan,
     shared: Arc<Shared>,
@@ -50,24 +76,8 @@ pub(crate) fn connect(
         client.cancel_pending_requests();
         return Err("Cancelled.".into());
     }
-    if spatial_sound::Start::needs_the_list(
-        settings,
-        role,
-        &plan.info.capabilities,
-        plan.native.is_some(),
-    ) {
-        match client.native_capabilities_with_files() {
-            Ok(native) => {
-                plan.record
-                    .check_server_id(&native.capabilities.host.unique_id)?;
-                plan.native = Some(native);
-                crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
-            }
-            Err(error) => eprintln!(
-                "nightjar: spatial sound: the PC's list of features couldn't be read: {error}"
-            ),
-        }
-    }
+    read_the_list(plan, role, || client.native_capabilities_with_files())?;
+    let settings = &plan.settings;
     // Asked again on a reconnect: the output may be another one by then.
     let spatial_sound = spatial_sound::Start::of(settings, role, &plan.info.capabilities);
     let audio = match spatial_sound.plan.channels {
