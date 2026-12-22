@@ -828,7 +828,8 @@ impl Launcher {
         };
         match result {
             Ok(()) => {
-                self.dialog = Dialog::None;
+                // Where the app stays on the page (a TV), the focus goes back to the PC.
+                self.close_dialog();
                 self.paired_notice = Some(host);
                 true
             }
@@ -949,7 +950,7 @@ impl Launcher {
         match result {
             Ok(()) if denied => {}
             Ok(()) => self.toast(trf("{} is paired", &[&name])),
-            Err(reason) => self.message(trf("{} wants to pair", &[&name]), reason),
+            Err(reason) => self.notify(trf("{} wants to pair", &[&name]), reason),
         }
     }
 

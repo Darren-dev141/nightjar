@@ -330,7 +330,7 @@ impl<'a> App<'a> {
             }
             Event::Quit { uuid, result } => {
                 if let Err(e) = result {
-                    self.launcher.message("The game was not closed", e);
+                    self.launcher.notify("The game was not closed", e);
                 }
                 if let Some(id) = self.id_of(&uuid) {
                     self.hosts.refresh(&uuid);
@@ -346,7 +346,7 @@ impl<'a> App<'a> {
             }
             Event::Woke { result } => {
                 if let Err(e) = result {
-                    self.launcher.message("Wake-on-LAN failed", e);
+                    self.launcher.notify("Wake-on-LAN failed", e);
                     self.dirty = true;
                 }
             }
