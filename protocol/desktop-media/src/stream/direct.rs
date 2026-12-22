@@ -217,23 +217,15 @@ pub fn content_peak(
     }
 }
 
-/// SDL's "Chrome" tone map factors for content `peak` nits over `white_nits` on a display with
-/// `headroom` (SDL_render_d3d11.c), or None when the content fits.
-pub fn tonemap_factors(peak: f32, white_nits: f32, headroom: f32) -> Option<(f32, f32)> {
-    let input = peak / white_nits;
-    (input.is_finite() && headroom > 0.0 && input > headroom)
-        .then(|| (headroom / (input * input), 1.0 / headroom))
-}
-
 /// Nits of a PQ code value (SMPTE ST 2084).
 pub fn pq_nits(code: f64) -> f64 {
     let p = code.clamp(0.0, 1.0).powf(1.0 / 78.84375);
     10000.0 * ((p - 0.8359375).max(0.0) / (18.8515625 - 18.6875 * p)).powf(1.0 / 0.1593017578125)
 }
 
-pub use super::hlg::hlg_display;
 #[cfg(test)]
 pub use super::hlg::{HlgDisplay, hlg_nits};
+pub use super::hlg::{hlg_display, tonemap_factors};
 
 /// The peak in nits of a maxRGB histogram over PQ codes: the top of the bin under which all but
 /// `ABOVE_PEAK` of the samples lie. None for an empty histogram.

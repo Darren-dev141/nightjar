@@ -181,6 +181,8 @@ pub struct VideoTexture {
     /// Measurement: CPU time per PyroWave picture in `pyrowave_gpu`, kept across `destroy`.
     pub pyrowave_stages: super::stage_times::Stages<2>,
     packed_format: Option<[u32; 12]>,
+    /// The last packed picture's HDR10+ peak in nits (`packed444::tone`).
+    packed_peak: Option<f32>,
     white_level: f32,
     /// The HDR headroom the texture was made with on its own (`ensure_with`), None for SDL's.
     texture_headroom: Option<f32>,
@@ -355,6 +357,7 @@ impl Default for VideoTexture {
                 super::pyrowave_gpu::UPLOAD_AND_PASSES,
             ),
             packed_format: None,
+            packed_peak: None,
             white_level: 1.0,
             texture_headroom: None,
             hdr_mode: None,
@@ -512,6 +515,11 @@ impl VideoTexture {
             self.hdr_mode = Some(enabled);
             self.hdr_metadata = metadata;
         }
+    }
+
+    /// The HDR10+ peak in nits the last packed 4:4:4 picture was drawn for.
+    pub fn packed_peak(&self) -> Option<f32> {
+        self.packed_peak
     }
 
     /// Records why a picture cannot be shown: `short` for the caller's message, `detail` once in
@@ -1032,6 +1040,7 @@ impl VideoTexture {
             hdr_frame: self.hdr_frame,
             hlg_frame: self.hlg_frame,
             dolby_vision_frame: self.dolby_vision_frame,
+            packed_peak: self.packed_peak,
             #[cfg(windows)]
             pending_dovi: self.pending_dovi.take(),
             #[cfg(not(windows))]

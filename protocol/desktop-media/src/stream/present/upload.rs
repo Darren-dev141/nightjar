@@ -1865,7 +1865,7 @@ impl VideoTexture {
                 return false;
             }
             let hdr = self.hdr_mode.unwrap_or(self.hdr_stream);
-            let parameters = [
+            let mut parameters = [
                 layout.width,
                 layout.height,
                 layout.padded_width,
@@ -1879,6 +1879,26 @@ impl VideoTexture {
                 0,
                 0,
             ];
+            // The picture's own HDR10+ peak tone maps it in the unpacking shader, as the 4:2:0 draw
+            // does; without one the picture is static HDR10, as ever.
+            let peak = source.frame().hdr10_plus_peak().filter(|_| hdr);
+            if let Some(peak) = peak
+                && self.packed_peak.is_none()
+            {
+                eprintln!(
+                    "nightjar: packed 4:4:4 tone mapping follows the stream's HDR10+ metadata, peak {peak:.0} nits"
+                );
+            }
+            self.packed_peak = peak;
+            // SAFETY: The live renderer belongs to the presenting thread.
+            let headroom = unsafe {
+                SDL_GetFloatProperty(
+                    SDL_GetRendererProperties(renderer),
+                    SDL_PROP_RENDERER_HDR_HEADROOM_FLOAT,
+                    1.0,
+                )
+            };
+            super::super::packed444::tone::set(&mut parameters, peak, white_level, headroom);
             // A picture mapped into Vulkan (or Vulkan video's) is rebuilt from its planes; one in
             // memory from a buffer. A new decoder may change which, so the reconstruction goes too.
             #[cfg(target_os = "linux")]
@@ -1892,9 +1912,9 @@ impl VideoTexture {
             #[cfg(not(target_os = "linux"))]
             let other_path = false;
             if other_path
-                || self
-                    .packed_format
-                    .is_some_and(|previous| previous != parameters)
+                || self.packed_format.is_some_and(|previous| {
+                    !super::super::packed444::tone::same_layout(&previous, &parameters)
+                })
             {
                 self.destroy();
             }
@@ -1919,22 +1939,20 @@ impl VideoTexture {
                 && (!hdr
                     || unsafe {
                         let properties = SDL_GetRendererProperties(renderer);
-                        // Keep SDL's texture path when the peak calls for tone mapping.
+                        // Keep SDL's texture path when the stream's peak calls for tone mapping;
+                        // with HDR10+ the shader has done it.
                         SDL_GetNumberProperty(
                             properties,
                             SDL_PROP_RENDERER_OUTPUT_COLORSPACE_NUMBER,
                             0,
                         ) == i64::from(SDL_COLORSPACE_SRGB_LINEAR.0)
-                            && packed_peak_fits(
-                                crate::sdl::hdr_available(renderer),
-                                SDL_GetFloatProperty(
-                                    properties,
-                                    SDL_PROP_RENDERER_HDR_HEADROOM_FLOAT,
-                                    1.0,
-                                ),
-                                white_level,
-                                self.hdr_metadata,
-                            )
+                            && (self.packed_peak.is_some()
+                                || packed_peak_fits(
+                                    crate::sdl::hdr_available(renderer),
+                                    headroom,
+                                    white_level,
+                                    self.hdr_metadata,
+                                ))
                     })
                 && !crate::render_device::live_renderer_pointer(
                     renderer,

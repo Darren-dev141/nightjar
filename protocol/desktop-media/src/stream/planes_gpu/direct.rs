@@ -402,12 +402,7 @@ impl SdlLook {
 
     /// SDL's TONEMAP_CHROME factors (`CalculateAdvancedShaderConstants`), None without a tone map.
     pub fn tonemap(&self) -> Option<(f32, f32)> {
-        (self.texture_headroom > self.output_headroom && self.output_headroom > 0.0).then(|| {
-            (
-                self.output_headroom / (self.texture_headroom * self.texture_headroom),
-                1.0 / self.output_headroom,
-            )
-        })
+        super::super::hlg::tonemap_factors(self.texture_headroom, 1.0, self.output_headroom)
     }
 }
 
