@@ -37,6 +37,7 @@ pub mod internet_path;
 pub mod launch;
 pub mod launch_curtain;
 pub mod library_order;
+pub mod magnifier;
 pub mod mdns;
 pub mod mic_route;
 pub mod onscreen_pad;
