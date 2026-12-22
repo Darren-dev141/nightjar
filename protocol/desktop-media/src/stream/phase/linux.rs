@@ -210,14 +210,22 @@ impl SourceHysteresis {
     }
 }
 
-/// A display clock kept open for the display `K`. One that worked and then fails is opened again
-/// `STATS_RETRY_US` later; a display without one is asked once.
+/// The longest wait before a display clock that stopped answering is opened again, µs.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const CLOCK_RETRY_MAX_US: u64 = 64_000_000;
+
+/// A display clock kept open for the display `K`. One that has answered there and then fails is
+/// opened again `STATS_RETRY_US` later, and each time it still fails after twice the wait: the
+/// screen may be asleep. To open it reads every graphics card and its outputs, so a clock that never
+/// answered on the display is left alone.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) struct Reopened<K, T> {
     display: Option<K>,
     clock: Option<T>,
-    /// When the clock failed, until it is open again (session clock, µs).
-    failed_us: Option<u64>,
+    /// How long to wait after a failure, once the clock has answered, µs.
+    wait_us: Option<u64>,
+    /// When a clock that failed is opened again (session clock, µs).
+    retry_us: Option<u64>,
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -225,7 +233,8 @@ impl<K: PartialEq, T> Reopened<K, T> {
     pub(crate) const NONE: Self = Self {
         display: None,
         clock: None,
-        failed_us: None,
+        wait_us: None,
+        retry_us: None,
     };
 
     pub(crate) fn get(
@@ -234,20 +243,32 @@ impl<K: PartialEq, T> Reopened<K, T> {
         now_us: u64,
         open: impl FnOnce() -> Option<T>,
     ) -> Option<&T> {
-        let retry = self
-            .failed_us
-            .is_some_and(|at| now_us.saturating_sub(at) >= super::STATS_RETRY_US);
-        let other = self.display.as_ref() != Some(&display);
-        if other || retry {
-            self.display = Some(display);
+        if self.display.as_ref() != Some(&display) {
+            *self = Self {
+                display: Some(display),
+                clock: open(),
+                ..Self::NONE
+            };
+        } else if self.retry_us.is_some_and(|at| now_us >= at) {
+            self.retry_us = None;
             self.clock = open();
-            self.failed_us = (self.clock.is_none() && !other).then_some(now_us);
+            if self.clock.is_none() {
+                self.failed(now_us);
+            }
         }
         self.clock.as_ref()
     }
 
+    pub(crate) fn answered(&mut self) {
+        self.wait_us = Some(super::STATS_RETRY_US);
+    }
+
     pub(crate) fn failed(&mut self, now_us: u64) {
-        (self.clock, self.failed_us) = (None, Some(now_us));
+        self.clock = None;
+        if let Some(wait_us) = &mut self.wait_us {
+            self.retry_us = Some(now_us + *wait_us);
+            *wait_us = (*wait_us * 2).min(CLOCK_RETRY_MAX_US);
+        }
     }
 }
 
@@ -690,6 +711,7 @@ mod os {
                 cache.failed(now_us);
                 return None;
             };
+            cache.answered();
             if seq.active == 0 {
                 return None;
             }
