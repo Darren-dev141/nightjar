@@ -37,6 +37,7 @@ use crate::strings::{en, tr, trf};
 mod away;
 mod covers;
 mod events;
+mod found;
 mod game_info;
 mod host;
 pub(crate) mod hub_cache;
@@ -157,6 +158,12 @@ pub struct Hosts {
     art_landed: bool,
     /// STUN for the remote address of PCs found on the LAN; off in tests, which stay offline.
     stun: bool,
+    /// What STUN said last and when; None in it for no answer.
+    wan: Option<(Instant, Option<Ipv4Addr>)>,
+    /// The other PCs that wait for the STUN request which is out, None while none is.
+    wan_waiting: Option<Vec<u64>>,
+    /// The log says that there are more found PCs than are listed.
+    found_full: bool,
     _mdns: Option<mdns_sd::ServiceDaemon>,
     /// Generation of the active mDNS browse (`MDNS_PROBE_GEN`), recorded even before `identity` lands.
     #[cfg_attr(any(target_os = "ios", target_os = "tvos"), allow(dead_code))]
@@ -349,6 +356,9 @@ impl Hosts {
             art_frame: 0,
             art_landed: false,
             stun: false,
+            wan: None,
+            wan_waiting: None,
+            found_full: false,
             _mdns: None,
             mdns_discovery_gen: None,
             mdns_probe_spawned_gen: None,
@@ -637,6 +647,10 @@ impl Hosts {
                             record.set_remote_endpoint(address.clone(), port);
                         } else if !record.other_addresses.contains(&address) {
                             record.other_addresses.push(address.clone());
+                            nightjar_policy::hosts::drop_former_addresses(
+                                &mut record.other_addresses,
+                                |_| false,
+                            );
                         }
                         host.via_remote = Some(address);
                     }

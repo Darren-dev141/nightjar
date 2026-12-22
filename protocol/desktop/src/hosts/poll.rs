@@ -637,6 +637,10 @@ static MDNS_FOUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
 const MDNS_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// A STUN answer is good for every PC found this soon after it. Later this device may be on
+/// another network.
+pub(super) const WAN_ADDRESS_KEPT: std::time::Duration = std::time::Duration::from_secs(10);
+
 #[cfg(any(target_os = "ios", target_os = "tvos"))]
 static IOS_BONJOUR_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(any(target_os = "ios", target_os = "tvos"))]
@@ -976,21 +980,38 @@ impl Hosts {
     /// Asks STUN for this device's WAN address, which reaches a PC on its LAN from outside it
     /// once the router forwards the PC's ports (`LiFindExternalAddressIP4`, as Moonlight V+ PC
     /// does for a PC found by mDNS or added by a private IPv4 address).
-    pub(super) fn find_remote_address(&self, id: u64) {
+    /// True when the saved address changed.
+    pub(super) fn find_remote_address(&mut self, id: u64) -> bool {
         // Legacy STUN for a LAN PC's remote address only while Play over the internet is on:
         // with it off, no public-network contact at all (the PC may then simply have no
         // remote address; LAN and manual addresses are unaffected).
         if !self.stun || !nightjar_core::internet::enabled() {
-            return;
+            return false;
         }
-        self.spawn("stun", move || {
-            let result = nightjar_core::stun::find_external_ipv4(
-                nightjar_core::stun::MOONLIGHT_STUN_SERVER,
-                nightjar_core::stun::MOONLIGHT_STUN_PORT,
-                nightjar_core::stun::STUN_TIMEOUT,
-            );
-            Some(Event::Remote { id, result })
-        });
+        self.wan_address_for(id, |hosts| {
+            hosts.spawn("stun", move || {
+                let result = nightjar_core::stun::find_external_ipv4(
+                    nightjar_core::stun::MOONLIGHT_STUN_SERVER,
+                    nightjar_core::stun::MOONLIGHT_STUN_PORT,
+                    nightjar_core::stun::STUN_TIMEOUT,
+                );
+                Some(Event::Remote { id, result })
+            })
+        })
+    }
+
+    /// Every PC here has the same WAN address, so PC `id` takes the last answer or waits for the
+    /// request that is out. `ask` sends one.
+    pub(super) fn wan_address_for(&mut self, id: u64, ask: impl FnOnce(&Self) -> bool) -> bool {
+        if let Some((_, address)) = self.wan.filter(|(at, _)| at.elapsed() < WAN_ADDRESS_KEPT) {
+            return address.is_some_and(|address| self.apply_remote_address(id, address));
+        }
+        if let Some(waiting) = &mut self.wan_waiting {
+            waiting.push(id);
+        } else if ask(self) {
+            self.wan_waiting = Some(Vec::new());
+        }
+        false
     }
 
     /// Checks every host that is due. While the window is away (`shown` false) only the PC being
@@ -1026,7 +1047,8 @@ impl Hosts {
 
     /// The hosts [`Self::poll`] asks at `now`.
     pub(super) fn due(&self, now: Instant, shown: bool, waking: Option<u64>) -> Vec<u64> {
-        self.list
+        let mut due: Vec<&super::Host> = self
+            .list
             .iter()
             .filter(|h| {
                 shown || Some(h.id) == waking || h.recheck_until.is_some_and(|until| now < until)
@@ -1036,8 +1058,19 @@ impl Hosts {
                 h.last_poll
                     .is_none_or(|t| now.saturating_duration_since(t) >= h.poll_interval(now))
             })
-            .map(|h| h.id)
-            .collect()
+            .collect();
+        // Of the found PCs those that waited the longest, as many as there is room for.
+        due.sort_by_key(|h| h.last_poll);
+        let mut room = self.room_for_checks();
+        due.retain(|h| {
+            if !h.only_found() || Some(h.id) == waking {
+                return true;
+            }
+            let fits = room > 0;
+            room = room.saturating_sub(1);
+            fits
+        });
+        due.into_iter().map(|h| h.id).collect()
     }
 
     /// A quit, a closed game or a stream has ended: ask the PC what runs now, and keep asking
