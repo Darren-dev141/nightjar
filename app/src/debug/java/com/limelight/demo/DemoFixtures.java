@@ -149,5 +149,16 @@ public final class DemoFixtures {
                 for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
             }
         }
+        // A big library repeats the covers, each game with a file of its own; written once, a start reads what is there.
+        for (int i = 0; i < DemoConsole.more && !noArt; i++) {
+            NvApp app = new NvApp(DemoConsole.moreTitle(i), DemoConsole.MORE_ID + i, true);
+            if (CacheHelper.cacheFileExists(context.getCacheDir(), "boxart", PC_UUID, app.getAssetCacheKey() + ".png")) continue;
+            try (InputStream input = context.getAssets().open("demo/art/" + (i % DemoConsole.LIBRARY.length + 1) + ".jpg");
+                 OutputStream output = CacheHelper.openCacheFileForOutput(context.getCacheDir(),
+                         "boxart", PC_UUID, app.getAssetCacheKey() + ".png")) {
+                byte[] buffer = new byte[8192];
+                for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
+            }
+        }
     }
 }

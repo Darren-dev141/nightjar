@@ -98,6 +98,7 @@ public final class DemoLauncherActivity extends Activity {
         String stars = getIntent().getStringExtra("stars");
         DemoConsole.starred = stars == null || stars.isEmpty() ? new int[0]
                 : java.util.Arrays.stream(stars.split(",")).mapToInt(Integer::parseInt).toArray();
+        DemoConsole.more = getIntent().getIntExtra("games", 0);
         DemoRadeon.reset(getIntent().getStringExtra("radeon"));
         DemoConsole.racingRuns = !"idle".equals(getIntent().getStringExtra("session"));
         try {
@@ -185,6 +186,7 @@ public final class DemoLauncherActivity extends Activity {
                     .putExtra(GameDetailActivity.EXTRA_APP_ID, 11)
                     .putExtra(GameDetailActivity.EXTRA_TITLE, DemoAsleep.LAPTOP_ONLY[0]);
         }
+        DemoLibraryTime.askedAt = android.os.SystemClock.elapsedRealtime();
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         finish();
     }
