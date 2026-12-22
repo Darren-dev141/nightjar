@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
@@ -273,6 +274,26 @@ public class TvChannelShortcutLaunchTest {
         assertEquals("the PC itself stays", 1, tvProvider.channels.size());
         play(7, "Hades");
         assertTrue("and nothing new comes", tvProvider.programs.isEmpty());
+    }
+
+    @Test
+    public void aTvThatShowedGamesBeforeTheSwitchCameKeepsThem() {
+        SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(application);
+        settings.edit().remove(GamesOutside.PREF).commit();
+        GamesOutside.keepWhatTheTvShowed(application);
+        assertFalse("nothing there, nothing to keep", settings.contains(GamesOutside.PREF));
+
+        namesOutside(true);
+        play(7, "Hades");
+        settings.edit().remove(GamesOutside.PREF).commit();
+        GamesOutside.keepWhatTheTvShowed(application);
+        GamesOutside.sync(application);
+        assertTrue(settings.getBoolean(GamesOutside.PREF, false));
+        assertFalse(tvProvider.programs.isEmpty());
+
+        namesOutside(false);
+        GamesOutside.keepWhatTheTvShowed(application);
+        assertFalse("the player's own choice stays", settings.getBoolean(GamesOutside.PREF, true));
     }
 
     @Test
