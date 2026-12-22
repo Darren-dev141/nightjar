@@ -165,6 +165,17 @@ pub struct HubStateView {
 }
 
 impl Native {
+    /// The PC's live library says a game runs, also another device's: serverinfo names that one to
+    /// its owner alone.
+    pub fn library_running(&self) -> bool {
+        self.library_live
+            && self.error.is_none()
+            && self
+                .library
+                .as_ref()
+                .is_some_and(|library| library.games.iter().any(|game| game.running))
+    }
+
     /// Whether this device may end games on the PC (the host's `host_control` permission);
     /// unknown counts as no.
     pub fn host_control(&self) -> bool {

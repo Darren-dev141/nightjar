@@ -11,6 +11,7 @@ use nightjar_desktop_config::config::{
     HostRecord, Settings, StartBitrateLayer, keep_start_bitrate,
 };
 use nightjar_desktop_config::strings::{en, tr, trf};
+use nightjar_desktop_ui::console::{Running, recheck_quit};
 use nightjar_desktop_ui::hosts_model::{
     Apps, Host as UiHost, LaunchApp, Reach, launch_target, running_app_unlisted,
 };
@@ -198,6 +199,31 @@ impl<'a> App<'a> {
         }
     }
 
+    /// The PC may run another game by now than the question named: looked up again before anything
+    /// is closed, as on the desktop.
+    fn recheck_quit(&self, host: u64, named: Option<i32>) -> Running {
+        let pc = self.model.get(host);
+        recheck_quit(
+            named,
+            pc.and_then(UiHost::running_app),
+            pc.is_some_and(|pc| pc.native.library_running()),
+        )
+    }
+
+    fn running_app_changed(&mut self) {
+        self.launcher.message(
+            tr("The running app changed"),
+            tr("The PC runs another app now. Check the screen and try again."),
+        );
+    }
+
+    fn quit_app(&mut self, host: u64) {
+        if let Some(uuid) = self.uuid_of(host) {
+            self.toast(tr("Closing the game on the PC…").to_owned());
+            self.hosts.quit_app(&uuid);
+        }
+    }
+
     pub(super) fn unavailable(&mut self) {
         self.toast(tr("This isn’t available on a TV.").to_owned());
     }
@@ -230,14 +256,17 @@ impl<'a> App<'a> {
                     ..Default::default()
                 },
             ),
-            Command::QuitAndLaunch { host, app, .. } => self.launch(
-                host,
-                app,
-                LaunchIntent {
-                    confirm_replace: true,
-                    ..Default::default()
-                },
-            ),
+            Command::QuitAndLaunch { host, app, named } => match self.recheck_quit(host, named) {
+                Running::Changed => self.running_app_changed(),
+                running => self.launch(
+                    host,
+                    app,
+                    LaunchIntent {
+                        confirm_replace: running == Running::Same,
+                        ..Default::default()
+                    },
+                ),
+            },
             Command::ContinueHere { host, app } => self.launch(
                 host,
                 app,
@@ -274,12 +303,17 @@ impl<'a> App<'a> {
                     self.restore_pads();
                 }
             }
-            Command::QuitApp { host, .. } | Command::CloseGame(host) => {
-                if let Some(uuid) = self.uuid_of(host) {
-                    self.toast(tr("Closing the game on the PC…").to_owned());
-                    self.hosts.quit_app(&uuid);
+            Command::QuitApp { host, named } => match self.recheck_quit(host, named) {
+                Running::Changed => self.running_app_changed(),
+                // It quit meanwhile: read the PC again so its Quit game goes too.
+                Running::Gone => {
+                    if let Some(uuid) = self.uuid_of(host) {
+                        self.hosts.refresh(&uuid);
+                    }
                 }
-            }
+                Running::Same => self.quit_app(host),
+            },
+            Command::CloseGame(host) => self.quit_app(host),
             Command::Pair(host) => {
                 if let Some(uuid) = self.uuid_of(host) {
                     let pin = nightjar_core::hosts::pairing::random_pin();

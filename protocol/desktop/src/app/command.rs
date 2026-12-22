@@ -30,11 +30,7 @@ pub(super) fn refresh_pc(hosts: &mut Hosts, launcher: &mut Launcher, id: u64) ->
 }
 
 pub(super) fn library_running_for_quit(pc: Option<&hosts::Host>) -> bool {
-    // Another device's game is in the library alone: serverinfo names it to its owner.
-    // Only trust the live library with no native error (matching `hero_stage`).
-    pc.filter(|h| h.native.library_live && h.native.error.is_none())
-        .and_then(hosts::Host::library)
-        .is_some_and(|library| library.games.iter().any(|g| g.running))
+    pc.is_some_and(|pc| pc.native.library_running())
 }
 
 impl App {
