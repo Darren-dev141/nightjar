@@ -3,7 +3,7 @@ name: Release Apple
 # Adds the Mac, iPhone, iPad and Apple TV packages to a release that is already out, so that nobody
 # waits for a Mac runner. release.yml starts this for a stable tag. It builds only what the release still
 # lacks, and only once the Mac tests of the same code passed in RamazanKara/Rubylight; if they are still
-# running, Rubylight's nightjar-mirror.yml starts it again when they pass. A failed Mac test stops these packages only.
+# running, Rubylight's nightjar-apple.yml starts it again when they end. A failed Mac test stops these packages only.
 # scripts/apple_release.py decides and publishes; the workflow and its scripts come from main, the
 # app from the tag. Nightjar for Mac offers an update, and Homebrew gets it, once its disk image is there.
 #
@@ -53,7 +53,7 @@ jobs:
       mac: ${{ steps.plan.outputs.mac }}
       ios: ${{ steps.plan.outputs.ios }}
       tvos: ${{ steps.plan.outputs.tvos }}
-      any: ${{ steps.plan.outputs.any }}
+      repair: ${{ steps.plan.outputs.repair }}
       cask: ${{ steps.plan.outputs.cask }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -69,7 +69,7 @@ jobs:
         run: |
           if [ "$BUILD_ONLY" = true ]; then
             version=$(sed -n 's/^ *versionName "\(.*\)"$/\1/p' app/build.gradle | head -n 1)
-            printf '%s\n' "version=$version" mac=true ios=true tvos=true any=true cask=false >> "$GITHUB_OUTPUT"
+            printf '%s\n' "version=$version" mac=true ios=true tvos=true repair=false cask=false >> "$GITHUB_OUTPUT"
             exit 0
           fi
           flags=()
@@ -225,7 +225,9 @@ jobs:
     # It starts after ios, because GitHub cancels a job that gets no xcode-27 runner in time and ios
     # must not lose one to it.
     needs: [plan, ios]
-    if: ${{ !cancelled() && needs.plan.outputs.tvos == 'true' && needs.ios.result != 'failure' }}
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.tvos == 'true' &&
+      (needs.ios.result == 'success' || needs.ios.result == 'skipped') }}
     runs-on: xcode-27
     timeout-minutes: 60
     permissions:
@@ -279,10 +281,11 @@ jobs:
 
   publish:
     # Publishes what was built, also when another package failed: a rerun of the failed job adds that one.
+    # `repair`: an earlier run published packages, but not everything that goes with them.
     needs: [plan, mac, ios, tvos]
     if: >-
-      ${{ !cancelled() && needs.plan.outputs.any == 'true' && needs.plan.outputs.tag != '' &&
-        (needs.mac.result == 'success' || needs.ios.result == 'success' || needs.tvos.result == 'success') }}
+      ${{ !cancelled() && needs.plan.outputs.tag != '' &&
+        (needs.plan.outputs.repair == 'true' || needs.mac.result == 'success' || needs.ios.result == 'success' || needs.tvos.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -305,6 +308,10 @@ jobs:
         if: ${{ !contains(env.VERSION, '-') }}
         run: |
           ipa="dist/nightjar-ios-$VERSION-arm64.ipa"
+          mkdir -p dist
+          if [ ! -s "$ipa" ]; then # built by an earlier run?
+            gh release download "$TAG" -p "${ipa#dist/}" -D dist || echo "::notice::$TAG has no iPhone package yet"
+          fi
           if [ -s "$ipa" ]; then
             python3 scripts/gen_ios_source.py --ipa "$ipa" --version "$VERSION" \
               --repository "$GITHUB_REPOSITORY" --out dist/nightjar-source.json

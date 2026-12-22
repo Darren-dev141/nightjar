@@ -1,4 +1,6 @@
 name: Release
+# rc.yml looks for the dry run by this name. A tag's run keeps GitHub's own.
+run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.refresh_repositories && 'Refresh the feeds' || inputs.dry_run && 'Release dry run') || '' }}
 
 # A pushed v* tag builds the signed release APKs and bundle, the LG webOS .ipk and the desktop client
 # (Windows zip and installer for x86_64 and ARM64; Linux tar.gz, .deb, .rpm, AppImage and Flatpak for x86_64 and aarch64)

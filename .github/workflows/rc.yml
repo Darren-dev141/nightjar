@@ -91,7 +91,7 @@ jobs:
           if [ "$RELEASE" = "true" ]; then
             # Every Nightjar check that passes on this commit sends the event again: build it once.
             built=$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --event workflow_dispatch --commit "$sha" --limit 20 \
-              --json status,conclusion --jq '[.[] | select(.status != "completed" or .conclusion == "success")] | length')
+              --json displayTitle,status,conclusion --jq '[.[] | select(.displayTitle == "Release dry run" and (.status != "completed" or .conclusion == "success"))] | length')
             if [ "$built" = 0 ]; then gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref main -f dry_run=true; fi
             echo "::notice::release.yml builds the release from $sha; the tag publishes that build"
             echo "skip=true" >> "$GITHUB_OUTPUT"

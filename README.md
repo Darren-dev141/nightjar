@@ -347,7 +347,7 @@ Paths are for Android. On Windows, Linux and macOS, **Touch &amp; keyboard** is 
 
 ## Install
 
-Grab the package for your screen from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) (checksums in `SHA256SUMS-<version>.txt`). Check [system requirements](#requirements) before installing.
+Grab the package for your screen from the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) (checksums in `SHA256SUMS-<version>.txt`, for Apple devices in `SHA256SUMS-<version>-apple.txt`). Check [system requirements](#requirements) before installing.
 
 | Device | Installation |
 | --- | --- |

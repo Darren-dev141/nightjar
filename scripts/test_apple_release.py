@@ -3,6 +3,7 @@
 
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -18,7 +19,7 @@ SUMS = "SHA256SUMS-8.0.3-apple.txt"
 
 
 def run(sha, conclusion="success", status="completed"):
-    return dict(head_sha=sha, status=status, conclusion=conclusion)
+    return dict(head_sha=sha, status=status, conclusion=conclusion, html_url="https://example.org")
 
 
 class TextTest(unittest.TestCase):
@@ -41,7 +42,8 @@ class TextTest(unittest.TestCase):
 
 class VerdictTest(unittest.TestCase):
     def verdict(self, *runs, contained="abc"):
-        return apple.verdict(list(runs), lambda sha: sha in contained)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return apple.verdict(iter(runs), lambda sha: sha in contained)
 
     def test_the_newest_run_the_release_contains_decides(self):
         self.assertEqual(self.verdict(run("b"), run("a", "failure")), "passed")
@@ -51,16 +53,14 @@ class VerdictTest(unittest.TestCase):
         # Newer commits, which the release doesn't have, change nothing.
         self.assertEqual(self.verdict(run("x", "failure"), run("b")), "passed")
 
-    def test_a_cancelled_run_is_answered_by_the_next_finished_one(self):
-        self.assertEqual(self.verdict(run("y"), run("x", "cancelled"), run("b", "cancelled")), "passed")
-        self.assertEqual(self.verdict(run("x", "failure"), run("b", "cancelled")), "failed")
-        self.assertEqual(self.verdict(run("x", None, "queued"), run("b", "cancelled")), "waiting")
-        self.assertEqual(self.verdict(run("b", "cancelled"), run("a")), "waiting")
+    def test_newer_code_never_answers_for_a_cancelled_run(self):
+        self.assertEqual(self.verdict(run("x"), run("b", "cancelled"), run("a")), "failed")
+        self.assertEqual(self.verdict(run("b"), run("b", "cancelled")), "passed")
 
 
 class PlanTest(unittest.TestCase):
-    def plan(self, *assets, tag="v8.0.3", results=("passed", "passed"), wait=False, draft=False):
-        found = dict(tagName=tag, isDraft=draft, assets=[dict(name=name) for name in assets])
+    def plan(self, *assets, tag="v8.0.3", results=("passed", "passed"), wait=False, draft=False, body=""):
+        found = dict(tagName=tag, isDraft=draft, body=body, assets=[dict(name=name) for name in assets])
         with tempfile.TemporaryDirectory() as folder, \
              mock.patch.object(apple, "release", return_value=found), \
              mock.patch.object(apple, "tests", return_value=dict(zip(apple.WORKFLOWS, results))) as tests, \
@@ -71,10 +71,18 @@ class PlanTest(unittest.TestCase):
 
     def test_only_what_the_release_lacks_is_built(self):
         self.assertEqual(self.plan(DMG), dict(tag="v8.0.3", version="8.0.3", mac="false", ios="true", tvos="true",
-                                             any="true", cask="true"))
+                                             repair="false", cask="true"))
         self.assertEqual(self.tested.args, ("v8.0.3", False))
         full = self.plan(DMG, IPA, TV)
-        self.assertEqual((full["any"], full["cask"], self.tested), ("false", "true", None))
+        self.assertEqual((full["mac"], full["cask"], self.tested), ("false", "true", None))
+
+    def test_a_publish_that_broke_off_is_repeated(self):
+        done = apple.with_text("Notes", VERSION, ["mac", "ios"]).replace("\n", "\r\n")
+        self.assertEqual(self.plan(DMG, IPA, body=done)["repair"], "false")
+        self.assertEqual(self.plan(DMG, IPA, TV, body=done)["repair"], "true")
+        self.assertEqual(self.plan(body=apple.with_text("Notes", VERSION, []))["repair"], "false")
+        # A release from before this workflow keeps its text.
+        self.assertEqual(self.plan(DMG, IPA, TV, body="Notes")["repair"], "false")
 
     def test_candidates_and_drafts_never_reach_homebrew(self):
         self.assertEqual(self.plan(tag="v8.0.3-rc.4")["cask"], "false")
@@ -82,11 +90,11 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(self.plan(draft=True)["cask"], "false")
 
     def test_nothing_is_built_before_the_mac_tests_passed(self):
-        with self.assertRaisesRegex(SystemExit, "iPhone, iPad and Apple TV failed"):
+        with self.assertRaisesRegex(SystemExit, "iPhone, iPad and Apple TV did not pass"):
             self.plan(results=("waiting", "failed"), wait=True)
         with self.assertRaisesRegex(SystemExit, "have not finished"):
             self.plan(results=("passed", "waiting"))
-        self.assertEqual(self.plan(results=("passed", "waiting"), wait=True)["any"], "false")
+        self.assertEqual(self.plan(results=("passed", "waiting"), wait=True)["ios"], "false")
 
     def test_a_foreign_tag_is_refused(self):
         with self.assertRaisesRegex(SystemExit, "no release tag"):
@@ -123,8 +131,13 @@ class PublishTest(unittest.TestCase):
         self.assertNotIn("--clobber", calls[0])
         self.assertIn(f"{'a' * 64}  {DMG}\n", sums)
         self.assertIn("**Apple TV:**", body)
-        with self.assertRaisesRegex(SystemExit, "no new Apple package"):
-            self.publish([DMG], [(DMG, "sha256:" + "a" * 64)])
+        # Everything but the packages again, after a publish that broke off.
+        calls, sums, body = self.publish([IPA, apple.IOS_SOURCE], [(DMG, "sha256:" + "a" * 64), (IPA, "sha256:" + "b" * 64)])
+        self.assertEqual([call[3] for call in calls], ["--clobber", "--notes-file"])
+        self.assertIn(f"{'b' * 64}  {IPA}\n", sums)
+        self.assertIn("**Apple TV:**", body)
+        with self.assertRaisesRegex(SystemExit, "no Apple package to publish"):
+            self.publish([])
         with self.assertRaisesRegex(SystemExit, "no SHA-256"):
             self.publish([IPA], [(DMG, None)])
 
@@ -134,36 +147,56 @@ class PublishTest(unittest.TestCase):
 
 
 class TestedCommitTest(unittest.TestCase):
-    def check(self, tag, rc, origin_tree="T", runs=()):
+    """main: 1 (older code), 2 (the release), 3 (only docs outside client/), 4 (newer code)."""
+
+    TREES = {"1": "old", "2": "T", "3": "T", "4": "new"}
+
+    def check(self, tag="v8.0.3", rc=False, tree="T", runs=()):
         self.asked = []
 
-        def api(path):
+        def gh(*args):
+            path = args[1]
             self.asked.append(path)
-            for part, reply in {
-                "nightjar/commits/v": dict(commit=dict(tree=dict(sha="RC" if rc else "T")), parents=[dict(sha="parent")]),
-                "nightjar/commits/parent": dict(commit=dict(tree=dict(sha="T")), parents=[]),
-                "Rubylight/commits?": [dict(sha=sha * 40, commit=dict(tree=dict(sha=f"root-{sha}"))) for sha in "21"],
-                "git/trees/root-2": dict(tree=[dict(path="client", sha="newer")]),
-                "git/trees/root-1": dict(tree=[dict(path="rust", sha="T"), dict(path="client", sha=origin_tree)]),
-                "/compare/": dict(status="identical"),
-                "/runs?": dict(workflow_runs=list(runs)),
-            }.items():
-                if part in path:
-                    return reply
-            raise AssertionError(path)
+            if path == "graphql":
+                values = dict(arg.split("=", 1) for arg in args[3::2])
+                if "sha" in values:
+                    return json.dumps(dict(data=dict(repository=dict(object=dict(file=dict(oid=self.TREES[values["sha"]]))))))
+                nodes = [dict(oid=sha, file=dict(oid=self.TREES[sha])) for sha in ("42" if "after" not in values else "1")]
+                history = dict(nodes=nodes, pageInfo=dict(hasNextPage="after" not in values, endCursor="next"))
+                return json.dumps(dict(data=dict(repository=dict(ref=dict(target=dict(history=history))))))
+            if "/compare/" in path:
+                base, _, head = path.rsplit("/", 1)[1].partition("...")
+                return json.dumps(dict(status="identical" if base == head else "ahead" if base < head else "behind"))
+            if "/runs?" in path:
+                page = int(path.rsplit("=", 1)[1])
+                return json.dumps(dict(workflow_runs=list(runs)[(page - 1) * 100:page * 100]))
+            commit = "RC" if rc and "commits/v" in path else tree
+            return json.dumps(dict(commit=dict(tree=dict(sha=commit)), parents=[dict(sha="parent")]))
 
-        with mock.patch.object(apple, "api", side_effect=api), contextlib.redirect_stdout(io.StringIO()), \
+        with mock.patch.object(apple, "gh", side_effect=gh), contextlib.redirect_stdout(io.StringIO()), \
              mock.patch.dict(os.environ, GITHUB_REPOSITORY="RamazanKara/nightjar"):
-            return apple.tests(tag, rc)
+            results = set(apple.tests(tag, rc).values())
+        self.assertEqual(len(results), 1)
+        return results.pop()
 
-    def test_a_tag_is_matched_by_its_files(self):
-        self.assertEqual(self.check("v8.0.3", False, runs=[run("a")]), dict.fromkeys(apple.WORKFLOWS, "passed"))
-        self.assertIn(f"repos/RamazanKara/Rubylight/compare/a...{'1' * 40}", self.asked)
-        # A candidate's own commit only sets the version: its parent was mirrored.
-        self.check("v8.0.3-rc.4", True, runs=[run("a")])
+    def test_the_run_on_the_released_code_decides(self):
+        self.assertEqual(self.check(runs=[run("4", "failure"), run("2"), run("1", "failure")]), "passed")
+        self.assertEqual(self.check(runs=[run("4"), run("2", "cancelled"), run("1")]), "failed")
+        # No run of its own: the push had no Mac files.
+        self.assertEqual(self.check(runs=[run("4"), run("1")]), "passed")
+
+    def test_a_push_that_ends_with_a_commit_outside_the_client_counts(self):
+        self.assertEqual(self.check(runs=[run("3", "failure"), run("1")]), "failed")
+        self.assertEqual(self.check(runs=[run("3", None, "in_progress"), run("1")]), "waiting")
+
+    def test_a_release_that_waited_behind_many_commits_and_runs_is_found(self):
+        self.assertEqual(self.check(tree="old", runs=[run("4", "failure")] * 230 + [run("1")]), "passed")
+
+    def test_a_candidate_is_judged_by_the_commit_below_its_own(self):
+        self.assertEqual(self.check("v8.0.3-rc.4", True, runs=[run("2")]), "passed")
         self.assertIn("repos/RamazanKara/nightjar/commits/parent", self.asked)
         with self.assertRaisesRegex(SystemExit, "no commit on"):
-            self.check("v8.0.3", False, origin_tree="other")
+            self.check(tree="other")
 
 
 if __name__ == "__main__":

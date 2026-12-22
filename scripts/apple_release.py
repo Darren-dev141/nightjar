@@ -10,6 +10,7 @@ developed: a tag's commit has the same files there as the commit it was mirrored
 published release already has is never replaced.
 """
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -72,49 +73,67 @@ def with_text(body, version, present):
     return f"{body.rstrip()}\n\n{block}\n"
 
 
-def source_commit(tree, commits, client_tree):
-    """The Rubylight commit whose client/ folder is `tree`, or None."""
-    return next((c["sha"] for c in commits if client_tree(c["commit"]["tree"]["sha"]) == tree), None)
-
-
 def verdict(runs, contains):
     """passed, waiting or failed, from a workflow's push runs on main, newest first.
 
-    The run that counts is the newest one whose commit the released commit contains: GitHub starts none for
-    a push without Mac files. A newer push cancels a running one, whose next finished run tests both.
+    The run that counts is the newest one of the released code or, because GitHub starts none for a push
+    without Mac files, of what it was built on. A cancelled one tested nothing: newer code can't answer for it.
     """
-    index = next((i for i, run in enumerate(runs) if contains(run["head_sha"])), None)
-    if index is None:
+    run = next((run for run in runs if contains(run["head_sha"])), None)
+    if run is None or run["status"] != "completed":
         return "waiting"
-    for run in reversed(runs[:index + 1]):
-        if run["status"] != "completed":
-            return "waiting"
-        if run["conclusion"] != "cancelled":
-            return "passed" if run["conclusion"] == "success" else "failed"
-    return "waiting"
+    print(f"{run['html_url']}: {run['conclusion']}")
+    return "passed" if run["conclusion"] == "success" else "failed"
+
+
+def query(fields, parameters="", **values):
+    """A GraphQL question about the Rubylight repository."""
+    owner, name = SOURCE.split("/")
+    text = f"query{f'({parameters})' if parameters else ''} {{ repository(owner: \"{owner}\", name: \"{name}\") {{ {fields} }} }}"
+    values = [arg for key, value in values.items() for arg in ("-f", f"{key}={value}")]
+    return json.loads(gh("api", "graphql", "-f", f"query={text}", *values))["data"]["repository"]
+
+
+def client_commits(pages=20):
+    """main's commits that touched client/, newest first, each with the folder's tree."""
+    after = {}
+    for _ in range(pages):
+        history = query('ref(qualifiedName: "refs/heads/main") { target { ... on Commit { '
+                        'history(first: 100, path: "client", after: $after) { pageInfo { hasNextPage endCursor } '
+                        'nodes { oid file(path: "client") { oid } } } } } }', "$after: String", **after)["ref"]["target"]["history"]
+        yield from history["nodes"]
+        if not history["pageInfo"]["hasNextPage"]:
+            return
+        after = dict(after=history["pageInfo"]["endCursor"])
+
+
+def push_runs(workflow, pages=10):
+    for page in range(1, pages + 1):
+        runs = api(f"repos/{SOURCE}/actions/workflows/{workflow}/runs?branch=main&event=push&per_page=100&page={page}")["workflow_runs"]
+        yield from runs
+        if len(runs) < 100:
+            return
 
 
 def tests(tag, rc):
     commit = api(f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{tag}")
     if rc:  # Its tag is one commit on top of main that only sets the version.
         commit = api(f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{commit['parents'][0]['sha']}")
-
-    def client_tree(root):
-        tree = api(f"repos/{SOURCE}/git/trees/{root}")["tree"]
-        return next((entry["sha"] for entry in tree if entry["path"] == "client"), None)
-
-    commits = api(f"repos/{SOURCE}/commits?sha=main&path=client&per_page=100")
-    origin = source_commit(commit["commit"]["tree"]["sha"], commits, client_tree)
+    tree = commit["commit"]["tree"]["sha"]
+    origin = next((c["oid"] for c in client_commits() if c["file"] and c["file"]["oid"] == tree), None)
     if not origin:
         raise SystemExit(f"::error::no commit on {SOURCE}'s main has the files of {tag}")
 
+    @functools.cache
     def contains(sha):
-        return api(f"repos/{SOURCE}/compare/{sha}...{origin}")["status"] in ("ahead", "identical")
+        """Whether a run on `sha` tested the released code, also below commits that leave client/ alone, or older code."""
+        found = query("object(oid: $sha) { ... on Commit { file(path: \"client\") { oid } } }", "$sha: GitObjectID!", sha=sha)
+        return found["object"]["file"]["oid"] == tree or \
+            api(f"repos/{SOURCE}/compare/{sha}...{origin}")["status"] in ("ahead", "identical")
 
     results = {}
     for workflow in WORKFLOWS:
-        found = api(f"repos/{SOURCE}/actions/workflows/{workflow}/runs?branch=main&event=push&per_page=60")
-        results[workflow] = verdict(found["workflow_runs"], contains)
+        results[workflow] = verdict(push_runs(workflow), contains)
         print(f"{workflow} on {origin[:10]}: {results[workflow]}")
     return results
 
@@ -139,21 +158,27 @@ def plan(args):
     version = tag[1:]
     have = {asset["name"] for asset in found["assets"]}
     missing = {job: name not in have for job, (name, _) in packages(version).items()}
+    present = [job for job in missing if not missing[job]]
+    # publish writes the text last: when it names every package that is there, the rest was done as well.
+    # A release from before this workflow has no such text and is left alone.
+    body = found["body"].replace("\r\n", "\n")
+    repair = bool(present) and BEGIN in body and text(version, present) not in body
     if any(missing.values()):
         results = tests(tag, bool(match[2]))
         failed = [WORKFLOWS[name] for name, result in results.items() if result == "failed"]
         if failed:
-            raise SystemExit(f"::error::the tests for {' and '.join(failed)} failed on {tag}'s code: fix them on "
-                             "main and release the fix. Nothing was built.")
+            raise SystemExit(f"::error::the tests for {' and '.join(failed)} did not pass on {tag}'s code. Nothing was "
+                             "built. Run them again if they were cancelled or got no Mac; otherwise fix the cause on main and "
+                             "release the fix.")
         if "waiting" in results.values():
             if not args.wait_for_tests:
                 raise SystemExit(f"::error::the Mac tests of {tag}'s code have not finished in {SOURCE}")
-            # The mirror starts this workflow again when they pass.
-            print(f"::notice::the Mac tests of {tag}'s code have not finished; they start the builds when they pass")
+            # Rubylight's nightjar-apple.yml starts this workflow again.
+            print(f"::notice::the Mac tests of {tag}'s code have not finished; this workflow starts again when they end")
             missing = dict.fromkeys(missing, False)
     else:
         print(f"::notice::{tag} already has every Apple package")
-    output(tag=tag, version=version, **missing, any=any(missing.values()),
+    output(tag=tag, version=version, **missing, repair=repair,
            cask=not match[2] and not found["isDraft"])
 
 
@@ -180,19 +205,21 @@ def publish(args):
         else:
             continue
         present.append(job)
-    if not upload:
-        raise SystemExit("::error::no new Apple package to publish")
+    if not present:
+        raise SystemExit("::error::there is no Apple package to publish")
     if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in sums.values()):
         raise SystemExit("::error::GitHub gave no SHA-256 for a package that is already published")
     listing = args.dir / sums_name(version)
     listing.write_text("".join(f"{value}  {name}\n" for name, value in sums.items()), encoding="utf-8")
-    gh("release", "upload", args.tag, *map(str, upload))
+    if upload:
+        gh("release", "upload", args.tag, *map(str, upload))
     replaced = [listing]
     source = args.dir / IOS_SOURCE
     if source.is_file() and not found["isPrerelease"]:
         replaced.append(source)
     gh("release", "upload", args.tag, "--clobber", *map(str, replaced))
-    # Read again: the text may have been edited while the packages were built.
+    # Last, because plan takes it as the sign that everything above is done. Read again: it may have been
+    # edited while the packages were built.
     body = args.dir / "body.md"
     body.write_text(with_text(release(args.tag)["body"], version, present), encoding="utf-8")
     gh("release", "edit", args.tag, "--notes-file", str(body))

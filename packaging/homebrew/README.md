@@ -8,8 +8,8 @@ From the `client/` root (or the `RamazanKara/nightjar` repository root):
 
 ```sh
 python3 scripts/gen_homebrew_cask.py \
-  --version 7.4.0 \
-  --sha256sums path/to/SHA256SUMS-7.4.0.txt \
+  --version 8.0.3 \
+  --sha256sums path/to/SHA256SUMS-8.0.3-apple.txt \
   --out path/to/homebrew-tap/Casks/nightjar.rb
 ```
 
