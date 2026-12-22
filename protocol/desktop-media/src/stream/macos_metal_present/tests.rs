@@ -729,56 +729,203 @@ fn refresh_times_that_starve_the_display_are_noticed_and_a_fast_stream_is_not_mi
     assert!(run(120, 3, 60.0));
 }
 
-/// Real VRR presents to a display in steps of `step_us` (0: at any moment), with pictures every
-/// `frame_us` and an uneven way to the screen of up to `noise_us`: what the stream made of it.
-fn follow(shortest_us: i64, step_us: i64, frame_us: f64, noise_us: i64, pictures: u64) -> Follows {
-    let mut follows = Follows::default();
-    follows.asked(Some((shortest_us, 25_000)), false);
-    let mut shown_last = 0_i64;
-    let mut told: VecDeque<(u64, i64)> = VecDeque::new();
-    for serial in 1..=pictures {
-        let ready = 1_000_000 + (serial as f64 * frame_us) as i64 + (serial as i64 * 7 % 5) * 100;
-        while told.front().is_some_and(|(_, at)| *at + 1_000 < ready) {
-            let (serial, at) = told.pop_front().unwrap();
-            follows.shown(serial, Some(at));
-        }
-        let issued = follows.free_at(ready as u64) as i64;
-        assert!((ready..=ready + shortest_us).contains(&issued), "{serial}");
-        follows.presented(issued as u64, Some(serial));
-        let way = 2_500 + (serial as i64 * 37 % 11) * noise_us / 10;
-        let free = (issued + way).max(shown_last + shortest_us);
-        shown_last = if step_us == 0 {
-            free
-        } else {
-            (free + step_us - 1).div_euclid(step_us) * step_us
-        };
-        told.push_back((serial, shown_last));
-    }
-    follows
+/// A made-up Mac display and the stream it shows by Real VRR (us).
+#[derive(Clone, Copy)]
+struct Shows {
+    /// The shortest time between two refreshes.
+    shortest: i64,
+    /// It refreshes on its own, once each `shortest`; else at any moment from then on.
+    alone: bool,
+    /// Between two pictures of the stream.
+    frame: f64,
+    /// From a present to the screen, and how much longer it may take.
+    way: i64,
+    noise: i64,
+    /// How much longer still while the GPU is busy, every other 240 pictures.
+    busy: i64,
 }
+
+impl Shows {
+    /// What the stream made of it after `pictures`, and how long the later half of them waited beyond
+    /// their way to the screen, on average.
+    fn after(self, pictures: i64) -> (Follows, i64) {
+        let mut follows = Follows::default();
+        follows.asked(Some((self.shortest, 25_000)), false);
+        let mut state = 1_u32;
+        let mut random = |most: i64| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345) & 0x7fff_ffff;
+            i64::from(state >> 8) % most
+        };
+        let comes = |picture: i64| 1_000_000 + (picture as f64 * self.frame) as i64;
+        let mut told: VecDeque<(u64, i64)> = VecDeque::new();
+        let (mut picture, mut serial, mut issued, mut shown) = (1, 0_u64, 0, 0);
+        let (mut waited, mut counted) = (0_i64, 0_i64);
+        while picture <= pictures {
+            // The newest picture due goes, as the pacer takes it.
+            while picture < pictures && comes(picture + 1) <= issued {
+                picture += 1;
+            }
+            let ready = (comes(picture) + random(800)).max(issued);
+            while told.front().is_some_and(|(_, at)| *at + 1_000 < ready) {
+                let (serial, at) = told.pop_front().unwrap();
+                follows.shown(serial, Some(at));
+            }
+            serial += 1;
+            issued = follows.free_at(ready as u64) as i64;
+            assert!((ready..=ready + 2 * self.shortest).contains(&issued));
+            follows.presented(issued as u64, Some(serial));
+            let busy = if serial / 240 % 2 == 1 { self.busy } else { 0 };
+            let way = self.way + random(self.noise + 1) + busy;
+            shown = (issued + way).max(shown + self.shortest);
+            if self.alone {
+                shown = (shown + self.shortest - 1).div_euclid(self.shortest) * self.shortest;
+            }
+            told.push_back((serial, shown));
+            if picture > pictures / 2 {
+                waited += shown - ready - way;
+                counted += 1;
+            }
+            picture += 1;
+        }
+        (follows, waited / counted)
+    }
+}
+
+const FOLLOWS_120: Shows = Shows {
+    shortest: 8_333,
+    alone: false,
+    frame: 16_667.0,
+    way: 2_500,
+    noise: 1_200,
+    busy: 0,
+};
+const ALONE_120: Shows = Shows {
+    alone: true,
+    noise: 600,
+    ..FOLLOWS_120
+};
 
 #[test]
 fn real_vrr_stays_on_a_mac_display_that_follows() {
-    // 144 Hz Adaptive-Sync with games at 60, 90 and 143 pictures a second.
-    for frame_us in [16_667.0, 11_111.0, 6_993.0] {
-        let follows = follow(6_944, 0, frame_us, 1_200, 3_000);
-        assert_eq!(follows.follows(), Some(true), "{frame_us}");
+    for shortest in [16_667, 8_333, 6_944, 4_167] {
+        // 60, 90, 116, 120, 143 and 240 pictures a second.
+        for frame in [16_667.0, 11_111.0, 8_621.0, 8_333.0, 6_993.0, 4_167.0] {
+            for way in [1_000, 2_500, 5_000, 7_500] {
+                if frame < shortest as f64 {
+                    continue;
+                }
+                let (follows, _) = Shows {
+                    shortest,
+                    frame,
+                    way,
+                    ..FOLLOWS_120
+                }
+                .after(3_000);
+                assert_eq!(follows.fixed(), None, "{shortest} {frame} {way}");
+            }
+        }
+    }
+    // A GPU that is busy at times makes the way longer, on a display that follows all the same.
+    for frame in [16_667.0, 11_111.0, 8_621.0] {
+        let busy = 4_000;
+        let (follows, _) = Shows {
+            frame,
+            busy,
+            ..FOLLOWS_120
+        }
+        .after(3_000);
+        assert_eq!(follows.fixed(), None, "busy, {frame}");
     }
 }
 
 #[test]
 fn real_vrr_ends_on_a_mac_display_that_refreshes_on_its_own() {
     // 75 fps, 60 fps, and 59.94 fps, which crosses a refresh only every 17 s.
-    for (step_us, frame_us, within) in [
+    for (shortest, frame, within) in [
         (8_333, 13_333.0, 300),
         (6_944, 16_667.0, 150),
         (8_333, 16_683.0, 1_200),
         (4_167, 16_667.0 * 1.001, 1_200),
     ] {
-        let follows = follow(step_us, step_us, frame_us, 600, within);
-        assert_eq!(follows.follows(), Some(false), "{step_us} {frame_us}");
-        assert!(matches!(follows.fixed(), Some(Fixed::Rounds(_))));
+        let (follows, _) = Shows {
+            shortest,
+            frame,
+            ..ALONE_120
+        }
+        .after(within);
+        assert!(
+            matches!(follows.fixed(), Some(Fixed::Rounds(_))),
+            "{shortest} {frame}"
+        );
     }
+}
+
+#[test]
+fn real_vrr_ends_there_at_the_displays_top_rate_too() {
+    for shortest in [8_333, 6_944, 4_167] {
+        // The display's own rate, a clock that differs by 30 in a million, 97 % and half of it.
+        for (refreshes, seconds) in [(1.0, 10), (1.000_03, 10), (1.03, 10), (2.0, 20)] {
+            for way in [1_000, 2_500, 5_000] {
+                let frame = shortest as f64 * refreshes;
+                let (follows, _) = Shows {
+                    shortest,
+                    frame,
+                    way,
+                    ..ALONE_120
+                }
+                .after((seconds as f64 * 1e6 / frame) as i64);
+                assert!(
+                    matches!(follows.fixed(), Some(Fixed::Rounds(_))),
+                    "{shortest} {refreshes} {way}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_long_way_to_the_screen_is_learned_near_the_top_rate_too() {
+    // 116 fps on 120 Hz.
+    for way in [2_500, 5_000] {
+        let (_, waited_us) = Shows {
+            frame: 8_621.0,
+            way,
+            noise: 300,
+            ..FOLLOWS_120
+        }
+        .after(3_000);
+        assert!(waited_us < 500, "{way}: {waited_us} us");
+    }
+}
+
+#[test]
+fn pictures_nobody_saw_do_not_end_real_vrr() {
+    let mut follows = Follows::default();
+    follows.asked(Some((8_333, 25_000)), false);
+    let mut picture = 0;
+    let mut stream = |follows: &mut Follows, seen: bool, pictures: u64| {
+        for _ in 0..pictures {
+            picture += 1;
+            let now = 1_000_000 + picture * 16_667;
+            follows.seen(seen);
+            follows.presented(now, Some(picture));
+            // Metal tells of a covered window's pictures that they were never shown.
+            follows.shown(picture, seen.then_some(now as i64 + 2_500));
+        }
+        follows.follows()
+    };
+    assert_eq!(stream(&mut follows, true, 300), Some(true));
+    // A minute in another Space, and back.
+    assert_eq!(stream(&mut follows, false, 3_600), Some(true));
+    assert_eq!(stream(&mut follows, true, 1_200), Some(true));
+    // Covered for a moment each time, it still ends where the display tells nothing.
+    follows.seen(false);
+    follows.seen(true);
+    for silent in 1..=600 {
+        assert_eq!(follows.fixed(), None, "{silent}");
+        follows.presented(100_000_000 + silent * 16_667, None);
+    }
+    assert_eq!(follows.fixed(), Some(Fixed::Untold));
 }
 
 #[test]
