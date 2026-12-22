@@ -591,9 +591,15 @@ impl Hosts {
                     // the saved LAN address remains the first candidate.
                     host.record.http_port = redeemed.address.port();
                 }
-                // An internet-play read started before pairing must not put
-                // the previous device reply back after this one.
+                // Ignore older reads, including the previous internet-play
+                // reply. Their completions can no longer release the busy
+                // flags. Retain the Hub outbox for the next full refresh.
                 host.native_epoch += 1;
+                host.native.loading = false;
+                host.native.full_at = None;
+                host.hub_inflight = false;
+                host.hub_persist_epoch
+                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                 host.record.server_certificate = Some(redeemed.server_certificate_pem.clone());
                 host.record.internet_play = Some(redeemed.reply.clone());
                 host.record.https_port = redeemed.https_port;
