@@ -214,7 +214,7 @@ fn packed_hdr10_plus_is_asked_for_only_when_both_ends_have_it() {
     let hdr = VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10;
     for (client, packed, modes, offer, asked) in [
         (true, true, 3, OFFER, true),
-        // A host before 8.0.2, one that offers a version this client does not know.
+        // A host before 8.0.3, one that offers a version this client does not know.
         (true, true, 3, "", false),
         (true, true, 3, "a=x-rl-video.packed444Hdr10Plus:2\r\n", false),
         // A client that cannot use it: an older one, or a screen without HDR10+.
