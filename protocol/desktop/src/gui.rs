@@ -479,6 +479,10 @@ impl Gui {
         self.launcher_nav.push((self.events.len(), key));
     }
 
+    pub(crate) fn cancel_launcher_nav(&mut self) {
+        self.launcher_nav.clear();
+    }
+
     pub(crate) fn apply_launcher_nav(&mut self, launcher: &mut crate::ui::Launcher) {
         // controller_key may also request focus or mark Escape as a pad press.
         // Work backwards so inserting each tap preserves the earlier positions.
@@ -494,7 +498,7 @@ impl Gui {
             return;
         }
         // Keep earlier focus transitions and any SC26 cancellation in the same SDL batch.
-        self.launcher_nav.clear();
+        self.cancel_launcher_nav();
         self.events.retain(|e| !matches!(e, Event::Key { .. }));
         self.text_field.held = None;
 

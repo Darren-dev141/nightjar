@@ -25,6 +25,12 @@ impl App {
         self.work.set_stream_audio_suppressed(true);
         ui::feedback_hook::set_stream_active(&self.gui.ctx, true);
         self.overlay = StreamOverlay::default();
+        // Connection can finish before the next launcher frame. A queued
+        // Back press must not escape to the overlay or the returning launcher.
+        self.gui.cancel_launcher_nav();
+        self.stick_nav.clear();
+        self.trigger_nav.clear();
+        self.nav_repeat.clear();
         // Discard any launcher-side SC26 trackpad deltas and cancel any held launcher click state
         // cleanly before the stream starts (`nightjar#418`).
         let _ = self.pads.take_sc26_pointer_events();

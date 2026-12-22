@@ -6,8 +6,6 @@ use std::cell::Cell;
 use super::*;
 use nightjar_desktop_media::shortcuts_runtime::ButtonSdlExt;
 
-#[cfg(test)]
-mod focus_tests;
 mod helpers;
 pub(crate) use helpers::{
     FolderPick, StickNav, TriggerNav, animations_seen, effective_launcher_window_mode,
@@ -24,7 +22,17 @@ fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
             gui.set_launcher_focus(kind == SDL_EVENT_WINDOW_FOCUS_GAINED);
             true
         }
-        SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => !gui.window_focused(),
+        SDL_EVENT_KEY_DOWN
+        | SDL_EVENT_KEY_UP
+        | SDL_EVENT_TEXT_INPUT
+        | SDL_EVENT_TEXT_EDITING
+        | SDL_EVENT_MOUSE_BUTTON_DOWN
+        | SDL_EVENT_MOUSE_BUTTON_UP
+        | SDL_EVENT_MOUSE_WHEEL
+        | SDL_EVENT_FINGER_DOWN
+        | SDL_EVENT_FINGER_MOTION
+        | SDL_EVENT_FINGER_UP
+        | SDL_EVENT_FINGER_CANCELED => !gui.window_focused(),
         _ => false,
     }
 }
@@ -2092,7 +2100,7 @@ pub(crate) fn route_sc26_launcher_pointer(
 ) -> Sc26StreamPointerOutcome {
     route_sc26_pointer_with(
         events,
-        route_local,
+        route_local && gui.window_focused(),
         scale,
         gui,
         apply_event,
@@ -2162,6 +2170,9 @@ pub(crate) fn finish_folder_pick(
         )
     })
 }
+
+#[cfg(test)]
+mod focus_tests;
 
 #[cfg(test)]
 mod idle_gate_tests {

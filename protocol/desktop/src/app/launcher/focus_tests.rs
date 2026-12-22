@@ -19,10 +19,47 @@ fn dispatch(gui: &mut Gui, kind: SDL_EventType) {
         event.key.which = SDL_KeyboardID(1);
         event.key.key = SDLK_RETURN;
         event.key.down = true;
+    } else if matches!(
+        kind,
+        SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP
+    ) {
+        event.button.which = SDL_MouseID(1);
+        event.button.button = SDL_BUTTON_LEFT as u8;
+        event.button.down = kind == SDL_EVENT_MOUSE_BUTTON_DOWN;
     }
     if !dispatch_launcher_focus(gui, &event) {
         gui.handle(&event, SCALE);
     }
+}
+
+#[test]
+fn unfocused_launcher_rejects_mouse_and_trackpad_clicks_before_same_batch_gain() {
+    use nightjar_desktop_media::steam_controller_2026::Sc26PointerEvent;
+    let mut gui = Gui::new();
+    dispatch(&mut gui, SDL_EVENT_WINDOW_FOCUS_LOST);
+    dispatch(&mut gui, SDL_EVENT_MOUSE_BUTTON_DOWN);
+    dispatch(&mut gui, SDL_EVENT_MOUSE_BUTTON_UP);
+    // The queried window flags can already reflect the later focus gain.
+    let press = Sc26PointerEvent::Button {
+        primary: true,
+        down: true,
+    };
+    let routed = super::route_sc26_launcher_pointer(&[press], true, SCALE, &mut gui, |_, _| {
+        panic!("an unfocused trackpad press reached the launcher")
+    });
+    assert!(!routed.user_pointer_active);
+    dispatch(&mut gui, SDL_EVENT_WINDOW_FOCUS_GAINED);
+    assert!(
+        !gui.take_events()
+            .iter()
+            .any(|e| matches!(e, egui::Event::PointerButton { .. }))
+    );
+    dispatch(&mut gui, SDL_EVENT_MOUSE_BUTTON_DOWN);
+    assert!(
+        gui.take_events()
+            .iter()
+            .any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }))
+    );
 }
 
 #[test]
@@ -241,4 +278,16 @@ fn launcher_focus_cancels_only_controller_focus_requests() {
         })
         .collect();
     assert_eq!(keys, [Key::ArrowDown, Key::Enter, Key::ArrowUp]);
+
+    // Connection completed before the launcher drew. A stream can end with
+    // no overlay frame to drain the pending Back button.
+    gui.queue_launcher_nav(Key::Escape);
+    gui.cancel_launcher_nav();
+    gui.set_launcher_focus(true);
+    gui.apply_launcher_nav(&mut launcher);
+    assert!(
+        !gui.take_events()
+            .iter()
+            .any(|e| matches!(e, egui::Event::Key { .. }))
+    );
 }
