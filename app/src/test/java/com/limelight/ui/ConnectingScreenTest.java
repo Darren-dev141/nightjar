@@ -376,6 +376,9 @@ public class ConnectingScreenTest {
             try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
                 AtomicInteger cancelled = new AtomicInteger();
                 ConnectingScreen screen = reconnecting(controller.get(), cancelled);
+                // Android follows a Back only once the window is attached, and sends it no key before.
+                ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS);
+                assertTrue(screen.dialog().getWindow().getDecorView().isAttachedToWindow());
                 if (way == 0) press(screen, android.view.KeyEvent.KEYCODE_BACK, KEYBOARD | android.view.InputDevice.SOURCE_DPAD);
                 if (way == 1) screen.dialog().findViewById(R.id.conn_cancel).performClick();
                 ShadowLooper.idleMainLooper();

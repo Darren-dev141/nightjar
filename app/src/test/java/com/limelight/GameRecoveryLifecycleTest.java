@@ -498,7 +498,8 @@ public class GameRecoveryLifecycleTest {
             }
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
             assertFalse(spinner.isDismissed());
-            assertFalse(game.isFinishing());
+            // The first attempt comes at once, in a stream of its own: B must not have called it off.
+            assertNotNull(awaitRecoveryLaunch(game, 1));
         } finally {
             cleanupRecovery(game);
         }
