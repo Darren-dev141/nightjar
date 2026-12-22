@@ -1073,6 +1073,7 @@ public final class WorkHostState {
     public boolean supportsMultiApp() { return capabilities.multiApp; }
     public boolean supportsMicrophone() { return capabilities.microphone; }
     public boolean supportsDesktopPresentation() { return capabilities.desktopPresentation; }
+    public boolean supportsWindowEnd() { return capabilities.windowEnd; }
 
     public boolean securityKeyEnabled() {
         return supportsSecurityKeys() && grants.control

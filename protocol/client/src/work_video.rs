@@ -17,6 +17,68 @@ use rubylight_wire::work_video::{END_LEN, PACKET_SIZE, Stream, is_end_of_track};
 pub use rubylight_wire::work_video::{Error, Invitation, Request, Track, end_of_track};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, Weak};
+use std::time::{Duration, Instant};
+
+/// Shortest and longest wait between two requests for a new keyframe or layout.
+const KEYFRAME_REQUEST_MIN: Duration = Duration::from_secs(1);
+const KEYFRAME_REQUEST_MAX: Duration = Duration::from_secs(30);
+/// A window that the host stops again within this time after it came back keeps failing.
+const WINDOW_KEEPS_FAILING: Duration = Duration::from_secs(120);
+
+/// How long to wait after a keyframe request sent `now`, or `None` while the last one
+/// still has to wait. A request briefly releases input in every window, so a window that
+/// fails again right after its fresh keyframe is asked for less and less often.
+pub fn next_keyframe_wait(last: Option<(Instant, Duration)>, now: Instant) -> Option<Duration> {
+    let Some((at, wait)) = last else {
+        return Some(KEYFRAME_REQUEST_MIN);
+    };
+    let elapsed = now.saturating_duration_since(at);
+    if elapsed < wait {
+        None
+    } else if elapsed < wait * 4 {
+        Some((wait * 2).min(KEYFRAME_REQUEST_MAX))
+    } else {
+        Some(KEYFRAME_REQUEST_MIN)
+    }
+}
+
+/// Tells a window that keeps failing from one that was closed or resized.
+#[derive(Default)]
+pub struct EndedWindows(Option<EndedWindow>);
+
+/// The last window that the host stopped.
+struct EndedWindow {
+    at: Instant,
+    /// The layout it was in, and how many windows that had.
+    layout: u64,
+    windows: usize,
+    reported: bool,
+}
+
+impl EndedWindows {
+    /// Note that the host stopped a window of this layout. A closed window is gone from
+    /// the next one, and any other comes back. True if one came back and stopped again
+    /// and the player hasn't heard of it yet.
+    #[must_use]
+    pub fn note(&mut self, layout: u64, windows: usize, now: Instant) -> bool {
+        let last = self.0.as_ref();
+        if last.is_some_and(|last| last.layout == layout) {
+            return false;
+        }
+        let failing = last.filter(|last| {
+            last.windows == windows && now.saturating_duration_since(last.at) < WINDOW_KEEPS_FAILING
+        });
+        let tell = failing.is_some_and(|last| !last.reported);
+        let reported = failing.is_some();
+        self.0 = Some(EndedWindow {
+            at: now,
+            layout,
+            windows,
+            reported,
+        });
+        tell
+    }
+}
 
 pub struct Pending {
     request: Request,
@@ -709,6 +771,23 @@ mod tests {
         .unwrap();
         let (video, _) = pending.accept(controller, "work_tok", invitation).unwrap();
         (video, streams)
+    }
+
+    #[test]
+    fn only_a_window_that_comes_back_and_stops_again_is_reported_and_once() {
+        let start = Instant::now();
+        let after = |secs| start + Duration::from_secs(secs);
+        let mut ended = EndedWindows::default();
+        assert!(!ended.note(1, 2, start));
+        assert!(
+            !ended.note(1, 2, after(1)),
+            "the other window of one layout"
+        );
+        assert!(!ended.note(2, 1, after(2)), "the closed window is gone");
+        assert!(ended.note(3, 1, after(3)), "this one came back");
+        assert!(!ended.note(4, 1, after(5)), "the player knows");
+        assert!(!ended.note(5, 1, after(200)), "it held for a while");
+        assert!(ended.note(6, 1, after(201)));
     }
 
     #[test]

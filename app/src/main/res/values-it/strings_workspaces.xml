@@ -50,4 +50,5 @@
     <string name="ws_toolbar_agent_pause">Metti in pausa</string>
     <string name="ws_toolbar_agent_awaiting_approval">AGENTE IA RICHIEDE IL CONTROLLO</string>
     <string name="ws_toolbar_agent_killed">AGENTE IA FERMATO — Arresto di emergenza attivo</string>
+    <string name="ws_window_failing">Il PC non riesce a mostrare una delle tue finestre in questo momento. Nightjar continua a provare.</string>
 </resources>

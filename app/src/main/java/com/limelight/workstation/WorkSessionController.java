@@ -7,10 +7,12 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.limelight.R;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeWorkstation;
@@ -2983,7 +2985,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 state.supportsPenInput(), state.supportsClipboardImages(),
                 state.supportsFilesDownload(), state.supportsFileCancel(), state.supportsMultiApp(),
                 state.supportsMicrophone(), state.supportsDesktopPresentation(),
-                tabletGranted);
+                state.supportsWindowEnd(), tabletGranted);
     }
 
     private void drainPollEvents() {
@@ -3680,6 +3682,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     handleFileEvent(ev);
                 }
                 if (paused) return;
+                if (bridge.takeWindowFailing()) showWindowFailing();
                 syncExternalSurfaceIncarnations(surfaces);
                 syncLiveMediaGrants();
                 maybeFlushPendingClipboardFileOp();
@@ -3692,6 +3695,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 maybePollAgentStatus();
             });
         }
+    }
+
+    /** Says why a window stands still. The native session keeps asking for it on its own. */
+    private void showWindowFailing() {
+        Context context = appContext;
+        if (context == null) return;
+        Toast.makeText(context, R.string.ws_window_failing, Toast.LENGTH_LONG).show();
     }
 
     private void stopPollLoop() {

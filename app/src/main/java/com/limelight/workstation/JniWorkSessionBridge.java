@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
@@ -107,7 +108,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                                        boolean penInput, boolean clipboardImage,
                                        boolean filesDownload, boolean fileCancel, boolean multiApp,
                                        boolean microphone, boolean desktopPresentation,
-                                       boolean tabletGranted) {
+                                       boolean windowEnd, boolean tabletGranted) {
             return null;
         }
 
@@ -364,10 +365,10 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                                       boolean penInput, boolean clipboardImage,
                                       boolean filesDownload, boolean fileCancel, boolean multiApp,
                                       boolean microphone, boolean desktopPresentation,
-                                      boolean tabletGranted) {
+                                      boolean windowEnd, boolean tabletGranted) {
             return NightjarJni.workSessionSetCapabilities(handle, securityKey, wheelInput,
                     penInput, clipboardImage, filesDownload, fileCancel, multiApp, microphone,
-                    desktopPresentation, tabletGranted);
+                    desktopPresentation, windowEnd, tabletGranted);
         }
 
         @Override
@@ -539,6 +540,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     @Nullable private volatile String lastEvent;
     @Nullable private volatile String lastService;
     private volatile boolean lastKeyframeRequested;
+    private final AtomicBoolean windowFailing = new AtomicBoolean();
     private volatile boolean videoLive;
     private volatile boolean videoWorkspace;
     private volatile boolean inputLive;
@@ -559,6 +561,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private boolean capabilityMultiApp;
     private boolean capabilityMicrophone;
     private boolean capabilityDesktopPresentation;
+    private boolean capabilityWindowEnd;
     private boolean capabilityTabletGranted;
 
     /** Uses {@code nightjar_core}'s JNI work-session exports. */
@@ -788,6 +791,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 lastEvent = pollEvent;
                 lastService = pollService;
                 lastKeyframeRequested = poll.optBoolean("request_keyframe", false);
+                if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
                 Boolean negotiationPending = poll.has("negotiation_pending")
                         && !poll.isNull("negotiation_pending")
                         ? Boolean.valueOf(poll.optBoolean("negotiation_pending", false))
@@ -941,7 +945,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     public void setCapabilities(boolean securityKey, boolean wheelInput, boolean penInput,
                                 boolean clipboardImage, boolean filesDownload, boolean fileCancel, boolean multiApp,
                                 boolean microphone, boolean desktopPresentation,
-                                boolean tabletGranted) {
+                                boolean windowEnd, boolean tabletGranted) {
         synchronized (lock) {
             capabilitySecurityKey = securityKey;
             capabilityWheelInput = wheelInput;
@@ -952,6 +956,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             capabilityMultiApp = multiApp;
             capabilityMicrophone = microphone;
             capabilityDesktopPresentation = desktopPresentation;
+            capabilityWindowEnd = windowEnd;
             capabilityTabletGranted = tabletGranted;
         }
         long retained;
@@ -971,6 +976,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         boolean multiApp;
         boolean microphone;
         boolean desktopPresentation;
+        boolean windowEnd;
         boolean tabletGranted;
         synchronized (lock) {
             securityKey = capabilitySecurityKey;
@@ -982,12 +988,13 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             multiApp = capabilityMultiApp;
             microphone = capabilityMicrophone;
             desktopPresentation = capabilityDesktopPresentation;
+            windowEnd = capabilityWindowEnd;
             tabletGranted = capabilityTabletGranted;
         }
         try {
             nativeBridge.setCapabilities(target, securityKey, wheelInput, penInput,
                     clipboardImage, filesDownload, fileCancel, multiApp, microphone, desktopPresentation,
-                    tabletGranted);
+                    windowEnd, tabletGranted);
         } catch (LinkageError | RuntimeException unavailable) {
             // Capability sync is best-effort; the host still enforces its own limits.
         }
@@ -1579,6 +1586,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 lastEvent = event;
                 lastService = pollService;
                 lastKeyframeRequested = poll.optBoolean("request_keyframe", false);
+                if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
                 Boolean negotiationPending = poll.has("negotiation_pending")
                         ? Boolean.valueOf(poll.optBoolean("negotiation_pending", false)) : null;
                 updateNegotiationStateFromEvent(current, event, pollService,
@@ -1628,6 +1636,11 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     @Override
     public boolean lastRequestKeyframe() {
         return lastKeyframeRequested;
+    }
+
+    @Override
+    public boolean takeWindowFailing() {
+        return windowFailing.getAndSet(false);
     }
 
     @Override

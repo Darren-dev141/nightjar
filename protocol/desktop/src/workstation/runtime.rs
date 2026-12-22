@@ -33,7 +33,8 @@ use nightjar_core::work_files::{
 };
 use nightjar_core::work_input::Error as InputError;
 use nightjar_core::work_video::{
-    self, Error as VideoError, Negotiation as VideoNegotiation, Picture, Track, Video,
+    self, EndedWindows, Error as VideoError, Negotiation as VideoNegotiation, Picture, Track,
+    Video, next_keyframe_wait,
 };
 use nightjar_core::work_webauthn::{CancelReason as WebAuthnCancelReason, Error as WebAuthnError};
 use nightjar_desktop_config::strings::{en, trf};
@@ -84,39 +85,6 @@ use super::windows::{
 /// Maximum automatic retries for transient `work_video` negotiation failures (`Denied`/`Conflict`/`Unavailable`)
 /// before surfacing an explicit terminal video negotiation error without starving other channels (B1).
 const MAX_VIDEO_NEGOTIATION_RETRIES: u8 = 2;
-/// Shortest and longest wait between two keyframe requests after decode failures.
-const KEYFRAME_REQUEST_MIN: Duration = Duration::from_secs(1);
-const KEYFRAME_REQUEST_MAX: Duration = Duration::from_secs(30);
-/// A window that the host stops again within this time after it came back keeps failing.
-const WINDOW_KEEPS_FAILING: Duration = Duration::from_secs(120);
-
-/// The last window that the host stopped.
-#[derive(Clone, Copy)]
-struct EndedWindow {
-    at: Instant,
-    /// The layout it was in, and how many windows that had.
-    layout: u64,
-    windows: usize,
-    reported: bool,
-}
-
-/// How long to wait after a keyframe request sent `now`, or `None` while the last one
-/// still has to wait. A request briefly releases input in every window, so a window that
-/// fails again right after its fresh keyframe is asked for less and less often.
-fn next_keyframe_wait(last: Option<(Instant, Duration)>, now: Instant) -> Option<Duration> {
-    let Some((at, wait)) = last else {
-        return Some(KEYFRAME_REQUEST_MIN);
-    };
-    let elapsed = now.saturating_duration_since(at);
-    if elapsed < wait {
-        None
-    } else if elapsed < wait * 4 {
-        Some((wait * 2).min(KEYFRAME_REQUEST_MAX))
-    } else {
-        Some(KEYFRAME_REQUEST_MIN)
-    }
-}
-
 /// Bounded queue of authenticated stream ids whose RWFC cancellation could
 /// not yet be delivered on the current connection. Survives detach/reattach
 /// for the same controller owner and is flushed before new file activity.
@@ -532,7 +500,7 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     lost_pictures: BTreeSet<SurfaceKey>,
     /// Time of the last keyframe request for them and the wait after it.
     keyframe_request: Option<(Instant, Duration)>,
-    window_ended: Option<EndedWindow>,
+    ended_windows: EndedWindows,
     window_notice: Option<&'static str>,
     has_presented_frame: bool,
     confirmed_clipboard_access: Option<ClipboardAccess>,
@@ -662,7 +630,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             video_keyframe_needed_on_resume: false,
             lost_pictures: BTreeSet::new(),
             keyframe_request: None,
-            window_ended: None,
+            ended_windows: EndedWindows::default(),
             window_notice: None,
             has_presented_frame: false,
             confirmed_clipboard_access: None,
@@ -1539,25 +1507,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// window is gone then. If one comes back and stops again, tell the player.
     fn note_ended_window(&mut self, surface: SurfaceKey, now: Instant) {
         self.note_lost_picture(surface);
-        let last = self.window_ended;
-        if last.is_some_and(|last| last.layout == self.video_revision) {
-            return;
-        }
         let windows = self.windows.surface_count();
-        let failing = last.filter(|last| {
-            last.windows == windows && now.saturating_duration_since(last.at) < WINDOW_KEEPS_FAILING
-        });
-        if failing.is_some_and(|last| !last.reported) {
+        if self.ended_windows.note(self.video_revision, windows, now) {
             self.window_notice = Some(en(
                 "The PC can’t show one of your windows right now. Nightjar keeps trying.",
             ));
         }
-        self.window_ended = Some(EndedWindow {
-            at: now,
-            layout: self.video_revision,
-            windows,
-            reported: failing.is_some(),
-        });
     }
 
     /// The host sends keyframes only on request. After a lost picture, ask for one or the

@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JLongArray, JShortArray, JString};
@@ -45,7 +45,8 @@ use nightjar_core::work_input::{
     PEN_BUTTON_MASK, PEN_FLAG_MASK, PEN_MAX_PRESSURE, PEN_MAX_TILT, PenSample,
 };
 use nightjar_core::work_video::{
-    Negotiation as VideoNegotiation, Pending as VideoPending, Video as WorkVideo,
+    EndedWindows, Negotiation as VideoNegotiation, Pending as VideoPending, Video as WorkVideo,
+    next_keyframe_wait,
 };
 use nightjar_core::work_webauthn::{
     CancelReason as WebAuthnCancelReason, MAX_WEBAUTHN_PAYLOAD, Record as WebAuthnRecord,
@@ -459,6 +460,13 @@ struct WorkSessionState {
     video_fragment_notified: bool,
     audio_blocks: VecDeque<QueuedAudioBlock>,
     keyframe_requested: bool,
+    ended_windows: EndedWindows,
+    /// The host stopped a window, and only a new layout can bring it back.
+    layout_wanted: bool,
+    /// Time of the last layout request for that and the wait after it.
+    layout_request: Option<(Instant, Duration)>,
+    /// A window keeps failing and the player doesn't know yet.
+    window_failing: bool,
     file_transfers: BTreeMap<u64, ManagedFile>,
     file_preparations: BTreeMap<u64, FilePreparation>,
     cancelled_file_preparations: VecDeque<u64>,
@@ -489,6 +497,7 @@ impl WorkSessionState {
         self.incoming_clipboard_files.clear();
         self.clipboard_copy_pending = false;
         self.keyframe_requested = false;
+        self.layout_wanted = false;
     }
 
     fn clear_video_queue(&mut self) {
@@ -691,6 +700,13 @@ impl WorkSessionState {
                 .receive(&controller, key, packet, now_us)
                 .map_err(|err| format!("work video receive failed: {err:?}"))?
         };
+        if received.ended {
+            self.note_ended_window(Instant::now());
+            return Ok(VideoFeedProjection {
+                queued: false,
+                request_keyframe: false,
+            });
+        }
         let mut request_keyframe = received.request_keyframe;
         let mut queued = false;
         if let Some(picture) = received.picture {
@@ -744,6 +760,16 @@ impl WorkSessionState {
         })
     }
 
+    /// The host stopped a window because it closed, changed its size or can't be encoded.
+    /// Only a new layout tells which.
+    fn note_ended_window(&mut self, now: Instant) {
+        let windows = lock(&self.controller)
+            .snapshot()
+            .map_or(0, |layout| layout.surfaces.len());
+        self.window_failing |= self.ended_windows.note(self.video_revision, windows, now);
+        self.layout_wanted = true;
+    }
+
     fn poll_projection(&mut self, event: &str, service: Option<String>) -> PollProjection {
         let phase = phase_str(lock(&self.controller).session().phase()).to_owned();
         PollProjection {
@@ -752,6 +778,7 @@ impl WorkSessionState {
             phase,
             workspace_handle: self.workspace_handle(),
             request_keyframe: std::mem::take(&mut self.keyframe_requested),
+            window_failing: std::mem::take(&mut self.window_failing),
             video_workspace: self.video.is_some() && self.video_workspace,
             negotiation_pending: channel_negotiation_pending(self),
         }
@@ -997,6 +1024,9 @@ pub struct PollProjection {
     pub workspace_handle: i64,
     #[serde(default)]
     pub request_keyframe: bool,
+    /// The host stopped a window again right after it came back. Reported once.
+    #[serde(default)]
+    pub window_failing: bool,
     #[serde(default)]
     pub video_workspace: bool,
     #[serde(default)]
@@ -1369,6 +1399,10 @@ pub fn open_session_with_binding(
         video_fragment_notified: false,
         audio_blocks: VecDeque::new(),
         keyframe_requested: false,
+        ended_windows: EndedWindows::default(),
+        layout_wanted: false,
+        layout_request: None,
+        window_failing: false,
         file_transfers: BTreeMap::new(),
         file_preparations: BTreeMap::new(),
         cancelled_file_preparations: VecDeque::new(),
@@ -2058,6 +2092,7 @@ fn begin_video_locked(state: &mut WorkSessionState, workspace: bool) -> Result<(
     }
     state.video_revision = state.video_revision.saturating_add(1).max(1);
     let revision = state.video_revision;
+    let window_end = state.capabilities.window_end;
     let try_workspace =
         workspace && state.role == Role::Control && state.workspace_registration.is_some();
 
@@ -2068,7 +2103,8 @@ fn begin_video_locked(state: &mut WorkSessionState, workspace: bool) -> Result<(
     let mut controller = lock(&state.controller);
     let (negotiation, bytes, used_workspace) = if try_workspace {
         let pending = VideoPending::new(&mut controller, state.stamp, revision)
-            .map_err(|err| format!("work video reservation failed: {err:?}"))?;
+            .map_err(|err| format!("work video reservation failed: {err:?}"))?
+            .with_window_end(window_end);
         let tls = channels
             .transport()
             .binding()
@@ -2077,7 +2113,8 @@ fn begin_video_locked(state: &mut WorkSessionState, workspace: bool) -> Result<(
             Ok((neg, bytes)) => (neg, bytes, true),
             Err(_) => {
                 let fallback = VideoPending::new(&mut controller, state.stamp, revision)
-                    .map_err(|err| format!("work video reservation failed: {err:?}"))?;
+                    .map_err(|err| format!("work video reservation failed: {err:?}"))?
+                    .with_window_end(window_end);
                 let tls = channels
                     .transport()
                     .binding()
@@ -2090,7 +2127,8 @@ fn begin_video_locked(state: &mut WorkSessionState, workspace: bool) -> Result<(
         }
     } else {
         let pending = VideoPending::new(&mut controller, state.stamp, revision)
-            .map_err(|err| format!("work video reservation failed: {err:?}"))?;
+            .map_err(|err| format!("work video reservation failed: {err:?}"))?
+            .with_window_end(window_end);
         let tls = channels
             .transport()
             .binding()
@@ -2106,6 +2144,7 @@ fn begin_video_locked(state: &mut WorkSessionState, workspace: bool) -> Result<(
         .map_err(|err| format!("work video send failed: {err:?}"))?;
     drop(controller);
     state.keyframe_requested = false;
+    state.layout_wanted = false;
     if !used_workspace {
         state.video_workspace = false;
     }
@@ -2231,6 +2270,19 @@ fn maybe_send_keyframe_request(state: &mut WorkSessionState) -> bool {
         return false;
     }
     begin_video_locked(state, state.video_workspace).is_ok()
+}
+
+/// Ask for a new layout after the host stopped a window, less and less often while a
+/// window keeps failing. Every request briefly releases input.
+fn maybe_renew_layout(state: &mut WorkSessionState, now: Instant) {
+    if !state.layout_wanted || state.video.is_none() || negotiation_busy(state) {
+        return;
+    }
+    if let Some(wait) = next_keyframe_wait(state.layout_request, now) {
+        state.layout_request = Some((now, wait));
+        state.keyframe_requested = true;
+        let _ = maybe_send_keyframe_request(state);
+    }
 }
 
 fn mark_file_failed(state: &mut WorkSessionState, id: u64, message: String) -> Option<[u8; 16]> {
@@ -2685,6 +2737,7 @@ fn pause_for_resume(state: &mut WorkSessionState, deliberate: bool) -> PollProje
         phase,
         workspace_handle: 0,
         request_keyframe: false,
+        window_failing: false,
         video_workspace: false,
         negotiation_pending: false,
     }
@@ -2751,6 +2804,7 @@ pub fn poll_session(handle: i64) -> Result<PollProjection, String> {
                 }
             }
             let _ = maybe_send_keyframe_request(state);
+            maybe_renew_layout(state, Instant::now());
             let expected = (state.clipboard_access.read || state.clipboard_access.files_read)
                 .then(|| ClipboardRevision::new(state.clipboard_revision))
                 .flatten();
@@ -5853,6 +5907,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     multi_app: jboolean,
     microphone: jboolean,
     desktop_presentation: jboolean,
+    window_end: jboolean,
     tablet_granted: jboolean,
 ) -> jstring {
     let capabilities = WorkstationCapabilities {
@@ -5865,8 +5920,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
         multi_app: multi_app != JNI_FALSE,
         microphone: microphone != JNI_FALSE,
         desktop_presentation: desktop_presentation != JNI_FALSE,
-        // Android doesn't act on the end of a window yet, so it never asks for it.
-        window_end: false,
+        window_end: window_end != JNI_FALSE,
     };
     let reply = ok_json(set_capabilities(
         handle,
@@ -8821,6 +8875,97 @@ mod tests {
         let meta = peek_video_frame(opened.handle).unwrap().expect("fresh idr");
         assert_eq!((meta.incarnation, meta.idr), (incarnation + 1, true));
         assert!(!poll_session(opened.handle).unwrap().negotiation_pending);
+
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        fixture.stop();
+    }
+
+    /// The host stops the window twice. Each time the client asks for a new layout, the
+    /// second time only after a wait, and it reports the window once.
+    #[test]
+    fn a_window_the_host_stops_comes_back_and_is_reported_if_it_keeps_failing() {
+        let token = "android_work_video_window_end";
+        let generation = 54u64;
+        let window_id = (1u64 << 63) + 14;
+        let incarnation = (1u64 << 63) + 6;
+        let tok = token.to_owned();
+        let track = default_test_track(window_id, incarnation);
+
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
+            let mut asked = Vec::new();
+            for round in 0..3u8 {
+                let raw = transport.receive().expect("rwbn video");
+                assert_eq!((&raw[..4], raw[5]), (&b"RWBN"[..], 5));
+                assert_ne!(raw[6] & 2, 0, "the client asks for the end of a window");
+                asked.push(Instant::now());
+                let mut track = track;
+                track.incarnation += u64::from(round);
+                let streams = transport
+                    .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                        let verified = srv.receive(&tok, generation, raw)?;
+                        let (streams, reply) =
+                            verified.video([0x71 + round; 16], &[track], &[], None)?;
+                        if !send(&reply) {
+                            return Err(WorkChannelError::Unavailable);
+                        }
+                        Ok(streams)
+                    })
+                    .expect("video bind");
+                let key = &*streams[0].key;
+                transport
+                    .send(&build_encrypted_rwvd_idr(
+                        generation,
+                        window_id,
+                        track.incarnation,
+                        key,
+                        1,
+                        1,
+                    ))
+                    .unwrap();
+                if round < 2 {
+                    let mut end = b"RWVD\x01\0\0\0".to_vec();
+                    end.extend_from_slice(&generation.to_le_bytes());
+                    end.extend_from_slice(&window_id.to_le_bytes());
+                    end.extend_from_slice(&track.incarnation.to_le_bytes());
+                    end.extend_from_slice(&nightjar_core::work_video::end_of_track(key, &track));
+                    transport.send(&end).unwrap();
+                }
+            }
+            assert!(asked[2] - asked[1] >= Duration::from_millis(500));
+            while transport.receive().is_ok() {}
+        });
+
+        let opened =
+            open_session(fixture.open_params(token, generation, Role::Control, false)).unwrap();
+        let capabilities = WorkstationCapabilities {
+            window_end: true,
+            ..Default::default()
+        };
+        set_capabilities(opened.handle, capabilities, false).unwrap();
+        begin_video(opened.handle, false).expect("begin video");
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let (mut layouts, mut reports) = (0, Vec::new());
+        while layouts < 3 {
+            assert!(Instant::now() < deadline, "only {layouts} layouts");
+            let poll = poll_session(opened.handle).unwrap();
+            layouts += u32::from(poll.event == "video_bound");
+            if poll.window_failing {
+                reports.push(layouts);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(reports, [2], "once, when the second layout failed too");
+        let shown = SESSIONS
+            .with(opened.handle, |state| {
+                let controller = lock(&state.controller);
+                controller.snapshot().unwrap().surfaces[0].key
+            })
+            .unwrap();
+        assert_eq!(
+            shown,
+            SurfaceKey::new(WindowId::new(window_id), Incarnation::new(incarnation + 2))
+        );
 
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
         fixture.stop();
