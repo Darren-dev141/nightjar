@@ -84,12 +84,19 @@ fn a_completed_ipv6_sighting_cannot_move_a_distinct_live_ipv4_service() {
             assert_eq!(hosts.list.len(), 2);
             assert_eq!(hosts.list[0].record, saved("pc", FIRST));
         } else {
-            // A live alias preserves the original port. An offline primary
+            // A live alias preserves the entire endpoint. An offline primary
             // can still move with the verified certificate.
             assert_eq!(hosts.list.len(), 1);
             assert_eq!(
-                hosts.list[0].record.http_port,
-                if old_https.is_some() { FIRST } else { SECOND }
+                (
+                    hosts.list[0].record.address.as_str(),
+                    hosts.list[0].record.http_port
+                ),
+                if old_https.is_some() {
+                    (OLD, FIRST)
+                } else {
+                    (v6, SECOND)
+                }
             );
             assert_eq!(
                 hosts.list[0].record.server_certificate.as_deref(),
