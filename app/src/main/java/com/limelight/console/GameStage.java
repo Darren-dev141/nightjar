@@ -69,6 +69,8 @@ public final class GameStage extends ViewGroup {
     private int insetLeft, insetRight, windowTop, barFoot, over, follow;
     private int stageFoot, actionsFoot, scrimTop = -1;
     private boolean coverShown, low;
+    /** What a low stage has needed over its height, and for which width: it does not move with every game the keys pass. */
+    private int grown, grownWidth;
 
     public GameStage(Context context) {
         this(context, null);
@@ -229,6 +231,7 @@ public final class GameStage extends ViewGroup {
         this.windowTop = windowTop;
         this.barFoot = barFoot;
         this.follow = follow;
+        grown = 0;
         art.setTopInset(windowTop);
         requestLayout();
     }
@@ -237,6 +240,7 @@ public final class GameStage extends ViewGroup {
     void setLow(boolean low) {
         if (this.low == low) return;
         this.low = low;
+        grown = 0;
         title.setMaxLines(low ? 1 : 2);
         facts.setMaxLines(low ? 1 : 2);
         requestLayout();
@@ -274,6 +278,11 @@ public final class GameStage extends ViewGroup {
         int room = actionsFoot - least - gap - actions.getMeasuredHeight();
         fitTitle(wordsRoom, room);
         int missing = words.getMeasuredHeight() - room;
+        if (low) {
+            if (grownWidth != width) grown = 0;
+            grownWidth = width;
+            missing = grown = Math.max(grown, missing);
+        }
         if (missing > 0) {
             stageFoot += missing;
             actionsFoot += missing;
