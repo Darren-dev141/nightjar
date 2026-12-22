@@ -138,6 +138,15 @@ public class WifiDirectListeningTest {
         assertTrue(kept());
         assertEquals(1, told);
         assertTrue("every channel is given back", Channel.closed.tryAcquire(3, 5, TimeUnit.SECONDS));
+
+        // Forgotten after a stop that did not help, and learned again: not told a second time.
+        seconds(second, 14 + 21, 60, 90);
+        assertFalse(kept());
+        WifiDirectListening third = stream();
+        seconds(third, 14, 60, 90);
+        seconds(third, 21, 60, 0);
+        assertTrue(kept());
+        assertEquals(1, told);
     }
 
     @Test public void aStopThatChangesNothingIsNotRepeatedAndForgotten() {
