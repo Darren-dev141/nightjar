@@ -728,7 +728,8 @@ final class PadEditor extends FrameLayout {
         float width = surfaceWidth(), height = surfaceHeight();
         PadTouchZone zone = selectedZone();
         if (zone != null) {
-            checkpoint(zone.id);
+            // A step of its own, as for a control or a button: the opacity slider's run has the zone's ID.
+            checkpoint(null);
             float factor = step > 0 ? 1.10f : 0.90f;
             float cx = (zone.left + zone.right) / 2f;
             float cy = (zone.top + zone.bottom) / 2f;

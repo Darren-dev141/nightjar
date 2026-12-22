@@ -219,6 +219,24 @@ public class PadEditorStudioTest extends ModernControllerHarness {
         controller.finishEditing(false);
     }
 
+    /** Plus after an opacity drag on a touch zone: Undo takes back the size alone, then the opacity. */
+    @Test public void aZonesSizeAndOpacityAreStepsOfTheirOwn() {
+        open();
+        editor.addTouchZone();
+        int opacity = editor.selectedZone().opacity;
+        float width = editor.selectedZone().right - editor.selectedZone().left;
+        editor.setOpacity(opacity + 10);
+        editor.setOpacity(opacity + 20);
+        editor.scaleBy(-PadEditor.SCALE_STEP);
+        assertTrue(editor.selectedZone().right - editor.selectedZone().left < width);
+        editor.undo();
+        assertEquals(width, editor.selectedZone().right - editor.selectedZone().left, 1e-4);
+        assertEquals(opacity + 20, editor.selectedZone().opacity);
+        editor.undo();
+        assertEquals(opacity, editor.selectedZone().opacity);
+        controller.finishEditing(false);
+    }
+
     @Test public void takingHoldOfALineIsOneLightTick() throws Exception {
         // Whatever ticked before in this process is forgotten: the interface's limiter is the process's.
         Method forget = Haptics.class.getDeclaredMethod("resetForTests");
