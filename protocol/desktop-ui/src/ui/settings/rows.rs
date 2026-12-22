@@ -480,6 +480,15 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("capture_system_keys", "checkbox_capture_system_keys"),
     ("right_alt_as_meta", "checkbox_right_alt_as_meta"),
     ("work_shortcut_mode", "list_work_shortcut_mode"),
+    (
+        "pc_keyboard_function_keys",
+        "checkbox_pc_keyboard_function_keys",
+    ),
+    ("pc_keyboard_number_row", "checkbox_pc_keyboard_number_row"),
+    (
+        "pc_keyboard_navigation_keys",
+        "checkbox_pc_keyboard_navigation_keys",
+    ),
     ("controller_audio", "checkbox_usb_dualsense_haptics"),
     ("usb_forwarding", "checkbox_usb_forwarding"),
     // Audio

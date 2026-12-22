@@ -9,6 +9,7 @@ import com.limelight.binding.audio.AudioPassthrough;
 import com.limelight.binding.audio.MicGain;
 import com.limelight.binding.audio.MicProcessing;
 import com.limelight.binding.audio.Surround714;
+import com.limelight.binding.input.keyboard.PcKeyGroups;
 import com.limelight.binding.input.touch.FingerTapGesture;
 import com.limelight.binding.input.touch.TouchMode;
 import com.limelight.binding.input.touch.TrackpadArea;
@@ -436,6 +437,7 @@ final class PreferenceReader {
         config.pcKeyboardLayout = prefs.getString(PC_KEYBOARD_LAYOUT_PREF_STRING, "auto");
         config.pcKeyboardSize = Math.max(30, Math.min(70, prefs.getInt(PC_KEYBOARD_SIZE_PREF_STRING, 50)));
         config.pcKeyboardOpacity = Math.max(30, Math.min(100, prefs.getInt(PC_KEYBOARD_OPACITY_PREF_STRING, 90)));
+        config.pcKeyGroups = pcKeyGroups(prefs);
         config.mouseSpeed = Math.max(25, Math.min(400, prefs.getInt(MOUSE_SPEED_PREF_STRING, DEFAULT_MOUSE_SPEED)));
         config.trackpadSensitivityX = Math.max(-200, Math.min(200, prefs.getInt(TRACKPAD_SENSITIVITY_X_PREF_STRING, DEFAULT_TRACKPAD_SENSITIVITY)));
         config.trackpadSensitivityY = Math.max(-200, Math.min(200, prefs.getInt(TRACKPAD_SENSITIVITY_Y_PREF_STRING, DEFAULT_TRACKPAD_SENSITIVITY)));
@@ -511,6 +513,12 @@ final class PreferenceReader {
         config.vulkanFrontBuffer = prefs.getBoolean(VULKAN_FRONT_BUFFER_PREF_STRING, false);
         config.debugHdrHlgOnly = prefs.getBoolean(DEBUG_HDR_HLG_ONLY_PREF_STRING, false);
         config.applyVrrAvailability(com.limelight.binding.video.DisplayFrameRatePolicy.vrrOffered(context));
+    }
+
+    static PcKeyGroups pcKeyGroups(SharedPreferences prefs) {
+        return new PcKeyGroups(prefs.getBoolean(PC_KEYBOARD_FUNCTION_PREF_STRING, true),
+                prefs.getBoolean(PC_KEYBOARD_NUMBERS_PREF_STRING, true),
+                prefs.getBoolean(PC_KEYBOARD_NAVIGATION_PREF_STRING, true));
     }
 
     /** Parses a global RTX enhancement preference ("on", "off", or "host"/null). */

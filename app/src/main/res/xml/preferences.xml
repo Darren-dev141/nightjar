@@ -542,6 +542,21 @@
             android:max="100"
             seekbar:step="5"
             android:text="%" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_pc_keyboard_function_keys"
+            android:title="@string/pc_keyboard_function_title"
+            android:dialogMessage="@string/pc_keyboard_function_summary"
+            android:defaultValue="true" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_pc_keyboard_number_row"
+            android:title="@string/pc_keyboard_numbers_title"
+            android:dialogMessage="@string/pc_keyboard_numbers_summary"
+            android:defaultValue="true" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_pc_keyboard_navigation_keys"
+            android:title="@string/pc_keyboard_navigation_title"
+            android:dialogMessage="@string/pc_keyboard_navigation_summary"
+            android:defaultValue="true" />
         <Preference android:key="keyboard_shortcuts_editor"
             android:title="@string/keyboard_shortcuts_title"
             android:summary="@string/keyboard_shortcuts_summary" />

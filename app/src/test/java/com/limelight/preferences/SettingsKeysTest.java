@@ -355,6 +355,9 @@ public class SettingsKeysTest {
         reads.put("list_pc_keyboard_layout", new Read("auto", "de", c -> c.pcKeyboardLayout));
         reads.put("seekbar_pc_keyboard_size", new Read(50, 60, c -> c.pcKeyboardSize));
         reads.put("seekbar_pc_keyboard_opacity", new Read(90, 60, c -> c.pcKeyboardOpacity));
+        reads.put("checkbox_pc_keyboard_function_keys", new Read(true, false, c -> c.pcKeyGroups.function));
+        reads.put("checkbox_pc_keyboard_number_row", new Read(true, false, c -> c.pcKeyGroups.numbers));
+        reads.put("checkbox_pc_keyboard_navigation_keys", new Read(true, false, c -> c.pcKeyGroups.navigation));
         reads.put("seekbar_mouse_speed", new Read(100, 200, c -> c.mouseSpeed));
         reads.put("seekbar_trackpad_sensitivity_x", new Read(100, -100, c -> c.trackpadSensitivityX));
         reads.put("seekbar_trackpad_sensitivity_y", new Read(100, -100, c -> c.trackpadSensitivityY));

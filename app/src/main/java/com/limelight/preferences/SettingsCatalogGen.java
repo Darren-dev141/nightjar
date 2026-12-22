@@ -133,6 +133,9 @@ public class SettingsCatalogGen {
     static final String PC_KEYBOARD_LAYOUT_PREF_STRING = "list_pc_keyboard_layout";
     static final String PC_KEYBOARD_SIZE_PREF_STRING = "seekbar_pc_keyboard_size";
     static final String PC_KEYBOARD_OPACITY_PREF_STRING = "seekbar_pc_keyboard_opacity";
+    static final String PC_KEYBOARD_FUNCTION_PREF_STRING = "checkbox_pc_keyboard_function_keys";
+    static final String PC_KEYBOARD_NUMBERS_PREF_STRING = "checkbox_pc_keyboard_number_row";
+    static final String PC_KEYBOARD_NAVIGATION_PREF_STRING = "checkbox_pc_keyboard_navigation_keys";
     static final String MOUSE_SPEED_PREF_STRING = "seekbar_mouse_speed";
     static final String TRACKPAD_SENSITIVITY_X_PREF_STRING = "seekbar_trackpad_sensitivity_x";
     static final String TRACKPAD_SENSITIVITY_Y_PREF_STRING = "seekbar_trackpad_sensitivity_y";

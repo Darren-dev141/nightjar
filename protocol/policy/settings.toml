@@ -1325,6 +1325,24 @@ type = "String"
 value = "seekbar_pc_keyboard_opacity"
 
 [[android_const]]
+name = "PC_KEYBOARD_FUNCTION_PREF_STRING"
+vis = "package"
+type = "String"
+value = "checkbox_pc_keyboard_function_keys"
+
+[[android_const]]
+name = "PC_KEYBOARD_NUMBERS_PREF_STRING"
+vis = "package"
+type = "String"
+value = "checkbox_pc_keyboard_number_row"
+
+[[android_const]]
+name = "PC_KEYBOARD_NAVIGATION_PREF_STRING"
+vis = "package"
+type = "String"
+value = "checkbox_pc_keyboard_navigation_keys"
+
+[[android_const]]
 name = "MOUSE_SPEED_PREF_STRING"
 vis = "package"
 type = "String"
@@ -3278,6 +3296,36 @@ scope = "global"
 advice = "How opaque the PC keyboard is, 30-100%. Lower shows more of the stream behind it."
 
 [[android_setting]]
+key = "checkbox_pc_keyboard_function_keys"
+category = "category_keyboard_shortcuts"
+tier = "more"
+kind = "bool"
+xml_default = "true"
+scope = "global"
+desktop_key = "pc_keyboard_function_keys"
+advice = "Turn off to give the other keys of the PC keyboard more room. Esc stays: it moves to the left of the number row, or of the Space row when the number row is hidden too. PrtSc, ScrLk and Pause go with the function keys."
+
+[[android_setting]]
+key = "checkbox_pc_keyboard_number_row"
+category = "category_keyboard_shortcuts"
+tier = "more"
+kind = "bool"
+xml_default = "true"
+scope = "global"
+desktop_key = "pc_keyboard_number_row"
+advice = "Turn off to give the other keys of the PC keyboard more room. Backspace moves beside the right Shift. The row also has the symbols beside the digits, and on AZERTY é, è, ç and à."
+
+[[android_setting]]
+key = "checkbox_pc_keyboard_navigation_keys"
+category = "category_keyboard_shortcuts"
+tier = "more"
+kind = "bool"
+xml_default = "true"
+scope = "global"
+desktop_key = "pc_keyboard_navigation_keys"
+advice = "Turn off to give the other keys of the PC keyboard more room if you do not need arrows, Home, End, PgUp, PgDn, Ins, Del, PrtSc, ScrLk and Pause."
+
+[[android_setting]]
 key = "list_osc_stick_mode"
 desktop_key = "osc_stick_mode"
 category = "category_onscreen_controls"
@@ -5031,6 +5079,30 @@ default_expr = "true"
 scope = "layer"
 override_allowed = true
 android_key = "checkbox_keyboard_follows_text_fields"
+
+[[desktop_setting]]
+key = "pc_keyboard_function_keys"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+android_key = "checkbox_pc_keyboard_function_keys"
+
+[[desktop_setting]]
+key = "pc_keyboard_number_row"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+android_key = "checkbox_pc_keyboard_number_row"
+
+[[desktop_setting]]
+key = "pc_keyboard_navigation_keys"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+android_key = "checkbox_pc_keyboard_navigation_keys"
 
 [[desktop_setting]]
 key = "dual_screen"

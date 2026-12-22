@@ -275,6 +275,11 @@ pub struct Settings {
     /// reports its text fields (0x553B) is asked to, so the on-screen keyboard opens and closes
     /// with them where SDL has one (stream/text_field.rs). On by default.
     pub keyboard_follows_text_fields: bool,
+    /// The groups of keys the on-screen PC keyboard shows (Android's `checkbox_pc_keyboard_*`); its
+    /// header changes them during a stream too.
+    pub pc_keyboard_function_keys: bool,
+    pub pc_keyboard_number_row: bool,
+    pub pc_keyboard_navigation_keys: bool,
     /// Dual screen mode (Android's `checkbox_dual_screen`): with a second monitor and a PC that keeps
     /// a device's second stream beside its first, a stream starts a second one of the same game,
     /// full screen on the other monitor (`second_screen.rs`). Off by default.

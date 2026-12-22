@@ -190,6 +190,9 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["capture_system_keys", "system_keys_fullscreen_only"],
         &["right_alt_as_meta"],
         &["work_shortcut_mode"],
+        &["pc_keyboard_function_keys"],
+        &["pc_keyboard_number_row"],
+        &["pc_keyboard_navigation_keys"],
         &["swap_macos_modifiers"],
     ],
     &[

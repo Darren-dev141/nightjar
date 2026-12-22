@@ -4,9 +4,9 @@
 use std::ops::RangeInclusive;
 
 /// Total Android settings rows documented in `settings.toml`.
-pub const ANDROID_SETTING_COUNT: usize = 222;
+pub const ANDROID_SETTING_COUNT: usize = 225;
 /// Total Desktop `Settings` fields declared in `settings.toml`.
-pub const DESKTOP_SETTING_COUNT: usize = 180;
+pub const DESKTOP_SETTING_COUNT: usize = 183;
 
 /// Default Hold Guide to open the Control Center duration in milliseconds.
 pub const DEFAULT_GUIDE_MENU_HOLD_MS: u32 = 1000;
@@ -585,6 +585,24 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
     SharedSetting {
         android_key: "list_work_shortcut_mode",
         desktop_key: "work_shortcut_mode",
+        tier: "more",
+        scope: "global",
+    },
+    SharedSetting {
+        android_key: "checkbox_pc_keyboard_function_keys",
+        desktop_key: "pc_keyboard_function_keys",
+        tier: "more",
+        scope: "global",
+    },
+    SharedSetting {
+        android_key: "checkbox_pc_keyboard_number_row",
+        desktop_key: "pc_keyboard_number_row",
+        tier: "more",
+        scope: "global",
+    },
+    SharedSetting {
+        android_key: "checkbox_pc_keyboard_navigation_keys",
+        desktop_key: "pc_keyboard_navigation_keys",
         tier: "more",
         scope: "global",
     },

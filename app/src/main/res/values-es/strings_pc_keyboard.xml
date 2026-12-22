@@ -10,4 +10,11 @@
     <string name="pc_keyboard_size_title">Tamaño del teclado</string>
     <string name="pc_keyboard_opacity_title">Opacidad del teclado</string>
     <string name="pc_keyboard_layout_fr">Francés (AZERTY)</string>
+    <string name="pc_keyboard_function_title">Mostrar teclas de función</string>
+    <string name="pc_keyboard_function_summary">Esc y F1–F12 en el teclado de PC en pantalla. Al desactivarlo, las demás teclas son más grandes y Esc pasa a la fila de números o junto a Ctrl.</string>
+    <string name="pc_keyboard_numbers_title">Mostrar fila de números</string>
+    <string name="pc_keyboard_numbers_summary">Números y símbolos sobre las letras del teclado de PC en pantalla. Al desactivarlo, las demás teclas son más grandes y Retroceso pasa al final de la última fila de letras.</string>
+    <string name="pc_keyboard_navigation_title">Mostrar teclas de navegación y flechas</string>
+    <string name="pc_keyboard_navigation_summary">Flechas, Inicio, Fin, Re Pág, Av Pág y Supr en el teclado de PC en pantalla. Al desactivarlo, las demás teclas son más grandes.</string>
+    <string name="pc_keyboard_keys">Teclas</string>
 </resources>
