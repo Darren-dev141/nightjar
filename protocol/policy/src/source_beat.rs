@@ -7,9 +7,14 @@
 //! to the refresh before or after, and the game's pictures stay for 1, 3, 1, 3 refreshes instead of 2, 2, 2, 2.
 //!
 //! Here a picture goes to the refresh that lies as many refreshes after the previous one as the host's own picture
-//! times say. It waits one refresh at most, and only while pictures really arrive on both sides of the limit: once
-//! none needed the later refresh for a while ([`Hold`]), all of them move a refresh earlier. On average waiting costs
-//! three quarters of a refresh at most ([`SHARE`]), which only a game that stays right on the limit comes close to.
+//! times say. It waits one refresh at most, and only while pictures really arrive on both sides of the limit: which
+//! of the two refreshes the pictures take is decided by how many of the last [`LAST`] would miss the earlier one
+//! ([`Hold`]). On average waiting costs three quarters of a refresh at most, half of one in Lowest latency, which
+//! only a game that stays right on the limit or restless Wi-Fi comes close to.
+//!
+//! A screen is hardly ever at exactly twice the game's rate: at 59.92 Hz a 30 fps game passes through the whole
+//! refresh every 12 s (measured on a handheld). The share makes that one change of refresh for each time round.
+//! Deciding by single late pictures changed back and forth all along the limit and gained nothing on that screen.
 //!
 //! This is only for a game whose period is a whole number of refreshes, two at least (30 fps on 60 Hz; 24, 30 and 40
 //! on 120 Hz), and steady: the last [`LONG`] picture times lie on a line. Everything else keeps the caller's
@@ -39,10 +44,9 @@ const OFF_REFRESH: f64 = 0.006;
 const OFF_REFRESH_KEEP: f64 = 0.01;
 /// How long an interrupted rhythm is remembered. Interrupted twice within this time, it is forgotten.
 const REMEMBER_NS: i64 = 5_000_000_000;
-/// Over how many pictures late ones are counted.
-const LATE_OF: i64 = 32;
-/// Waiting may cost this share of a refresh on average, kept over [`AVERAGE_OVER`] pictures.
-pub const SHARE: (i64, i64) = (3, 4);
+/// Over how many pictures the ones that miss a refresh are counted: a second at 30 fps.
+const LAST: usize = 32;
+/// Over how many pictures the average of what waiting costs is kept.
 const AVERAGE_OVER: i64 = 120;
 /// Refreshes outside of this (10 to 1000 Hz) and times beyond this are no screen's.
 const INTERVAL_NS: std::ops::RangeInclusive<i64> = 1_000_000..=100_000_000;
@@ -51,23 +55,37 @@ const MAX_TIME_NS: i64 = i64::MAX / 8;
 /// How readily pictures wait.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hold {
-    /// Balanced and Smoothest: two late pictures move the rhythm a refresh later, and it moves back after 2 s
-    /// without one that came within 2 ms of needing it.
+    /// Balanced and Smoothest: pictures take the later refresh once 6 of the last 32 missed the earlier one, and the
+    /// earlier one again once at most 2 of 32 would miss it. Waiting costs 3/4 of a refresh on average at most.
     #[default]
     Firm,
-    /// Lowest latency: four late ones, and back after a quarter of a second without one within 0.25 ms. Over all
-    /// places in the refresh that is 1 to 3 ms on average, half of what `Firm` costs with little jitter. A stream
-    /// can stay at one place for minutes: where pictures come right on the limit it is about 10 ms on 60 Hz (13 with
-    /// `Firm`), and that is the place that is uneven most without it.
+    /// Lowest latency: from 8 of 32, back at 3, and half a refresh on average at most.
     Gentle,
 }
 
+/// See [`Hold`].
+struct Limits {
+    later: usize,
+    earlier: usize,
+    share: (i64, i64),
+}
+
+/// Pictures count as making the earlier refresh with this much to spare.
+const SPARE_NS: i64 = 500_000;
+
 impl Hold {
-    /// Late pictures of [`LATE_OF`], the time without need, and how close to the limit counts as need.
-    fn limits(self) -> (usize, i64, i64) {
+    const fn limits(self) -> Limits {
         match self {
-            Self::Firm => (2, 2_000_000_000, 2_000_000),
-            Self::Gentle => (4, 250_000_000, 250_000),
+            Self::Firm => Limits {
+                later: 6,
+                earlier: 2,
+                share: (3, 4),
+            },
+            Self::Gentle => Limits {
+                later: 8,
+                earlier: 3,
+                share: (1, 2),
+            },
         }
     }
 }
@@ -124,10 +142,8 @@ pub struct SourceBeat {
     /// The rhythm's refresh for the last picture, and the refresh that picture was given.
     beat_ns: i64,
     last_ns: i64,
-    /// The number of the last picture, and those of the late ones among the last [`LATE_OF`].
-    at: i64,
-    late: VecDeque<i64>,
-    needed_ns: i64,
+    /// How long before the last moment for the rhythm's refresh each of the last [`LAST`] pictures was ready.
+    ahead: VecDeque<i64>,
     /// What waiting may still cost, and whether it ran out and has yet to recover.
     credit_ns: Option<i64>,
     spent: bool,
@@ -297,6 +313,14 @@ impl SourceBeat {
         self.times.extend(last);
     }
 
+    /// The rhythm goes on from another refresh, and so does what is known of the last pictures.
+    fn change(&mut self, from_ns: i64, to_ns: i64) -> i64 {
+        for ahead in &mut self.ahead {
+            *ahead += to_ns - from_ns;
+        }
+        to_ns
+    }
+
     /// `refreshes` after the last picture; None for the first one of a rhythm, which takes the first refresh it can.
     fn place(
         &mut self,
@@ -306,39 +330,33 @@ impl SourceBeat {
         refreshes: Option<i64>,
     ) -> BeatPlan {
         let (iv, lead) = (screen.interval_ns, screen.lead_ns);
-        let (late_ones, clear_ns, spare_ns) = hold.limits();
+        let limits = hold.limits();
         let first = first_vsync_ns(ready_ns, screen.vsync_ns, iv, lead);
         let mut beat = if let Some(refreshes) = refreshes {
             screen.nearest(self.beat_ns + refreshes * iv)
         } else {
-            self.late.clear();
-            self.needed_ns = ready_ns;
+            self.ahead.clear();
             first
         };
-        self.at = self.times.back().map_or(0, |last| last.0);
-        self.late.retain(|late| self.at - late < LATE_OF);
-        if first > beat {
-            self.late.push_back(self.at);
-            self.needed_ns = ready_ns;
-            if self.late.len() >= late_ones && !self.spent {
-                beat += iv;
-                self.late.clear();
-            }
-        } else if beat - iv - lead - ready_ns < spare_ns {
-            self.needed_ns = ready_ns;
-        } else if ready_ns - self.needed_ns >= clear_ns || beat - first >= 2 * iv {
-            beat -= iv;
-            self.needed_ns = ready_ns;
+        if self.ahead.len() == LAST {
+            self.ahead.pop_front();
+        }
+        self.ahead.push_back(beat - lead - ready_ns);
+        let missing = |within: i64| self.ahead.iter().filter(|&&ahead| ahead <= within).count();
+        let settled = self.ahead.len() == LAST && missing(iv + SPARE_NS) <= limits.earlier;
+        if missing(0) >= limits.later && !self.spent {
+            beat = self.change(beat, beat + iv);
+        } else if settled || beat - first >= 2 * iv {
+            beat = self.change(beat, beat - iv);
         }
 
-        let part = iv * SHARE.0 / SHARE.1;
+        let part = iv * limits.share.0 / limits.share.1;
         let full = part * AVERAGE_OVER;
         let credit = (self.credit_ns.unwrap_or(full) + part).min(full);
         self.spent &= credit < full / 2;
         if beat > first && (self.spent || credit < iv) {
             self.spent = true;
-            self.late.clear();
-            beat = first;
+            beat = self.change(beat, first);
         }
 
         // A refresh of its own, unless pictures come in a burst: then the newer one takes the older one's place.

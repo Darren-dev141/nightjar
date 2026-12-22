@@ -18,6 +18,7 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowMediaCodec;
 import org.robolectric.util.ReflectionHelpers;
 
+import static com.limelight.binding.video.MediaCodecVsyncPacer.BEAT_HANDOFF_NS;
 import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_BALANCED;
 import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS;
 import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
@@ -56,9 +57,9 @@ public class SourceBeatWiringTest {
         return renderer;
     }
 
-    /** Picture i of a game at the period, ready 1 ms before or after the last moment for a refresh in turn. */
+    /** Picture i of a game at the period, ready 1 ms before or after the last moment to be shown at a refresh in turn. */
     private static long readyNs(int i, long periodNs) {
-        return START + i * periodNs + (i % 2 == 0 ? -1_000_000L : 1_000_000L);
+        return START - BEAT_HANDOFF_NS + i * periodNs + (i % 2 == 0 ? -1_000_000L : 1_000_000L);
     }
 
     /** The screen's times as the app knows them at readyNs: START + n refreshes are the last moments for one. */
@@ -107,7 +108,9 @@ public class SourceBeatWiringTest {
             renderer.hostFrameClock.onQueued(i, 5_000_000L + i * periodNs / 1000);
             long displayAtNs = renderer.vsyncPacer.beatDisplayNs(i, readyNs);
             out[i] = displayAtNs == 0 ? 0 : displayAtNs + intervalNs / 2;
-            if (displayAtNs != 0) assertTrue("in time for its refresh", out[i] - LEAD > readyNs);
+            if (displayAtNs != 0) {
+                assertTrue("in time for its refresh, with the hand-over", out[i] - LEAD - BEAT_HANDOFF_NS >= readyNs);
+            }
         }
         return out;
     }
@@ -187,7 +190,7 @@ public class SourceBeatWiringTest {
         RefreshSlots.Slot slot = new RefreshSlots.Slot();
         long last = 0;
         for (int i = 0; i < PICTURES; i++) {
-            long readyNs = readyNs(i, 2 * intervalNs);
+            long readyNs = readyNs(i, 2 * intervalNs) + BEAT_HANDOFF_NS;
             long tick = START + Math.floorDiv(readyNs - START, intervalNs) * intervalNs;
             slots.plan(readyNs, tick + LEAD - intervalNs, intervalNs, LEAD, slot);
             if (i > 0) assertEquals((i % 2 == 0 ? 1 : 3) * intervalNs, slot.vsyncNs - last, 2);

@@ -77,6 +77,13 @@ final class MediaCodecVsyncPacer {
     /** What it added to the last frame; -1 for one it did not time. Decoder thread. */
     private long externalHoldNs = -1;
     private boolean externalHoldLogged;
+    /**
+     * How long a picture takes from here to the compositor, on top of the deadline Android names. A picture that gets a
+     * refresh by the clock alone needs it: on two devices at 60 Hz (a handheld on Android 13, a TV on Android 14) those
+     * handed over 16 to 16.5 ms before their refresh all came one later, and from 17.5 ms on none did, while Android's
+     * deadline is 15.7 ms. Android does not tell the app: the handheld reports the time asked for as the time shown.
+     */
+    static final long BEAT_HANDOFF_NS = 1_700_000;
     /** Whether the game's own rhythm ({@link SourceBeat}) was asked for the last picture. Decoder thread. */
     private boolean beatAsked;
     private boolean beatLogged;
@@ -351,8 +358,7 @@ final class MediaCodecVsyncPacer {
                     r.vulkanRenderer == null && (liveDeadline || !lowestLatency);
             vsyncNs = r.vsyncTimeNs;
             intervalNs = r.vsyncIntervalNs;
-            // 1% of a turn for the codec handoff, as in latencyDisplayNs.
-            leadNs = r.vsyncPresentationDeadlineNs + intervalNs / 100;
+            leadNs = r.vsyncPresentationDeadlineNs + BEAT_HANDOFF_NS;
         }
         int fpsMilliHz = r.streamFrameRateMilliHz;
         long hostUs = grid ? r.hostFrameClock.hostUsFor(ptsUs) : -1;

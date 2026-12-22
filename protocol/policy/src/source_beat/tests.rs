@@ -207,11 +207,111 @@ fn a_steady_slower_game_keeps_its_rhythm_wherever_it_lies_in_the_refresh() {
             assert!(run.longest_hold <= (1e9 / hz) as i64, "{name}: {run:?}");
         }
         // No place in the refresh costs more than the share, on top of the wait for the first refresh.
-        let most = SHARE.0 as f64 / SHARE.1 as f64 * refresh_ms;
+        let share = Hold::Firm.limits().share;
+        let most = share.0 as f64 / share.1 as f64 * refresh_ms;
         assert!(
             firm_worst < 1.6 * refresh_ms + 0.5 + most,
             "{name}: {firm_worst}"
         );
+    }
+}
+
+#[test]
+fn a_screen_slightly_off_the_games_rate_changes_refresh_once_each_time_round() {
+    // 59.92 Hz is a handheld's true rate: the game passes through the whole refresh every 12 s, at 60.05 Hz the other
+    // way every 20 s.
+    for hz in [59.92, 60.05, 119.84] {
+        let case = Case { hz, ..STEADY_30 };
+        let (today, _) = sweep(case, None);
+        for (hold, part) in [(Hold::Firm, 0.45), (Hold::Gentle, 0.55)] {
+            let (run, _) = sweep(case, Some(hold));
+            eprintln!("{hz} Hz {hold:?}: today {today:?}\n  {run:?}");
+            assert!(run.uneven < today.uneven * part, "{hz} Hz: {run:?}");
+            assert!(run.wait_ms - today.wait_ms < 3.5, "{hz} Hz: {run:?}");
+            assert!(run.lost <= today.lost, "{hz} Hz: {run:?}");
+        }
+    }
+}
+
+/// Pictures of a 30 fps game as they arrived over Wi-Fi on a handheld (Android 13) and on a TV (Android 14) with much
+/// restless Wi-Fi: the step since the one before on the host, and when it was ready, both in 10 us.
+const ARRIVALS: [(&str, &str); 2] = [
+    ("handheld", include_str!("arrivals/handheld.txt")),
+    ("tv", include_str!("arrivals/tv.txt")),
+];
+/// Both devices show a picture in a refresh it was handed over this long before, and not much later.
+const NEEDED_NS: i64 = 17_200_000;
+/// What the rule reckons with there: Android's deadline alone, and with the time the hand-over takes.
+const DEADLINE_NS: i64 = 15_800_000;
+const WITH_HANDOFF_NS: i64 = 17_330_000;
+
+/// Uneven pictures a minute, wait and pictures shown later than planned, on a screen that needs [`NEEDED_NS`].
+fn replay(arrivals: &str, hz: f64, hold: Option<Hold>, lead_ns: i64) -> (f64, f64, usize) {
+    let numbers: Vec<i64> = arrivals
+        .split_whitespace()
+        .map(|n| n.parse().unwrap())
+        .collect();
+    let iv = (1e9 / hz) as i64;
+    let (mut uneven, mut wait_ms, mut later) = (0.0, 0.0, 0);
+    for phase in 0..8 {
+        let mut beat = SourceBeat::new();
+        let mut slots = RefreshSlots::new();
+        let (mut source_ns, mut ready_ns, mut taken) = (0, 0, 0);
+        let mut shown = Vec::<(i64, i64, i64)>::new();
+        for picture in numbers.chunks_exact(2) {
+            source_ns += picture[0] * 10_000;
+            ready_ns =
+                (START + phase * iv / 8 + source_ns + picture[1] * 10_000).max(ready_ns + 300_000);
+            let screen = BeatScreen {
+                vsync_ns: ready_ns / iv * iv,
+                interval_ns: iv,
+                lead_ns,
+                taken_ns: taken,
+            };
+            let plan = hold.and_then(|hold| beat.plan(at_30(source_ns, ready_ns), screen, hold));
+            taken = if let Some(plan) = plan {
+                slots.claim(plan.vsync_ns, iv);
+                plan.vsync_ns
+            } else {
+                slots.plan(ready_ns, screen.vsync_ns, iv, lead_ns).vsync_ns
+            };
+            let at = taken.max(first_vsync_ns(ready_ns, screen.vsync_ns, iv, NEEDED_NS));
+            later += usize::from(at > taken);
+            if shown.last().is_some_and(|last| last.1 >= at) {
+                shown.pop();
+            }
+            shown.push((source_ns, at, ready_ns));
+        }
+        shown.drain(..120);
+        let minutes = (shown[shown.len() - 1].0 - shown[0].0) as f64 / 60e9;
+        let off = |two: &&[(i64, i64, i64)]| {
+            ((two[1].1 - two[0].1) - (two[1].0 - two[0].0)).abs() > iv * 3 / 4
+        };
+        uneven += shown.windows(2).filter(off).count() as f64 / minutes / 8.0;
+        let wait: i64 = shown.iter().map(|picture| picture.1 - picture.2).sum();
+        wait_ms += wait as f64 / shown.len() as f64 / 8e6;
+    }
+    (uneven, wait_ms, later)
+}
+
+#[test]
+fn recorded_arrivals_of_two_devices_get_steadier_for_a_few_ms() {
+    for (name, arrivals) in ARRIVALS {
+        for hz in [59.92, 60.0, 60.05] {
+            let today = replay(arrivals, hz, None, DEADLINE_NS);
+            for hold in [Hold::Firm, Hold::Gentle] {
+                let run = replay(arrivals, hz, Some(hold), WITH_HANDOFF_NS);
+                let short = replay(arrivals, hz, Some(hold), DEADLINE_NS);
+                eprintln!(
+                    "{name} {hz} Hz {hold:?}: today {today:?} {run:?} without the hand-over {short:?}"
+                );
+                assert!(run.0 < today.0 * 0.85, "{name} {hz} {hold:?}: {run:?}");
+                assert!(run.1 - today.1 < 6.5, "{name} {hz} {hold:?}: {run:?}");
+                // The hand-over reckoned with, pictures come when they were meant to.
+                assert_eq!(run.2, 0, "{name} {hz} {hold:?}");
+                assert!(short.2 > 50, "{name} {hz} {hold:?}: {short:?}");
+            }
+        }
     }
 }
 
