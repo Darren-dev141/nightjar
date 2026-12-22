@@ -17,17 +17,19 @@ A native SteamOS Quick Access Panel plugin for [Decky Loader](https://decky.xyz/
 
 ## Install
 
-In Decky's settings, turn on **Developer mode** under **General**. Then, under **Developer**, enter this address at **Install Plugin from URL** (releases after 8.0.1 have the file):
+In Decky's settings, turn on **Developer mode** under **General**. Then, under **Developer**, enter this address at **Install Plugin from URL** when the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) includes `nightjar-decky.zip` (8.0.1 and earlier don't). Decky shows no error if the file is missing:
 
 ```
 https://github.com/RamazanKara/nightjar/releases/latest/download/nightjar-decky.zip
 ```
 
-Install the same address again to update. `SHA256SUMS-<version>.txt` in each [release](https://github.com/RamazanKara/nightjar/releases) has the file's SHA-256.
+Install the same address again to update. `SHA256SUMS-<version>.txt` in the same release has the file's SHA-256.
 
 Open the Steam Quick Access menu (`...` button), open the Decky plug icon, and select **Nightjar**.
 
 In Gaming Mode, the plugin creates a Steam shortcut named **Nightjar (Decky)** on first launch so the stream opens in front of Steam. It updates that shortcut with your selected PC and game each time. If you rename or remove it, the plugin creates a new shortcut on the next launch.
+
+Removing the plugin in Decky leaves two things behind: the **Nightjar (Decky)** shortcut, which you can remove in Steam, and its saved ID in `~/homebrew/settings/Nightjar/managed_shortcut.json`, which you can delete.
 
 ## Permissions and network
 

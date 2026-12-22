@@ -178,7 +178,7 @@ The release then receives these assets:
 | `nightjar-desktop-<version>-macos-universal.dmg` | Universal `Nightjar.app` disk image for Apple Silicon and Intel Macs |
 | `nightjar-ios-<version>-arm64.ipa` | Universal iOS & iPadOS 16+ sideloadable `.ipa` (ad-hoc signed; re-signed by AltStore, SideStore, Sideloadly or Xcode) |
 | `nightjar-tvos-<version>-arm64.ipa` | Apple TV 4K sideloadable `.ipa` (ad-hoc signed; needs re-signing with an Apple TV profile) |
-| `nightjar-decky.zip` | The Decky Loader plugin for Steam Deck, under a fixed name so `releases/latest/download/nightjar-decky.zip` always serves the latest release |
+| `nightjar-decky.zip` | The Decky Loader plugin for Steam Deck, when the release includes it. The name is fixed, so `releases/latest/download/nightjar-decky.zip` serves it from the latest release; if that one lacks it, the address answers 404 |
 | `SHA256SUMS-<version>.txt` | SHA-256 of every file above |
 
 A tag with a `-` suffix publishes a prerelease that is not marked Latest. CI replaces assets only on a draft release; on a published release it refuses to overwrite an existing asset. If the release does not exist, the workflow creates it using the matching `## New in <version>` section of `RELEASE_NOTES.md` via `scripts/extract_release_notes.py` (falling back to the Play changelog in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`, or the signing note alone if neither exists); you can still adjust the body afterwards with `gh release edit <tag> --notes-file <file>`. The release job does not run tests, so tag a commit whose `android.yml` run on main is green. Running the workflow by hand with `dry_run` (the default) builds and verifies everything without publishing; do that before the first real tag of a release.

@@ -106,7 +106,7 @@ In Game Mode, Nightjar's Flatpak exposes Steam Input's read-only `virtualgamepad
 
 Nightjar includes a native [Decky Loader](../decky/README.md) Quick Access Panel plugin in `client/decky/`. Without leaving Steam Gaming Mode, it reads Nightjar's existing Flatpak or native config (`hosts.json` and `identity.json`), shows live paired PC reachability and running games, sends Wake-on-LAN packets, launches or resumes Nightjar Flatpak into a PC or game with one tap, and checks or installs Nightjar Flatpak updates.
 
-To install it, open Decky's settings in the Quick Access menu, turn on **Developer mode** under **General**, then under **Developer** enter this address at **Install Plugin from URL** (releases after 8.0.1 have the file):
+To install it, open Decky's settings in the Quick Access menu, turn on **Developer mode** under **General**, then under **Developer** enter this address at **Install Plugin from URL** when the [latest release](https://github.com/RamazanKara/nightjar/releases/latest) includes `nightjar-decky.zip` (8.0.1 and earlier don't). Decky shows no error if the file is missing:
 
 ```
 https://github.com/RamazanKara/nightjar/releases/latest/download/nightjar-decky.zip

@@ -16,7 +16,7 @@ People can still install the plugin without the store, through DeckyHub or Decky
 
 | Rule | Source | Nightjar |
 | --- | --- | --- |
-| Public GitHub repository, plugin ZIP attached to a release | [form](https://github.com/mazillka/deckyhub-registry/blob/main/.github/ISSUE_TEMPLATE/add_plugin.yml) | `nightjar-decky.zip`, from the first release after 8.0.1 |
+| Public GitHub repository, plugin ZIP attached to a release | [form](https://github.com/mazillka/deckyhub-registry/blob/main/.github/ISSUE_TEMPLATE/add_plugin.yml) | `nightjar-decky.zip`, when the release includes it (8.0.1 and earlier don't) |
 | The filter picks exactly one ZIP per release | [PLUGIN_AUTHORS.md](https://github.com/mazillka/deckyhub-registry/blob/main/PLUGIN_AUTHORS.md) | Our releases have several ZIPs, so the entry needs the filter `nightjar-decky` |
 | `plugin.json` with a unique `name` and a `flags` list | same | `Nightjar`; no listed plugin has that name |
 | `version` in the ZIP equals the release tag | same | The release job writes Nightjar's version into it |
@@ -86,7 +86,7 @@ Once it is listed, close nightjar #322.
 
 ## Updates
 
-- Every Nightjar release carries the plugin under the same version. DeckyHub reads new releases about once an hour and then offers the update. There is nothing to submit again.
+- Nightjar's releases carry the plugin under the same version, when they include it. DeckyHub reads new releases about once an hour and then offers the update. There is nothing to submit again.
 - If a release lacks the ZIP, DeckyHub's checks can report the entry. Attach the file or let the next release fix it.
 - Prereleases are offered only to people who chose them in DeckyHub.
 - Someone who used **Install Plugin from URL** without DeckyHub installs the same address again.
@@ -94,4 +94,4 @@ Once it is listed, close nightjar #322.
 
 ## Withdraw it
 
-Open [Remove or flag a plugin](https://github.com/mazillka/deckyhub-registry/issues/new?template=remove_plugin.yml) with the reason "I'm the author and want it removed". To stop a broken version at once, delete `nightjar-decky.zip` from that release. Neither removes the plugin from Decks that have it; people uninstall it in Decky's plugin list.
+Open [Remove or flag a plugin](https://github.com/mazillka/deckyhub-registry/issues/new?template=remove_plugin.yml) with the reason "I'm the author and want it removed". To stop a broken version at once, delete `nightjar-decky.zip` from that release. Neither removes the plugin from Decks that have it; people uninstall it in Decky's plugin list. The plugin's README says what stays behind then.
