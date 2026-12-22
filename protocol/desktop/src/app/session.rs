@@ -1690,6 +1690,14 @@ impl App {
         if let Err(e) = saved {
             streaming.show_toast(trf("Could not save shortcuts: {}", &[&e]));
         }
+        // Groups of keys shown or hidden in the PC keyboard's header, for the next stream too.
+        if let Some(shown) = self.overlay.pc_keyboard.take_shown_change() {
+            shown.store(&mut self.launcher.settings);
+            shown.store(&mut streaming.settings);
+            self.overlay
+                .disk_io
+                .schedule_settings(Instant::now(), true, false);
+        }
         let dirty = std::mem::take(&mut self.overlay.osc_layout_dirty);
         if dirty || self.overlay.disk_io.has_pending_saves() {
             let pointer_dragging = self.gui.ctx.dragged_id().is_some();
@@ -2496,6 +2504,12 @@ impl App {
         streaming.session.input(|q| self.pads.release(q));
         streaming.pause_deck_imu(&mut self.pads);
         streaming.set_virtual_keyboard_open(self.window, true);
+        let mut released = Vec::new();
+        self.overlay.pc_keyboard.set_shown(
+            ui::pc_keyboard::KeyGroups::from_settings(&streaming.settings),
+            &mut released,
+        );
+        Self::send_pc_keyboard_events(streaming, &released);
         self.overlay.pc_keyboard.open(auto);
         self.stick_nav.clear();
         self.nav_repeat.clear();
@@ -4257,6 +4271,7 @@ pub(crate) fn pc_keyboard_gamepad_button(
         SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => Some(PcGamepadAction::ToggleShift),
         SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER => Some(PcGamepadAction::SwitchLayout),
         SDL_GAMEPAD_BUTTON_START => Some(PcGamepadAction::Enter),
+        SDL_GAMEPAD_BUTTON_BACK => Some(PcGamepadAction::ChooseKeys),
         _ => None,
     }
 }
@@ -4533,6 +4548,10 @@ mod pc_keyboard_routing_tests {
         );
         assert_eq!(
             pc_keyboard_gamepad_button(SDL_GAMEPAD_BUTTON_BACK, false),
+            Some(PcGamepadAction::ChooseKeys)
+        );
+        assert_eq!(
+            pc_keyboard_gamepad_button(SDL_GAMEPAD_BUTTON_GUIDE, false),
             None
         );
     }
