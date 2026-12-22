@@ -1268,3 +1268,232 @@ fn a_poll_ends_a_pairing_for_a_refusal_but_not_for_the_web_uis_401() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+/// What Nightjar 8.0.1 saved: a paired PC, one added by address and never paired, and one whose
+/// own ID looks like a key 8.0.2 makes for a second service. `PORT` and `CERT` are the live service's.
+const HOSTS_8_0_1: &str = r#"[
+  {
+    "unique_id": "pc",
+    "name": "Desk",
+    "alias": null,
+    "address": "127.0.0.1",
+    "http_port": PORT,
+    "https_port": 0,
+    "other_addresses": [
+      "desk.example",
+      "2001:db8::7",
+      "203.0.113.9"
+    ],
+    "other_http_ports": [
+      47989,
+      48989
+    ],
+    "pinned_address": null,
+    "remote_address": "203.0.113.9",
+    "server_certificate": CERT,
+    "mac": "02:AA:BB:CC:DD:01",
+    "wake_macs": [],
+    "wake_broadcasts": [
+      "192.0.2.255"
+    ],
+    "own_wake_macs": [
+      "02:AA:BB:CC:DD:02"
+    ],
+    "manual": true,
+    "quit_on_leave": [
+      "uuid:game-1"
+    ],
+    "notices": [
+      "PYROWAVE_FALLBACK"
+    ],
+    "full_chroma": {
+      "modes": 3,
+      "refused": false,
+      "under": "8.0.1"
+    },
+    "internet_play": "{\"version\":1}",
+    "local_endpoint": {
+      "address": "127.0.0.1",
+      "port": PORT
+    },
+    "remote_endpoint": {
+      "address": "203.0.113.9",
+      "port": 48989
+    },
+    "manual_endpoint": {
+      "address": "desk.example",
+      "port": 47989
+    },
+    "ipv6_endpoint": {
+      "address": "2001:db8::7",
+      "port": 47989
+    },
+    "kept_by_the_desktop": true
+  },
+  {
+    "unique_id": "never-paired",
+    "name": "Attic",
+    "alias": null,
+    "address": "192.0.2.20",
+    "http_port": 47989,
+    "https_port": 0,
+    "other_addresses": [],
+    "other_http_ports": [],
+    "pinned_address": null,
+    "remote_address": null,
+    "server_certificate": null,
+    "mac": null,
+    "wake_macs": [],
+    "wake_broadcasts": [],
+    "own_wake_macs": [],
+    "manual": true,
+    "quit_on_leave": [],
+    "notices": [],
+    "full_chroma": {
+      "modes": null,
+      "refused": false
+    },
+    "internet_play": null,
+    "manual_endpoint": {
+      "address": "192.0.2.20",
+      "port": 47989
+    }
+  },
+  {
+    "unique_id": "pc#47989",
+    "name": "Odd ID",
+    "alias": null,
+    "address": "192.0.2.30",
+    "http_port": 47989,
+    "https_port": 47984,
+    "other_addresses": [],
+    "other_http_ports": [],
+    "pinned_address": null,
+    "remote_address": null,
+    "server_certificate": null,
+    "mac": null,
+    "wake_macs": [],
+    "wake_broadcasts": [],
+    "own_wake_macs": [],
+    "manual": false,
+    "quit_on_leave": [],
+    "notices": [],
+    "full_chroma": {
+      "modes": null,
+      "refused": false
+    },
+    "internet_play": null,
+    "local_endpoint": {
+      "address": "192.0.2.30",
+      "port": 47989
+    }
+  }
+]"#;
+
+const HOST_META_8_0_1: &str = r#"{
+  "hosts": {
+    "never-paired": {
+      "pinned_address": {
+        "address": "192.0.2.21",
+        "port": 48989
+      }
+    },
+    "pc": {
+      "notices": [
+        "shown-once"
+      ],
+      "alias": "Living room"
+    }
+  },
+  "imported_sources": [
+    "HostNames"
+  ]
+}"#;
+
+#[test]
+fn an_upgrade_from_8_0_1_keeps_every_pc_its_pairing_and_its_names() {
+    let dir = temp_dir("upgrade-801");
+    let (listener, service) = service();
+    let saved = HOSTS_8_0_1
+        .replace("PORT", &service.shared.http_port.to_string())
+        .replace(
+            "CERT",
+            &serde_json::to_string(fixture().certificate_pem()).unwrap(),
+        );
+    std::fs::write(dir.join("hosts.json"), &saved).unwrap();
+    std::fs::write(dir.join("host_meta.json"), HOST_META_8_0_1).unwrap();
+    std::fs::write(dir.join(".hosts_migrated"), "1\n").unwrap();
+
+    // The same bytes come back: nothing is lost here, and 8.0.1 could read the file again.
+    let store = super::HostStore::open(&dir);
+    let before = store.all();
+    store.save_records(&before).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("hosts.json")).unwrap(),
+        saved
+    );
+    assert!(!dir.join("hosts.json.bad").exists());
+
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let ids = |mgr: &HostManager| {
+        let mut ids: Vec<_> = mgr
+            .snapshots()
+            .iter()
+            .map(|s| {
+                (
+                    s.entry.shared.unique_id.clone(),
+                    s.entry.server_id().to_owned(),
+                )
+            })
+            .collect();
+        ids.sort();
+        ids
+    };
+    let same = |id: &str| (id.to_owned(), id.to_owned());
+    let expected = [same("never-paired"), same("pc"), same("pc#47989")];
+    assert_eq!(ids(&mgr), expected);
+    let desk = mgr.get_snapshot("pc").unwrap();
+    assert!(desk.paired);
+    assert_eq!(desk.alias.as_deref(), Some("Living room"));
+    assert_eq!(desk.active_endpoint, service.local_endpoint);
+    let attic = mgr.get_snapshot("never-paired").unwrap();
+    assert!(!attic.paired);
+    assert_eq!(
+        attic.active_endpoint,
+        EndpointSlot::new("192.0.2.21", 48989)
+    );
+
+    // The first poll after the upgrade finds the same PC, still paired, and makes no second one.
+    let (https, tls) = tls_service(fixture(), [Some("pc")]);
+    let http = serve(&listener, xml("pc", "Desk", https));
+    assert!(mgr.poll_host("pc", true));
+    http.join().unwrap();
+    tls.join().unwrap();
+    let polled = mgr.get_snapshot("pc").unwrap();
+    assert_eq!(polled.state, HostReachState::Online);
+    assert!(polled.paired);
+    assert_eq!(ids(&mgr), expected);
+    let after = store.all();
+    assert_eq!(
+        after[1..],
+        before[1..],
+        "the other PCs are left as they were"
+    );
+    assert_eq!(
+        after[0].shared.server_certificate,
+        before[0].shared.server_certificate
+    );
+    assert_eq!(after[0].remote_endpoint, before[0].remote_endpoint);
+    assert_eq!(after[0].manual_endpoint, before[0].manual_endpoint);
+    assert_eq!(after[0].shared.mac, before[0].shared.mac);
+    assert_eq!(
+        after[0].shared.own_wake_macs,
+        before[0].shared.own_wake_macs
+    );
+    assert_eq!(
+        after[0].shared.quit_on_leave,
+        before[0].shared.quit_on_leave
+    );
+    assert_eq!(after[0].extra, before[0].extra);
+    std::fs::remove_dir_all(dir).unwrap();
+}
