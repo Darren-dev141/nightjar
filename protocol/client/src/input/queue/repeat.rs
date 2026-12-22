@@ -232,12 +232,15 @@ impl InputQueue {
     /// `messages_left` says that ENet sent all it had, so the new events are on their way.
     /// Returns when to call again.
     pub(crate) fn poll_repeat(&mut self, now: Instant, messages_left: bool) -> Option<Instant> {
+        // Without the direct way ENet alone carries the events, and there is nothing to time.
+        self.direct_input.as_ref()?;
         let repeat = self.repeat.as_mut()?;
         // A press right after another goes along with that one's copies.
         let follows = repeat.sender.copies_follow();
         let due = follows && repeat.due().is_none_or(|due| now >= due);
         if messages_left && !due && repeat.sender.left_in_messages() {
-            if !follows {
+            // One that could not go out waits long; the new press tries again soon.
+            if !follows || repeat.refused {
                 repeat.last = Some(now);
                 repeat.refused = false;
             }
