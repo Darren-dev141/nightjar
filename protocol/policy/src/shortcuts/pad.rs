@@ -50,7 +50,7 @@ struct File {
 /// The same chord: modifiers before or after the other keys, and either spelling of a key's name,
 /// make no difference. Android saves some keys the desktop has no name for; a chord with one of
 /// them is compared as it is.
-fn same_keys(a: &[String], b: &[String]) -> bool {
+pub(crate) fn same_keys(a: &[String], b: &[String]) -> bool {
     a == b || matches!((normalize_keys(a), normalize_keys(b)), (Ok(a), Ok(b)) if a == b)
 }
 
