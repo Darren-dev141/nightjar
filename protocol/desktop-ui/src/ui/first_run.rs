@@ -395,17 +395,19 @@ impl Launcher {
         // On a Mac, iPhone or iPad the heading of an empty search asks for the permission. What the PC
         // needs stays under it: the permission may be there and the PC's streaming app not.
         let asks_permission = cfg!(any(target_os = "macos", target_os = "ios"));
-        Some(if searching || (view.hosts.discovering && asks_permission) {
-            tr(PAIRING_STEPS[0].1)
-        } else if view.hosts.discovering {
-            tr(
-                "No PC found yet. The PC needs a free streaming app, such as Apollo, Rubylight, Sunshine or Vibepollo. Check that it is running and that both devices are on the same network.",
-            )
-        } else {
-            tr(
-                "Not seen on this network? Check both devices are on the same network, or add the PC by address.",
-            )
-        })
+        Some(
+            if searching || (view.hosts.discovering && asks_permission) {
+                tr(PAIRING_STEPS[0].1)
+            } else if view.hosts.discovering {
+                tr(
+                    "No PC found yet. The PC needs a free streaming app, such as Apollo, Rubylight, Sunshine or Vibepollo. Check that it is running and that both devices are on the same network.",
+                )
+            } else {
+                tr(
+                    "Not seen on this network? Check both devices are on the same network, or add the PC by address.",
+                )
+            },
+        )
     }
 
     /// The heading, the next step and the actions; where they end.
@@ -728,7 +730,10 @@ mod tests {
                 let room = ui.max_rect().width();
                 let places = rows(ui, &first_run_actions(false, true, true), room);
                 for (n, place) in places.iter().enumerate() {
-                    assert!(place.left() >= 0.0 && place.right() <= room + 0.5, "{places:?}");
+                    assert!(
+                        place.left() >= 0.0 && place.right() <= room + 0.5,
+                        "{places:?}"
+                    );
                     let clear = places[..n]
                         .iter()
                         .all(|other| !other.expand(ACTIONS_GAP - 0.5).intersects(*place));

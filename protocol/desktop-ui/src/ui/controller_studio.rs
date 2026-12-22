@@ -22,8 +22,8 @@ use crate::ui::settings_previews::Ink;
 use crate::ui::widgets::{Face, Size, Tone, button_in, group_fill, segments};
 use crate::ui::{glass, spring};
 use egui::{
-    Align2, CornerRadius, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
-    UiBuilder, Vec2, pos2, vec2,
+    Align2, CornerRadius, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder,
+    Vec2, pos2, vec2,
 };
 use input::{ControlTarget, Geometry, Reading};
 
