@@ -378,6 +378,25 @@ impl Streaming {
         self.captured = self.takes_input();
     }
 
+    /// Whether the controllers are this window's. Steam's overlays in Game Mode take them without
+    /// taking its focus (`nightjar#429`).
+    pub(super) fn pads_focused(&self) -> bool {
+        crate::handheld::overlay::controllers_here(self.focused)
+    }
+
+    /// The controllers went to another window or a Steam overlay: the PC sees what they hold let
+    /// go, unless they play on in the background.
+    pub fn controllers_lost(&mut self, pads: &mut Gamepads) {
+        self.guide_menu = false;
+        if !self.settings.background_controllers {
+            pads.stop_rumble();
+            self.session.input(|q| pads.release(q));
+        } else {
+            pads.clear_local_chords(self.curtain_down());
+        }
+        self.guide_waiting = pads.guide_waiting();
+    }
+
     /// Records the window's input-focus state when the stream starts before any SDL focus event
     /// arrives (including while the Launch Curtain defers `set_capture`).
     pub fn set_focused(&mut self, focused: bool) {
@@ -1326,7 +1345,7 @@ impl Streaming {
     ) -> Option<String> {
         if std::mem::take(&mut self.guide_menu)
             && !self.menu_visible
-            && local_controller_action_allowed(self.focused)
+            && local_controller_action_allowed(self.pads_focused())
         {
             self.toggle_menu(window, pads);
         }
@@ -1338,7 +1357,7 @@ impl Streaming {
         !self.menu_visible
             && !self.quick_suspend.paused()
             && !self.network_lost
-            && (self.focused || self.settings.background_controllers)
+            && (self.pads_focused() || self.settings.background_controllers)
     }
 
     pub fn toggle_menu(&mut self, window: *mut SDL_Window, pads: &mut Gamepads) {

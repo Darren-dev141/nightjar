@@ -964,7 +964,7 @@ pub(super) fn controllers_allowed_for(
     background_controllers: bool,
 ) -> bool {
     // SAFETY: the window lives as long as the app.
-    let focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
+    let focused = launcher::controllers_focused(unsafe { SDL_GetWindowFlags(window) });
     s.sends_controllers() && !s.mic_only() && (focused || background_controllers)
 }
 
@@ -986,10 +986,28 @@ impl App {
         active
     }
 
-    pub(super) fn window_input_focused(&self) -> bool {
+    pub(super) fn controllers_focused(&self) -> bool {
         !self.window.is_null()
             // SAFETY: SDL window flags query on the main thread.
-            && launcher::window_input_focused(unsafe { SDL_GetWindowFlags(self.window) })
+            && launcher::controllers_focused(unsafe { SDL_GetWindowFlags(self.window) })
+    }
+
+    /// Follows Steam's overlays in Game Mode, which take the controllers but not the window's
+    /// focus (`nightjar#429`). When one opens, held buttons and sticks are let go as when the
+    /// window loses its focus. Keyboard, mouse and sound stay as they are.
+    pub(super) fn follow_steam_overlay(&mut self) {
+        if self.pads.connected_count() != 0 {
+            handheld::overlay::watch(self.window);
+        }
+        if !handheld::overlay::take_opened() {
+            return;
+        }
+        if let Some((streaming, _)) = self.streaming.as_mut() {
+            streaming.controllers_lost(&mut self.pads);
+            self.drop_stream_pad_holds();
+        } else {
+            self.drop_launcher_pad_holds();
+        }
     }
 
     pub(super) fn stream_controllers_allowed(&self) -> bool {
@@ -1007,7 +1025,7 @@ impl App {
     /// Curtain) always requires actual window input focus — never `background_controllers` —
     /// so external overlays such as Steam Deck Big Picture never drive Nightjar menus (`nightjar#429`).
     pub(super) fn stream_local_controllers_allowed(&self) -> bool {
-        self.stream_controllers_allowed() && self.window_input_focused()
+        self.stream_controllers_allowed() && self.controllers_focused()
     }
 
     pub(crate) fn stream_wake_after_dispatch(

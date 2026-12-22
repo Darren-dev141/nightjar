@@ -205,6 +205,7 @@ impl Streaming {
     pub(super) fn direct_rules(&self, window: *mut SDL_Window) -> direct_motion::Rules {
         // SAFETY: a live window.
         let focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
+        let pads_focused = crate::handheld::overlay::controllers_here(focused);
         // A microphone-only session sends the PC no input at all.
         let ours = self.captured
             && self.focused
@@ -228,8 +229,8 @@ impl Streaming {
                 && self.facts.role != AppRole::RemoteMonitor
                 && self.settings.controllers
                 && !self.plan.mic_only
-                && (focused || self.settings.background_controllers),
-            pads_local_actions: local_controller_action_allowed(focused),
+                && (pads_focused || self.settings.background_controllers),
+            pads_local_actions: local_controller_action_allowed(pads_focused),
         }
     }
 
@@ -371,16 +372,9 @@ impl Streaming {
                     #[cfg(target_os = "macos")]
                     self.direct_motion.set_mac_system_keys(window, false);
                     self.focused = false;
-                    self.guide_menu = false;
                     self.audio_follows_focus(false);
                     self.raise_all_keys_with_pad_mask(pads.active_mask());
-                    if !self.settings.background_controllers {
-                        pads.stop_rumble();
-                        self.session.input(|q| pads.release(q));
-                    } else {
-                        pads.clear_local_chords(self.curtain_down());
-                    }
-                    self.guide_waiting = pads.guide_waiting();
+                    self.controllers_lost(pads);
                     if self.captured {
                         self.set_capture(window, false);
                         self.captured = true; // recapture on focus
@@ -947,7 +941,9 @@ impl Streaming {
                     // A controller event the input filter applied while the loop waited in the
                     // present: only its action is left.
                     let acted = direct_motion::acted(event);
-                    let focused = SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0;
+                    let focused = crate::handheld::overlay::controllers_here(
+                        SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0,
+                    );
                     let allowed = self.facts.role != AppRole::RemoteMonitor
                         && self.settings.controllers
                         && (focused || self.settings.background_controllers);
