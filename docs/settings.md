@@ -657,6 +657,7 @@ Defaults are those of a fresh installation. **Main** rows show when a section op
 | Setting | Tier | Default | Choices | Notes |
 | --- | --- | --- | --- | --- |
 | Audio channels<br>`audio` | Main | Stereo | Stereo, 5.1 surround, 7.1 surround, 7.1.4 surround (Windows) | 7.1.4 is Windows only, offered for a 12-channel output, and needs a Rubylight 3.0 PC. |
+| Spatial sound<br>`spatial_sound` | Main | Off | On, Off | Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Asks for the channels it needs, whatever Audio channels says, and turns Audio passthrough off for the stream. See [Spatial sound](video-and-latency.md#spatial-sound). |
 | Keep PC audio playing<br>`play_audio_on_host` | Main | Off | On, Off | Keeps sound on the PC's speakers while streaming. |
 | Microphone forwarding<br>`microphone` | Main | Off | On, Off | Sends the default microphone to a host that accepts one. |
 | Microphone device<br>`mic_input_device` | More | System default | System default and this computer’s microphones | Choose which microphone is sent to the PC. System default follows your OS input; picking a specific device bypasses system echo cancellation (Windows' Voice Capture DSP and Linux's echo-cancel module), and Nightjar says so in a notice. |
