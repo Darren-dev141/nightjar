@@ -320,7 +320,7 @@ public class ConnectingScreenTest {
         }
     }
 
-    /** Android hands a pad's A on as DPAD_CENTER. 800 ms is past the wait of a first start, when Cancel would have the focus. */
+    /** Android hands a pad's A on as DPAD_CENTER. */
     @Test
     public void okThatBeganInTheQuietSecondNeverCounts() {
         pressBeganInTheQuietSecond(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
@@ -331,12 +331,15 @@ public class ConnectingScreenTest {
         pressBeganInTheQuietSecond(android.view.KeyEvent.KEYCODE_BUTTON_B);
     }
 
+    /** A button of the game at 800 ms begins the second anew, so at 1200 ms Cancel must neither have the focus nor count. */
     private static void pressBeganInTheQuietSecond(int key) {
         InputSource.remember(InputSource.PAD);
         try (ActivityController<Stream> controller = Robolectric.buildActivity(Stream.class).setup()) {
             AtomicInteger cancelled = new AtomicInteger();
             ConnectingScreen screen = reconnecting(controller.get(), cancelled);
             ShadowLooper.idleMainLooper(800, java.util.concurrent.TimeUnit.MILLISECONDS);
+            press(screen, android.view.KeyEvent.KEYCODE_BUTTON_X, PAD);
+            ShadowLooper.idleMainLooper(400, java.util.concurrent.TimeUnit.MILLISECONDS);
             key(screen, android.view.KeyEvent.ACTION_DOWN, key, PAD);
             ShadowLooper.idleMainLooper(2 * ConnectingScreen.QUIET_BEFORE_PRESS_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
             key(screen, android.view.KeyEvent.ACTION_UP, key, PAD);
