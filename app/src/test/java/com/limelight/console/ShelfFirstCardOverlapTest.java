@@ -69,7 +69,7 @@ public class ShelfFirstCardOverlapTest {
                 cards.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             }
             if (form == GlassForm.HANDHELD) {
-                cards.setPaddingRelative(res.getDimensionPixelSize(R.dimen.glass_edge), 0, cards.getPaddingEnd(), 0);
+                cards.setPaddingRelative(Math.round(16 * res.getDisplayMetrics().density), 0, cards.getPaddingEnd(), 0);
             }
             LinearLayoutManager layout = new LinearLayoutManager(activity, LinearLayoutManager.HORIZONTAL, rtl);
             cards.setLayoutManager(layout);

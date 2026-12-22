@@ -7,8 +7,6 @@
     <dimen name="glass_ring_gap">@dimen/nj_focus_gap</dimen>
     <dimen name="glass_status_disc">22dp</dimen>
     <dimen name="glass_status_dot">9dp</dimen>
-    <dimen name="glass_play_glow">28dp</dimen>
-    <dimen name="glass_edge">16dp</dimen>
     <!-- focus_ring_shape.xml: how far the gap and the ring reach outside a control, and their corners around its 12 dp ones. -->
     <dimen name="focus_gap_outset">-3dp</dimen>
     <dimen name="focus_gap_radius">13.5dp</dimen>

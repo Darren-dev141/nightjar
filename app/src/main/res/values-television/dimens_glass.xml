@@ -7,5 +7,4 @@
     <dimen name="focus_ring_radius">17dp</dimen>
     <dimen name="glass_status_disc">18dp</dimen>
     <dimen name="glass_status_dot">7dp</dimen>
-    <dimen name="glass_edge">36dp</dimen>
 </resources>

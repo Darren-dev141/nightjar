@@ -23,10 +23,6 @@
     <color name="glass_warn">@color/nj_color_warn</color>
     <color name="glass_offline">@color/nj_color_offline</color>
     <color name="glass_detail_card_fill">@color/nj_detail_card_fill</color>
-    <color name="glass_search_sky_top">@color/nj_search_sky_top</color>
-    <color name="glass_search_sky_bottom">@color/nj_search_sky_bottom</color>
-    <color name="glass_settings_search_fill">@color/nj_tint_control_fill</color>
-    <color name="glass_settings_search_rim">@color/nj_tint_control_rim_top</color>
     <color name="night_glass_canvas">@color/nj_tint_fade</color>
     <color name="night_glass_placeholder">@color/nj_cover_placeholder</color>
     <color name="night_glass_selectedfill">@color/nj_tint_selected_fill</color>
@@ -48,8 +44,4 @@
     <color name="night_glass_warn">@color/nj_color_warn</color>
     <color name="night_glass_offline">@color/nj_color_offline</color>
     <color name="night_glass_detail_card_fill">@color/nj_detail_card_fill</color>
-    <color name="night_glass_search_sky_top">@color/nj_search_sky_top</color>
-    <color name="night_glass_search_sky_bottom">@color/nj_search_sky_bottom</color>
-    <color name="night_glass_settings_search_fill">@color/nj_tint_control_fill</color>
-    <color name="night_glass_settings_search_rim">@color/nj_tint_control_rim_top</color>
 </resources>

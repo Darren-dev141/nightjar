@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- A TV PC tile's name: one line, a size above the library's titles. -->
-    <style name="TextAppearance.Nightjar.TileName" parent="TextAppearance.Nightjar.Title">
-        <item name="android:textSize">22sp</item>
-        <item name="android:lineHeight" tools:targetApi="p">28sp</item>
-        <item name="lineHeight">28sp</item>
-    </style>
-</resources>

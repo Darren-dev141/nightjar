@@ -139,17 +139,13 @@ public class ContrastTest {
     }
 
     @Test
-    public void highContrastThickensEveryRing() {
+    public void highContrastThickensTheRing() {
         Context normal = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme);
         Context thick = highContrast(R.style.OledBlackTheme, false);
-        for (int attr : new int[] {R.attr.nightjarFocusRingWidth, R.attr.nightjarCardFocusRingWidth}) {
-            float before = dimension(normal, attr);
-            float after = dimension(thick, attr);
-            assertTrue(after + " dp after " + before + " dp", after > before);
-        }
-        assertEquals("the moon ring is 4 dp in high contrast", 4f, dimension(thick, R.attr.nightjarFocusRingWidth), 0.01f);
-        assertEquals(4f, dimension(thick, R.attr.nightjarCardFocusRingWidth), 0.01f);
-        assertEquals("cards get a 2 dp outline", 2f, dimension(thick, R.attr.nightjarCardStrokeWidth), 0.01f);
+        float before = dimension(normal, R.attr.nightjarFocusRingWidth);
+        float after = dimension(thick, R.attr.nightjarFocusRingWidth);
+        assertTrue(after + " dp after " + before + " dp", after > before);
+        assertEquals("the moon ring is 4 dp in high contrast", 4f, after, 0.01f);
     }
 
     private static float dimension(Context theme, int attr) {

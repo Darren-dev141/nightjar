@@ -21,8 +21,4 @@
     <color name="glass_warn">@color/nj_day_color_warn</color>
     <color name="glass_offline">@color/nj_day_color_offline</color>
     <color name="glass_detail_card_fill">@color/nj_day_detail_card_fill</color>
-    <color name="glass_search_sky_top">@color/nj_day_search_sky_top</color>
-    <color name="glass_search_sky_bottom">@color/nj_day_search_sky_bottom</color>
-    <color name="glass_settings_search_fill">@color/nj_day_tint_control_fill</color>
-    <color name="glass_settings_search_rim">@color/nj_day_tint_control_rim_top</color>
 </resources>

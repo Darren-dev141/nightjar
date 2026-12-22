@@ -130,7 +130,7 @@ public class AppGridAdapterTest {
     private static com.limelight.ui.AdaptiveGridView posterGrid(android.app.Activity screen, int count, int heightPx) {
         com.limelight.ui.AdaptiveGridView grid = new com.limelight.ui.AdaptiveGridView(screen);
         grid.setColumnPolicy(false, false);
-        // The TV library's own padding (grid_padding_top and grid_padding_bottom at xhdpi); the last row ends above it.
+        // The TV library's own padding at xhdpi; the last row ends above it.
         grid.setPadding(0, 32, 0, 64);
         grid.setClipToPadding(false);
         GenericGridAdapter<String> adapter = new GenericGridAdapter<>(screen, R.layout.app_grid_item) {

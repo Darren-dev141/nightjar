@@ -7,16 +7,10 @@
     <dimen name="space_xl">24dp</dimen>
     <!-- The console's space-8 step: the top app bar height. -->
     <dimen name="space_4xl">64dp</dimen>
-    <dimen name="grid_spacing">8dp</dimen>
-    <!-- The gap between library posters. On TV each poster's own padding already holds its glow (poster_glow). -->
-    <dimen name="app_grid_spacing">8dp</dimen>
     <dimen name="app_tile_gap">12dp</dimen>
     <dimen name="app_grid_fade">14dp</dimen>
-    <!-- How far a poster's glow reaches around its card; the TV poster layout pads itself with it. -->
-    <dimen name="poster_glow">16dp</dimen>
     <!-- Space a Home cover card keeps on each side: its margin, or on TV the glow padding it draws inside. -->
     <dimen name="cover_inset">8dp</dimen>
-    <dimen name="grid_padding_top">4dp</dimen>
     <dimen name="grid_padding_bottom">16dp</dimen>
     <!-- Phones show a summary whole; the television layouts cap it until the row is selected. -->
     <integer name="settings_section_summary_lines">2147483647</integer>
@@ -27,20 +21,13 @@
     <!-- List screens keep one readable column; see com.limelight.ui.ContentFrame. -->
     <dimen name="content_max_width">840dp</dimen>
     <dimen name="touch_target">48dp</dimen>
-    <!-- Material's icon size, for icons that lead a row. -->
-    <dimen name="icon_size">24dp</dimen>
     <!-- An extended FAB's height; on a TV it adds 5dp a side for the focus ring around the pill (values-television). -->
     <dimen name="extended_fab_min_height">56dp</dimen>
     <!-- The top app bar's own start/end padding; its 48dp icon buttons then line up with the gutter. -->
     <dimen name="top_app_bar_padding">4dp</dimen>
     <dimen name="top_app_bar_height">@dimen/space_4xl</dimen>
 
-    <!-- The TV library's focus line (title and chips of the selected game): its height, and the longest its title runs before it ellipsizes. -->
-    <dimen name="focus_line_height">40dp</dimen>
-    <dimen name="focus_line_title_max">480dp</dimen>
-
     <dimen name="tv_channel_logo_width">80dp</dimen>
-    <dimen name="tv_channel_logo_height">80dp</dimen>
     <dimen name="stream_overlay_column">440dp</dimen>
     <!-- The corner of the glass behind the statistics, the menu hint and the stream's notices. -->
     <dimen name="stream_overlay_radius">12dp</dimen>

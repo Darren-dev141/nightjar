@@ -31,10 +31,6 @@
         <item name="glassWarn">@color/glass_warn</item>
         <item name="glassOffline">@color/glass_offline</item>
         <item name="glassDetailCardFill">@color/glass_detail_card_fill</item>
-        <item name="glassSearchSkyTop">@color/glass_search_sky_top</item>
-        <item name="glassSearchSkyBottom">@color/glass_search_sky_bottom</item>
-        <item name="glassSettingsSearchFill">@color/glass_settings_search_fill</item>
-        <item name="glassSettingsSearchRim">@color/glass_settings_search_rim</item>
         <item name="nightjarFace">sans-serif</item>
         <item name="nightjarFaceStrong">sans-serif-medium</item>
         <item name="nightjarFaceBold">sans-serif-medium</item>
@@ -130,8 +126,6 @@
         <item name="nightjarButtonDestructiveStyle">@style/Widget.Nightjar.Button.Destructive</item>
         <item name="nightjarFocusRingWidth">@dimen/glass_ring_width</item>
         <item name="nightjarFocusRingOutset">@dimen/focus_ring_outset</item>
-        <item name="nightjarCardFocusRingWidth">@dimen/glass_ring_width</item>
-        <item name="nightjarCardStrokeWidth">0dp</item>
         <item name="nightjarButtonRestStroke">@android:color/transparent</item>
         <item name="nightjarFilledCtaFill">@color/filled_cta</item>
         <item name="nightjarFilledCtaText">@color/on_filled_cta</item>
@@ -140,9 +134,6 @@
         <item name="nightjarDangerText">@color/danger_text</item>
         <item name="nightjarPressAnimator">@animator/press</item>
         <item name="nightjarPinKeyStyle">@style/NightjarPinKey</item>
-        <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus</item>
-        <item name="nightjarPosterRing">@drawable/tv_poster_ring</item>
-        <item name="nightjarPosterGlow">@drawable/tv_focus_glow_fade</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Nightjar</item>
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Nightjar</item>
     </style>
@@ -191,10 +182,6 @@
         <item name="glassWarn">@color/night_glass_warn</item>
         <item name="glassOffline">@color/night_glass_offline</item>
         <item name="glassDetailCardFill">@color/night_glass_detail_card_fill</item>
-        <item name="glassSearchSkyTop">@color/night_glass_search_sky_top</item>
-        <item name="glassSearchSkyBottom">@color/night_glass_search_sky_bottom</item>
-        <item name="glassSettingsSearchFill">@color/night_glass_settings_search_fill</item>
-        <item name="glassSettingsSearchRim">@color/night_glass_settings_search_rim</item>
         <item name="nightjarFace">sans-serif</item>
         <item name="nightjarFaceStrong">sans-serif-medium</item>
         <item name="nightjarFaceBold">sans-serif-medium</item>
@@ -289,8 +276,6 @@
         <item name="nightjarButtonDestructiveStyle">@style/Widget.Nightjar.Button.Destructive</item>
         <item name="nightjarFocusRingWidth">@dimen/glass_ring_width</item>
         <item name="nightjarFocusRingOutset">@dimen/focus_ring_outset</item>
-        <item name="nightjarCardFocusRingWidth">@dimen/glass_ring_width</item>
-        <item name="nightjarCardStrokeWidth">0dp</item>
         <item name="nightjarButtonRestStroke">@android:color/transparent</item>
         <item name="nightjarFilledCtaFill">@color/night_filled_cta</item>
         <item name="nightjarFilledCtaText">@color/night_on_filled_cta</item>
@@ -299,9 +284,6 @@
         <item name="nightjarDangerText">@color/night_danger_text</item>
         <item name="nightjarPressAnimator">@animator/press</item>
         <item name="nightjarPinKeyStyle">@style/NightjarPinKey</item>
-        <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus</item>
-        <item name="nightjarPosterRing">@drawable/tv_poster_ring</item>
-        <item name="nightjarPosterGlow">@drawable/tv_focus_glow_fade</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Nightjar</item>
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Nightjar</item>
     </style>
@@ -341,8 +323,6 @@
         <item name="glassGroupRim">@color/nj_tint_separator</item>
         <item name="glassGroupRimWidth">1dp</item>
         <item name="glassDetailCardFill">@color/nj_oled_tint_group_fill</item>
-        <item name="glassSearchSkyTop">@android:color/black</item>
-        <item name="glassSearchSkyBottom">@android:color/black</item>
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:colorBackground">@android:color/black</item>
         <item name="colorSurface">@android:color/black</item>
@@ -401,10 +381,6 @@
         <item name="glassWarn">@color/nj_hc_color_warn</item>
         <item name="glassOffline">@color/nj_hc_color_label_secondary</item>
         <item name="glassDetailCardFill">@color/nj_hc_color_night</item>
-        <item name="glassSearchSkyTop">@color/nj_hc_color_night</item>
-        <item name="glassSearchSkyBottom">@color/nj_hc_color_night</item>
-        <item name="glassSettingsSearchFill">@color/nj_hc_color_night</item>
-        <item name="glassSettingsSearchRim">@color/nj_hc_color_rim</item>
         <item name="colorPrimary">@color/nj_hc_color_moon</item>
         <item name="colorOnPrimary">@color/nj_hc_color_on_moon</item>
         <item name="colorOnSurface">@color/nj_hc_color_label</item>
@@ -414,16 +390,12 @@
         <item name="android:colorControlNormal">?attr/colorOnSurface</item>
         <item name="nightjarFocusRingWidth">@dimen/nj_hc_focus_ring_width</item>
         <item name="nightjarFocusRingOutset">-7dp</item>
-        <item name="nightjarCardFocusRingWidth">@dimen/nj_hc_focus_ring_width</item>
-        <item name="nightjarCardStrokeWidth">2dp</item>
         <item name="nightjarButtonRestStroke">@color/nj_hc_color_rim</item>
         <item name="nightjarFilledCtaFill">@color/nj_hc_color_moon</item>
         <item name="nightjarFilledCtaText">@color/nj_hc_color_on_moon</item>
         <item name="nightjarDangerFill">@color/nj_hc_color_night</item>
         <item name="nightjarDangerBorder">@color/nj_hc_color_error</item>
         <item name="nightjarDangerText">@color/nj_hc_color_error</item>
-        <item name="nightjarPosterRing">@drawable/tv_poster_ring_hc</item>
-        <item name="nightjarPosterGlow">@drawable/tv_focus_glow_none</item>
     </style>
 
     <!-- The window animation of the app's own screens, for OledBlackTheme, which the stream shares and must not move. -->
@@ -434,18 +406,12 @@
     <!-- Reduced motion: focus changes only the ring, with no zoom. See Motion. -->
     <style name="ThemeOverlay.Nightjar.ReducedMotion" parent="">
         <item name="nightjarPressAnimator">@animator/press_still</item>
-        <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus_static</item>
-        <item name="nightjarPosterRing">@drawable/tv_poster_ring_static</item>
-        <item name="nightjarPosterGlow">@drawable/tv_focus_glow_static</item>
         <item name="android:windowAnimationStyle">@style/NightjarWindowAnimationStill</item>
     </style>
 
     <style name="ThemeOverlay.Nightjar.HighContrast.ReducedMotion" parent="ThemeOverlay.Nightjar.HighContrast">
         <item name="nightjarPressAnimator">@animator/press_still</item>
-        <item name="nightjarPosterFocusAnimator">@animator/tv_poster_focus_static</item>
-        <item name="nightjarPosterRing">@drawable/tv_poster_ring_hc_static</item>
         <item name="android:windowAnimationStyle">@style/NightjarWindowAnimationStill</item>
-        <item name="nightjarPosterGlow">@drawable/tv_focus_glow_none</item>
     </style>
 
     <style name="MaterialAlertDialog.Nightjar" parent="MaterialAlertDialog.Material3">

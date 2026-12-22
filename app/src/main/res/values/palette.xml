@@ -48,11 +48,7 @@
     <!-- Status roles shared with the Rubylight console (ok = live or ready, warn = a problem worth a look): a word
          with a dot or an icon, never a filled shape. -->
     <color name="night_status_ok">@color/nj_color_ok</color>
-    <color name="night_status_ok_container">#12301F</color>
-    <color name="night_on_status_ok_container">@color/nj_color_ok</color>
     <color name="night_status_warn">@color/nj_color_warn</color>
-    <color name="night_status_warn_container">#33270B</color>
-    <color name="night_on_status_warn_container">@color/nj_color_warn</color>
 
     <!-- Day -->
     <color name="day_primary">@color/nj_day_color_moon_ink</color>
@@ -92,11 +88,6 @@
     <color name="day_inverse_surface">@color/nj_color_orbit</color>
     <color name="day_inverse_on_surface">@color/nj_color_label</color>
     <color name="day_status_ok">@color/nj_day_color_ok</color>
-    <color name="day_status_ok_container">#D3F2E1</color>
-    <color name="day_on_status_ok_container">@color/nj_day_color_ok</color>
-    <color name="day_status_warn">@color/nj_day_color_warn</color>
-    <color name="day_status_warn_container">#FBEBCB</color>
-    <color name="day_on_status_warn_container">#7A4C00</color>
 
     <!-- Fixed roles keep the same tone in both themes. -->
     <color name="primary_fixed">#FCE7EC</color>

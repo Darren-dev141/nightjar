@@ -30,7 +30,7 @@ public class AdaptiveGridView extends GridView {
 
     /** Room kept around the selected card for its focus scale and outline, in dp. */
     private static final int FOCUS_MARGIN_DP = 8;
-    /** A TV poster's focus scale when it is focused (tv_poster_focus, tv_poster_focus_small). Its glow is inside its own padding. */
+    /** Room kept on a TV for a poster that grows by this much: posters only get a ring now, the room stays. */
     private static final float POSTER_SCALE = 1.08f;
     private static final float POSTER_SCALE_SMALL = 1.10f;
 

@@ -12,7 +12,6 @@ import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.os.Build;
 import android.preference.PreferenceManager;
-import android.util.TypedValue;
 import android.view.View;
 import android.widget.TextView;
 
@@ -398,22 +397,12 @@ public class GameDetailLayoutTest {
         }
     }
 
-    /** Regression (nightjar#319): TextAppearance.Nightjar.Glass.Hero and all Nightjar text styles set android:lineHeight for API 28+. */
+    /** Regression (nightjar#319): Nightjar's text styles set android:lineHeight for API 28+. */
     @Test
-    public void heroAndNightjarTextStylesResolveMatchingAndroidLineHeight() {
+    public void nightjarTextStylesResolveMatchingAndroidLineHeight() {
         Context themed = new ContextThemeWrapper(context, R.style.AppTheme);
-        int heroLineHeight = dimensionPixelSizeAttr(themed, R.style.TextAppearance_Nightjar_Glass_Hero, android.R.attr.lineHeight);
-        int expectedHeroLineHeight = Math.round(TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_SP, 46f, themed.getResources().getDisplayMetrics()));
-        assertEquals("Hero android:lineHeight resolves 46sp", expectedHeroLineHeight, heroLineHeight);
-
         assertStyleLineHeights(themed, new int[] {
                 R.style.TextAppearance_Nightjar_Glass_Section,
-                R.style.TextAppearance_Nightjar_Glass_Tab,
-                R.style.TextAppearance_Nightjar_Glass_Capsule,
-                R.style.TextAppearance_Nightjar_Glass_Play,
-                R.style.TextAppearance_Nightjar_Glass_Hero,
-                R.style.TextAppearance_Nightjar_Glass_SheetTitle,
                 R.style.TextAppearance_Nightjar_Display,
                 R.style.TextAppearance_Nightjar_ScreenTitle,
                 R.style.TextAppearance_Nightjar_Title,
@@ -424,10 +413,8 @@ public class GameDetailLayoutTest {
                 R.style.TextAppearance_Nightjar_CardChip,
                 R.style.TextAppearance_Nightjar_CardChip_Compact,
                 R.style.TextAppearance_Nightjar_CardChip_Small,
-                R.style.TextAppearance_Nightjar_TileCount,
                 R.style.TextAppearance_Nightjar_Stage_Phone,
                 R.style.TextAppearance_Nightjar_RowName,
-                R.style.TextAppearance_Nightjar_TileName,
                 R.style.TextAppearance_Nightjar_Tile,
                 R.style.TextAppearance_Nightjar_StreamMenuTitle,
                 R.style.TextAppearance_Nightjar_TileDetail,

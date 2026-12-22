@@ -5,5 +5,4 @@
     <string name="settings_more">更多設定</string>
     <string name="settings_more_count">更多%1$s設定（%2$d）</string>
     <string name="settings_fewer">收起%1$s設定</string>
-    <string name="settings_category_experimental">更多選項</string>
 </resources>

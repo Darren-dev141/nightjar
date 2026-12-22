@@ -140,12 +140,6 @@
         <item name="android:letterSpacing">0</item>
     </style>
 
-    <!-- Stream statistics: tabular figures that stay aligned while values change. -->
-    <style name="TextAppearance.Nightjar.Mono" parent="TextAppearance.Nightjar.Caption">
-        <item name="android:fontFamily">monospace</item>
-        <item name="fontFamily">monospace</item>
-    </style>
-
     <!--
         Self-contained widget text appearances for RemoteViews. Home screen launchers inflate
         RemoteViews under platform Theme.DeviceDefault (no Material3 / Nightjar theme attributes),

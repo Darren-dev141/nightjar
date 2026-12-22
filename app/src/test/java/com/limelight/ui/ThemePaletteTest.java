@@ -66,8 +66,6 @@ public class ThemePaletteTest {
         assertEquals(onSurface, ((android.widget.TextView) row.findViewById(android.R.id.title)).getCurrentTextColor());
         assertEquals(color(theme, com.google.android.material.R.attr.colorOnSurfaceVariant),
                 ((android.widget.TextView) row.findViewById(android.R.id.summary)).getCurrentTextColor());
-        assertEquals(color(theme, R.attr.glassRing), androidx.appcompat.content.res.AppCompatResources.getColorStateList(theme, R.color.card_stroke)
-                .getColorForState(new int[] {android.R.attr.state_focused}, 0));
         assertEquals(color(theme, R.attr.glassOnSelected),
                 androidx.appcompat.content.res.AppCompatResources.getColorStateList(theme, R.color.chip_text)
                         .getColorForState(new int[] {android.R.attr.state_checked}, 0));
@@ -138,11 +136,6 @@ public class ThemePaletteTest {
                 com.google.android.material.R.attr.colorSurfaceInverse}) {
             assertEquals("surface " + attr, 0xff000000, color(oled, attr));
         }
-        android.content.res.ColorStateList card = androidx.appcompat.content.res.AppCompatResources
-                .getColorStateList(oled, R.color.card_surface);
-        assertEquals(0xff000000, card.getDefaultColor());
-        assertEquals(0xff000000, card.getColorForState(new int[] {android.R.attr.state_hovered}, 0));
-        assertEquals(0xff000000, card.getColorForState(new int[] {android.R.attr.state_activated}, 0));
         assertTrue(ColorUtils.calculateContrast(color(oled, com.google.android.material.R.attr.colorOnSurfaceInverse),
                 color(oled, com.google.android.material.R.attr.colorSurfaceInverse)) >= TEXT);
         assertReadable(oled);
@@ -171,20 +164,15 @@ public class ThemePaletteTest {
                 color(theme, com.google.android.material.R.attr.colorErrorContainer), TEXT);
         assertContrast("info", color(theme, com.google.android.material.R.attr.colorTertiary), worst, TEXT);
         assertContrast("ok", res(theme, R.color.status_ok), worst, TEXT);
-        assertContrast("ok-soft", res(theme, R.color.on_status_ok_container), res(theme, R.color.status_ok_container), TEXT);
-        assertContrast("warn", res(theme, R.color.status_warn), worst, TEXT);
-        assertContrast("warn-soft", res(theme, R.color.on_status_warn_container),
-                res(theme, R.color.status_warn_container), TEXT);
         assertContrast("focus ring", color(theme, R.attr.glassRing), worst, NON_TEXT);
         assertContrast("line-strong", color(theme, com.google.android.material.R.attr.colorOutline), worst, NON_TEXT);
         // Text over art or video sits on the scrim; check it over a white frame, the worst case.
-        int scrimOnWhite = ColorUtils.compositeColors(res(theme, R.color.tv_chip_scrim), 0xffffffff);
+        int scrimOnWhite = ColorUtils.compositeColors(res(theme, R.color.card_chip_scrim), 0xffffffff);
         assertContrast("media ink", 0xffffffff, scrimOnWhite, TEXT);
         assertContrast("media ok", res(theme, R.color.tv_status_live), scrimOnWhite, TEXT);
         assertContrast("media warn", res(theme, R.color.night_status_warn), scrimOnWhite, TEXT);
         assertContrast("media danger", res(theme, R.color.media_error), scrimOnWhite, TEXT);
         // Live dots sit on dark scrims in both themes, so they keep the night ok tone.
-        assertEquals(res(theme, R.color.night_status_ok), res(theme, R.color.status_live));
         assertEquals(res(theme, R.color.night_status_ok), res(theme, R.color.tv_status_live));
     }
 
@@ -193,7 +181,6 @@ public class ThemePaletteTest {
     public void nightTokenPairsMeetTheirContrastFloors() {
         Context app = themed(R.style.AppTheme);
         assertEquals(0xFF52DB9C, res(app, R.color.status_ok));
-        assertEquals(0xFFF1BF4E, res(app, R.color.status_warn));
         assertTokenPairs(app);
     }
 
@@ -202,7 +189,6 @@ public class ThemePaletteTest {
     public void dayTokenPairsMeetTheirContrastFloors() {
         Context app = themed(R.style.AppTheme);
         assertEquals(0xFF006940, res(app, R.color.status_ok));
-        assertEquals(0xFF885500, res(app, R.color.status_warn));
         assertTokenPairs(app);
     }
 
@@ -211,8 +197,7 @@ public class ThemePaletteTest {
         Context app = themed(R.style.AppTheme);
         int[] roles = {R.style.TextAppearance_Nightjar_ScreenTitle, R.style.TextAppearance_Nightjar_Title,
                 R.style.TextAppearance_Nightjar_Body, R.style.TextAppearance_Nightjar_Supporting,
-                R.style.TextAppearance_Nightjar_Label, R.style.TextAppearance_Nightjar_Caption,
-                R.style.TextAppearance_Nightjar_Mono};
+                R.style.TextAppearance_Nightjar_Label, R.style.TextAppearance_Nightjar_Caption};
         for (int role : roles) {
             android.content.res.TypedArray a = app.obtainStyledAttributes(role, new int[] {android.R.attr.letterSpacing});
             assertEquals(app.getResources().getResourceEntryName(role), 0f, a.getFloat(0, -1f), 0f);
@@ -233,38 +218,21 @@ public class ThemePaletteTest {
         }
     }
 
-    /** Regression (Bug #1): dark, OLED, and High-Contrast themes never inherit white -notnight drawables on light OS. */
+    /** Regression (Bug #1): dark, OLED, and High-Contrast themes never inherit white -notnight fills on light OS. */
     @Test
     @Config(qualifiers = "notnight")
-    public void darkOledAndHighContrastDrawablesStayDarkUnderLightSystemTheme() {
-        int[] drawables = {R.drawable.bg_search_sky, R.drawable.settings_search_background};
+    public void darkOledAndHighContrastCardsStayDarkUnderLightSystemTheme() {
         Context dark = themed(R.style.DarkTheme);
         Context oled = themed(R.style.OledBlackTheme);
         Context hc = new ContextThemeWrapper(themed(R.style.DarkTheme), R.style.ThemeOverlay_Nightjar_HighContrast);
         for (Context theme : new Context[] {dark, oled, hc}) {
             int onSurface = color(theme, com.google.android.material.R.attr.colorOnSurface);
-            for (int attr : new int[] {R.attr.glassDetailCardFill, R.attr.glassSearchSkyTop,
-                    R.attr.glassSearchSkyBottom, R.attr.glassSettingsSearchFill}) {
-                int c = color(theme, attr);
-                int composited = ColorUtils.compositeColors(c, 0xFF090A0D);
-                assertTrue("dark theme attr stays dark under -notnight: " + Integer.toHexString(c),
-                        ColorUtils.calculateLuminance(composited) < 0.12);
-                assertTrue("white ink readable on dark theme attr",
-                        ColorUtils.calculateContrast(onSurface, composited) >= TEXT);
-            }
-            for (int resId : drawables) {
-                android.graphics.drawable.Drawable d = androidx.appcompat.content.res.AppCompatResources.getDrawable(theme, resId);
-                assertNotNull(d);
-                android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888);
-                android.graphics.Canvas canvas = new android.graphics.Canvas(bmp);
-                canvas.drawColor(0xFF090A0D);
-                d.setBounds(0, 0, 64, 64);
-                d.draw(canvas);
-                int center = bmp.getPixel(32, 32);
-                assertTrue("drawable " + theme.getResources().getResourceEntryName(resId)
-                        + " stays dark under -notnight, got #" + Integer.toHexString(center),
-                        ColorUtils.calculateLuminance(center) < 0.12);
-            }
+            int c = color(theme, R.attr.glassDetailCardFill);
+            int composited = ColorUtils.compositeColors(c, 0xFF090A0D);
+            assertTrue("dark theme attr stays dark under -notnight: " + Integer.toHexString(c),
+                    ColorUtils.calculateLuminance(composited) < 0.12);
+            assertTrue("white ink readable on dark theme attr",
+                    ColorUtils.calculateContrast(onSurface, composited) >= TEXT);
         }
         // Day AppTheme under -notnight still resolves crisp light day fills.
         Context day = themed(R.style.AppTheme);

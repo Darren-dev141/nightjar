@@ -127,7 +127,7 @@ public class MotionTest {
     @Test
     @Config(sdk = {28, 29, 34})
     public void anAnimatorOfAControlThatWasLetGoComesToRest() throws Exception {
-        for (int animator : new int[] {R.animator.press, R.animator.press_still, R.animator.tv_poster_focus, R.animator.tv_poster_focus_static}) {
+        for (int animator : new int[] {R.animator.press, R.animator.press_still}) {
             java.lang.ref.WeakReference<android.view.View> gone = letGo(animator);
             for (int i = 0; i < 40 && gone.get() != null; i++) {
                 System.gc();
@@ -152,40 +152,6 @@ public class MotionTest {
         view.setPressed(true);
         view.setPressed(false);
         return new java.lang.ref.WeakReference<>(view);
-    }
-
-    /** The poster tweens are the spec's: 200 ms to the focus scale, 150 ms back, 70 ms to the press scale; nothing else moves. */
-    @Test
-    public void posterAnimatorsFollowTheMotionSpec() throws Exception {
-        for (String[] spec : new String[][] {{"tv_poster_focus", "1.08"}}) {
-            NodeList items = parse("src/main/res/animator/" + spec[0] + ".xml").getElementsByTagName("item");
-            boolean pressed = false, focused = false, rest = false;
-            for (int i = 0; i < items.getLength(); i++) {
-                Element item = (Element) items.item(i);
-                Element tween = tween(item);
-                java.util.Map<String, String> moves = moves(tween);
-                assertEquals(spec[0], java.util.Set.of("scaleX", "scaleY", "translationZ"), moves.keySet());
-                assertEquals("both ways alike", moves.get("scaleX"), moves.get("scaleY"));
-                if (item.hasAttribute("android:state_pressed")) {
-                    pressed = true;
-                    assertEquals("0.96", moves.get("scaleX"));
-                    assertEquals("70", tween.getAttribute("android:duration"));
-                } else if (item.hasAttribute("android:state_selected")) {
-                    focused = true;
-                    assertEquals(spec[1], moves.get("scaleX"));
-                    assertEquals("200", tween.getAttribute("android:duration"));
-                } else if (!item.hasAttribute("android:state_focused") && !item.hasAttribute("android:state_hovered")) {
-                    rest = true;
-                    assertEquals("1", moves.get("scaleX"));
-                    assertEquals("150", tween.getAttribute("android:duration"));
-                }
-            }
-            assertTrue(spec[0], pressed && focused && rest);
-        }
-        Element still = tween(parse("src/main/res/animator/tv_poster_focus_static.xml"));
-        assertEquals("0", still.getAttribute("android:duration"));
-        assertEquals("the still animator undoes everything the full one moves",
-                java.util.Map.of("scaleX", "1", "scaleY", "1", "translationZ", "0dp"), moves(still));
     }
 
     /** Focus gives a cover its ring and nothing else, and a press pushes it in. */
@@ -254,24 +220,6 @@ public class MotionTest {
                 assertEquals("no press dip either", 1f, card.getScaleX(), 0f);
             }
         }
-    }
-
-    /** The ring fades in 120 ms and out in 90, the glow 160 and 120; with reduced motion neither fades. */
-    @Test
-    public void posterRingAndGlowFadeAsSpecifiedAndNotAtAllWhenReduced() throws Exception {
-        String[][] fades = {{"tv_poster_ring", "120", "90"}, {"tv_poster_ring_hc", "120", "90"},
-                {"tv_focus_glow_fade", "160", "120"}, {"tv_poster_ring_static", "", ""},
-                {"tv_poster_ring_hc_static", "", ""}, {"tv_focus_glow_static", "", ""}};
-        for (String[] fade : fades) {
-            Element selector = parse("src/main/res/drawable/" + fade[0] + ".xml");
-            assertEquals(fade[0], fade[1], selector.getAttribute("android:enterFadeDuration"));
-            assertEquals(fade[0], fade[2], selector.getAttribute("android:exitFadeDuration"));
-        }
-        // The thick high-contrast ring is 4 dp, the normal one 3 dp.
-        assertEquals("3dp", ((Element) parse("src/main/res/drawable/tv_poster_ring_shape.xml")
-                .getElementsByTagName("stroke").item(0)).getAttribute("android:width"));
-        assertEquals("4dp", ((Element) parse("src/main/res/drawable/tv_poster_ring_shape_hc.xml")
-                .getElementsByTagName("stroke").item(0)).getAttribute("android:width"));
     }
 
     public static class Screen extends NightjarActivity {
@@ -367,7 +315,7 @@ public class MotionTest {
                 .putBoolean(AppTheme.HIGH_CONTRAST, true).commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             assertEquals(R.animator.press_still, pressAnimator(controller.get()));
-            assertEquals(R.dimen.nj_hc_focus_ring_width, resolved(controller.get(), R.attr.nightjarCardFocusRingWidth));
+            assertEquals(R.dimen.nj_hc_focus_ring_width, resolved(controller.get(), R.attr.nightjarFocusRingWidth));
         }
     }
 
@@ -378,7 +326,7 @@ public class MotionTest {
                 .putBoolean(AppTheme.HIGH_CONTRAST, true).commit();
         try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
             assertEquals(R.animator.press, pressAnimator(controller.get()));
-            assertEquals(R.dimen.nj_hc_focus_ring_width, resolved(controller.get(), R.attr.nightjarCardFocusRingWidth));
+            assertEquals(R.dimen.nj_hc_focus_ring_width, resolved(controller.get(), R.attr.nightjarFocusRingWidth));
         }
     }
 
@@ -402,26 +350,6 @@ public class MotionTest {
         TypedValue value = new TypedValue();
         assertTrue(context.getTheme().resolveAttribute(attr, value, true));
         return value.resourceId;
-    }
-
-    @Test
-    @Config(qualifiers = "television")
-    public void highContrastThickensThePosterRingAndDropsItsGlow() {
-        PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
-                .putBoolean(AppTheme.HIGH_CONTRAST, true).commit();
-        animatorScale(1f);
-        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
-            assertEquals(R.drawable.tv_poster_ring_hc, resolved(controller.get(), R.attr.nightjarPosterRing));
-            assertEquals(R.drawable.tv_focus_glow_none, resolved(controller.get(), R.attr.nightjarPosterGlow));
-            assertEquals("the zoom stays", R.animator.tv_poster_focus,
-                    resolved(controller.get(), R.attr.nightjarPosterFocusAnimator));
-        }
-        PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
-                .putString(Motion.REDUCE_MOTION, Motion.REDUCE).commit();
-        try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
-            assertEquals(R.drawable.tv_poster_ring_hc_static, resolved(controller.get(), R.attr.nightjarPosterRing));
-            assertEquals(R.animator.tv_poster_focus_static, resolved(controller.get(), R.attr.nightjarPosterFocusAnimator));
-        }
     }
 
     /** AAU-22: system animator duration scale is cached across calls and invalidated synchronously on change. */

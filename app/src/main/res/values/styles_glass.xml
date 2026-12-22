@@ -18,40 +18,6 @@
         <item name="android:fontWeight" tools:targetApi="p">700</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
-    <style name="TextAppearance.Nightjar.Glass.Tab" parent="TextAppearance.Nightjar.Label">
-        <item name="android:textSize">@dimen/nj_type_tab_size</item>
-        <item name="android:lineHeight" tools:targetApi="p">@dimen/nj_type_tab_line</item>
-        <item name="lineHeight">@dimen/nj_type_tab_line</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Glass.Capsule" parent="TextAppearance.Nightjar.Label">
-        <item name="android:textSize">15sp</item>
-        <item name="android:lineHeight" tools:targetApi="p">20sp</item>
-        <item name="lineHeight">20sp</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Glass.Play" parent="TextAppearance.Nightjar.Label">
-        <item name="android:textSize">18sp</item>
-        <item name="android:lineHeight" tools:targetApi="p">24sp</item>
-        <item name="lineHeight">24sp</item>
-        <item name="android:fontFamily">?attr/nightjarFaceBold</item>
-        <item name="fontFamily">?attr/nightjarFaceBold</item>
-        <item name="android:fontWeight" tools:targetApi="p">700</item>
-    </style>
-    <style name="TextAppearance.Nightjar.Glass.Hero" parent="TextAppearance.Nightjar.Label">
-        <item name="android:textSize">39sp</item>
-        <item name="android:lineHeight" tools:targetApi="p">46sp</item>
-        <item name="lineHeight">46sp</item>
-        <item name="android:fontFamily">?attr/nightjarFaceBold</item>
-        <item name="fontFamily">?attr/nightjarFaceBold</item>
-        <item name="android:fontWeight" tools:targetApi="p">700</item>
-        <item name="android:letterSpacing">-0.025</item>
-    </style>
-    <!-- A game's name on the sheet of a phone held upright: the hero's face at the title's size. -->
-    <style name="TextAppearance.Nightjar.Glass.SheetTitle" parent="TextAppearance.Nightjar.Glass.Hero">
-        <item name="android:textSize">@dimen/nj_type_title_size</item>
-        <item name="android:lineHeight" tools:targetApi="p">@dimen/nj_type_title_line</item>
-        <item name="lineHeight">@dimen/nj_type_title_line</item>
-        <item name="android:letterSpacing">-0.015</item>
-    </style>
     <!-- The stage's ruby action and the quiet ones beside it: 52 high. -->
     <style name="Widget.Nightjar.Glass.Play" parent="Widget.Nightjar.Glass.Control.Big">
         <item name="android:paddingStart">23dp</item>

@@ -94,7 +94,7 @@ const OLED: [Color32; COUNT] = {
     p
 };
 
-/// What text over game art sits on (the console's --media-bg, Android's `tv_chip_scrim`), the same
+/// What text over game art sits on (the console's --media-bg, Android's `card_chip_scrim`), the same
 /// in every palette: white on it over a white frame is still 9:1.
 pub const SCRIM: Color32 = t::COLOR_SCRIM;
 

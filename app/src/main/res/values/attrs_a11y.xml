@@ -8,8 +8,6 @@
     <attr name="nightjarFocusRingWidth" format="dimension" />
     <!-- How far that ring's outer edge lies outside a control, as a negative inset. -->
     <attr name="nightjarFocusRingOutset" format="dimension" />
-    <!-- Stroke of the focus ring on cards and grid items. -->
-    <attr name="nightjarCardFocusRingWidth" format="dimension" />
     <!-- Colour of a button's outline at rest: none normally, the rim in high contrast. -->
     <attr name="nightjarButtonRestStroke" format="color|reference" />
     <!-- Filled primary CTA button/FAB colours (Rubylight Ruby in Night/Day, high-contrast AAA pair in HC). -->
@@ -19,16 +17,9 @@
     <attr name="nightjarDangerFill" format="color|reference" />
     <attr name="nightjarDangerBorder" format="color|reference" />
     <attr name="nightjarDangerText" format="color|reference" />
-    <!-- Stroke of an unfocused card. -->
-    <attr name="nightjarCardStrokeWidth" format="dimension" />
     <!-- What a press moves (res/animator): the full and the still version. Focus moves nothing. -->
     <attr name="nightjarPressAnimator" format="reference" />
     <attr name="nightjarPinKeyStyle" format="reference" />
-    <!-- A TV library poster: its focus tween (large and small), its ring and its glow. High contrast thickens the
-         ring and drops the glow; Reduce motion stops the zoom and the fades. -->
-    <attr name="nightjarPosterFocusAnimator" format="reference" />
-    <attr name="nightjarPosterRing" format="reference" />
-    <attr name="nightjarPosterGlow" format="reference" />
     <!-- The interface's three weights: a font resource where Figtree covers the language, else the system face. -->
     <attr name="nightjarFace" format="string|reference" />
     <attr name="nightjarFaceStrong" format="string|reference" />
@@ -87,8 +78,4 @@
     <attr name="glassWarn" format="color" />
     <attr name="glassOffline" format="color" />
     <attr name="glassDetailCardFill" format="color" />
-    <attr name="glassSearchSkyTop" format="color" />
-    <attr name="glassSearchSkyBottom" format="color" />
-    <attr name="glassSettingsSearchFill" format="color" />
-    <attr name="glassSettingsSearchRim" format="color" />
 </resources>

@@ -4,7 +4,6 @@
          next card peeks in. -->
     <dimen name="shelf_card_width">160dp</dimen>
     <dimen name="shelf_host_width">288dp</dimen>
-    <dimen name="hero_height">0dp</dimen>
     <!-- How far TV All games' rows fade out under the heading and at the foot. -->
     <dimen name="all_games_fade">56dp</dimen>
     <dimen name="home_destination_height">48dp</dimen>
