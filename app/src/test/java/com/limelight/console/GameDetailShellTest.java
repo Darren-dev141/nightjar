@@ -464,6 +464,38 @@ public class GameDetailShellTest {
         }
     }
 
+    /** A native library entry has no UUID: what this page saves must still reach a start from the PC's own list. */
+    @Test
+    public void aNativeLibraryGameIsSavedUnderTheUuidThePcsListGivesIt() throws Exception {
+        GameDetailModel model = portal(",\"installed\":true");
+        try (java.io.OutputStream out = com.limelight.utils.CacheHelper.openCacheFileForOutput(
+                context.getCacheDir(), "applist", "tower")) {
+            out.write(("<root status_code=\"200\"><App><AppTitle>Portal</AppTitle><ID>11</ID><UUID>T-PORTAL</UUID></App>"
+                    + "<App><AppTitle>Plain</AppTitle><ID>12</ID></App></root>")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        com.limelight.nativeapi.CachedAppListSource list =
+                new com.limelight.nativeapi.CachedAppListSource(context.getCacheDir());
+        assertEquals("T-PORTAL", list.uuidOf(tower(), model.source.installId));
+        assertEquals("an id the host made up is not a UUID of its list", "", list.uuidOf(tower(), "made-up"));
+
+        ComputerDetails launches = tower();
+        launches.permission = ComputerDetails.PERMISSION_LIST | ComputerDetails.PERMISSION_LAUNCH;
+        ActivityController<Detail> controller = detail();
+        try {
+            Detail page = loaded(controller);
+            page.listedUuid = "T-PORTAL";
+            page.render(model, launches);
+            page.findViewById(R.id.detail_quit_on_leave).performClick();
+            assertTrue(com.limelight.preferences.AppQuitOnLeave.isEnabled(page, "tower", "T-PORTAL", 11));
+            assertTrue(page.findViewById(R.id.detail_profile).performClick());
+            assertEquals("T-PORTAL", shadowOf(page).getNextStartedActivity().getStringExtra("app_stable_id"));
+        } finally {
+            context.getSharedPreferences("AppQuitOnLeave", Context.MODE_PRIVATE).edit().clear().commit();
+            controller.pause().stop().destroy();
+        }
+    }
+
     /**
      * Android 7.1 and older take a next-focus target even when it is gone, and focus then stays put: Down from Favourite
      * must reach the rows under the buttons while Quit game is hidden, and Right must reach Quit game, which stands

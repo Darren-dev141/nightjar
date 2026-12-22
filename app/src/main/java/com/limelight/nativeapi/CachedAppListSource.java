@@ -38,4 +38,20 @@ public final class CachedAppListSource implements ClassicAppSource {
             return null;
         }
     }
+
+    /**
+     * The UUID {@code computer}'s app list gives the game a native library names {@code installId}, or "" without one.
+     * The library keeps a game's settings under that UUID. The install id alone does not tell: the host makes one up
+     * for an app that has no UUID.
+     */
+    public String uuidOf(ComputerDetails computer, String installId) {
+        if (installId == null || installId.isEmpty()) return "";
+        List<NvApp> apps = apps(computer);
+        if (apps != null) {
+            for (NvApp app : apps) {
+                if (installId.equalsIgnoreCase(app.getAppUuid())) return app.getAppUuid();
+            }
+        }
+        return "";
+    }
 }

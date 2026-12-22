@@ -85,6 +85,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     private int heldNow;
     long countdownEnd;
     String stableId;
+    /** The UUID the PC's app list gives {@link #model}'s game, or "": a native library entry does not carry it. */
+    String listedUuid = "";
     /** {@link #model} comes from a finished read of the PC, not from what was saved or a poll's redraw of it. */
     boolean modelLive;
 
@@ -444,12 +446,15 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
                       boolean control, boolean done, boolean live, int starVersion, Boolean starred) {
         GameDetailModel next = GameDetailModel.of(snapshot, hostUuid, OpenPlay.listedAs(snapshot.host(hostUuid), stableId, appId), titleExtra, hostNameExtra, online,
                 nativeHost, control, online ? computer.hasRunningGame() : null);
+        String listed = next.source == null ? ""
+                : new com.limelight.nativeapi.CachedAppListSource(getCacheDir()).uuidOf(computer, next.source.installId);
         runOnUiThread(() -> {
             if (mine != generation || !shown || isFinishing() || isDestroyed()
                     || !HostFeed.samePc(computer, currentHost())) {
                 return;
             }
             model = next;
+            listedUuid = listed;
             modelLive = live;
             if (starred != null && starVersion == favouriteVersion) {
                 favouriteCache = starred;

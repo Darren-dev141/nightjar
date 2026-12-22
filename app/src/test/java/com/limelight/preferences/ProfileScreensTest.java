@@ -98,6 +98,37 @@ public class ProfileScreensTest {
         }
     }
 
+    /** nightjar#404: the game page and the PC's list edit the same values, and both kinds of start read them. */
+    @Test
+    public void aLibraryGamesValuesReplaceTheOnesSavedFromThePcsList() {
+        HostCapabilityCache.save(app, "pc", TestHosts.rubylight());
+        AppStreamSettings.save(app, "pc", "game", 4, HostStreamProfile.deserialize("v2;hdr=true"));
+        // As 8.0.1 left a game saved on its page: under the numeric ID alone.
+        AppStreamSettings.save(app, "pc", null, 5, HostStreamProfile.deserialize("v2;refresh=12000"));
+        for (int id : new int[] {4, 5}) {
+            Intent intent = HostStreamSettings.intentForGame(app, "pc", "Den PC", null, id, "Racer")
+                    .putExtra(HostStreamSettings.EXTRA_APP_STABLE_ID, id == 4 ? "game" : "other");
+            ActivityController<HostStreamSettings> controller =
+                    Robolectric.buildActivity(HostStreamSettings.class, intent).setup();
+            try {
+                HostStreamSettings screen = controller.get();
+                if (id == 4) {
+                    assertEquals(Boolean.TRUE, screen.overrides.hdr);
+                    screen.overrides.hdr = false;
+                } else {
+                    assertEquals(Integer.valueOf(12000), screen.overrides.refreshRateX100);
+                }
+                screen.findViewById(R.id.host_profile_save).performClick();
+            } finally {
+                controller.pause().stop().destroy();
+            }
+        }
+        assertEquals(Boolean.FALSE, AppStreamSettings.load(app, "pc", "game", 4).hdr);
+        assertEquals(Boolean.FALSE, HostStreamProfile.deserialize(
+                AppStreamSettings.raw(app, "pc", "", "game", 4)).hdr);
+        assertEquals(Integer.valueOf(12000), AppStreamSettings.load(app, "pc", "other", 5).refreshRateX100);
+    }
+
     @Test
     public void aProfileEditsOnlyItsOwnValuesOverTheMainSettings() {
         String hotel = StreamProfiles.create(app, "Hotel", HostStreamProfile.deserialize("v2;bitrate=8000"));

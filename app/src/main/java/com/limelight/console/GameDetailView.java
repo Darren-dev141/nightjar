@@ -394,8 +394,11 @@ final class GameDetailView {
                 || activity.isFinishing() || activity.isDestroyed()) return;
         ComputerDetails current = activity.currentHost();
         if (current != null && !HostFeed.samePc(shownComputer, current)) return;
-        HostStreamSettings.showGame(activity, m.hostUuid, m.hostName,
-                m.source != null ? m.source.appUuid : null, m.appId, m.title);
+        if (m.source != null && !android.text.TextUtils.isEmpty(m.source.appUuid)) {
+            HostStreamSettings.showGame(activity, m.hostUuid, m.hostName, m.source.appUuid, m.appId, m.title);
+        } else {
+            HostStreamSettings.showLibraryGame(activity, m.hostUuid, m.hostName, activity.listedUuid, m.appId, m.title);
+        }
     }
 
     HeroStageView heroStage() {
@@ -586,7 +589,9 @@ final class GameDetailView {
         GameDetailModel m = quitOnLeaveGame;
         if (m == null) return;
         boolean enabled = !quitOnLeaveSwitch.isChecked();
-        com.limelight.preferences.AppQuitOnLeave.setEnabled(activity, activity.hostUuid, m.source.appUuid, m.appId, enabled);
+        // Under the UUID too, which a start from the PC's own list looks at.
+        com.limelight.preferences.AppQuitOnLeave.setEnabled(activity, activity.hostUuid,
+                android.text.TextUtils.isEmpty(m.source.appUuid) ? activity.listedUuid : m.source.appUuid, m.appId, enabled);
         renderQuitOnLeave(m, quitOnLeaveComputer);
         quitOnLeave.announceForAccessibility(quitOnLeaveNote.getText());
     }
