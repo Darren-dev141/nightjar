@@ -52,19 +52,19 @@
   <screenshots>
     <screenshot type="default">
       <caption>Resume a game or pick one from your library</caption>
-      <image type="source">https://raw.githubusercontent.com/RamazanKara/nightjar/v8.0.3/docs/assets/readme/desktop-home.webp</image>
+      <image type="source">https://raw.githubusercontent.com/RamazanKara/nightjar/v8.1.0/docs/assets/readme/desktop-home.webp</image>
     </screenshot>
     <screenshot>
       <caption>Change picture, sound and controls during a stream</caption>
-      <image type="source">https://raw.githubusercontent.com/RamazanKara/nightjar/v8.0.3/docs/assets/readme/desktop-center.webp</image>
+      <image type="source">https://raw.githubusercontent.com/RamazanKara/nightjar/v8.1.0/docs/assets/readme/desktop-center.webp</image>
     </screenshot>
     <screenshot>
       <caption>See which PCs are running and wake the others</caption>
-      <image type="source">https://raw.githubusercontent.com/RamazanKara/nightjar/v8.0.3/docs/assets/readme/desktop-pcs.webp</image>
+      <image type="source">https://raw.githubusercontent.com/RamazanKara/nightjar/v8.1.0/docs/assets/readme/desktop-pcs.webp</image>
     </screenshot>
     <screenshot>
       <caption>Settings that apply to every PC, or to one PC or game</caption>
-      <image type="source">https://raw.githubusercontent.com/RamazanKara/nightjar/v8.0.3/docs/assets/readme/desktop-settings.webp</image>
+      <image type="source">https://raw.githubusercontent.com/RamazanKara/nightjar/v8.1.0/docs/assets/readme/desktop-settings.webp</image>
     </screenshot>
   </screenshots>
   <releases>

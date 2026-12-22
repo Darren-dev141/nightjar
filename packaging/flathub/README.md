@@ -46,7 +46,7 @@ A `flathub.json` is not needed: Flathub builds x86_64 and aarch64 by default.
 ## Before the submission
 
 1. **Release** a stable version whose tag contains this folder's metainfo changes. The release scripts add its `<release>` entry with date and link to `protocol/desktop/packaging/linux/io.github.ramazankara.nightjar.metainfo.xml`; add one or two sentences about the release to it before tagging. Stores show the newest entry as the version.
-2. **Check the pictures.** The screenshots point to the tag `v8.0.3`. If the interface changed, point them to a tag with new pictures. The packaged icon is still the amber bird while the app shows the ruby one; decide which it should be, then choose the two `<branding>` colors to match. They are a proposal made for the amber icon.
+2. **Check the pictures.** The screenshots point to the tag `v8.1.0`. If the interface changed, point them to a tag with new pictures. The packaged icon is still the amber bird while the app shows the ruby one; decide which it should be, then choose the two `<branding>` colors to match. They are a proposal made for the amber icon.
 3. **Fork** [flathub/flathub](https://github.com/flathub/flathub/fork) with "Copy the master branch only" unticked, and create a branch from `new-pr`.
 4. **Write** `io.github.ramazankara.nightjar.yml` in it by hand, with the facts in [SOURCE-BUILD.md](SOURCE-BUILD.md).
 5. **Generate** `cargo-sources.json` beside it with [Flathub's generator](SOURCE-BUILD.md#cargo-crates).
@@ -79,7 +79,7 @@ A `flathub.json` is not needed: Flathub builds x86_64 and aarch64 by default.
 git clone https://github.com/flathub/io.github.ramazankara.nightjar
 git clone --depth 1 https://github.com/flatpak/flatpak-builder-tools
 uv run --no-project --with aiohttp --with tomlkit --with PyYAML \
-  python scripts/update_flathub.py v8.0.3 io.github.ramazankara.nightjar \
+  python scripts/update_flathub.py v8.1.0 io.github.ramazankara.nightjar \
   --cargo-generator flatpak-builder-tools/cargo/flatpak-cargo-generator.py
 ```
 
