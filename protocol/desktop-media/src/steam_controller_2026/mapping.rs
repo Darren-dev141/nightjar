@@ -1,6 +1,7 @@
 //! Steam Controller (2026) protocol arrival mapping, SDL button/event synthesis, and HID
 //! hardware probe/lizard-mode helpers.
 
+use nightjar_policy::controller::pad_shortcut::Gate;
 use nightjar_policy::sc26_hid::{
     self, AttributesBuilder, CMD_GET_ATTRIBUTES_VALUES, CMD_GET_DEVICE_INFO,
     CMD_GET_STRING_ATTRIBUTE, FEATURE_REPORT_SIZE, FEATURES_REPORT_ID, STRING_ATTR_BOARD_SERIAL,
@@ -129,6 +130,48 @@ pub(crate) struct Sc26ChordState {
     pub(crate) back_waiting: bool,
     pub(crate) guide: Guide,
     pub(crate) guide_bit: u32,
+    /// Follows Select for the combos that send a keyboard shortcut, as `Pad::shortcut_gate`.
+    pub(crate) shortcut_gate: Option<Gate>,
+}
+
+impl Sc26ChordState {
+    /// `buttons` (Moonlight flags) with what the gate holds back taken out and a tapped Select in.
+    pub(crate) fn visible_buttons(&self, buttons: u32) -> u32 {
+        match &self.shortcut_gate {
+            Some(gate) => {
+                let held = moonlight_buttons_to_sdl_mask(buttons);
+                with_sdl_buttons(buttons, held, gate.visible(held))
+            }
+            None => buttons,
+        }
+    }
+
+    pub(crate) fn tick_shortcuts(&mut self, now_ms: u64) -> bool {
+        self.shortcut_gate
+            .as_mut()
+            .is_some_and(|gate| gate.tick(now_ms))
+    }
+
+    /// The reports go on while the menu or the curtain has the controller: what a combo hid stays
+    /// hidden until it is let go.
+    pub(crate) fn pause_shortcuts(&mut self) {
+        if let Some(gate) = &mut self.shortcut_gate {
+            gate.off(self.prev_live_buttons);
+        }
+    }
+}
+
+/// `buttons` with its mapped buttons changed from `held` to `wanted`, both `1 << SDL_GamepadButton`;
+/// the flags without an SDL button (grip and pad touches) stay.
+pub(crate) fn with_sdl_buttons(buttons: u32, held: u32, wanted: u32) -> u32 {
+    let flags = |mask: u32| {
+        BUTTON_MAP
+            .iter()
+            .enumerate()
+            .filter(|(bit, _)| mask & (1 << bit) != 0)
+            .fold(0, |flags, (_, flag)| flags | flag)
+    };
+    (buttons & !flags(held & !wanted)) | flags(wanted & !held)
 }
 
 fn query_feature_reply(

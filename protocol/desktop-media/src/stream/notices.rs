@@ -325,6 +325,7 @@ impl Streaming {
         match local_controller_action(sc26_action, self.pads_focused()) {
             Some(Action::Quit) => self.exit = Some(Exit::User),
             Some(Action::Menu) => self.guide_menu = true,
+            Some(Action::Shortcut(combo)) => self.send_pad_shortcut(pads, combo),
             _ => {}
         }
         if let Some(notice) = pads.take_sc26_permission_notice() {
