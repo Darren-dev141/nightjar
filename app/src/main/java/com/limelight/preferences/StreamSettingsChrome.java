@@ -27,10 +27,10 @@ import com.limelight.binding.input.touch.TouchMode;
 import com.limelight.binding.video.MediaCodecDecoderRenderer;
 import com.limelight.ui.AppTheme;
 import com.limelight.ui.GlassForm;
-import com.limelight.ui.GlassHost;
-import com.limelight.ui.GlassSurface;
 import com.limelight.ui.NavigationDialogBuilder;
+import com.limelight.ui.PageMetrics;
 import com.limelight.ui.ShellBar;
+import com.limelight.ui.ShellFrame;
 import com.limelight.ui.VideoScaling;
 import com.limelight.utils.ProblemReport;
 import com.limelight.utils.UiHelper;
@@ -47,8 +47,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Moonlit Glass chrome, header/chips layout, preference styling, latency export, and reset
- * helpers for {@link StreamSettings}.
+ * Settings' place in the frame, its head and chips, how its rows look, the export of latencies and the reset, for
+ * {@link StreamSettings}.
  */
 final class StreamSettingsChrome {
     // Kept by a reset: the language is applied by the OS, the others are actions
@@ -57,73 +57,35 @@ final class StreamSettingsChrome {
             "gpu_driver", StreamSettings.COLOR_LUT_KEY, StreamSettings.RESET_VENDOR_KEY_HANGS_KEY);
 
     private final StreamSettings activity;
-    com.limelight.console.PageChrome chrome;
-    /** What a list keeps free under its last row: the phone's tab bar. */
+    /** Under the frame's bar, and under a phone's last row. */
+    private static final int OVER_PAGE_DP = 8, UNDER_LAST_DP = 24;
+    /** What a list keeps free under its last row. */
     int listFoot;
 
     StreamSettingsChrome(StreamSettings activity) {
         this.activity = activity;
     }
 
-    /** The chrome's search takes the place of the bar's menu item; the toolbar only carries the back arrow and a title. */
+    /** The page in the frame: Search opens the search of all settings; the toolbar only carries the back arrow and a title. */
     void setUpGlass() {
-        GlassHost host = activity.findViewById(R.id.glass_host);
-        Context full = activity.fullSizeContext();
-        LayoutInflater.from(full).inflate(R.layout.view_settings_chrome, host, true);
         ShellBar.install(activity, ShellBar.Destination.SETTINGS);
-        View search = activity.findViewById(R.id.settings_search_button);
-        if (search instanceof GlassSurface) ((GlassSurface) search).setPlain(true);
-        search.setBackgroundResource(R.drawable.settings_search_button);
-        View tabs = activity.findViewById(R.id.settings_tabs);
-        if (tabs instanceof GlassSurface) ((GlassSurface) tabs).setPlain(true);
-        search.setOnClickListener(v -> activity.openSearch());
-        GlassForm form = GlassForm.of(activity);
-        if (form == GlassForm.PHONE) {
-            android.content.res.Resources res = full.getResources();
-            View label = activity.findViewById(R.id.settings_search_label);
-            if (label != null) label.setVisibility(View.GONE);
-            search.setPadding(0, 0, 0, 0);
-            ((ViewGroup) search.getParent()).removeView(search);
-            int size = res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height);
-            android.widget.LinearLayout.LayoutParams params = new android.widget.LinearLayout.LayoutParams(size, size);
-            params.setMarginStart(res.getDimensionPixelSize(R.dimen.space_s));
-            ((ViewGroup) activity.findViewById(R.id.settings_bottom_row)).addView(search, params);
-            activity.findViewById(R.id.settings_chrome).setVisibility(View.GONE);
-        }
-        chrome = new com.limelight.console.PageChrome(activity, host, R.id.settings_tabs, R.id.settings_top_row,
-                R.id.settings_bottom_row, R.id.settings_foot_fade, this::layOutUnderChrome);
-        if (form != GlassForm.PHONE) ShellBar.linkTopRow(activity, R.id.settings_search_button);
+        activity.findViewById(R.id.settings_search_button).setOnClickListener(v -> activity.openSearch());
+        ((ShellFrame) activity.findViewById(R.id.glass_host)).setSafeAreaListener(this::layOutInFrame);
     }
 
-    /** The panes take what the chrome and the window leave. The chrome is at full size, the panes may be compact. */
-    private void layOutUnderChrome(int left, int top, int right, int bottom) {
-        android.content.res.Resources res = activity.fullSizeContext().getResources();
-        float density = res.getDisplayMetrics().density;
-        GlassForm form = chrome != null ? chrome.form() : GlassForm.of(activity);
+    /** The panes take what the frame's bars and the window leave. The bars are at full size, the panes may be compact. */
+    private void layOutInFrame(int left, int top, int right, int bottom) {
+        PageMetrics metrics = PageMetrics.of(activity.fullSizeContext());
         View frame = activity.findViewById(R.id.settings_frame);
-        if (form == GlassForm.PHONE) {
-            frame.setPadding(left, top + Math.round(24 * density), right, 0);
-            View bar = activity.findViewById(R.id.settings_bottom_row);
-            int edge = res.getDimensionPixelSize(R.dimen.space_m);
-            bar.setPadding(left + edge, 0, right + edge, bottom + res.getDimensionPixelSize(R.dimen.space_s));
-            listFoot = bottom + res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height) + 3 * edge;
-            View fade = activity.findViewById(R.id.settings_foot_fade);
-            ViewGroup.LayoutParams size = fade.getLayoutParams();
-            size.height = res.getDimensionPixelSize(R.dimen.home_foot_fade) + bottom;
-            fade.setLayoutParams(size);
+        if (metrics.phone()) {
+            frame.setPadding(left, top + metrics.px(OVER_PAGE_DP), right, bottom);
+            listFoot = metrics.px(UNDER_LAST_DP);
         } else {
-            boolean television = form == GlassForm.TELEVISION;
-            int inset = television ? 0 : Math.round(24 * density);
-            int rowTop = television ? top : top + res.getDimensionPixelSize(R.dimen.space_m);
-            activity.findViewById(R.id.settings_top_row).setPaddingRelative(left + inset, rowTop, right + inset, 0);
-            int side = res.getDimensionPixelSize(R.dimen.shell_overscan_horizontal);
-            int vertical = res.getDimensionPixelSize(R.dimen.shell_overscan_vertical);
-            // The group's edge stands under the tabs' edge: the list keeps its gutter, so the frame gives it back.
+            // The rows keep a gutter of their own, so the frame gives it back: their groups start on the page's margin.
             int gutter = activity.getResources().getDimensionPixelSize(R.dimen.screen_gutter);
-            frame.setPaddingRelative(Math.max(0, left + side + inset - gutter),
-                    rowTop + vertical + res.getDimensionPixelSize(R.dimen.glass_capsule) + res.getDimensionPixelSize(R.dimen.space_m),
-                    right + side + inset, 0);
-            listFoot = bottom + vertical + (television ? res.getDimensionPixelSize(R.dimen.space_l) : 0);
+            frame.setPadding(Math.max(0, left + metrics.marginPx() - gutter), top + metrics.px(OVER_PAGE_DP),
+                    Math.max(0, right + metrics.marginPx() - gutter), 0);
+            listFoot = bottom + metrics.px(metrics.margin);
         }
         applyListFoot(activity.listOf(R.id.stream_settings));
         applyListFoot(activity.listOf(R.id.settings_sections));
@@ -132,7 +94,7 @@ final class StreamSettingsChrome {
     private void applyListFoot(ListView list) {
         if (list == null) return;
         // A handheld's rail ends on the screen's edge: nothing floats under it, and every row can fit.
-        GlassForm form = chrome != null ? chrome.form() : GlassForm.of(activity);
+        GlassForm form = GlassForm.of(activity);
         boolean handheldRail = list == activity.listOf(R.id.settings_sections) && form == GlassForm.HANDHELD;
         boolean pane = activity.twoPane && list == activity.listOf(R.id.stream_settings);
         int foot = handheldRail ? activity.getResources().getDimensionPixelSize(R.dimen.space_xs) : contentFoot(pane, form);
@@ -238,8 +200,9 @@ final class StreamSettingsChrome {
         // A top-level page needs no bar at all: its tab names it, and a phone's large title stands in its place.
         activity.toolbar.setVisibility(topLevel ? View.GONE : View.VISIBLE);
         if (!activity.twoPane) {
-            activity.findViewById(R.id.settings_title).setVisibility(
-                    (activity.section == null || SettingsEssentials.showing(activity)) && activity.searchQuery.isEmpty() ? View.VISIBLE : View.GONE);
+            int head = (activity.section == null || SettingsEssentials.showing(activity)) && activity.searchQuery.isEmpty() ? View.VISIBLE : View.GONE;
+            activity.findViewById(R.id.settings_title).setVisibility(head);
+            activity.findViewById(R.id.settings_head).setVisibility(head);
         }
         if (topLevel == (activity.toolbar.getNavigationIcon() == null)) return;
         activity.toolbar.setNavigationIcon(topLevel ? null
@@ -472,9 +435,9 @@ final class StreamSettingsChrome {
     /** Whether the first focus may be taken from this view: nothing holds it, or only the bars do, which the window gave it to. */
     static boolean yieldsFirstFocus(Activity activity, View owner) {
         if (owner == null) return true;
-        for (int id : new int[] {R.id.settings_toolbar, R.id.settings_chrome}) {
+        for (int id : new int[] {R.id.settings_toolbar, R.id.settings_search_button, R.id.shell_top, R.id.shell_bottom}) {
             View bar = activity.findViewById(id);
-            if (bar instanceof ViewGroup && isWithin((ViewGroup) bar, owner)) return true;
+            if (bar == owner || bar instanceof ViewGroup && isWithin((ViewGroup) bar, owner)) return true;
         }
         return false;
     }
@@ -503,7 +466,7 @@ final class StreamSettingsChrome {
         list.setSelector(R.drawable.settings_row_focus);
         // The selector's inset puts rows on their group's edge; under the last one, what the chrome keeps.
         StreamSettings settings = (StreamSettings) activity;
-        GlassForm form = settings.ui.chrome != null ? settings.ui.chrome.form() : GlassForm.of(activity);
+        GlassForm form = GlassForm.of(activity);
         int foot = settings.ui.listFoot > 0 ? settings.ui.contentFoot(contentPane && settings.twoPane, form) : 0;
         list.setPadding(0, 0, 0, foot > 0 ? foot : view.getResources().getDimensionPixelSize(R.dimen.grid_padding_bottom));
         list.setClipToPadding(false);

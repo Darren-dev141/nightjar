@@ -76,4 +76,7 @@
     <string name="console_pc_off_body">Перевірте, чи ПК не в режимі сну, чи підключений до мережі й чи працює програма для трансляції.</string>
     <string name="console_pc_off_title">ПК недоступний</string>
     <string name="console_host_cached_games">Збережених ігор: %1$d</string>
+    <string name="console_running_on">Запущено на %1$s</string>
+    <string name="console_suspended_on">Призупинено на %1$s</string>
+    <string name="console_played_time">%1$s у грі</string>
 </resources>

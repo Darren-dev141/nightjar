@@ -70,4 +70,7 @@
     <string name="console_pc_off_body">Bilgisayarın uyku modunda olmadığını, ağa bağlı olduğunu ve yayın uygulamasının çalıştığını kontrol edin.</string>
     <string name="console_pc_off_title">Bilgisayara ulaşılamıyor</string>
     <string name="console_host_cached_games">Kayıtlı oyunlar: %1$d</string>
+    <string name="console_running_on">%1$s üzerinde çalışıyor</string>
+    <string name="console_suspended_on">%1$s üzerinde duraklatıldı</string>
+    <string name="console_played_time">%1$s oynandı</string>
 </resources>

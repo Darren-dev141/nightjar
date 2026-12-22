@@ -1,0 +1,145 @@
+package com.limelight.console;
+
+import android.app.Activity;
+import android.graphics.Rect;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.limelight.R;
+import com.limelight.ui.GlassForm;
+import com.limelight.ui.PageHead;
+import com.limelight.ui.PageMetrics;
+import com.limelight.ui.SearchField;
+import com.limelight.ui.ShellFrame;
+
+/**
+ * Places All games in the frame. A TV's head stands still and its rows end under it; elsewhere the head is the first thing on the page
+ * and scrolls away under the bar. While searching, the field has the head's place. As many covers stand in a row as on Home's grid.
+ */
+final class AllGamesFrame {
+    /** Under the frame's bar, and between the head and the covers, whose own inset comes on top. */
+    private static final int OVER_HEAD_DP = 8, UNDER_HEAD_DP = 8;
+    private static final int HINTS_BOTTOM_DP = 18, HINTS_ROOM_DP = 48, UNDER_LAST_DP = 16;
+
+    private final Activity activity;
+    private final PageMetrics metrics;
+    private final ShellFrame frame;
+    private final PageHead head;
+    private final RecyclerView list;
+    private final GridLayoutManager grid;
+    private final ShelfAdapter adapter;
+    private final ShelfAdapter.Env env;
+    private final TextView empty, hints;
+    private final boolean television;
+    private SearchField search;
+    private int left, top, right, bottom;
+    private int fittedWidth;
+
+    AllGamesFrame(Activity activity, RecyclerView list, GridLayoutManager grid, ShelfAdapter adapter, ShelfAdapter.Env env) {
+        this.activity = activity;
+        this.list = list;
+        this.grid = grid;
+        this.adapter = adapter;
+        this.env = env;
+        metrics = PageMetrics.of(activity);
+        television = metrics.form == GlassForm.TELEVISION;
+        frame = activity.findViewById(R.id.glass_host);
+        head = activity.findViewById(R.id.all_games_header);
+        empty = activity.findViewById(R.id.all_games_empty);
+        hints = activity.findViewById(R.id.all_games_hints);
+        list.setVerticalFadingEdgeEnabled(television);
+        list.setFadingEdgeLength(metrics.px(16));
+        list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            // The page lets focus rings out; a TV's rows and a search's end at the list's own top.
+            list.setClipBounds(television || searching() ? new Rect(0, 0, r - l, b - t) : null);
+            if (r - l != or - ol) list.post(this::fitColumns);
+            follow();
+        });
+        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override public void onScrolled(RecyclerView view, int dx, int dy) {
+                follow();
+            }
+        });
+        head.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b != ob) head.post(this::place);
+        });
+    }
+
+    /** The frame reports its safe area at once, and that needs the search in its place. */
+    void install(SearchField search) {
+        this.search = search;
+        search.setOnMoved(this::place);
+        frame.setSafeAreaListener((left, top, right, bottom) -> {
+            this.left = left;
+            this.top = top;
+            this.right = right;
+            this.bottom = bottom;
+            search.place(left, top, right);
+            head.place(left, right);
+            ((ViewGroup.MarginLayoutParams) activity.findViewById(R.id.all_games_loading).getLayoutParams()).topMargin = frame.windowTop();
+            hints.setPadding(left + metrics.marginPx(), 0, right + metrics.marginPx(), bottom + metrics.px(HINTS_BOTTOM_DP));
+            place();
+        });
+    }
+
+    private boolean searching() {
+        return search != null && search.isOpen();
+    }
+
+    /** The head, or the field that has its place, then the covers. */
+    void place() {
+        boolean searching = searching();
+        head.setVisibility(searching ? View.INVISIBLE : View.VISIBLE);
+        FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) head.getLayoutParams();
+        int over = top + metrics.px(OVER_HEAD_DP);
+        if (at.topMargin != over) {
+            at.topMargin = over;
+            head.setLayoutParams(at);
+        }
+        int from = (searching ? search.foot() : over + head.getHeight()) + metrics.px(UNDER_HEAD_DP);
+        boolean fixed = television || searching;
+        FrameLayout.LayoutParams rows = (FrameLayout.LayoutParams) list.getLayoutParams();
+        int listTop = fixed ? from : 0;
+        if (rows.topMargin != listTop) {
+            rows.topMargin = listTop;
+            list.setLayoutParams(rows);
+        }
+        int side = metrics.marginPx() - activity.getResources().getDimensionPixelSize(R.dimen.cover_inset);
+        list.setPadding(left + side, fixed ? 0 : from, right + side, bottom + metrics.px(television ? HINTS_ROOM_DP : UNDER_LAST_DP));
+        empty.setPadding(left + metrics.marginPx(), from + metrics.px(UNDER_HEAD_DP), right + metrics.marginPx(), 0);
+        fitColumns();
+        follow();
+    }
+
+    /** The head and a phone's top row leave with the covers, and the canvas comes up behind the bar. */
+    private void follow() {
+        if (television || searching()) {
+            head.setTranslationY(0f);
+            frame.setScroll(0);
+            return;
+        }
+        View first = grid.findViewByPosition(0);
+        int away = list.getChildCount() == 0 ? 0 : first == null ? Integer.MAX_VALUE
+                : Math.max(0, list.getPaddingTop() - grid.getDecoratedTop(first)
+                        + ((ViewGroup.MarginLayoutParams) first.getLayoutParams()).topMargin);
+        head.setTranslationY(-Math.min(away, head.getBottom()));
+        frame.setScroll(away);
+    }
+
+    private void fitColumns() {
+        int width = list.getWidth() - list.getPaddingLeft() - list.getPaddingRight();
+        if (list.getWidth() <= 0 || width == fittedWidth) return;
+        fittedWidth = width;
+        int inset = activity.getResources().getDimensionPixelSize(R.dimen.cover_inset);
+        int columns = HomeFocusManager.columnsFor(width, metrics.px(metrics.cover) + 2 * inset);
+        env.cardWidthPx = width / columns;
+        env.coverHeightPx = ShelfAdapter.coverHeight(activity, television, env.cardWidthPx);
+        grid.setSpanCount(columns);
+        adapter.notifyDataSetChanged();
+    }
+}

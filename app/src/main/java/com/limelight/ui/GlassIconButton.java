@@ -20,6 +20,8 @@ public class GlassIconButton extends AppCompatImageButton {
 
     public GlassIconButton(Context context, AttributeSet attrs) {
         super(context, attrs);
+        // Its own fill and ring are all it draws behind its icon, whatever the theme gives an image button.
+        setBackground(null);
         focusRing = new FocusRing(context);
         hover = MaterialColors.getColor(context, R.attr.glassHover, 0);
         press = MaterialColors.getColor(context, R.attr.glassPress, 0);

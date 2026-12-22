@@ -76,4 +76,7 @@
     <string name="console_pc_off_body">Sprawdź, czy komputer jest wybudzony i połączony z siecią oraz czy działa na nim aplikacja do strumieniowania.</string>
     <string name="console_pc_off_title">Komputer niedostępny</string>
     <string name="console_host_cached_games">Zapisane gry: %1$d</string>
+    <string name="console_running_on">Działa na: %1$s</string>
+    <string name="console_suspended_on">Wstrzymana na: %1$s</string>
+    <string name="console_played_time">%1$s gry</string>
 </resources>

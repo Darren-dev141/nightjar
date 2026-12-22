@@ -24,7 +24,7 @@ public class GlassButton extends MaterialButton {
     private static final int DISABLED_INK = 102;
 
     private final Motion.Feedback feedback = new Motion.Feedback();
-    private final boolean moon;
+    private boolean moon;
     private final boolean link;
     private final FocusRing focusRing;
     private final float pressScale;
@@ -34,6 +34,7 @@ public class GlassButton extends MaterialButton {
     private final GradientDrawable shape = new GradientDrawable();
     private final boolean constructed;
 
+    private final int quietInk;
     private boolean danger;
     private int restInk;
 
@@ -45,7 +46,8 @@ public class GlassButton extends MaterialButton {
         a.recycle();
         Resources res = context.getResources();
         shape.setCornerRadius(res.getDimension(R.dimen.nj_radius_control));
-        restInk = moon ? MaterialColors.getColor(context, R.attr.nightjarFilledCtaText, Color.WHITE) : getCurrentTextColor();
+        quietInk = moon ? MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.WHITE) : getCurrentTextColor();
+        restInk = moon ? MaterialColors.getColor(context, R.attr.nightjarFilledCtaText, Color.WHITE) : quietInk;
         hover = MaterialColors.getColor(context, R.attr.glassHover, 0);
         press = MaterialColors.getColor(context, R.attr.glassPress, 0);
         rimWidth = AppTheme.isHighContrast(context) ? res.getDimensionPixelSize(R.dimen.nj_glass_chrome_solid_rim_width) : 0;
@@ -87,6 +89,14 @@ public class GlassButton extends MaterialButton {
         setTextColor(ink);
         setIconTint(ColorStateList.valueOf(ink));
         invalidate();
+    }
+
+    /** The page's one ruby is the action that helps most now, which can be another button than before. */
+    public void setMoon(boolean moon) {
+        if (this.moon == moon) return;
+        this.moon = moon;
+        restInk = moon ? color(R.attr.nightjarFilledCtaText) : quietInk;
+        applyLook();
     }
 
     /** Quit game, Delete, Unpair: danger ink on the soft danger fill. */

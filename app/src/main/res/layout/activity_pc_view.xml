@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PCs: the stage, the list over it, and the glass chrome on top. The first child of a GlassHost is what the glass floats
-     over. PcView places the tabs for the form factor and the list under the chrome (PageChrome). -->
-<com.limelight.ui.GlassHost xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+<!-- PCs in the frame: the title with Add PC, and the list under them (PcViewChrome gives both their place). -->
+<com.limelight.ui.ShellFrame xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/glass_host" android:layout_width="match_parent" android:layout_height="match_parent">
     <FrameLayout android:id="@+id/pc_content" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false" android:clipToPadding="false">
@@ -68,22 +67,17 @@
                 </ScrollView>
             </FrameLayout>
         </com.limelight.ui.ContentFrame>
-        <View android:id="@+id/pc_foot_fade" android:layout_width="match_parent" android:layout_height="@dimen/home_foot_fade"
-            android:layout_gravity="bottom" android:importantForAccessibility="no" />
-    </FrameLayout>
-    <!-- The top chrome. The screen's name is the large title on a phone and the selected tab on a TV, whose title follows the
-         focused PC; PcView still configures the hidden toolbar and the window title names the page for screen readers. -->
+    <!-- The page's head. PcView still configures the hidden toolbar; the window title names the page for screen readers. -->
     <LinearLayout android:id="@+id/pc_chrome" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
         android:clipToPadding="false" android:clipChildren="false"
-        android:paddingStart="@dimen/shell_overscan_horizontal" android:paddingEnd="@dimen/shell_overscan_horizontal"
-        android:paddingTop="@dimen/shell_overscan_vertical" android:paddingBottom="@dimen/shell_overscan_vertical">
+        android:paddingBottom="@dimen/shell_overscan_vertical">
         <include android:id="@+id/home_toolbar" layout="@layout/view_top_app_bar" android:visibility="gone" />
         <LinearLayout android:id="@+id/pc_top_row" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
             <TextView android:id="@+id/pc_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                 android:text="@string/library_computers" android:maxLines="1" android:ellipsize="end"
-                android:textAppearance="@style/TextAppearance.Nightjar.Glass.PcsTitle" android:lineHeight="42sp" android:fontFamily="?attr/nightjarFaceStrong" android:letterSpacing="-0.02"
-                android:textColor="?attr/colorOnSurface" />
+                android:textAppearance="@style/TextAppearance.Nightjar.PageTitle" android:textColor="?attr/colorOnSurface"
+                android:accessibilityHeading="true" />
             <com.limelight.ui.GlassSurface android:id="@+id/manuallyAddPc" android:layout_width="wrap_content" android:layout_height="@dimen/glass_capsule"
                 android:minWidth="@dimen/glass_capsule"
                 android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
@@ -96,23 +90,12 @@
                     android:drawableTint="?attr/colorOnSurface" android:importantForAccessibility="no" />
             </com.limelight.ui.GlassSurface>
         </LinearLayout>
-        <!-- A handheld and a TV: the PC with the selection, and what the keys do on it. -->
-        <TextView android:id="@+id/pc_focus_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:maxLines="1" android:ellipsize="end" android:visibility="gone"
-            android:fontFamily="?attr/nightjarFaceStrong" android:letterSpacing="-0.02" android:textColor="?attr/colorOnSurface"
-            android:importantForAccessibility="no" />
+        <!-- What the keys do on the selected PC; it moves to the page's foot. -->
         <TextView android:id="@+id/pc_options_hint" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:gravity="center" android:paddingTop="4dp" android:paddingBottom="4dp"
             android:maxLines="1" android:importantForAccessibility="no"
             android:textAppearance="@style/TextAppearance.Nightjar.Glass.Hint" android:textColor="?attr/colorOnSurface"
             android:visibility="gone" />
     </LinearLayout>
-    <LinearLayout android:id="@+id/pc_bottom_row" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_gravity="bottom" android:orientation="horizontal" android:gravity="center_vertical"
-        android:clipChildren="false" android:clipToPadding="false">
-        <com.limelight.ui.GlassSurface android:id="@+id/pc_tabs" android:layout_width="0dp" android:layout_height="@dimen/nj_size_tab_bar_height"
-            android:layout_weight="1" android:nextFocusDown="@id/fragmentView">
-            <include layout="@layout/view_shell_bar" android:layout_width="match_parent" android:layout_height="match_parent" />
-        </com.limelight.ui.GlassSurface>
-    </LinearLayout>
-</com.limelight.ui.GlassHost>
+    </FrameLayout>
+</com.limelight.ui.ShellFrame>

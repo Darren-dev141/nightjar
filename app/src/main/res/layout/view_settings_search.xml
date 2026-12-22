@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Opens the search of all settings, over the list of sections on a wide screen; a phone has an icon beside the page's title. -->
+<com.limelight.ui.GlassSurface xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/settings_search_button" android:layout_width="match_parent" android:layout_height="@dimen/touch_target"
+    android:layout_marginStart="@dimen/screen_gutter" android:layout_marginEnd="@dimen/screen_gutter" android:layout_marginBottom="@dimen/space_s"
+    android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
+    android:contentDescription="@string/settings_search_hint">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
+        android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="16dp">
+        <ImageView android:layout_width="21dp" android:layout_height="21dp" android:src="@drawable/ic_glass_search"
+            app:tint="?attr/colorOnSurfaceVariant" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/settings_search_label" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="11dp" android:maxLines="1" android:ellipsize="end" android:text="@string/settings_search_hint"
+            android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurfaceVariant" />
+    </LinearLayout>
+</com.limelight.ui.GlassSurface>

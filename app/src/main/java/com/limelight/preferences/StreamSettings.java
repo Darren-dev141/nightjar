@@ -449,8 +449,6 @@ public class StreamSettings extends NightjarActivity {
         toolbar = TopAppBar.configure(this, R.id.settings_toolbar, getString(R.string.settings), 0);
         TopAppBar.setUpNavigation(toolbar, R.id.settings_back, v -> nav.navigateBack());
         ui.setUpGlass();
-        // Search sits at the end of the tab row: Right from the last tab reaches it, also where the bar ends in a wall (TV).
-        findViewById(R.id.shell_settings).setNextFocusRightId(R.id.settings_search_button);
         contextLabel = findViewById(R.id.settings_context);
         searchView = findViewById(R.id.settings_search);
         nav.bindSearchView(searchView);

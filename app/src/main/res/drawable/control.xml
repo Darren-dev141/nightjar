@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A square of the control fill behind an icon or a small picture. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"><corners android:radius="@dimen/nj_radius_control" /><solid android:color="?attr/glassControlFill" /></shape>
