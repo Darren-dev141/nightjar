@@ -542,6 +542,7 @@ public class ComputerManagerService extends Service {
         AppQuitOnLeave.forget(this, computer.uuid);
         AppStreamSettings.forget(this, computer.uuid);
         AutoBitrateChoice.forget(this, computer.uuid);
+        getSharedPreferences("AdaptiveQuality", Context.MODE_PRIVATE).edit().remove(computer.uuid).apply();
         getSharedPreferences(AppView.HIDDEN_APPS_PREF_FILENAME, Context.MODE_PRIVATE).edit()
                 .remove(computer.uuid).remove(HiddenStore.Preferences.idsKey(computer.uuid)).apply();
         FrontendExportStore.forgetHost(this, computer.uuid);

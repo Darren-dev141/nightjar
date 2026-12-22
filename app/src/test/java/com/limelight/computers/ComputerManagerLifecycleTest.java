@@ -171,7 +171,8 @@ public class ComputerManagerLifecycleTest {
         ComputerManagerService service = controller.get();
         ComputerDetails computer = new ComputerDetails();
         computer.uuid = "removed-host";
-        String[] files = {"HostStreamProfiles", "HostDisplayChoices", "AdaptiveBitrate", "PyroWaveBitrate"};
+        String[] files = {"HostStreamProfiles", "HostDisplayChoices", "AdaptiveBitrate", "PyroWaveBitrate",
+                "AdaptiveQuality"};
         try {
             for (String file : files) {
                 service.getSharedPreferences(file, 0).edit()
