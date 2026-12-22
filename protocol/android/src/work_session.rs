@@ -8558,7 +8558,7 @@ mod tests {
             let raw_std = transport.receive().expect("rwbn kind 5 fallback");
             assert_eq!(&raw_std[..4], b"RWBN");
             assert_eq!(raw_std[5], 5);
-            let _ = transport
+            let streams = transport
                 .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
                     let verified = srv.receive(&tok, generation, raw)?;
                     let (streams, reply) = verified.video([0x41; 16], &[track], &[], None)?;
@@ -8568,7 +8568,18 @@ mod tests {
                     Ok(streams)
                 })
                 .expect("accept standard kind 5 fallback");
-            let _ = transport.receive();
+            // An IDR from the active lease can already be in flight when the
+            // client requests a keyframe. The host ends the connection on refusal.
+            let frame =
+                build_encrypted_rwvd_idr(generation, window_id, incarnation, &streams[0].key, 1, 1);
+            transport.send(&frame).unwrap();
+            let renewal = transport.receive().expect("keyframe replacement");
+            assert_eq!(renewal[5], 5);
+            let refused = transport.respond(|srv, raw, _send| -> Result<(), WorkChannelError> {
+                srv.receive(&tok, generation, raw)?;
+                Err(WorkChannelError::Denied)
+            });
+            assert!(refused.is_err());
         });
 
         let opened =
@@ -8601,6 +8612,17 @@ mod tests {
         let snap = surface_snapshot(opened.handle).unwrap();
         assert!(snap.video_live);
         assert!(!snap.video_workspace);
+
+        let renewal = control_channel(opened.handle, r#"{"op":"request_keyframe"}"#).unwrap();
+        assert!(renewal.video_live && renewal.pending_video);
+        poll_until(opened.handle, "video");
+        assert!(peek_video_frame(opened.handle).unwrap().unwrap().idr);
+        let refused = poll_until(opened.handle, "refused");
+        assert_eq!(refused.service.as_deref(), Some("video"));
+        assert!(!refused.negotiation_pending);
+        poll_until(opened.handle, "connection_lost");
+        assert!(!surface_snapshot(opened.handle).unwrap().video_live);
+        assert!(peek_video_frame(opened.handle).unwrap().is_none());
 
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
         fixture.stop();
