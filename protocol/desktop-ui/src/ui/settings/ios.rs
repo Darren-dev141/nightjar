@@ -31,6 +31,9 @@ const HIDDEN: &[&str] = &[
     "dual_screen",
     "second_screen_width",
     "wake_relay",
+    // App: a backup's restore needs Nightjar to close by itself, which an iPhone app may not.
+    "backup_and_sync",
+    "backup_restore",
     // App: desktop window/tray/autostart/self-update controls.
     "check_updates_now",
     "check_updates",

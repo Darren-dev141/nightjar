@@ -6,6 +6,7 @@
 
 use super::*;
 
+pub(crate) mod backup;
 mod command;
 mod control;
 mod control_center;

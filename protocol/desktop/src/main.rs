@@ -152,6 +152,8 @@ struct App {
             Result<nightjar_core::hosts::moonlight::MoonlightSettings, from_moonlight::Problem>,
         >,
     >,
+    /// A backup being saved or restored (`app::backup`).
+    backup: app::backup::BackupStep,
     /// Where Export latency CSV saves the last stream's measurements, being chosen.
     latency_csv_file: Option<sdl::FileChoice>,
     /// Active `.cube` file picker request for importing a 3D LUT into `(kind, display_id, display_name)`.
@@ -721,6 +723,16 @@ fn main() {
         Ok(dir) => crash_dump::install(&dir),
         Err(e) => eprintln!("nightjar: crash dumps off: no logs folder: {e}"),
     }
+    // A restore waits for a start with nothing open yet. A second screen reads the first's files.
+    if !second_screen::this_process()
+        && let Ok(dir) = config::config_dir()
+    {
+        match config::backup::apply_pending(&dir) {
+            Ok(true) => eprintln!("nightjar: the backup is restored"),
+            Ok(false) => {}
+            Err(e) => eprintln!("nightjar: restoring the backup failed: {e}"),
+        }
+    }
     let error_box = cli::shows_error_box(launch.as_ref());
     if let Err(e) = run(
         launch,
@@ -1220,6 +1232,7 @@ fn init_app_inner(
         moonlight_file: None,
         moonlight_read: None,
         latency_csv_file: None,
+        backup: Default::default(),
         color_lut_file: None,
         folder_pick: None,
         network_query: None,

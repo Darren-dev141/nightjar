@@ -1154,6 +1154,7 @@ impl App {
                 self.launch_ready(host, app, resume, kind);
             }
         }
+        state_changed |= self.backup_step();
         if let Some((export, receiver)) = &self.shortcut_file
             && let Ok(result) = receiver.try_recv()
         {

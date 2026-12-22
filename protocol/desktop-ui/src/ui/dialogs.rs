@@ -481,6 +481,7 @@ impl Launcher {
         } else if !matches!(dialog, Dialog::ConnectFailed { .. }) {
             let _ = self.draw_host_dialog(ctx, view, commands, &mut dialog, &mut flow)
                 || self.draw_pair_dialog(ctx, view, commands, &mut dialog, &mut flow)
+                || self.draw_backup_dialog(ctx, commands, &mut dialog, &mut flow)
                 || self.draw_session_dialog(ctx, view, commands, &mut dialog, &mut flow);
         }
         self.dialog = dialog;
@@ -559,6 +560,8 @@ impl Launcher {
             Dialog::ConfirmStreamReset => Some(settings::STREAM_RESET_LINK),
             Dialog::ConfirmPreset(preset) => Some(settings::preset_key(preset)),
             Dialog::ColorLut => Some(settings::COLOR_LUT_LINK),
+            Dialog::BackupSave { .. } => Some("backup_and_sync"),
+            Dialog::BackupOpen { .. } | Dialog::BackupReview { .. } => Some("backup_restore"),
             Dialog::NetworkTest { calibrate, .. } => Some(if calibrate {
                 settings::PACE_TEST_LINK
             } else {
@@ -1040,6 +1043,7 @@ impl Launcher {
     }
 }
 
+mod backup_dialogs;
 mod host_dialogs;
 mod menus;
 mod pair_dialogs;

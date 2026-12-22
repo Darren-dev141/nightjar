@@ -615,6 +615,11 @@ impl App {
                 #[cfg(any(target_os = "ios", target_os = "tvos"))]
                 drop(dir);
             }
+            command @ (Command::Backup
+            | Command::SaveBackup { .. }
+            | Command::ChooseBackup
+            | Command::OpenBackup { .. }
+            | Command::RestoreBackup { .. }) => self.backup_command(command),
             Command::OpenLogs => {
                 if let Err(e) = logfile::open_folder() {
                     self.launcher

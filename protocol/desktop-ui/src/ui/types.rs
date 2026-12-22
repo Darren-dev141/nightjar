@@ -196,6 +196,23 @@ pub enum Command {
     ExportShortcuts,
     /// Show the folder a saved clip went to in the file manager.
     ShowFolder(std::path::PathBuf),
+    /// Settings → App → Save a backup: asks for a password first.
+    Backup,
+    /// Save the backup under this password, where the system's file dialog says.
+    SaveBackup {
+        password: String,
+        pairings: bool,
+    },
+    /// Settings → App → Restore a backup: the system's file dialog finds it.
+    ChooseBackup,
+    /// Open the chosen backup with this password.
+    OpenBackup {
+        password: String,
+    },
+    /// Restore the opened backup and close Nightjar, which takes it over when it opens again.
+    RestoreBackup {
+        pairings: bool,
+    },
     /// Show the folder with Nightjar's log files in the file manager.
     OpenLogs,
     /// Settings → App → Check for updates now: GitHub's latest release, asked once, now.
@@ -483,6 +500,23 @@ pub enum Dialog {
     },
     /// Settings' Presets: this preset replaces the stream settings it sets, once confirmed.
     ConfirmPreset(nightjar_policy::presets::Preset),
+    /// The password for a new backup, and whether the pairings go along.
+    BackupSave {
+        password: String,
+        pairings: bool,
+        error: Option<String>,
+    },
+    /// The password of the backup to restore.
+    BackupOpen {
+        password: String,
+        error: Option<String>,
+    },
+    /// What the opened backup holds, before it replaces what is here.
+    BackupReview {
+        pcs: usize,
+        has_pairings: bool,
+        pairings: bool,
+    },
     /// Restore the main streaming profile without changing navigation or any PC/game overrides.
     ConfirmStreamReset,
     Otp {

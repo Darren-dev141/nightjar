@@ -153,7 +153,7 @@ fn read_hotkeys(path: &Path) -> Result<Option<HotkeysFile>, String> {
 
 /// Copies `path` to `<path>.<suffix>` (`.<suffix>.2` and on beside earlier, different copies),
 /// unless a copy already holds the same bytes.
-fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
+pub(super) fn back_up(path: &Path, suffix: &str) -> std::io::Result<()> {
     let bytes = std::fs::read(path)?;
     let name = path
         .file_name()

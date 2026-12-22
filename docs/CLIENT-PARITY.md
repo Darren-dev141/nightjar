@@ -64,7 +64,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Update check | Yes | Yes | Partial | Android outside Google Play, automatically or with **Check for updates now**; Windows, the AppImage and the Mac app likewise: automatically at most once every 12 hours with **Check for updates automatically**, and on request with **Check for updates now**. deb, rpm and Flatpak update through their package manager. |
 | One-click update | Yes | Yes | Partial | Android outside Google Play; the installed Windows copy runs the new setup with its progress window and restarts, the AppImage replaces its file and restarts. Size and SHA-256 are checked first. A portable Windows copy keeps the link to the release page; deb, rpm and Flatpak update through their package manager. |
 | Problem reports and crash records | Yes | Yes | Yes | Redacted problem-report export on both; the desktop also writes redacted logs to its logs folder, and on Windows a minidump for each crash. |
-| Backup and restore settings and PCs | No | No | No | No backup export on either client yet. On the desktop, copy the settings folder by hand to back up or move settings and paired PCs: `%APPDATA%\Nightjar\config` on Windows, `~/.config/nightjar` on Linux, `~/Library/Application Support/Nightjar` on macOS. |
+| Backup and restore settings and PCs | Yes | Yes | Yes | One file, encrypted with a password; the pairings only if you include them. Android and the desktop each read only their own backups, since their settings differ. Android also keeps backups in a folder you choose and sends them through a PC ([Backup and sync](settings.md)). |
 
 ## Picture
 

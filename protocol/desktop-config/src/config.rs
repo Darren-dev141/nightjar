@@ -3,6 +3,7 @@
 //! (`%APPDATA%\Nightjar` on Windows, `~/.config/nightjar` on Linux).
 
 mod art;
+pub mod backup;
 mod defaults_gen;
 mod enums;
 mod host;

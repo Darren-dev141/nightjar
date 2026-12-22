@@ -1247,6 +1247,38 @@ pub(super) fn draw_controls_sections(
                 button
             },
         );
+        rows.action("backup_and_sync");
+        setting_row(
+            ui,
+            s,
+            rows,
+            &[],
+            "Save a backup",
+            "Settings, PCs, profiles and shortcuts in one file, protected by a password.",
+            |ui, _| {
+                let button = quiet_button(ui, "Save backup");
+                if button.clicked() {
+                    commands.push(Command::Backup);
+                }
+                button
+            },
+        );
+        rows.action("backup_restore");
+        setting_row(
+            ui,
+            s,
+            rows,
+            &[],
+            "Restore a backup",
+            "Bring back a backup of Nightjar for Windows, Linux or Mac.",
+            |ui, _| {
+                let button = quiet_button(ui, "Choose file");
+                if button.clicked() {
+                    commands.push(Command::ChooseBackup);
+                }
+                button
+            },
+        );
         if self_updates {
             setting_row(
                 ui,
