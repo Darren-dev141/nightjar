@@ -27,9 +27,9 @@ pub use meta::{
 };
 pub use pairing::{
     PAIRING_WATCH_INTERVAL_MS, PairFailureKind, PairFailureState, PairingWatchCommand,
-    PairingWatchFinish, PairingWatchTracker, UnpairFailureKind, already_paired,
+    PairingWatchFinish, PairingWatchTracker, PcReason, UnpairFailureKind, already_paired,
     classify_pairing_failure, classify_pairing_http_refusal, classify_unpair,
-    pairing_refused_status, strip_bidi_controls,
+    pairing_refused_status, pc_pairing_reason, strip_bidi_controls,
 };
 pub use poll::{
     APPLIST_POLL_PERIOD_MS, APPLIST_RETRY_PERIOD_MS, CandidateSlot, EMPTY_APPLIST_THRESHOLD,

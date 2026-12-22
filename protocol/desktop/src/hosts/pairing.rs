@@ -235,7 +235,10 @@ impl Hosts {
             let result = nightjar_core::hosts::pairing::execute_pair_for_entry(
                 &client, &secret, &entry, false,
             )
-            .map_err(format_pair_failure)
+            .map_err(|kind| {
+                let advice = format_pair_failure(kind);
+                pair_failure_text(&advice, kind, client.take_pairing_refusal())
+            })
             .and_then(|der| {
                 if entry.shared.server_certificate.is_some()
                     && entry.server_certificate_der().as_ref() != Some(&der)

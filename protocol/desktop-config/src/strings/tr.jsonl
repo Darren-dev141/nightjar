@@ -2938,3 +2938,4 @@
 ["Start with this bitrate from now on", "Bundan sonra bu bit hızıyla başla"]
 ["The next stream starts with {}", "Sonraki yayın {} ile başlar"]
 ["The frame rate and size you set here are for this session only.", "Burada ayarladığınız kare hızı ve boyut yalnızca bu oturum için geçerlidir."]
+["The PC says: “{}”", "Bilgisayarın iletisi: “{}”"]

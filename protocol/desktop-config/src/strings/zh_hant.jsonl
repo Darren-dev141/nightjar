@@ -2938,3 +2938,4 @@
 ["Start with this bitrate from now on", "今後以此位元速率開始"]
 ["The next stream starts with {}", "下次串流以 {} 開始"]
 ["The frame rate and size you set here are for this session only.", "在此設定的畫面更新率和尺寸僅對本次工作階段有效。"]
+["The PC says: “{}”", "電腦顯示：「{}」"]

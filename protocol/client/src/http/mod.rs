@@ -233,6 +233,8 @@ struct State {
     https_port: u16,
     server_certificate: Option<Vec<u8>>,
     tls: Option<Arc<rustls::ClientConfig>>,
+    /// [`HostClient::take_pairing_refusal`].
+    pairing_refusal: Option<String>,
 }
 
 /// One host, reached at one address. Methods block; the client may be shared across threads.
@@ -386,6 +388,7 @@ impl HostClient {
                 https_port: state.https_port,
                 server_certificate: state.server_certificate.clone(),
                 tls: state.tls.clone(),
+                pairing_refusal: None,
             }),
             cancel: Arc::new(Cancel::default()),
         }

@@ -2938,3 +2938,4 @@
 ["Start with this bitrate from now on", "今后以此码率开始"]
 ["The next stream starts with {}", "下次串流以 {} 开始"]
 ["The frame rate and size you set here are for this session only.", "在此设置的帧率和尺寸仅对本次会话有效。"]
+["The PC says: “{}”", "电脑提示：“{}”"]

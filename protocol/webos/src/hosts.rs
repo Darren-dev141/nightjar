@@ -302,7 +302,10 @@ impl Hosts {
                 let client = request_client(&manager, &reach)?;
                 let der =
                     execute_pair_for_entry(&client, &PairSecret::Pin(pin), &reach.entry, false)
-                        .map_err(pair_failure_text)?;
+                        .map_err(|kind| {
+                            let advice = pair_failure_advice(kind);
+                            words::pair_failure_text(advice, kind, client.take_pairing_refusal())
+                        })?;
                 manager
                     .save_pairing(&reach, &der)
                     .map_err(|e| e.to_string())?;
@@ -865,7 +868,7 @@ fn typed_address(endpoint: &EndpointSlot) -> String {
 
 /// The desktop's words for a failed pairing. The TV shows a PIN and never reads a link, so a PC
 /// with another certificate is one that failed its identity check.
-fn pair_failure_text(kind: PairFailureKind) -> String {
+fn pair_failure_advice(kind: PairFailureKind) -> &'static str {
     tr(match kind {
         PairFailureKind::PinWrong
         | PairFailureKind::OneTimePinWrong
@@ -880,7 +883,6 @@ fn pair_failure_text(kind: PairFailureKind) -> String {
             words::PAIR_DECLINED
         }
     })
-    .into()
 }
 
 /// Each IPv4 adapter's broadcast address, for Wake-on-LAN.

@@ -1178,4 +1178,5 @@
     <string name="applist_quit_other_device_confirm">Another device has this game open.\nQuit it on the PC? Unsaved progress is lost.</string>
     <string name="stream_bitrate_keep">Start with this bitrate from now on</string>
     <string name="stream_bitrate_kept">The next stream starts with %1$s</string>
+    <string name="pair_pc_says">The PC says: “%1$s”</string>
 </resources>

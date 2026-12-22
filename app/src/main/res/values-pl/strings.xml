@@ -1127,4 +1127,5 @@
     <string name="applist_quit_other_device_confirm">Inne urządzenie ma otwartą tę grę.\nZamknąć ją na komputerze? Niezapisany postęp zostanie utracony.</string>
     <string name="stream_bitrate_keep">Od teraz zaczynaj z tą przepływnością</string>
     <string name="stream_bitrate_kept">Następna transmisja zacznie się z %1$s</string>
+    <string name="pair_pc_says">Komputer podaje: „%1$s”</string>
 </resources>

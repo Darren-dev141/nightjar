@@ -2938,3 +2938,4 @@
 ["Start with this bitrate from now on", "Ab jetzt mit dieser Bitrate starten"]
 ["The next stream starts with {}", "Der nächste Stream startet mit {}"]
 ["The frame rate and size you set here are for this session only.", "Bildrate und Größe, die du hier einstellst, gelten nur für diese Sitzung."]
+["The PC says: “{}”", "Der PC sagt: „{}“"]

@@ -1123,4 +1123,5 @@
     <string name="applist_quit_other_device_confirm">Bu oyun başka bir cihazda açık.\nBilgisayarda oyundan çıkılsın mı? Kaydedilmemiş ilerleme kaybolur.</string>
     <string name="stream_bitrate_keep">Bundan sonra bu bit hızıyla başla</string>
     <string name="stream_bitrate_kept">Sonraki yayın %1$s ile başlar</string>
+    <string name="pair_pc_says">Bilgisayarın iletisi: “%1$s”</string>
 </resources>

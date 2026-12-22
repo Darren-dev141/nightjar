@@ -67,7 +67,7 @@ pub use nightjar_desktop_ui::hosts_model::{
     LINK_INVALID, Native, PAIR_DECLINED, PAIR_IN_GAME, PAIR_IN_PROGRESS, PAIR_LINK_MISMATCH,
     PAIR_NETWORK, PAIR_OFFLINE, PAIR_OTP_PIN_WRONG, PAIR_PIN_WRONG, PAIR_UNVERIFIED, PC_POWER_BUSY,
     QUIT_OTHER_DEVICE, Reach, SLEEP_BUSY, SLEEP_NOT_ALLOWED, SLEEP_UNSUPPORTED, UNPAIR_FAILED,
-    UNPAIR_NOT_PAIRED, invite_error, parse_entry, quit_failure,
+    UNPAIR_NOT_PAIRED, invite_error, pair_failure_text, parse_entry, quit_failure,
 };
 
 /// A request a PC's own worker runs; what it returns is queued for the UI thread.

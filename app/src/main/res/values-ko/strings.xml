@@ -1121,4 +1121,5 @@
     <string name="applist_quit_other_device_confirm">다른 기기에서 이 게임을 열어 두었습니다.\nPC에서 종료할까요? 저장하지 않은 진행 상황은 사라집니다.</string>
     <string name="stream_bitrate_keep">앞으로 이 비트레이트로 시작</string>
     <string name="stream_bitrate_kept">다음 스트림은 %1$s로 시작합니다</string>
+    <string name="pair_pc_says">PC의 메시지: “%1$s”</string>
 </resources>

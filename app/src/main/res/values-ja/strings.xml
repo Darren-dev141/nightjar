@@ -1121,4 +1121,5 @@
     <string name="applist_quit_other_device_confirm">別のデバイスがこのゲームを開いています。\nPC 上で終了しますか？保存していない進行状況は失われます。</string>
     <string name="stream_bitrate_keep">今後はこのビットレートで開始</string>
     <string name="stream_bitrate_kept">次のストリームは %1$s で開始します</string>
+    <string name="pair_pc_says">PC からのメッセージ: 「%1$s」</string>
 </resources>

@@ -2938,3 +2938,4 @@
 ["Start with this bitrate from now on", "Відтепер починати з цим бітрейтом"]
 ["The next stream starts with {}", "Наступна трансляція почнеться з {}"]
 ["The frame rate and size you set here are for this session only.", "Задані тут частота кадрів і розмір діють лише в цьому сеансі."]
+["The PC says: “{}”", "Повідомлення ПК: «{}»"]

@@ -1127,4 +1127,5 @@
     <string name="applist_quit_other_device_confirm">Эта игра открыта на другом устройстве.\nЗакрыть её на ПК? Несохранённый прогресс будет потерян.</string>
     <string name="stream_bitrate_keep">Теперь начинать с этого битрейта</string>
     <string name="stream_bitrate_kept">Следующая трансляция начнётся с %1$s</string>
+    <string name="pair_pc_says">Сообщение ПК: «%1$s»</string>
 </resources>

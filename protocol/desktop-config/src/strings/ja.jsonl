@@ -2938,3 +2938,4 @@
 ["Start with this bitrate from now on", "今後はこのビットレートで開始"]
 ["The next stream starts with {}", "次のストリームは {} で開始します"]
 ["The frame rate and size you set here are for this session only.", "ここで設定したフレームレートとサイズはこのセッションだけに適用されます。"]
+["The PC says: “{}”", "PC からのメッセージ: 「{}」"]

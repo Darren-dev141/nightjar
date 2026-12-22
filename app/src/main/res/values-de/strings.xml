@@ -1123,4 +1123,5 @@
     <string name="applist_quit_other_device_confirm">Ein anderes Gerät hat dieses Spiel geöffnet.\nAuf dem PC beenden? Nicht gespeicherter Fortschritt geht verloren.</string>
     <string name="stream_bitrate_keep">Ab jetzt mit dieser Bitrate starten</string>
     <string name="stream_bitrate_kept">Der nächste Stream startet mit %1$s</string>
+    <string name="pair_pc_says">Der PC sagt: „%1$s“</string>
 </resources>

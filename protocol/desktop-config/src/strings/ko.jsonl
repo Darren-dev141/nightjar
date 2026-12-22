@@ -2938,3 +2938,4 @@
 ["Start with this bitrate from now on", "앞으로 이 비트레이트로 시작"]
 ["The next stream starts with {}", "다음 스트림은 {}로 시작합니다"]
 ["The frame rate and size you set here are for this session only.", "여기서 설정한 프레임 레이트와 크기는 이 세션에만 적용됩니다."]
+["The PC says: “{}”", "PC의 메시지: “{}”"]

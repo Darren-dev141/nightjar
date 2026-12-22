@@ -1121,4 +1121,5 @@
     <string name="applist_quit_other_device_confirm">另一台裝置已開啟此遊戲。\n要在電腦上結束嗎？未儲存的進度將會遺失。</string>
     <string name="stream_bitrate_keep">今後以此位元速率開始</string>
     <string name="stream_bitrate_kept">下次串流以 %1$s 開始</string>
+    <string name="pair_pc_says">電腦顯示：「%1$s」</string>
 </resources>
