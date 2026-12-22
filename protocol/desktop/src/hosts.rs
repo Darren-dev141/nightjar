@@ -26,6 +26,7 @@ use nightjar_core::http::{
 };
 #[cfg(test)]
 use nightjar_core::http::{PairResult, PcPowerOffer, PowerError, PowerReply};
+use nightjar_core::internet::InternetPath;
 
 use rubylight_protocol::invite_uri::InviteUri;
 use rubylight_protocol::pairing_uri::PairingUri;
@@ -48,6 +49,7 @@ pub(crate) mod wake_relay;
 pub(crate) mod wake_relay_worker;
 
 pub use covers::*;
+use events::move_to;
 pub use host::{Host, NativeRead};
 pub use native::*;
 pub use pairing::*;
@@ -608,13 +610,36 @@ impl Hosts {
         let id = match known {
             Some(at) => {
                 let host = &mut self.list[at];
-                if !redeemed.address.ip().is_loopback() || host.record.address.is_empty() {
-                    host.record.address = redeemed.address.ip().to_string();
-                    host.record.http_port = redeemed.address.port();
-                } else if host.record.pinned_address.is_none() {
-                    // The poll uses this port even for the tunnel, while
-                    // the saved LAN address remains the first candidate.
-                    host.record.http_port = redeemed.address.port();
+                let (address, port) = (redeemed.address.ip().to_string(), redeemed.address.port());
+                let record = &mut host.record;
+                // An earlier invite may have saved no address at the PC's home.
+                let home = !record.address.is_empty() && !away_address(record, &record.address);
+                if redeemed.address.ip().is_loopback() {
+                    if record.address.is_empty() {
+                        record.address = address;
+                        record.http_port = port;
+                    } else if record.pinned_address.is_none() {
+                        // The poll uses this port even for the tunnel, while
+                        // the saved LAN address remains the first candidate.
+                        record.http_port = port;
+                    }
+                } else {
+                    record.http_port = port;
+                    if redeemed.path == InternetPath::Lan {
+                        move_to(record, &address);
+                    } else if !home {
+                        record.set_primary_endpoint(&address, port);
+                        record.address = address;
+                    } else if record.pinned_address.is_none() {
+                        // Both are kept, and polls ask at home first. Until the next one requests
+                        // go where the PC has just answered.
+                        if redeemed.path == InternetPath::MappedIpv4 {
+                            record.set_remote_endpoint(address.clone(), port);
+                        } else if !record.other_addresses.contains(&address) {
+                            record.other_addresses.push(address.clone());
+                        }
+                        host.via_remote = Some(address);
+                    }
                 }
                 // Ignore older reads, including the previous internet-play
                 // reply. Their completions can no longer release the busy
@@ -654,7 +679,7 @@ impl Hosts {
         }
         // The temporary path has closed. Try this device's own punched
         // path on the first poll, including when renewing a saved LAN PC.
-        if redeemed.path == nightjar_core::internet::InternetPath::Punched
+        if redeemed.path == InternetPath::Punched
             && let Some(host) = self.get_mut(id)
         {
             host.reach = Reach::Offline;

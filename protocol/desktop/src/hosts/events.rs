@@ -1611,7 +1611,7 @@ fn invalidate_host_cover_textures(host: &mut Host, updated_covers: &[u32]) {
 /// Makes `address` the PC's own, keeping the old one among its others. A pinned PC keeps its
 /// address: an answer from another one was still in flight when the user pinned it. Only the last
 /// few it had stay ([`nightjar_policy::hosts::drop_former_addresses`]). True when the record changed.
-fn move_to(record: &mut HostRecord, address: &str) -> bool {
+pub(super) fn move_to(record: &mut HostRecord, address: &str) -> bool {
     if record.address == address || record.pinned_address.is_some() {
         return false;
     }

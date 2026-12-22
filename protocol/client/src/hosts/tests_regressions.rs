@@ -541,6 +541,9 @@ fn add_invited_computer_preserves_internet_play_and_path_on_existing_host() {
 
     let saved = mgr.store().get_by_uuid("pc-inv").unwrap();
     assert_eq!(saved.shared.internet_play.as_deref(), Some(reply));
+    // Its home address too, which would otherwise be gone after a restart.
+    assert_eq!(saved.shared.address, "192.168.1.50");
+    assert_eq!(saved.local_endpoint, snap.entry.local_endpoint);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

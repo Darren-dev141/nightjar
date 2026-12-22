@@ -323,6 +323,8 @@ impl HostManager {
         entry.sync_shared_from_slots();
         self.inner.store.upsert(entry.clone())?;
         let snap = self.upsert_tuple(entry);
+        // With the addresses it was known by, which the invite does not name.
+        self.inner.store.replace_entry(snap.entry.clone())?;
         drop(guard);
         self.emit(&snap);
         Ok(true)
