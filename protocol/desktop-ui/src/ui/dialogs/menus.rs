@@ -425,7 +425,6 @@ pub(super) struct PopoverOptions {
     pub focus: Option<usize>,
     pub target: Option<u64>,
     pub pc: bool,
-    pub tv: bool,
     pub divide: Option<usize>,
 }
 
@@ -473,25 +472,20 @@ pub(super) fn popover(
                 .size()
                 .x
         };
-        let scale = if options.tv { 1.5 } else { 1.0 };
         let widest = rows
             .iter()
             .map(|row| {
-                let line = measure(tr(row.label), semibold(text::CONTROL * scale));
+                let line = measure(tr(row.label), semibold(text::CONTROL));
                 let hint = row
                     .hint
-                    .map_or(0.0, |h| 24.0 + measure(tr(h), regular(text::LABEL * scale)));
+                    .map_or(0.0, |h| 24.0 + measure(tr(h), regular(text::LABEL)));
                 let arrow = if row.submenu.is_some() { 24.0 } else { 0.0 };
-                (ROW_WORDS + ROW_PAD + arrow) * scale + line + hint
+                ROW_WORDS + ROW_PAD + arrow + line + hint
             })
-            .fold(if options.pc { 284.0 * scale } else { 240.0 }, f32::max);
-        let title_w = measure(title, semibold(text::BODY * scale)) + 2.0 * ROW_PAD;
+            .fold(if options.pc { 284.0 } else { 240.0 }, f32::max);
+        let title_w = measure(title, semibold(text::BODY)) + 2.0 * ROW_PAD;
         let width = widest
-            .max(if options.pc {
-                title_w.min(380.0 * scale)
-            } else {
-                0.0
-            })
+            .max(if options.pc { title_w.min(380.0) } else { 0.0 })
             .min(menu_room(ctx, screen, anchor).width() - 32.0);
         ui.set_width(width);
         // egui lays a new area out in at most 600x400 points: let the menu take the available room
@@ -507,11 +501,11 @@ pub(super) fn popover(
         // A PC's menu says whose it is and how that PC stands; a cover or a tool under a menu
         // already says what it is for.
         if options.pc {
-            heading(ui, title, subtitle.as_deref(), width, scale);
+            heading(ui, title, subtitle.as_deref(), width);
         }
         let note = note.map(|n| {
             let text = RichText::new(tr(n))
-                .font(regular(text::LABEL * scale))
+                .font(regular(text::LABEL))
                 .color(ON_SURFACE_VARIANT);
             egui::WidgetText::from(text).into_galley(
                 ui,
@@ -532,7 +526,7 @@ pub(super) fn popover(
                     divider(ui);
                 }
                 divided |= row.destructive;
-                let response = menu_row(ui, row, options.pc, scale);
+                let response = menu_row(ui, row, options.pc);
                 if options.focus == Some(n) {
                     response.request_focus();
                     response.scroll_to_me(None);
@@ -567,7 +561,7 @@ pub(super) fn popover(
 }
 
 /// Whose menu it is, and a line of how that stands.
-fn heading(ui: &mut Ui, title: &str, line: Option<&str>, width: f32, scale: f32) {
+fn heading(ui: &mut Ui, title: &str, line: Option<&str>, width: f32) {
     ui.add_space(space::S);
     ui.horizontal(|ui| {
         ui.add_space(ROW_PAD);
@@ -576,7 +570,7 @@ fn heading(ui: &mut Ui, title: &str, line: Option<&str>, width: f32, scale: f32)
             let room = width - 2.0 * ROW_PAD;
             let mut job = egui::text::LayoutJob::simple_singleline(
                 title.to_owned(),
-                bold(text::BODY * scale),
+                bold(text::BODY),
                 *ON_SURFACE,
             );
             job.wrap = egui::text::TextWrapping::truncate_at_width(room);
@@ -586,7 +580,7 @@ fn heading(ui: &mut Ui, title: &str, line: Option<&str>, width: f32, scale: f32)
                 // long translation or running game title.
                 let mut job = egui::text::LayoutJob::simple(
                     line.to_owned(),
-                    regular(text::LABEL * scale),
+                    regular(text::LABEL),
                     *ON_SURFACE_VARIANT,
                     room,
                 );
@@ -887,7 +881,7 @@ fn row_surface(ui: &Ui, rect: Rect, response: &Response, lit: bool, pressed: boo
 
 /// A locked row stays reachable so a remote can scroll to its explanation.
 /// It is announced as disabled and has no click action.
-fn menu_row(ui: &mut Ui, row: &MenuRow, pc: bool, scale: f32) -> Response {
+fn menu_row(ui: &mut Ui, row: &MenuRow, pc: bool) -> Response {
     let width = ui.available_width();
     let label = tr(row.label);
     let enabled = row.blocked.is_none();
@@ -908,34 +902,34 @@ fn menu_row(ui: &mut Ui, row: &MenuRow, pc: bool, scale: f32) -> Response {
         .map(|key| {
             ui.painter().layout_no_wrap(
                 tr(key).to_owned(),
-                regular(text::LABEL * scale),
+                regular(text::LABEL),
                 *ON_SURFACE_VARIANT,
             )
         });
     let end = if row.submenu.is_some() {
-        24.0 * scale
+        24.0
     } else {
         hint.as_ref().map_or(0.0, |h| h.size().x + 12.0)
     };
-    let room = (width - (ROW_WORDS + ROW_PAD) * scale - end).max(1.0);
+    let room = (width - ROW_WORDS - ROW_PAD - end).max(1.0);
     let words = ui
         .painter()
-        .layout(label.to_owned(), semibold(text::CONTROL * scale), ink, room);
+        .layout(label.to_owned(), semibold(text::CONTROL), ink, room);
     let second = detail.map(|line| {
         ui.painter().layout(
             line.to_owned(),
-            regular(text::LABEL * scale),
+            regular(text::LABEL),
             *ON_SURFACE_VARIANT,
             room,
         )
     });
-    let lines = words.size().y + second.as_ref().map_or(0.0, |g| g.size().y + 3.0 * scale);
+    let lines = words.size().y + second.as_ref().map_or(0.0, |g| g.size().y + 3.0);
     let minimum = if pc {
-        design_tokens::SIZE_TOUCH_MIN * scale
+        design_tokens::SIZE_TOUCH_MIN
     } else {
         CONTROL_HEIGHT
     };
-    let height = (lines + 18.0 * scale).max(minimum);
+    let height = (lines + 18.0).max(minimum);
     let sense = if enabled {
         Sense::click()
     } else {
@@ -969,35 +963,29 @@ fn menu_row(ui: &mut Ui, row: &MenuRow, pc: bool, scale: f32) -> Response {
     } else {
         Icon::Lock
     };
-    let icon_center = pos2(
-        rect.left() + (ROW_PAD + ROW_ICON / 2.0) * scale,
-        rect.center().y,
-    );
+    let icon_center = pos2(rect.left() + ROW_PAD + ROW_ICON / 2.0, rect.center().y);
     icons::paint(
         painter,
         icon,
-        Rect::from_center_size(icon_center, Vec2::splat(ROW_ICON * scale)),
+        Rect::from_center_size(icon_center, Vec2::splat(ROW_ICON)),
         icon_ink,
     );
-    let at = pos2(
-        rect.left() + ROW_WORDS * scale,
-        rect.center().y - lines / 2.0,
-    );
+    let at = pos2(rect.left() + ROW_WORDS, rect.center().y - lines / 2.0);
     if let Some(second) = second {
         painter.galley(
-            at + vec2(0.0, words.size().y + 3.0 * scale),
+            at + vec2(0.0, words.size().y + 3.0),
             second,
             *ON_SURFACE_VARIANT,
         );
     }
     painter.galley(at, words, ink);
     if row.submenu.is_some() {
-        let c = pos2(rect.right() - (ROW_PAD + 8.0) * scale, rect.center().y);
-        let at = Rect::from_center_size(c, Vec2::splat(18.0 * scale));
+        let c = pos2(rect.right() - (ROW_PAD + 8.0), rect.center().y);
+        let at = Rect::from_center_size(c, Vec2::splat(18.0));
         icons::paint(painter, Icon::Right, at, *ON_SURFACE_VARIANT);
     } else if let Some(hint) = hint {
         let at = pos2(
-            rect.right() - ROW_PAD * scale - hint.size().x,
+            rect.right() - ROW_PAD - hint.size().x,
             rect.center().y - hint.size().y / 2.0,
         );
         painter.galley(at, hint, *ON_SURFACE_VARIANT);

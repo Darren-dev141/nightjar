@@ -484,9 +484,18 @@ impl Launcher {
                 })
                 .collect();
             let size = vec2(width, card::height(&heads));
+            // iPhone Duo held sideways: a card at each side of the fold, none across it.
+            let halves = (columns == 2)
+                .then(|| super::safe_area::duo_columns(ui.ctx(), page.left(), page.right()))
+                .flatten();
             for (n, (host, head)) in chunk.iter().zip(&heads).enumerate() {
-                let x = page.left() + n as f32 * (width + CARD_GAP);
-                let slot = Rect::from_min_size(pos2(x, y), size);
+                let slot = match halves {
+                    Some(halves) => Rect::from_x_y_ranges(halves[n], y..=y + size.y),
+                    None => {
+                        let x = page.left() + n as f32 * (width + CARD_GAP);
+                        Rect::from_min_size(pos2(x, y), size)
+                    }
+                };
                 self.found_card(ui, host, head, slot, first, commands);
                 first = false;
             }
@@ -553,8 +562,14 @@ impl Launcher {
         // The same PC can change between this layout and the regular cards
         // while its menu is open. Back still belongs to that PC.
         let key = format!("host:{}", host.id);
-        self.focus_item(&pair, &key, first);
-        self.focus_item(&more, &format!("options:{}", host.id), false);
+        // Focus on either control brings the whole card into view.
+        let whole = |control: &Response| {
+            let mut whole = control.clone();
+            whole.rect = slot;
+            whole
+        };
+        self.focus_item(&whole(&pair), &key, first);
+        self.focus_item(&whole(&more), &format!("options:{}", host.id), false);
         let pressed = clicked_for(&pair, (action, host.id, &host.record.unique_id));
         let open = pc_card_clicked(&card, host, self.settings.quick_resume);
         if pressed || open {

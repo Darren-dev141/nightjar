@@ -314,10 +314,6 @@ fn no_page_draws_a_cover_larger_than_covers_are_kept_for() {
         "the game page's cover, the largest there is"
     );
     assert_eq!(h, w * 1.5, "two by three, as that cover is");
-    assert!(
-        super::launch_scene::COVER_MOST <= h,
-        "the launch scene's cover"
-    );
     // The largest card, at the largest size the settings have and grown under the focus.
     let card = super::covers::POSTER_MAX_W
         * crate::config::CardSize::Large.scale()

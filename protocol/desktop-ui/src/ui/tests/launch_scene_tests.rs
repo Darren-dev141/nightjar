@@ -237,10 +237,8 @@ fn why_a_stream_ended_outlasts_a_late_notice_and_what_blocks_going_back() {
         f.hosts.list[0].record.server_certificate = None;
         f.settle();
         assert!(shows(&f, "Pair"), "{:?}", f.drawn);
-        let both = f
-            .drawn
-            .iter()
-            .any(|t| t.contains(why) && t.contains("Pair with this PC first"));
+        // What stands in the way of going back comes under why it ended.
+        let both = shows(&f, why) && shows(&f, "Pair with this PC first");
         assert_eq!(both, failure == Failure::Stream, "{:?}", f.drawn);
         // The notice of a controller, say, waits behind the end of a stream.
         f.l.notify(

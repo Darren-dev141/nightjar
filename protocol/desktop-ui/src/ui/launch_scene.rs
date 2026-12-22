@@ -15,6 +15,8 @@ pub(super) use words::{Lead, Line, Placed, Under, Words, column as words_column}
 const ROW_PAD: f32 = 18.0;
 const ROW_LEAST: f32 = t::SIZE_ROW_HEIGHT;
 const ROW_END: f32 = 18.0;
+/// How far the line on the Control Center runs past the words' column.
+const HINT_MORE: f32 = 96.0;
 /// What the failure page keeps free over its words for the way back.
 const BACK_H: f32 = t::SIZE_TOUCH_MIN + 16.0;
 
@@ -307,7 +309,8 @@ impl Launcher {
             .hint
             .as_deref()
             .filter(|s| !s.is_empty() && !reconnecting)
-            .map(tr);
+            // Here the same press cancels the start: the line says where it is for.
+            .map(|words| trf("In the game: {}", &[&tr(words)]));
         let line = |words, ink, rows| Line { words, ink, rows };
         let lines = [
             reconnecting.then(|| line(interrupted, *ON_SURFACE, 2)),
@@ -340,8 +343,18 @@ impl Launcher {
         let face = Face::new(None, label, Tone::Quiet, Size::STAGE);
         let width = face.width(ui).min(placed.actions.width());
         let rect = placed.actions.with_max_x(placed.actions.left() + width);
-        let room = placed.actions.with_min_x(rect.right() + space::L);
+        // A wide screen has a little more room beside the button than the words take over it.
+        let more = if stage::is_upright(ui.ctx()) {
+            0.0
+        } else {
+            HINT_MORE
+        };
+        let room = placed
+            .actions
+            .with_min_x(rect.right() + space::L)
+            .with_max_x(placed.actions.right() + more);
         let hint = hint
+            .as_deref()
             .filter(|_| !placed.tight)
             .and_then(|hint| words::beside(ui, hint, room));
         // A screen reader hears the words as one line.

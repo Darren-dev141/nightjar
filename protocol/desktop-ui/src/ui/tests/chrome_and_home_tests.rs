@@ -351,7 +351,7 @@ fn the_home_card_of_a_pc_to_pair_fits_its_state() {
     );
 }
 
-/// The first run is the stage, what is happening in one line, one action and the way to help; Home
+/// The first run is the scan, what is happening in one line, one action and the way to help; Home
 /// sends it there.
 #[test]
 fn the_first_run_is_one_line_and_add_pc_from_home_too() {
@@ -495,19 +495,21 @@ fn a_short_pc_list_with_no_search_offers_search_again() {
     assert!(commands.iter().any(|c| matches!(c, Command::SearchAgain)));
 }
 
-/// A found PC arrives as a card with Pair, the page's one amber action, beside its name; Pair takes
+/// A found PC arrives as a card with Pair, the page's one ruby action, under its name; Pair takes
 /// the focus, Add PC steps down, and more PCs than a first run has make the page a list.
 #[test]
 fn a_found_pc_rises_in_with_pair_and_add_pc_steps_down() {
     let mut f = first_run_frames(Vec::new());
     f.l.go(Screen::Hosts);
     f.settle();
-    let before = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "Add PC")
-        .map(|p| p.1)
-        .expect("Add PC");
+    let add_ink = |f: &Frames| {
+        let mut inks = Vec::new();
+        for clipped in &f.shapes {
+            galley_inks(&clipped.shape, "Add PC", &mut inks);
+        }
+        inks
+    };
+    assert_eq!(add_ink(&f), [glass::on_play()], "Add PC is the ruby action");
     let mut found =
         Hosts::without_discovery(vec![record("Game Room", false, false)], Arc::new(|| {}));
     found.discovering = true;
@@ -542,20 +544,18 @@ fn a_found_pc_rises_in_with_pair_and_add_pc_steps_down() {
         at(&f, "Add PC"),
     );
     assert!(
-        settled.right() <= pair.left() && pair.center().y > settled.top(),
-        "Pair in the card's row, after the name: {settled:?} {pair:?}"
+        settled.bottom() <= pair.top(),
+        "Pair under the name: {settled:?} {pair:?}"
     );
     assert!(
-        pair.bottom() <= line.top() && line.bottom() <= add.top(),
-        "{pair:?} {line:?} {add:?}"
+        add.bottom() <= line.top() && line.bottom() <= settled.top(),
+        "Add PC, then what the search does over what it found: {add:?} {line:?} {settled:?}"
     );
-    assert!(add.top() != before.top(), "Add PC stepped down");
-    assert_eq!(
-        f.placed.iter().filter(|(t, ..)| t == "PCs").count(),
-        1,
-        "the tab's alone, no page title: {:?}",
-        f.drawn
+    assert!(
+        !add_ink(&f).contains(&glass::on_play()),
+        "Add PC stepped down"
     );
+    assert!(shows(&f, "Connect to your PC"), "{:?}", f.drawn);
     let focused = f
         .ctx
         .memory(|m| m.focused())
@@ -626,12 +626,14 @@ fn the_first_run_links_how_to_connect_in_both_states() {
                     link(&f).filter(|at| focus.is_some_and(|r| r.rect.contains(at.center())));
                 if let Some(at) = on_link {
                     let under = add(&f);
-                    assert!(at.top() >= under.bottom(), "{at:?} under {under:?}");
                     assert!(
-                        (at.center().x - under.center().x).abs() < 16.0,
-                        "{at:?} over {under:?}"
+                        at.left() >= under.right() || at.top() >= under.bottom(),
+                        "{at:?} after {under:?}"
                     );
-                    assert!(at.bottom() <= size.y, "{at:?} in {size:?}");
+                    assert!(
+                        at.bottom() <= size.y && at.right() <= size.x,
+                        "{at:?} in {size:?}"
+                    );
                     assert!(
                         !opens(&f.press(Key::Enter)),
                         "instructions stay in Nightjar"

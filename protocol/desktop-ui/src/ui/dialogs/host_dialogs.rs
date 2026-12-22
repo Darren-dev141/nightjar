@@ -97,7 +97,6 @@ impl Launcher {
                         focus,
                         target: Some(target),
                         pc: true,
-                        tv: self.tv,
                         divide,
                     };
                     let (outcome, took) = popover(
