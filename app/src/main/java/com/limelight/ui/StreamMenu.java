@@ -462,6 +462,11 @@ public final class StreamMenu {
         return module;
     }
 
+    /** The first page shows, the only one with {@link Options#problems}. */
+    public boolean showsProblems() {
+        return page == Page.MAIN && ControlCenterModel.QUICK.equals(module);
+    }
+
     /** The rail: the modules that have something for this stream, in order. */
     public List<String> modules() {
         return new ArrayList<>(modules);

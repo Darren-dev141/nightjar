@@ -29,7 +29,7 @@ pub use pad::Pad;
 #[cfg(test)]
 use pad::GUIDE_TAP;
 use pad::Guide;
-pub(crate) use protocol::device_motion;
+pub(crate) use protocol::{HOST_RUMBLE_MS, device_motion};
 #[cfg(test)]
 use protocol::{describe, trigger_effect};
 use protocol::{send_battery, send_state};
@@ -825,6 +825,22 @@ impl Gamepads {
     pub fn refused_text(&self) -> Option<String> {
         (self.pads.iter().any(|pad| pad.refused) || self.sc26.has_refused())
             .then(|| trf("This PC takes {} controllers", &[&self.controller_limit()]))
+    }
+
+    /// The controllers the PC has during the stream, a line each in the players' order: "Player 1:
+    /// Xbox Controller". With One player all are player 1.
+    pub fn player_lines(&self) -> Vec<String> {
+        let mut players: Vec<(u8, &str)> = self
+            .pads
+            .iter()
+            .filter_map(|pad| Some((pad.slot()?, pad.name.as_str())))
+            .chain(self.sc26.players())
+            .collect();
+        players.sort_by_key(|&(slot, _)| slot);
+        players
+            .into_iter()
+            .map(|(slot, name)| crate::pads_view::player_line(Some(slot), name))
+            .collect()
     }
 
     /// The gamepads the PC has during the stream: player 1 alone with "Controllers" One player

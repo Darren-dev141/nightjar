@@ -1566,6 +1566,31 @@ public class JniWorkSessionBridgeTest {
     }
 
 
+    @Test public void leavingDuringAReconnectOpensNoNewSession() throws Exception {
+        List<JniWorkSessionBridge> leaving = new ArrayList<>();
+        RecordingNative nativeBridge = new RecordingNative() {
+            @Override
+            public String reconnect(long handle, int workPort, String attachmentToken,
+                                    long generation, String role, String scope) {
+                leaving.get(0).detach();
+                return super.reconnect(handle, workPort, attachmentToken, generation, role, scope);
+            }
+        };
+        nativeBridge.reconnectReply = "{\"error\":\"unknown or closed Work session handle\"}";
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        leaving.add(bridge);
+        assertTrue(bridge.attach(ticket(), new byte[0]));
+        assertTrue(bridge.suspendForResume());
+
+        assertFalse(bridge.attach(ticket("fresh-token", NativeWorkstation.WORK_ALPN, 47999),
+                new byte[0]));
+        assertEquals(1, nativeBridge.reconnectCount);
+        assertEquals(1, nativeBridge.closeCount);
+        assertEquals(1, nativeBridge.calls.stream().filter("open"::equals).count());
+        assertFalse(bridge.isConnected());
+        assertEquals(0L, bridge.sessionHandle());
+    }
+
     @Test public void bindingIsForwardedToOpenReconnectAndDeliberateSuspendKeepsHandle()
             throws Exception {
         String binding = "fee1471200c4413891d90e8c64980b17";

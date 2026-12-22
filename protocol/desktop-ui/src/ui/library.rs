@@ -318,6 +318,10 @@ impl Launcher {
         let Apps::Loaded(apps) = &host.apps else {
             return;
         };
+        // The first pairing opens this page: here is where its player reads that they can start.
+        if self.settings.setup_card_host == Some(id) && self.setup_card(ui, view) {
+            commands.push(Command::SaveSettings);
+        }
         ui.spacing_mut().item_spacing.y = GRID_ROW_GAP;
         // Hidden games stay out of the PC's list as off Home, unless asked for.
         let source = Source::of(host);
@@ -1841,6 +1845,18 @@ impl Launcher {
             return;
         }
         if !matches!(self.dialog, Dialog::None) {
+            let over = match &self.dialog {
+                Dialog::WakeFailed { host, .. } => *host == pending.host,
+                // A wake that never began, away from home without a relay for one, says so in a
+                // plain message.
+                Dialog::Message { .. } => {
+                    view.waking.is_none() && matches!(pending.wake, Some(PlayWake::Asked(_)))
+                }
+                _ => false,
+            };
+            if over && let Some(wake) = self.pending_play.as_mut().and_then(|p| p.wake.as_mut()) {
+                *wake = PlayWake::Failed;
+            }
             return;
         }
         if pending.wake.is_some() {

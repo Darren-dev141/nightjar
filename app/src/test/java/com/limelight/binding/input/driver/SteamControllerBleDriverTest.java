@@ -839,6 +839,21 @@ public class SteamControllerBleDriverTest {
         fx.closeQuietly();
     }
 
+    // A PC that falls silent during a rumble never sends the zero that stops it.
+    @Test
+    public void anOrdinaryRumbleTheHostNeverStopsEndsByItself() {
+        BleFixture fx = BleFixture.withDeviceAndFeature(0x5C12, "AA:BB:CC:DD:EE:12");
+
+        fx.driver.rumble((short) 0x1234, (short) 0x2345);
+        fx.idleHandler();
+        Shadows.shadowOf(fx.handler().getLooper())
+                .idleFor(Duration.ofMillis(SteamController2026Driver.RUMBLE_LIMIT_MS - 1_000L));
+        assertNotNull(ReflectionHelpers.getField(fx.driver, "activeRumbleReport"));
+        Shadows.shadowOf(fx.handler().getLooper()).idleFor(Duration.ofSeconds(2));
+        assertNull(ReflectionHelpers.getField(fx.driver, "activeRumbleReport"));
+        fx.closeQuietly();
+    }
+
     // Once Steam haptics arrive the driver ignores ordinary rumble, its zero included.
     @Test
     public void aSteamHapticEndsAnOrdinaryRumble() {

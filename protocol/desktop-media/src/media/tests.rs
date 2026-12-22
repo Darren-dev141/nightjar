@@ -160,7 +160,7 @@ fn software_decodes_packed_fixtures_and_preserves_timestamps() {
             panic!("no decoded frame")
         };
         let info = frame.info();
-        assert_eq!((info.width, info.height, info.pts), (128, 128, 12345));
+        assert_eq!((info.width, info.height, info.pts), (256, 256, 12345));
         assert!(!info.data[0].is_null());
         if ten_bit == 0 {
             assert_eq!(info.kind, FRAME_YUV420P);

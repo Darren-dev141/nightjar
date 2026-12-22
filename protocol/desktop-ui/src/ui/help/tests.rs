@@ -455,6 +455,7 @@ fn the_private_network_fix_is_offered_only_on_windows() {
 #[test]
 fn every_problem_and_its_fix_are_on_the_page() {
     let mut page = Page::new(Vec::new());
+    page.ctx.enable_accesskit();
     page.l.settings.language = crate::config::Language::German;
     page.l.switch(Screen::Help);
     page.size = vec2(1280.0, 9000.0);

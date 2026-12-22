@@ -1760,6 +1760,7 @@ impl App {
         let panic_kill = streaming.take_panic_kill_triggered();
         let pending_action = self.overlay.pending_agent_action.take();
         let human_epoch = streaming.human_input_epoch();
+        bridge.skip_settling_motion(human_epoch, streaming.human_press_epoch());
         let outcome = apply_mcp_bridge_controls(bridge, panic_kill, pending_action, human_epoch);
         for held in outcome.releases {
             streaming.release_agent_held(&held);
@@ -1912,7 +1913,8 @@ impl App {
                     reply,
                 } => match bridge.check_action_epoch(expected_epoch) {
                     Ok(()) => {
-                        streaming.spawn_agent_clipboard_set(text, move |res| {
+                        let allowed = bridge.action_check(expected_epoch);
+                        streaming.spawn_agent_clipboard_set(text, allowed, move |res| {
                             let resp = match res {
                                 Ok(()) => McpIpcResponse::ok(id, McpResult::Ack { detail: None }),
                                 Err((code, msg)) => McpIpcResponse::err(id, code, msg),
@@ -3667,8 +3669,8 @@ fn apply_mcp_bridge_controls(
                 out.needs_redraw = true;
             }
             ui::stream_hud::AgentBannerAction::Approve => {
-                if let Err(e) = bridge.approve_session() {
-                    eprintln!("nightjar: MCP approve_session failed: {e}");
+                if let Err(e) = bridge.approve_shown_session() {
+                    eprintln!("nightjar: MCP approval failed: {e}");
                 }
                 out.needs_redraw = true;
             }
@@ -4335,7 +4337,7 @@ fn controls_hint() -> String {
     let parts = [
         controls_key_hint(),
         keys(Action::Disconnect).map(|k| trf("{} disconnects", &[&k])),
-        keys(Action::Capture).map(|k| trf("{} releases input", &[&k])),
+        keys(Action::Capture).map(|k| trf("{} frees the mouse", &[&k])),
     ];
     parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }

@@ -9,7 +9,9 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JObject, JString, JValue};
 use jni::sys::{JNI_FALSE, jboolean, jint, jlong, jstring};
 use nightjar_core::host_loss::{Goodbye, watch_goodbye};
-use nightjar_core::route::{RouteWaitOutcome, route_problem, wait_for_route};
+use nightjar_core::route::{
+    RouteChecks, RouteWaitOutcome, route_problem, stream_started, wait_for_route,
+};
 use nightjar_policy::recovery::reconnects_at_once;
 use nightjar_policy::roaming::{AddressesStep, CapabilitiesStep, RoamingTracker};
 
@@ -161,6 +163,12 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_hostLossWatch
     watch_goodbye(SocketAddr::new(ip, port), &gateway, &stopped, &log).code()
 }
 
+thread_local! {
+    /// The checks of the `routeWait` that runs on this thread, for the `routeProblem` calls its
+    /// callback makes.
+    static ROUTE_CHECKS: RefCell<Option<RouteChecks>> = const { RefCell::new(None) };
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_routeProblem(
     mut env: JNIEnv,
@@ -172,10 +180,31 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_routeProblem(
         return std::ptr::null_mut();
     };
     let port = u16::try_from(port).unwrap_or(47989);
-    match route_problem(&host, port) {
+    let problem = ROUTE_CHECKS.with_borrow(|checks| match checks {
+        Some(checks) if checks.are_for(&host, port) => checks.problem(),
+        _ => route_problem(&host, port),
+    });
+    match problem {
         Some(msg) => new_jstring(&env, &msg),
         None => std::ptr::null_mut(),
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_routeStreamStarted(
+    mut env: JNIEnv,
+    _: JClass,
+    host: JString,
+    port: jint,
+    https_port: jint,
+    by_player: jboolean,
+) {
+    let Some(host) = native_api::string(&mut env, &host) else {
+        return;
+    };
+    let port = u16::try_from(port).unwrap_or(47989);
+    let https_port = u16::try_from(https_port).unwrap_or(0);
+    stream_started(&host, port, https_port, by_player != JNI_FALSE);
 }
 
 #[unsafe(no_mangle)]
@@ -248,7 +277,9 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_routeWait(
     };
     let log_info = |line: &str| call_void_str(&env_cell, &callback, "logInfo", line);
     let log_warn = |line: &str| call_void_str(&env_cell, &callback, "logWarn", line);
-    match wait_for_route(
+    let checks = RouteChecks::new(&host, u16::try_from(port).unwrap_or(47989));
+    ROUTE_CHECKS.set(Some(checks));
+    let outcome = wait_for_route(
         non_neg_u64(deadline_ms),
         &now_ms,
         &probe,
@@ -256,7 +287,9 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_routeWait(
         &sleep_ms,
         &log_info,
         &log_warn,
-    ) {
+    );
+    ROUTE_CHECKS.set(None);
+    match outcome {
         RouteWaitOutcome::Reachable => 0,
         RouteWaitOutcome::Exhausted => 1,
         RouteWaitOutcome::Cancelled => 2,

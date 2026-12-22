@@ -442,9 +442,12 @@ public class ControlCenterTest {
             menu.refresh();
             assertSame("the same answer rebuilds nothing", problem, menu.problems());
 
+            assertTrue(menu.showsProblems());
             menu.select(ControlCenterModel.PICTURE);
             assertNull("Quick's alone", menu.problems());
+            assertFalse("so the PC is not asked for them here", menu.showsProblems());
             menu.select(ControlCenterModel.QUICK);
+            assertTrue(menu.showsProblems());
 
             // A locked PC: a new stream would meet the same screen.
             state.problems = activity.getString(R.string.pc_problem_input_blocked);

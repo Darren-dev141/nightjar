@@ -203,6 +203,9 @@ public class ComputerManagerService extends Service {
         return idManager;
     }
 
+    /** What each PC's last poll said about being away, by UUID. */
+    private final ConcurrentHashMap<String, Away.Polled> polledAway = new ConcurrentHashMap<>();
+
     @VisibleForTesting
     boolean pollComputer(ComputerDetails details) {
         long handle = awaitHostManagerHandle();
@@ -387,7 +390,9 @@ public class ComputerManagerService extends Service {
                     return null;
                 }
             }
-            return getComputer(uuid);
+            ComputerDetails polled = getComputer(uuid);
+            if (polled != null) noteAway(polled);
+            return polled;
         }
 
         public void invalidateStateForComputer(String uuid) {
@@ -648,7 +653,13 @@ public class ComputerManagerService extends Service {
                     applyNetworkChange(false, atMs);
                 }
             };
-            connMgr.registerDefaultNetworkCallback(networkCallback);
+            try {
+                connMgr.registerDefaultNetworkCallback(networkCallback);
+            } catch (RuntimeException e) {
+                // Some devices refuse it (WorkManager guards the same call for them): the PCs are still polled.
+                LimeLog.warning("PC list: could not follow network changes: " + e);
+                networkCallback = null;
+            }
         }
     }
 
@@ -846,6 +857,7 @@ public class ComputerManagerService extends Service {
                 Json.Obj snap = Json.parseObject(raw);
                 ComputerDetails details = snapshotToDetails(snap);
                 if (details == null) continue;
+                noteAway(details);
                 RedactedLog.addComputerSecrets(details);
                 if (details.uuid != null && details.caps != null) HostCapabilityCache.save(this, details.uuid, details.caps);
                 if (snap.optBoolean("needs_vpn_stun", false) && details.uuid != null) {
@@ -1049,7 +1061,18 @@ public class ComputerManagerService extends Service {
         }
         target.internetKey = snap.optBoolean("internet_key", false);
         target.ownWay = snap.optBoolean("own_way", false);
-        target.awayAdvice = applyReachState && target.uuid != null ? Away.advice(this, target) : Away.NONE;
+        // As last polled: a snapshot is also read on the main thread, where the network interfaces are not.
+        Away.Polled away = !applyReachState || target.uuid == null || target.state != ComputerDetails.State.OFFLINE
+                ? null : polledAway.get(target.uuid);
+        (away != null ? away : Away.Polled.NOTHING).noteOn(target);
+    }
+
+    /** Works out what a PC just polled says about being away. Reads the network interfaces: call it off the main thread. */
+    private void noteAway(ComputerDetails polled) {
+        if (polled.uuid == null) return;
+        Away.Polled away = Away.polled(this, polled);
+        polledAway.put(polled.uuid, away);
+        away.noteOn(polled);
     }
 
     private static Json.Obj detailsToDto(ComputerDetails d, String internetPlay) {

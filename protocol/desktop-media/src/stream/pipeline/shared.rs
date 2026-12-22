@@ -10,6 +10,7 @@ use super::{GuardedList, lock};
 use crate::hosts::Waker;
 use crate::media::Picture;
 use nightjar_core::control::ControlEvent;
+use nightjar_core::route::WaitingFor;
 use nightjar_core::session::{Listener, Stage, VideoSetup};
 
 /// A decoded picture waiting to be shown.
@@ -45,6 +46,8 @@ pub struct Decoded {
 /// Something the UI should know about.
 pub enum Notice {
     Reconnecting(usize),
+    /// The next attempt waits for this first.
+    WaitingFor(WaitingFor),
     Stage(Stage),
     /// The PC waits for the person playing to let this device in.
     JoinWaits,

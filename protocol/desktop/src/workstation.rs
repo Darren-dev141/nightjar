@@ -1018,8 +1018,8 @@ impl WorkCoordinator {
                 }
                 AgentBannerAction::ToggleFeed => {}
                 AgentBannerAction::Approve => {
-                    if let Err(e) = bridge.approve_session() {
-                        eprintln!("nightjar: MCP approve_session failed: {e}");
+                    if let Err(e) = bridge.approve_shown_session() {
+                        eprintln!("nightjar: MCP approval failed: {e}");
                     }
                     applied_local = true;
                 }

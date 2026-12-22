@@ -66,6 +66,32 @@ public class StartBitrateTest {
         keepsIn(Source.GAME);
     }
 
+    private static HostStreamProfile codec(PreferenceConfiguration.FormatOption codec) {
+        HostStreamProfile values = new HostStreamProfile();
+        values.codec = codec;
+        return values;
+    }
+
+    /** Only one PC plays PyroWave: the bitrate set there must not reach the HEVC starts of all the others. */
+    @Test
+    public void aBitrateStaysWithTheLayerThatChosePyroWaveOrLeftIt() {
+        int automatic = PreferenceConfiguration.readPreferences(app).bitrate;
+        codec(PreferenceConfiguration.FormatOption.FORCE_PYROWAVE).save(app, PC);
+        PreferenceConfiguration before = next(StreamLayers.Network.WIFI);
+        assertTrue(StartBitrate.keepable(before, true));
+        StartBitrate.keep(app, before, PC, game, 300_000);
+        assertEquals(300_000, next(StreamLayers.Network.WIFI).bitrate);
+        PreferenceConfiguration main = PreferenceConfiguration.readPreferences(app);
+        assertEquals("a start on another PC stays as it was", automatic, main.bitrate);
+        assertTrue(main.automaticBitrate);
+
+        // A game that leaves PyroWave again keeps its bitrate too.
+        AppStreamSettings.save(app, PC, game.getAppUuid(), 7, codec(PreferenceConfiguration.FormatOption.FORCE_HEVC));
+        StartBitrate.keep(app, next(StreamLayers.Network.WIFI), PC, game, 30_000);
+        assertEquals(30_000, next(StreamLayers.Network.WIFI).bitrate);
+        assertEquals(Integer.valueOf(300_000), HostStreamProfile.load(app, PC).bitrate);
+    }
+
     @Test
     public void aStartThatWouldNotTakeTheBitrateIsNoneToKeepItFor() {
         assertFalse("PyroWave's bitrate is no HEVC setting", StartBitrate.keepable(next(StreamLayers.Network.WIFI), true));

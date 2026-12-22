@@ -180,8 +180,12 @@ impl Streaming {
         self.plan.settings = self.settings.clone();
     }
 
-    /// [`LaunchPlan::start_bitrate`] of this stream.
+    /// [`LaunchPlan::start_bitrate`] of this stream; None too where the PC takes the number for
+    /// its encoder's own (over HTTP, or an older one), as a start with it would look worse.
     pub fn start_bitrate(&self) -> Option<StartBitrate> {
+        self.rate_change
+            .as_ref()
+            .filter(|rates| rates.counts_as_start())?;
         let pyrowave = self.facts.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_PYROWAVE != 0;
         self.plan
             .start_bitrate(self.facts.bitrate_kbps, pyrowave)
@@ -797,6 +801,11 @@ impl Streaming {
         self.direct_motion.human_input_epoch()
     }
 
+    /// The part of [`Self::human_input_epoch`] that wasn't mouse movement. Read it second.
+    pub fn human_press_epoch(&self) -> u64 {
+        self.direct_motion.human_press_epoch()
+    }
+
     /// Returns whether the physical `Ctrl+Alt+Esc` panic kill-switch was triggered (without clearing).
     pub fn panic_kill_triggered(&self) -> bool {
         self.direct_motion.panic_kill_triggered()
@@ -1116,9 +1125,14 @@ impl Streaming {
 
     /// Routes an authorized MCP `ClipboardSet` through host clipboard sync without mutating
     /// the local desktop clipboard, returning `Unsupported` when host clipboard sync is disabled.
+    /// The PC is asked what it allows first, which can take a while: `allowed` tells right
+    /// before the text goes out whether the agent is still in control.
     pub fn spawn_agent_clipboard_set(
         &self,
         text: String,
+        allowed: impl Fn() -> Result<(), (rubylight_native_api::mcp_ipc::McpErrorCode, String)>
+        + Send
+        + 'static,
         on_done: impl FnOnce(Result<(), (rubylight_native_api::mcp_ipc::McpErrorCode, String)>)
         + Send
         + 'static,
@@ -1155,6 +1169,7 @@ impl Streaming {
                                 "host clipboard sync is disabled or denied by the PC".to_owned(),
                             ));
                         }
+                        allowed()?;
                         client
                             .send_clipboard(&text)
                             .map_err(|e| (McpErrorCode::Internal, e.to_string()))

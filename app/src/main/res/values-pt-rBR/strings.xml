@@ -26,7 +26,7 @@
     <string name="pcview_menu_delete_pc">Remover PC</string>
     <string name="pcview_menu_details">Ver detalhes</string>
     <string name="pcview_menu_eol">GameStream descontinuado</string>
-    <string name="nettest_text_blocked">A transmissão pela internet pode estar bloqueada.\nPara transmitir na rede local, verifique o firewall do PC.</string>
+    <string name="nettest_text_blocked">Esta rede parece bloquear a transmissão. Fora de casa, tente outra rede ou o ponto de acesso de um celular, ou use uma VPN como o Tailscale. Em casa, verifique o firewall do PC.</string>
     <string name="pairing">Pareando…</string>
     <string name="pair_pc_offline">Desperte o PC e inicie o app de transmissão dele.\nUse a mesma rede e tente novamente.</string>
     <string name="pair_pc_ingame">Pare a transmissão do PC e pareie novamente.</string>
@@ -38,7 +38,7 @@
     <string name="wol_pc_online">O PC está on-line</string>
     <string name="wol_no_mac">O Nightjar ainda não consegue despertar este PC. Ligue-o você mesmo e deixe o Nightjar se conectar uma vez. Depois disso, o Nightjar pode tentar despertá-lo.</string>
     <string name="wol_waking_pc">Despertando o PC…</string>
-    <string name="wol_fail">Falha ao enviar pacotes Wake-on-LAN</string>
+    <string name="wol_fail">O Nightjar não conseguiu enviar o sinal para despertar o PC. Verifique se este dispositivo está conectado à sua rede doméstica e tente novamente.</string>
     <string name="unpair_success">Despareado com sucesso</string>
     <string name="unpair_fail">Falha ao desparear</string>
     <string name="unpair_error">O dispositivo não estava pareado</string>
@@ -551,7 +551,7 @@
     <string name="wake_relay_unreachable">O Nightjar não conseguiu alcançar seu relé de despertar (%1$s). Verifique se ele está ligado e online e tente de novo.</string>
     <string name="wake_relay_elsewhere">Seu relé de despertar (%1$s) não está na mesma rede que %2$s, então não conseguiu despertá-lo.</string>
     <string name="wake_relay_network">O Nightjar não conseguiu abrir uma conexão nesta rede. Verifique sua conexão com a internet e tente de novo.</string>
-    <string name="wake_relay_none">Ainda não é possível despertar %1$s fora da sua rede doméstica. Para despertá-lo à distância, configure o Nightjar para desktop em um computador sempre ligado em casa como relé de despertar.</string>
+    <string name="wake_relay_none">Ainda não é possível despertar %1$s fora da sua rede doméstica. Para despertá-lo à distância, abra o Nightjar em um computador sempre ligado em casa e ative “Retransmissor de despertar remoto” em Configurações › Transmissão.</string>
     <string name="settings_section_controller">Controle</string>
     <string name="controller_editor_summary">Analógicos, gatilhos, vibração, movimento e botões</string>
     <string name="controller_settings_menu">Configurações do controle</string>
@@ -719,9 +719,6 @@
     <string name="backup_restore_failed_generic">O backup não pôde ser restaurado. Verifique o arquivo de backup e a senha e tente novamente.</string>
     <string name="backup_sync_failed_generic">O backup não pôde ser salvo na pasta. Verifique se a pasta ainda está disponível e tente novamente.</string>
     <string name="mic_only_notifications_hint">Só microfone está em execução, mas suas notificações estão desativadas, então seu status e o botão Parar não serão exibidos.</string>
-    <string name="stream_battery_hint">O Android pode interromper o Nightjar para economizar bateria, o que pode encerrar um streaming longo em segundo plano. Isentar o Nightjar da otimização de bateria ajuda na maioria dos dispositivos. Alguns fabricantes também exigem que o app possa iniciar automaticamente nas configurações de bateria deste dispositivo; o Android não pode definir isso por você.</string>
-    <string name="stream_battery_hint_open">Abrir configurações de bateria</string>
-    <string name="stream_battery_hint_title">A otimização de bateria está ativada</string>
     <string name="webui_load_failed_body">Verifique se o PC está ligado, se o app de streaming dele está em execução e se este dispositivo está na mesma rede. Em seguida, tente novamente.</string>
     <string name="webui_load_failed_title">Não foi possível carregar a interface web do PC</string>
     <string name="title_decoder_cpu_warmup">Pré-aquecimento da CPU para decodificação</string>
@@ -1130,4 +1127,10 @@
     <string name="title_av1_low_latency">Opções de baixa latência AV1</string>
     <string name="summary_av1_low_latency">Controla sinalizadores de baixa latência para decodificadores AV1. Automático os omite depois que um decodificador travou com eles; escolha Desativado se AV1 tiver som, mas não imagem.</string>
     <string name="applist_quit_screen_left">Você saiu da tela antes de o PC responder, então %1$s não foi encerrado.</string>
+    <string name="away_ready_address_chosen">Ainda não está pronto: o Nightjar só tenta o endereço que você escolheu para este PC, e ele só funciona em casa. Defina “Endereço de conexão” como “Automático”.</string>
+    <string name="conn_metered_cap">“%1$s” nas Configurações limita o consumo.</string>
+    <string name="widget_wake_away">Peça a alguém em casa para ligar %1$s: o sinal enviado daqui raramente chega.</string>
+    <string name="widget_wake_no_mac">Ligue o PC e abra o Nightjar uma vez. Depois disso, este botão poderá despertá-lo.</string>
+    <string name="widget_wake_failed">Nenhum sinal foi enviado. Verifique se este dispositivo está na sua rede doméstica.</string>
+    <string name="pc_problem_app_sound_missing">O PC está configurado para enviar só o som de um app e não consegue captá-lo agora, por isso a transmissão está sem som. Ele continua tentando. Se o som não voltar, abra no PC o console do app de transmissão, defina “Audio source” como “System audio” e reconecte.</string>
 </resources>

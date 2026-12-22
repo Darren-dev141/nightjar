@@ -165,6 +165,9 @@ pub struct Hosts {
     /// When this network was last asked for its PCs without one answering yet
     /// (`Hosts::keep_searching`).
     searched_at: Option<Instant>,
+    /// When the addresses of this device's subnets were last tried one by one (`Hosts::sweep`).
+    #[cfg_attr(any(target_os = "ios", target_os = "tvos"), allow(dead_code))]
+    swept_at: Option<Instant>,
     /// Whether this network is being searched for PCs: the first run's orbit runs on it.
     pub(crate) discovering: bool,
     /// Each PC's workers, one per [`Lane`]: a thread that lives as long as the PC is listed runs
@@ -196,6 +199,8 @@ pub struct Hosts {
     wake_on_lan: bool,
     /// Active away-wake request cancel flag (`(host_id, run, cancel)`).
     wake_cancel: Option<(u64, u64, Arc<std::sync::atomic::AtomicBool>)>,
+    /// The PC whose next wake is sent from another network without asking, and since when.
+    wake_anyway: Option<(u64, Instant)>,
     /// Optional test override for `run_away_wake` so unit tests never bind `0.0.0.0:0` or send live STUN/DHT packets.
     #[cfg(test)]
     away_wake_runner: Option<AwayWakeRunner>,
@@ -346,6 +351,7 @@ impl Hosts {
             mdns_discovery_gen: None,
             mdns_probe_spawned_gen: None,
             searched_at: None,
+            swept_at: None,
             discovering: false,
             pc_workers: HashMap::new(),
             workstation_agent_action_tx: Mutex::new(None),
@@ -359,6 +365,7 @@ impl Hosts {
             wake_relay_keys: wake_relay::KeysStore::default(),
             wake_on_lan: true,
             wake_cancel: None,
+            wake_anyway: None,
             #[cfg(test)]
             away_wake_runner: None,
             #[cfg(feature = "demo-library")]

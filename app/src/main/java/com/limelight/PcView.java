@@ -16,6 +16,7 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.preferences.GlPreferences;
+import com.limelight.preferences.GlRendererProbe;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.AdapterFragment;
@@ -150,6 +151,9 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
 
     /** "When Nightjar opens": the game's page, opened once this screen is set up. */
     private Intent openPlayPage;
+    /** A PC whose games open over the list: its ID and name. */
+    public static final String EXTRA_GAMES_UUID = "com.limelight.GAMES_UUID";
+    public static final String EXTRA_GAMES_NAME = "com.limelight.GAMES_NAME";
     // Takes the button of transfers a closed Files page left running away again (RunningTransfers.showOn).
     private Runnable transfersButton;
 
@@ -226,6 +230,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         // app updates, which this screen does when it stays.
         Intent openPlay = com.limelight.console.OpenPlay.atEntry(this, savedInstanceState);
         if (savedInstanceState == null && opensHome()) {
+            GlRendererProbe.refreshAfterUpdate(this);
             Intent home = new Intent(this, com.limelight.console.ConsoleHomeActivity.class);
             if (openPlay != null) {
                 // The game's page over Home: Cancel, a failed start and the stream's end all land there.
@@ -237,7 +242,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
             finish();
             return;
         }
-        openPlayPage = openPlay;
+        openPlayPage = openPlay != null || savedInstanceState != null ? openPlay : askedGames();
 
         // Assume we're in the foreground when created to avoid a race
         // between binding to CMS and onResume()
@@ -299,16 +304,22 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         }
     }
 
+    private Intent askedGames() {
+        Intent intent = getIntent();
+        String uuid = intent == null ? null : intent.getStringExtra(EXTRA_GAMES_UUID);
+        return uuid == null ? null : new Intent(this, AppView.class)
+                .putExtra(AppView.NAME_EXTRA, intent.getStringExtra(EXTRA_GAMES_NAME))
+                .putExtra(AppView.UUID_EXTRA, uuid);
+    }
+
     private boolean opensHome() {
         Intent intent = getIntent();
         if (intent == null || !Intent.ACTION_MAIN.equals(intent.getAction())
                 || intent.getBooleanExtra(HomeSettings.EXTRA_STAY, false)) {
             return false;
         }
-        GlPreferences glPrefs = GlPreferences.readPreferences(this);
         // Before the first GL renderer is read this screen has work to do; Home waits for the next start.
-        return glPrefs.savedFingerprint.equals(Build.FINGERPRINT) && !glPrefs.glRenderer.isEmpty()
-                && HomeSettings.opensOnHome(this);
+        return !GlPreferences.readPreferences(this).glRenderer.isEmpty() && HomeSettings.opensOnHome(this);
     }
 
     private void completeOnCreate() {

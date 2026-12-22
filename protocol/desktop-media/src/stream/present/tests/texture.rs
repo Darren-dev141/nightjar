@@ -1296,8 +1296,8 @@ fn a_new_texture_drops_the_crop() {
 
 #[test]
 fn an_uploaded_padded_picture_is_shown_without_its_padding() {
-    // A real decoded 128x128 picture through `upload` on a software renderer (no window), as a
-    // 120x120 stream's picture with its padding.
+    // A real decoded 256x256 picture through `upload` on a software renderer (no window), as a
+    // 248x248 stream's picture with its padding.
     // SAFETY: SDL calls on a surface and renderer made and used on this thread.
     unsafe {
         let surface = SDL_CreateSurface(256, 256, SDL_PIXELFORMAT_RGBA32);
@@ -1312,17 +1312,17 @@ fn an_uploaded_padded_picture_is_shown_without_its_padding() {
             .frame()
             .map(|frame| (frame.info().width, frame.info().height))
             .unwrap();
-        assert_eq!(coded, (128, 128));
+        assert_eq!(coded, (256, 256));
         picture.visible = Some(nightjar_core::video::crop::visible_size(
             coded,
-            &[(120, 120)],
+            &[(248, 248)],
         ));
         assert!(video.upload(renderer, &picture), "{:?}", video.failure);
-        assert_eq!(video.size(), (120, 120));
+        assert_eq!(video.size(), (248, 248));
         let rect = video
             .source_rect(video.texture)
             .expect("SDL draws part of the texture");
-        assert_eq!((rect.x, rect.y, rect.w, rect.h), (0.0, 0.0, 119.5, 119.5));
+        assert_eq!((rect.x, rect.y, rect.w, rect.h), (0.0, 0.0, 247.5, 247.5));
         // A picture of the stream's size is drawn whole.
         picture.visible = Some(coded);
         assert!(video.upload(renderer, &picture), "{:?}", video.failure);
@@ -1330,9 +1330,9 @@ fn an_uploaded_padded_picture_is_shown_without_its_padding() {
         assert!(video.source_rect(video.texture).is_none());
         // A PyroWave or packed picture is never cropped by it.
         picture.setup.chroma_packing = 1;
-        picture.visible = Some((120, 120));
+        picture.visible = Some((248, 248));
         video.upload(renderer, &picture);
-        assert_ne!(video.size(), (120, 120));
+        assert_ne!(video.size(), (248, 248));
         video.destroy();
         SDL_DestroyRenderer(renderer);
         SDL_DestroySurface(surface);

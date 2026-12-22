@@ -791,6 +791,36 @@ public class GameLifecycleTest {
         }
     }
 
+    /** The stream plays on while a controller or a USB device is still being released. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aStreamLeftDuringACallStaysSilentUntilItHasEnded() throws Exception {
+        AudioManager audio = org.robolectric.RuntimeEnvironment.getApplication().getSystemService(AudioManager.class);
+        audio.setMode(AudioManager.MODE_IN_CALL);
+        java.util.concurrent.CountDownLatch released = new java.util.concurrent.CountDownLatch(1);
+        try {
+            ActivityController<Game> controller = openedStream(false);
+            Thread stopping = new Thread(() -> {
+                try {
+                    released.await();
+                } catch (InterruptedException ignored) {
+                }
+            });
+            stopping.start();
+            controller.get().connectionStopThread = stopping;
+            controller.destroy();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue("the call hears nothing of the game", GameLifecycle.engineMuted);
+            released.countDown();
+            stopping.join();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+            assertFalse("the next stream has its sound", GameLifecycle.engineMuted);
+        } finally {
+            released.countDown();
+            audio.setMode(AudioManager.MODE_NORMAL);
+        }
+    }
+
     /** The old screen checks once a second, and the reconnect came sooner. */
     @Test
     @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
@@ -841,20 +871,6 @@ public class GameLifecycleTest {
         assertTrue("the new stream's decoder can still crash", tombstone.getBoolean("StreamActive", false));
         successor.destroy();
         assertFalse(tombstone.getBoolean("StreamActive", false));
-    }
-
-    /** A stream that ends or is replaced under the question takes it along instead of leaking its window. */
-    @Test
-    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
-    public void theBatteryHintClosesWithItsStream() {
-        ActivityController<Game> controller = openedStream(false);
-        controller.get().prefConfig.disableWarnings = false;
-        org.robolectric.shadows.ShadowDialog.reset();
-        GameStreamUiSetup.maybeShowBatteryHint(controller.get());
-        android.app.Dialog hint = org.robolectric.shadows.ShadowDialog.getLatestDialog();
-        assertTrue(hint.isShowing());
-        controller.destroy();
-        assertFalse(hint.isShowing());
     }
 
     /** Measuring the decoders beside a stream would make both slower. */

@@ -274,7 +274,7 @@ impl Frames {
             panic!("PC options are not open")
         };
         let page = self.l.host_menu_page;
-        let options = page.options(self.hosts.get(host).unwrap());
+        let options = self.l.menu_options(page, self.hosts.get(host).unwrap());
         let index = options
             .iter()
             .position(|o| *o == option)

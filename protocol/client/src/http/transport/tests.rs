@@ -758,6 +758,44 @@ fn tls_server_name_falls_back_to_peer_ip_for_non_dns_lan_names() {
 }
 
 #[test]
+fn a_request_without_a_read_limit_notices_a_host_that_vanished() {
+    let host = Host::parse("127.0.0.1").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // Quitting a game and the wait for a typed PIN have no limit; everything else has one.
+    for read in [None, Some(Duration::from_secs(2))] {
+        let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let socket = tcp.try_clone().unwrap();
+        let abort = Abort::new(&tcp).unwrap();
+        let request = Request {
+            host: &host,
+            port,
+            target: "cancel",
+            tls: None,
+            timeouts: Timeouts {
+                connect: Duration::from_secs(2),
+                read,
+            },
+            body_limit: 1024,
+        };
+        let head = request_head(&request, None);
+        let write_timeout = Some(Duration::from_secs(2));
+        let opened = open(
+            &request,
+            tcp,
+            abort,
+            Deadline::None,
+            write_timeout,
+            &head,
+            None,
+        );
+        assert!(opened.is_ok());
+        let asks = socket2::SockRef::from(&socket).keepalive().unwrap();
+        assert_eq!(asks, read.is_none(), "read limit {read:?}");
+    }
+}
+
+#[test]
 fn cancellable_connect_handles_loopback_refusal_and_cancellation() {
     // 1. Live loopback listener connects cleanly and produces a working blocking socket.
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

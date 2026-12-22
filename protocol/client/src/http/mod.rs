@@ -145,7 +145,7 @@ use std::time::Duration;
 use transport::{Cancel, Host, Request, Timeouts};
 
 const SHORT_CONNECT_TIMEOUT: Duration = Duration::from_millis(3000);
-const LONG_CONNECT_TIMEOUT: Duration = Duration::from_millis(5000);
+pub(crate) const LONG_CONNECT_TIMEOUT: Duration = Duration::from_millis(5000);
 const READ_TIMEOUT: Duration = Duration::from_millis(7000);
 /// The longest a PC may take to answer a launch or resume: it prepares the session first (its
 /// preparation commands, a display, the game), which can take a while, but a PC that never

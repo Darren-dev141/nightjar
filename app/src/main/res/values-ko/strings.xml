@@ -26,7 +26,7 @@
     <string name="pcview_menu_delete_pc">PC 제거</string>
     <string name="pcview_menu_details">세부정보 보기</string>
     <string name="pcview_menu_eol">GameStream 지원 종료</string>
-    <string name="nettest_text_blocked">인터넷 스트리밍이 차단되었을 수 있습니다.\n로컬 스트리밍의 경우 PC 방화벽을 확인하세요.</string>
+    <string name="nettest_text_blocked">이 네트워크가 스트리밍을 차단하는 것 같습니다. 밖에서는 다른 네트워크나 휴대폰 핫스팟을 사용해 보거나 Tailscale 같은 VPN을 사용하세요. 집에서는 PC의 방화벽을 확인하세요.</string>
     <string name="pairing">페어링 중…</string>
     <string name="pair_pc_offline">PC를 절전 해제하고 스트리밍 앱을 실행하세요.\n같은 네트워크를 사용한 후 다시 시도하세요.</string>
     <string name="pair_pc_ingame">PC의 스트림을 중지한 후 다시 페어링하세요.</string>
@@ -38,7 +38,7 @@
     <string name="wol_pc_online">컴퓨터가 온라인 상태입니다</string>
     <string name="wol_no_mac">Nightjar가 아직 이 PC를 깨울 수 없습니다. PC를 직접 켜고 Nightjar를 한 번 연결하세요. 그다음부터는 Nightjar가 PC를 깨워 볼 수 있습니다.</string>
     <string name="wol_waking_pc">PC 절전 해제 중…</string>
-    <string name="wol_fail">Wake-on-LAN 패킷을 보내지 못했습니다</string>
+    <string name="wol_fail">Nightjar가 깨우기 신호를 보내지 못했습니다. 이 기기가 홈 네트워크에 연결되어 있는지 확인한 다음 다시 시도하세요.</string>
     <string name="unpair_success">페어링을 해제했습니다</string>
     <string name="unpair_fail">페어링을 해제하지 못했습니다</string>
     <string name="unpair_error">기기가 페어링되어 있지 않습니다</string>
@@ -551,7 +551,7 @@
     <string name="wake_relay_unreachable">Nightjar가 깨우기 릴레이(%1$s)에 연결할 수 없습니다. 켜져 있고 온라인 상태인지 확인한 후 다시 시도하세요.</string>
     <string name="wake_relay_elsewhere">깨우기 릴레이(%1$s)가 %2$s과(와) 같은 네트워크에 있지 않아 깨울 수 없었습니다.</string>
     <string name="wake_relay_network">Nightjar가 이 네트워크에서 연결을 열 수 없습니다. 인터넷 연결을 확인한 후 다시 시도하세요.</string>
-    <string name="wake_relay_none">%1$s은(는) 아직 홈 네트워크 밖에서 깨울 수 없습니다. 외부에서 깨우려면 집에 항상 켜져 있는 컴퓨터의 데스크톱용 Nightjar를 깨우기 릴레이로 설정하세요.</string>
+    <string name="wake_relay_none">%1$s은(는) 아직 홈 네트워크 밖에서 깨울 수 없습니다. 외부에서 깨우려면 집에 항상 켜져 있는 컴퓨터에서 Nightjar를 열고 설정 › 스트리밍에서 “원격 절전 해제 릴레이”를 켜세요.</string>
     <string name="settings_section_controller">컨트롤러</string>
     <string name="controller_editor_summary">스틱, 트리거, 진동, 모션, 버튼</string>
     <string name="controller_settings_menu">컨트롤러 설정</string>
@@ -578,7 +578,7 @@
     <string name="hub_sync_no_profiles">이 PC에 아직 저장된 동기화 프로필이 없습니다.</string>
     <string name="party_audio_title">파티 오디오</string>
     <string name="party_audio_loading">파티 오디오 불러오는 중…</string>
-    <string name="party_audio_waiting">PC 대기 중…</string>
+    <string name="party_audio_waiting">PC를 기다리는 중…</string>
     <string name="party_audio_game_volume">게임 볼륨</string>
     <string name="party_audio_voice_volume">음성 볼륨</string>
     <string name="party_audio_ducking">음성 덕킹</string>
@@ -719,9 +719,6 @@
     <string name="backup_restore_failed_generic">백업을 복원할 수 없었습니다. 백업 파일과 비밀번호를 확인한 뒤 다시 시도하세요.</string>
     <string name="backup_sync_failed_generic">폴더에 백업을 저장할 수 없었습니다. 폴더를 여전히 사용할 수 있는지 확인한 뒤 다시 시도하세요.</string>
     <string name="mic_only_notifications_hint">마이크만이 실행 중이지만 알림이 꺼져 있어 상태와 중지 버튼이 표시되지 않습니다.</string>
-    <string name="stream_battery_hint">Android가 배터리를 절약하기 위해 Nightjar를 중지할 수 있으며, 이로 인해 백그라운드의 긴 스트리밍이 끝날 수 있습니다. Nightjar를 배터리 최적화에서 제외하면 대부분의 기기에서 도움이 됩니다. 일부 제조업체는 이 기기의 배터리 설정에서 앱이 자동으로 시작되도록 허용해야 합니다. Android는 이 설정을 대신 변경할 수 없습니다.</string>
-    <string name="stream_battery_hint_open">배터리 설정 열기</string>
-    <string name="stream_battery_hint_title">배터리 최적화가 켜져 있습니다</string>
     <string name="webui_load_failed_body">PC가 켜져 있고 스트리밍 앱이 실행 중이며 이 기기가 같은 네트워크에 있는지 확인하세요. 그런 다음 다시 시도하세요.</string>
     <string name="webui_load_failed_title">PC의 웹 UI를 불러올 수 없었습니다</string>
     <string name="title_decoder_cpu_warmup">디코딩용 CPU 예열</string>
@@ -1128,4 +1125,10 @@
     <string name="title_av1_low_latency">AV1 저지연 플래그</string>
     <string name="summary_av1_low_latency">AV1 디코더의 저지연 플래그를 제어합니다. 자동은 플래그 때문에 멈춘 디코더에는 더 이상 사용하지 않습니다. AV1에서 소리만 나고 화면이 나오지 않으면 끄기를 선택하세요.</string>
     <string name="applist_quit_screen_left">PC가 응답하기 전에 화면을 벗어나서 %1$s을(를) 종료하지 않았습니다.</string>
+    <string name="away_ready_address_chosen">아직 준비되지 않았습니다. Nightjar는 이 PC에 대해 선택한 주소만 시도하는데, 그 주소는 집에서만 작동합니다. ‘연결 주소’를 ‘자동’으로 설정하세요.</string>
+    <string name="conn_metered_cap">설정의 “%1$s”(으)로 사용량을 제한할 수 있습니다.</string>
+    <string name="widget_wake_away">집에 있는 사람에게 %1$s 전원을 켜 달라고 하세요. 여기서 보낸 신호는 대개 닿지 않습니다.</string>
+    <string name="widget_wake_no_mac">PC를 켜고 Nightjar를 한 번 여세요. 그다음부터는 이 버튼으로 깨울 수 있습니다.</string>
+    <string name="widget_wake_failed">깨우기 신호를 보내지 못했습니다. 이 기기가 홈 네트워크에 있는지 확인하세요.</string>
+    <string name="pc_problem_app_sound_missing">PC가 앱 하나의 소리만 보내도록 설정되어 있는데 지금은 그 소리를 가져올 수 없어 스트림에서 소리가 나지 않습니다. PC가 계속 다시 시도합니다. 소리가 돌아오지 않으면 PC에서 스트리밍 앱의 콘솔을 열고 ‘Audio source’를 ‘System audio’로 설정한 다음 다시 연결하세요.</string>
 </resources>

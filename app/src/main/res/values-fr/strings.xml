@@ -26,7 +26,7 @@
     <string name="pcview_menu_delete_pc">Retirer le PC</string>
     <string name="pcview_menu_details">Voir les détails</string>
     <string name="pcview_menu_eol">GameStream abandonné</string>
-    <string name="nettest_text_blocked">Le streaming via Internet est peut-être bloqué.\nPour le streaming local, vérifiez le pare-feu du PC.</string>
+    <string name="nettest_text_blocked">Ce réseau semble bloquer le streaming. Hors de chez vous, essayez un autre réseau ou le partage de connexion d’un téléphone, ou utilisez un VPN comme Tailscale. Chez vous, vérifiez le pare-feu du PC.</string>
     <string name="pairing">Association…</string>
     <string name="pair_pc_offline">Réveillez le PC et lancez son application de streaming.\nUtilisez le même réseau, puis réessayez.</string>
     <string name="pair_pc_ingame">Arrêtez le stream du PC, puis associez de nouveau.</string>
@@ -38,7 +38,7 @@
     <string name="wol_pc_online">Le PC est en ligne</string>
     <string name="wol_no_mac">Nightjar ne peut pas encore réveiller ce PC. Allumez-le vous-même et laissez Nightjar s’y connecter une fois. Ensuite, Nightjar pourra essayer de le réveiller.</string>
     <string name="wol_waking_pc">Réveil du PC…</string>
-    <string name="wol_fail">Échec de l’envoi des paquets Wake-on-LAN</string>
+    <string name="wol_fail">Nightjar n’a pas pu envoyer le signal de réveil. Vérifiez que cet appareil est connecté à votre réseau domestique, puis réessayez.</string>
     <string name="unpair_success">Dissocié</string>
     <string name="unpair_fail">Échec de la dissociation</string>
     <string name="unpair_error">L’appareil n’était pas associé</string>
@@ -551,7 +551,7 @@
     <string name="wake_relay_unreachable">Nightjar n’a pas pu joindre votre relais de réveil (%1$s). Vérifiez qu’il est allumé et en ligne, puis réessayez.</string>
     <string name="wake_relay_elsewhere">Votre relais de réveil (%1$s) n’est pas sur le même réseau que %2$s, il n’a donc pas pu le réveiller.</string>
     <string name="wake_relay_network">Nightjar n’a pas pu ouvrir de connexion sur ce réseau. Vérifiez votre connexion Internet et réessayez.</string>
-    <string name="wake_relay_none">%1$s ne peut pas encore être réveillé depuis l’extérieur de votre réseau domestique. Pour le réveiller à distance, configurez Nightjar pour ordinateur sur un ordinateur toujours allumé chez vous comme relais de réveil.</string>
+    <string name="wake_relay_none">%1$s ne peut pas encore être réveillé depuis l’extérieur de votre réseau domestique. Pour le réveiller à distance, ouvrez Nightjar sur un ordinateur toujours allumé chez vous et activez « Relais de réveil à distance » dans Paramètres › Streaming.</string>
     <string name="settings_section_controller">Manette</string>
     <string name="controller_editor_summary">Sticks, gâchettes, vibrations, mouvement et boutons</string>
     <string name="controller_settings_menu">Réglages de la manette</string>
@@ -719,9 +719,6 @@
     <string name="backup_restore_failed_generic">La sauvegarde n’a pas pu être restaurée. Vérifiez le fichier de sauvegarde et le mot de passe, puis réessayez.</string>
     <string name="backup_sync_failed_generic">La sauvegarde n’a pas pu être enregistrée dans le dossier. Vérifiez que le dossier est toujours disponible, puis réessayez.</string>
     <string name="mic_only_notifications_hint">Micro seul est en cours d’exécution, mais ses notifications sont désactivées, donc son statut et son bouton Arrêter ne s’afficheront pas.</string>
-    <string name="stream_battery_hint">Android peut arrêter Nightjar pour économiser la batterie, ce qui peut mettre fin à un long streaming en arrière-plan. Exempter Nightjar de l’optimisation de la batterie aide sur la plupart des appareils. Certains fabricants exigent aussi que l’application puisse démarrer automatiquement dans les réglages de batterie de cet appareil ; Android ne peut pas le définir pour vous.</string>
-    <string name="stream_battery_hint_open">Ouvrir les réglages de batterie</string>
-    <string name="stream_battery_hint_title">L’optimisation de la batterie est activée</string>
     <string name="webui_load_failed_body">Vérifiez que le PC est allumé, que son application de streaming fonctionne et que cet appareil est sur le même réseau. Réessayez ensuite.</string>
     <string name="webui_load_failed_title">Impossible de charger l’interface Web du PC</string>
     <string name="title_decoder_cpu_warmup">Préchauffage du CPU pour le décodage</string>
@@ -1130,4 +1127,10 @@
     <string name="title_av1_low_latency">Options AV1 à faible latence</string>
     <string name="summary_av1_low_latency">Contrôle les indicateurs faible latence des décodeurs AV1. Auto les omet dès qu’un décodeur s’est bloqué avec eux ; choisissez Désactivé si AV1 a du son mais pas d’image.</string>
     <string name="applist_quit_screen_left">Vous avez quitté l’écran avant la réponse du PC : %1$s n’a pas été quitté.</string>
+    <string name="away_ready_address_chosen">Pas encore prêt : Nightjar n’essaie que l’adresse que vous avez choisie pour ce PC, et elle ne fonctionne que chez vous. Réglez « Adresse de connexion » sur « Automatique ».</string>
+    <string name="conn_metered_cap">« %1$s » dans les réglages limite la consommation.</string>
+    <string name="widget_wake_away">Demandez à quelqu’un sur place d’allumer %1$s : d’ici, le signal arrive rarement.</string>
+    <string name="widget_wake_no_mac">Allumez le PC et ouvrez Nightjar une fois. Ensuite, ce bouton pourra le réveiller.</string>
+    <string name="widget_wake_failed">Aucun signal envoyé. Vérifiez que cet appareil est sur votre réseau domestique.</string>
+    <string name="pc_problem_app_sound_missing">Le PC est réglé pour n’envoyer que le son d’une application et n’arrive pas à le capter pour le moment, le stream est donc muet. Il continue d’essayer. Si le son ne revient pas, ouvrez sur le PC la console de l’application de streaming, réglez « Audio source » sur « System audio » et reconnectez-vous.</string>
 </resources>

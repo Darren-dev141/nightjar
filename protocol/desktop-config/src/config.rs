@@ -343,8 +343,8 @@ pub struct Settings {
     /// across restarts as Android's `SettingsScreenState` remembers them (`nightjar#422`). No
     /// setting, so no row, reset, profile or per-PC or per-game override carries it.
     pub settings_more_sections: Vec<String>,
-    /// The PC Home's "Set up for this device and …" card is about, offered once after the first
-    /// pairing and cleared when dismissed. No setting, as `settings_more_open`.
+    /// The PC the "Everything is ready" card is about, offered once after the first pairing and
+    /// cleared when dismissed or by the first stream. No setting, as `settings_more_open`.
     pub setup_card_host: Option<u64>,
     /// The card was offered on this install: it never comes back, even after every PC is unpaired.
     pub setup_card_seen: bool,
@@ -381,7 +381,7 @@ pub struct Settings {
     /// keeping background features like the LAN wake relay running. Off by default.
     pub minimize_to_tray: bool,
     /// Desktop-only: confine the mouse cursor to the stream video rectangle while focused in
-    /// windowed or multi-monitor play. Releases on Alt+Tab, Control Center, or input release.
+    /// windowed or multi-monitor play. Releases on Alt+Tab, Control Center, or when the mouse is freed.
     pub pointer_region_lock: bool,
     /// Desktop-only: disable controller navigation of the launcher UI while preserving full
     /// in-stream gamepad passthrough. Off by default.

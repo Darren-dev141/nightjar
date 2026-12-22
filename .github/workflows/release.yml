@@ -680,11 +680,9 @@ jobs:
         include:
           - arch: x86_64
             runner: windows-latest
-            msystem: UCRT64
             rust: 1.98.1-x86_64-pc-windows-gnu
           - arch: arm64
             runner: windows-11-arm
-            msystem: CLANGARM64
             rust: 1.98.1-aarch64-pc-windows-gnullvm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -692,17 +690,8 @@ jobs:
       contents: read
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
-      # The Rubylight commit whose rust/codec-patches/pyrowave and rust/tools/build_pyrowave.sh
-      # the PyroWave SDK build reads (patch 0002); a bump is a deliberate commit here.
-      RUBYLIGHT_SHA: 20dbee2b3426e1b2b7110045bcf0e711d2c52c77
-      FFMPEG_VERSION: 9.0.2
-      FFMPEG_SHA256: 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
       # Pinned to the host's compiler (rust-toolchain.toml in the Rubylight repo), as macos/ios.
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
-      # Inno Setup, pinned by version and SHA-256 (the hash GitHub lists for the asset); the
-      # runner image's own copy is not used, so its version does not matter.
-      INNO_SETUP_VERSION: 6.7.4
-      INNO_SETUP_SHA256: a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c
     steps:
       # Check out with LF endings: the PyroWave patches are compared byte for byte with the
       # host's copies and applied with git, and the runner's Git defaults to autocrlf=true.
@@ -711,114 +700,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # patch 0002 and the Windows build script live in the public Rubylight repo; the SDK build
-      # (scripts/build-pyrowave-sdk.*, protocol/desktop-media/pyrowave-sdk.pin) needs only those files.
-      - name: Rubylight host files for the PyroWave SDK
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Rust, MSYS2, the decode-only FFmpeg and the PyroWave SDK, as Rubylight's CI builds with them
+      # on every push (its nightjar-windows.yml).
+      - uses: ./.github/actions/windows-libraries
         with:
-          repository: RamazanKara/Rubylight
-          ref: ${{ env.RUBYLIGHT_SHA }}
-          path: rubylight-host
-          sparse-checkout: |
-            rust/tools/build_pyrowave.sh
-            rust/codec-patches/pyrowave
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Rust toolchain
-        run: |
-          rustup toolchain install ${{ matrix.rust }} --profile minimal
-          rustup default ${{ matrix.rust }}
-      - name: MSYS2 packages
-        if: matrix.arch == 'x86_64'
-        # The runner image's own MSYS2: package-windows.ps1 looks in C:\msys64\ucrt64\bin.
-        # A full upgrade (never -Sy alone, which mixes new package lists with old libraries);
-        # the first run can stop after updating pacman itself, so it runs twice.
-        run: |
-          /c/msys64/usr/bin/pacman.exe -Syu --noconfirm
-          /c/msys64/usr/bin/pacman.exe -Syu --noconfirm --needed make git patch unzip libarchive \
-            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-cmake \
-            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf \
-            mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-dav1d \
-            mingw-w64-ucrt-x86_64-winpthreads
-          echo "MSYS_ROOT=C:\msys64" >> "$GITHUB_ENV"
-      # The ARM64 image has no MSYS2: a fresh, current one with CLANGARM64. llvm-tools has the
-      # objdump package-windows.ps1 reads import tables with; libc++ and winpthreads carry the
-      # licences of the runtime the PyroWave SDK links statically.
-      - name: MSYS2 packages (ARM64)
-        if: matrix.arch == 'arm64'
-        id: msys
-        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
-        with:
-          msystem: CLANGARM64
-          update: true
-          install: >-
-            make
-            git
-            patch
-            unzip
-            libarchive
-            mingw-w64-clang-aarch64-clang
-            mingw-w64-clang-aarch64-llvm-tools
-            mingw-w64-clang-aarch64-cmake
-            mingw-w64-clang-aarch64-ninja
-            mingw-w64-clang-aarch64-pkgconf
-            mingw-w64-clang-aarch64-sdl3
-            mingw-w64-clang-aarch64-opus
-            mingw-w64-clang-aarch64-dav1d
-            mingw-w64-clang-aarch64-libc++
-            mingw-w64-clang-aarch64-libunwind
-            mingw-w64-clang-aarch64-winpthreads
-      - name: MSYS2 location (ARM64)
-        if: matrix.arch == 'arm64'
-        shell: pwsh
-        run: '"MSYS_ROOT=${{ steps.msys.outputs.msys2-location }}" >> $env:GITHUB_ENV'
+          arch: ${{ matrix.arch }}
       # Dry runs on main use and save the build caches. A tag run (the release itself) still
       # rebuilds the Cargo target, so nothing a branch run cached can end up in a published
       # package from there. The FFmpeg and PyroWave SDK caches restore on tags too: every
       # input to them (versions, tarball SHA-256, build scripts, patches, arch) is in the
-      # key, and the source-note check below still verifies the restored FFmpeg prefix.
-      - name: Decode-only FFmpeg cache
-        id: ffmpeg-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ffprefix
-          key: ffmpeg-decode-only-${{ matrix.arch }}-${{ env.FFMPEG_VERSION }}-${{ env.FFMPEG_SHA256 }}-${{ hashFiles('protocol/desktop-media/ffmpeg-decode-only.sh', 'protocol/desktop-media/ffmpeg-patches/windows/*.patch') }}
-      - name: Build the decode-only FFmpeg
-        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        run: |
-          curl -sSLf --retry 10 --retry-delay 30 --retry-all-errors -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
-          echo "$FFMPEG_SHA256  ffmpeg.tar.xz" | sha256sum -c -
-          tar -xf ffmpeg.tar.xz
-          # The script needs an MSYS2 UCRT64 (or CLANGARM64) shell; a login shell sets its PATH up.
-          # Git Bash does not hand its environment to MSYS2's runtime: set it with MSYS2's own env
-          # (FFMPEG_SHA256 too, for licenses-ffmpeg/SOURCE.txt), and pass the workspace as an
-          # argument, or the login shell starts in its home directory.
-          msys=$(cygpath -u "$MSYS_ROOT")
-          "$msys/usr/bin/env.exe" MSYSTEM=${{ matrix.msystem }} CHERE_INVOKING=1 FFMPEG_SHA256="$FFMPEG_SHA256" "$msys/usr/bin/bash.exe" -l -c \
-            'cd "$(cygpath -u "$1")" && bash protocol/desktop-media/ffmpeg-decode-only.sh "$PWD/ffmpeg-$2" "$PWD/ffprefix"' \
-            _ "$(cygpath -w "$PWD")" "$FFMPEG_VERSION"
-      # A cached prefix from before the hash reached the script would ship a source note without it.
-      - name: Check the FFmpeg source note
-        shell: bash
-        run: |
-          grep -qx "SHA-256: $FFMPEG_SHA256" ffprefix/licenses-ffmpeg/SOURCE.txt || { echo "::error::ffprefix/licenses-ffmpeg/SOURCE.txt has no SHA-256 $FFMPEG_SHA256"; exit 1; }
-      - name: PyroWave SDK cache
-        id: sdk-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            pyrowave-sdk/libpyrowave-shared-1.dll
-            pyrowave-sdk/build-info.txt
-            pyrowave-sdk/licenses
-          key: pyrowave-sdk-windows-${{ matrix.arch }}-${{ env.RUBYLIGHT_SHA }}-${{ hashFiles('protocol/desktop-media/pyrowave-sdk.pin', 'scripts/build-pyrowave-sdk.ps1', 'app/src/main/jni/pyrowave-renderer/patches/*.patch') }}
-      - name: Build the PyroWave SDK
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: >
-          ./scripts/build-pyrowave-sdk.ps1
-          -Out "$env:GITHUB_WORKSPACE\pyrowave-sdk"
-          -HostRepo "$env:GITHUB_WORKSPACE\rubylight-host"
-          -Msys $env:MSYS_ROOT
+      # key, and windows-libraries still verifies the source note of the restored FFmpeg prefix.
       - name: Rust version
         id: rustc
         run: echo "version=$(rustc -V | tr ' ()' '---')" >> "$GITHUB_OUTPUT"
@@ -837,60 +728,10 @@ jobs:
           path: protocol/target
           key: desktop-windows-${{ matrix.arch }}-${{ steps.rustc.outputs.version }}-${{ hashFiles('protocol/Cargo.lock', 'protocol/Cargo.toml') }}
           restore-keys: desktop-windows-${{ matrix.arch }}-${{ steps.rustc.outputs.version }}-
-      # package-windows.ps1 checks the SDK against the pin, adds its DLL to the import walk, and
-      # runs the unpacked exe as `nightjar.exe --check-pyrowave` with only the Windows folders on
-      # PATH: the DLL must load (a runner has no GPU, so building a decoder is not required).
-      - name: Build, package and start the exe
-        shell: pwsh
-        run: >
-          ./protocol/desktop/package-windows.ps1
-          -FfmpegDir "$env:GITHUB_WORKSPACE\ffprefix"
-          -PyrowaveSdkDir "$env:GITHUB_WORKSPACE\pyrowave-sdk"
-          -Out "$env:GITHUB_WORKSPACE\dist"
-          -TargetDirectory "$env:GITHUB_WORKSPACE\protocol\target"
-          -Version $env:VERSION
-          -Msys $env:MSYS_ROOT
-      - name: Check the package
-        run: |
-          zip="dist/nightjar-desktop-$VERSION-windows-${{ matrix.arch }}.zip"
-          test -f "$zip" || { echo "::error::$zip was not built"; exit 1; }
-          # bsdtar lists zip contents; GNU tar cannot, and the runners' unzip comes and
-          # goes (127 on both Windows legs, Dec 2026). MSYS2 ships bsdtar with pacman
-          # itself (libarchive); call it by absolute path, Git Bash's PATH lacks /usr/bin.
-          bsdtar="$MSYS_ROOT/usr/bin/bsdtar.exe"
-          "$bsdtar" -tf "$zip"
-          for file in nightjar.exe libpyrowave-shared-1.dll pyrowave-sdk-build-info.txt; do
-            "$bsdtar" -tf "$zip" | grep -qx "$file" || { echo "::error::$zip has no $file"; exit 1; }
-          done
-          # FFmpeg's and dav1d's licences (Compress-Archive may write the folder separator as \).
-          # The ARM64 exe imports LLVM's libunwind.dll, which ships with its licence.
-          licences="licenses-ffmpeg/COPYING.LGPLv2.1 licenses-ffmpeg/SOURCE.txt licenses-dav1d/COPYING"
-          if "$bsdtar" -tf "$zip" | grep -qix libunwind.dll; then licences="$licences licenses-llvm/LICENSE.libunwind"; fi
-          for file in $licences; do
-            "$bsdtar" -tf "$zip" | grep -Eqx "${file%%/*}[/\\]${file#*/}" || { echo "::error::$zip has no $file"; exit 1; }
-          done
-      - name: Inno Setup
-        shell: pwsh
-        run: |
-          $setup = Join-Path $env:RUNNER_TEMP "innosetup-$env:INNO_SETUP_VERSION.exe"
-          $tag = 'is-' + $env:INNO_SETUP_VERSION.Replace('.', '_')
-          Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$env:INNO_SETUP_VERSION.exe" -OutFile $setup -MaximumRetryCount 10 -RetryIntervalSec 30
-          $sha = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($sha -ne $env:INNO_SETUP_SHA256) { throw "innosetup-$env:INNO_SETUP_VERSION.exe is $sha, expected $env:INNO_SETUP_SHA256" }
-          $dir = Join-Path $env:RUNNER_TEMP 'inno-setup'
-          $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', '/NOICONS', "/DIR=`"$dir`"" -Wait -PassThru
-          if ($process.ExitCode -ne 0 -or -not (Test-Path "$dir\ISCC.exe")) { throw "Inno Setup did not install (exit $($process.ExitCode))" }
-          "ISCC=$dir\ISCC.exe" >> $env:GITHUB_ENV
-      # From the zip above, so the installer carries its files. -Smoke installs it silently,
-      # checks the files against the zip, the shortcuts and the uninstall entry, runs
-      # nightjar.exe --version and uninstalls it, failing on anything left behind.
-      - name: Build and check the installer
-        shell: pwsh
-        run: >
-          ./protocol/desktop/packaging/windows/build-installer.ps1
-          -Zip "$env:GITHUB_WORKSPACE\dist\nightjar-desktop-$env:VERSION-windows-${{ matrix.arch }}.zip"
-          -Iscc $env:ISCC
-          -Smoke
+      - uses: ./.github/actions/windows-package
+        with:
+          arch: ${{ matrix.arch }}
+          version: ${{ env.VERSION }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-windows-${{ matrix.arch }}
@@ -2084,6 +1925,8 @@ jobs:
         with:
           name: release-provenance
           path: provenance/provenance.json
+          # A rerun of one job runs this one again, and a tag promotes only a single provenance.
+          overwrite: true
           retention-days: 7
           if-no-files-found: error
       - name: Generate the webOS 4.4 release manifest
@@ -2144,18 +1987,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir out
-          if [[ $WINDOWS_SIGNED == true ]]; then
-            DESKTOP_SIGNING="the Windows installers and nightjar.exe are signed by Ramazan Kara (Certum open-source code signing certificate), and the bundled Windows DLLs are also signed; the other packages (Linux .deb, .rpm, AppImage, Flatpak and tar.gz; macOS universal .dmg and iOS/iPadOS and Apple TV .ipa with an ad-hoc signature, not notarized; LG webOS .ipk; Decky plugin ZIP) are not signed."
-          else
-            DESKTOP_SIGNING="the desktop, iOS/iPadOS and TV packages (Windows installer and zip; Linux .deb, .rpm, AppImage, Flatpak and tar.gz; macOS universal .dmg and iOS/iPadOS and Apple TV .ipa with an ad-hoc signature, not notarized; LG webOS .ipk; Decky plugin ZIP) are not signed."
-          fi
-          SIGNING_NOTE="The APKs are signed by CI with the Nightjar release key; $DESKTOP_SIGNING SHA-256 hashes of everything are in SHA256SUMS-$VERSION.txt."
-          VERSION_CODE=$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle | head -n 1 || true)
-          python3 scripts/extract_release_notes.py \
-            --version "$VERSION" \
-            --version-code "$VERSION_CODE" \
-            --signing-note "$SIGNING_NOTE" \
-            --out release-notes.md
           cp desktop/nightjar-desktop-* android/* webos/*.ipk flatpak-meta/nightjar.flatpakref out/
           ipa="ios/nightjar-ios-${VERSION}-arm64.ipa"
           if [[ -s "$ipa" ]]; then
@@ -2170,6 +2001,31 @@ jobs:
             cp "$ipk" out/
             cp webos44-meta/manifest.json out/com.butterpollo.nightjar.manifest.json
           fi
+          # Name only what this release has: its optional packages can be missing.
+          apple=() others=("Linux .deb, .rpm, AppImage, Flatpak and tar.gz")
+          if [[ -s "out/nightjar-desktop-${VERSION}-macos-universal.dmg" ]]; then apple+=("macOS universal .dmg"); fi
+          if [[ -s "out/nightjar-ios-${VERSION}-arm64.ipa" ]]; then apple+=("iOS/iPadOS .ipa"); fi
+          if [[ -s "out/nightjar-tvos-${VERSION}-arm64.ipa" ]]; then apple+=("Apple TV .ipa"); fi
+          if [[ ${#apple[@]} -gt 0 ]]; then
+            printf -v list '%s, ' "${apple[@]}"
+            others+=("${list%, } with an ad-hoc signature, not notarized")
+          fi
+          others+=("LG webOS .ipk")
+          if [[ -s out/nightjar-decky.zip ]]; then others+=("Decky plugin ZIP"); fi
+          printf -v list '%s; ' "${others[@]}"
+          if [[ $WINDOWS_SIGNED == true ]]; then
+            DESKTOP_SIGNING="the Windows installers and nightjar.exe are signed by Ramazan Kara (Certum open-source code signing certificate), and the bundled Windows DLLs are also signed; the other packages (${list%; }) are not signed."
+          else
+            # scripts/sign-windows-release.ps1 looks for this beginning.
+            DESKTOP_SIGNING="the desktop, iOS/iPadOS and TV packages (Windows installer and zip; ${list%; }) are not signed."
+          fi
+          SIGNING_NOTE="The APKs are signed by CI with the Nightjar release key; $DESKTOP_SIGNING SHA-256 hashes of everything are in SHA256SUMS-$VERSION.txt."
+          VERSION_CODE=$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle | head -n 1 || true)
+          python3 scripts/extract_release_notes.py \
+            --version "$VERSION" \
+            --version-code "$VERSION_CODE" \
+            --signing-note "$SIGNING_NOTE" \
+            --out release-notes.md
           (cd out && sha256sum nightjar-* nightjar.apk nightjar.flatpakref com.butterpollo.nightjar* >"SHA256SUMS-$VERSION.txt")
           flags=()
           if [[ $VERSION == *-* ]]; then flags+=(--prerelease --latest=false); fi
@@ -2555,6 +2411,7 @@ jobs:
           name: homebrew-cask
           path: homebrew/Casks/nightjar.rb
           if-no-files-found: error
+          overwrite: true
       - name: Check that the release is still current before refreshing feeds
         if: inputs.refresh_repositories && env.PUBLISH_PAGES == 'true'
         env:

@@ -116,13 +116,14 @@ fn check(codec: Codec) -> (String, bool) {
 }
 
 /// Checks `codecs` and adds a line for each to `text`, which is saved before and after each one:
-/// where a driver crashes or hangs, the report ends with the codec it was at. Returns the exit code.
+/// where a driver crashes or hangs, the report ends with the codec it was at. Returns the exit code
+/// and the whole text, which is all there is where the file cannot be written.
 fn report(
     codecs: impl IntoIterator<Item = Codec>,
     mut text: String,
     save: impl Fn(&str),
     mut check: impl FnMut(Codec) -> (String, bool),
-) -> i32 {
+) -> (i32, String) {
     let mut code = 2;
     for codec in codecs {
         save(&format!("{text}{codec:?}: started\n"));
@@ -134,7 +135,7 @@ fn report(
         text += "nothing to check: no VA-API decoder of the device's own\n";
     }
     save(&text);
-    code
+    (code, text)
 }
 
 /// Writes the driver and a line for each codec to `path`. Returns the exit code: 0 if the native
@@ -155,8 +156,8 @@ pub fn check_decoders(path: &Path) -> i32 {
             eprintln!("nightjar: cannot write {}: {error}", path.display());
         }
     };
-    let code = report(codecs, text, save, check);
-    eprint!("{}", std::fs::read_to_string(path).unwrap_or_default());
+    let (code, text) = report(codecs, text, save, check);
+    eprint!("{text}");
     code
 }
 
@@ -203,7 +204,7 @@ mod tests {
         let saved = RefCell::new(String::new());
         let run = |codecs: &[Codec], check: &mut dyn FnMut(Codec) -> (String, bool)| {
             let save = |text: &str| *saved.borrow_mut() = text.to_owned();
-            report(codecs.iter().copied(), "driver: x\n".into(), save, check)
+            report(codecs.iter().copied(), "driver: x\n".into(), save, check).0
         };
         let all = [Codec::H264, Codec::Hevc, Codec::Av1];
         assert_eq!(run(&all, &mut |_| ("fine".into(), true)), 0);
@@ -218,5 +219,17 @@ mod tests {
         };
         assert!(catch_unwind(AssertUnwindSafe(|| run(&all, crash))).is_err());
         assert_eq!(*saved.borrow(), "driver: x\nH264: fine\nHevc: started\n");
+    }
+
+    #[test]
+    fn a_report_that_cannot_be_saved_is_still_told() {
+        let codecs = [Codec::H264, Codec::Hevc];
+        let unsaved = report(
+            codecs,
+            "driver: x\n".into(),
+            |_| {},
+            |_| ("fine".into(), true),
+        );
+        assert_eq!(unsaved, (0, "driver: x\nH264: fine\nHevc: fine\n".into()));
     }
 }

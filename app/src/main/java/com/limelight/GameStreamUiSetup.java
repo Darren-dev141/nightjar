@@ -11,14 +11,11 @@ import android.graphics.Bitmap;
 import android.hardware.input.InputManager;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
-import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PowerManager;
 import android.os.SystemClock;
 import android.preference.PreferenceManager;
-import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.View;
@@ -189,7 +186,7 @@ final class GameStreamUiSetup {
                 game.prefConfig.vrr, game.prefConfig.fps,
                 DisplayFrameRatePolicy.maxRefreshRate(game.videoOutput.getVideoDisplay()));
         game.nativeTouchEnabled = game.prefConfig.touchMode == TouchMode.MULTI_TOUCH;
-        game.tombstonePrefs = game.getSharedPreferences("DecoderTombstone", 0);
+        game.tombstonePrefs = DualScreen.crashRecord(game);
         CrashAccounting.promoteUncleanStreamExit(game.tombstonePrefs, android.os.Process.myPid());
         game.streamOrientation = game.prefConfig.streamOrientation;
         game.lastWindowOrientation = game.getResources().getConfiguration().orientation;
@@ -248,7 +245,8 @@ final class GameStreamUiSetup {
 
         ConnectivityManager connMgr = (ConnectivityManager) game.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (connMgr.isActiveNetworkMetered() && !game.prefConfig.disableWarnings) {
-            game.messages.alert(R.string.conn_metered, Toast.LENGTH_LONG);
+            String metered = com.limelight.preferences.MeteredNotice.take(game, game.prefConfig);
+            if (metered != null) game.messages.alert(metered, Toast.LENGTH_LONG);
         }
 
         game.pcName = game.getIntent().getStringExtra(Game.EXTRA_PC_NAME);
@@ -493,7 +491,6 @@ final class GameStreamUiSetup {
         // call that is already on.
         game.streamRecovery.restoreMicrophoneMute();
         game.lifecycle.startCallAudioWatch();
-        maybeShowBatteryHint(game);
         game.conn.setMicrophoneNoticeListener(() -> game.runOnUiThread(game.menuActions::showMicrophoneNotice));
         game.controllerHandler = new ControllerHandler(game, game.conn, game, game.prefConfig);
         game.controllerHandler.setControllerAddedListener(() -> game.sayControllersOff(1));
@@ -629,49 +626,6 @@ final class GameStreamUiSetup {
         game.renderView.getHolder().addCallback(game);
         game.grabbedInput = true;
         return true;
-    }
-
-    /**
-     * One-time honesty hint at stream start: if Android may still battery-optimise this app,
-     * long background streams can be killed on some devices. Offer the system exemption screen
-     * (guarded) and say plainly that some makers also gate autostart, which Android cannot
-     * grant for us. No promise is made that either keeps a stream alive.
-     */
-    static void maybeShowBatteryHint(Game game) {
-        if (game.prefConfig != null && game.prefConfig.disableWarnings) return;
-        if (DualScreen.isSecond(game.getIntent())) return;
-        android.content.SharedPreferences hints =
-                game.getSharedPreferences("stream_hints", Context.MODE_PRIVATE);
-        if (hints.getBoolean("battery_hint_shown", false)) return;
-        PowerManager power = (PowerManager) game.getSystemService(Context.POWER_SERVICE);
-        if (power == null || power.isIgnoringBatteryOptimizations(game.getPackageName())) return;
-        // Even a mains-powered TV can report optimizations enabled. Only query the TV features
-        // when we would otherwise cover the stream with the one-time phone prompt.
-        if (game.streamConnection.isAndroidTv()) return;
-        DualScreen.saveSettings(hints, game.getIntent(),
-                editor -> editor.putBoolean("battery_hint_shown", true));
-        LimeLog.warning("Battery optimisation is on for Nightjar; a long stream may be killed in the background on some devices");
-        Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                .setData(Uri.parse("package:" + game.getPackageName()));
-        boolean canOpen = intent.resolveActivity(game.getPackageManager()) != null;
-        game.runOnUiThread(() -> {
-            if (game.isFinishing() || game.isDestroyed()) return;
-            game.batteryHint = new com.limelight.ui.NavigationDialogBuilder(game)
-                    .setTitle(R.string.stream_battery_hint_title)
-                    .setMessage(R.string.stream_battery_hint)
-                    .setPositiveButton(canOpen ? R.string.stream_battery_hint_open : android.R.string.ok,
-                            (dialog, which) -> {
-                                if (!canOpen) return;
-                                try {
-                                    game.startActivity(intent);
-                                } catch (RuntimeException e) {
-                                    LimeLog.warning("Battery optimisation settings could not be opened: " + e);
-                                }
-                            })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .create();
-            game.batteryHint.show();
-        });
     }
 
     static void readCoverInto(Game game, GameConnection conn, ConnectingScreen screen) {

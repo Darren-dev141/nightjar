@@ -26,7 +26,7 @@
     <string name="pcview_menu_delete_pc">移除電腦</string>
     <string name="pcview_menu_details">查看詳細資料</string>
     <string name="pcview_menu_eol">GameStream 已停止服務</string>
-    <string name="nettest_text_blocked">透過網際網路串流可能遭到封鎖。\n如要在本機網路串流，請檢查電腦的防火牆。</string>
+    <string name="nettest_text_blocked">這個網路似乎會封鎖串流。外出時，請嘗試其他網路或手機熱點，或使用 Tailscale 等 VPN。在家時，請檢查電腦上的防火牆。</string>
     <string name="pairing">正在配對…</string>
     <string name="pair_pc_offline">請喚醒電腦並啟動其串流應用程式。\n使用同一個網路，然後重試。</string>
     <string name="pair_pc_ingame">請停止電腦的串流，然後重新配對。</string>
@@ -38,7 +38,7 @@
     <string name="wol_pc_online">電腦已上線</string>
     <string name="wol_no_mac">Nightjar 目前還無法喚醒這台電腦。請先手動開機，讓 Nightjar 連線一次，之後 Nightjar 就可以嘗試喚醒它。</string>
     <string name="wol_waking_pc">正在喚醒電腦…</string>
-    <string name="wol_fail">無法傳送 Wake-on-LAN 封包</string>
+    <string name="wol_fail">Nightjar 無法傳送喚醒訊號。請檢查此裝置是否已連線到家用網路，然後再試一次。</string>
     <string name="unpair_success">已取消配對</string>
     <string name="unpair_fail">取消配對失敗</string>
     <string name="unpair_error">裝置未配對</string>
@@ -551,7 +551,7 @@
     <string name="wake_relay_unreachable">Nightjar 無法連線到喚醒中繼（%1$s）。請確認它已開機並連上網路，然後再試一次。</string>
     <string name="wake_relay_elsewhere">喚醒中繼（%1$s）與 %2$s 不在同一個網路中，因此無法喚醒它。</string>
     <string name="wake_relay_network">Nightjar 無法在此網路上建立連線。請檢查你的網際網路連線，然後再試一次。</string>
-    <string name="wake_relay_none">目前還無法從家用網路外喚醒 %1$s。若要從外部喚醒它，請在家中一台持續開機的電腦上將桌面版 Nightjar 設定為喚醒中繼。</string>
+    <string name="wake_relay_none">目前還無法從家用網路外喚醒 %1$s。若要從外部喚醒它，請在家中一台持續開機的電腦上開啟 Nightjar，並在「設定 › 串流」中開啟「遠端喚醒中繼」。</string>
     <string name="settings_section_controller">控制器</string>
     <string name="controller_editor_summary">搖桿、扳機、震動、體感與按鍵</string>
     <string name="controller_settings_menu">控制器設定</string>
@@ -719,9 +719,6 @@
     <string name="backup_restore_failed_generic">無法還原備份。請檢查備份檔案和密碼，然後再試一次。</string>
     <string name="backup_sync_failed_generic">無法將備份儲存到資料夾。請檢查該資料夾是否仍可用，然後再試一次。</string>
     <string name="mic_only_notifications_hint">「僅麥克風」正在執行，但其通知已關閉，因此狀態和「停止」按鈕將不會顯示。</string>
-    <string name="stream_battery_hint">Android 可能會為了省電而停止 Nightjar，這可能會結束背景中的長時間串流。將 Nightjar 從電池最佳化中排除通常對大多數裝置有幫助。有些廠商還要求在本裝置的電池設定中允許應用程式自動啟動；Android 無法為您設定這一點。</string>
-    <string name="stream_battery_hint_open">開啟電池設定</string>
-    <string name="stream_battery_hint_title">電池最佳化已開啟</string>
     <string name="webui_load_failed_body">請檢查電腦是否已開機、其串流應用是否正在執行，以及此裝置是否在同一網路上。然後再試一次。</string>
     <string name="webui_load_failed_title">無法載入電腦的網頁介面</string>
     <string name="title_decoder_cpu_warmup">解碼時預熱 CPU</string>
@@ -1128,4 +1125,10 @@
     <string name="title_av1_low_latency">AV1 低延遲旗標</string>
     <string name="summary_av1_low_latency">控制 AV1 解碼器的低延遲旗標。若解碼器曾因此當住，自動會不再使用這些旗標；若 AV1 有聲音但沒有畫面，請選擇關閉。</string>
     <string name="applist_quit_screen_left">你在電腦回應之前離開了此畫面，因此未結束 %1$s。</string>
+    <string name="away_ready_address_chosen">尚未就緒：Nightjar 只會嘗試你為這台電腦選擇的位址，而該位址只在家中有效。請將「連線位址」設為「自動」。</string>
+    <string name="conn_metered_cap">設定中的「%1$s」可限制用量。</string>
+    <string name="widget_wake_away">請家裡的人開啟 %1$s：從這裡發出的喚醒訊號通常無法送達。</string>
+    <string name="widget_wake_no_mac">請開啟電腦並執行一次 Nightjar，之後就能用此按鈕喚醒它。</string>
+    <string name="widget_wake_failed">喚醒訊號未傳送。請檢查此裝置是否已連線到家用網路。</string>
+    <string name="pc_problem_app_sound_missing">電腦設定為只傳送一個應用程式的聲音，目前無法擷取該聲音，因此串流沒有聲音。它會繼續嘗試。如果聲音仍未恢復，請在電腦上開啟串流應用程式的主控台，將「Audio source」設為「System audio」，然後重新連線。</string>
 </resources>

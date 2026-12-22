@@ -112,8 +112,14 @@ impl App {
         linux_diagnosis::stream_start(self.hardware(settings), &present)
     }
 
-    /// Notes the game of a stream that just started, for Home's "Recently played".
+    /// Notes the game of a stream that just started, for Home's "Recently played". The card after
+    /// the first pairing says how to start one, so the first stream ends it.
     pub(super) fn remember_recent(&mut self, connecting: &Connecting) {
+        if self.launcher.settings.setup_card_host.take().is_some()
+            && let Err(e) = self.store.save_settings(&self.launcher.settings)
+        {
+            eprintln!("nightjar: saving settings failed: {e}");
+        }
         let Some(entry) = connecting.recent_game() else {
             return;
         };
@@ -638,8 +644,11 @@ impl DiskIoWorker {
                     {
                         eprintln!("nightjar: that the Control Center was opened is not saved: {e}");
                     }
-                    if let Some((dir, landscape, portrait)) = osc_job {
-                        write_osc_layouts(&dir, &landscape, &portrait);
+                    if let Some((dir, landscape, portrait)) = osc_job
+                        && let Err(e) = write_osc_layouts(&dir, &landscape, &portrait)
+                    {
+                        let _ = error_tx.send(e.to_string());
+                        waker();
                     }
                 }
             })
@@ -710,34 +719,20 @@ fn write_stream_settings_file(dir: &Path, settings: &config::Settings) -> Result
         .map_err(|e| e.to_string())
 }
 
-fn write_osc_file(path: &Path, layout: &nightjar_policy::onscreen_pad::PadLayout) {
-    let Ok(json) = serde_json::to_vec_pretty(layout) else {
-        return;
-    };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, &json).is_ok() {
-        if std::fs::rename(&tmp, path).is_err() {
-            let _ = std::fs::remove_file(path);
-            if std::fs::rename(&tmp, path).is_err() {
-                let _ = std::fs::remove_file(&tmp);
-                let _ = std::fs::write(path, &json);
-            }
-        }
-    } else {
-        let _ = std::fs::write(path, &json);
-    }
-}
-
+/// Saves both touch layouts. A save that fails, on a full disk for one, leaves the layout that was
+/// saved before.
 fn write_osc_layouts(
     dir: &Path,
     landscape: &nightjar_policy::onscreen_pad::PadLayout,
     portrait: &nightjar_policy::onscreen_pad::PadLayout,
-) {
-    write_osc_file(&dir.join("osc_layout_landscape.json"), landscape);
-    write_osc_file(&dir.join("osc_layout_portrait.json"), portrait);
+) -> std::io::Result<()> {
+    for (name, layout) in [
+        ("osc_layout_landscape.json", landscape),
+        ("osc_layout_portrait.json", portrait),
+    ] {
+        config::write_private(&dir.join(name), &serde_json::to_vec_pretty(layout)?)?;
+    }
+    Ok(())
 }
 
 /// Manages non-blocking background disk persistence during an active stream so problem-report
@@ -1046,6 +1041,51 @@ mod disk_io_tests {
             serde_json::from_slice(&std::fs::read(dir.join("osc_layout_portrait.json")).unwrap())
                 .unwrap();
         assert_eq!(saved_port, port);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Where no new file fits, on a full disk or in a read-only folder, the layout saved before must
+    /// stay: writing over it instead would empty it first.
+    // Unix (Linux and macOS): a folder without the write permission takes no new file, but the files
+    // in it stay writable.
+    #[cfg(unix)]
+    #[test]
+    fn a_touch_layout_that_cannot_be_saved_leaves_the_one_before_and_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "nightjar-stream-osc-{}-{}",
+            std::process::id(),
+            crate::startup::session_now_ns()
+        ));
+        let store = Store::at(dir.clone()).unwrap();
+        let before = PadLayout::default_landscape();
+        let port = PadLayout::default_portrait();
+        write_osc_layouts(&dir, &before, &port).unwrap();
+        let allow = |mode| {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o500);
+        // Root may write there all the same.
+        if std::fs::write(dir.join("probe"), b"").is_ok() {
+            allow(0o700);
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+
+        let mut moved = before.clone();
+        moved.controls.values_mut().for_each(|c| c.scale = 1.25);
+        let waker: hosts::Waker = std::sync::Arc::new(|| {});
+        let mut io = StreamDiskIo::default();
+        let worker = io.ensure_worker(&waker).unwrap();
+        worker.enqueue_osc(dir.clone(), moved, port);
+        io.flush_and_join(&store.settings(), &store, None, &waker);
+        allow(0o700);
+
+        assert!(io.take_settings_error().is_some());
+        let kept: PadLayout =
+            serde_json::from_slice(&std::fs::read(dir.join("osc_layout_landscape.json")).unwrap())
+                .unwrap();
+        assert_eq!(kept, before);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

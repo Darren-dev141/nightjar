@@ -30,6 +30,8 @@ final class GameRateChangeControl {
     // The query went out only on its second try, or the PC said it lowered the bitrate before its answer: the answer
     // may hold that cut, so it is not used (onRateChange).
     private boolean queryRetried, cutBeforeAnswer;
+    // The PC answered the query with the bitrate the stream started with (countsAsStart).
+    private boolean countsAsStart;
     // An open bitrate dialog whose bitrate waits for the PC's answer: it shows the stream's number and is usable then.
     private java.util.function.IntConsumer rateDialogBitrateKnown;
 
@@ -218,6 +220,7 @@ final class GameRateChangeControl {
                 LimeLog.warning("Rate change: the PC's answer to the bitrate query named no bitrate; " +
                         "the stream goes on from " + game.streamStartBitrateKbps + " kbps");
             }
+            countsAsStart = StreamRateChanges.countsAsStart(result.bitrateKbps, game.streamStartBitrateKbps);
             streamBitrateKnown(game.rateChanges, result.bitrateKbps);
         }
         if (answer != StreamRateChanges.Answer.QUERY && GameAdaptation.takeoverHeld(result.bitrateStatus)) {
@@ -275,7 +278,7 @@ final class GameRateChangeControl {
         game.streamStartBitrateKbps = game.currentBitrate == 0 ? game.prefConfig.bitrate : game.currentBitrate;
         askingStream = null;
         automaticAfterAnswer = false;
-        queryRetried = cutBeforeAnswer = false;
+        queryRetried = cutBeforeAnswer = countsAsStart = false;
         rateDialogBitrateKnown = null;
         streamStartMs = SystemClock.uptimeMillis();
         // Before anything that sets a bitrate: the PC's own count of this stream's bitrate, which Keep my bitrate
@@ -310,6 +313,11 @@ final class GameRateChangeControl {
         } else if (adaptation.foundationAbrAtStart()) {
             adaptation.startFoundationAbr();
         }
+    }
+
+    /** A bitrate set in this stream gives the next start the same picture ({@link StreamRateChanges#countsAsStart}). */
+    boolean countsAsStart() {
+        return game.rateChanges != null && countsAsStart;
     }
 
     /** The query waits: the stream's bitrate controls are disabled. */

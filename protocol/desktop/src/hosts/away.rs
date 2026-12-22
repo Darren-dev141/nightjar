@@ -2,12 +2,14 @@
 //! `nightjar_policy::away`, which decides whether it is set up for that and what to do when it
 //! cannot be reached from the network this device is on.
 
+use std::net::IpAddr;
+
 use nightjar_core::http::ServerInfo;
 use nightjar_policy::away::{self, Advice, Readiness, Setup};
 
-use super::ANOTHER_PC_ANSWERS;
 use super::poll::{internet_enabled_for, internet_reply};
 use super::wake_relay::{Subnet, on_pc_network_in, pc_local_addresses};
+use super::{ANOTHER_PC_ANSWERS, Host, Reach};
 use crate::config::HostRecord;
 
 /// How far Play over the internet is set up for the PC, `info` being its last answer.
@@ -19,6 +21,7 @@ fn setup(record: &HostRecord, info: Option<&ServerInfo>) -> Setup {
             .filter(|info| info.paired)
             .and_then(|info| info.capabilities.internet_play_version()),
         key: internet_reply(record).is_some_and(|reply| reply.enabled && reply.secret.is_some()),
+        pinned: record.pinned_address.is_some(),
     }
 }
 
@@ -27,17 +30,59 @@ pub(super) fn readiness(record: &HostRecord, info: Option<&ServerInfo>) -> Optio
     away::readiness(has_own_way(record), setup(record, info))
 }
 
-fn has_own_way(record: &HostRecord) -> bool {
+/// The address the player typed for the PC, if any. A PC joined through an invite counts as added by
+/// hand too, but its address came with the invite.
+fn typed(record: &HostRecord) -> Option<&str> {
     let typed = record.manual_endpoint.as_ref().map(|e| e.address.as_str());
-    away::has_own_way(
-        typed.or(record.manual.then_some(record.address.as_str())),
-        &record.other_addresses,
-    )
+    let typed = typed.or(record.manual.then_some(record.address.as_str()))?;
+    (!only_over_internet(record) || !given_by_the_pc(record, typed)).then_some(typed)
+}
+
+/// Whether `address` is this device's end of a tunnel, or one the PC names for the internet itself.
+fn given_by_the_pc(record: &HostRecord, address: &str) -> bool {
+    let Ok(ip) = address.parse::<IpAddr>() else {
+        return false;
+    };
+    ip.is_loopback()
+        || internet_reply(record).is_some_and(|reply| match ip {
+            IpAddr::V4(ip) => reply.external_ipv4 == Some(ip),
+            IpAddr::V6(ip) => reply.ipv6.contains(&ip),
+        })
+}
+
+/// Whether the PC was only ever reached over the internet, as a friend's PC after an invite: it gave
+/// this device its key, and no address or name of it is on a local network.
+pub(super) fn only_over_internet(record: &HostRecord) -> bool {
+    internet_reply(record).is_some_and(|reply| reply.secret.is_some())
+        && pc_local_addresses(record).iter().all(|address| {
+            address.parse::<IpAddr>().is_ok_and(|ip| {
+                // Apple systems bind a tunnel's end to 127.0.0.1, which outlives it here.
+                (cfg!(target_vendor = "apple") && ip.is_loopback())
+                    || nightjar_policy::hosts::poll::is_wan_address(address)
+            })
+        })
+}
+
+fn has_own_way(record: &HostRecord) -> bool {
+    if let Some(chosen) = &record.pinned_address {
+        return away::has_own_way(Some(chosen), &[]);
+    }
+    away::has_own_way(typed(record), &record.other_addresses)
+}
+
+/// Whether a wake signal from a device on the subnets `own` usually finds the PC.
+pub(super) fn wake_arrives(record: &HostRecord, own: &[Subnet]) -> bool {
+    away::wake_arrives(is_away(record, own), typed(record))
 }
 
 /// Whether a device on the subnets `own` is on another network than the PC's home network. False
-/// when that cannot be told: without a network here, or a PC whose address at home is not known.
+/// when that cannot be told: without a network here, or a PC whose address at home is not known,
+/// unless it was never met at home at all.
 fn is_away(record: &HostRecord, own: &[Subnet]) -> bool {
+    // Its broadcast address may be this network's too: most home routers use the same few ranges.
+    if !own.is_empty() && only_over_internet(record) {
+        return true;
+    }
     let addresses = pc_local_addresses(record);
     let known = !record.wake_broadcasts.is_empty()
         || addresses.iter().any(|address| {
@@ -68,6 +113,15 @@ pub(super) fn advice(
         setup(record, info),
         nightjar_core::internet::path_failure(error),
     )
+}
+
+/// Notes that no address of `host` was reached, `error` being the poll's words for it, from a
+/// device on the subnets `own`. The advice is worked out every time: a device that moved to
+/// another network can get the same words there.
+pub(super) fn unreached(host: &mut Host, error: String, own: &[Subnet]) {
+    host.away_advice = advice(&host.record, host.info.as_ref(), &error, own);
+    host.reach = Reach::Offline;
+    host.error = Some(error);
 }
 
 #[cfg(test)]
@@ -123,6 +177,49 @@ mod tests {
         );
     }
 
+    /// A friend's PC, joined through an invite: known by its public address or by this device's end
+    /// of a tunnel.
+    #[test]
+    fn a_friends_pc_that_is_off_says_what_to_do() {
+        let silent = "a direct internet path: the PC did not answer in time";
+        let reply = format!(
+            r#"{{"version":1,"enabled":true,"secret":"{}","externalIpv4":"203.0.113.5","ipv6":["2001:4860::5"],"mappedPorts":true,"ports":{{"http":47989,"https":47984,"rtsp":48010,"video":47998,"audio":48000,"control":47999,"mic":48002}}}}"#,
+            "ab".repeat(32)
+        );
+        for address in ["203.0.113.5", "127.78.1.2", "2001:4860::5"] {
+            let mut pc = paired();
+            pc.address = address.into();
+            pc.manual = true;
+            pc.internet_play = Some(reply.clone());
+            // As its first answer leaves it.
+            pc.sync_slots_from_shared();
+            assert!(pc.manual_endpoint.is_some());
+            // The friend's router uses the same range as the one here.
+            pc.wake_broadcasts = vec!["192.168.50.255".into()];
+            let here = on([192, 168, 50, 37]);
+            assert_eq!(
+                advice(&pc, None, silent, &here),
+                Some(Advice::PcSilent),
+                "{address}"
+            );
+            assert!(!has_own_way(&pc), "nobody typed {address}");
+            assert!(!wake_arrives(&pc, &here), "{address}");
+            assert_eq!(advice(&pc, None, silent, &[]), None, "no network at all");
+            // A public address the player really typed stays theirs.
+            let mut typed_in = pc.clone();
+            typed_in.address = "8.8.4.4".into();
+            typed_in.manual_endpoint = None;
+            typed_in.sync_slots_from_shared();
+            assert!(wake_arrives(&typed_in, &here));
+            // Met on a local network once, by address or by name: that one is its home.
+            for home in ["192.168.50.20", "pc.local"] {
+                let mut met = pc.clone();
+                met.other_addresses = vec![home.into()];
+                assert_eq!(advice(&met, None, silent, &here), None, "{home}");
+            }
+        }
+    }
+
     #[test]
     fn a_kept_key_makes_a_pc_ready_until_it_says_play_over_the_internet_is_off() {
         let mut pc = paired();
@@ -143,5 +240,31 @@ mod tests {
         };
         assert_eq!(setup(&pc, Some(&says(1))).host_version, Some(1));
         assert_eq!(readiness(&pc, Some(&says(0))), Some(Readiness::TurnOnPc));
+
+        // Nothing but the chosen address is tried, wherever this device is.
+        assert_eq!(readiness(&pc, Some(&says(1))), Some(Readiness::Ready));
+        pc.pinned_address = Some(pc.address.clone());
+        assert_eq!(
+            readiness(&pc, Some(&says(1))),
+            Some(Readiness::AddressChosen)
+        );
+        pc.pinned_address = Some("100.101.102.103".into());
+        assert_eq!(readiness(&pc, Some(&says(1))), None, "a VPN's address");
+    }
+
+    /// The poll says the same words on both networks, and only the network tells them apart.
+    #[test]
+    fn a_failed_poll_goes_by_the_network_of_that_moment() {
+        let mut hosts =
+            super::super::Hosts::without_discovery(vec![paired()], std::sync::Arc::new(|| {}));
+        let host = &mut hosts.list[0];
+        let mut poll = |own: [u8; 4]| {
+            unreached(host, "The PC did not answer.".into(), &on(own));
+            assert_eq!(host.reach, Reach::Offline);
+            host.away_advice
+        };
+        assert_eq!(poll([10, 20, 30, 5]), Some(Advice::SetUpAtHome));
+        assert_eq!(poll([192, 168, 50, 37]), None, "back home");
+        assert_eq!(poll([10, 20, 30, 5]), Some(Advice::SetUpAtHome));
     }
 }

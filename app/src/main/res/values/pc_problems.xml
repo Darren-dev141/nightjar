@@ -7,7 +7,7 @@
     <string name="pc_problem_sound_not_connected">This device’s sound connection didn’t reach the PC. Reconnect. If it stays silent, a firewall or VPN may be blocking it.</string>
     <string name="pc_problem_controller_driver">The PC’s virtual controller driver isn’t working, so games can’t see your controller. Reconnect. If that doesn’t help, run the setup of the streaming app on the PC again and select the gamepad driver.</string>
     <string name="pc_problem_input_not_ready">The PC isn’t ready for all of your controls yet. If that doesn’t change in a few seconds, reconnect.</string>
-    <string name="pc_problem_input_blocked">Windows on the PC refused some of your input. That happens while the PC is locked or asks for permission. Sign in or answer the question on the PC.</string>
+    <string name="pc_problem_input_blocked">Windows on the PC refused some of your input. This can happen while the PC is locked or asks for permission. If so, sign in or answer the question on the PC.</string>
     <string name="pc_problem_input_not_allowed">The PC ignores some of this device’s input because its permissions don’t allow it. On the PC, open the streaming app’s console, select this device under “Devices” and allow the keyboard, mouse or controllers. Then reconnect.</string>
     <string name="pc_problem_games_on_monitor">Games open on the PC’s own monitor instead of in this stream. On the PC, open the streaming app’s console, select this device under “Devices” and set “Monitor layout while streaming” to “Exclusive”. Then reconnect.</string>
     <string name="stream_problem_sound_off">The stream’s sound is turned off on this device. Turn it back on under Audio.</string>

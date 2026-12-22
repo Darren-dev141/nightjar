@@ -1,0 +1,171 @@
+name: Windows desktop toolchain and libraries
+description: >-
+  Rust, MSYS2 with SDL3 and Opus, the decode-only FFmpeg and the PyroWave SDK for Nightjar's Windows
+  app. The release and Rubylight's CI both build with this. The caller sets RUSTUP_TOOLCHAIN and
+  checks out with LF line endings.
+
+inputs:
+  arch:
+    description: x86_64 (MSYS2 UCRT64, gcc) or arm64 (MSYS2 CLANGARM64, clang), the runner's own
+    required: true
+  folder:
+    description: Nightjar's folder with a slash at the end where the repository is not Nightjar's own
+    default: ''
+  pyrowave:
+    description: Whether to provide the PyroWave SDK. Only the package needs it, no compiler does.
+    default: 'true'
+  cache-msys2:
+    description: Whether to cache the ARM64 runner's MSYS2 packages (300 MB)
+    default: 'true'
+
+# Sets MSYS_ROOT. FFmpeg is in ffprefix, the SDK in pyrowave-sdk, both in the workspace.
+runs:
+  using: composite
+  steps:
+    - name: Pinned sources
+      id: pins
+      shell: bash
+      env:
+        # The Rubylight commit whose rust/codec-patches/pyrowave and rust/tools/build_pyrowave.sh
+        # the PyroWave SDK build reads (patch 0002); a bump is a deliberate commit here.
+        RUBYLIGHT_SHA: 20dbee2b3426e1b2b7110045bcf0e711d2c52c77
+        FFMPEG_VERSION: 9.0.2
+        FFMPEG_SHA256: 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
+      run: |
+        {
+          echo "rubylight-sha=$RUBYLIGHT_SHA"
+          echo "ffmpeg-version=$FFMPEG_VERSION"
+          echo "ffmpeg-sha256=$FFMPEG_SHA256"
+        } >> "$GITHUB_OUTPUT"
+    - name: Rust toolchain
+      shell: bash
+      run: |
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        rustup default "$RUSTUP_TOOLCHAIN"
+    - name: MSYS2 packages
+      if: inputs.arch == 'x86_64'
+      # The runner image's own MSYS2: package-windows.ps1 looks in C:\msys64\ucrt64\bin.
+      # A full upgrade (never -Sy alone, which mixes new package lists with old libraries);
+      # the first run can stop after updating pacman itself, so it runs twice.
+      shell: bash
+      run: |
+        /c/msys64/usr/bin/pacman.exe -Syu --noconfirm
+        /c/msys64/usr/bin/pacman.exe -Syu --noconfirm --needed make git patch unzip libarchive \
+          mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-cmake \
+          mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf \
+          mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-dav1d \
+          mingw-w64-ucrt-x86_64-winpthreads
+        echo "MSYS_ROOT=C:\msys64" >> "$GITHUB_ENV"
+    # The ARM64 image has no MSYS2: a fresh, current one with CLANGARM64. llvm-tools has the
+    # objdump package-windows.ps1 reads import tables with; libc++ and winpthreads carry the
+    # licences of the runtime the PyroWave SDK links statically.
+    - name: MSYS2 packages (ARM64)
+      if: inputs.arch == 'arm64'
+      id: msys
+      uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+      with:
+        msystem: CLANGARM64
+        update: true
+        cache: ${{ inputs.cache-msys2 }}
+        install: >-
+          make
+          git
+          patch
+          unzip
+          libarchive
+          mingw-w64-clang-aarch64-clang
+          mingw-w64-clang-aarch64-llvm-tools
+          mingw-w64-clang-aarch64-cmake
+          mingw-w64-clang-aarch64-ninja
+          mingw-w64-clang-aarch64-pkgconf
+          mingw-w64-clang-aarch64-sdl3
+          mingw-w64-clang-aarch64-opus
+          mingw-w64-clang-aarch64-dav1d
+          mingw-w64-clang-aarch64-libc++
+          mingw-w64-clang-aarch64-libunwind
+          mingw-w64-clang-aarch64-winpthreads
+    - name: MSYS2 location (ARM64)
+      if: inputs.arch == 'arm64'
+      shell: pwsh
+      run: '"MSYS_ROOT=${{ steps.msys.outputs.msys2-location }}" >> $env:GITHUB_ENV'
+    - name: Decode-only FFmpeg cache
+      id: ffmpeg-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ffprefix
+        key: ffmpeg-decode-only-${{ inputs.arch }}-${{ steps.pins.outputs.ffmpeg-version }}-${{ steps.pins.outputs.ffmpeg-sha256 }}-${{ hashFiles(format('{0}protocol/desktop-media/ffmpeg-decode-only.sh', inputs.folder), format('{0}protocol/desktop-media/ffmpeg-patches/windows/*.patch', inputs.folder)) }}
+    - name: Build the decode-only FFmpeg
+      if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        FFMPEG_VERSION: ${{ steps.pins.outputs.ffmpeg-version }}
+        FFMPEG_SHA256: ${{ steps.pins.outputs.ffmpeg-sha256 }}
+        MSYSTEM_NAME: ${{ inputs.arch == 'arm64' && 'CLANGARM64' || 'UCRT64' }}
+        FOLDER: ${{ inputs.folder }}
+      run: |
+        curl -sSLf --retry 10 --retry-delay 30 --retry-all-errors -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
+        echo "$FFMPEG_SHA256  ffmpeg.tar.xz" | sha256sum -c -
+        tar -xf ffmpeg.tar.xz
+        # The script needs an MSYS2 UCRT64 (or CLANGARM64) shell; a login shell sets its PATH up.
+        # Git Bash does not hand its environment to MSYS2's runtime: set it with MSYS2's own env
+        # (FFMPEG_SHA256 too, for licenses-ffmpeg/SOURCE.txt), and pass the workspace as an
+        # argument, or the login shell starts in its home directory.
+        msys=$(cygpath -u "$MSYS_ROOT")
+        "$msys/usr/bin/env.exe" MSYSTEM="$MSYSTEM_NAME" CHERE_INVOKING=1 FFMPEG_SHA256="$FFMPEG_SHA256" "$msys/usr/bin/bash.exe" -l -c \
+          'cd "$(cygpath -u "$1")" && bash "$3protocol/desktop-media/ffmpeg-decode-only.sh" "$PWD/ffmpeg-$2" "$PWD/ffprefix"' \
+          _ "$(cygpath -w "$PWD")" "$FFMPEG_VERSION" "$FOLDER"
+    # Saved here, not at the end of the job, so a later failure keeps it.
+    - name: Save the FFmpeg
+      if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ffprefix
+        key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+    # A cached prefix from before the hash reached the script would ship a source note without it.
+    - name: Check the FFmpeg source note
+      shell: bash
+      env:
+        FFMPEG_SHA256: ${{ steps.pins.outputs.ffmpeg-sha256 }}
+      run: |
+        grep -qx "SHA-256: $FFMPEG_SHA256" ffprefix/licenses-ffmpeg/SOURCE.txt || { echo "::error::ffprefix/licenses-ffmpeg/SOURCE.txt has no SHA-256 $FFMPEG_SHA256"; exit 1; }
+    - name: PyroWave SDK cache
+      if: inputs.pyrowave == 'true'
+      id: sdk-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          pyrowave-sdk/libpyrowave-shared-1.dll
+          pyrowave-sdk/build-info.txt
+          pyrowave-sdk/licenses
+        key: pyrowave-sdk-windows-${{ inputs.arch }}-${{ steps.pins.outputs.rubylight-sha }}-${{ hashFiles(format('{0}protocol/desktop-media/pyrowave-sdk.pin', inputs.folder), format('{0}scripts/build-pyrowave-sdk.ps1', inputs.folder), format('{0}app/src/main/jni/pyrowave-renderer/patches/*.patch', inputs.folder)) }}
+    # patch 0002 and the Windows build script live in the public Rubylight repo; the SDK build
+    # (scripts/build-pyrowave-sdk.*, protocol/desktop-media/pyrowave-sdk.pin) needs only those files.
+    - name: Rubylight host files for the PyroWave SDK
+      if: inputs.pyrowave == 'true' && steps.sdk-cache.outputs.cache-hit != 'true'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        repository: RamazanKara/Rubylight
+        ref: ${{ steps.pins.outputs.rubylight-sha }}
+        path: rubylight-host
+        sparse-checkout: |
+          rust/tools/build_pyrowave.sh
+          rust/codec-patches/pyrowave
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+    - name: Build the PyroWave SDK
+      if: inputs.pyrowave == 'true' && steps.sdk-cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: >
+        & "$env:GITHUB_ACTION_PATH\..\..\..\scripts\build-pyrowave-sdk.ps1"
+        -Out "$env:GITHUB_WORKSPACE\pyrowave-sdk"
+        -HostRepo "$env:GITHUB_WORKSPACE\rubylight-host"
+        -Msys $env:MSYS_ROOT
+    - name: Save the PyroWave SDK
+      if: inputs.pyrowave == 'true' && steps.sdk-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          pyrowave-sdk/libpyrowave-shared-1.dll
+          pyrowave-sdk/build-info.txt
+          pyrowave-sdk/licenses
+        key: ${{ steps.sdk-cache.outputs.cache-primary-key }}

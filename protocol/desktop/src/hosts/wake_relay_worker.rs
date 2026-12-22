@@ -31,6 +31,8 @@ pub(crate) use shared::{interface_of, left_already, on_this_network};
 const POLL_TICK: Duration = Duration::from_millis(500);
 const CONFLICT_RETRY: Duration = Duration::from_secs(2);
 const HOSTS_REFRESH: Duration = Duration::from_secs(15);
+/// The most [`WakeRelayController::stop_and_join`] waits for the worker.
+const STOP_WAIT: Duration = Duration::from_millis(500);
 
 fn has_saved_assignments(dir: &Path) -> bool {
     saved::load(dir).is_ok_and(|s| {
@@ -267,6 +269,9 @@ impl WakeRelayController {
             .clone()
     }
 
+    /// Ends the worker, waiting at most [`STOP_WAIT`]. Nightjar quits through this on the window's
+    /// thread, and a worker asking a PC that sleeps hears nothing for many seconds. One still busy
+    /// then ends by itself or with the process: what it would have saved is asked for again.
     pub fn stop_and_join(&mut self) {
         {
             let mut st = self.shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -276,7 +281,13 @@ impl WakeRelayController {
         self.stop_flag.store(true, Ordering::Release);
         self.notify_worker();
         if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
+            let deadline = Instant::now() + STOP_WAIT;
+            while !handle.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            }
         }
     }
 

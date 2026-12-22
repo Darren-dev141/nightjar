@@ -165,6 +165,17 @@ pub struct HubStateView {
 }
 
 impl Native {
+    /// The PC's live library says a game runs, also another device's: serverinfo names that one to
+    /// its owner alone.
+    pub fn library_running(&self) -> bool {
+        self.library_live
+            && self.error.is_none()
+            && self
+                .library
+                .as_ref()
+                .is_some_and(|library| library.games.iter().any(|game| game.running))
+    }
+
     /// Whether this device may end games on the PC (the host's `host_control` permission);
     /// unknown counts as no.
     pub fn host_control(&self) -> bool {
@@ -949,8 +960,14 @@ pub mod tests {
     }
 
     pub fn native_info() -> nightjar_policy::http::ServerInfo {
+        native_info_with("")
+    }
+
+    /// [`native_info`] with more elements in its answer.
+    pub fn native_info_with(more: &str) -> nightjar_policy::http::ServerInfo {
         let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><root status_code=\"200\"><hostname>PC</hostname><uniqueid>uid</uniqueid><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><PairStatus>1</PairStatus><currentgame>0</currentgame><state>SUNSHINE_SERVER_FREE</state><RustHostVersion>3.0.0</RustHostVersion><NativeApiVersion>1</NativeApiVersion><Permission>100859904</Permission></root>";
-        nightjar_policy::http::ServerInfo::parse(xml, 47989).unwrap()
+        let xml = xml.replace("</root>", &format!("{more}</root>"));
+        nightjar_policy::http::ServerInfo::parse(&xml, 47989).unwrap()
     }
 
     pub fn info_lands(

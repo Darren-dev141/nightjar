@@ -125,7 +125,9 @@ public class UpdateFlowSafetyTest {
             ReflectionHelpers.setStaticField(UpdateFlow.class, "offerWaits", false);
             Shadows.shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(true);
             assertTrue(UpdateFlow.resumesUpdate(app, prefs));
-            assertFalse("only once", UpdateFlow.resumesUpdate(app, prefs));
+            assertTrue("a check without a network leaves it for the next start", UpdateFlow.resumesUpdate(app, prefs));
+            prefs.clearAwaitedPermission();
+            assertFalse("offered once", UpdateFlow.resumesUpdate(app, prefs));
         }
     }
 
