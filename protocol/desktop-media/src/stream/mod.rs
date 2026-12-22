@@ -351,6 +351,9 @@ pub struct Streaming {
     /// Whether these presents work on this display, and what the log said about them.
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
     one_waiting_said: macos_metal_present::Said,
+    /// Whether a Mac's display follows a Real VRR stream (`present_to_follow`).
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+    follows: macos_metal_present::Follows,
     /// `NSProcessInfo` latency-critical activity token inhibiting App Nap and timer coalescing
     /// while streaming (nightjar#274).
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
@@ -1360,6 +1363,19 @@ impl Streaming {
             self.macos_display_link_probed = false;
             self.one_waiting.restart();
             self.one_waiting_said.restart();
+        }
+        // A stream that moved to or from an Adaptive-Sync display begins or ends Real VRR.
+        #[cfg(target_os = "macos")]
+        {
+            let follows = self.ask_display_to_follow(renderer);
+            self.plan.vrr = self.vrr.update_for_display_vrr(
+                &self.settings,
+                follows,
+                self.plan.packed_modes != 0,
+                &mut self.pacer.mode,
+                env_flag("NIGHTJAR_VRR_CHECK") != Some(false),
+            );
+            self.race_probe = None;
         }
         #[cfg(windows)]
         {

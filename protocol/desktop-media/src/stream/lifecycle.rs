@@ -345,6 +345,8 @@ impl Streaming {
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
             one_waiting_said: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            follows: Default::default(),
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
             _macos_activity: macos_activity::LatencyActivity::begin(),
             #[cfg(windows)]
             enhancer: None,

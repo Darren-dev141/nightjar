@@ -4,9 +4,11 @@
 use crate::mac_display::DisplayLatch;
 
 mod depth;
+mod follows;
 mod lead;
 mod one_waiting;
 pub use depth::{Reserve, Watch};
+pub use follows::{Fixed, Follows};
 pub use lead::PRESENT_LEAD_US;
 pub use one_waiting::{OneWaiting, Tally, Turn};
 

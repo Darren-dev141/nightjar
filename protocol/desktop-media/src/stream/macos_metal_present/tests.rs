@@ -4,13 +4,14 @@
 //! The display and the arrivals are a model, so its numbers compare two ways of presenting. They
 //! are no measurement of a Mac.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use rubylight_protocol::phase_lock::PhaseLock;
 
 use super::depth::{Depth, Reserve, Watch};
 use super::lead::{Lead, Told};
-use super::{OneWaiting, PRESENT_LEAD_US, Turn};
+use super::{Fixed, Follows, OneWaiting, PRESENT_LEAD_US, Turn};
 use crate::config::FramePacing;
 use crate::stream::phase::{Phase, aimed};
 use crate::stream::present::{
@@ -726,4 +727,94 @@ fn refresh_times_that_starve_the_display_are_noticed_and_a_fast_stream_is_not_mi
     assert!(run(60, 5, 60.0), "every second picture");
     assert!(!run(120, 5, 60.0), "120 fps on 60 Hz");
     assert!(run(120, 3, 60.0));
+}
+
+/// Real VRR presents to a display in steps of `step_us` (0: at any moment), with pictures every
+/// `frame_us` and an uneven way to the screen of up to `noise_us`: what the stream made of it.
+fn follow(shortest_us: i64, step_us: i64, frame_us: f64, noise_us: i64, pictures: u64) -> Follows {
+    let mut follows = Follows::default();
+    follows.asked(Some((shortest_us, 25_000)), false);
+    let mut shown_last = 0_i64;
+    let mut told: VecDeque<(u64, i64)> = VecDeque::new();
+    for serial in 1..=pictures {
+        let ready = 1_000_000 + (serial as f64 * frame_us) as i64 + (serial as i64 * 7 % 5) * 100;
+        while told.front().is_some_and(|(_, at)| *at + 1_000 < ready) {
+            let (serial, at) = told.pop_front().unwrap();
+            follows.shown(serial, Some(at));
+        }
+        let issued = follows.free_at(ready as u64) as i64;
+        assert!((ready..=ready + shortest_us).contains(&issued), "{serial}");
+        follows.presented(issued as u64, Some(serial));
+        let way = 2_500 + (serial as i64 * 37 % 11) * noise_us / 10;
+        let free = (issued + way).max(shown_last + shortest_us);
+        shown_last = if step_us == 0 {
+            free
+        } else {
+            (free + step_us - 1).div_euclid(step_us) * step_us
+        };
+        told.push_back((serial, shown_last));
+    }
+    follows
+}
+
+#[test]
+fn real_vrr_stays_on_a_mac_display_that_follows() {
+    // 144 Hz Adaptive-Sync with games at 60, 90 and 143 pictures a second.
+    for frame_us in [16_667.0, 11_111.0, 6_993.0] {
+        let follows = follow(6_944, 0, frame_us, 1_200, 3_000);
+        assert_eq!(follows.follows(), Some(true), "{frame_us}");
+    }
+}
+
+#[test]
+fn real_vrr_ends_on_a_mac_display_that_refreshes_on_its_own() {
+    // 75 fps, 60 fps, and 59.94 fps, which crosses a refresh only every 17 s.
+    for (step_us, frame_us, within) in [
+        (8_333, 13_333.0, 300),
+        (6_944, 16_667.0, 150),
+        (8_333, 16_683.0, 1_200),
+        (4_167, 16_667.0 * 1.001, 1_200),
+    ] {
+        let follows = follow(step_us, step_us, frame_us, 600, within);
+        assert_eq!(follows.follows(), Some(false), "{step_us} {frame_us}");
+        assert!(matches!(follows.fixed(), Some(Fixed::Rounds(_))));
+    }
+}
+
+#[test]
+fn real_vrr_needs_a_display_that_tells_and_can() {
+    let mut follows = Follows::default();
+    assert_eq!(follows.follows(), None, "not asked yet");
+    follows.asked(None, false);
+    assert_eq!(follows.fixed(), Some(Fixed::Steps));
+    // Another display, which never says when it shows a picture.
+    follows.asked(Some((6_944, 20_833)), false);
+    for picture in 1..600 {
+        follows.presented(picture * 16_667, Some(picture));
+    }
+    assert_eq!(follows.follows(), Some(true));
+    follows.presented(600 * 16_667, Some(600));
+    assert_eq!(follows.fixed(), Some(Fixed::Untold));
+    // Asked for by hand, nothing is judged.
+    follows.asked(Some((6_944, 20_833)), true);
+    for picture in 1..1_000 {
+        follows.presented(picture * 16_667, None);
+    }
+    assert_eq!(follows.follows(), Some(true));
+}
+
+#[test]
+fn at_the_displays_top_rate_no_picture_waits_in_metals_queue() {
+    let mut follows = Follows::default();
+    follows.asked(Some((8_333, 25_000)), false);
+    // A stall ends: three pictures at once. Each is presented when the last one was drawn.
+    let mut now = 1_000_000;
+    follows.presented(now, None);
+    for _ in 0..2 {
+        let free = follows.free_at(now);
+        assert_eq!(free - now, 8_333);
+        now = free;
+        follows.presented(now, None);
+    }
+    assert_eq!(follows.free_at(now + 9_000), now + 9_000, "free again");
 }

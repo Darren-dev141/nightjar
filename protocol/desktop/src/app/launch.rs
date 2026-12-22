@@ -160,6 +160,8 @@ impl App {
             fullscreen_modes(unsafe { SDL_GetDisplayForWindow(self.window) });
         #[cfg(target_os = "linux")]
         crate::startup::refresh_linux_vrr_support(self.window, &mut self.launcher);
+        #[cfg(target_os = "macos")]
+        crate::startup::refresh_mac_vrr_support(self.window, &mut self.launcher);
         Self::apply_plan_vrr_pacing(plan, self.launcher.tearing_supported);
         let fullscreen_like = plan.settings.window_mode != config::WindowMode::Windowed
             || handheld::gamescope()
@@ -874,6 +876,8 @@ impl App {
         // fullscreen regardless of `window_mode`; mic-only and small input-only have no VRR video.
         #[cfg(target_os = "linux")]
         crate::startup::refresh_linux_vrr_support(self.window, &mut self.launcher);
+        #[cfg(target_os = "macos")]
+        crate::startup::refresh_mac_vrr_support(self.window, &mut self.launcher);
         let fullscreen_like = settings.window_mode != config::WindowMode::Windowed
             || handheld::gamescope()
             || kms::active();
@@ -1324,6 +1328,8 @@ impl App {
         // pacing if recovery was skipped, failed, or timed out.
         #[cfg(target_os = "linux")]
         crate::startup::refresh_linux_vrr_support(self.window, &mut self.launcher);
+        #[cfg(target_os = "macos")]
+        crate::startup::refresh_mac_vrr_support(self.window, &mut self.launcher);
         let (pacing, vrr) = stream::present::pacing_for(
             &settings,
             self.launcher.tearing_supported,

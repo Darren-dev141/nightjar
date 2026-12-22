@@ -1249,6 +1249,37 @@ pub(crate) fn refresh_linux_vrr_support(window: *mut SDL_Window, launcher: &mut 
     launcher.tearing_supported = capable != Some(false);
 }
 
+/// Asks the Mac's screen `window` is on whether a stream can use Real VRR there. The stream then sees
+/// for itself whether the screen follows (`stream::macos_metal_present::Follows`).
+#[cfg(target_os = "macos")]
+pub(crate) fn refresh_mac_vrr_support(window: *mut SDL_Window, launcher: &mut Launcher) {
+    // SAFETY: SDL's live window, on the main thread.
+    let timing = unsafe {
+        mac_display::of_window(SDL_GetPointerProperty(
+            SDL_GetWindowProperties(window),
+            SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,
+            std::ptr::null_mut(),
+        ))
+    };
+    launcher.tearing_supported =
+        mac_display::real_vrr(timing, stream::env_flag("NIGHTJAR_MAC_VRR"));
+    match timing {
+        Some(timing) => {
+            let (slowest, fastest) = timing.range_hz();
+            eprintln!(
+                "nightjar: the display refreshes at {slowest:.0} to {fastest:.0} Hz, steps of {:.2} ms, Real VRR {}",
+                timing.display_update_granularity * 1000.0,
+                if launcher.tearing_supported {
+                    "on offer"
+                } else {
+                    "off"
+                }
+            );
+        }
+        None => eprintln!("nightjar: the display reports no refresh range"),
+    }
+}
+
 /// Probes display tearing / VRR support for the launcher and logs the active renderer and display.
 pub(crate) fn configure_display_tearing(
     window: *mut SDL_Window,
@@ -1287,36 +1318,7 @@ pub(crate) fn configure_display_tearing(
     }
     #[cfg(target_os = "macos")]
     {
-        // SAFETY: SDL's live window, on the main thread.
-        let timing = unsafe {
-            mac_display::of_window(SDL_GetPointerProperty(
-                SDL_GetWindowProperties(window),
-                SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,
-                std::ptr::null_mut(),
-            ))
-        };
-        let variable = timing.is_some_and(|timing| timing.variable_refresh());
-        match timing {
-            Some(timing) => {
-                let (slowest, fastest) = timing.range_hz();
-                eprintln!(
-                    "nightjar: the display refreshes at {slowest:.0} to {fastest:.0} Hz{}",
-                    if variable {
-                        ", a variable refresh rate"
-                    } else {
-                        ""
-                    }
-                );
-            }
-            None => eprintln!("nightjar: the display reports no refresh range"),
-        }
-        // Real VRR on a Mac is built and was not seen on a display: `NIGHTJAR_MAC_VRR=1` turns
-        // it on for a display with a refresh range, where a stream then presents synchronised at
-        // the PC's frame times (`stream::present::sync_interval`).
-        launcher.tearing_supported = variable && stream::env_flag("NIGHTJAR_MAC_VRR") == Some(true);
-        if launcher.tearing_supported {
-            eprintln!("nightjar: Real VRR on this display (NIGHTJAR_MAC_VRR)");
-        }
+        refresh_mac_vrr_support(window, launcher);
     }
     launcher.gpu_device = renderer_gpu_device(renderer).map(|d| d.0 as usize);
     // Off Windows the swapchain's present mode decides tearing, logged when a stream starts.

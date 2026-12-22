@@ -80,16 +80,18 @@ impl Streaming {
             Self::distrust_scan_line(&mut self.vrr, probe);
         }
         #[cfg(target_os = "linux")]
-        let kms_verdict = self
+        let told_verdict = self
             .kms
             .as_ref()
             .and_then(kms_scanout::Scanout::vrr_engaged)
             .map(|kms_vrr| {
-                present::kms_vrr_verdict(self.vrr.probe_tears(self.pacer.mode), kms_vrr)
+                present::told_vrr_verdict(self.vrr.probe_tears(self.pacer.mode), kms_vrr)
             });
-        #[cfg(not(target_os = "linux"))]
-        let kms_verdict: Option<scanline::Verdict> = None;
-        let verdict = kms_verdict
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+        let told_verdict = self.follows_verdict();
+        #[cfg(windows)]
+        let told_verdict: Option<scanline::Verdict> = None;
+        let verdict = told_verdict
             .as_ref()
             .or_else(|| probe.map(race_probe::RaceProbe::verdict));
         let interval = self.vrr.step(&mut self.pacer.mode, verdict, now);
@@ -150,7 +152,7 @@ impl Streaming {
         #[cfg(not(target_os = "linux"))]
         let _ = (display_vrr, refresh_output);
         if self.pacer.mode != before {
-            let line = kms_verdict.map_or_else(
+            let line = told_verdict.map_or_else(
                 || {
                     self.race_probe
                         .as_ref()
