@@ -65,7 +65,7 @@ pub(super) fn game_page_with_profiles(names: &[&str]) -> Frames {
 pub(super) fn last_text_at(f: &Frames, text: &str) -> egui::Pos2 {
     f.placed
         .iter()
-        .rfind(|(t, r, _)| t == text && r.top() > chrome::PAGE_TOP)
+        .rfind(|(t, r, _)| t == text && r.top() > frame::bar_end(&f.ctx))
         .map(|p| p.1.center())
         .unwrap_or_else(|| panic!("{text} in {:?}", f.drawn))
 }

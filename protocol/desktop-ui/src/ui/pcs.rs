@@ -2,9 +2,7 @@
 //! a PC offers and the words for its state live here, for every page that shows a PC.
 
 use super::first_run::first_run_of;
-use super::glass;
 use super::*;
-use egui::Shape;
 use nightjar_policy::internet_path::InternetPath;
 
 pub(super) mod card;
@@ -12,13 +10,6 @@ mod clips;
 pub(super) use card::{action_button, action_width};
 pub use clips::{DvrClipSource, DvrClips};
 pub(super) use clips::{format_clip_duration, format_clip_timestamp};
-
-/// Where the PCs' cards start below the page's title.
-const TITLE_GAP: f32 = 18.0;
-/// Centre of the icon and label in a PC-generated cover, measured from its top.
-const APP_ART_Y: f32 = 0.41;
-/// What is left out at each side of such a cover: at its very edge the far side is mixed in.
-const APP_ART_SIDE: f32 = 0.015;
 
 /// A manual retry remains associated with the selected PC through discovery and
 /// reordering. A manually entered address may learn its unique ID on first contact.
@@ -231,44 +222,6 @@ impl PcLine {
     }
 }
 
-/// Fit the icon and up to two lines of text into a square in the middle. Extend only
-/// the plain edges of the background to fill the rest of the monitor or Home banner.
-fn app_face(art: Vec2, face: Rect) -> [(Rect, Rect); 3] {
-    let width = face.height().min(0.82 * face.width());
-    let middle = Rect::from_center_size(face.center(), vec2(width, face.height()));
-    let whole = cover_uv(art, middle.size());
-    let mut uv = Rect::from_center_size(whole.center(), whole.size() * (1.0 - 2.0 * APP_ART_SIDE));
-    let top = (APP_ART_Y - uv.height() / 2.0).clamp(0.0, 1.0 - uv.height());
-    uv = uv.translate(vec2(0.0, top - uv.top()));
-    let x = face.center().x;
-    let edge = |u: f32| Rect::from_min_max(pos2(u, uv.top()), pos2(u, uv.bottom()));
-    [
-        (
-            Rect::from_min_max(face.min, pos2(x, face.bottom())),
-            edge(uv.left()),
-        ),
-        (
-            Rect::from_min_max(pos2(x, face.top()), face.max),
-            edge(uv.right()),
-        ),
-        (middle, uv),
-    ]
-}
-
-pub(super) fn paint_app_cover(
-    out: &mut Vec<Shape>,
-    ctx: &egui::Context,
-    face: Rect,
-    r: f32,
-    texture: &egui::TextureHandle,
-    tint: Color32,
-) {
-    let [left, right, middle] = app_face(texture.size_vec2(), face);
-    for ((part, uv), radius) in [(left, r), (right, r), (middle, 0.0)] {
-        glass::image(out, ctx, part, radius, texture.id(), uv, tint);
-    }
-}
-
 /// The game a PC's card shows the cover of: the one that runs there. The id its cover is kept
 /// under is the library's, or the PC's own until the library is here.
 pub(super) fn card_game(host: &Host) -> Option<i32> {
@@ -295,17 +248,6 @@ impl Launcher {
             self.restore_key.clone_from(&self.focused_key);
         }
         self.found_shown = false;
-        if ui.ctx().content_rect().height() >= 540.0 {
-            ui.horizontal(|ui| {
-                ui.set_min_height(44.0);
-                ui.label(
-                    RichText::new(tr("PCs"))
-                        .font(bold(text::LARGE_TITLE))
-                        .color(ON_SURFACE),
-                );
-            });
-            ui.add_space(TITLE_GAP - ui.spacing().item_spacing.y);
-        }
         let (columns, width) = card::grid(ui.available_width());
         for (row, chunk) in view.hosts.list.chunks(columns).enumerate() {
             let heads: Vec<card::Head> = chunk
@@ -549,43 +491,5 @@ impl Launcher {
             self.focus_dialog = true;
         }
         Some(rect.right())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Desktop's and Steam's covers, as the PC makes them (600 x 800), show whole icons
-    /// and names with room above and below, and the cover covers the side parts' round inner corners.
-    #[test]
-    fn an_apps_cover_shows_its_whole_picture_in_the_middle_of_the_screen() {
-        let face = Rect::from_min_size(pos2(10.0, 20.0), vec2(132.0, 82.0));
-        let [left, right, (middle, uv)] = app_face(vec2(600.0, 800.0), face);
-        for (top, bottom) in [(0.209, 0.623), (0.182, 0.623)] {
-            let at = |v: f32| (v - uv.top()) / uv.height();
-            assert!(at(top) > 0.08 && at(bottom) < 0.92, "{uv:?}");
-            assert!(
-                (at(top) + at(bottom) - 1.0).abs() < 0.06,
-                "in the middle: {uv:?}"
-            );
-        }
-        assert!(
-            (uv.width() * 600.0 / (uv.height() * 800.0) - middle.width() / middle.height()).abs()
-                < 1e-3,
-            "not stretched"
-        );
-        assert_eq!(
-            (left.0.left(), right.0.right()),
-            (face.left(), face.right())
-        );
-        assert!(left.0.right() == right.0.left() && middle.contains(left.0.right_top()));
-        assert!(
-            middle.left() - face.left() > (0.075 * face.width()).max(5.0),
-            "clear of the round corners"
-        );
-        for (_, uv) in [left, right] {
-            assert!(uv.left() > 0.0 && uv.right() < 1.0 && uv.top() >= 0.0 && uv.bottom() <= 1.0);
-        }
     }
 }

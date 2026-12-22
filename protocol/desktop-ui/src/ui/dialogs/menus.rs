@@ -603,13 +603,13 @@ fn heading(ui: &mut Ui, title: &str, line: Option<&str>, width: f32, scale: f32)
 /// the whole safe area.
 fn menu_room(ctx: &egui::Context, screen: Rect, anchor: Anchor) -> Rect {
     let safe = safe_area::safe_area(ctx);
-    let clear = if anchor == Anchor::Center {
-        0.0
+    let top = if anchor == Anchor::Center {
+        safe.top
     } else {
-        chrome::BAR_TOP + chrome::BAR_H
+        frame::bar_band(ctx).max
     };
     Rect::from_min_max(
-        Pos2::new(screen.left() + safe.left, screen.top() + safe.top + clear),
+        Pos2::new(screen.left() + safe.left, screen.top() + top),
         Pos2::new(screen.right() - safe.right, screen.bottom() - safe.bottom),
     )
 }
@@ -817,7 +817,7 @@ fn pc_row(ui: &mut Ui, host: &Host, current: bool) -> Response {
     row_surface(ui, rect, &response, lit, pressed);
     let mut dot = Vec::new();
     let at = pos2(rect.left() + ROW_PAD + ROW_ICON / 2.0, rect.center().y);
-    chrome::pc_dot(&mut dot, ui.ctx(), at, host);
+    chrome::pc_dot(&mut dot, at, host);
     ui.painter().extend(dot);
     let room = width - ROW_WORDS - PC_ROW_MARK;
     let words = |text: &str, font: egui::FontId, ink: Color32| {

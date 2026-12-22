@@ -222,8 +222,9 @@ impl AppSlots {
         // Use the header's actual height, independent of how far the page has scrolled.
         let toolbar = ui.cursor().top() - ui.max_rect().top();
         let bottom = space::XXL
-            + safe_area::safe_area(ui.ctx()).bottom
-            + chrome::home_footer_height(ui.ctx());
+            + safe_area::safe_area(ui.ctx())
+                .bottom
+                .max(frame::foot(ui.ctx()));
         let hidden = if hidden {
             CONTROL_HEIGHT + GRID_ROW_GAP
         } else {

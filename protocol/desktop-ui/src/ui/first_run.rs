@@ -1,46 +1,34 @@
-//! Discovery on first run. A manual address and local help remain available as PCs arrive.
-//! Each discovered PC names the device that its Pair action will target.
+//! Discovery on first run: what the search is doing, the scan beside it, and each PC as it is found.
+//! Adding a PC by its address and the instructions stay in reach the whole time.
 
-mod pulse;
+mod radar;
 
-use super::chrome::{capsule_width, control_capsule, play_button, play_width};
-use super::design_tokens as t;
+use super::frame::{self, Form};
 use super::pcs::{card, pc_line_of};
+use super::stage;
 use super::*;
-use super::{glass, spring};
-use egui::Shape;
-use pulse::Pulse;
+use radar::{Place, Scan};
 use std::sync::Arc;
 
-/// The widest a card gets in the list of found PCs.
-const CARD_WIDTH: f32 = 560.0;
 /// Past this many PCs found it is a list, whatever their state.
 const MOST_FOUND: usize = 3;
-/// The widest a line of the first run's words runs.
-const TEXT_MEASURE: f32 = 560.0;
-/// The pulse's radius in a window 800 points tall. It follows the window's height within bounds,
-/// and gives way to the words under it in a short one.
-const PULSE_R: f32 = 84.0;
-const PULSE_LEAST_R: f32 = 48.0;
-const PULSE_TO_WORDS: f32 = 20.0;
-/// Of the room a block of the page leaves, the share above it: a little over the middle, where
-/// the eye rests.
-const ABOVE: f32 = 0.4;
-const WORDS_TO_ADD: f32 = 24.0;
-/// Between the head line and the not-seen guidance under it, on the empty list.
-const HEAD_TO_HINT: f32 = 12.0;
-const ADD_H: f32 = 52.0;
-/// Between Add PC and Search again: room for the focus ring of the one beside the other.
-const ACTIONS_GAP: f32 = 16.0;
+/// The widest the words run.
+const WORDS_MOST: f32 = 560.0;
+/// A sentence instead of a heading (macOS and iOS explain a permission) is set smaller.
+const SENTENCE_CHARS: usize = 60;
+/// Under the heading, over the actions, and between two actions, which each keep a ring of their own.
+const HEAD_TO_HINT: f32 = 8.0;
+const WORDS_TO_ACTIONS: f32 = 24.0;
+const ACTIONS_GAP: f32 = 12.0;
+/// Between the actions and the PCs found, and between their heading and the cards.
+const TO_FOUND: f32 = space::XXL;
+const FOUND_HEAD: f32 = 36.0;
 /// How far a found card rises in.
 const RISE: f32 = 28.0;
 const RISE_TUNE: spring::Tune = spring::Tune {
-    stiffness: t::MOTION_SHEET_STIFFNESS,
-    ratio: t::MOTION_SHEET_RATIO,
+    stiffness: design_tokens::MOTION_SHEET_STIFFNESS,
+    ratio: design_tokens::MOTION_SHEET_RATIO,
 };
-const CARDS_TO_LINE: f32 = 24.0;
-const LINE_TO_ADD: f32 = 20.0;
-const STEPPED_DOWN_H: f32 = 48.0;
 /// How long a search with nothing found is given before it counts as settled: while the
 /// browse runs `discovering` stands, so elapsed time is the only settle signal there is.
 const SEARCH_SETTLED_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
@@ -65,66 +53,107 @@ fn settle_repaint_delay(
         .then(|| SEARCH_SETTLED_AFTER - elapsed)
 }
 
-/// How to connect under Add PC: its words, which stand in the middle of the link's own height,
-/// keep 12 points clear of Add PC's focus ring (its gap and its width, 7 points in high contrast).
-const LINK_GAP: f32 = 16.0;
-const LINK_H: f32 = t::SIZE_TOUCH_MIN;
-
-/// Coordinates for manual discovery, relative to the top of the action row.
-struct SearchActions {
-    add: Rect,
-    again: Option<Rect>,
+/// Where the page's parts go in this window, before anything is scrolled.
+struct Plan {
+    scan: Place,
+    /// Where the words start, and the widest they get.
+    left: f32,
+    width: f32,
+    /// The words end here with their actions, unless they need more room under `top`.
+    foot: f32,
+    top: f32,
 }
 
-impl SearchActions {
-    fn new(ui: &Ui, primary: bool, retry: bool) -> Self {
-        let room = ui.max_rect();
-        let middle = room.center().x;
-        let label = tr("Add PC");
-        let add_w = if primary {
-            play_width(ui, label)
-        } else {
-            capsule_width(ui, label)
-        };
-        let again_w = capsule_width(ui, tr("Search again"));
-        let beside = retry && add_w + ACTIONS_GAP + again_w <= room.width();
-        let height = if primary { ADD_H } else { STEPPED_DOWN_H };
-        let row_w = if beside {
-            add_w + ACTIONS_GAP + again_w
-        } else {
-            add_w
-        };
-        let add = Rect::from_min_size(pos2(middle - row_w / 2.0, 0.0), vec2(add_w, height));
-        let again = retry.then(|| {
-            let at = if beside {
-                pos2(add.right() + ACTIONS_GAP, 0.0)
+impl Plan {
+    fn new(ui: &Ui) -> Self {
+        let ctx = ui.ctx();
+        let screen = ctx.content_rect();
+        let page = ui.max_rect();
+        let top = screen.top() + frame::page_top(ctx);
+        let (width, height) = (screen.width(), screen.height());
+        if stage::is_upright(ctx) {
+            // Over the words, in the middle. A window too low for that has the words alone, and the
+            // scan behind them at the end.
+            let step = (height * 0.083).min(width * 0.18).clamp(36.0, 96.0);
+            let low = height < 560.0;
+            let center = if low {
+                pos2(page.right() - step, top + step)
             } else {
-                pos2(middle - again_w / 2.0, height + ACTIONS_GAP)
+                pos2(page.center().x, top + 0.6 * step + 1.4 * step)
             };
-            Rect::from_min_size(at, vec2(again_w, height))
-        });
-        Self { add, again }
-    }
-
-    fn height(&self) -> f32 {
-        self.again.unwrap_or(self.add).bottom()
+            let foot = if low { top } else { center.y + 1.3 * step };
+            return Self {
+                scan: Place { center, step },
+                left: page.left(),
+                width: page.width().min(WORDS_MOST),
+                foot,
+                top: foot,
+            };
+        }
+        let form = Form::of(ctx);
+        let (share, along) = if frame::is_narrow(ctx) {
+            (0.58, 0.8)
+        } else {
+            (0.44, 0.73)
+        };
+        // The stage's own line: the actions stand where Play stands on Home.
+        let foot = if form.is_low() {
+            height * 0.5 - 12.0
+        } else {
+            (height * 0.56).clamp(400.0, 760.0) - 24.0
+        };
+        Self {
+            scan: Place {
+                center: pos2(screen.left() + width * along, screen.top() + height * 0.34),
+                step: (height * 0.096).clamp(40.0, 104.0),
+            },
+            left: page.left(),
+            width: (page.width() * share).min(WORDS_MOST),
+            foot: screen.top() + foot,
+            top,
+        }
     }
 }
 
 /// Keep painted progress and instructions available to screen readers.
 fn message(ui: &Ui, key: &str, role: egui::Role, at: Pos2, text: Arc<egui::Galley>, ink: Color32) {
-    let rect = Rect::from_min_size(at - vec2(text.size().x / 2.0, 0.0), text.size());
+    let rect = Rect::from_min_size(at, text.size());
     ui.interact(rect, Id::unique(key), Sense::hover())
         .widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), text.text()));
     ui.painter().galley(at, text, ink);
 }
 
-fn content_room(ctx: &egui::Context) -> Rect {
-    let room = ctx.content_rect();
-    room.with_min_y(room.top() + chrome::page_top(ctx) - chrome::PAGE_TOP)
-        .with_max_y(
-            room.bottom() - safe_area::safe_area(ctx).bottom - chrome::home_footer_height(ctx),
-        )
+/// One of the page's actions: how it looks, and how the page knows it.
+struct Action {
+    icon: Option<Icon>,
+    words: &'static str,
+    tone: Tone,
+    size: Size,
+    id: Id,
+    key: &'static str,
+}
+
+impl Action {
+    fn face(&self) -> Face<'static> {
+        Face::new(self.icon, self.words, self.tone, self.size)
+    }
+}
+
+/// The actions of the page: each one's place from the start of the first row, wrapped at `room`.
+fn rows(ui: &Ui, actions: &[Action], room: f32) -> Vec<Rect> {
+    let mut at = Pos2::ZERO;
+    actions
+        .iter()
+        .map(|action| {
+            let size = vec2(action.face().width(ui).min(room), action.size.height);
+            if at.x > 0.0 && at.x + size.x > room {
+                at = pos2(0.0, at.y + action.size.height + ACTIONS_GAP);
+            }
+            let rect = Rect::from_min_size(at, size);
+            at.x = rect.right() + ACTIONS_GAP;
+            rect
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -160,40 +189,6 @@ fn arrive(ctx: &egui::Context, id: Id) -> f32 {
     spring::animate(ctx, id, 0.0, RISE_TUNE)
 }
 
-/// Where a block `height` tall starts in this window: [`ABOVE`] of the room the chrome leaves over
-/// it, and at that room's top once the window is too short (the page scrolls then).
-fn block_top(screen: Rect, height: f32) -> f32 {
-    let top = screen.top() + chrome::PAGE_TOP;
-    let room = screen.bottom() - space::M - top;
-    top + ((room - height) * ABOVE).max(0.0)
-}
-
-/// The pulse's centre and radius in this window, over `under` of words and actions.
-fn pulse_place(screen: Rect, under: f32) -> (Pos2, f32) {
-    let room = screen.bottom() - space::M - screen.top() - chrome::PAGE_TOP;
-    let wanted = PULSE_R * (screen.height() / 800.0).clamp(0.75, 1.5);
-    let radius = wanted
-        .min((room - under - PULSE_TO_WORDS) / 2.0)
-        .max(PULSE_LEAST_R);
-    let top = block_top(screen, 2.0 * radius + PULSE_TO_WORDS + under);
-    (pos2(screen.center().x, top + radius), radius)
-}
-
-fn pulse_id() -> Id {
-    Id::unique("first-run-pulse")
-}
-
-/// Where the pulse last stood, for the frames it fades on once a PC is found.
-fn pulse_stood() -> Id {
-    pulse_id().with("stood")
-}
-
-/// How much of the pulse shows on its way to `target`: it yields to a found PC on the spring the
-/// card rises on, and is back the same way when the PC is gone again.
-fn pulse_shown(ctx: &egui::Context, target: f32) -> f32 {
-    spring::animate(ctx, pulse_id(), target, RISE_TUNE).clamp(0.0, 1.0)
-}
-
 impl Launcher {
     pub(super) fn first_run(
         &mut self,
@@ -213,14 +208,44 @@ impl Launcher {
             self.focus_screen = true;
         }
         self.found_shown = found;
-        let foot = match state {
-            FirstRun::Searching => self.first_run_searching(ui, view, commands),
-            FirstRun::Found => self.first_run_found(ui, view, commands),
+        let ctx = ui.ctx().clone();
+        let elapsed = self.search_elapsed(&ctx, view);
+        if let Some(delay) = settle_repaint_delay(
+            self.identity_error.is_none(),
+            view.hosts.discovering,
+            view.hosts.list.is_empty(),
+            elapsed,
+        ) {
+            ctx.request_repaint_after(delay);
+        }
+        let plan = Plan::new(ui);
+        let scroll = vec2(0.0, -self.page_scrolled);
+        let (words, searching) = self.search_words(view, elapsed);
+        let words = words.to_owned();
+        let mut out = Vec::new();
+        let scan = if searching && !found {
+            Scan::Running
+        } else {
+            Scan::Still {
+                found: view.hosts.list.len(),
+            }
+        };
+        let place = Place {
+            center: plan.scan.center + scroll,
+            ..plan.scan
+        };
+        radar::paint(&ctx, &mut out, place, scan);
+        ui.painter().extend(out);
+        let y = self.first_run_words(ui, view, &plan, &words, searching, commands);
+        let foot = if found {
+            self.first_run_found(ui, view, y + TO_FOUND, &words, searching, commands)
+        } else {
+            y
         };
         let page = ui.max_rect();
         ui.advance_cursor_after_rect(Rect::from_min_max(
             ui.cursor().min,
-            pos2(page.right(), foot + space::M),
+            pos2(page.right(), foot + space::XL),
         ));
     }
 
@@ -288,342 +313,186 @@ impl Launcher {
         }
     }
 
-    /// Add by address, restart a stopped search, or open instructions in Nightjar.
-    fn first_run_actions(
-        &mut self,
-        ui: &mut Ui,
-        actions: SearchActions,
-        y: f32,
-        commands: &mut Vec<Command>,
-    ) -> f32 {
-        let shift = vec2(0.0, y);
-        let label = tr("Add PC");
-        let rect = actions.add.translate(shift);
-        let add = if self.found_shown {
-            control_capsule(
-                ui,
-                rect,
-                Id::unique("first-run-add-small"),
-                Icon::Plus,
-                label,
-                label,
-                true,
+    /// What to do next, under what the search does.
+    fn search_hint(&self, view: &View<'_>, searching: bool) -> Option<&'static str> {
+        if self.found_shown {
+            return Some(tr(PAIRING_STEPS[1].1));
+        }
+        // On iOS the heading of an empty search says it all.
+        let says_it_all = !searching && cfg!(target_os = "ios");
+        if !self.identity_ready || self.identity_error.is_some() || says_it_all {
+            return None;
+        }
+        Some(if searching {
+            tr("Start the streaming app on your PC and connect both devices to the same network.")
+        } else if view.hosts.discovering && !cfg!(target_os = "macos") {
+            tr(
+                "Still looking for PCs. Check that the PC is on, on the same network, and its streaming app is running.",
             )
         } else {
-            play_button(
-                ui,
-                rect,
-                Id::unique("first-run-add"),
-                Icon::Plus,
-                label,
-                true,
-                false,
+            tr(
+                "Not seen on this network? Check both devices are on the same network, or add the PC by address.",
             )
-        };
-        self.focus_item(&add, "first-run-add", !self.found_shown);
-        if add.clicked() {
-            self.focused_key = Some("first-run-add".into());
-            self.add_host_dialog();
-        }
-        if let Some(again) = actions.again {
-            let label = tr("Search again");
-            let r = control_capsule(
-                ui,
-                again.translate(shift),
-                Id::unique("first-run-search-again"),
-                Icon::Refresh,
-                label,
-                label,
-                true,
-            );
-            self.focus_item(&r, "first-run-search-again", false);
-            if r.clicked() {
-                commands.push(Command::SearchAgain);
-            }
-        }
-        let top = y + actions.height() + LINK_GAP;
-        let page = ui.max_rect();
-        let room = Rect::from_min_max(pos2(page.left(), top), pos2(page.right(), top + LINK_H));
-        let help = ui
-            .scope_builder(
-                UiBuilder::new()
-                    .max_rect(room)
-                    .layout(Layout::top_down(Align::Center)),
-                |ui| {
-                    let size = Size {
-                        height: LINK_H,
-                        ..Size::CONTROL
-                    };
-                    button_at_least(
-                        ui,
-                        Some(Id::unique("first-run-help")),
-                        Some(Icon::Help),
-                        tr("How to connect"),
-                        None,
-                        Tone::Plain,
-                        size,
-                        0.0,
-                    )
-                },
-            )
-            .inner;
-        self.focus_item(&help, "how-to-connect", false);
-        if help.clicked() {
-            self.focused_key = Some("how-to-connect".to_owned());
-            self.ask(Dialog::PairingHelp);
-        }
-        room.bottom()
+        })
     }
 
-    fn first_run_searching(
+    /// The heading, the next step and the actions; where they end.
+    fn first_run_words(
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
+        plan: &Plan,
+        words: &str,
+        searching: bool,
         commands: &mut Vec<Command>,
     ) -> f32 {
-        let ctx = ui.ctx().clone();
-        let page = ui.max_rect();
-        let middle = page.center().x;
-        let dy = -self.page_scrolled;
-        let elapsed = self.search_elapsed(&ctx, view);
-        let (words, searching) = self.search_words(view, elapsed);
-        if let Some(delay) = settle_repaint_delay(
-            self.identity_error.is_none(),
-            view.hosts.discovering,
-            view.hosts.list.is_empty(),
-            elapsed,
-        ) {
-            ctx.request_repaint_after(delay);
-        }
-        let ink = *ON_SURFACE;
-        let mut job = egui::text::LayoutJob::simple(
-            words.to_owned(),
-            bold(if page.width() < 480.0 || words.chars().count() > 60 {
-                text::TITLE
-            } else {
-                text::LARGE_TITLE
-            }),
-            ink,
-            page.width().min(TEXT_MEASURE),
-        );
-        job.halign = Align::Center;
-        let head = ui.painter().layout_job(job);
-        let head_h = head.size().y;
-        // A live browse can keep running indefinitely. Keep Add PC and local
-        // help available, but reserve Search again for a stopped browse.
-        // On iOS the heading of an empty search says it all.
-        let hint = (self.identity_ready
-            && self.identity_error.is_none()
-            && (searching || !cfg!(target_os = "ios")))
-        .then(|| {
-            let mut job = egui::text::LayoutJob::simple(
-                if searching {
-                    tr(PAIRING_STEPS[0].1)
-                } else if view.hosts.discovering && !cfg!(target_os = "macos") {
-                    tr("Still looking for PCs. Check that the PC is on, on the same network, and its streaming app is running.")
-                } else {
-                    tr("Not seen on this network? Check both devices are on the same network, or add the PC by address.")
-                }.to_owned(),
-                regular(text::BODY),
-                *ON_SURFACE_VARIANT,
-                page.width().min(TEXT_MEASURE),
-            );
-            job.halign = Align::Center;
-            ui.painter().layout_job(job)
+        let (key, heading) = if self.found_shown {
+            ("first-run-title", tr("Connect to your PC"))
+        } else {
+            ("first-run-progress", words)
+        };
+        let head = if heading.chars().count() > SENTENCE_CHARS {
+            let font = bold(text::TITLE);
+            ui.painter()
+                .layout(heading.to_owned(), font, *ON_SURFACE, plan.width)
+        } else {
+            stage::title(ui, heading, plan.width)
+        };
+        let hint = self.search_hint(view, searching).map(|hint| {
+            let font = regular(text::BODY);
+            ui.painter()
+                .layout(hint.to_owned(), font, *ON_SURFACE_VARIANT, plan.width)
         });
+        // The search could not start (no network yet, or its port held): it can be tried again. A live
+        // browse can keep running indefinitely and never asks for it.
+        let retry = !view.hosts.discovering && self.identity_ready && self.identity_error.is_none();
+        let actions = self.first_run_actions(retry);
+        let places = rows(ui, &actions, plan.width);
+        let actions_h = places.iter().map(|r| r.bottom()).fold(0.0, f32::max);
         let hint_h = hint
             .as_ref()
-            .map_or(0.0, |galley| HEAD_TO_HINT + galley.size().y);
-        // The search could not start (no network yet, or its port held): it can be tried again.
-        let actions = SearchActions::new(
-            ui,
-            true,
-            !view.hosts.discovering && self.identity_ready && self.identity_error.is_none(),
-        );
-        let under = head_h + hint_h + WORDS_TO_ADD + actions.height() + LINK_GAP + LINK_H;
-        let (center, radius) = pulse_place(content_room(&ctx), under);
-        ctx.data_mut(|d| d.insert_temp(pulse_stood(), (center, radius)));
-        let mut rings = Vec::new();
-        let pulse = if searching {
-            Pulse::Scanning
-        } else {
-            Pulse::Still
-        };
-        pulse::paint(
-            &ctx,
-            &mut rings,
-            pos2(middle, center.y + dy),
-            radius,
-            pulse_shown(&ctx, 1.0),
-            pulse,
-        );
-        ui.painter().extend(rings);
-        let glyph = Rect::from_center_size(
-            pos2(middle, center.y + dy),
-            Vec2::splat((radius * 0.48).min(44.0)),
-        );
-        ui.painter()
-            .circle_filled(glyph.center(), glyph.width() * 0.65, *NIGHT);
-        icons::paint(ui.painter(), Icon::Monitor, glyph, *ACCENT_TEXT);
-        let mut y = center.y + radius + PULSE_TO_WORDS + dy;
-        // A centred galley is placed by its middle line.
-        message(
-            ui,
-            "first-run-progress",
-            egui::Role::Heading,
-            pos2(middle, y),
-            head,
-            ink,
-        );
+            .map_or(0.0, |hint| HEAD_TO_HINT + hint.size().y);
+        let height = head.size().y + hint_h + WORDS_TO_ACTIONS + actions_h;
+        let mut y = (plan.foot - height).max(plan.top) - self.page_scrolled;
+        let head_h = head.size().y;
+        let at = pos2(plan.left, y);
+        message(ui, key, egui::Role::Heading, at, head, *ON_SURFACE);
         y += head_h;
         if let Some(hint) = hint {
-            let h = hint.size().y;
-            y += HEAD_TO_HINT;
-            message(
-                ui,
-                "first-run-hint",
-                egui::Role::Label,
-                pos2(middle, y),
-                hint,
-                *ON_SURFACE_VARIANT,
-            );
-            y += h;
+            let at = pos2(plan.left, y + HEAD_TO_HINT);
+            let ink = *ON_SURFACE_VARIANT;
+            message(ui, "first-run-hint", egui::Role::Label, at, hint, ink);
         }
-        y += WORDS_TO_ADD;
-        self.first_run_actions(ui, actions, y, commands)
+        y += hint_h + WORDS_TO_ACTIONS;
+        for (action, place) in actions.iter().zip(places) {
+            let rect = place.translate(vec2(plan.left, y));
+            let response = button_in(ui, rect, action.id, action.face(), true);
+            let first = action.key == "first-run-add" && !self.found_shown;
+            self.focus_item(&response, action.key, first);
+            if response.clicked() {
+                self.focused_key = Some(action.key.to_owned());
+                match action.key {
+                    "first-run-add" => self.add_host_dialog(),
+                    "first-run-search-again" => commands.push(Command::SearchAgain),
+                    _ => self.ask(Dialog::PairingHelp),
+                }
+            }
+        }
+        y + actions_h
     }
 
+    /// Add by address, restart a stopped search, or open instructions in Nightjar. Add PC steps down
+    /// once there is a PC to pair with.
+    fn first_run_actions(&self, retry: bool) -> Vec<Action> {
+        let (id, tone, size) = if self.found_shown {
+            ("first-run-add-small", Tone::Quiet, Size::STAGE)
+        } else {
+            ("first-run-add", Tone::Primary, Size::PLAY)
+        };
+        let add = Action {
+            icon: Some(Icon::Plus),
+            words: tr("Add PC"),
+            tone,
+            size,
+            id: Id::unique(id),
+            key: "first-run-add",
+        };
+        let again = retry.then(|| Action {
+            icon: Some(Icon::Refresh),
+            words: tr("Search again"),
+            tone: Tone::Quiet,
+            size: Size::STAGE,
+            id: Id::unique("first-run-search-again"),
+            key: "first-run-search-again",
+        });
+        let help = Action {
+            icon: None,
+            words: tr("How to connect"),
+            tone: Tone::Bare,
+            size: Size::STAGE,
+            id: Id::unique("first-run-help"),
+            key: "how-to-connect",
+        };
+        [Some(add), again, Some(help)]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// The PCs found so far, under a heading that says whether the search goes on.
     fn first_run_found(
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
+        mut y: f32,
+        words: &str,
+        searching: bool,
         commands: &mut Vec<Command>,
     ) -> f32 {
-        let ctx = ui.ctx().clone();
         let page = ui.max_rect();
-        let middle = page.center().x;
-        let dy = -self.page_scrolled;
-        // The pulse yields where it stood while the first card lands on it.
-        let shown = pulse_shown(&ctx, 0.0);
-        if shown > 0.0
-            && let Some((center, radius)) = ctx.data(|d| d.get_temp::<(Pos2, f32)>(pulse_stood()))
-        {
-            let mut rings = Vec::new();
-            pulse::paint(
-                &ctx,
-                &mut rings,
-                pos2(middle, center.y + dy),
-                radius,
-                shown,
-                Pulse::Leaving,
-            );
-            ui.painter().extend(rings);
-        }
-        let list = &view.hosts.list;
-        let card_w = page.width().min(CARD_WIDTH);
-        let heads: Vec<card::Head> = list
-            .iter()
-            .map(|host| {
-                let line = pc_line_of(host);
-                let status = line.words().to_owned();
-                card::Head::new(
-                    ui,
-                    host,
-                    line,
-                    &status,
-                    Some(host.connect_address()),
-                    card_w,
-                )
-            })
-            .collect();
-        let card_h = card::height(&heads);
-        let cards_h = list.len() as f32 * (card_h + CARD_GAP) - CARD_GAP;
-        // The search goes on, under what it found.
-        let (words, searching) = self.search_words(view, self.search_elapsed(&ctx, view));
-        let retry = !searching && self.identity_ready && self.identity_error.is_none();
-        let actions = SearchActions::new(ui, false, retry);
-        let mut title = egui::text::LayoutJob::simple(
-            tr("Connect to your PC").to_owned(),
-            bold(text::LARGE_TITLE),
-            *ON_SURFACE,
-            card_w,
-        );
-        title.halign = Align::Center;
-        let title = ui.painter().layout_job(title);
-        let mut guidance = egui::text::LayoutJob::simple(
-            tr(PAIRING_STEPS[1].1).to_owned(),
-            regular(text::BODY),
-            *ON_SURFACE_VARIANT,
-            card_w,
-        );
-        guidance.halign = Align::Center;
-        let guidance = ui.painter().layout_job(guidance);
-        let before = title.size().y + space::S + guidance.size().y + space::XL;
-        let ink = *ON_SURFACE_VARIANT;
-        let font = regular(t::TYPE_SUB_SIZE);
-        let one_line = ui
-            .painter()
-            .layout_no_wrap(words.to_owned(), font.clone(), ink)
-            .size()
-            .y;
-        let mut job = egui::text::LayoutJob::simple(
-            words.to_owned(),
-            font,
-            ink,
-            page.width().min(TEXT_MEASURE) - 24.0,
-        );
-        job.halign = Align::Center;
-        let line = ui.painter().layout_job(job);
-        let line_size = line.size();
-        // A stopped browser can still leave manually added PCs. Keep the
-        // macOS permission instructions when they explain how to restart it.
-        let show_status = !retry || cfg!(target_os = "macos");
-        let line_h = if show_status {
-            line_size.y + LINE_TO_ADD
-        } else {
-            0.0
-        };
-        let under = CARDS_TO_LINE + line_h + actions.height() + LINK_GAP + LINK_H;
-        let mut y = block_top(content_room(&ctx), before + cards_h + under) + dy;
-        let hint_at = pos2(middle, y + title.size().y + space::S);
-        message(
-            ui,
-            "first-run-title",
-            egui::Role::Heading,
-            pos2(middle, y),
-            title,
-            *ON_SURFACE,
-        );
-        message(
-            ui,
-            "first-run-hint",
-            egui::Role::Label,
-            hint_at,
-            guidance,
-            *ON_SURFACE_VARIANT,
-        );
-        y += before;
-        for (n, (host, head)) in list.iter().zip(&heads).enumerate() {
-            let slot = Rect::from_min_size(pos2(middle - card_w / 2.0, y), vec2(card_w, card_h));
-            self.found_card(ui, host, head, slot, n == 0, commands);
-            y += card_h + CARD_GAP;
-        }
-        y += CARDS_TO_LINE - CARD_GAP;
-        if show_status {
-            // Only say discovery is running while the host list reports it.
-            let dot = pos2(middle + 6.0 - line_size.x / 2.0 - 12.0, y + one_line / 2.0);
+        let head =
             ui.painter()
-                .circle_filled(dot, 4.0, if searching { *ACCENT_TEXT } else { *OUTLINE });
-            message(
-                ui,
-                "first-run-progress",
-                egui::Role::Label,
-                pos2(middle + 6.0, y),
-                line,
-                ink,
+                .layout_no_wrap(tr("PCs").to_owned(), bold(text::SECTION), *ON_SURFACE);
+        let head_size = head.size();
+        ui.painter().galley(pos2(page.left(), y), head, *ON_SURFACE);
+        // Only say discovery is running while the host list reports it. A stopped one says so where the
+        // instructions explain how to restart it.
+        if searching || cfg!(target_os = "macos") {
+            let left = page.left() + head_size.x + space::M;
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                words.to_owned(),
+                regular(text::BODY),
+                *ON_SURFACE_VARIANT,
             );
+            job.wrap = egui::text::TextWrapping::truncate_at_width(page.right() - left);
+            let line = ui.painter().layout_job(job);
+            let at = pos2(left, y + (head_size.y - line.size().y) / 2.0 + 1.0);
+            let ink = *ON_SURFACE_VARIANT;
+            message(ui, "first-run-progress", egui::Role::Label, at, line, ink);
         }
-        self.first_run_actions(ui, actions, y + line_h, commands)
+        y += FOUND_HEAD;
+        let (columns, width) = card::grid(page.width());
+        let mut first = true;
+        for chunk in view.hosts.list.chunks(columns) {
+            let heads: Vec<card::Head> = chunk
+                .iter()
+                .map(|host| {
+                    let line = pc_line_of(host);
+                    let status = line.words().to_owned();
+                    let place = host.connect_address();
+                    card::Head::new(ui, host, line, &status, Some(place), width)
+                })
+                .collect();
+            let size = vec2(width, card::height(&heads));
+            for (n, (host, head)) in chunk.iter().zip(&heads).enumerate() {
+                let x = page.left() + n as f32 * (width + CARD_GAP);
+                let slot = Rect::from_min_size(pos2(x, y), size);
+                self.found_card(ui, host, head, slot, first, commands);
+                first = false;
+            }
+            y += size.y + CARD_GAP;
+        }
+        y - CARD_GAP
     }
 
     /// Only the first card has a solid ruby action.
@@ -713,46 +582,6 @@ impl Launcher {
 mod tests {
     use super::*;
 
-    fn window(w: f32, h: f32) -> Rect {
-        Rect::from_min_size(Pos2::ZERO, vec2(w, h))
-    }
-
-    #[test]
-    fn the_pulse_stands_in_the_middle_over_its_words_in_every_window() {
-        let under = 158.0;
-        for (w, h) in [
-            (1280.0, 800.0),
-            (720.0, 480.0),
-            (2560.0, 1080.0),
-            (853.0, 320.0),
-        ] {
-            let screen = window(w, h);
-            let (center, radius) = pulse_place(screen, under);
-            assert_eq!(center.x, w / 2.0, "{w}x{h}");
-            assert!(
-                (PULSE_LEAST_R..=PULSE_R * 1.5).contains(&radius),
-                "{w}x{h}: {radius}"
-            );
-            assert!(
-                center.y - radius >= chrome::PAGE_TOP - 0.5,
-                "{w}x{h}: under the chrome, {center:?} {radius}"
-            );
-            let foot = center.y + radius + PULSE_TO_WORDS + under;
-            // A window with the room for it shows it whole; a shorter one scrolls.
-            if h >= 480.0 {
-                assert!(
-                    foot <= h - space::M + 0.5,
-                    "{w}x{h}: its words end at {foot}"
-                );
-                assert!(center.y < h / 2.0, "{w}x{h}: above the middle, {center:?}");
-            }
-        }
-        let (_, tall) = pulse_place(window(1280.0, 800.0), under);
-        let (_, short) = pulse_place(window(720.0, 480.0), under);
-        assert_eq!(tall, PULSE_R);
-        assert!(short < tall, "a short window has a smaller pulse: {short}");
-    }
-
     #[test]
     fn a_search_still_discovering_with_no_results_settles_into_guidance() {
         use std::time::Duration;
@@ -783,17 +612,6 @@ mod tests {
             true,
             SEARCH_SETTLED_AFTER * 2
         ));
-    }
-
-    #[test]
-    fn a_block_too_tall_for_the_window_starts_under_the_chrome() {
-        let screen = window(1280.0, 480.0);
-        assert_eq!(block_top(screen, 900.0), chrome::PAGE_TOP);
-        let top = block_top(screen, 200.0);
-        assert!(
-            top > chrome::PAGE_TOP && top + 200.0 < 480.0 - space::M,
-            "{top}"
-        );
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub mod displays;
 pub mod files;
 pub mod model;
 pub mod overview;
+mod page;
 pub mod performance;
 pub mod toolbar;
 pub mod webauthn;
