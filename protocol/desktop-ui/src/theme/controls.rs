@@ -414,6 +414,12 @@ fn slider_along<N: egui::emath::Numeric>(
 /// The ruby ring inside a slider's thumb.
 const THUMB_RING: f32 = 3.0;
 
+/// The ruby part of the rail, up to the thumb. None at the lowest value: the thumb stands a little
+/// inside the rail's end, and the piece beside it would say there is some.
+pub(super) fn filled_rail(bar: egui::Rect, thumb_x: f32, along: f32) -> Option<egui::Rect> {
+    (along > 0.0).then(|| egui::Rect::from_min_max(bar.min, egui::pos2(thumb_x, bar.bottom())))
+}
+
 /// The rail and its thumb; answers where the thumb's centre is.
 fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
     use crate::ui::design_tokens as t;
@@ -435,8 +441,9 @@ fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
     } else {
         painter.rect_filled(bar, round, shade::TINT_TRACK_FILL.get());
     }
-    let filled = egui::Rect::from_min_max(bar.min, egui::pos2(thumb_x, bar.bottom()));
-    painter.rect_filled(filled, round, *MOON);
+    if let Some(filled) = filled_rail(bar, thumb_x, along) {
+        painter.rect_filled(filled, round, *MOON);
+    }
     let center = egui::pos2(thumb_x, middle);
     let thumb_r = t::SIZE_SLIDER_THUMB / 2.0;
     // White with the fill's ruby inside its edge, so it keeps its shape on a white surface too.

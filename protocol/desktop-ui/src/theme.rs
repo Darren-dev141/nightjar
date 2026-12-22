@@ -652,7 +652,7 @@ pub use fonts::{
 };
 
 #[cfg(test)]
-use controls::{bird_polygon, inside, rail_position, value_floats, value_rect};
+use controls::{bird_polygon, filled_rail, inside, rail_position, value_floats, value_rect};
 #[cfg(test)]
 use std::sync::PoisonError;
 

@@ -13,6 +13,15 @@ fn a_rail_places_its_thumb_by_the_scale_it_runs_in() {
     assert_eq!(rail_position(5.0, 5.0, 5.0, false), 0.0);
 }
 
+/// The rail's ruby starts with the first step: at the lowest value none stands beside the thumb.
+#[test]
+fn a_rail_at_its_lowest_value_has_no_fill() {
+    let bar = egui::Rect::from_min_max(egui::pos2(10.0, 0.0), egui::pos2(210.0, 8.0));
+    assert_eq!(filled_rail(bar, 29.0, 0.0), None);
+    let some = filled_rail(bar, 110.0, 0.5).expect("a fill up to the thumb");
+    assert_eq!((some.left(), some.right()), (10.0, 110.0));
+}
+
 /// nightjar#61: the value floats over the thumb while it moves, then goes.
 #[test]
 fn a_slider_shows_its_value_while_it_moves() {
