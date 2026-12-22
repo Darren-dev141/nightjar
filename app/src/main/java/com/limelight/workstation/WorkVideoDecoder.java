@@ -595,7 +595,7 @@ public final class WorkVideoDecoder {
     private static final class MediaCodecSink implements CodecSink {
         @Nullable private MediaCodec codec;
         private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
-        // An input buffer hasInputRoom got from the codec for the next access unit, or -1.
+        // An input buffer configure or hasInputRoom got from the codec for the next access unit, or negative.
         private int roomIndex = -1;
 
         @Override
@@ -610,6 +610,8 @@ public final class WorkVideoDecoder {
             try {
                 created.configure(format, surface, null, 0);
                 created.start();
+                // It has no input buffer at once, and the keyframe that opens it can't wait in the queue.
+                roomIndex = created.dequeueInputBuffer(INPUT_STALL_NANOS / 1000);
             } catch (RuntimeException failure) {
                 try {
                     created.release();

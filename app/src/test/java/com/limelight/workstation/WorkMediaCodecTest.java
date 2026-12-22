@@ -38,6 +38,9 @@ public class WorkMediaCodecTest {
     @Implements(MediaCodec.class)
     public static class FakeCodec extends ShadowMediaCodec {
         static boolean decodes;
+        // How long after its start it has the first input buffer, and how long it was waited for.
+        static long startupUs;
+        static long waitedUs;
         static int released;
         static final Deque<Long> decoded = new ArrayDeque<>();
         static final List<Long> shown = new ArrayList<>();
@@ -46,6 +49,8 @@ public class WorkMediaCodecTest {
 
         static void reset() {
             decodes = true;
+            startupUs = 0;
+            waitedUs = 0;
             released = 0;
             decoded.clear();
             shown.clear();
@@ -60,7 +65,8 @@ public class WorkMediaCodecTest {
             released++;
         }
         @Implementation public int dequeueInputBuffer(long timeoutUs) {
-            return 0;
+            waitedUs = Math.min(startupUs, waitedUs + timeoutUs);
+            return waitedUs < startupUs ? MediaCodec.INFO_TRY_AGAIN_LATER : 0;
         }
         @Implementation public ByteBuffer getInputBuffer(int index) {
             return ByteBuffer.allocate(4096);
@@ -106,6 +112,28 @@ public class WorkMediaCodecTest {
         byte[] bytes = {0, 0, 0, 1, (byte) (number == 1 ? 0x65 : 0x41), 1};
         decoder.decode(new WorkVideoDecoder.Frame(7, 1, "h264", 1280, 720, 16_000L * number, number == 1,
                 100L + number, number, bytes, 0, bytes.length));
+    }
+
+    /** Closing it would cost a new video, whose decoder starts just as slowly. */
+    @Test
+    public void aDecoderThatStartsSlowlyStillGetsItsKeyframe() {
+        FakeCodec.startupUs = 50_000;
+        picture(1);
+        assertEquals(Collections.singletonList(1L), FakeCodec.shown);
+        assertEquals(0, FakeCodec.released);
+        assertEquals("nobody asks for another keyframe", 0, asked.size());
+
+        picture(2);
+        assertEquals(Arrays.asList(1L, 2L), FakeCodec.shown);
+    }
+
+    @Test
+    public void aDecoderThatNeverTakesAPictureIsGivenUpOnce() {
+        FakeCodec.startupUs = 10_000_000;
+        picture(1);
+        assertEquals(1, FakeCodec.released);
+        assertEquals(1, asked.size());
+        assertTrue("it had half a second", FakeCodec.waitedUs >= 500_000 && FakeCodec.waitedUs < 600_000);
     }
 
     /** After a hiccup many pictures are ready at once. Shown one per refresh, the delay would stay. */
