@@ -18,6 +18,7 @@ import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 
 import android.app.Application;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -98,6 +99,8 @@ public class GameSirRumbleTrialTest {
         RumbleUsbPermissionTest.AskedUsb.asked.clear();
         RumbleUsbPermission.resetForTests();
         app = RuntimeEnvironment.getApplication();
+        // No Shield accessory service here, as on every other device. Undeclared, the fake would connect it with no binder.
+        shadowOf(app).declareComponentUnbindable(new ComponentName("com.nvidia.blakepairing", "com.nvidia.blakepairing.AccessoryService"));
         usb = (UsbManager) app.getSystemService(Context.USB_SERVICE);
     }
 
