@@ -39,6 +39,10 @@ final class RefreshSlots implements AutoCloseable {
         reaper.close();
     }
 
+    long handle() {
+        return handle;
+    }
+
     /** Forgets the grid, for a new display mode or stream. */
     void reset() {
         NightjarPolicyJni.refreshSlotsOp(0, handle, 0, 0);
