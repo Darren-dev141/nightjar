@@ -12,7 +12,12 @@ use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_desktop_ui::hosts_model::{
     Apps, Host as UiHost, LaunchApp, Reach, launch_target, running_app_unlisted,
 };
-use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
+use nightjar_desktop_ui::ui::{
+    Command, ConnectingView, Dialog, Screen, asked_start, join_target, playing_elsewhere,
+    settings_line,
+};
+use nightjar_policy::continue_here::joins_after_read;
+use nightjar_policy::http::StreamMove;
 use nightjar_policy::recovery::Backoff;
 
 use crate::logf;
@@ -81,6 +86,57 @@ pub(super) fn app_to_launch(
     }
 }
 
+/// What a start does once the PC said who plays.
+pub(super) enum WhoPlays {
+    /// "X is playing on Y": continue here, stream here too or join, or leave it.
+    Ask(Dialog),
+    Start(LaunchSpec),
+}
+
+/// Decides as the desktop does (`desktop/src/app/launch/types.rs`, `select_step`).
+pub(super) fn after_who_plays(host: &UiHost, spec: LaunchSpec, read: &StreamMove) -> WhoPlays {
+    let resume = spec.intent.resume_only;
+    let known = match &host.apps {
+        Apps::Loaded(apps) => apps.iter().find(|app| app.id == spec.app),
+        _ => None,
+    };
+    let playing_on = read.playing_on.as_ref();
+    let playing = playing_elsewhere(host, spec.app, read);
+    if resume && joins_after_read(false, playing.is_some(), read.press_failed) {
+        return WhoPlays::Start(LaunchSpec {
+            app: join_target(known, spec.app, playing_on),
+            intent: LaunchIntent {
+                join_running: true,
+                resume_only: true,
+                ..Default::default()
+            },
+            ..spec
+        });
+    }
+    let Some((name, device)) = playing else {
+        return WhoPlays::Start(LaunchSpec {
+            intent: LaunchIntent {
+                ask_first: false,
+                ..spec.intent
+            },
+            ..spec
+        });
+    };
+    let (app, resume) = asked_start(known, spec.app, resume, playing_on);
+    WhoPlays::Ask(Dialog::ContinueHere {
+        host: spec.host,
+        app,
+        resume,
+        name,
+        device,
+        join: host
+            .native
+            .capabilities
+            .as_ref()
+            .is_some_and(|native| native.offers_session_guests()),
+    })
+}
+
 impl<'a> App<'a> {
     pub(super) fn toast(&mut self, text: String) {
         if self.streaming() {
@@ -125,8 +181,16 @@ impl<'a> App<'a> {
 
     pub(super) fn command(&mut self, command: Command) {
         match command {
-            Command::Launch { host, app, resume }
-            | Command::LaunchUnasked { host, app, resume } => self.launch(
+            Command::Launch { host, app, resume } => self.launch(
+                host,
+                app,
+                LaunchIntent {
+                    resume_only: resume,
+                    ask_first: true,
+                    ..Default::default()
+                },
+            ),
+            Command::LaunchUnasked { host, app, resume } => self.launch(
                 host,
                 app,
                 LaunchIntent {
@@ -172,6 +236,7 @@ impl<'a> App<'a> {
             Command::ConfirmReplace => {
                 if let Some(mut spec) = self.pending_replace.take() {
                     spec.intent.confirm_replace = true;
+                    spec.intent.ask_first = false;
                     self.launch(spec.host, spec.app, spec.intent);
                 }
             }
@@ -657,6 +722,18 @@ impl<'a> App<'a> {
                 }
             }
             StartBitrateLayer::Main => self.save_settings(),
+        }
+    }
+
+    /// The PC said that another device plays: the start `spec` asks the player first when it is
+    /// this very game, and goes on otherwise.
+    pub(super) fn played_elsewhere(&mut self, spec: LaunchSpec, read: &StreamMove) {
+        let Some(host) = self.model.get(spec.host) else {
+            return;
+        };
+        match after_who_plays(host, spec, read) {
+            WhoPlays::Ask(dialog) => self.launcher.ask_after(dialog),
+            WhoPlays::Start(spec) => self.launch(spec.host, spec.app, spec.intent),
         }
     }
 

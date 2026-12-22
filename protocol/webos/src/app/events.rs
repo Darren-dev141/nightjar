@@ -499,6 +499,15 @@ impl<'a> App<'a> {
                     self.dirty = true;
                 }
             }
+            Event::PlayedElsewhere { session_id, read } => {
+                if self.is_connecting_session(session_id)
+                    && let Some(connecting) = self.connecting.take()
+                {
+                    self.restore_pads();
+                    self.played_elsewhere(connecting.launch, &read);
+                    self.dirty = true;
+                }
+            }
             Event::StreamEnded {
                 session_id,
                 code,

@@ -155,6 +155,8 @@ pub struct LaunchIntent {
     pub confirm_replace: bool,
     /// Move another device's active stream to this TV via `continue_here()` before resuming.
     pub continue_here: bool,
+    /// The player picked a game: ask first when another device plays it (`PlayedElsewhere`).
+    pub ask_first: bool,
 }
 
 /// What a stream needs to start.
@@ -264,6 +266,9 @@ enum ConnectError {
     ConfirmReplace(Option<PlayingOn>),
     /// This other device plays the game now.
     Moved(String),
+    /// Another device plays on the PC, or its press for the game failed: the interface knows
+    /// whether it is the game that was picked.
+    Played(Box<StreamMove>),
 }
 
 impl From<String> for ConnectError {
@@ -329,14 +334,18 @@ struct EventListener {
 /// How long the end of a stream waits for the PC's own reason, as the desktop's `REASON_WAIT`.
 const REASON_WAIT: Duration = Duration::from_secs(5);
 
+/// How long a start waits to hear who plays, as the desktop's `SELECT_READ_WAIT`; without an
+/// answer it goes on.
+const WHO_PLAYS_WAIT: Duration = Duration::from_millis(1500);
+
 /// Reads what `ask` answers within `wait`; it ends on its own when it takes longer.
-fn answer_within(
+fn answer_within<T: Send + 'static>(
     wait: Duration,
-    ask: impl FnOnce() -> Option<String> + Send + 'static,
-) -> Option<String> {
+    ask: impl FnOnce() -> Option<T> + Send + 'static,
+) -> Option<T> {
     let (sender, answer) = std::sync::mpsc::channel();
     std::thread::Builder::new()
-        .name("end-reason".into())
+        .name("pc-answer".into())
         .spawn(move || {
             let _ = sender.send(ask());
         })
@@ -620,7 +629,8 @@ fn still_here(
 }
 
 /// Starts `request` on a worker thread; the result arrives as `Event::StreamStarted`,
-/// `Event::ConfirmReplace`, `Event::StreamMoved`, or `Event::StreamFailed`.
+/// `Event::ConfirmReplace`, `Event::StreamMoved`, `Event::PlayedElsewhere`, or
+/// `Event::StreamFailed`.
 pub fn start(
     client: Result<SelectedClient, String>,
     request: Request,
@@ -668,6 +678,9 @@ pub fn start(
                 }
                 Err(ConnectError::Moved(device)) => {
                     send_event(&events, Event::StreamMoved { session_id, device });
+                }
+                Err(ConnectError::Played(read)) => {
+                    send_event(&events, Event::PlayedElsewhere { session_id, read });
                 }
                 Err(
                     ConnectError::Message { text, .. }
@@ -831,6 +844,18 @@ fn connect(
     }
     stage(en("Finding the PC"));
     let (client, mut info) = client.verify()?;
+    if request.intent.ask_first && request.names_other_device {
+        stage(en("Checking your paired PC…"));
+        let pc = client.detached();
+        let read = answer_within(WHO_PLAYS_WAIT, move || {
+            pc.stream_move()
+                .inspect_err(|e| logf!("could not read who plays; starting anyway: {e}"))
+                .ok()
+        });
+        if let Some(read) = read.filter(|read| read.playing_on.is_some() || read.press_failed) {
+            return Err(ConnectError::Played(Box::new(read)));
+        }
+    }
     if request.intent.continue_here {
         stage(en("Moving the stream here…"));
         info = move_here(
@@ -1183,12 +1208,12 @@ mod tests {
 
     #[test]
     fn a_pc_that_does_not_say_why_holds_the_end_only_so_long() {
-        let said = answer_within(Duration::from_secs(60), || Some("why".into()));
+        let said = answer_within(Duration::from_secs(60), || Some("why".to_owned()));
         assert_eq!(said.as_deref(), Some("why"));
         let (release, held) = std::sync::mpsc::channel::<()>();
         let silent = answer_within(Duration::from_millis(1), move || {
             let _ = held.recv();
-            Some("too late".into())
+            Some("too late".to_owned())
         });
         assert_eq!(silent, None);
         drop(release);

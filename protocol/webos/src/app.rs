@@ -110,6 +110,8 @@ pub enum Event {
     StreamFailed { session_id: u64, message: String },
     /// The game to resume is another device's now.
     StreamMoved { session_id: u64, device: String },
+    /// Another device plays on the PC: whether to ask before the start goes on.
+    PlayedElsewhere { session_id: u64, read: Box<nightjar_policy::http::StreamMove> },
     /// The stream is over, with the reason when it was not ended as asked.
     StreamEnded { session_id: u64, code: i32, reason: Option<String> },
     Rumble { session_id: u64, controller: u16, low: u16, high: u16 },
