@@ -219,13 +219,11 @@ still screen shows 1.
 ## README assets
 
 ```powershell
-.\scripts\demo\readme-assets.ps1 -Docs C:\path\to\readme-checkout   # docs/assets/shots/stream.png
 .\scripts\demo\readme-preview.ps1 -Docs C:\path\to\readme-checkout  # 1440 px and 393 px README previews
 ```
 
-`readme-assets.ps1` cuts the picture of a stream in the Linux app's store entry (the landscape stream's top-left slice
-with the compact overlay) from the stills. The README's own pictures come from `docs/media/build_readme_media.py` in the
-Rubylight repository.
+The README's pictures come from `docs/media/build_readme_media.py` in the Rubylight repository. Keep `desktop-home.png`,
+`desktop-settings.png` and `stream.png` in `docs/assets/shots`: the Linux app's store entry of 8.0.1 and earlier loads them.
 `readme-preview.ps1` renders the README with GitHub's own markdown renderer
 (read-only) in headless Edge so legibility can be checked at phone width before pushing.
 
