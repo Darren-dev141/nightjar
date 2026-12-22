@@ -395,6 +395,59 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
         }
     }
 
+    /** Every section of a running session, each from its first line. */
+    private void sections(String name) throws Exception {
+        try (var controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            ComputerDetails pc = nativeHost("studio", "Studio PC", true);
+            HomeDestinations destinations = open(screen, pc);
+            WorkDestinationView work = destinations.workView();
+            NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+            WorkHostState state = connectedWork(pc, transport);
+            state.applyAppsJson(Json.parseObject("{\"revision\":4,\"generation\":2,\"request_id\":3,\"apps\":["
+                    + "{\"app_id\":101,\"state\":\"running\",\"presentation\":1},{\"app_id\":202,\"state\":\"closed\"}]}"));
+            state.applyManageJson(Json.parseObject("{\"revision\":6,\"generation\":2,\"request_id\":3,"
+                    + "\"processes\":[{\"pid\":4298,\"created_unix_ms\":1792303200100,\"kind\":\"app\"}],"
+                    + "\"peripherals\":[{\"id\":11,\"class\":\"playback\",\"attached\":true}]}"));
+            state.applyDisplaysJson(Json.parseObject("{\"revision\":5,\"generation\":2,\"request_id\":3,\"displays\":["
+                    + "{\"id\":1,\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"scale_pct\":100,"
+                    + "\"orientation\":\"landscape\",\"primary\":true}]}"));
+            state.setResourceProfile(WorkHostState.ResourceProfile.CUSTOM);
+            destinations.setBindingFactory((activity, handle) ->
+                    WorkspaceBindings.fake(activity, handle, action -> SAVED_WORKSPACE));
+            destinations.workspaceChanged(pc.uuid, 41);
+            work.bindHostState(state);
+            DisplayMetrics size = screen.getResources().getDisplayMetrics();
+            ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+            capture(screen, name + "-top");
+            WorkSubViews subViews = work.workSubViews();
+            for (String tab : List.of(WorkSubViews.TAB_OVERVIEW, WorkSubViews.TAB_APPLICATIONS, WorkSubViews.TAB_DISPLAYS,
+                    WorkSubViews.TAB_DEVICES, WorkSubViews.TAB_PERFORMANCE)) {
+                subViews.selectTab(tab);
+                ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+                subViews.requestRectangleOnScreen(new Rect(0, 0, subViews.getWidth(), size.heightPixels), true);
+                capture(screen, name + "-" + tab.toLowerCase(java.util.Locale.ROOT));
+                assertTrue(subViews.tabButton(tab).isSelected());
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = PHONE + "-night-xhdpi")
+    public void phoneSections() throws Exception {
+        sections("phone-sections");
+    }
+
+    @Test @Config(qualifiers = "de-" + PHONE + "-notnight-xhdpi")
+    public void phoneSectionsGerman() throws Exception {
+        RuntimeEnvironment.setFontScale(1.3f);
+        sections("phone-sections-de");
+    }
+
+    @Test @Config(qualifiers = HANDHELD + "-television-night-xhdpi")
+    public void tvSections() throws Exception {
+        sections("tv-sections");
+    }
+
     @Test @Config(qualifiers = PHONE + "-night-xhdpi")
     public void phoneWorkInvite() throws Exception {
         browserInvite("phone-work-invite");

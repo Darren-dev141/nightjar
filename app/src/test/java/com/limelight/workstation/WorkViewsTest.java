@@ -18,10 +18,10 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
@@ -37,6 +37,7 @@ import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nativeapi.NativeWorkstation;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.Json;
+import com.limelight.ui.StepSlider;
 import com.limelight.ui.WrapRow;
 
 import org.junit.Test;
@@ -169,12 +170,36 @@ public class WorkViewsTest {
         idle();
     }
 
-    private static SeekBar firstSeekBar(View root) {
-        if (root instanceof SeekBar) return (SeekBar) root;
+    private static StepSlider firstSlider(View root) {
+        if (root instanceof StepSlider) return (StepSlider) root;
         if (root instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) root;
             for (int i = 0; i < group.getChildCount(); i++) {
-                SeekBar found = firstSeekBar(group.getChildAt(i));
+                StepSlider found = firstSlider(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** Opens the More of the row called {@code name} and chooses {@code label} in it. */
+    private static void clickMore(View root, String name, String label) {
+        View more = findByDescription(root, "More options for " + name);
+        assertNotNull("Missing More for " + name, more);
+        more.performClick();
+        idle();
+        android.app.Dialog menu = ShadowDialog.getLatestDialog();
+        assertNotNull(menu);
+        click(menu.getWindow().getDecorView(), label);
+        assertFalse("the menu closes before it acts", menu.isShowing());
+    }
+
+    private static View findByDescription(View root, String description) {
+        if (description.contentEquals(String.valueOf(root.getContentDescription()))) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findByDescription(group.getChildAt(i), description);
                 if (found != null) return found;
             }
         }
@@ -391,18 +416,18 @@ public class WorkViewsTest {
                 assertFalse(filtered.stream().anyMatch(text -> text.contains("App 101")));
                 views.appSearch().setText("");
 
-                click(views.appsList(), "Pin");
+                clickMore(views.appsList(), "App 101", "Pin");
                 assertTrue(state.isPinned(101));
-                click(views.appsList(), "Unpin");
+                clickMore(views.appsList(), "App 101", "Unpin");
                 assertFalse(state.isPinned(101));
 
                 click(views.appsList(), "Launch");
                 assertEquals("launch", body(0).getObject("operation").getString("op"));
                 assertEquals(101, body(0).getObject("operation").getUnsignedLong("app_id"));
-                click(views.appsList(), "Close window");
+                clickMore(views.appsList(), "App 101", "Close window");
                 assertEquals("close_window", body(1).getObject("operation").getString("op"));
 
-                click(views.appsList(), "Transfer…");
+                clickMore(views.appsList(), "App 101", "Transfer…");
                 AlertDialog transfer = latestDialog();
                 assertTrue(dialogMessage(transfer).contains("Nothing moves silently"));
                 assertEquals(2, transport.calls.size());
@@ -653,9 +678,11 @@ public class WorkViewsTest {
                 click(views.performancePage(), "Custom");
                 assertEquals(WorkHostState.ResourceProfile.CUSTOM, state.resourceProfile());
                 assertNotNull(button(views.performancePage(), "Apply custom limits"));
-                SeekBar cpu = firstSeekBar(views.performancePage());
+                StepSlider cpu = firstSlider(views.performancePage());
                 assertNotNull(cpu);
-                cpu.setProgress(20);
+                assertEquals("CPU limit", String.valueOf(cpu.getContentDescription()));
+                cpu.setPosition(20 - cpu.getKeyStep());
+                cpu.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT));
                 click(views.performancePage(), "Apply custom limits");
                 assertEquals(25, state.customCpuLimitPercent());
 
@@ -1542,12 +1569,12 @@ public class WorkViewsTest {
                         .replace("\"displays\":2",
                                 "\"capabilities\":{\"desktop_presentation\":true},\"displays\":2")));
                 views.selectTab(WorkSubViews.TAB_APPLICATIONS);
-                assertFalse(button(views.appsPage(), "Full desktop").isEnabled());
+                assertFalse(button(views.overviewView(), "Full desktop").isEnabled());
 
                 // Without the host capability the control stays visible but disabled and honest.
                 state.applyStatusJson(Json.parseObject(STATUS_JSON));
                 views.selectTab(WorkSubViews.TAB_APPLICATIONS);
-                assertFalse(button(views.appsPage(), "Full desktop").isEnabled());
+                assertFalse(button(views.overviewView(), "Full desktop").isEnabled());
                 assertTrue(texts(views.appsPage()).stream()
                         .anyMatch(t -> t.contains("not advertised")));
             } finally {

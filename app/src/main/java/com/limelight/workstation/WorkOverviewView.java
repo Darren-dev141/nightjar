@@ -2,7 +2,6 @@
 package com.limelight.workstation;
 
 import android.content.Context;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -12,7 +11,7 @@ import androidx.annotation.NonNull;
 
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
-import com.limelight.ui.WrapRow;
+import com.limelight.ui.RowGroup;
 
 /**
  * Shows readiness, controller and viewer membership, the local biometric/PIN notice and the
@@ -31,7 +30,9 @@ public final class WorkOverviewView extends LinearLayout {
     private final TextView statusMessageView;
     private final WorkViewersView viewerManagement;
     private final WorkBrowserInviteView browserInvite;
-    private final MaterialButton primaryButton;
+    private final MaterialButton continueButton;
+    private final MaterialButton disconnectButton;
+    private final RowGroup session;
     private final MaterialButton watchButton;
     private final MaterialButton handoffButton;
     private final MaterialButton refreshButton;
@@ -44,92 +45,78 @@ public final class WorkOverviewView extends LinearLayout {
         setClipToPadding(false);
         setSaveEnabled(false);
         setSaveFromParentEnabled(false);
-        setPadding(0, WorkStyle.dp(context, 8), 0, WorkStyle.dp(context, 12));
 
-        readinessView = WorkStyle.sectionTitle(context,
-                context.getString(R.string.ws_overview_readiness_title));
-        addView(readinessView, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        controllerView = WorkStyle.text(context, "");
-        WorkStyle.addWithTopMargin(this, controllerView, 6);
-        viewersView = WorkStyle.supporting(context, "");
-        WorkStyle.addWithTopMargin(this, viewersView, 4);
-
-        noticeView = WorkStyle.supporting(context, "");
-        noticeView.setPadding(WorkStyle.dp(context, 10), WorkStyle.dp(context, 8),
-                WorkStyle.dp(context, 10), WorkStyle.dp(context, 8));
-        noticeView.setBackground(WorkStyle.rounded(context, WorkStyle.surfaceVariant(context),
-                WorkStyle.accent(context), 10, 1));
-        noticeView.setTextColor(WorkStyle.onSurface(context));
-        WorkStyle.addWithTopMargin(this, noticeView, 10);
-
-        WrapRow actions = new WrapRow(context);
-        actions.setPadding(0, WorkStyle.dp(context, 4), 0, 0);
-        primaryButton = WorkStyle.button(context,
-                context.getString(R.string.ws_overview_start), true);
-        primaryButton.setId(View.generateViewId());
-        actions.addView(primaryButton);
-        watchButton = WorkStyle.button(context,
-                context.getString(R.string.ws_overview_watch), false);
+        // What to do comes first. Only what continues the work is ruby: leaving it is a quiet button.
+        continueButton = WorkStyle.button(context, context.getString(R.string.ws_overview_start), true);
+        continueButton.setId(View.generateViewId());
+        disconnectButton = WorkStyle.button(context, context.getString(R.string.ws_toolbar_disconnect), false);
+        disconnectButton.setId(View.generateViewId());
+        disconnectButton.setContentDescription(context.getString(R.string.ws_toolbar_disconnect_desc));
+        watchButton = WorkStyle.button(context, context.getString(R.string.ws_overview_watch), false);
         watchButton.setId(View.generateViewId());
-        LayoutParams watchParams = new LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        watchParams.setMarginStart(WorkStyle.dp(context, 8));
-        actions.addView(watchButton, watchParams);
-        addView(actions, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        WrapRow secondary = new WrapRow(context);
-        handoffButton = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_overview_handoff), false);
+        handoffButton = WorkStyle.button(context, context.getString(R.string.ws_overview_handoff), false);
         handoffButton.setId(View.generateViewId());
-        secondary.addView(handoffButton);
-        refreshButton = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_overview_check_readiness), false);
-        refreshButton.setId(View.generateViewId());
-        LayoutParams refreshParams = new LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        refreshParams.setMarginStart(WorkStyle.dp(context, 8));
-        secondary.addView(refreshButton, refreshParams);
-        WorkStyle.addWithTopMargin(this, secondary, 8);
+        WorkStyle.add(this, WorkStyle.buttons(context, continueButton, disconnectButton, watchButton, handoffButton), 0);
 
         statusMessageView = WorkStyle.supporting(context, "");
         statusMessageView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        WorkStyle.addWithTopMargin(this, statusMessageView, 8);
-
-        viewerManagement = new WorkViewersView(context, state);
-        WorkStyle.addWithTopMargin(this, viewerManagement, 4);
-
-        browserInvite = new WorkBrowserInviteView(context, state, this::render);
-        WorkStyle.addWithTopMargin(this, browserInvite, 8);
+        WorkStyle.add(this, statusMessageView, R.dimen.nj_space_m);
 
         workspaceHeading = WorkStyle.sectionTitle(context,
                 context.getString(R.string.ws_overview_recent_workspaces));
-        WorkStyle.addWithTopMargin(this, workspaceHeading, 12);
+        WorkStyle.addSection(this, workspaceHeading);
         workspaceHint = WorkStyle.supporting(context,
                 context.getString(R.string.ws_overview_recent_workspaces_hint));
-        addView(workspaceHint, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        workspaceSlot = new LinearLayout(context);
-        workspaceSlot.setOrientation(VERTICAL);
-        workspaceSlot.setSaveEnabled(false);
-        workspaceSlot.setSaveFromParentEnabled(false);
-        addView(workspaceSlot, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        WorkStyle.add(this, workspaceHint, R.dimen.nj_space_xs);
+        workspaceSlot = WorkStyle.column(context);
+        WorkStyle.addSection(this, workspaceSlot);
 
-        primaryButton.setOnClickListener(v -> {
+        WorkStyle.addSection(this, WorkRow.heading(context,
+                WorkStyle.sectionTitle(context, context.getString(R.string.native_section_session))));
+        session = WorkStyle.group(context);
+        WorkStyle.add(this, session, R.dimen.nj_space_xs);
+
+        refreshButton = WorkStyle.button(context,
+                context.getString(R.string.ws_overview_check_readiness), false);
+        refreshButton.setId(View.generateViewId());
+        WorkRow readiness = new WorkRow(context, context.getString(R.string.ws_overview_readiness_title), null)
+                .add(refreshButton);
+        readinessView = readiness.name();
+        noticeView = readiness.addNote("");
+        session.addView(readiness);
+
+        WorkRow controller = new WorkRow(context, context.getString(R.string.ws_overview_controller_none), null);
+        controllerView = controller.name();
+        session.addView(controller);
+
+        viewerManagement = new WorkViewersView(context, state);
+        WorkRow viewers = new WorkRow(context, context.getString(R.string.ws_overview_none), null)
+                .add(viewerManagement.inviteToggle());
+        viewersView = viewers.name();
+        LinearLayout viewerRows = WorkStyle.column(context);
+        viewerRows.addView(viewers);
+        viewerRows.addView(viewerManagement);
+        session.addView(viewerRows);
+
+        browserInvite = new WorkBrowserInviteView(context, state, this::render);
+        session.addView(browserInvite);
+
+        continueButton.setOnClickListener(v -> {
             if (!state.hasStatus() || state.isEnded()) {
                 state.start();
             } else if (state.isDetached()) {
                 state.resume();
             } else if (state.hasAttachment()) {
-                state.disconnect();
+                render();
             } else if (state.grants().control) {
                 state.handoff();
             } else {
                 state.watch();
             }
+        });
+        disconnectButton.setOnClickListener(v -> {
+            if (state.hasAttachment()) state.disconnect();
+            else render();
         });
         watchButton.setOnClickListener(v -> state.watch());
         handoffButton.setOnClickListener(v -> {
@@ -195,18 +182,24 @@ public final class WorkOverviewView extends LinearLayout {
                 : R.string.ws_overview_notice_biometric));
 
         boolean primaryIsWatch = false;
+        boolean attached = state.hasStatus() && !state.isEnded() && !state.isDetached() && state.hasAttachment();
         if (!state.hasStatus() || state.isEnded()) {
-            primaryButton.setText(context.getString(R.string.ws_overview_start));
+            continueButton.setText(context.getString(R.string.ws_overview_start));
         } else if (state.isDetached()) {
-            primaryButton.setText(context.getString(R.string.ws_files_resume));
-        } else if (state.hasAttachment()) {
-            primaryButton.setText(context.getString(R.string.ws_toolbar_disconnect));
+            continueButton.setText(context.getString(R.string.ws_files_resume));
         } else if (grants.control) {
-            primaryButton.setText(context.getString(R.string.ws_toolbar_continue_here));
+            continueButton.setText(context.getString(R.string.ws_toolbar_continue_here));
         } else {
-            primaryButton.setText(context.getString(R.string.ws_overview_watch));
-            primaryIsWatch = true;
+            continueButton.setText(context.getString(R.string.ws_overview_watch));
+            primaryIsWatch = !attached;
         }
+        // The one that takes over keeps the focus the other had.
+        View shown = attached ? disconnectButton : continueButton;
+        View hidden = attached ? continueButton : disconnectButton;
+        boolean focused = hidden.isFocused();
+        shown.setVisibility(View.VISIBLE);
+        if (focused) shown.requestFocus();
+        hidden.setVisibility(View.GONE);
         boolean showWatch = state.hasStatus() && !state.isEnded() && !state.isDetached()
                 && !state.hasAttachment() && !primaryIsWatch;
         watchButton.setVisibility(showWatch ? View.VISIBLE : View.GONE);
@@ -221,9 +214,9 @@ public final class WorkOverviewView extends LinearLayout {
         statusMessageView.setText(message);
         statusMessageView.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
         statusMessageView.setTextColor(state.lastError() != null
-                ? WorkStyle.accent(context) : WorkStyle.onSurfaceVariant(context));
+                ? WorkStyle.error(context) : WorkStyle.onSurfaceVariant(context));
 
-        workspaceHint.setVisibility(workspaceSlot.getChildCount() == 0 ? View.VISIBLE : View.GONE);
+        showWorkspaceHint();
         requestLayout();
     }
 
@@ -231,7 +224,7 @@ public final class WorkOverviewView extends LinearLayout {
     public void setWorkspacePanel(View panel) {
         if (panel != null && panel.getParent() == workspaceSlot
                 && workspaceSlot.getChildCount() == 1 && workspaceSlot.getChildAt(0) == panel) {
-            workspaceHint.setVisibility(View.GONE);
+            showWorkspaceHint();
             return;
         }
         workspaceSlot.removeAllViews();
@@ -242,7 +235,20 @@ public final class WorkOverviewView extends LinearLayout {
             workspaceSlot.addView(panel, new LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        workspaceHint.setVisibility(workspaceSlot.getChildCount() == 0 ? View.VISIBLE : View.GONE);
+        showWorkspaceHint();
+    }
+
+    /** The panel brings its own heading; until it is there, the section says what it is for. */
+    private void showWorkspaceHint() {
+        boolean empty = workspaceSlot.getChildCount() == 0;
+        workspaceHeading.setVisibility(empty ? View.VISIBLE : View.GONE);
+        workspaceHint.setVisibility(empty ? View.VISIBLE : View.GONE);
+        workspaceSlot.setVisibility(empty ? View.GONE : View.VISIBLE);
+    }
+
+    /** What the session shows, full desktop or app windows, stands with the session's other facts. */
+    void setPresentationRow(View row) {
+        session.addView(row, 1);
     }
 
     public void clearWorkspacePanel() {
@@ -250,7 +256,10 @@ public final class WorkOverviewView extends LinearLayout {
     }
 
     public LinearLayout workspaceSlot() { return workspaceSlot; }
-    public MaterialButton primaryButton() { return primaryButton; }
+    /** The action the page is about: continuing the work, or leaving it while this device is in it. */
+    public MaterialButton primaryButton() {
+        return disconnectButton.getVisibility() == View.VISIBLE ? disconnectButton : continueButton;
+    }
     public MaterialButton watchButton() { return watchButton; }
     public MaterialButton handoffButton() { return handoffButton; }
     public MaterialButton refreshButton() { return refreshButton; }
