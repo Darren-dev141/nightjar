@@ -33,6 +33,11 @@ fn shown(section: &str, source: crate::input_source::InputSource) -> bool {
     }
 }
 
+/// Why an iPhone or iPad finds no PC: without this permission iOS keeps the search empty.
+pub(super) const LOCAL_NETWORK_IOS: &str = en(
+    "Can’t find a PC. Allow Nightjar in Settings › Privacy & Security › Local Network, and check that this device and the PC are on the same network.",
+);
+
 /// The common problems on Windows and Linux and their one-line fixes (`docs/TROUBLESHOOTING.md`).
 /// Only Windows asks about private networks.
 const PROBLEMS: [(&str, &str); 5] = [
@@ -46,6 +51,8 @@ const PROBLEMS: [(&str, &str); 5] = [
             en(
                 "On macOS, allow Nightjar in System Settings › Privacy & Security › Local Network, connect both to the same network, or add the PC by its address with Add PC.",
             )
+        } else if cfg!(target_os = "ios") {
+            LOCAL_NETWORK_IOS
         } else {
             en("Connect both to the same network, or add the PC by its address with Add PC.")
         },

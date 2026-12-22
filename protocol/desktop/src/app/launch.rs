@@ -405,6 +405,25 @@ impl App {
             .start_failed(view, body, mode.map(ui::settings_line));
     }
 
+    /// This device cannot show what `settings` ask for: the card says `what` and `advice`, and its
+    /// Stream settings lead to the setting to change.
+    fn output_refused(
+        &mut self,
+        launch: (u64, i32, bool, LaunchKind),
+        name: String,
+        settings: &config::Settings,
+        what: &str,
+        advice: &str,
+    ) {
+        let mode = stream::stream_mode(settings, stream_display_of(self.window));
+        self.start_failed(
+            launch,
+            Some(name),
+            Some(mode),
+            format!("{what}\n\n{advice}"),
+        );
+    }
+
     /// The PC refused full chroma after `plan`'s launch, so its app runs there: the PC is
     /// remembered as refusing it, and the same start is made once more without it, resuming that
     /// app. That start does not ask for it, so it cannot be refused again.
@@ -933,7 +952,13 @@ impl App {
                     )
                     .to_owned(),
                 };
-                self.launcher.message(tr("HDR output unavailable"), advice);
+                self.output_refused(
+                    (host_id, app_id, resume, kind),
+                    app.name.clone(),
+                    &settings,
+                    tr("HDR output unavailable"),
+                    &advice,
+                );
                 return;
             }
             handheld::HdrStream::SdrWithNote => {
@@ -997,8 +1022,13 @@ impl App {
                     let advice = self
                         .gpu_missing(strings::en("PyroWave"))
                         .map_or_else(|| format!("{reason}."), |why| format!("{reason}. {why}"));
-                    self.launcher
-                        .message(tr("PyroWave output unavailable"), advice);
+                    self.output_refused(
+                        (host_id, app_id, resume, kind),
+                        app.name.clone(),
+                        &settings,
+                        tr("PyroWave output unavailable"),
+                        &advice,
+                    );
                     return;
                 }
                 (Err(reason), config::PyroWaveDecoder::Gpu) => {
@@ -1010,8 +1040,13 @@ impl App {
                             &[&reason],
                         ),
                     };
-                    self.launcher
-                        .message(tr("PyroWave GPU decoding unavailable"), advice);
+                    self.output_refused(
+                        (host_id, app_id, resume, kind),
+                        app.name.clone(),
+                        &settings,
+                        tr("PyroWave GPU decoding unavailable"),
+                        &advice,
+                    );
                     return;
                 }
             }

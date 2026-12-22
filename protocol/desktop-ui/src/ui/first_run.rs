@@ -273,7 +273,13 @@ impl Launcher {
             view.hosts.list.is_empty(),
             search_elapsed,
         ) {
-            (tr("Connect to your PC"), false)
+            // iOS doesn't say that Local Network was refused either: the search only stays empty.
+            // Adding a PC by its address needs the same permission.
+            if cfg!(target_os = "ios") {
+                (tr(help::LOCAL_NETWORK_IOS), false)
+            } else {
+                (tr("Connect to your PC"), false)
+            }
         } else if view.hosts.discovering {
             (tr("Searching for PCs…"), true)
         } else {
