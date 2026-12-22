@@ -32,9 +32,12 @@ const COVER_DISK_HIGH_WATER: u64 = COVER_DISK_BUDGET + 4 * 1024 * 1024;
 /// What the cache holds for a game whose PC has no cover. Never an empty file: a power cut leaves
 /// those where a cover was being written.
 const NO_COVER: &[u8] = b"no cover";
-/// The most memory one cover may take while it is decoded, about 24 million pixels: a TV gives an
-/// app little, and draws the cover at 360x480.
+/// The most memory a decoded cover may take: a TV gives an app little, and draws the cover at
+/// 360x480.
 const COVER_DECODE_BYTES: u64 = 96 * 1024 * 1024;
+/// The most pixels a cover may have on a side. A progressive JPEG's coefficients take about twice
+/// the decoded picture's memory on top, which the limit above does not count.
+const COVER_MOST_SIDE: u32 = 4096;
 
 const MDNS_SERVICE: &str = "_nvstream._tcp.local.";
 
@@ -804,6 +807,8 @@ fn thumbnail_within(bytes: &[u8], most: u64) -> Option<image::RgbaImage> {
         .ok()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(most);
+    limits.max_image_width = Some(COVER_MOST_SIDE);
+    limits.max_image_height = Some(COVER_MOST_SIDE);
     reader.limits(limits);
     let cover = reader
         .decode()
@@ -966,6 +971,15 @@ mod tests {
         let size = thumbnail(&png).expect("a usual cover").dimensions();
         assert_eq!(size, (360, 480));
         assert!(thumbnail_within(&png, 600 * 800 * 4 - 1).is_none());
+        let wide = |width| {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::new(width, 16)
+                .write_to(&mut png, image::ImageFormat::Png)
+                .expect("encode");
+            png.into_inner()
+        };
+        assert!(thumbnail(&wide(COVER_MOST_SIDE)).is_some());
+        assert!(thumbnail(&wide(COVER_MOST_SIDE + 1)).is_none());
         // What a power cut leaves is no cover, and not the mark for a game without one either.
         assert!(thumbnail(b"").is_none());
         assert!(!NO_COVER.is_empty() && thumbnail(NO_COVER).is_none());
