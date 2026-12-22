@@ -84,6 +84,8 @@ public class NvConnection {
     static long connectionWaitMs = 15_000;
     // stop()'s bounded wait for the native-stop helper before it may be abandoned (once entered).
     static long nativeStopWaitMs = 10_000;
+    // The helper of a stop that was still running after that wait. Guarded by the connection permit.
+    private static Thread unfinishedStop;
 
     final boolean isMonkey;
     final Context appContext;
@@ -184,8 +186,22 @@ public class NvConnection {
         return new SecureRandom().nextInt();
     }
 
+    // False when the connection before this one has not closed. A stop that ran out of its wait gave
+    // the permit back but still holds MoonBridge.class, perhaps for good: wait for it here, with a
+    // limit, because the start's own wait for that lock has none and comes after the PC's launch.
     static boolean acquireConnection() throws InterruptedException {
-        return connectionAllowed.tryAcquire(connectionWaitMs, TimeUnit.MILLISECONDS);
+        if (!connectionAllowed.tryAcquire(connectionWaitMs, TimeUnit.MILLISECONDS)) return false;
+        boolean closed = unfinishedStop == null;
+        try {
+            if (!closed) {
+                unfinishedStop.join(connectionWaitMs);
+                closed = !unfinishedStop.isAlive();
+                if (closed) unfinishedStop = null;
+            }
+        } finally {
+            if (!closed) connectionAllowed.release();
+        }
+        return closed;
     }
 
     static void releaseConnection() {
@@ -298,6 +314,7 @@ public class NvConnection {
                 if (helperStarted) {
                     boolean interrupted = awaitNativeStop(nativeStop, enteredClassLock, nativeStopWaitMs);
                     if (nativeStop.isAlive()) {
+                        unfinishedStop = nativeStop;
                         LimeLog.severe("Native connection stop still running after " + nativeStopWaitMs +
                                 " ms; releasing the connection");
                     } else if (interrupted) {
