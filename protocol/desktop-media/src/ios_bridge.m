@@ -277,6 +277,35 @@ void nj_ios_hold_full_rate(bool hold) {
     holder.link.paused = !hold;
 }
 
+// Keeps the app running for a while after it leaves the front, while `wanted`: iOS then grants some
+// seconds, not minutes. It ends the app if a task is still open when they are over, so the handler
+// closes it. Main thread only, as iOS calls the handler there.
+void nj_ios_finish_in_background(bool wanted) {
+#if TARGET_OS_TV
+    (void)wanted;
+#else
+    static UIBackgroundTaskIdentifier task;
+    static bool open = false;
+    UIApplication *app = UIApplication.sharedApplication;
+    if (wanted == open) {
+        return;
+    }
+    if (!wanted) {
+        open = false;
+        [app endBackgroundTask:task];
+        return;
+    }
+    task = [app beginBackgroundTaskWithName:@"File transfer"
+                          expirationHandler:^{
+                              if (open) {
+                                  open = false;
+                                  [UIApplication.sharedApplication endBackgroundTask:task];
+                              }
+                          }];
+    open = task != UIBackgroundTaskInvalid;
+#endif
+}
+
 // Lets the screen rest while the home screen stands still, and wakes it. `callback_link` is SDL's display
 // link for the app's callbacks (patches/ios-display-rest.patch), which asks for 80 Hz at least on a
 // ProMotion screen, whether a pixel changes or not. Main thread only; cheap when nothing changes.

@@ -50,6 +50,7 @@ mod ffi {
         pub fn nj_ios_match_screen_scale(ui_window: *mut c_void) -> bool;
         pub fn nj_ios_touch_radius(touch: *mut c_void) -> f32;
         pub fn nj_ios_hold_full_rate(hold: bool);
+        pub fn nj_ios_finish_in_background(wanted: bool);
         pub fn nj_ios_rest_display(callback_link: *mut c_void, rest: bool);
         pub fn nj_ios_fold_division(ui_window: *mut c_void, out_rect: *mut f32) -> bool;
         pub fn nj_ios_orientations_changed(ui_window: *mut c_void, stay_sideways: bool);
@@ -313,6 +314,19 @@ pub fn hold_full_rate(hold: bool) {
     }
     #[cfg(not(target_os = "ios"))]
     let _ = hold;
+}
+
+/// Lets a file transfer go on for the seconds iOS grants after the player leaves the app or locks the
+/// screen, while `wanted`. Ask before the app leaves the front, on the main thread; asking again for
+/// what already holds costs nothing.
+pub fn finish_in_background(wanted: bool) {
+    #[cfg(target_os = "ios")]
+    // SAFETY: called on the main thread, where iOS also calls the end of the time it grants.
+    unsafe {
+        ffi::nj_ios_finish_in_background(wanted);
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = wanted;
 }
 
 /// Lets a ProMotion screen rest while the home screen stands still
@@ -852,7 +866,10 @@ pub fn pick_files(extension: Option<&std::ffi::CStr>, many: bool, done: crate::s
             // SAFETY: the box made below, given back in the picker's one answer.
             let done = unsafe { Box::from_raw(userdata.cast::<crate::sdl::FilesChosen>()) };
             // SAFETY: the bridge's list of `count` strings lives until this returns.
-            done(unsafe { picked_paths(paths, count) });
+            done(
+                unsafe { picked_paths(paths, count) }
+                    .map(|files| files.into_iter().map(keep_apart).collect()),
+            );
         }
         let userdata = Box::into_raw(Box::new(done)).cast();
         let extension = extension.map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
@@ -893,6 +910,33 @@ unsafe fn picked_paths(
         })
         .map(std::path::PathBuf::from)
         .collect())
+}
+
+/// Moves the picker's copy into a folder of its own beside it. An upload opens its file only when
+/// its turn comes, and a file of the same name chosen meanwhile must not be sent in its place.
+#[cfg(any(target_os = "ios", test))]
+fn keep_apart(copy: std::path::PathBuf) -> std::path::PathBuf {
+    let (Some(inbox), Some(name)) = (copy.parent(), copy.file_name()) else {
+        return copy;
+    };
+    for n in 1..10_000 {
+        let folder = inbox.join(n.to_string());
+        match std::fs::create_dir(&folder) {
+            Ok(()) => {
+                let apart = folder.join(name);
+                return match std::fs::rename(&copy, &apart) {
+                    Ok(()) => apart,
+                    Err(_) => {
+                        let _ = std::fs::remove_dir(&folder);
+                        copy
+                    }
+                };
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => break,
+        }
+    }
+    copy
 }
 
 /// Attaches a `UIPencilInteraction` observer to the root view and drains double-tap counts.
@@ -1079,6 +1123,30 @@ pub fn parse_bonjour_poll_lines(raw: &str) -> Vec<(String, Vec<std::net::IpAddr>
 mod tests {
     use super::*;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    /// The second file of a name may replace the picker's first copy, which still waits to be sent.
+    #[test]
+    fn two_picked_files_of_one_name_stay_two_files() {
+        let inbox = std::env::temp_dir().join(format!("nightjar-{}-Inbox", std::process::id()));
+        std::fs::create_dir_all(&inbox).unwrap();
+        let copy = inbox.join("video.mp4");
+        let apart = [b"one", b"two"].map(|content| {
+            std::fs::write(&copy, content).unwrap();
+            let apart = keep_apart(copy.clone());
+            assert_eq!(apart.file_name(), copy.file_name());
+            assert!(!copy.exists() && apart.starts_with(&inbox));
+            apart
+        });
+        assert_eq!(std::fs::read(&apart[0]).unwrap(), b"one");
+        assert_eq!(std::fs::read(&apart[1]).unwrap(), b"two");
+        let gone = inbox.join("gone.mp4");
+        assert_eq!(
+            keep_apart(gone.clone()),
+            gone,
+            "what cannot be moved stays where it is"
+        );
+        std::fs::remove_dir_all(inbox).unwrap();
+    }
 
     #[test]
     fn a_touch_a_key_and_a_pointer_wake_the_screen_and_a_sensor_does_not() {

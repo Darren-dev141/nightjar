@@ -30,6 +30,19 @@ fn an_ios_save_goes_into_the_apps_folder_or_says_that_there_is_none() {
     assert!(in_folder(None, None).is_err());
 }
 
+/// No dialog asks before an iPhone's export replaces the last one.
+#[test]
+fn an_ios_export_leaves_the_files_before_it_alone() {
+    let folder = std::env::temp_dir().join(format!("nightjar-exports-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["shortcuts.json", "shortcuts (2).json", "shortcuts (3).json"] {
+        let path = in_folder(Some(folder.clone()), Some("shortcuts.json")).unwrap();
+        assert_eq!(path, Some(folder.join(name)));
+        std::fs::write(folder.join(name), b"kept").unwrap();
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_wheel_turn_keeps_sdls_values_on_every_platform() {
     // SAFETY: an all-zero SDL_MouseWheelEvent is a valid value.
@@ -133,14 +146,18 @@ fn the_screen_is_kept_awake_only_while_streaming() {
         // In the launcher, controller input holds it for a while: the desktop does not see it.
         let mut launcher = LauncherAwake::default();
         let now = std::time::Instant::now();
-        launcher.apply(now);
+        launcher.apply(now, false);
         assert!(SDL_ScreenSaverEnabled(), "no controller input yet");
+        launcher.apply(now, true);
+        assert!(!SDL_ScreenSaverEnabled(), "a transfer needs it");
+        launcher.apply(now, false);
+        assert!(SDL_ScreenSaverEnabled(), "and is done");
         launcher.active(now);
-        launcher.apply(now);
+        launcher.apply(now, false);
         assert!(!SDL_ScreenSaverEnabled(), "a controller was used");
-        launcher.apply(now + LAUNCHER_AWAKE - std::time::Duration::from_secs(1));
+        launcher.apply(now + LAUNCHER_AWAKE - std::time::Duration::from_secs(1), false);
         assert!(!SDL_ScreenSaverEnabled());
-        launcher.apply(now + LAUNCHER_AWAKE);
+        launcher.apply(now + LAUNCHER_AWAKE, false);
         assert!(SDL_ScreenSaverEnabled(), "free to sleep once it has been idle");
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);

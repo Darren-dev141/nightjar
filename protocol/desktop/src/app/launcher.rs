@@ -1051,7 +1051,9 @@ impl App {
         // `gui.run()` so completion toasts appear immediately on the very next drawn frame.
         state_changed |= self.drain_screenshot_results();
         // Before a stream this frame may start, which holds the screen itself.
-        self.screen_awake.apply(Instant::now());
+        let transfer = self.launcher.transfer_needs_screen();
+        self.screen_awake.apply(Instant::now(), transfer);
+        ios_bridge::finish_in_background(transfer);
         // Before anything this frame launches or draws: SDL lost its device (`recover_renderer`).
         #[cfg(any(windows, target_os = "linux"))]
         if self.is_renderer_lost() {

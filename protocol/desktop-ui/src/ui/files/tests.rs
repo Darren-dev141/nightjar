@@ -399,6 +399,43 @@ fn uploads_during_a_folder_read_schedule_one_fresh_listing() {
     }
 }
 
+/// An iPhone's picker hands over copies: each goes once its upload is done or given up, and one
+/// that may be sent again stays.
+#[test]
+fn a_picked_copy_goes_when_its_upload_is_over() {
+    let downloads = Folder::new("copies");
+    let here = Folder::new("copies-here");
+    let api = fake(true, true);
+    let mut p = page(api.clone(), &downloads);
+    p.discard = |path| std::fs::remove_file(path).unwrap();
+    until(&mut p, "the list", |p| p.list.is_some());
+    p.send(vec![here.file("sent.txt", b"a")]);
+    until(&mut p, "the upload", |p| {
+        p.stating == 0 && !p.transfers.is_active()
+    });
+    assert!(here.names().is_empty(), "sent");
+
+    let refuse = || {
+        *api.refuse.lock().unwrap() = Some(nightjar_policy::http::FileRefusal::InsufficientStorage);
+    };
+    refuse();
+    p.send(vec![here.file("again.txt", b"b")]);
+    until(&mut p, "the refusal", |p| {
+        p.stating == 0 && !p.transfers.is_active()
+    });
+    assert_eq!(here.names(), ["again.txt"], "Try again needs it");
+    p.clear_finished();
+    assert!(here.names().is_empty(), "given up");
+
+    refuse();
+    p.send(vec![here.file("left.txt", b"c")]);
+    until(&mut p, "the refusal", |p| {
+        p.stating == 0 && !p.transfers.is_active()
+    });
+    drop(p);
+    assert!(here.names().is_empty(), "the page is gone");
+}
+
 #[test]
 fn losing_access_discards_the_in_flight_listing_and_its_follow_up() {
     let downloads = Folder::new("revoke");

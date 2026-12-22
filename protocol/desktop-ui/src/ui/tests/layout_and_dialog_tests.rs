@@ -1516,6 +1516,56 @@ fn a_saved_clip_can_be_shared_on_an_iphone_only() {
     }
 }
 
+/// An iPhone that locks itself suspends Nightjar: each kind of transfer keeps its screen on until it
+/// is over, and no other device's.
+#[test]
+fn every_transfer_keeps_an_iphones_screen_on() {
+    use crate::folders_page::{Place, tests as folders};
+    let expect = |f: &mut Frames, needs: bool, what: &str| {
+        for ios in [true, false] {
+            f.l.ios = ios;
+            assert_eq!(f.l.transfer_needs_screen(), needs && ios, "{what}");
+        }
+    };
+    let (mut f, id, _) = clips_page();
+    expect(&mut f, false, "nothing runs");
+
+    // What a worker did counts only once it is polled, so each transfer still runs here.
+    let clip = f.l.dvr_clips.state_for(id).unwrap().clips[0].clone();
+    f.l.dvr_clips.save_clip(id, &clip);
+    expect(&mut f, true, "a clip");
+    for _ in 0..200 {
+        f.l.dvr_clips.poll(Some(id));
+        if !f.l.dvr_clips.downloading() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    expect(&mut f, false, "the clip is saved");
+
+    let source = Arc::new(folders::Fake::default());
+    f.l.folders.open(id, source, folders::waker());
+    folders::settle(&mut f.l.folders, id);
+    let place = Place::Dir {
+        folder: f.l.folders.state_for(id).unwrap().folders[0].clone(),
+        path: String::new(),
+    };
+    let to = std::env::temp_dir();
+    assert!(f.l.folders.download(id, &place, "a.txt", 3, to));
+    expect(&mut f, true, "a shared folder");
+    folders::settle(&mut f.l.folders, id);
+    expect(&mut f, false, "the shared folder's file is there");
+
+    let (downloads, here) = (
+        files::tests::Folder::new("screen"),
+        files::tests::Folder::new("screen-here"),
+    );
+    f.l.files.page = Some(files::tests::sending(id, &downloads, &here));
+    expect(&mut f, true, "an upload");
+    f.l.files.page = None;
+    expect(&mut f, false, "the page is gone");
+}
+
 #[test]
 fn a_second_press_on_delete_does_not_lose_the_clip() {
     let (mut f, _, clips) = clips_page();

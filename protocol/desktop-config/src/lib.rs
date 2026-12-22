@@ -56,6 +56,39 @@ pub fn shown_path(path: &Path) -> String {
     shown_path_in(path, app_folder.as_deref())
 }
 
+/// Deletes `path` when it is a copy iOS's file picker made of a chosen file, once nothing needs it:
+/// iOS leaves the copies in the app's temporary folder, where a sent video takes its size a second
+/// time. Any other file stays.
+pub fn discard_picked_copy(path: &Path) {
+    if cfg!(target_os = "ios") {
+        discard_copy_in(&std::env::temp_dir(), path);
+    }
+}
+
+/// The picker's copies are in folders ending in `-Inbox` in the temporary folder `temp`, each in a
+/// folder of its own there. Whether `path` was one.
+pub fn discard_copy_in(temp: &Path, path: &Path) -> bool {
+    // The picker and the environment may name the same folder with and without /private.
+    let (Ok(temp), Ok(path)) = (temp.canonicalize(), path.canonicalize()) else {
+        return false;
+    };
+    let copy = path.strip_prefix(&temp).is_ok_and(|inside| {
+        let mut parts = inside.components();
+        let inbox = parts
+            .next()
+            .map(|c| c.as_os_str().to_string_lossy().ends_with("-Inbox"));
+        inbox == Some(true) && parts.next().is_some()
+    });
+    if !copy || !path.is_file() || std::fs::remove_file(&path).is_err() {
+        return false;
+    }
+    // Its own folder; one that holds more files stays.
+    if let Some(folder) = path.parent().filter(|f| f.parent() != Some(temp.as_path())) {
+        let _ = std::fs::remove_dir(folder);
+    }
+    true
+}
+
 fn shown_path_in(path: &Path, app_folder: Option<&Path>) -> String {
     match app_folder.and_then(|folder| path.strip_prefix(folder).ok()) {
         Some(inside) => Path::new("Nightjar").join(inside).display().to_string(),
@@ -125,7 +158,7 @@ mod tests {
     use std::ffi::OsStr;
     use std::path::{Path, PathBuf};
 
-    use super::{shown_path_in, unix_downloads_fallback};
+    use super::{discard_copy_in, shown_path_in, unix_downloads_fallback};
 
     #[test]
     fn a_file_in_the_apps_folder_is_shown_as_the_files_app_shows_it() {
@@ -141,6 +174,33 @@ mod tests {
                 "/home/u/Downloads/report.txt"
             );
         }
+    }
+
+    #[test]
+    fn only_a_picked_copy_is_deleted() {
+        let temp = std::env::temp_dir().join(format!("nightjar-copies-{}", std::process::id()));
+        let inbox = temp.join("app-Inbox");
+        let own = inbox.join("1");
+        std::fs::create_dir_all(&own).unwrap();
+        let elsewhere = temp.join("Documents");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let file = |folder: &Path, name: &str| {
+            let path = folder.join(name);
+            std::fs::write(&path, b"data").unwrap();
+            path
+        };
+        for kept in [file(&temp, "a.mp4"), file(&elsewhere, "a.mp4")] {
+            assert!(!discard_copy_in(&temp, &kept));
+            assert!(kept.is_file());
+        }
+        // A file of the player's in a folder that only sounds like it, outside the app's.
+        assert!(!discard_copy_in(&elsewhere, &file(&own, "a.mp4")));
+        assert!(discard_copy_in(&temp, &own.join("a.mp4")));
+        assert!(!own.exists(), "its folder goes with it");
+        assert!(discard_copy_in(&temp, &file(&inbox, "b.mp4")));
+        assert!(inbox.is_dir());
+        assert!(!discard_copy_in(&temp, &inbox));
+        std::fs::remove_dir_all(&temp).unwrap();
     }
 
     #[test]
