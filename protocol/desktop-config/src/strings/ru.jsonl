@@ -1518,6 +1518,7 @@
 ["The PC refused the connection.", "ПК отклонил подключение."]
 ["The PC did not finish starting the stream.", "ПК не завершил запуск трансляции."]
 ["The previous stream is still closing. Try again in a few seconds.", "Предыдущая трансляция ещё закрывается. Повторите попытку через несколько секунд."]
+["The PC allows no further stream right now. It may still count the one that dropped.", "ПК сейчас не допускает ещё одну трансляцию. Возможно, он ещё учитывает прерванную."]
 ["Automatic reconnecting stopped. Your game was not quit; check the connection and try again.", "Автоматическое переподключение остановлено. Игра не закрыта; проверьте соединение и повторите попытку."]
 ["The PC could not be reached.", "Не удалось связаться с ПК."]
 ["The PC did not apply the new size or frame rate.", "ПК не применил новый размер или частоту кадров."]

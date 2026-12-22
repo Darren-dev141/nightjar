@@ -1518,6 +1518,7 @@
 ["The PC refused the connection.", "电脑拒绝了连接。"]
 ["The PC did not finish starting the stream.", "电脑未能完成串流的启动。"]
 ["The previous stream is still closing. Try again in a few seconds.", "上一个串流仍在关闭。请过几秒再试。"]
+["The PC allows no further stream right now. It may still count the one that dropped.", "电脑目前不允许再开始串流，可能仍把刚断开的那个计算在内。"]
 ["Automatic reconnecting stopped. Your game was not quit; check the connection and try again.", "自动重新连接已停止。你的游戏没有退出；请检查连接后重试。"]
 ["The PC could not be reached.", "无法连接到电脑。"]
 ["The PC did not apply the new size or frame rate.", "电脑未应用新的尺寸或帧率。"]

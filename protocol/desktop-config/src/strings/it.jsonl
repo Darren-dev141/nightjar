@@ -1518,6 +1518,7 @@
 ["The PC refused the connection.", "Il PC ha rifiutato la connessione."]
 ["The PC did not finish starting the stream.", "Il PC non ha completato l’avvio dello stream."]
 ["The previous stream is still closing. Try again in a few seconds.", "Lo stream precedente si sta ancora chiudendo. Riprova tra qualche secondo."]
+["The PC allows no further stream right now. It may still count the one that dropped.", "Il PC al momento non accetta altri stream. Forse conta ancora quello che si è interrotto."]
 ["Automatic reconnecting stopped. Your game was not quit; check the connection and try again.", "Riconnessione automatica interrotta. Il gioco non è stato chiuso; controlla la connessione e riprova."]
 ["The PC could not be reached.", "Impossibile raggiungere il PC."]
 ["The PC did not apply the new size or frame rate.", "Il PC non ha applicato la nuova dimensione o frequenza dei fotogrammi."]

@@ -446,18 +446,23 @@ fn a_refused_join_says_what_happened_in_our_words() {
 }
 
 #[test]
-fn a_refusal_while_the_old_stream_closes_is_retried_and_named_when_the_recovery_gives_up() {
-    use nightjar_policy::recovery::HOST_STILL_CLOSING;
-    let refusal = ConnectError::from("refused");
-    assert!(!refusal.retryable, "any other refusal is final");
-    let closing = retried_while_closing(refusal);
-    assert!(closing.retryable);
-    // What a start without a recovery shows.
-    assert_eq!(closing.message, "refused");
-    assert_eq!(
-        recovery_gave_up(closing.cause),
-        format!("{HOST_STILL_CLOSING}\n\n{RECOVERY_STOPPED}")
-    );
+fn a_refusal_while_the_old_stream_is_open_is_retried_and_named_when_the_recovery_gives_up() {
+    use nightjar_policy::recovery::{HOST_STILL_CLOSING, HOST_STREAM_LIMIT};
+    let other = retried_refusal("refused".into(), 503, "Encoder failure");
+    assert!(!other.retryable && other.cause.is_none());
+    for (pc_says, words) in [
+        (HOST_STILL_CLOSING, STILL_CLOSING),
+        (HOST_STREAM_LIMIT, STREAM_LIMIT),
+    ] {
+        let open = retried_refusal("refused".into(), 503, pc_says);
+        assert!(open.retryable);
+        // What a start without a recovery shows.
+        assert_eq!(open.message, "refused");
+        assert_eq!(
+            recovery_gave_up(open.cause.map(tr)),
+            format!("{words}\n\n{RECOVERY_STOPPED}")
+        );
+    }
 }
 
 #[test]

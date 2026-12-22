@@ -1518,6 +1518,7 @@
 ["The PC refused the connection.", "PC từ chối kết nối."]
 ["The PC did not finish starting the stream.", "PC chưa hoàn tất việc bắt đầu stream."]
 ["The previous stream is still closing. Try again in a few seconds.", "Stream trước vẫn đang đóng. Hãy thử lại sau vài giây."]
+["The PC allows no further stream right now. It may still count the one that dropped.", "PC hiện không cho phép thêm stream. Có thể PC vẫn đang tính stream vừa bị ngắt."]
 ["Automatic reconnecting stopped. Your game was not quit; check the connection and try again.", "Đã dừng tự động kết nối lại. Trò chơi của bạn chưa bị thoát; hãy kiểm tra kết nối rồi thử lại."]
 ["The PC could not be reached.", "Không thể kết nối tới PC."]
 ["The PC did not apply the new size or frame rate.", "PC không áp dụng kích thước hoặc tốc độ khung hình mới."]

@@ -1518,6 +1518,7 @@
 ["The PC refused the connection.", "PC가 연결을 거부했습니다."]
 ["The PC did not finish starting the stream.", "PC가 스트림 시작을 마치지 못했습니다."]
 ["The previous stream is still closing. Try again in a few seconds.", "이전 스트림을 아직 종료하는 중입니다. 몇 초 후 다시 시도하세요."]
+["The PC allows no further stream right now. It may still count the one that dropped.", "PC에서 지금은 스트림을 더 시작할 수 없습니다. 끊긴 스트림이 아직 집계되고 있을 수 있습니다."]
 ["Automatic reconnecting stopped. Your game was not quit; check the connection and try again.", "자동 재연결을 중단했습니다. 게임은 종료되지 않았습니다. 연결을 확인한 다음 다시 시도하세요."]
 ["The PC could not be reached.", "PC에 연결할 수 없었습니다."]
 ["The PC did not apply the new size or frame rate.", "PC가 새 크기나 프레임 속도를 적용하지 않았습니다."]

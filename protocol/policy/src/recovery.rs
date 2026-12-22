@@ -11,7 +11,7 @@ use crate::trace::{self, Args, Subject};
 pub const MAX_ATTEMPTS: u32 = 5;
 pub const WINDOW_MS: u64 = 60_000;
 pub const STABLE_MS: u64 = 30_000;
-/// The resume after the user's own trip: the first retry's delay, never counted as an attempt.
+/// The resume after the user's own trip: its own fixed delay, never counted as an attempt.
 pub const TRIP_RESUME_DELAY_MS: u64 = 1_000;
 /// The wait before each attempt. The first starts at once: a stream that dropped has already waited
 /// for its connection to time out, and an attempt still waits for a route to the PC. The later
@@ -289,12 +289,35 @@ pub fn transient_startup(stage: Option<&str>, port_flags: i32, error: i32) -> bo
 pub const HOST_STILL_CLOSING: &str =
     "The previous stream is still closing. Try again in a few seconds.";
 
-/// Whether the PC refused a start only because the previous stream is still closing. A recovery
-/// tries again: the PC frees the stream by itself. The status alone does not say so (a PC without
+/// Sunshine's words, with status 503, for a start while it already has as many streams as it allows:
+/// one unless its owner raised "Channels" (0.20 to 0.23.1; later versions have no such limit). It
+/// counts a dropped stream until it has heard nothing for its own ten seconds, so a recovery that
+/// starts at once can come too early. Earlier versions refuse without words, which could be any 503.
+pub const HOST_STREAM_LIMIT: &str = "The host's concurrent stream limit has been reached. Stop an existing stream or increase the 'Channels' value in the Sunshine Web UI.";
+
+/// Why a PC refused a start that a recovery tries again, because the PC frees the stream by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenStreamRefusal {
+    /// It has not finished closing the stream this start replaces.
+    StillClosing,
+    /// It allows no further stream, and most likely still counts the one that dropped.
+    StreamLimit,
+}
+
+/// Reads a refused start as [`OpenStreamRefusal`]. The status alone does not say so (a PC without
 /// an encoder, or one that is updating, answers 503 too), so its words are read as
 /// `continue_here::resume_refusal` reads the others. A start the user made shows the refusal.
+pub fn open_stream_refusal(code: i32, message: &str) -> Option<OpenStreamRefusal> {
+    match (code, message.trim()) {
+        (503, HOST_STILL_CLOSING) => Some(OpenStreamRefusal::StillClosing),
+        (503, HOST_STREAM_LIMIT) => Some(OpenStreamRefusal::StreamLimit),
+        _ => None,
+    }
+}
+
+/// Whether a recovery tries again after this refusal ([`open_stream_refusal`]).
 pub fn host_still_closing(code: i32, message: &str) -> bool {
-    code == 503 && message.trim() == HOST_STILL_CLOSING
+    open_stream_refusal(code, message).is_some()
 }
 
 /// Between two route checks while the PC is not reachable (Android's `NetworkReturnRecovery`).

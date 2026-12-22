@@ -100,13 +100,23 @@ fn start_cause(stage: Stage) -> Option<&'static str> {
 
 /// `nightjar_policy::recovery::HOST_STILL_CLOSING`, which stays English to compare with the PC's words.
 const STILL_CLOSING: &str = en("The previous stream is still closing. Try again in a few seconds.");
+const STREAM_LIMIT: &str =
+    en("The PC allows no further stream right now. It may still count the one that dropped.");
 
-/// A refusal of a PC that is still closing the previous stream (`host_still_closing`): a recovery
-/// tries again, and names this if it gives up. A start without a recovery shows the refusal.
-fn retried_while_closing(refusal: ConnectError) -> ConnectError {
+/// The `refusal` of a start the PC answered with `code` and `message`: one that `open_stream_refusal`
+/// knows is tried again by a recovery, which names it if it gives up. A start without a recovery
+/// shows the refusal.
+fn retried_refusal(refusal: ConnectError, code: i32, message: &str) -> ConnectError {
+    use nightjar_policy::recovery::{OpenStreamRefusal, open_stream_refusal};
+    let Some(why) = open_stream_refusal(code, message) else {
+        return refusal;
+    };
     ConnectError {
         retryable: true,
-        cause: Some(STILL_CLOSING),
+        cause: Some(match why {
+            OpenStreamRefusal::StillClosing => STILL_CLOSING,
+            OpenStreamRefusal::StreamLimit => STREAM_LIMIT,
+        }),
         ..refusal
     }
 }
