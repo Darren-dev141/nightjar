@@ -14,6 +14,8 @@ When `release.yml` publishes a tag `vX.Y.Z`, `scripts/extract_release_notes.py` 
 
 For the smoothest games, update your PC too: Rubylight 8.0.2 no longer holds back frames when a game's frame rate doesn't quite match the display. [More about it](https://github.com/RamazanKara/Rubylight/releases/tag/v8.0.2)
 
+The Mac, iPhone, iPad and Apple TV versions follow shortly and will then be on this page. Until then, [Nightjar 8.0.1](https://github.com/RamazanKara/nightjar/releases/tag/v8.0.1) keeps working on Mac, iPhone and iPad.
+
 ### What's new
 
 - **Smoother motion on Windows, for a little more delay:** New installations now start with **Balanced** as their **Frame pacing**. When the stream runs at your screen's own rate, motion should be more even, but pictures show about half a screen refresh later: about 8 ms at 60 Hz, 4 ms at 120 Hz. This applies when **Variable refresh rate** is off or your screen doesn't have it. For the quickest response, open **Settings → Display & image**, turn **Variable refresh rate** off if it is on, and set **Frame pacing** to **Lowest latency**. If you already use Nightjar, your setting stays, and Nightjar asks you once if it can't tell whether you chose it and the answer would change something. Linux, Mac and Android stay on Lowest latency; on Linux and Android you can choose Balanced yourself. On an external HDMI display connected to an Android device, it changes nothing.
@@ -27,7 +29,7 @@ For the smoothest games, update your PC too: Rubylight 8.0.2 no longer holds bac
 
 - **Smooth over lost frames (Android and desktop, off by default):** When Wi-Fi drops frames, the last whole picture should keep moving with the game's camera for up to a quarter of a second instead of freezing. Characters hold their pose meanwhile, and edges may blur. Turn it on under **Settings → Video → More**. It needs Rubylight 8.0.2 on the PC.
 - **Take your touch presets with you (Android):** Send saved presets to a paired Rubylight PC or save them to a password-protected file, and import them on another device. Your existing layouts stay as they are.
-- **More devices, easier updates:** Apple TV 4K has its own download, and so do LG TVs from 2018 and 2019 and the Decky plugin for Steam Deck. iPhone and iPad updates can come from a Nightjar source in AltStore Classic. They are listed under **New downloads** below.
+- **More devices:** LG TVs from 2018 and 2019 and the Decky plugin for Steam Deck now have their own downloads. They are listed under **New downloads** below.
 - **Dolby format of your choice (Android):** With **Audio passthrough** on, pick Dolby Digital (AC3) or Dolby Digital Plus (E-AC3) for stereo or 5.1, even when your TV also offers PCM. If a stream uses Opus instead, its status line says why.
 - **Two streaming hosts on one PC (Android, desktop, LG TVs):** Hosts that share an ID but use different ports keep separate pairings. Thanks to **harleybong** (@harleybong, https://github.com/RamazanKara/nightjar/pull/406).
 - **HEVC without copying on a Raspberry Pi 5:** With a custom Raspberry Pi FFmpeg build, `NIGHTJAR_HEVC_DRM_PRIME=1` should show 8-bit HEVC directly on the screen when Linux runs without a desktop. Thanks to **ouryuk** (@ouryuk, https://github.com/RamazanKara/Rubylight/pull/323).
@@ -133,10 +135,8 @@ For the smoothest games, update your PC too: Rubylight 8.0.2 no longer holds bac
 
 ### New downloads
 
-- **Apple TV 4K:** `nightjar-tvos-8.0.2-arm64.ipa`. You sign it yourself with a sideloading tool.
 - **LG TVs from 2018 and 2019 (webOS 4):** Add `https://ramazankara.github.io/nightjar/webos44/repo.json` in the Homebrew Channel. The package from the usual address does not start on these TVs, so uninstall that one first.
 - **Decky plugin for Steam Deck:** `nightjar-decky.zip`. Install it with Decky's **Install Plugin from URL**.
-- **iPhone and iPad:** The address of the update source is in the [iOS guide](https://github.com/RamazanKara/nightjar/blob/v8.0.2/docs/ios.md).
 
 ### Still open: please try again with 8.0.2
 

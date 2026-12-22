@@ -16,6 +16,8 @@ name: Release
 # publishing; this is the first step before a real tag. When a stable vX.Y.Z tag is pushed
 # on that exact commit and its verified dry-run artifacts and provenance are still intact,
 # the tag run promotes those exact verified binaries instead of rebuilding from scratch.
+# When GitHub has no Mac to build on, a dry run with without_apple leaves out the Apple packages
+# and only those, and says so in its provenance. The tag then releases without them.
 
 on:
   push:
@@ -34,12 +36,17 @@ on:
         description: Allow publishing a stable release even if a continue-on-error platform (macOS universal, iOS) is missing
         type: boolean
         default: false
+      without_apple:
+        description: Dry run on main without the Mac, iPhone/iPad and Apple TV packages; its tag releases without them, add-apple-files.yml adds them later
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  # A dry run without the Apple packages must not wait behind one that waits for a Mac.
+  group: release-${{ github.ref }}${{ inputs.without_apple && '-without-apple' || '' }}
   cancel-in-progress: false
 
 defaults:
@@ -64,6 +71,7 @@ jobs:
       version_code: ${{ steps.version.outputs.version_code }}
       promote_run: ${{ steps.promote.outputs.run_id }}
       promote_windows_signed: ${{ steps.promote.outputs.windows_signed }}
+      promote_without_apple: ${{ steps.promote.outputs.without_apple }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -73,6 +81,11 @@ jobs:
             RELEASE_NOTES.md
             scripts/extract_release_notes.py
           sparse-checkout-cone-mode: false
+      - name: Refuse without_apple outside a dry run on main
+        if: ${{ inputs.without_apple && !(inputs.dry_run && github.ref == 'refs/heads/main') }}
+        run: |
+          echo "::error::without_apple is only for a dry run on main; the tag then promotes that run"
+          exit 1
       - name: Check the tag against the app version
         id: version
         run: |
@@ -156,10 +169,11 @@ jobs:
           expected_windows_signed = os.environ.get("EXPECTED_WINDOWS_SIGNED") == "true"
           expected_cert = os.environ["EXPECTED_CERT_SHA256"]
 
-          def emit(run_id="", windows_signed=""):
+          def emit(run_id="", windows_signed="", without_apple=False):
               with open(out_path, "a", encoding="utf-8") as fh:
                   fh.write(f"run_id={run_id}\n")
                   fh.write(f"windows_signed={windows_signed}\n")
+                  fh.write(f"without_apple={'true' if without_apple else 'false'}\n")
 
           def notice(msg):
               print(f"::notice::{msg}")
@@ -220,7 +234,8 @@ jobs:
               },
           }
           all_known_files = {**required_files, **optional_files}
-          required_artifacts = ["release-provenance", *required_files.keys()]
+          # Only a dry run started with without_apple may lack these, and then it has none of them.
+          apple_artifacts = {"desktop-macos-universal", "ios-release", "tvos-release"}
           sha256_re = re.compile(r"^[0-9a-f]{64}$")
           min_expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=30)
 
@@ -244,9 +259,10 @@ jobs:
                       by_name.setdefault(art["name"], []).append(art)
               return by_name
 
-          def validate_candidate(run_id):
+          def validate_candidate(run_id, without_apple):
               by_name = check_artifacts(run_id)
-              for art_name in required_artifacts:
+              required = [name for name in required_files if not (without_apple and name in apple_artifacts)]
+              for art_name in ["release-provenance", *required]:
                   matches = by_name.get(art_name, [])
                   if len(matches) != 1:
                       return f"artifact {art_name} count={len(matches)} (missing, expired, expiring soon, or duplicated)"
@@ -293,7 +309,11 @@ jobs:
               prov_artifacts = prov.get("artifacts")
               if not isinstance(prov_artifacts, dict):
                   return "provenance missing artifacts map"
-              for art_name in required_files:
+              if prov.get("without_apple", False) is not without_apple:
+                  return f"provenance without_apple={prov.get('without_apple')!r} != {without_apple!r}"
+              if without_apple and apple_artifacts & prov_artifacts.keys():
+                  return "provenance lists Apple packages in a build without them"
+              for art_name in required:
                   if art_name not in prov_artifacts:
                       return f"provenance missing required artifact {art_name}"
               for art_name, entries in prov_artifacts.items():
@@ -342,15 +362,18 @@ jobs:
                   and r.get("headBranch") == "main"
                   and r.get("headSha") == head_sha
               ]
-              for run in candidates:
-                  run_id = run["databaseId"]
-                  reason = validate_candidate(run_id)
-                  if reason is None:
-                      win_signed = "true" if expected_windows_signed else "false"
-                      notice(f"Promoting verified dry-run #{run_id} for v{version} ({head_sha}); skipping redundant builds.")
-                      emit(str(run_id), win_signed)
-                      raise SystemExit(0)
-                  notice(f"Dry-run #{run_id} is not eligible for promotion: {reason}")
+              # A dry run with every package goes first, however old it is.
+              for without_apple in (False, True):
+                  kind = "without the Apple packages" if without_apple else "with every package"
+                  for run in candidates:
+                      run_id = run["databaseId"]
+                      reason = validate_candidate(run_id, without_apple)
+                      if reason is None:
+                          win_signed = "true" if expected_windows_signed else "false"
+                          notice(f"Promoting verified dry-run #{run_id} for v{version} ({head_sha}) {kind}; skipping redundant builds.")
+                          emit(str(run_id), win_signed, without_apple)
+                          raise SystemExit(0)
+                      notice(f"Dry-run #{run_id} is not eligible for promotion {kind}: {reason}")
               notice(f"No eligible dry-run build found for v{version} ({head_sha}); running a full trusted build.")
               emit()
           except SystemExit:
@@ -833,7 +856,7 @@ jobs:
     # once on first start, as protocol/desktop/README.md#macos describes.
     # PyroWave defaults to CPU on both. Choosing GPU on Apple silicon uses native Metal.
     needs: preflight
-    if: needs.preflight.outputs.promote_run == ''
+    if: ${{ needs.preflight.outputs.promote_run == '' && !inputs.without_apple }}
     # Let the release audit report missing Apple packages and enforce stable completeness.
     continue-on-error: true
     strategy:
@@ -922,7 +945,7 @@ jobs:
   desktop-macos-universal:
     # Check the native Metal decoder again in the merged app from the disk image.
     needs: [preflight, desktop-macos]
-    if: needs.preflight.outputs.promote_run == ''
+    if: ${{ needs.preflight.outputs.promote_run == '' && !inputs.without_apple }}
     continue-on-error: true
     runs-on: macos-26
     timeout-minutes: 20
@@ -1247,7 +1270,7 @@ jobs:
     # .ipa (Payload/Nightjar.app), and verifies it with verify_ios_bundle.py. Builds with the
     # iOS 27.1 SDK (xcode-27) so iPhone Duo fills its inner screen; deployment target stays 16.0.
     needs: preflight
-    if: needs.preflight.outputs.promote_run == ''
+    if: ${{ needs.preflight.outputs.promote_run == '' && !inputs.without_apple }}
     # The release audit applies the same policy as for the universal Mac package.
     continue-on-error: true
     outputs:
@@ -1446,10 +1469,11 @@ jobs:
           needs.desktop-linux.result == 'success' &&
           needs.desktop-windows.result == 'success' &&
           needs.sign-windows.result == 'success' &&
-          needs.desktop-macos-universal.result == 'success' &&
           needs.android.result == 'success' &&
           needs.webos.result == 'success' &&
-          needs.ios.result == 'success')
+          ((needs.desktop-macos-universal.result == 'success' && needs.ios.result == 'success') ||
+            (inputs.without_apple && inputs.dry_run && github.ref == 'refs/heads/main' &&
+              needs.desktop-macos-universal.result == 'skipped' && needs.ios.result == 'skipped')))
       ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1468,6 +1492,7 @@ jobs:
       EXPECTED_WINDOWS_SIGNED: ${{ vars.CERTUM_SIGNING == 'true' }}
       EXPECTED_CERT_SHA256: 312ed322c7c29d1aec4fae4a3979ebcb557af44d821d7f4746c0968548eb630b
       ALLOW_INCOMPLETE: ${{ inputs.allow_incomplete == true }}
+      WITHOUT_APPLE: ${{ needs.preflight.outputs.promote_run != '' && needs.preflight.outputs.promote_without_apple == 'true' || inputs.without_apple == true }}
       GITHUB_WORKFLOW_SHA: ${{ github.workflow_sha }}
     steps:
       - name: Check out release scripts and changelog
@@ -1618,6 +1643,10 @@ jobs:
               "webos-release": ["webos"],
               "ios-release": ["ios"],
           }
+          apple_artifacts = {"desktop-macos-universal", "ios-release", "tvos-release"}
+          without_apple = os.environ.get("WITHOUT_APPLE") == "true"
+          if prov.get("without_apple", False) is not without_apple:
+              fail(f"provenance without_apple={prov.get('without_apple')!r} != {without_apple!r}")
           allowed_artifacts = {
               **required_artifacts,
               "desktop-linux-aarch64": ["desktop"],
@@ -1628,6 +1657,10 @@ jobs:
           prov_artifacts = prov.get("artifacts")
           if not isinstance(prov_artifacts, dict):
               fail("provenance missing artifacts map")
+          if without_apple:
+              if apple_artifacts & prov_artifacts.keys():
+                  fail("provenance lists Apple packages in a build without them")
+              required_artifacts = {name: dirs for name, dirs in required_artifacts.items() if name not in apple_artifacts}
           missing_required = [name for name in required_artifacts if name not in prov_artifacts]
           if missing_required:
               fail(f"provenance missing required artifacts: {', '.join(missing_required)}")
@@ -1687,6 +1720,7 @@ jobs:
           is_prerelease = "-" in version
           allow_incomplete = publish and os.environ.get("ALLOW_INCOMPLETE") == "true"
           promote_run = os.environ.get("PROMOTE_RUN", "")
+          without_apple = os.environ.get("WITHOUT_APPLE") == "true"
 
           groups = [
               (
@@ -1774,6 +1808,10 @@ jobs:
               missing = [p for p in paths if p not in present]
               if not missing:
                   status = "present"
+              elif without_apple and label in ("macOS universal", "iOS / iPadOS", "Apple TV"):
+                  status = "left out (without_apple)"
+                  for m in missing:
+                      print(f"::warning::{m} is left out: add-apple-files.yml adds it to the release later")
               elif tier == "required":
                   status = "MISSING (error)"
                   for m in missing:
@@ -1826,6 +1864,7 @@ jobs:
 
           version = os.environ["VERSION"]
           version_code = os.environ["VERSION_CODE"]
+          without_apple = os.environ.get("WITHOUT_APPLE") == "true"
 
           artifact_specs = [
               ("desktop-linux-x86_64", "desktop", [
@@ -1850,7 +1889,7 @@ jobs:
               ], True),
               ("desktop-macos-universal", "desktop", [
                   f"nightjar-desktop-{version}-macos-universal.dmg",
-              ], True),
+              ], not without_apple),
               ("android-release", "android", [
                   f"nightjar-{version}.apk",
                   "nightjar.apk",
@@ -1867,7 +1906,7 @@ jobs:
               ], False),
               ("ios-release", "ios", [
                   f"nightjar-ios-{version}-arm64.ipa",
-              ], True),
+              ], not without_apple),
               ("tvos-release", "tvos", [
                   f"nightjar-tvos-{version}-arm64.ipa",
               ], False),
@@ -1899,6 +1938,7 @@ jobs:
               "run_attempt": int(os.environ["RUN_ATTEMPT"]),
               "event_name": os.environ["GITHUB_EVENT_NAME"],
               "dry_run": True,
+              "without_apple": without_apple,
               "head_sha": os.environ["GITHUB_SHA"],
               "head_ref": os.environ["GITHUB_REF"],
               "workflow_ref": os.environ["WORKFLOW_REF"],
@@ -2066,7 +2106,9 @@ jobs:
         run: node .github/scripts/rc.mjs prune
       - name: Dry run result
         if: ${{ env.PUBLISH != 'true' }}
-        run: echo "::notice::dry run of $VERSION built and verified (APKs, bundle, desktop client, iOS/iPadOS .ipa, LG webOS .ipk); nothing was published"
+        run: |
+          if [[ $WITHOUT_APPLE == true ]]; then apple="without the Mac, iOS/iPadOS and Apple TV packages"; else apple="iOS/iPadOS .ipa"; fi
+          echo "::notice::dry run of $VERSION built and verified (APKs, bundle, desktop client, LG webOS .ipk, $apple); nothing was published"
 
   play:
     # Releases published by GITHUB_TOKEN above do not trigger play.yml's on.release
@@ -2247,7 +2289,8 @@ jobs:
               ("webos44-release", "webos44", False),
               ("desktop-linux-x86_64", "linux", True),
               ("desktop-linux-aarch64", "linux", False),
-              ("desktop-macos-universal", "macos", True),
+              # Homebrew keeps its version when the dry run left the Apple packages out on purpose.
+              ("desktop-macos-universal", "macos", prov.get("without_apple") is not True),
           ]
           for out_dir in ("webos", "webos44", "linux", "macos"):
               Path(out_dir).mkdir(parents=True, exist_ok=True)

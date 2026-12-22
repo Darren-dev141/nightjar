@@ -1,0 +1,65 @@
+name: Add Apple files to a release
+
+# For a stable release that went out without the Mac, iPhone/iPad and Apple TV packages
+# (release.yml, without_apple). First build them from the tag's own commit, which publishes nothing:
+#   gh workflow run release.yml --ref vX.Y.Z -f dry_run=true
+# then add them with that run's number. See "Releasing from CI" in docs/building.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The published stable release, such as v1.2.3
+        type: string
+        required: true
+      run_id:
+        description: The number of the green release.yml dry run on that tag
+        type: string
+        required: true
+      dry_run:
+        description: Only check the files; publish nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: add-apple-files
+  cancel-in-progress: false
+
+jobs:
+  add:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # uploads to the release
+      actions: read   # downloads the dry run's packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/add_apple_files.py
+            scripts/gen_ios_source.py
+          sparse-checkout-cone-mode: false
+      - name: Check the packages and add them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          publish=()
+          if [[ $DRY_RUN == false ]]; then publish=(--publish); fi
+          python3 .github/scripts/add_apple_files.py --repo "$GITHUB_REPOSITORY" --tag "$TAG" --run-id "$RUN_ID" \
+            --sums-out checksums/new-sha256sums.txt "${publish[@]}"
+      # The way back if GitHub fails between deleting the old list and storing the new one.
+      - name: Keep the new checksum list
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: checksums
+          path: checksums/
+          if-no-files-found: ignore

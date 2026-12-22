@@ -167,6 +167,16 @@ A stable dry run requires both the macOS disk image and the iOS package. If GitH
 
 Prereleases can ship without Apple packages. A manual stable tag publication can also override the package check with `allow_incomplete`. The override never qualifies an incomplete dry run for promotion.
 
+When GitHub has no Mac at all, a dry run on main with `without_apple` leaves out the Mac, iPhone/iPad and Apple TV packages and nothing else, and its provenance says so. Pushing the tag then releases without them; a dry run of the same commit with every package still goes first. Homebrew keeps the version it has. To add the packages later, build them from the tag's own commit (this publishes nothing) and give that run's number to [Add Apple files to a release](../.github/workflows/add-apple-files.yml), first with its default `dry_run`:
+
+```sh
+gh workflow run release.yml --ref vX.Y.Z -f dry_run=true
+gh workflow run add-apple-files.yml --ref main -f tag=vX.Y.Z -f run_id=<run> -f dry_run=false
+gh workflow run release.yml --ref main -f refresh_repositories=true -f dry_run=false
+```
+
+The second command adds the missing packages and the iPhone/iPad update source, and extends `SHA256SUMS`; it replaces no package. The third updates Homebrew.
+
 The release then receives these assets:
 
 | Asset | Contents |
