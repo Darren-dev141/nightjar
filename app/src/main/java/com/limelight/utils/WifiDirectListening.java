@@ -29,7 +29,7 @@ public final class WifiDirectListening {
     static final int SECONDS = 20, PATTERN = 14, LEFT = 4;
     /** A second with fewer pictures than this shows a picture that stands still and says nothing. */
     static final float MOVING_FPS = 20;
-    private static final String STORE = "wifi_direct", HELPS = "stopping_helps";
+    private static final String STORE = "wifi_direct", HELPS = "stopping_helps", TOLD = "told";
 
     private final BooleanSupplier onWifi;
     private final Consumer<Runnable> stop;
@@ -106,9 +106,9 @@ public final class WifiDirectListening {
             store.edit().remove(HELPS).apply();
             return;
         }
-        if (store.getBoolean(HELPS, false)) return;
-        store.edit().putBoolean(HELPS, true).apply();
-        told.run();
+        boolean first = !store.getBoolean(TOLD, false);
+        store.edit().putBoolean(HELPS, true).putBoolean(TOLD, true).apply();
+        if (first) told.run();
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
