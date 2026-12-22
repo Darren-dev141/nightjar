@@ -155,7 +155,7 @@ const TUNABLES: [Tunable; 15] = [
     tunable(
         "wifi_keepawake",
         en("Keep Wi-Fi awake"),
-        "Against stutter every few seconds from Wi-Fi power saving.",
+        "Against short, regular hitches because this device's Wi-Fi sleeps between pictures. Off by default. Not for a stutter every few seconds: that is usually the router looking for a channel.",
         Kind::Switch,
     ),
     tunable(
