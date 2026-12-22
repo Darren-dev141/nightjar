@@ -557,7 +557,6 @@ pub(in crate::ui) fn setting_row(
                 height: 48.0,
                 pad: 6.0,
                 font: text::CAPTION,
-                ..Size::CONTROL
             };
             // Both actions occupy one target. Keeping a choice doesn't move its Reset or the
             // value beside it, and custom inputs for the same keys need no second action.

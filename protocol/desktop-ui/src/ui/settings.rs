@@ -424,7 +424,8 @@ fn title_line(ui: &Ui, words: &str, width: f32) -> std::sync::Arc<egui::Galley> 
 fn heading(ui: &mut Ui, words: &str, width: f32) {
     let title = title_line(ui, words, width);
     let (rect, _) = ui.allocate_exact_size(title.size(), Sense::hover());
-    let said = ui.interact(rect, Id::unique("page-title"), Sense::hover());
+    // A page can have two: the header's over a section's, or a search's under the page's.
+    let said = ui.interact(rect, Id::unique(("page-title", words)), Sense::hover());
     said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, words));
     ui.painter().galley(rect.min, title, *ON_SURFACE);
 }
