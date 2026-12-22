@@ -78,7 +78,8 @@ struct Pc {
 impl Pc {
     fn of(host: &Host, hidden: &[crate::config::Favourite]) -> Option<Self> {
         let library = host.library().filter(|_| host.paired())?;
-        let source = console::Source::of(host);
+        let view = host.ui_view();
+        let source = console::Source::of(&view);
         let games: Vec<_> = library
             .games
             .iter()

@@ -450,6 +450,8 @@ pub struct Settings {
     pub picture_position_y: i32,
     /// Flip the stream display orientation 180 degrees.
     pub flip_screen: bool,
+    /// iPhone and iPad: a stream shows on a connected monitor or TV, and the device is its touchpad.
+    pub external_display: bool,
     /// Route game rumble to the device Taptic Engine when no rumble gamepad is active.
     pub device_haptics_fallback: bool,
     /// Synthesize real-time tactile feedback from stream audio (`nightjar_policy::audio_haptics`).

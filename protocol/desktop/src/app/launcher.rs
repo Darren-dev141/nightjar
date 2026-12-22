@@ -298,6 +298,22 @@ impl App {
         ios_bridge::hold_full_rate(streaming || moving);
     }
 
+    /// Asks iOS for a connected monitor while a stream starts (`Streaming::follow_monitor` does while
+    /// one runs), and gives it back after: iOS mirrors the device then, launcher and all.
+    #[cfg(target_os = "ios")]
+    pub(crate) fn follow_monitor_want(&mut self) {
+        if self.streaming.is_some() {
+            return;
+        }
+        let want = self.launcher.settings.external_display && self.launch_pending();
+        ios_bridge::monitor::want(ios_bridge::uikit_window(self.window), want);
+        if !want && !ios_bridge::monitor::window().is_null() {
+            ios_bridge::monitor::hide();
+            // Settings shows the device's own size again.
+            self.launcher.display = stream_display_of(self.window);
+        }
+    }
+
     /// Refreshes `launcher.hdr_display` from the single-source-of-truth display HDR probe.
     pub(crate) fn refresh_hdr_display(&mut self) {
         let capable = sdl::display_hdr_capable(self.window, self.renderer);
@@ -406,6 +422,11 @@ impl App {
                                                 self.launcher.profiles.screen = Some(screen);
                                                 #[cfg(target_os = "linux")]
                                                 crate::startup::refresh_linux_vrr_support(
+                                                    self.window,
+                                                    &mut self.launcher,
+                                                );
+                                                #[cfg(target_os = "macos")]
+                                                crate::startup::refresh_mac_vrr_support(
                                                     self.window,
                                                     &mut self.launcher,
                                                 );
@@ -1072,7 +1093,9 @@ impl App {
         // `gui.run()` so completion toasts appear immediately on the very next drawn frame.
         state_changed |= self.drain_screenshot_results();
         // Before a stream this frame may start, which holds the screen itself.
-        self.screen_awake.apply(Instant::now());
+        let transfer = self.launcher.transfer_needs_screen();
+        self.screen_awake.apply(Instant::now(), transfer);
+        ios_bridge::finish_in_background(transfer);
         // Before anything this frame launches or draws: SDL lost its device (`recover_renderer`).
         #[cfg(any(windows, target_os = "linux"))]
         if self.is_renderer_lost() {
@@ -1989,6 +2012,8 @@ impl App {
                     self.launcher.profiles.screen = Some(screen);
                     #[cfg(target_os = "linux")]
                     crate::startup::refresh_linux_vrr_support(self.window, &mut self.launcher);
+                    #[cfg(target_os = "macos")]
+                    crate::startup::refresh_mac_vrr_support(self.window, &mut self.launcher);
                     self.sync_color_lut_status();
                 }
             }

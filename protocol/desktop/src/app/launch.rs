@@ -160,6 +160,8 @@ impl App {
             fullscreen_modes(unsafe { SDL_GetDisplayForWindow(self.window) });
         #[cfg(target_os = "linux")]
         crate::startup::refresh_linux_vrr_support(self.window, &mut self.launcher);
+        #[cfg(target_os = "macos")]
+        crate::startup::refresh_mac_vrr_support(self.window, &mut self.launcher);
         Self::apply_plan_vrr_pacing(plan, self.launcher.tearing_supported);
         let fullscreen_like = plan.settings.window_mode != config::WindowMode::Windowed
             || handheld::gamescope()
@@ -932,6 +934,8 @@ impl App {
         // fullscreen regardless of `window_mode`; mic-only and small input-only have no VRR video.
         #[cfg(target_os = "linux")]
         crate::startup::refresh_linux_vrr_support(self.window, &mut self.launcher);
+        #[cfg(target_os = "macos")]
+        crate::startup::refresh_mac_vrr_support(self.window, &mut self.launcher);
         let fullscreen_like = settings.window_mode != config::WindowMode::Windowed
             || handheld::gamescope()
             || kms::active();
@@ -1038,7 +1042,12 @@ impl App {
         #[cfg(not(unix))]
         let (packed_without_gpu, kms_planes) = (false, false);
         self.hdr_note = None;
+        // An iPhone or iPad without HDR of its own can still have a monitor with it.
+        let monitor = ios_bridge::monitor::for_next_stream(ios_bridge::uikit_window(self.window));
+        let monitor_hdr = monitor.is_some_and(|scene| scene.headroom() > 1.0)
+            && sdl::swapchain_takes_hdr(self.renderer);
         let hdr_output = sdl::hdr_available(self.renderer)
+            || monitor_hdr
             || (settings.hdr && kms_planes && kms_display_hdr(self.window));
         // The window's HDR report can come a moment after it is shown. The start waits for it
         // over the next frames and comes back here (`network_launch`), so the launcher keeps
@@ -1051,6 +1060,14 @@ impl App {
                 Instant::now(),
                 sdl::window_hdr_may_come(self.renderer),
             )
+        {
+            self.network_launch = Some((host_id, app_id, resume, kind));
+            return;
+        }
+        // A connected monitor's scene comes a moment after it is asked for (iOS 27): the start waits
+        // for it the same way, to ask the PC for that monitor's size at once.
+        if ios_bridge::monitor::may_come()
+            && hdr_wait_goes_on(&mut self.hdr_wait, Instant::now(), true)
         {
             self.network_launch = Some((host_id, app_id, resume, kind));
             return;
@@ -1377,6 +1394,8 @@ impl App {
         // pacing if recovery was skipped, failed, or timed out.
         #[cfg(target_os = "linux")]
         crate::startup::refresh_linux_vrr_support(self.window, &mut self.launcher);
+        #[cfg(target_os = "macos")]
+        crate::startup::refresh_mac_vrr_support(self.window, &mut self.launcher);
         let (pacing, vrr) = stream::present::pacing_for(
             &settings,
             self.launcher.tearing_supported,

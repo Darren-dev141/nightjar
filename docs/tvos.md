@@ -12,6 +12,8 @@ Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s V
 
 Settings lists each section separately. Apple TV leaves out Workstation Mode, touch controls, microphone and clipboard sharing, USB forwarding, file pickers, PIN setup and battery and mobile data options. When a link needs a browser, Nightjar shows the address so you can open it on another device.
 
+Nightjar looks for a new stable release when it starts, at most every 12 hours, and says so. Download and sign it on your computer as before. Turn this off under Settings › App › **Check for updates automatically**.
+
 ## Where settings are kept
 
 tvOS can clear `Library/Caches/Nightjar` when storage runs low. Nightjar keeps copies of the pairing identity and paired PC list in the Keychain and backs up small preference files in the app’s defaults. At startup it restores missing files. **Anyone using Nightjar on the same Apple TV can use its paired PCs**, including after switching Apple TV profiles.

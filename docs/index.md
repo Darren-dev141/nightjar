@@ -124,6 +124,7 @@ Design notes, measurements and audits for contributors. They describe internals 
 | [PyroWave GPU decoding](pyrowave-decode.md), [PyroWave decode stages](pyrowave-decode-stages.md) | The desktop PyroWave decoder and its measured stages |
 | [Measurements](measurements.md) | The figures behind Real VRR, frame pacing and PyroWave decoding, with their conditions |
 | [MetalFX on macOS](macos-metalfx.md) | The macOS spatial upscaler and its verification |
+| [Apple display timing](apple-display-timing.md) | When a picture is presented on macOS, iOS and tvOS, and how to check it on a device |
 | [Refresh rate switching](expected-refresh-switch.md), [HDR on Android displays](expected-hdr10.md) | How the Android app requests refresh rates and HDR, and reports refusals |
 | [HDR on the GPU renderer straight to the display](kms-gpu-hdr.md) | Linux without a desktop session: HDR on video planes, the GPU renderer's HDR through Mesa's `VK_KHR_display`, and the Mesa crash that keeps it off |
 | [Client roaming](protocol/client-roaming.md), [host cursor shapes](protocol/cursor-shape.md), [Frame Warp](protocol/frame-warp.md), [motion cover](protocol/motion-cover.md) | Protocol extensions proposed for Moonlight-compatible hosts |

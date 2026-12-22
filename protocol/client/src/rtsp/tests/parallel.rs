@@ -100,17 +100,16 @@ fn a_host_that_takes_them_gets_every_setup_at_once() {
     let single = single.finish().unwrap();
 
     // The same stream either way.
-    for (a, b) in [(&parallel, &single)] {
-        assert_eq!(a.session_id, b.session_id);
-        assert_eq!(
-            (a.audio_port, a.video_port, a.control_port, a.mic_port),
-            (b.audio_port, b.video_port, b.control_port, b.mic_port)
-        );
-        assert_eq!(a.audio_ping_payload, b.audio_ping_payload);
-        assert_eq!(a.control_connect_data, b.control_connect_data);
-        assert_eq!(a.microphone, b.microphone);
-        assert_eq!(a.sdp, b.sdp);
-    }
+    let (a, b) = (&parallel, &single);
+    assert_eq!(a.session_id, b.session_id);
+    assert_eq!(
+        (a.audio_port, a.video_port, a.control_port, a.mic_port),
+        (b.audio_port, b.video_port, b.control_port, b.mic_port)
+    );
+    assert_eq!(a.audio_ping_payload, b.audio_ping_payload);
+    assert_eq!(a.control_connect_data, b.control_connect_data);
+    assert_eq!(a.microphone, b.microphone);
+    assert_eq!(a.sdp, b.sdp);
 }
 
 /// An encrypted handshake up to the SETUP round, and that round's plain requests.

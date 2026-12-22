@@ -868,8 +868,16 @@ mod tests {
         assert_eq!(next_keyframe_wait(Some(last), after(61 + 120)), secs(1));
     }
 
-    fn shown(window: u64) -> SurfaceKey {
-        SurfaceKey::new(WindowId::new(window), Incarnation::new(1))
+    fn shown(window: u64, incarnation: u64) -> SurfaceKey {
+        SurfaceKey::new(WindowId::new(window), Incarnation::new(incarnation))
+    }
+
+    /// The host gives a window new numbers in every layout.
+    fn track_in(layout: u64, window: u64) -> Track {
+        Track {
+            incarnation: layout,
+            ..track(window)
+        }
     }
 
     #[test]
@@ -879,17 +887,17 @@ mod tests {
         let (mut controller, stamp) = attached();
         let mut renewal = LayoutRenewal::default();
         let three = [track(10), track(20), track(30)];
-        let two = [track(10), track(20)];
         let _first = accept_tracks(&mut controller, stamp, 1, &three);
-        assert!(!renewal.window_ended(shown(10), &controller, start));
+        assert!(!renewal.window_ended(shown(10, 1), &controller, start));
         assert!(
-            !renewal.window_ended(shown(20), &controller, after(1)),
+            !renewal.window_ended(shown(20, 1), &controller, after(1)),
             "the other window of one layout"
         );
         let mut round = |revision, at| {
+            let two = [track_in(revision, 10), track_in(revision, 20)];
             let _layout = accept_tracks(&mut controller, stamp, revision, &two);
             assert!(!renewal.accepted(), "another window is open");
-            renewal.window_ended(shown(10), &controller, after(at))
+            renewal.window_ended(shown(10, revision), &controller, after(at))
         };
         assert!(!round(2, 2), "the closed window is gone");
         assert!(round(3, 3), "this one came back");
@@ -902,23 +910,22 @@ mod tests {
     fn the_only_window_is_reported_when_it_comes_back_and_not_when_it_was_closed() {
         let now = Instant::now();
         let (mut controller, stamp) = attached();
-        let only = [track(10)];
         let mut renewal = LayoutRenewal::default();
-        let _splash = accept_tracks(&mut controller, stamp, 1, &only);
-        assert!(!renewal.window_ended(shown(10), &controller, now));
-        let _main = accept_tracks(&mut controller, stamp, 2, &only);
+        let _splash = accept_tracks(&mut controller, stamp, 1, &[track_in(1, 10)]);
+        assert!(!renewal.window_ended(shown(10, 1), &controller, now));
+        let _main = accept_tracks(&mut controller, stamp, 2, &[track_in(2, 10)]);
         assert!(!renewal.accepted());
-        assert!(!renewal.window_ended(shown(10), &controller, now));
+        assert!(!renewal.window_ended(shown(10, 2), &controller, now));
         // Closed: nothing is said, and the next window starts afresh.
         assert!(renewal.refused(&controller, now));
-        let _next = accept_tracks(&mut controller, stamp, 3, &only);
+        let _next = accept_tracks(&mut controller, stamp, 3, &[track_in(3, 10)]);
         assert!(!renewal.accepted());
-        assert!(!renewal.window_ended(shown(10), &controller, now));
+        assert!(!renewal.window_ended(shown(10, 3), &controller, now));
         // It came back and stopped again.
-        let _back = accept_tracks(&mut controller, stamp, 4, &only);
+        let _back = accept_tracks(&mut controller, stamp, 4, &[track_in(4, 10)]);
         assert!(!renewal.accepted());
-        assert!(!renewal.window_ended(shown(10), &controller, now));
-        let _again = accept_tracks(&mut controller, stamp, 5, &only);
+        assert!(!renewal.window_ended(shown(10, 4), &controller, now));
+        let _again = accept_tracks(&mut controller, stamp, 5, &[track_in(5, 10)]);
         assert!(renewal.accepted());
     }
 
@@ -931,14 +938,14 @@ mod tests {
         let mut renewal = LayoutRenewal::default();
 
         // With another window left, ask at once and then less and less often.
-        let _ = renewal.window_ended(shown(10), &controller, start);
+        let _ = renewal.window_ended(shown(10, 1), &controller, start);
         assert!(renewal.ask(start) && !renewal.ask(start));
         assert!(!renewal.refused(&controller, start) && !renewal.no_window());
         assert!(!renewal.ask(start) && renewal.ask(start + KEYFRAME_REQUEST_MIN));
 
         // The last one gets a moment. Nothing says yet that no window is open.
         let last = start + Duration::from_secs(60);
-        let _ = renewal.window_ended(shown(20), &controller, last);
+        let _ = renewal.window_ended(shown(20, 1), &controller, last);
         assert!(!renewal.ask(last) && !renewal.no_window());
         assert!(renewal.ask(last + LAST_WINDOW_SETTLE));
 

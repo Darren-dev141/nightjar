@@ -66,11 +66,13 @@ fn a_stream_menu_change_is_kept_without_the_games_own_values() {
     let kept = MenuSettings::of(&game);
     game.touch_mode = main.touch_mode.next();
     game.audio_haptics = !main.audio_haptics;
+    game.external_display = !main.external_display;
     let mut stored = main.clone();
     MenuSettings::of(&game).store_changes(kept, &mut stored);
     assert_eq!(stored.touch_mode, game.touch_mode);
     assert_ne!(stored.touch_mode, TouchMode::default());
     assert_eq!(stored.audio_haptics, game.audio_haptics);
+    assert_eq!(stored.external_display, game.external_display);
     assert_eq!(stored.show_onscreen_controls, main.show_onscreen_controls);
     assert_eq!(stored.video_scaling, main.video_scaling);
     // A reconnect starts from the launch's settings and takes over all of them.

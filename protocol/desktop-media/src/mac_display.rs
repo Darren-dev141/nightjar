@@ -151,10 +151,26 @@ impl DisplayTiming {
         self.valid() && self.maximum_refresh_interval - self.minimum_refresh_interval > 0.000_001
     }
 
+    /// Whether the display can refresh at any moment of its range (Adaptive-Sync), not at fixed steps
+    /// of it as ProMotion does: Apple's `displayUpdateGranularity` is 0 then.
+    pub fn any_moment(&self) -> bool {
+        self.variable_refresh() && self.display_update_granularity == 0.0
+    }
+
     /// The slowest and the fastest refresh rate (Hz), of a valid timing.
     pub fn range_hz(&self) -> (f64, f64) {
         (1.0 / self.maximum_refresh_interval, 1.0 / self.minimum_refresh_interval)
     }
+}
+
+/// Whether a stream may use Real VRR on this display. `switch` is `NIGHTJAR_MAC_VRR`: off, or on for
+/// ProMotion too, whose steps make an even stream uneven.
+pub fn real_vrr(timing: Option<DisplayTiming>, switch: Option<bool>) -> bool {
+    timing.is_some_and(|timing| match switch {
+        Some(false) => false,
+        Some(true) => timing.variable_refresh(),
+        None => timing.any_moment(),
+    })
 }
 
 /// One `CADisplayLink` vblank latch sample in `CACurrentMediaTime()` seconds, bridged to
@@ -287,6 +303,17 @@ mod tests {
         assert!(adaptive.variable_refresh(), "a granularity of zero is a continuous range");
         let fixed = timing(60, 1.0 / 60.0, 1.0 / 60.0, 1.0 / 60.0);
         assert!(fixed.valid() && !fixed.variable_refresh(), "equal intervals are a fixed refresh");
+    }
+
+    #[test]
+    fn real_vrr_is_for_a_display_that_refreshes_at_any_moment() {
+        let adaptive = Some(timing(144, 1.0 / 144.0, 1.0 / 48.0, 0.0));
+        let promotion = Some(timing(120, 1.0 / 120.0, 1.0 / 24.0, 1.0 / 240.0));
+        let fixed = Some(timing(60, 1.0 / 60.0, 1.0 / 60.0, 0.0));
+        let by_itself = [adaptive, promotion, fixed, None].map(|timing| real_vrr(timing, None));
+        assert_eq!(by_itself, [true, false, false, false]);
+        assert!(!real_vrr(adaptive, Some(false)), "turned off");
+        assert!(real_vrr(promotion, Some(true)) && !real_vrr(fixed, Some(true)), "asked for by hand");
     }
 
     fn mode(pixel_width: u32, pixel_height: u32, native: bool) -> Mode {

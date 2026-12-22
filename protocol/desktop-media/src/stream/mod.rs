@@ -194,6 +194,7 @@ mod notices;
 mod power_watch;
 mod render;
 pub use render::LensSupport;
+pub use render::display_of_monitor;
 mod stats;
 use microphone_watch::{MICROPHONE_BUSY_EVERY, MicrophoneBusyWatch};
 
@@ -330,6 +331,8 @@ pub struct Streaming {
     pub session: Session,
     pub shared: Arc<Shared>,
     pub mobile: mobile_runtime::MobileRuntime,
+    /// iPhone and iPad: the connected monitor the picture is on.
+    monitor: render::MonitorOutput,
     pub facts: Facts,
     pub pacer: Pacer,
     pub texture: VideoTexture,
@@ -339,11 +342,23 @@ pub struct Streaming {
     /// Why MetalFX does not draw the current picture (`metalfx::blocker`), for the overlay.
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
     metalfx_blocked: Option<&'static str>,
-    /// Apple `CADisplayLink` latch reader for phase lock (#116) on macOS 14+ and iOS 16+.
+    /// Apple `CADisplayLink` latch reader for phase lock (#116) and `one_waiting`, on macOS 14+ and
+    /// iOS 16+.
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
     macos_display_link: Option<macos_metal_present::native::DisplayLinkLatch>,
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
     macos_display_link_probed: bool,
+    /// Keeps at most one picture waiting in front of the display (`present_one_waiting`).
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+    one_waiting: macos_metal_present::OneWaiting,
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+    one_waiting_logged_us: u64,
+    /// Whether these presents work on this display, and what the log said about them.
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+    one_waiting_said: macos_metal_present::Said,
+    /// Whether a Mac's display follows a Real VRR stream (`present_to_follow`).
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+    follows: macos_metal_present::Follows,
     /// `NSProcessInfo` latency-critical activity token inhibiting App Nap and timer coalescing
     /// while streaming (nightjar#274).
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
@@ -415,8 +430,8 @@ pub struct Streaming {
     held_logged: u32,
     /// Whether the swap chain's statistics, which Windows' held turns count from, can be read.
     held_stats: phase::StatsWatch,
-    /// Whether the last present that tried it could go without waiting: not on Linux, nor on a
-    /// renderer without a DXGI swap chain.
+    /// Whether the last present that tried it could go without waiting: not on a renderer without a
+    /// DXGI swap chain, a Linux display without sync control, or macOS 13, without a display link.
     no_wait_present: bool,
     /// Presents that wait here, reading this thread's input (`present::ReadingWait`).
     reading_wait: present::ReadingWait,
@@ -1366,6 +1381,21 @@ impl Streaming {
         {
             self.macos_display_link = None;
             self.macos_display_link_probed = false;
+            self.one_waiting.restart();
+            self.one_waiting_said.restart();
+        }
+        // A stream that moved to or from an Adaptive-Sync display begins or ends Real VRR.
+        #[cfg(target_os = "macos")]
+        {
+            let follows = self.ask_display_to_follow(renderer);
+            self.plan.vrr = self.vrr.update_for_display_vrr(
+                &self.settings,
+                follows,
+                self.plan.packed_modes != 0,
+                &mut self.pacer.mode,
+                env_flag("NIGHTJAR_VRR_CHECK") != Some(false),
+            );
+            self.race_probe = None;
         }
         #[cfg(windows)]
         {
@@ -1386,7 +1416,8 @@ impl Streaming {
         // display cannot be identified, clear eligibility so it never inherits another monitor's LUT.
         // SAFETY: `renderer` is live on the presenting thread.
         let win = unsafe { SDL_GetRenderWindow(renderer) };
-        let resolved_display = if !win.is_null() {
+        // A connected monitor of an iPhone or iPad is not SDL's window: no LUT is known for it.
+        let resolved_display = if !win.is_null() && !self.on_monitor() {
             // SAFETY: SDL display name is copied immediately before any other SDL call.
             let name = unsafe {
                 let raw = SDL_GetDisplayName(SDL_GetDisplayForWindow(win));
@@ -1421,7 +1452,8 @@ impl Streaming {
                 crate::sdl::display_caps(renderer),
                 self.settings.hdr,
                 self.reported_on_planes,
-                self.plan.hdr_calibration,
+                // The calibration is the device's own screen's.
+                self.plan.hdr_calibration.filter(|_| !self.on_monitor()),
             );
             let _ = self.session.send(ClientMessage::DisplayCaps(caps));
         }
@@ -1492,41 +1524,8 @@ impl Streaming {
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
         {
             let _ = log_phase;
-            if !self.macos_display_link_probed {
-                self.macos_display_link_probed = true;
-                // SAFETY: live renderer on the presenting (main) thread.
-                let native_window = unsafe {
-                    let window = SDL_GetRenderWindow(renderer);
-                    if window.is_null() {
-                        std::ptr::null_mut()
-                    } else {
-                        #[cfg(any(target_os = "ios", target_os = "tvos"))]
-                        let prop = SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER;
-                        #[cfg(target_os = "macos")]
-                        let prop = SDL_PROP_WINDOW_COCOA_WINDOW_POINTER;
-                        SDL_GetPointerProperty(
-                            SDL_GetWindowProperties(window),
-                            prop,
-                            std::ptr::null_mut(),
-                        )
-                    }
-                };
-                // SAFETY: `native_window` is null or SDL's live `NSWindow`/`UIWindow` on the main thread.
-                self.macos_display_link =
-                    unsafe { macos_metal_present::native::DisplayLinkLatch::new(native_window) };
-            }
             let _ = now_us;
-            let sample_now_us = session::now_us();
-            if let Some((latch, now_media)) = self
-                .macos_display_link
-                .as_ref()
-                .and_then(|link| link.latest())
-                && let Some(timing) = macos_metal_present::PromotionPacer::phase_timing(
-                    latch,
-                    now_media,
-                    sample_now_us,
-                )
-            {
+            if let Some(timing) = self.display_link_refresh(renderer) {
                 return Some(timing);
             }
             phase::timing(renderer, refresh_hz, report_held, &mut self.held_anchor)

@@ -767,6 +767,15 @@ impl Launcher {
         self.folders.transferring()
     }
 
+    /// Whether a transfer needs the screen on: an iPhone or iPad that locks itself suspends
+    /// Nightjar, and the transfer fails. Elsewhere it goes on with the screen off.
+    pub fn transfer_needs_screen(&self) -> bool {
+        self.ios
+            && (self.files.transferring()
+                || self.folders.transferring()
+                || self.dvr_clips.downloading())
+    }
+
     /// The page's actions at the right edge of its row, registered left to right so Tab reaches
     /// them in reading order. What the row's title leaves them is said to it next frame.
     pub(super) fn actions(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {

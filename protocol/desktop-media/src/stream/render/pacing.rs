@@ -244,7 +244,10 @@ impl Streaming {
         #[cfg(not(target_os = "linux"))]
         let commit_us = None;
         self.present_deadline_us.unwrap_or_else(|| {
-            present::path_deadline_us(uncomposed(renderer), commit_us, refresh_hz)
+            let usual_us = present::path_deadline_us(uncomposed(renderer), commit_us, refresh_hz);
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            let usual_us = self.one_waiting.deadline_us(usual_us, refresh_hz);
+            usual_us
         })
     }
 

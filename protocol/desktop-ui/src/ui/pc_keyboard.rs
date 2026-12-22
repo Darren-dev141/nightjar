@@ -177,6 +177,46 @@ impl PcKeyboardLayout {
     }
 }
 
+/// How the rows of keys share the height: a key's height, its line's, and the space between lines.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RowFit {
+    key: f32,
+    line: f32,
+    between: f32,
+}
+
+impl RowFit {
+    /// The smallest a key and the space between lines get on a very short screen.
+    const MIN_KEY: f32 = 18.0;
+    const MIN_BETWEEN: f32 = 3.0;
+
+    /// Unchanged where `rows` lines fit into `room`. On a phone on its side the space between the
+    /// lines goes first, then the keys get lower, so the top of the keyboard stays on the screen.
+    fn into_room(self, rows: usize, room: f32) -> Self {
+        let (lines, gaps) = (rows as f32, rows.saturating_sub(1).max(1) as f32);
+        if lines * self.line.max(self.key) + gaps * self.between <= room {
+            return self;
+        }
+        let between = ((room - lines * self.key) / gaps).min(self.between);
+        let (key, between) = if between >= Self::MIN_BETWEEN {
+            (self.key, between)
+        } else {
+            let key = ((room - gaps * Self::MIN_BETWEEN) / lines).floor();
+            (key.max(Self::MIN_KEY), Self::MIN_BETWEEN)
+        };
+        Self {
+            key,
+            line: key,
+            between,
+        }
+    }
+}
+
+/// The space kept free below and above the keyboard, and its frame's margin at the top and bottom.
+const BELOW: f32 = 10.0;
+const ABOVE: f32 = 4.0;
+const MARGIN_Y: i8 = 10;
+
 /// The tallest a key gets, so a phone held upright does not draw narrow towers.
 const MAX_ROW_HEIGHT: f32 = 56.0;
 
@@ -327,6 +367,8 @@ pub struct PcKeyboardState {
     last_text_field_focused: bool,
     /// The fingers on the keys.
     fingers: touch::Fingers,
+    /// What the controller hints took below the keys when last drawn.
+    hints_height: f32,
 }
 
 impl Default for PcKeyboardState {
@@ -352,6 +394,7 @@ impl Default for PcKeyboardState {
             closed_by_user: false,
             last_text_field_focused: false,
             fingers: touch::Fingers::default(),
+            hints_height: 0.0,
         }
     }
 }
@@ -1193,12 +1236,12 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
         .order(Order::Foreground)
         .interactable(true)
         .fade_in(false)
-        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -(safe.bottom + 10.0)))
+        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -(safe.bottom + BELOW)))
         .show(ctx, |ui| {
             ui.set_max_width(max_w);
             let bg_idx = ui.painter().add(egui::Shape::Noop);
             let frame = egui::Frame::new()
-                .inner_margin(egui::Margin::symmetric(12, 10))
+                .inner_margin(egui::Margin::symmetric(12, MARGIN_Y))
                 .show(ui, |ui| {
                     draw_header(ui, state, &pal, max_w - 24.0, &mut events);
                     ui.add_space(6.0);
@@ -1210,6 +1253,23 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                     let mut focused_rect: Option<Rect> = None;
                     let row_h = state.key_height(row_h, screen.height());
                     let now = ui.input(|i| i.time);
+                    let spacing = ui.spacing().item_spacing.y;
+                    let taken = safe.top
+                        + safe.bottom
+                        + BELOW
+                        + ABOVE
+                        + 2.0 * f32::from(MARGIN_Y)
+                        + (ui.cursor().top() - ui.min_rect().top())
+                        + state.hints_height;
+                    let fit = RowFit {
+                        key: row_h,
+                        line: ui.spacing().interact_size.y,
+                        between: spacing + gap,
+                    }
+                    .into_room(rows.len(), screen.height() - taken);
+                    let row_h = fit.key;
+                    ui.spacing_mut().interact_size.y = fit.line;
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     for (r_idx, row) in rows.iter().enumerate() {
                         let total_w: f32 = row.iter().map(|k| k.weight).sum();
                         let gaps = gap * (row.len().saturating_sub(1) as f32);
@@ -1265,9 +1325,10 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                             }
                         });
                         if r_idx + 1 < rows.len() {
-                            ui.add_space(gap);
+                            ui.add_space(fit.between);
                         }
                     }
+                    let keys_bottom = ui.min_rect().bottom();
                     // Paint gamepad focus ring above all keycaps so adjacent keys never clip it.
                     if let Some(rect) = focused_rect {
                         let cr = CornerRadius::same(8);
@@ -1285,8 +1346,14 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                         );
                     }
                     if let Some(style) = state.pad_style {
-                        ui.add_space(7.0);
+                        ui.add_space(spacing + 7.0);
                         draw_gamepad_hints(ui, style, state.swap_face_buttons, &pal);
+                    }
+                    // Known only now, they shorten the keys from the next pass on.
+                    let hints = ui.min_rect().bottom() - keys_bottom;
+                    if (hints - state.hints_height).abs() > 0.5 {
+                        state.hints_height = hints;
+                        ctx.request_repaint();
                     }
                 });
             let panel = frame.response.rect;
@@ -2261,13 +2328,23 @@ mod tests {
     #[test]
     fn the_keyboard_stays_on_the_screen_with_any_groups_hidden() {
         crate::theme::own_palette();
-        for size in [vec2(375.0, 667.0), vec2(667.0, 375.0), vec2(1024.0, 768.0)] {
+        let sizes = [
+            vec2(375.0, 667.0),
+            vec2(667.0, 375.0),
+            vec2(568.0, 320.0),
+            vec2(1024.0, 768.0),
+        ];
+        for (size, pad) in sizes
+            .into_iter()
+            .flat_map(|size| [(size, None), (size, Some(Style::Xbox))])
+        {
             for shown in every_choice() {
                 let ctx = Context::default();
                 crate::theme::apply(&ctx);
                 let screen = Rect::from_min_size(Pos2::ZERO, size);
                 let mut st = PcKeyboardState::default();
                 st.open(false);
+                st.pad_style = pad;
                 st.set_shown(shown, &mut Vec::new());
                 st.toggle_choosing();
                 for _ in 0..3 {
@@ -2281,9 +2358,29 @@ mod tests {
                     out.textures_delta.clear();
                 }
                 let panel = st.last_rect.expect("drawn");
-                assert!(screen.contains_rect(panel), "{size:?} {shown:?}: {panel:?}");
+                assert!(
+                    screen.contains_rect(panel),
+                    "{size:?} {pad:?} {shown:?}: {panel:?}"
+                );
             }
         }
+    }
+
+    /// Where there is room nothing changes; a short screen takes the space between the lines first.
+    #[test]
+    fn rows_get_closer_before_the_keys_get_lower() {
+        let fit = RowFit {
+            key: 32.0,
+            line: 34.0,
+            between: 13.0,
+        };
+        assert_eq!(fit.into_room(6, 269.0), fit);
+        let closer = fit.into_room(6, 235.0);
+        assert_eq!((closer.key, closer.line), (32.0, 32.0));
+        assert!((closer.between - 8.6).abs() < 0.01, "{closer:?}");
+        let lower = fit.into_room(6, 180.0);
+        assert_eq!((lower.key, lower.between), (27.0, RowFit::MIN_BETWEEN));
+        assert_eq!(fit.into_room(6, 0.0).key, RowFit::MIN_KEY);
     }
 
     #[test]

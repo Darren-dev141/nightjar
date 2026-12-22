@@ -60,6 +60,19 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   `SDL.ios.main_callbacks.display_link`. SDL asks for two thirds of the screen's maximum at least,
   so a ProMotion screen stayed at 80 to 120 Hz on a still home screen. The view controller's second
   link, which calls nothing when the app uses SDL's main callbacks, is no longer made then.
+- `patches/ios-dualsense-triggers.patch` (Apple's GameController driver, iOS and tvOS only) keeps
+  the framework's controller in the joystick property `SDL.joystick.ios.gc_controller` while it is
+  connected. SDL sends no controller effects there, so Nightjar sets a DualSense's trigger effects
+  on the framework's own object (`desktop-media/src/ios_bridge.m`).
+- `patches/metal-command-queue.patch` (Metal renderer and Metal GPU backend; macOS, iOS and tvOS)
+  puts the renderer's `MTLCommandQueue` in its property `SDL.renderer.metal.command_queue`, for
+  MetalFX and a connected monitor. Changed 2026-12-22: it also calls the function in the global
+  pointer property `SDL.metal.presenting` with each drawable just before its present. Nightjar asks
+  the drawable there when it was shown (`desktop-media/src/stream/macos_metal_present.m`).
+- `patches/metal-texture-pointer.patch` (Metal renderer, iOS only) puts a texture's `MTLTexture` in
+  its property `SDL.texture.metal.texture`, as SDL's Direct3D and OpenGL renderers do with theirs.
+  A stream on a connected monitor is drawn into a target texture and copied from there into the
+  monitor's own layer.
 - `patches/window-target.patch` (GPU renderer only) draws a frame straight into its swapchain
   image instead of the backbuffer, which SDL 3.4.20 blits to the swapchain at present. The image
   is acquired on the frame's first draw into the window's target (a clear before it is folded into

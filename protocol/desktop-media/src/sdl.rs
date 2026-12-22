@@ -166,9 +166,19 @@ fn save_on_ios(name: Option<&str>) -> FileChoice {
 fn in_folder(folder: Option<PathBuf>, name: Option<&str>) -> Result<Option<PathBuf>, String> {
     let folder = folder.ok_or("This app has no folder to save files in.")?;
     Ok(Some(match name {
-        Some(name) => folder.join(name),
+        Some(name) => free_path(&folder, name),
         None => folder,
     }))
+}
+
+/// `name` in `folder`, numbered when a file there has it: no dialog asks before replacing one.
+fn free_path(folder: &Path, name: &str) -> PathBuf {
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let numbered = (2..).map(|n| folder.join(format!("{stem} ({n}).{extension}")));
+    std::iter::once(folder.join(name))
+        .chain(numbered)
+        .find(|path| !path.exists())
+        .expect("some number is free")
 }
 
 /// The name an export of the shortcuts is offered or saved under.
@@ -1004,7 +1014,7 @@ pub fn keep_screen_awake(streaming: bool) {
 pub const LAUNCHER_AWAKE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// The launcher's hold on the screen: awake for [`LAUNCHER_AWAKE`] after controller input or a
-/// stream, then free to sleep.
+/// stream and while something needs it, then free to sleep.
 #[derive(Default)]
 pub struct LauncherAwake {
     until: Option<std::time::Instant>,
@@ -1021,10 +1031,10 @@ impl LauncherAwake {
         self.until.is_some_and(|until| now < until)
     }
 
-    /// Sets SDL's screen saver to [`Self::wants`], on each launcher frame (never during a stream,
-    /// which holds the screen itself).
-    pub fn apply(&self, now: std::time::Instant) {
-        let want = self.wants(now);
+    /// Sets SDL's screen saver to [`Self::wants`], or off while `needed`, on each launcher frame
+    /// (never during a stream, which holds the screen itself).
+    pub fn apply(&self, now: std::time::Instant, needed: bool) {
+        let want = needed || self.wants(now);
         // SAFETY: a plain SDL query.
         if want == unsafe { SDL_ScreenSaverEnabled() } {
             keep_screen_awake(want);
@@ -1262,7 +1272,8 @@ fn encode_screenshot(captured: CapturedScreenshot, path: &Path) -> Result<PathBu
     }
     image::save_buffer(path, &pixels, width, height, image::ColorType::Rgba8)
         .map_err(|e| e.to_string())?;
-    if managed_screenshot(path)
+    if !KEEPS_ALL_SCREENSHOTS
+        && managed_screenshot(path)
         && let Some(dir) = path.parent()
     {
         trim_screenshots(dir);
@@ -1336,7 +1347,11 @@ pub fn screenshot_async(renderer: *mut SDL_Renderer, path: PathBuf) -> Result<()
     screenshot_async_with_waker(renderer, path, || {})
 }
 
-/// Screenshots kept in the folder: the newest this many, within this total size.
+/// iPhone and iPad: the folder is the player's own, in the Files app, and a picture there goes only
+/// when they delete it.
+const KEEPS_ALL_SCREENSHOTS: bool = cfg!(target_os = "ios");
+
+/// Screenshots kept in the folder elsewhere: the newest this many, within this total size.
 const MAX_SCREENSHOTS: usize = 30;
 const MAX_SCREENSHOT_BYTES: u64 = 512 << 20;
 

@@ -239,9 +239,9 @@ impl Wheel {
     ) -> Seat<'a> {
         match self.slot(place) {
             Slot::Action(sector) => Seat::Action(*sector),
-            Slot::Tile(id) => Seat::Tile(*id),
+            Slot::Tile(id) => Seat::Tile(id),
             Slot::BuiltIn(id) => Seat::BuiltIn {
-                id: *id,
+                id,
                 keys: chords(platform)
                     .iter()
                     .find(|c| c.id == *id)

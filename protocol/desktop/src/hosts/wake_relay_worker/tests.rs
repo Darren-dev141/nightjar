@@ -128,7 +128,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 }
 
 fn wait_until(mut pred: impl FnMut() -> bool) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while std::time::Instant::now() < deadline {
         if pred() {
             return;

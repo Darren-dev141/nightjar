@@ -5461,6 +5461,13 @@ scope = "global"
 override_allowed = false
 
 [[desktop_setting]]
+key = "external_display"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+
+[[desktop_setting]]
 key = "home_sort"
 rust_type = "HomeSort"
 default_expr = "HomeSort::Title"

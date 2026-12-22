@@ -21,8 +21,9 @@ pub const QUIET_MS: u64 = 500;
 pub const ASTRAY_MS: u64 = 2_000;
 /// How long the picture may take to show the new screen's shape.
 pub const PICTURE_MS: u64 = 3_000;
-/// How long the PC may take to answer. After that it is not asked again on this connection.
-pub const ANSWER_MS: u64 = 5_000;
+/// How long the PC may take to answer. After that it is not asked again on this connection, so
+/// it is as long as a slow PC can need. Nothing waits meanwhile: the picture runs, scaled.
+pub const ANSWER_MS: u64 = rubylight_protocol::screen_change::ANSWER_WITHIN_MS as u64;
 
 /// Two sizes have one shape when their aspect ratios are this close.
 const SHAPE_TOLERANCE: f64 = 0.01;
@@ -76,6 +77,9 @@ pub enum Action {
     /// Say, once in this stream, that the PC's display did not follow.
     Notice,
 }
+
+/// The bounds and mode of a screen, as far as they are known.
+type Seen = (Option<(u32, u32)>, Option<(u32, u32)>);
 
 /// Longer side first, none for an empty size.
 fn flat((width, height): (u32, u32)) -> Option<(u32, u32)> {
@@ -164,7 +168,7 @@ pub struct Follow {
     owed: bool,
     phase: Phase,
     /// The bounds and mode last seen, none while the stream is not in front.
-    seen: Option<(Option<(u32, u32)>, Option<(u32, u32)>)>,
+    seen: Option<Seen>,
     /// The last sequence number used.
     sequence: u32,
     told: bool,

@@ -453,6 +453,16 @@ impl App {
         {
             streaming.show_toast(toast);
         }
+        // It is about the player's money: said also where the start's notices are hidden.
+        if let Some(metered) = crate::metered_notice::take(
+            self.store.dir(),
+            &self.launcher.network,
+            settings
+                .mobile_bitrate_kbps
+                .max(self.launcher.profiles.mobile_limit_kbps),
+        ) {
+            streaming.add_toast(metered);
+        }
         // Controllers this PC has no player slot for: said below the start's own notice.
         if !settings.hide_connection_warnings
             && let Some(refused) = self.pads.refused_notice()
@@ -713,6 +723,10 @@ impl App {
         // The launcher didn't see the window move while the stream had it.
         self.gui.set_refresh(display_of(self.window).refresh_hz);
         self.refresh_hdr_display();
+        #[cfg(target_os = "ios")]
+        {
+            self.launcher.display = startup::duo_inner(display_of(self.window));
+        }
         self.open_play.left_by_player = matches!(exit, Exit::User | Exit::CloseWindow);
         let renderer_lost = self.note_stream_end_device(&exit, &mut streaming);
         // Microphone only has no video; it is going once connected.
@@ -727,6 +741,13 @@ impl App {
         } else {
             None
         };
+        // A reconnect keeps the black window on the monitor, so it does not switch to mirroring
+        // and back; `App::follow_monitor_want` takes it away when that start ends too.
+        if reconnect.is_none() {
+            ios_bridge::monitor::hide();
+        } else {
+            ios_bridge::monitor::note_hdr(None);
+        }
         // The stream doctor's report when it found something, unless the stream goes on.
         let health = streaming.health_summary().filter(|_| reconnect.is_none());
         self.keep_tip_stream(&mut streaming);
@@ -1170,7 +1191,9 @@ impl App {
         #[cfg(windows)]
         streaming.follow_tab_chord(window);
         streaming.pump();
-        streaming.follow_display(startup::duo_inner(display));
+        let device = startup::duo_inner(display);
+        streaming.follow_monitor(window, renderer, device);
+        streaming.follow_display(streaming.picture_display(device));
         if streaming.export_statistics {
             streaming.save_statistics(&self.store.dir().join("statistics"));
         }
