@@ -156,10 +156,10 @@ impl Launcher {
             .unwrap_or(CHIP.height);
         let (slot, _) = ui.allocate_exact_size(vec2(width, chips_h), Sense::hover());
         ui.add_space(space::S);
-        // iPhone Duo: the chips scroll away with the page. Its narrow screens wrap them onto two rows,
-        // too much to keep over the page, and the chrome's shade would dim the upper one.
-        let duo = safe_area::duo(&ctx).is_some();
-        let below = frame::page_top(&ctx) + if duo { 0.0 } else { chips_h + space::S };
+        // Where the chips take more than one line (a phone, iPhone Duo) they scroll away with the page:
+        // too much to keep over it.
+        let held = safe_area::duo(&ctx).is_none() && chips_h < 1.5 * CHIP.height;
+        let below = frame::page_top(&ctx) + if held { chips_h + space::S } else { 0.0 };
         let mut heads: Vec<(&'static str, f32)> = Vec::new();
         let mut head = |ui: &mut Ui, title: &'static str, jump: &mut Option<&'static str>| {
             heads.push((title, ui.cursor().top() + space::L));
@@ -196,10 +196,10 @@ impl Launcher {
             .rev()
             .find(|(_, y)| *y <= view_top + below + space::L)
             .map_or(SECTIONS[0].1, |(title, _)| *title);
-        let top = if duo {
-            slot.top()
-        } else {
+        let top = if held {
             slot.top().max(view_top + frame::page_top(&ctx))
+        } else {
+            slot.top()
         };
         let bar = Rect::from_min_size(Pos2::new(slot.left(), top), vec2(width, chips_h));
         if top > slot.top() {
@@ -208,14 +208,13 @@ impl Launcher {
             ui.painter()
                 .rect_filled(backing, 0.0, frame::canvas(ui.ctx()));
         }
-        // iPhone Duo: wrapped rows start at the bar's top. Centred in a bar as tall as the rows of the
-        // frame before, they add to its height every frame and push the page out of reach.
-        let across = if duo { Align::Min } else { Align::Center };
+        // Wrapped lines start at the bar's top. Centred in a bar as tall as the lines of the frame before,
+        // they add to its height every frame and push the page out of reach.
         let mut chips = ui.new_child(
             UiBuilder::new()
                 .id_salt("help-chips")
                 .max_rect(bar)
-                .layout(Layout::left_to_right(across).with_main_wrap(true)),
+                .layout(Layout::left_to_right(Align::Min).with_main_wrap(true)),
         );
         chips.spacing_mut().item_spacing = vec2(space::S, space::S);
         let tv = self.tv;

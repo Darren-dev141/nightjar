@@ -994,7 +994,7 @@ fn a_help_section_jump_lands_below_the_chrome() {
         .collect();
     assert!(f.l.page_scrolled > 50.0, "the page moved to it");
     let heading = tops.iter().copied().fold(f32::MIN, f32::max);
-    // The chips stay under the chrome, and the heading rests just below them, clear of the fade.
+    // The chips stay where the page starts under the chrome, and the heading rests just below them, clear of the fade.
     let chip = f
         .placed
         .iter()
@@ -1005,7 +1005,7 @@ fn a_help_section_jump_lands_below_the_chrome() {
         })
         .expect("the chips");
     assert!(
-        (frame::bar_end(&f.ctx) - 1.0..frame::bar_end(&f.ctx) + 24.0).contains(&chip.top()),
+        (frame::page_top(&f.ctx) - 1.0..frame::page_top(&f.ctx) + 24.0).contains(&chip.top()),
         "the chips are held: {chip:?}"
     );
     assert!(
@@ -1304,10 +1304,10 @@ fn a_dialog_stays_on_either_screen_of_a_duo_and_ok_closes_it() {
     }
 }
 
-/// On a closed iPhone Duo the section chips are one line that scrolls: More settings moves it, so
-/// the chips it adds past the end come into view.
+/// On a closed iPhone Duo the settings start as the list of sections: More settings unfolds the ones it
+/// holds right there, in view, and the list stays.
 #[test]
-fn more_settings_shows_the_chips_it_adds_on_a_closed_duo() {
+fn more_settings_unfolds_the_list_on_a_closed_duo() {
     use super::super::safe_area::{Duo, MobileContext, set_mobile_context};
     let mut f = Frames::new(record("PC", true, true), Reach::Online);
     set_mobile_context(
@@ -1321,40 +1321,20 @@ fn more_settings_shows_the_chips_it_adds_on_a_closed_duo() {
     f.size = vec2(466.0, 678.0);
     f.l.go(Screen::Settings);
     f.settle();
-    let chip = |f: &Frames, name: &str| {
+    let in_view = |f: &Frames, name: &str| {
         f.placed
             .iter()
-            .find(|(t, ..)| t == name)
-            .map(|&(_, r, clip)| (r, clip))
-            .unwrap_or_else(|| panic!("{name} is drawn"))
+            .any(|(t, r, clip)| t == name && clip.contains_rect(*r))
     };
-    // To the line's end, as a finger drags it there.
-    let (rect, clip) = chip(&f, "Controller");
-    f.frame(vec![
-        egui::Event::PointerMoved(Pos2::new(clip.center().x, rect.center().y)),
-        egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: vec2(-2000.0, 0.0),
-            phase: egui::TouchPhase::Move,
-            modifiers: egui::Modifiers::NONE,
-            source: egui::MouseWheelSource::Wheel,
-        },
-    ]);
+    assert!(in_view(&f, "Controller") && !in_view(&f, "Profiles"));
+    click_text(&mut f, "More settings");
     f.settle();
-    f.settle();
-    let (before, clip) = chip(&f, "More settings");
-    assert!(before.right() <= clip.right(), "{before:?} in {clip:?}");
-    f.click_at(before.center(), egui::PointerButton::Primary);
-    f.settle();
-    f.settle();
-    let (after, clip) = chip(&f, "More settings");
-    assert!(after.left() < clip.left() + 40.0, "{after:?} in {clip:?}");
     assert!(
-        f.placed
-            .iter()
-            .any(|(t, r, clip)| t == "Profiles" && clip.contains_rect(*r)),
-        "Profiles is in view"
+        in_view(&f, "Profiles"),
+        "Profiles is in view: {:?}",
+        f.drawn
     );
+    assert!(!f.l.settings_view.page_open, "the list stays");
 }
 
 /// On an open iPhone Duo held sideways the section list stands left of the fold and the rows right
