@@ -4,10 +4,17 @@
 use super::*;
 
 mod flip;
+mod lens;
+mod monitor;
 mod pacing;
 mod pump;
 mod unseen;
 
+pub(super) use lens::Lens;
+pub use lens::LensSupport;
+use lens::Way;
+pub(super) use monitor::MonitorOutput;
+pub use monitor::display_of_monitor;
 #[cfg(test)]
 use pump::{ModeApply, ai_in_effect, mode_to_apply, setup_size};
 pub(super) use pump::{StreamSizes, Unshown, frame_shares};
@@ -77,16 +84,18 @@ impl Streaming {
             Self::distrust_scan_line(&mut self.vrr, probe);
         }
         #[cfg(target_os = "linux")]
-        let kms_verdict = self
+        let told_verdict = self
             .kms
             .as_ref()
             .and_then(kms_scanout::Scanout::vrr_engaged)
             .map(|kms_vrr| {
-                present::kms_vrr_verdict(self.vrr.probe_tears(self.pacer.mode), kms_vrr)
+                present::told_vrr_verdict(self.vrr.probe_tears(self.pacer.mode), kms_vrr)
             });
-        #[cfg(not(target_os = "linux"))]
-        let kms_verdict: Option<scanline::Verdict> = None;
-        let verdict = kms_verdict
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+        let told_verdict = self.follows_verdict();
+        #[cfg(windows)]
+        let told_verdict: Option<scanline::Verdict> = None;
+        let verdict = told_verdict
             .as_ref()
             .or_else(|| probe.map(race_probe::RaceProbe::verdict));
         let interval = self.vrr.step(&mut self.pacer.mode, verdict, now);
@@ -147,7 +156,7 @@ impl Streaming {
         #[cfg(not(target_os = "linux"))]
         let _ = (display_vrr, refresh_output);
         if self.pacer.mode != before {
-            let line = kms_verdict.map_or_else(
+            let line = told_verdict.map_or_else(
                 || {
                     self.race_probe
                         .as_ref()
@@ -194,27 +203,15 @@ impl Streaming {
         }
     }
 
-    /// Draws the texture and the overlay and presents. `fresh` is a whole newly decoded picture
-    /// (for MetalFX reuse); `probe` reads the beam around the present; `due_us` is when the
-    /// picture was due, for the wait's budget against the next one.
-    fn render_flip(
-        &mut self,
-        renderer: *mut SDL_Renderer,
-        draw_overlay: &mut impl FnMut(&mut Self, *mut SDL_Renderer),
-        probe: bool,
-        #[cfg_attr(
-            not(any(target_os = "macos", target_os = "ios", target_os = "tvos")),
-            allow(unused_variables)
-        )]
-        fresh: bool,
-        due_us: Option<u64>,
-    ) -> Flipped {
+    /// Draws the texture and the cursor into the renderer's target. `fresh` is a whole newly decoded
+    /// picture (for MetalFX reuse and the magnifier).
+    fn draw_picture(&mut self, renderer: *mut SDL_Renderer, fresh: bool) {
         // SAFETY: drawing on a live renderer.
         unsafe {
             let (mut w, mut h) = (0, 0);
             SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h);
             let window = SDL_GetRenderWindow(renderer);
-            let density = if window.is_null() {
+            let density = if window.is_null() || self.mobile.on_monitor {
                 1.0
             } else {
                 SDL_GetWindowPixelDensity(window).clamp(1.0, 4.0)
@@ -287,7 +284,8 @@ impl Streaming {
             #[cfg(not(any(windows, target_os = "linux")))]
             let skip_clear = false;
             // The plane pass draws only a picture the display places one texel to one pixel.
-            let unscaled_draw = unscaled && present::draws_one_to_one(&dst, input);
+            let unscaled_draw =
+                unscaled && !self.lens_reads_texture() && present::draws_one_to_one(&dst, input);
             #[cfg(target_os = "linux")]
             self.clear_window(
                 renderer,
@@ -306,6 +304,7 @@ impl Streaming {
             }
             if !self.texture.texture.is_null() {
                 let mut texture = self.texture.texture;
+                let mut way = Way::Sdl;
                 if ai {
                     self.upscaler = None;
                     if let Some(enhanced) = self.enhanced(renderer, output) {
@@ -468,7 +467,7 @@ impl Streaming {
                     self.upscaler = None;
                 }
                 let lut_active = self.lut.is_active();
-                if self.settings.flip_screen && cfg!(target_os = "ios") {
+                if self.flips_picture() && cfg!(target_os = "ios") {
                     if texture == self.texture.texture {
                         texture = self.texture.sdl_texture(renderer);
                     }
@@ -502,7 +501,9 @@ impl Streaming {
                     if let Some(toast) = self.lut.take_draw_failure_toast() {
                         self.add_toast(toast);
                     }
-                    if !lut_drawn {
+                    if lut_drawn {
+                        way = Way::Lut;
+                    } else {
                         let src_ptr = source.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
                         SDL_RenderTextureRotated(
                             renderer,
@@ -590,7 +591,11 @@ impl Streaming {
                     if let Some(toast) = self.lut.take_draw_failure_toast() {
                         self.add_toast(toast);
                     }
-                    if !lut_drawn && !self.draw_direct_fallback(renderer, &dst, texture) {
+                    if lut_drawn {
+                        way = Way::Lut;
+                    } else if self.draw_direct_fallback(renderer, &dst, texture) {
+                        way = Way::Direct;
+                    } else {
                         if texture == self.texture.texture {
                             texture = self.texture.sdl_texture(renderer);
                         }
@@ -604,7 +609,9 @@ impl Streaming {
                             &mut self.texture.warp_mesh,
                         );
                     }
-                } else if !self.draw_direct(renderer, &dst, texture) {
+                } else if self.draw_direct(renderer, &dst, texture) {
+                    way = Way::Direct;
+                } else {
                     if texture == self.texture.texture {
                         texture = self.texture.sdl_texture(renderer);
                     }
@@ -619,6 +626,7 @@ impl Streaming {
                         &mut self.texture.warp_mesh,
                     );
                 }
+                self.draw_lens(renderer, &dst, (w, h), texture, way, fresh);
             } else if !self.texture.draw(renderer, &dst) {
                 eprintln!("nightjar: packed full-chroma presentation failed");
                 self.exit = Some(Exit::Ended(Some(tr(PACKED_UNSHOWN).to_owned())));
@@ -631,6 +639,22 @@ impl Streaming {
             self.cursor
                 .draw_overlay(renderer, &dst, input, cursor_state);
         }
+    }
+
+    /// Draws the picture and the overlay and presents. `probe` reads the beam around the present;
+    /// `due_us` is when the picture was due, for the wait's budget against the next one.
+    fn render_flip(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        draw_overlay: &mut impl FnMut(&mut Self, *mut SDL_Renderer),
+        probe: bool,
+        fresh: bool,
+        due_us: Option<u64>,
+    ) -> Flipped {
+        if let Some(flipped) = self.monitor_flip(renderer, draw_overlay, probe, fresh) {
+            return flipped;
+        }
+        self.draw_picture(renderer, fresh);
         draw_overlay(self, renderer);
         // The display probe reads the scan line around the present (nothing without a VRR check or
         // VRR sync on the scan).
@@ -753,6 +777,13 @@ impl Streaming {
         // SAFETY: a live renderer.
         let mut latched = false;
         let (refused, present_failed) = unsafe {
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+            let done = if blank.is_some() {
+                present::NoWait::Failed
+            } else {
+                self.present_one_waiting(renderer, skips)
+            };
+            #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
             let done = if skips {
                 present::present_without_waiting(
                     renderer,
@@ -1284,6 +1315,7 @@ impl Streaming {
             self.set_capture(window, self.captured);
         }
         let had_redraw = std::mem::replace(&mut self.needs_redraw, false);
+        self.monitor.redraw = had_redraw;
         let (flipped, by_kms) = match self.kms_flip(window, &mut draw_overlay, has_picture) {
             Some(flipped) => {
                 if scanned_out && let Some(p) = &mut picture {

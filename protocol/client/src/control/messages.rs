@@ -144,6 +144,11 @@ pub enum ClientMessage {
     /// A Couch Party Audio control command (0x554C): own mix, per-guest slot override, or
     /// owner-only PC speaker mirror toggle.
     PartyAudio(rubylight_protocol::party_audio::PartyAudioCommand),
+    /// Says which of a foldable's two screens is in use, or takes that back (0x555E), on a stream
+    /// launched with `rlScreenChange=1`. The host answers a selection with a
+    /// [`ControlEvent::ScreenChange`](super::events::ControlEvent) of the same sequence. Only
+    /// Android sends it.
+    ScreenChange(rubylight_protocol::screen_change::Request),
 }
 
 impl ClientMessage {
@@ -180,6 +185,7 @@ impl ClientMessage {
             Self::QuickSuspend(_) => ptype::QUICK_SUSPEND,
             Self::StreamDvr(_) => ptype::STREAM_DVR,
             Self::PartyAudio(_) => ptype::PARTY_AUDIO,
+            Self::ScreenChange(_) => ptype::SCREEN_CHANGE,
         }
     }
 
@@ -273,6 +279,7 @@ impl ClientMessage {
                     out.extend_from_slice(&bytes);
                 }
             }
+            Self::ScreenChange(request) => out.extend_from_slice(&request.encode()),
         }
     }
 
@@ -335,7 +342,8 @@ impl ClientMessage {
             | Self::QuickSuspend(_)
             | Self::StreamDvr(_)
             | Self::PartyAudio(_)
-            | Self::MotionCoverRequest(_) => Some(self.message_type()),
+            | Self::MotionCoverRequest(_)
+            | Self::ScreenChange(_) => Some(self.message_type()),
             Self::CursorShapeRequest {
                 enabled: true,
                 want_position: true,
@@ -389,6 +397,10 @@ impl ClientMessage {
             // The host echoes the id; 0 marks its own reports.
             Self::QuickSuspend(request) => request.request_id != 0 && request.flags == 0,
             Self::PartyAudio(command) => command.is_valid(),
+            // What the host would drop: sequence 0, or a picture without a size.
+            Self::ScreenChange(request) => {
+                rubylight_protocol::screen_change::Request::decode(&request.encode()).is_some()
+            }
             // Only the client's kinds, and only what encodes.
             Self::Usb(message) => match message {
                 UsbMessage::AttachRequest {

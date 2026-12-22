@@ -22,6 +22,7 @@
         <item>@string/stream_tile_quality</item>
         <item>@string/stream_tile_video_output</item>
         <item>@string/stream_tile_zoom</item>
+        <item>@string/stream_tile_magnifier</item>
         <item>@string/stream_tile_send_clipboard</item>
         <item>@string/stream_tile_get_clipboard</item>
         <item>@string/stream_tile_pc_commands</item>
@@ -44,6 +45,7 @@
         <item>bitrate</item>
         <item>video_output</item>
         <item>zoom</item>
+        <item>magnifier</item>
         <item>clipboard_send</item>
         <item>clipboard_receive</item>
         <item>server_commands</item>

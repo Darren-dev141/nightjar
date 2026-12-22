@@ -161,6 +161,16 @@ Only a host that draws the stream on its own virtual display can give it a portr
 
 Every other host, and a host that cannot resize a running stream, keeps the stream's size: the picture is placed in the turned screen by [Video size](#video-size), with bars or cropping as chosen, and Nightjar says so once per stream. The same notice appears if the device's decoder cannot switch to the turned size. A stream on an external display ignores the phone's orientation, and the setting is hidden on TVs.
 
+## Foldables
+
+With **Resolution → Screen size**, a stream follows a foldable. When you open or close it, Nightjar asks for the picture in the other screen's size, and the stream keeps running.
+
+A PC that supports it then changes its virtual display to that screen's size as well, so games and the desktop fill the screen instead of keeping the shape the stream started with. Nightjar names both screens when the stream starts, waits until the new screen has been in use for half a second, and tells the PC only after a picture of the new size was drawn on it. Opening and closing the device quickly takes the request back.
+
+If the PC cannot change its display, or does not answer within five seconds, the stream goes on with the picture scaled to the screen, and Nightjar says so once.
+
+The PC's display keeps its size with a fixed resolution (for all PCs or only for this one), with **Rotate with device**, with **Dual screen**, on an external display, and on a PC without this support or without its virtual display. The same goes for PyroWave, full chroma packed into HEVC or AV1, and rendering through Vulkan, where Nightjar cannot change the size of a running stream or see when a picture is drawn. In split screen, a window or picture-in-picture nothing is asked until the stream fills the screen again.
+
 **Flip screen 180°** on the Control Center's Picture page turns a landscape stream over for the rest of the session, whatever the Orientation setting says, without the PC changing the stream. It is offered while the stream fills the phone's or tablet's own screen in landscape, not in a window or on an external display.
 
 Touch, mouse, pinch zoom, the Local cursor and on-screen controls map through the laid-out picture, so they stay aligned after a turn. The on-screen controls are laid out again for the new screen shape; their layout was designed for landscape and is roomier there.

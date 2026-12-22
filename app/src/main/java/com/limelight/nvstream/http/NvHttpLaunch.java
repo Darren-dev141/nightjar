@@ -67,6 +67,13 @@ final class NvHttpLaunch {
                 && getLaunchQuery(context, app.getAppId(), false).contains("&rlLaunchCurtain=1");
     }
 
+    /** Whether the launch named a foldable's other screen (control message 0x555E). */
+    static boolean asksScreenChange(ConnectionContext context) {
+        NvApp app = context.streamConfig.getApp();
+        return app != null && context.hostCaps != null && context.streamConfig.getOtherScreen() != null
+                && getLaunchQuery(context, app.getAppId(), false).contains("&rlScreenChange=1&");
+    }
+
     static String getLaunchQuery(ConnectionContext context, int appId, boolean enableHdr) {
         try {
             String req = buildLaunchRequestJson(context, appId, enableHdr);
@@ -118,6 +125,12 @@ final class NvHttpLaunch {
         j.put("hdr_static_only", sc.getHdrStaticOnly());
         // nightjar-core asks only a PC that offers it.
         j.put("motion_cover", role == NvApp.Role.STREAM && sc.getMotionCover());
+        int[] other = sc.getOtherScreen();
+        // Only beside the screen's own size: a launch at a reduced one has no pair to name.
+        if (other != null && role == NvApp.Role.STREAM && app != null && app.getControl() != NvApp.Control.TERMINATE
+                && ctx.negotiatedWidth == sc.getWidth() && ctx.negotiatedHeight == sc.getHeight()) {
+            j.put("other_screen", other[0] + "x" + other[1]);
+        }
         if (ctx.fecChoice != null) j.put("fec", ctx.fecChoice.wireValue);
         if (sc.getDisplayLuminance() != null) {
             j.put("display_luminance", Json.obj()

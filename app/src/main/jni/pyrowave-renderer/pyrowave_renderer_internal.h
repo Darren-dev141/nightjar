@@ -25,6 +25,7 @@ public:
 
     void drain();
     bool enableFrameWarp(const FrameWarpApi *api);
+    void setLens(const LensDraw &lens);
     void noteFrameNumber(uint32_t frame) {
         warpNextFrame = int64_t(frame);
         warpNumbered = true;
@@ -186,6 +187,9 @@ private:
     int32_t setWarpShift(int index, const FrameWarpApi *warp, int32_t mask, float *out, uint32_t *seq);
     void warpShown(int index, const float *out, int32_t code, uint32_t seq, int64_t dueNs, bool newPicture);
     bool redrawSlot(int index, int64_t vsyncNs);
+    bool presentAgain(int index, const FrameWarpApi *warp);
+    bool lensPending() const;
+    int64_t lensRedrawInNs() const;
     int32_t recordWarpMask(int index, VkCommandBuffer cmd);
     bool replaceWarpMask(WarpSlot &slot, uint32_t width, uint32_t height);
     int32_t warpMemoryType(uint32_t bits, VkMemoryPropertyFlags flags);
@@ -460,6 +464,15 @@ private:
     bool warpLookAfterPicture = false;
     int64_t warpLastPresentNs = 0;
     int64_t warpDueNs = 0;
+    // The magnifier (lens_draw.h). Present thread: the version the picture on screen was drawn
+    // with, that picture's slot and when it came, when a redraw for the lens was last tried, and
+    // the largest viewport side the device takes.
+    LensState lens;
+    uint32_t lensDrawn = 0;
+    int shownSlot = -1;
+    int64_t shownPictureNs = 0;
+    int64_t lensTriedNs = 0;
+    float maxViewport = 4096.0f;
     // Submitting thread (serialized by PyroWaveDecoderRenderer): the host's number for the frame
     // submitted next (noteFrameNumber()), and whether numbers come at all.
     int64_t warpNextFrame = -1;

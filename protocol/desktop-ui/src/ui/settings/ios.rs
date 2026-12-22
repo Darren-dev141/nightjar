@@ -34,9 +34,7 @@ const HIDDEN: &[&str] = &[
     // App: a backup's restore needs Nightjar to close by itself, which an iPhone app may not.
     "backup_and_sync",
     "backup_restore",
-    // App: desktop window/tray/autostart/self-update controls.
-    "check_updates_now",
-    "check_updates",
+    // App: desktop window/tray/autostart controls.
     "sign_in",
     "windowed_launcher",
     "minimize_to_tray",
@@ -63,6 +61,7 @@ pub(super) const IOS_ONLY_KEYS: &[&str] = &[
     "stream_orientation",
     "safe_area_fit",
     "flip_screen",
+    "external_display",
     "show_onscreen_controls",
     "osc_auto_hide",
     "osc_only_l3_r3",
@@ -81,6 +80,7 @@ pub(super) const IOS_ONLY_KEYS: &[&str] = &[
     "audio_haptics_target",
     "audio_haptics_intensity",
     "mic_allow_bluetooth",
+    "games_outside",
     "duo_rail_right",
 ];
 
@@ -160,8 +160,11 @@ mod tests {
         assert!(hides("minimize_to_tray"));
         assert!(hides("native_decoders"));
         assert!(!hides("hdr"));
+        // A sideloaded copy asks for new versions itself.
+        assert!(!hides("check_updates") && !hides("check_updates_now"));
         assert!(!hides("touch_mode"));
         assert!(is_ios_only("touch_mode"));
+        assert!(is_ios_only("games_outside"));
         assert!(is_ios_only("show_onscreen_controls"));
         assert!(!is_ios_only("hdr"));
     }

@@ -476,6 +476,7 @@ pub enum Icon {
     More,
     Back,
     Leave,
+    Magnifier,
 }
 
 /// Draws `icon` centred in `rect` in `color`.
@@ -703,6 +704,19 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[p(-1.0, -7.0), p(-7.0, -7.0), p(-7.0, 7.0), p(-1.0, 7.0)]);
             line(&[p(-2.5, 0.0), p(7.5, 0.0)]);
             line(&[p(3.5, -4.0), p(7.5, 0.0), p(3.5, 4.0)]);
+        }
+        // A screen with a small window over it that shows more.
+        Icon::Magnifier => {
+            line(&[
+                p(-2.5, 5.0),
+                p(-7.5, 5.0),
+                p(-7.5, -6.5),
+                p(7.5, -6.5),
+                p(7.5, -2.5),
+            ]);
+            round(r(-0.5, 0.0, 7.5, 7.0), 1.5);
+            line(&[p(3.5, 1.7), p(3.5, 5.3)]);
+            line(&[p(1.7, 3.5), p(5.3, 3.5)]);
         }
         Icon::More => {
             for x in [-5.5, 0.0, 5.5] {

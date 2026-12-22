@@ -72,68 +72,9 @@ pub(super) fn draw_controls_sections(
                     .response
             },
         );
-        setting_row(
-            ui,
-            s,
-            rows,
-            &["three_finger_tap"],
-            "Three-finger tap",
-            "Action triggered by tapping the stream with three fingers.",
-            |ui, s| {
-                use nightjar_policy::touch_modes::FingerTapAction as A;
-                Combo::from_id_salt("three-finger-tap")
-                    .selected_text(tr(super::ios::finger_tap_name(s.three_finger_tap)))
-                    .show_ui(ui, |ui| {
-                        for act in [
-                            A::ControlCenter,
-                            A::Keyboard,
-                            A::PcKeyboard,
-                            A::OnScreenControls,
-                            A::RightClick,
-                            A::Escape,
-                            A::None,
-                        ] {
-                            ui.selectable_value(
-                                &mut s.three_finger_tap,
-                                act,
-                                tr(super::ios::finger_tap_name(act)),
-                            );
-                        }
-                    })
-                    .response
-            },
-        );
-        setting_row(
-            ui,
-            s,
-            rows,
-            &["four_finger_tap"],
-            "Four-finger tap",
-            "Action triggered by tapping the stream with four fingers.",
-            |ui, s| {
-                use nightjar_policy::touch_modes::FingerTapAction as A;
-                Combo::from_id_salt("four-finger-tap")
-                    .selected_text(tr(super::ios::finger_tap_name(s.four_finger_tap)))
-                    .show_ui(ui, |ui| {
-                        for act in [
-                            A::ControlCenter,
-                            A::Keyboard,
-                            A::PcKeyboard,
-                            A::OnScreenControls,
-                            A::RightClick,
-                            A::Escape,
-                            A::None,
-                        ] {
-                            ui.selectable_value(
-                                &mut s.four_finger_tap,
-                                act,
-                                tr(super::ios::finger_tap_name(act)),
-                            );
-                        }
-                    })
-                    .response
-            },
-        );
+    }
+    super::finger_tap_rows::draw(ui, s, rows, ctx.taps_kept);
+    if rows.ios {
         setting_row(
             ui,
             s,
@@ -1390,6 +1331,15 @@ pub(super) fn draw_controls_sections(
             "Home artwork",
             "Show featured game artwork behind Home. Turn it off for a plain background; tile covers and game pages stay unchanged.",
             |ui, s| toggle(ui, &mut s.home_artwork),
+        );
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["games_outside"],
+            "Show games outside Nightjar",
+            "Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.",
+            |ui, s| toggle(ui, &mut s.games_outside),
         );
         // iPhone Duo only: folded, the bar fills the strip beside the camera and has no choice of side.
         if crate::ui::safe_area::duo(ui.ctx()).is_some() {

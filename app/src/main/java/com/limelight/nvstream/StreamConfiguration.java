@@ -56,6 +56,8 @@ public class StreamConfiguration {
     private boolean frameWarp;
     private boolean motionCover;
     private boolean rateChange;
+    // A foldable's screen that is not in use, {width, height} in the stream's orientation; null for none.
+    private int[] otherScreen;
     private HdrBrightness displayLuminance;
     private HdrCalibrationStore.Volume hdrCalibration;
     private int bitrate;
@@ -205,6 +207,15 @@ public class StreamConfiguration {
         /** Asks for mid-stream rate changes (0x553C), which only the Rust engine sends. */
         public StreamConfiguration.Builder setRateChange(boolean rateChange) {
             config.rateChange = rateChange;
+            return this;
+        }
+
+        /**
+         * A foldable's other screen, {width, height} in the stream's orientation, for a PC whose
+         * virtual display can take that size during the stream (0x555E); null asks for nothing.
+         */
+        public StreamConfiguration.Builder setOtherScreen(int[] size) {
+            config.otherScreen = size == null ? null : size.clone();
             return this;
         }
 
@@ -414,6 +425,10 @@ public class StreamConfiguration {
 
     public boolean getRateChange() {
         return rateChange;
+    }
+
+    public int[] getOtherScreen() {
+        return otherScreen == null ? null : otherScreen.clone();
     }
 
     public HdrBrightness getDisplayLuminance() {

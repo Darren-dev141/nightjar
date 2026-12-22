@@ -350,6 +350,9 @@ pub struct Settings {
     pub home_layout: HomeLayout,
     pub home_group: HomeGroup,
     pub home_card_size: CardSize,
+    /// iPhone and iPad: the games show in the device's own search (`nightjar_policy::games_outside`;
+    /// Android's `checkbox_games_outside`). Without effect while a PIN lock is on.
+    pub games_outside: bool,
     /// iPhone Duo open: the launcher's side bar stands at the right edge, not the left.
     pub duo_rail_right: bool,
     /// What Home's rows and All games sort by, and which way.
@@ -447,6 +450,8 @@ pub struct Settings {
     pub picture_position_y: i32,
     /// Flip the stream display orientation 180 degrees.
     pub flip_screen: bool,
+    /// iPhone and iPad: a stream shows on a connected monitor or TV, and the device is its touchpad.
+    pub external_display: bool,
     /// Route game rumble to the device Taptic Engine when no rumble gamepad is active.
     pub device_haptics_fallback: bool,
     /// Synthesize real-time tactile feedback from stream audio (`nightjar_policy::audio_haptics`).

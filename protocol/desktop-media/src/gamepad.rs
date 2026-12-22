@@ -24,6 +24,8 @@ mod controls;
 pub(crate) mod pad;
 mod protocol;
 mod steam_deck_imu;
+#[cfg(any(target_os = "ios", target_os = "tvos", test))]
+pub(crate) mod trigger_modes;
 
 pub use pad::Pad;
 

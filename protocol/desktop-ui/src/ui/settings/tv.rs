@@ -18,7 +18,6 @@ const HIDDEN: &[&str] = &[
     "hdr_calibration",
     "color_lut",
     "prefer_yuv444",
-    "sdr_10bit",
     "native_decoders",
     "frame_warp",
     "motion_cover",
@@ -45,7 +44,6 @@ const HIDDEN: &[&str] = &[
     // Mouse & keyboard (Mouse mode, Mouse speed, the side buttons and Send system keys apply on
     // webOS TVs too)
     "pointer_region_lock",
-    "keyboard_follows_text_fields",
     "clipboard_sync",
     "native_touchpad",
     "stream_hotkeys",
@@ -292,11 +290,17 @@ mod tests {
             assert!(hidden.contains(&"color_lut"));
             assert!(hidden.contains(&"pin_lock"));
         }
+        for shown in ["check_updates", "check_updates_now"] {
+            assert!(!APPLE_TV_HIDDEN.contains(&shown), "{shown}");
+        }
         assert!(hides("color_lut"));
         assert!(hides("pin_lock"));
         assert_eq!(hides("hdr_calibration"), !cfg!(target_os = "tvos"));
         assert!(HIDDEN.contains(&"hdr_calibration"));
         assert!(!APPLE_TV_HIDDEN.contains(&"hdr_calibration"));
+        assert!(!hides("sdr_10bit"), "TVs decode 10-bit SDR");
+        // The LG app opens the TV's own keyboard; tvOS has none over a stream.
+        assert_eq!(hides("keyboard_follows_text_fields"), cfg!(target_os = "tvos"));
         assert!(
             !HIDDEN.contains(&"hide_connection_warnings")
                 && !APPLE_TV_HIDDEN.contains(&"hide_connection_warnings")

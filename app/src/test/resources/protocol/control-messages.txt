@@ -1,4 +1,4 @@
-# The 3.0, adopted and 7.0 control message types MoonBridge.java names: field, then type.
+# The 3.0, adopted, 7.0 and later control message types MoonBridge.java names: field, then type.
 # MoonBridgeControlMessagesTest checks the Java constants against this file, and nightjar-core's
 # tests/control_messages_contract.rs checks it against rubylight_protocol (protocol/core/src/ids.rs).
 CONTROL_MESSAGE_FEC_REPORT 0x5539
@@ -13,3 +13,4 @@ CONTROL_MESSAGE_CLIPBOARD_SYNC 0x5508
 CONTROL_MESSAGE_FEC_SUMMARY 0x5510
 CONTROL_MESSAGE_STREAM_DVR 0x554A
 CONTROL_MESSAGE_PARTY_AUDIO 0x554C
+CONTROL_MESSAGE_SCREEN_CHANGE 0x555E

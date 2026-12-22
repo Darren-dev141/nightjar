@@ -1,0 +1,820 @@
+//! `OneWaiting`, alone and in a simulated Mac display around the real decision code: the skip rule
+//! (`SkippedPicture`), the client's phase reports (`Phase`) and the PC's phase lock (`PhaseLock`).
+//!
+//! The display and the arrivals are a model, so its numbers compare two ways of presenting. They
+//! are no measurement of a Mac.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use rubylight_protocol::phase_lock::PhaseLock;
+
+use super::depth::{Depth, Reserve, Watch};
+use super::lead::{Lead, Told};
+use super::{Fixed, Follows, OneWaiting, PRESENT_LEAD_US, Turn};
+use crate::config::FramePacing;
+use crate::stream::phase::{Phase, aimed};
+use crate::stream::present::{
+    PacingMode, REFUSED_HOLD, SkippedPicture, deadline_before_refresh, phase_lock_aim_us,
+    skips_instead_of_waiting, take_over_kept,
+};
+
+const HOLD: Option<Duration> = Some(REFUSED_HOLD);
+/// A refresh at 1 s and 60 Hz.
+const AT_60: (i64, i64) = (1_000_000, 16_666_667);
+
+#[test]
+fn of_a_burst_within_one_refresh_only_the_first_picture_is_presented() {
+    let mut one = OneWaiting::default();
+    assert_eq!(one.turn(1_001_000, HOLD), Turn::Now, "nothing waits yet");
+    one.presented(1_001_000, AT_60, None);
+    // It shows at the refresh 16.667 ms after the first.
+    assert_eq!(one.turn(1_003_000, HOLD), Turn::NextPicture);
+    assert_eq!(one.turn(1_004_500, HOLD), Turn::NextPicture);
+    assert_eq!(
+        one.turn(1_004_500, None),
+        Turn::At(1_013_666),
+        "one that waits its turn waits until the display took the last"
+    );
+    assert_eq!(
+        one.turn(1_012_000, HOLD),
+        Turn::At(1_013_666),
+        "within its hold"
+    );
+    assert_eq!(one.turn(1_013_666, HOLD), Turn::Now, "the display took it");
+}
+
+#[test]
+fn a_picture_presented_too_late_for_a_refresh_waits_for_the_one_after() {
+    let mut one = OneWaiting::default();
+    one.presented(1_016_666 - PRESENT_LEAD_US as u64 + 100, AT_60, None);
+    assert_eq!(one.turn(1_020_000, None), Turn::At(1_030_333));
+    let mut quick = OneWaiting::new(Some(1_000));
+    quick.presented(1_016_666 - PRESENT_LEAD_US as u64 + 100, AT_60, None);
+    assert_eq!(quick.turn(1_020_000, None), Turn::Now, "a run's own lead");
+}
+
+#[test]
+fn a_queue_that_was_let_grow_is_waited_out_and_never_counts_past_metals_three_drawables() {
+    let mut one = OneWaiting::default();
+    for _ in 0..3 {
+        one.presented(1_001_000, AT_60, None);
+    }
+    assert_eq!(one.turn(1_001_000, None), Turn::At(1_046_999));
+    for _ in 0..20 {
+        one.presented(1_001_000, AT_60, None);
+    }
+    assert_eq!(one.turn(1_001_000, None), Turn::At(1_046_999));
+    one.restart();
+    assert_eq!(one.turn(1_001_000, None), Turn::Now, "another display");
+}
+
+/// The display link's period is rounded and its times move by some microseconds: over an hour of
+/// presents neither may add up to a wait.
+#[test]
+fn small_errors_of_the_refresh_times_do_not_add_up() {
+    let mut one = OneWaiting::default();
+    let period_ns = 8_333_333_i64;
+    for picture in 0..432_000_i64 {
+        let refresh_us = 1_000_000 + picture * period_ns / 1000;
+        let wobble_us = [0, 40, -40, 15][(picture % 4) as usize];
+        let issued_us = (refresh_us + 1_000) as u64;
+        assert_eq!(one.turn(issued_us, HOLD), Turn::Now, "picture {picture}");
+        // Reported a little longer than it is.
+        one.presented(issued_us, (refresh_us + wobble_us, period_ns + 400), None);
+    }
+}
+
+/// How the client presents.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Presents {
+    /// Behind up to two others, as Metal queues them. The phase lock aims at the refresh.
+    Queued,
+    /// `OneWaiting`, the phase lock aimed at the refresh.
+    OneAtRefresh,
+    /// `OneWaiting`, the phase lock aimed at the deadline before the refresh.
+    One,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Setup {
+    hz: f64,
+    fps: f64,
+    /// Whether a picture starts a pass of the loop, or waits for the display link's next one, as
+    /// it did on iOS and tvOS.
+    woken: bool,
+    presents: Presents,
+    /// How long before a refresh a present really has to go out.
+    lead_us: u64,
+    /// Whole refreshes the display adds before a picture is on the screen.
+    late: u64,
+    /// Whether the display tells when it showed a picture.
+    tells: bool,
+    /// Median and sigma of the lognormal delay on the way, ms: a cable's or Wi-Fi's.
+    jitter: (f64, f64),
+}
+
+const CABLE: (f64, f64) = (0.8, 0.5);
+const WIFI: (f64, f64) = (2.0, 0.6);
+/// From the picture's wake-up to its present.
+const DRAW_US: u64 = 700;
+/// Refresh times are whole microseconds here and in `OneWaiting`, so a picture may go out this
+/// little before the refresh that shows the last one.
+const ROUNDING_US: u64 = 2;
+/// From a refresh to the display link's call.
+const TICK_US: u64 = 300;
+/// From a refresh to Metal's call that tells about it.
+const TOLD_US: u64 = 3_000;
+/// When the one stall of 50 ms ends. The lock has long settled by then.
+const STALL_END_US: u64 = 30_000_000;
+const END_US: u64 = 60_000_000;
+
+struct Random(u64);
+
+impl Random {
+    fn unit(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    fn normal(&mut self) -> f64 {
+        let (a, b) = (self.unit().max(1e-12), self.unit());
+        (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()
+    }
+}
+
+/// The PC: captures at its own rate, or as the phase lock asks once it has a report.
+struct Pc {
+    lock: PhaseLock,
+    random: Random,
+    setup: Setup,
+    capture_ns: f64,
+    last_ready_us: u64,
+}
+
+impl Pc {
+    fn next_ready_us(&mut self) -> u64 {
+        let nominal_ns = 1e9 / self.setup.fps;
+        let refresh_ns = 1e9 / self.setup.hz;
+        let spare = (self.setup.hz / self.setup.fps).round() - 1.0;
+        let interval_ns = if self.lock.locked() {
+            self.lock.next_interval_ns(nominal_ns as i64) as f64 + spare * refresh_ns
+        } else {
+            nominal_ns
+        };
+        // Its clock runs 40 ppm slow against the display's.
+        self.capture_ns += interval_ns * 1.000_04;
+        let (median, sigma) = self.setup.jitter;
+        let late_ms = 5.0 + median * (sigma * self.random.normal()).exp();
+        let mut ready_us = (self.capture_ns / 1e3 + late_ms * 1e3) as u64;
+        if (STALL_END_US - 50_000..STALL_END_US).contains(&ready_us) {
+            ready_us = STALL_END_US;
+        }
+        // What queued up comes 1.5 ms apart.
+        self.last_ready_us = ready_us.max(self.last_ready_us + 1_500);
+        self.last_ready_us
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Shown {
+    ready_us: u64,
+    shown_us: u64,
+}
+
+#[derive(Debug, Default)]
+struct Outcome {
+    shown: Vec<Shown>,
+    /// The most pictures in front of the display at once, the one just presented included.
+    waiting: usize,
+    /// The most of them once the first two seconds were over.
+    waiting_later: usize,
+    /// The reserve at the end.
+    reserve: Reserve,
+}
+
+impl Outcome {
+    fn part(&self, from_us: u64, to_us: u64) -> &[Shown] {
+        let at = |us| self.shown.partition_point(|s| s.ready_us < us);
+        &self.shown[at(from_us)..at(to_us)]
+    }
+
+    /// Mean time from decoded to on the screen, ms.
+    fn delay_ms(&self, from_us: u64, to_us: u64) -> f64 {
+        let part = self.part(from_us, to_us);
+        let total: u64 = part.iter().map(|s| s.shown_us - s.ready_us).sum();
+        total as f64 / part.len() as f64 / 1e3
+    }
+
+    /// Pictures not held for as many refreshes as the stream's rate asks for, in percent.
+    fn uneven(&self, setup: Setup, from_us: u64, to_us: u64) -> f64 {
+        let part = self.part(from_us, to_us);
+        let per = (setup.hz / setup.fps).round();
+        let uneven = part
+            .windows(2)
+            .filter(|pair| {
+                let held_us = (pair[1].shown_us - pair[0].shown_us) as f64;
+                (held_us * setup.hz / 1e6).round() != per
+            })
+            .count();
+        uneven as f64 * 100.0 / (part.len() - 1) as f64
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Picture {
+    ready_us: u64,
+    sampled: bool,
+}
+
+/// The render loop: a picture wakes it, or the display link does, and it takes the newest one.
+fn simulate(setup: Setup) -> Outcome {
+    let period_ns = (1e9 / setup.hz).round() as i64;
+    let refresh_us = period_ns as u64 / 1000;
+    let frame_us = (1e6 / setup.fps) as u64;
+    let hz = setup.hz as f32;
+    let refresh = |index: u64| index * period_ns as u64 / 1000;
+    let refresh_from = |at_us: u64| (at_us * 1000).div_ceil(period_ns as u64);
+    let one_waits = setup.presents != Presents::Queued;
+    let skips = one_waits
+        && skips_instead_of_waiting(PacingMode::Vsync, FramePacing::Latency, frame_us, hz);
+
+    let mut pc = Pc {
+        lock: PhaseLock::default(),
+        random: Random(0x9E37_79B9_7F4A_7C15),
+        setup,
+        capture_ns: 3.1e6,
+        last_ready_us: 0,
+    };
+    let mut phase = Phase::default();
+    let mut skipped = SkippedPicture::new(REFUSED_HOLD);
+    let mut one = OneWaiting::default();
+    // What the display told, some milliseconds after the refresh as Metal does, and to be read then.
+    let mut told: std::collections::VecDeque<(u64, u64, i64)> = Default::default();
+    let mut kept = None;
+    let mut next_us = pc.next_ready_us();
+    let mut now_us = 0;
+    let mut on_glass: Vec<u64> = Vec::new();
+    let mut outcome = Outcome::default();
+    loop {
+        now_us = skipped
+            .due_us()
+            .map_or(next_us, |due| due.min(next_us))
+            .max(now_us);
+        if !setup.woken {
+            now_us = refresh(refresh_from(now_us)) + TICK_US;
+        }
+        if now_us >= END_US {
+            return outcome;
+        }
+        let mut newest = None;
+        while next_us <= now_us {
+            newest = Some(Picture {
+                ready_us: next_us,
+                sampled: false,
+            });
+            next_us = pc.next_ready_us();
+        }
+        let overdue = skipped.take_due(now_us);
+        let (Some(mut picture), _) = take_over_kept(newest, &mut kept, overdue) else {
+            continue;
+        };
+        let latch = (refresh(refresh_from(now_us) - 1) as i64, period_ns);
+        if !std::mem::replace(&mut picture.sampled, true) {
+            let aim_us = match setup.presents {
+                Presents::Queued | Presents::OneAtRefresh => 0,
+                Presents::One => {
+                    let deadline_us = one.deadline_us(deadline_before_refresh(hz), hz);
+                    phase_lock_aim_us(false, skips && !skipped.waits(), false, deadline_us)
+                }
+            };
+            let timing = aimed(Some(latch), aim_us);
+            if let Some(report) = phase.sample(picture.ready_us, now_us, timing, 0) {
+                pc.lock.on_report(&report);
+            }
+        }
+        let presented = on_glass.len();
+        if !one_waits && presented >= 3 {
+            // `nextDrawable` blocks until the last picture but one replaces the one before it.
+            now_us = now_us.max(refresh(on_glass[presented - 2]));
+        }
+        now_us += DRAW_US;
+        if one_waits {
+            while told.front().is_some_and(|&(at_us, ..)| at_us <= now_us) {
+                let (_, serial, glass_us) = told.pop_front().expect("just seen");
+                one.shown(serial, Some(glass_us));
+            }
+            let hold = (skips && !skipped.must_wait()).then(|| skipped.hold());
+            match one.turn(now_us, hold) {
+                Turn::Now => {}
+                Turn::At(at_us) => now_us = at_us + 100,
+                Turn::NextPicture => {
+                    kept = Some(picture);
+                    skipped.skipped(now_us, frame_us, refresh_us);
+                    one.depth.picture(now_us, true);
+                    continue;
+                }
+            }
+            one.presented(now_us, latch, setup.tells.then_some(presented as u64));
+            if skips {
+                one.depth.picture(now_us, false);
+            }
+            skipped.shown();
+        }
+        let last = on_glass.last().map_or(0, |last| last + 1);
+        on_glass.push(refresh_from(now_us + setup.lead_us).max(last));
+        let glass_us = refresh(on_glass[presented] + setup.late);
+        if setup.tells {
+            told.push_back((glass_us + TOLD_US, presented as u64, glass_us as i64));
+        }
+        // What the display has taken, or `OneWaiting` counts as taken, waits no more.
+        let taken_us = setup.lead_us.max(PRESENT_LEAD_US as u64) + ROUNDING_US;
+        let waiting = on_glass
+            .iter()
+            .rev()
+            .take_while(|&&index| refresh(index) > now_us + taken_us)
+            .count();
+        outcome.waiting = outcome.waiting.max(waiting);
+        if now_us > 2_000_000 {
+            outcome.waiting_later = outcome.waiting_later.max(waiting);
+        }
+        outcome.reserve = one.depth.reserve();
+        outcome.shown.push(Shown {
+            ready_us: picture.ready_us,
+            shown_us: glass_us,
+        });
+    }
+}
+
+/// A stream at the display's rate had no refresh to spare for the pictures a stall queued up, so
+/// each picture after it waited behind two others for good.
+#[test]
+fn after_a_stall_the_delay_is_back_under_a_refresh_within_a_second() {
+    let after_us = (STALL_END_US + 1_000_000, STALL_END_US + 6_000_000);
+    for hz in [60.0, 120.0] {
+        let refresh_ms = 1e3 / hz;
+        for lead_us in [1_000, 2_000, 3_000] {
+            let setup = Setup {
+                hz,
+                fps: hz,
+                woken: true,
+                presents: Presents::One,
+                lead_us,
+                late: 0,
+                tells: true,
+                jitter: CABLE,
+            };
+            let after = simulate(setup);
+            let before = simulate(Setup {
+                presents: Presents::Queued,
+                ..setup
+            });
+            let (now_ms, before_ms) = (
+                after.delay_ms(after_us.0, after_us.1),
+                before.delay_ms(after_us.0, after_us.1),
+            );
+            println!(
+                "{hz} on {hz} Hz, lead {lead_us} us: {before_ms:.1} ms queued ({} waiting), {now_ms:.1} ms ({} waiting), uneven {:.2}%",
+                before.waiting,
+                after.waiting,
+                after.uneven(setup, 10_000_000, END_US),
+            );
+            assert!(now_ms < refresh_ms, "{setup:?}: {now_ms} ms");
+            assert_eq!(after.waiting, 1, "{setup:?}");
+            assert!(before_ms > 2.0 * refresh_ms, "{setup:?}: {before_ms} ms");
+            assert!(
+                after.uneven(setup, after_us.0, END_US) < 0.5,
+                "{setup:?}: the queue hid the jitter, its place in the refresh has to"
+            );
+        }
+        let wifi = Setup {
+            hz,
+            fps: hz,
+            woken: true,
+            presents: Presents::One,
+            lead_us: 3_000,
+            late: 0,
+            tells: true,
+            jitter: WIFI,
+        };
+        let after = simulate(wifi);
+        println!(
+            "{hz} on {hz} Hz, Wi-Fi: {:.1} ms, uneven {:.2}%",
+            after.delay_ms(after_us.0, after_us.1),
+            after.uneven(wifi, 10_000_000, END_US),
+        );
+        assert_eq!(after.waiting, 1, "{wifi:?}");
+        assert!(after.uneven(wifi, after_us.0, END_US) < 5.0, "{wifi:?}");
+    }
+}
+
+/// With a refresh to spare no queue builds up, but aimed at the refresh itself half of the pictures
+/// came just before the display's deadline and half just after it.
+#[test]
+fn sixty_on_120_hz_is_even_whatever_the_deadline_before_the_refresh() {
+    let mut worst_before = 0.0_f64;
+    for lead_us in [1_000, 2_000, 3_000, 4_000, 5_000] {
+        let setup = Setup {
+            hz: 120.0,
+            fps: 60.0,
+            woken: true,
+            presents: Presents::One,
+            lead_us,
+            late: 0,
+            tells: true,
+            jitter: CABLE,
+        };
+        let uneven = |presents| {
+            let setup = Setup { presents, ..setup };
+            simulate(setup).uneven(setup, 10_000_000, END_US)
+        };
+        let (before, after) = (uneven(Presents::OneAtRefresh), uneven(Presents::One));
+        println!(
+            "60 on 120 Hz, lead {lead_us} us: uneven {before:.1}% aimed at the refresh, {after:.1}% at the deadline"
+        );
+        worst_before = worst_before.max(before);
+        assert!(after < 5.0, "{setup:?}: {after}%");
+    }
+    assert!(worst_before > 20.0, "the fault this fixes: {worst_before}%");
+}
+
+/// On iOS and tvOS a picture used to wait for the display link's next pass, and then for the refresh
+/// after it.
+#[test]
+fn a_picture_that_starts_its_own_pass_shows_sooner_than_one_that_waits_for_the_next() {
+    let after_us = (STALL_END_US + 1_000_000, END_US);
+    for (fps, hz) in [(60.0, 60.0), (120.0, 120.0), (60.0, 120.0)] {
+        let woken = Setup {
+            hz,
+            fps,
+            woken: true,
+            presents: Presents::One,
+            lead_us: 3_000,
+            late: 0,
+            tells: true,
+            jitter: CABLE,
+        };
+        let before = Setup {
+            woken: false,
+            presents: Presents::OneAtRefresh,
+            ..woken
+        };
+        let (now, was) = (simulate(woken), simulate(before));
+        let (now_ms, was_ms) = (
+            now.delay_ms(after_us.0, after_us.1),
+            was.delay_ms(after_us.0, after_us.1),
+        );
+        println!(
+            "{fps} on {hz} Hz, iOS: {was_ms:.1} ms with the display link's passes, {now_ms:.1} ms woken, uneven {:.2}% and {:.2}%",
+            was.uneven(before, 10_000_000, END_US),
+            now.uneven(woken, 10_000_000, END_US),
+        );
+        assert!(now_ms + 2.0 < was_ms, "{woken:?}: {now_ms} ms, {was_ms} ms");
+        assert!(now_ms < 1e3 / hz, "{woken:?}: {now_ms} ms");
+        assert_eq!(now.waiting, 1, "{woken:?}");
+        assert!(now.uneven(woken, after_us.0, END_US) < 0.5, "{woken:?}");
+    }
+}
+
+/// Apple documents neither how early a display needs a picture nor whether it adds a refresh. The
+/// guess is right for few of these; what the display tells makes it right for all.
+#[test]
+fn a_display_unlike_the_guess_is_learned_within_two_seconds() {
+    for (hz, leads_us) in [
+        (60.0, [1_000, 3_000, 6_000, 9_000]),
+        (120.0, [500, 3_000, 5_000, 6_000]),
+    ] {
+        for late in 0..=2 {
+            for lead_us in leads_us {
+                let setup = Setup {
+                    hz,
+                    fps: hz,
+                    woken: true,
+                    presents: Presents::One,
+                    lead_us,
+                    late,
+                    tells: true,
+                    jitter: CABLE,
+                };
+                let after = simulate(setup);
+                let part_us = (3_000_000, STALL_END_US - 1_000_000);
+                let (ms, uneven) = (
+                    after.delay_ms(part_us.0, part_us.1),
+                    after.uneven(setup, part_us.0, part_us.1),
+                );
+                println!(
+                    "{hz} Hz, lead {lead_us} us, {late} refreshes late: {ms:.1} ms, uneven {uneven:.2}%, {} waiting, reserve {:?}",
+                    after.waiting_later, after.reserve
+                );
+                assert!(ms < (late as f64 + 1.35) * 1e3 / hz, "{setup:?}: {ms} ms");
+                assert!(uneven < 0.6, "{setup:?}: {uneven}%");
+                assert!(after.waiting_later <= 2, "{setup:?}");
+            }
+        }
+    }
+}
+
+/// The reserve for a connection with uneven arrival: as smooth as Metal's queue, and never slower.
+#[test]
+fn on_wifi_the_reserve_makes_it_as_even_as_metals_queue() {
+    for hz in [60.0, 120.0] {
+        let setup = Setup {
+            hz,
+            fps: hz,
+            woken: true,
+            presents: Presents::One,
+            lead_us: 3_000,
+            late: 0,
+            tells: true,
+            jitter: WIFI,
+        };
+        let queued = Setup {
+            presents: Presents::Queued,
+            ..setup
+        };
+        let (now, was) = (simulate(setup), simulate(queued));
+        let part_us = (STALL_END_US + 1_000_000, END_US);
+        let of = |outcome: &Outcome, setup| {
+            (
+                outcome.delay_ms(part_us.0, part_us.1),
+                outcome.uneven(setup, part_us.0, part_us.1),
+            )
+        };
+        let ((now_ms, now_uneven), (was_ms, was_uneven)) = (of(&now, setup), of(&was, queued));
+        println!(
+            "{hz} Hz, Wi-Fi: {was_ms:.1} ms, uneven {was_uneven:.2}% queued; {now_ms:.1} ms, uneven {now_uneven:.2}% now, reserve {:?}",
+            now.reserve
+        );
+        assert!(now_uneven <= was_uneven + 0.3, "{hz} Hz: {now_uneven}%");
+        assert!(now_ms < was_ms, "{hz} Hz: {now_ms} ms, {was_ms} ms");
+        assert_ne!(now.reserve, Reserve::None, "{hz} Hz");
+    }
+}
+
+/// 60 Hz: refreshes at whole multiples of this.
+const PERIOD_US: i64 = 16_666;
+
+#[test]
+fn a_picture_that_misses_its_refresh_alone_twice_makes_the_way_longer() {
+    let mut lead = Lead::new(None);
+    let mut told = Vec::new();
+    for n in 0..4_i64 {
+        // Every second refresh gets a picture, 5 ms before the one it is meant for; it shows at the next.
+        let taken = n * 2 * PERIOD_US;
+        lead.sent(n as u64, taken - 5_000, taken, PERIOD_US);
+        told.push(lead.shown(n as u64, Some(taken + PERIOD_US)));
+    }
+    // The first has nothing before it to judge by. The third miss is expected already.
+    assert_eq!(told[0], Told::Nothing);
+    assert_eq!(told[1], Told::Nothing, "one is a hiccup");
+    assert_eq!(told[2], Told::Learned(5_250));
+    assert_eq!((lead.refreshes(), lead.lead_us()), (0, 5_250));
+}
+
+#[test]
+fn a_way_near_a_whole_refresh_is_taken_for_one_once() {
+    let mut lead = Lead::new(None);
+    let miss = |lead: &mut Lead, first: u64, early_us: i64| {
+        let mut told = Told::Nothing;
+        for n in first..first + 3 {
+            let taken = n as i64 * 2 * PERIOD_US;
+            lead.sent(n, taken - early_us, taken, PERIOD_US);
+            told = lead.shown(n, Some(taken + PERIOD_US));
+        }
+        told
+    };
+    assert_eq!(
+        miss(&mut lead, 0, 12_000),
+        Told::Learned(PERIOD_US + PRESENT_LEAD_US)
+    );
+    assert_eq!(
+        (lead.refreshes(), lead.lead_us()),
+        (1, PRESENT_LEAD_US),
+        "a refresh more, with the usual time before it"
+    );
+    // It was the time after all: pictures 13 ms early are shown at the next refresh.
+    for n in 10..16_i64 {
+        let refresh = n * PERIOD_US;
+        lead.sent(n as u64, refresh - 13_000, refresh, PERIOD_US);
+        lead.shown(n as u64, Some(refresh));
+    }
+    assert_eq!((lead.refreshes(), lead.lead_us()), (0, 13_000));
+    assert_eq!(
+        miss(&mut lead, 20, 13_500),
+        Told::Learned(13_750),
+        "not supposed again"
+    );
+}
+
+#[test]
+fn pictures_that_were_faster_than_the_way_known_make_it_shorter_after_six() {
+    let mut lead = Lead::new(None);
+    for n in 0..6_i64 {
+        // Presented 2 ms before a refresh, so expected at the one after it, and shown at it.
+        let refresh = n * PERIOD_US;
+        lead.sent(
+            n as u64,
+            refresh - 2_000 - n,
+            refresh + PERIOD_US,
+            PERIOD_US,
+        );
+        let told = lead.shown(n as u64, Some(refresh));
+        assert_eq!(told == Told::Learned(2_005), n == 5, "{n}: {told:?}");
+    }
+}
+
+#[test]
+fn a_queue_nobody_knew_of_is_told_after_three_and_a_dropped_picture_teaches_nothing() {
+    let mut lead = Lead::new(None);
+    let mut told = Told::Nothing;
+    for n in 0..4_i64 {
+        assert_eq!(told, Told::Nothing);
+        let taken = n * PERIOD_US;
+        lead.sent(n as u64, taken - 4_000, taken, PERIOD_US);
+        if n > 0 {
+            // Each a refresh late, right behind the last, with one more on its way.
+            told = lead.shown(n as u64 - 1, Some(taken));
+        }
+    }
+    assert_eq!(told, Told::Queued(4 * PERIOD_US));
+    lead.sent(9, 0, 3_000, PERIOD_US);
+    assert_eq!(lead.shown(9, None), Told::Nothing);
+    assert_eq!(
+        lead.shown(77, Some(1)),
+        Told::Nothing,
+        "a present of another kind"
+    );
+    assert_eq!(lead.lead_us(), PRESENT_LEAD_US);
+}
+
+#[test]
+fn a_measurement_runs_own_lead_stays() {
+    let mut lead = Lead::new(Some(7_000));
+    for n in 0..20_i64 {
+        let refresh = n * PERIOD_US;
+        lead.sent(n as u64, refresh - 2_000, refresh + PERIOD_US, PERIOD_US);
+        assert_eq!(lead.shown(n as u64, Some(refresh)), Told::Nothing);
+    }
+    assert_eq!((lead.lead_us(), lead.told()), (7_000, 20));
+}
+
+#[test]
+fn the_phase_lock_asks_earlier_only_where_the_display_needs_it() {
+    let usual = OneWaiting::default();
+    assert_eq!(usual.deadline_us(5_000, 120.0), 5_000);
+    let slow = OneWaiting::new(Some(6_000));
+    assert_eq!(slow.deadline_us(7_166, 60.0), 7_500);
+    assert_eq!(
+        slow.deadline_us(5_000, 120.0),
+        6_666,
+        "at most 4/5 of a refresh"
+    );
+}
+
+#[test]
+fn the_reserve_grows_while_pictures_give_way_and_shrinks_when_they_stopped() {
+    let second = |s: u64| s * 1_000_000 + 1;
+    let mut depth = Depth::default();
+    // Many at once are one stall, and few far apart are nothing.
+    for n in 0..20 {
+        assert!(!depth.picture(second(100) + n, true));
+    }
+    assert!(!depth.picture(second(108), true));
+    assert!(!depth.picture(second(116), true));
+    assert_eq!(depth.reserve(), Reserve::None);
+    assert!(
+        depth.picture(second(117), true),
+        "three seconds of the last ten"
+    );
+    assert_eq!(depth.reserve(), Reserve::Earlier);
+    // Asked for earlier they still come late.
+    assert!(!depth.picture(second(118), true));
+    assert!(!depth.picture(second(119), true));
+    assert!(depth.picture(second(120), true));
+    assert_eq!(depth.reserve(), Reserve::Picture);
+    assert!(!depth.picture(second(149), false));
+    assert!(depth.picture(second(150), false), "thirty even seconds");
+    assert_eq!(depth.reserve(), Reserve::Earlier);
+    // Too early: it stays twice as long.
+    for s in [151, 152] {
+        assert!(!depth.picture(second(s), true));
+    }
+    assert!(depth.picture(second(153), true));
+    assert_eq!(depth.reserve(), Reserve::Picture);
+    assert!(!depth.picture(second(212), false));
+    assert!(depth.picture(second(213), false));
+    assert!(!depth.picture(second(272), false));
+    assert!(depth.picture(second(273), false));
+    assert_eq!(depth.reserve(), Reserve::None);
+    // Balanced keeps it.
+    depth.set_whole(true);
+    for s in 300..900 {
+        assert!(!depth.picture(second(s), false));
+        assert_eq!(depth.reserve(), Reserve::Picture);
+    }
+}
+
+#[test]
+fn refresh_times_that_starve_the_display_are_noticed_and_a_fast_stream_is_not_mistaken_for_it() {
+    let run = |fps: u64, shown_of_ten: u64, hz: f64| {
+        let mut watch = Watch::default();
+        (0..fps * 30).any(|n| watch.picture(n * 1_000_000 / fps, n % 10 >= shown_of_ten, hz))
+    };
+    assert!(!run(60, 10, 60.0));
+    assert!(!run(60, 9, 60.0), "an uneven connection");
+    assert!(run(60, 5, 60.0), "every second picture");
+    assert!(!run(120, 5, 60.0), "120 fps on 60 Hz");
+    assert!(run(120, 3, 60.0));
+}
+
+/// Real VRR presents to a display in steps of `step_us` (0: at any moment), with pictures every
+/// `frame_us` and an uneven way to the screen of up to `noise_us`: what the stream made of it.
+fn follow(shortest_us: i64, step_us: i64, frame_us: f64, noise_us: i64, pictures: u64) -> Follows {
+    let mut follows = Follows::default();
+    follows.asked(Some((shortest_us, 25_000)), false);
+    let mut shown_last = 0_i64;
+    let mut told: VecDeque<(u64, i64)> = VecDeque::new();
+    for serial in 1..=pictures {
+        let ready = 1_000_000 + (serial as f64 * frame_us) as i64 + (serial as i64 * 7 % 5) * 100;
+        while told.front().is_some_and(|(_, at)| *at + 1_000 < ready) {
+            let (serial, at) = told.pop_front().unwrap();
+            follows.shown(serial, Some(at));
+        }
+        let issued = follows.free_at(ready as u64) as i64;
+        assert!((ready..=ready + shortest_us).contains(&issued), "{serial}");
+        follows.presented(issued as u64, Some(serial));
+        let way = 2_500 + (serial as i64 * 37 % 11) * noise_us / 10;
+        let free = (issued + way).max(shown_last + shortest_us);
+        shown_last = if step_us == 0 {
+            free
+        } else {
+            (free + step_us - 1).div_euclid(step_us) * step_us
+        };
+        told.push_back((serial, shown_last));
+    }
+    follows
+}
+
+#[test]
+fn real_vrr_stays_on_a_mac_display_that_follows() {
+    // 144 Hz Adaptive-Sync with games at 60, 90 and 143 pictures a second.
+    for frame_us in [16_667.0, 11_111.0, 6_993.0] {
+        let follows = follow(6_944, 0, frame_us, 1_200, 3_000);
+        assert_eq!(follows.follows(), Some(true), "{frame_us}");
+    }
+}
+
+#[test]
+fn real_vrr_ends_on_a_mac_display_that_refreshes_on_its_own() {
+    // 75 fps, 60 fps, and 59.94 fps, which crosses a refresh only every 17 s.
+    for (step_us, frame_us, within) in [
+        (8_333, 13_333.0, 300),
+        (6_944, 16_667.0, 150),
+        (8_333, 16_683.0, 1_200),
+        (4_167, 16_667.0 * 1.001, 1_200),
+    ] {
+        let follows = follow(step_us, step_us, frame_us, 600, within);
+        assert_eq!(follows.follows(), Some(false), "{step_us} {frame_us}");
+        assert!(matches!(follows.fixed(), Some(Fixed::Rounds(_))));
+    }
+}
+
+#[test]
+fn real_vrr_needs_a_display_that_tells_and_can() {
+    let mut follows = Follows::default();
+    assert_eq!(follows.follows(), None, "not asked yet");
+    follows.asked(None, false);
+    assert_eq!(follows.fixed(), Some(Fixed::Steps));
+    // Another display, which never says when it shows a picture.
+    follows.asked(Some((6_944, 20_833)), false);
+    for picture in 1..600 {
+        follows.presented(picture * 16_667, Some(picture));
+    }
+    assert_eq!(follows.follows(), Some(true));
+    follows.presented(600 * 16_667, Some(600));
+    assert_eq!(follows.fixed(), Some(Fixed::Untold));
+    // Asked for by hand, nothing is judged.
+    follows.asked(Some((6_944, 20_833)), true);
+    for picture in 1..1_000 {
+        follows.presented(picture * 16_667, None);
+    }
+    assert_eq!(follows.follows(), Some(true));
+}
+
+#[test]
+fn at_the_displays_top_rate_no_picture_waits_in_metals_queue() {
+    let mut follows = Follows::default();
+    follows.asked(Some((8_333, 25_000)), false);
+    // A stall ends: three pictures at once. Each is presented when the last one was drawn.
+    let mut now = 1_000_000;
+    follows.presented(now, None);
+    for _ in 0..2 {
+        let free = follows.free_at(now);
+        assert_eq!(free - now, 8_333);
+        now = free;
+        follows.presented(now, None);
+    }
+    assert_eq!(follows.free_at(now + 9_000), now + 9_000, "free again");
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_games_outside">Nightjar の外でもゲームを表示</string>
+    <string name="summary_games_outside">テレビの検索とホーム画面、スマートフォンの Nightjar のアイコンに、PC のゲームを名前で表示できるようにします。表示しないテレビやランチャーもあります。Nightjar がゲーム名をほかへ送ることはありません。PIN ロック中はオフになります。</string>
+    <string name="games_outside_locked">PIN ロックがオンの間はオフです</string>
+    <string name="games_outside_search">PC のゲーム</string>
+</resources>

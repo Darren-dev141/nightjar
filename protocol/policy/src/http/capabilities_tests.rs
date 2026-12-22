@@ -1220,6 +1220,49 @@ fn numbered_input_needs_its_serverinfo_version() {
 }
 
 #[test]
+fn screen_change_needs_exactly_the_version_this_client_speaks() {
+    let xml =
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+    let with = |version: &str| {
+        let field = format!("<ScreenChangeVersion>{version}</ScreenChangeVersion></root>");
+        HostCapabilities::from_server_info_xml(&xml.replace("</root>", &field)).unwrap()
+    };
+    let offered = with("1");
+    assert!(offered.has(Feature::ScreenChange));
+    let json = offered.to_versioned_json().unwrap();
+    let restored = HostCapabilities::from_versioned_json(&json);
+    assert_eq!(restored, offered);
+    assert!(restored.has(Feature::ScreenChange));
+    assert_eq!(
+        with("2").availability(Feature::ScreenChange),
+        Availability::Unsupported(Some(Reason::UpdateHost))
+    );
+    for bad in ["0", "-1", "bad", "", "65536"] {
+        assert_eq!(
+            with(bad).availability(Feature::ScreenChange),
+            Availability::Unsupported(None),
+            "{bad:?}"
+        );
+    }
+    // A host without the field, now or in what an older Nightjar stored.
+    let absent = HostCapabilities::from_server_info_xml(xml).unwrap();
+    let older = json
+        .replace(",\"screenChangeVersion\":1", "")
+        .replace("\"screenChangeVersion\":1,", "");
+    assert!(!older.contains("screenChangeVersion"));
+    for caps in [absent, HostCapabilities::from_versioned_json(&older)] {
+        assert_eq!(
+            caps.availability(Feature::ScreenChange),
+            Availability::Unsupported(None)
+        );
+    }
+    assert_eq!(
+        HostCapabilities::UNKNOWN.availability(Feature::ScreenChange),
+        Availability::Unknown
+    );
+}
+
+#[test]
 fn privacy_curtain_monitor_switch_and_dvr_download_are_capability_gated_with_view_or_launch() {
     let xml =
         include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");

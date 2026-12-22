@@ -50,12 +50,14 @@ final class GameVideoOutput {
     private final Game game;
     final GameVideoReconfigure reconfigure;
     final GameVideoRefresh refresh;
+    final GameScreenChange screens;
     private DecoderCpuWarmup decoderWarmup;
 
     GameVideoOutput(Game game) {
         this.game = game;
         this.reconfigure = new GameVideoReconfigure(game, this);
         this.refresh = new GameVideoRefresh(game, this);
+        this.screens = new GameScreenChange(game);
     }
 
     int launchWidth, launchHeight;
@@ -424,6 +426,8 @@ final class GameVideoOutput {
                     && game.isScreenInteractive() && !game.isKeyguardLocked());
         }
         updateCompositorHeartbeat();
+        // Paused, in front again, or in and out of picture-in-picture.
+        screens.look();
     }
 
     /**
@@ -643,7 +647,7 @@ final class GameVideoOutput {
     // The panel sizes a fold or unfold may move the stream to: the video display's modes and, from
     // Android 16 QPR2, every built-in display's, the panel not in use included.
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
-    private int[][] foldPanels(Display video) {
+    int[][] foldPanels(Display video) {
         java.util.Map<Integer, Display> byId = new java.util.LinkedHashMap<>();
         java.util.Set<Integer> builtInIds = new java.util.HashSet<>();
         byId.put(video.getDisplayId(), video);

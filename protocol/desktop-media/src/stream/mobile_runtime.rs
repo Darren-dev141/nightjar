@@ -203,6 +203,8 @@ pub struct MobileRuntime {
     pub zoom_scale: f32,
     pub pan_x: f32,
     pub pan_y: f32,
+    /// iPhone and iPad: the picture is on a connected monitor, and this screen is its touchpad.
+    pub on_monitor: bool,
     /// Last rendered (adjusted) video rect and render output size written by `render_flip`.
     pub last_video_rect: Option<(SDL_FRect, (i32, i32))>,
     /// Last egui zoom factor synced from `overlay.rs` so OSC hit-testing matches drawing 1:1.
@@ -222,6 +224,8 @@ pub struct MobileRuntime {
     /// Reusable scratch buffer for `TouchStateMachine` output actions (zero alloc per motion).
     pub touch_actions_scratch: Vec<TouchAction>,
     pub pending_gestures: Vec<FingerTapAction>,
+    /// Where the last finger tap was, in window points, for its right click (Windows and Linux).
+    pub tapped_at: Option<(f32, f32)>,
     pub pcm_ring: Arc<SpscPcmRing>,
     pub audio_haptics_dsp: AudioHapticsDsp,
     pub rumble_mixer: RumblePriorityMixer,
@@ -259,6 +263,7 @@ impl MobileRuntime {
             zoom_scale: 1.0,
             pan_x: 0.0,
             pan_y: 0.0,
+            on_monitor: false,
             last_video_rect: None,
             ui_zoom_factor: 1.0,
             cached_safe_insets: SafeInsets::default(),
@@ -269,6 +274,7 @@ impl MobileRuntime {
             resumed_at: None,
             touch_actions_scratch: Vec::new(),
             pending_gestures: Vec::new(),
+            tapped_at: None,
             pcm_ring: Arc::new(SpscPcmRing::new()),
             audio_haptics_dsp: AudioHapticsDsp::new(48_000, AudioHapticsConfig::default()),
             rumble_mixer: RumblePriorityMixer::new(),
@@ -369,6 +375,21 @@ impl MobileRuntime {
         safe: SafeInsets,
         settings: &Settings,
     ) -> SDL_FRect {
+        if self.on_monitor {
+            // The cutout, the fold, the keyboard and the picture's place are the device's own.
+            return adjust_video_rect(
+                super::viewport(picture, area, settings.video_scaling, false),
+                area,
+                SafeInsets::default(),
+                1.0,
+                false,
+                0,
+                0,
+                self.zoom_scale,
+                self.pan_x,
+                self.pan_y,
+            );
+        }
         let above = self.picture_above_fold(picture, area, density);
         let base = above.unwrap_or_else(|| {
             super::viewport(
@@ -424,6 +445,25 @@ impl MobileRuntime {
         (2.0 * vp.x + vp.w - x, 2.0 * vp.y + vp.h - y)
     }
 
+    /// Where the picture lies on this screen for a Pencil or an absolute mouse, of its place `rect`
+    /// in the picture's output `area`: on a monitor the whole screen (`surface`, in pixels) stands
+    /// for the whole monitor.
+    pub(super) fn picture_on_surface(
+        &self,
+        (rect, area): (SDL_FRect, (i32, i32)),
+        surface: (i32, i32),
+    ) -> (SDL_FRect, (i32, i32)) {
+        if !self.on_monitor {
+            return (rect, area);
+        }
+        let (x, y, w, h) = nightjar_policy::monitor_output::on_surface(
+            (rect.x, rect.y, rect.w, rect.h),
+            area,
+            (surface.0 as f32, surface.1 as f32),
+        );
+        (SDL_FRect { x, y, w, h }, surface)
+    }
+
     /// Builds a normalized [`VideoViewport`] from the cached adjusted video rectangle, falling back
     /// to `fallback` or the full window if no frame has been rendered yet.
     pub fn video_viewport(
@@ -452,9 +492,17 @@ impl MobileRuntime {
         }
     }
 
-    pub fn touch_config(settings: &Settings, host_supports_multi_touch: bool) -> TouchConfig {
+    pub fn touch_config(
+        &self,
+        settings: &Settings,
+        host_supports_multi_touch: bool,
+    ) -> TouchConfig {
         TouchConfig {
-            mode: settings.touch_mode,
+            mode: if self.on_monitor {
+                nightjar_policy::monitor_output::touch_mode(settings.touch_mode)
+            } else {
+                settings.touch_mode
+            },
             sensitivity: nightjar_policy::touch_modes::touch_sensitivity(settings.mouse_speed),
             pinch_to_zoom: settings.pinch_to_zoom,
             three_finger_tap: settings.three_finger_tap,
@@ -725,7 +773,7 @@ impl MobileRuntime {
         self.last_active_pads_mask = pads.active_mask();
 
         // 1. Touch momentum and pending tap release pulses (reusing scratch buffer).
-        let cfg = Self::touch_config(settings, host_supports_multi_touch);
+        let cfg = self.touch_config(settings, host_supports_multi_touch);
         let mut actions = std::mem::take(&mut self.touch_actions_scratch);
         actions.clear();
         self.touch_sm

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_games_outside">Hiện trò chơi bên ngoài Nightjar</string>
+    <string name="summary_games_outside">Cho phép phần tìm kiếm và màn hình chính của TV, cùng biểu tượng Nightjar trên điện thoại, hiện tên trò chơi trên các PC của bạn. Không phải TV hay launcher nào cũng hiện chúng. Nightjar không gửi tên trò chơi đi nơi nào khác. Khóa bằng mã PIN sẽ tắt tính năng này.</string>
+    <string name="games_outside_locked">Tắt khi đang bật khóa bằng mã PIN</string>
+    <string name="games_outside_search">Trò chơi trên các PC của bạn</string>
+</resources>

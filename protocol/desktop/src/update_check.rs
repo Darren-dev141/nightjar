@@ -5,8 +5,9 @@
 //! GitHub for the latest release and, when that is a stable version newer than this one, the
 //! launcher says so. A copy the setup installed, an AppImage and a Mac's app bundle that its user
 //! can replace also get Update now, which starts the download only when clicked (self_update.rs
-//! does the work); a portable Windows copy and any other Mac copy keep the link to the release
-//! page. A deb, rpm, Flatpak or archive gets updates from elsewhere, so it doesn't check.
+//! does the work); a portable Windows copy, any other Mac copy, an iPhone and an iPad keep the link
+//! to the release page, and an Apple TV, which has no browser, only says so. A deb, rpm, Flatpak or
+//! archive gets updates from elsewhere, so it doesn't check.
 //!
 //! The launcher holds the update back for a stream: a stream starting cancels a running download
 //! and nothing is handed over until the launcher is back.
@@ -45,8 +46,9 @@ pub fn newer_stable(tag: &str, current: &str) -> bool {
 }
 
 /// The release GitHub answered, if it is an update for `current`. Drafts and pre-releases never
-/// are (GitHub's latest release excludes them; the flags are checked as V+ PC does). A Mac is offered
-/// a release only once its disk image is there, which follows the other packages by some hours.
+/// are (GitHub's latest release excludes them; the flags are checked as V+ PC does). A Mac,
+/// an iPhone, an iPad and an Apple TV are offered a release only once their package is there, which
+/// follows the others by some hours.
 pub fn offer(json: &str, current: &str, copy: &CopyKind) -> Result<Option<Release>, String> {
     let parsed = nightjar_policy::update::Release::parse(json)?;
     if parsed.draft || parsed.prerelease || !newer_stable(&parsed.tag, current) {
@@ -60,7 +62,7 @@ pub fn offer(json: &str, current: &str, copy: &CopyKind) -> Result<Option<Releas
     let asset = parsed
         .select_desktop_asset(&names)
         .map_err(self_update::map_asset_error);
-    if matches!(copy, CopyKind::MacApp(_)) && asset == Err(Failure::NoInstaller) {
+    if copy.waits_for_package() && asset == Err(Failure::NoInstaller) {
         return Ok(None);
     }
     Ok(Some(Release {
@@ -631,6 +633,7 @@ impl Updates {
                 .as_ref()
                 .map(|f| failure_text(f, &release.version)),
             can_install: self.steps.is_some() && !refused,
+            opens_page: !cfg!(target_os = "tvos"),
             held: self.held,
         };
         match crate::update_banner::show(ctx, &state) {

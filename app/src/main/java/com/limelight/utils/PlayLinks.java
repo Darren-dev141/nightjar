@@ -24,7 +24,7 @@ public final class PlayLinks {
     }
 
     /** What the PC's app list calls the game. Its number where the PC gives its apps no UUIDs. */
-    static String appKey(Context context, ComputerDetails pc, ConsoleSnapshot.Source source, int appId) {
+    public static String appKey(Context context, ComputerDetails pc, ConsoleSnapshot.Source source, int appId) {
         String uuid = "";
         if (source != null) {
             uuid = new CachedAppListSource(context.getCacheDir()).uuidOf(pc, source.installId, appId);

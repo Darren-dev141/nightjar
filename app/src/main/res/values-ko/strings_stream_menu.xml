@@ -72,6 +72,13 @@
     <string name="stream_tile_quality">품질</string>
     <string name="stream_tile_video_output">영상 출력</string>
     <string name="stream_tile_zoom">확대/축소</string>
+    <string name="stream_tile_magnifier">돋보기</string>
+    <string name="stream_magnifier_help">돋보기를 드래그해 옮기고, 두 손가락으로 벌리거나 오므려 확대/축소하세요. 아래쪽 모서리를 드래그하면 크기가 바뀝니다.</string>
+    <string name="stream_magnifier_direct">이 스트림의 화면은 아직 확대할 수 없습니다. 설정에서 ‘%1$s’을(를) 켠 다음 스트림을 다시 시작하세요.</string>
+    <string name="stream_magnifier_front_buffer">돋보기는 ‘%1$s’과(와) 함께 쓸 수 없습니다. 설정에서 끈 다음 스트림을 다시 시작하세요.</string>
+    <string name="stream_magnifier_unavailable">이 기기에서는 이 스트림의 화면을 확대할 수 없습니다.</string>
+    <string name="stream_magnifier_starting">화면이 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.</string>
+    <string name="stream_magnifier_no_room">여기서는 화면이 너무 작아 돋보기를 표시할 수 없습니다.</string>
     <string name="stream_tile_send_clipboard">클립보드 보내기</string>
     <string name="stream_tile_get_clipboard">클립보드 가져오기</string>
     <string name="stream_tile_pc_commands">PC 명령</string>

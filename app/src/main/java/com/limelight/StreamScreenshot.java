@@ -40,6 +40,8 @@ public final class StreamScreenshot {
 
     /** Result callback delivered on the caller's UI handler. */
     public interface Callback {
+        /** The picture is copied and the screen may change again. The file is written after this. */
+        default void onCaptured() { }
         void onSaved(String filename);
         void onFailed(String reason);
     }
@@ -137,6 +139,7 @@ public final class StreamScreenshot {
                 deliverFailure(mainHandler, callback, "TextureView returned no bitmap");
                 return;
             }
+            deliverCaptured(mainHandler, callback);
             new Thread(() -> saveAndDeliver(appContext, bitmap, filename, mainHandler, null, callback),
                     "StreamScreenshotSave").start();
             return;
@@ -172,6 +175,7 @@ public final class StreamScreenshot {
                     deliverFailure(resultHandler, callback, "PixelCopy error " + copyResult);
                     return;
                 }
+                deliverCaptured(resultHandler, callback);
                 saveAndDeliver(context, bitmap, filename, resultHandler, cleanup, callback);
             }, copyHandler);
         } catch (IllegalArgumentException | IllegalStateException e) {
@@ -308,6 +312,12 @@ public final class StreamScreenshot {
                 outFile.delete();
             }
         }
+    }
+
+    private static void deliverCaptured(Handler handler, Callback callback) {
+        if (callback == null) return;
+        if (handler != null) handler.post(callback::onCaptured);
+        else callback.onCaptured();
     }
 
     private static void deliverSuccess(Handler handler, Callback callback, String filename) {

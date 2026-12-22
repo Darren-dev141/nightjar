@@ -117,6 +117,7 @@ public class HostCapabilitiesContractTest {
             case DVR_DOWNLOAD: return "dvr_download";
             case WORKSTATION_AGENT: return "workstation_agent";
             case GAME_UPDATES: return "game_updates";
+            case SCREEN_CHANGE: return "screen_change";
             default: return null;
         }
     }

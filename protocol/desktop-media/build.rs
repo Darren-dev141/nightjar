@@ -177,6 +177,7 @@ fn main() {
             ("macos_activity", "src/stream/macos_activity.m", true),
             ("vt444_presenter", "src/metal/vt444_presenter.m", false),
             ("ios_bridge", "src/ios_bridge.m", true),
+            ("ios_monitor", "src/ios_bridge/monitor.m", true),
         ];
         let mut objects = Vec::with_capacity(objc_sources.len());
         for (name, rel, strict) in objc_sources {
@@ -237,9 +238,11 @@ fn main() {
         if !ios_sim {
             println!("cargo:rustc-link-lib=framework=MetalFX");
         }
-        // Device motion (the gyro fallback for controllers without one) is iPhone and iPad only.
+        // Device motion (the gyro fallback for controllers without one) and Spotlight are iPhone
+        // and iPad only.
         if !tvos {
             println!("cargo:rustc-link-lib=framework=CoreMotion");
+            println!("cargo:rustc-link-lib=framework=CoreSpotlight");
         }
         for syslib in ["iconv", "z", "bz2", "c++"] {
             println!("cargo:rustc-link-lib={syslib}");

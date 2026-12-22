@@ -69,6 +69,7 @@ typedef VkQueueGlobalPriorityKHR VkQueueGlobalPriority;
 #include "rubylight_protocol.h"
 #include "../window-dataspace/window_dataspace.h"
 #include "../frame_warp_mask.h"
+#include "../lens_draw.h"
 #include "../vulkan/frame_warp_v2_pc.h"
 
 #define LOG_TAG "PyroWave"

@@ -685,6 +685,7 @@ final class GameKeyboardInput {
         if (handleRemoteMenuKey(event, remote)) return true;
         // A key the keyboard took keeps being the keyboard's after it closed, so its repeats stay away from the game.
         if ((isPcKeyboardVisible() || pcKeyboardKeys.get(event.getKeyCode())) && handlePcKeyboardKey(event)) return true;
+        if (game.magnifier.takes(event)) return true;
         if (handleStylusButtonKey(event, true)) return true;
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
@@ -784,6 +785,7 @@ final class GameKeyboardInput {
         boolean remote = routeAsRemoteKey(event);
         if (handleRemoteMenuKey(event, remote)) return true;
         if ((pcKeyboardKeys.size() > 0 || isPcKeyboardVisible()) && handlePcKeyboardKey(event)) return true;
+        if (game.magnifier.takes(event)) return true;
         if (handleStylusButtonKey(event, false)) return true;
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {

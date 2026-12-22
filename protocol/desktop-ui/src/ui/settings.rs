@@ -124,6 +124,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["stream_orientation"],
         &["safe_area_fit"],
         &["flip_screen"],
+        &["external_display"],
         &["vrr", "vrr_tear_free"],
         &["frame_pacing"],
         &["vsync"],
@@ -245,6 +246,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["minimize_to_tray"],
         &["home_card_size"],
         &["home_artwork"],
+        &["games_outside"],
         &["duo_rail_right"],
         &["show_debug_settings"],
         &["ui_zoom"],
@@ -333,6 +335,7 @@ mod advanced_sections;
 mod choices;
 pub(super) mod controller_section;
 mod controls_sections;
+mod finger_tap_rows;
 pub(in crate::ui) mod ios;
 mod profiles;
 mod rows;
@@ -408,6 +411,8 @@ use widgets::{Badge, KEYS_IN_HAND, notice, section_chip, section_chip_with};
 pub(super) struct SectionsCtx<'a, 'h> {
     pub(super) display: Display,
     pub(super) screen_keyboard: bool,
+    /// The system keeps three- and four-finger touches for itself (Windows 11's own gestures).
+    pub(super) taps_kept: bool,
     pub(super) wayland: bool,
     pub(super) layered: bool,
     pub(super) open: &'static str,
@@ -1247,6 +1252,7 @@ impl Launcher {
     ) {
         let display = self.display;
         let (screen_keyboard, wayland) = (self.screen_keyboard, self.wayland);
+        let taps_kept = self.taps_kept;
         let layered = self.screen != Screen::Settings;
         let searching = self.settings_view.searching();
         let open = self.settings_view.section;
@@ -1314,6 +1320,7 @@ impl Launcher {
             open_previews: &mut self.settings_view.open_previews,
             tv: self.tv,
             ios: self.ios,
+            touch_screen: self.touch_screen,
         };
         let screen = self.screen;
         // Variable refresh rate needs tearing on Windows and VRR capability on Linux: where the
@@ -1399,6 +1406,7 @@ impl Launcher {
             let mut ctx = SectionsCtx {
                 display,
                 screen_keyboard,
+                taps_kept,
                 wayland,
                 layered,
                 open,

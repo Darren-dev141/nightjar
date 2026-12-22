@@ -246,4 +246,4 @@ Four settings under **Settings → App** change how Nightjar looks. They are glo
 - **High contrast.** Black surfaces, white text, outlines on every control and a thicker focus ring. Body text reaches at least 7:1 and the focus ring at least 3:1; the normal theme meets WCAG AA (4.5:1) for text.
 - **Reduce motion.** **Follow system**, **Reduce** or **Full motion**. Follow system reads Windows' **Show animations in Windows** setting or macOS's **Reduce motion**; Linux has no equivalent, so there it leaves motion on.
 
-Screen readers read the interface through UI Automation on Windows and AT-SPI on Linux.
+Screen readers read the interface through UI Automation on Windows, AT-SPI on Linux and VoiceOver on macOS, iPhone and iPad. On iPhone and iPad this also serves Switch Control and Speak Screen. While a stream shows only its picture there is nothing to read; its menu is read when it opens.

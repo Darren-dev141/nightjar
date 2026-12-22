@@ -535,6 +535,7 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("check_updates", "checkbox_check_updates"),
     ("home_card_size", "checkbox_small_icon_mode"),
     ("home_artwork", "checkbox_home_artwork"),
+    ("games_outside", "checkbox_games_outside"),
     ("show_debug_settings", "checkbox_show_debug_settings"),
     ("about_app", "about_app"),
     ("reset_all", "reset_all"),
@@ -662,6 +663,9 @@ pub(in crate::ui) struct Rows<'a> {
     pub(super) tv: bool,
     /// On iOS / iPadOS, hiding desktop-only rows and showing mobile rows (`super::ios`).
     pub(super) ios: bool,
+    /// A Windows or Linux computer with a touch screen, which has the finger taps' rows
+    /// (`super::finger_tap_rows`).
+    pub(super) touch_screen: bool,
     /// Whether the rows that follow are drawn: a setting they depend on or this device can rule
     /// them out (`when`).
     pub(super) shown: bool,
@@ -836,7 +840,9 @@ impl Rows<'_> {
             // A section the TV leaves out of its list has no rows for the search to find either.
             && !(self.tv && (super::tv::hides(id) || super::tv::hides_section(self.section)))
             && !(self.ios && super::ios::hides(id))
-            && (self.ios || !super::ios::is_ios_only(id))
+            && (self.ios
+                || !super::ios::is_ios_only(id)
+                || super::finger_tap_rows::here(id, self.touch_screen))
             && (self.searching()
                 || self.section == self.open
                 || (self.open == ESSENTIALS && essentials::includes(id)))
@@ -1266,6 +1272,7 @@ mod tests {
                 own: "",
                 tv: false,
                 ios: false,
+                touch_screen: false,
                 section: "Advanced",
                 group: "",
                 heading: None,

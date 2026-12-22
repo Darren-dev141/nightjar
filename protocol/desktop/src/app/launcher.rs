@@ -58,7 +58,8 @@ impl App {
         let kind = LaunchKind::of_plan(plan.joined, plan.small_stream_input_only, plan.mic_only);
         // An automatic reconnect doesn't join, so the PC says that no game of this device runs. The
         // game may well run: Reconnect joins it, and finds out.
-        let body = if plan.joined && !plan.join && body == nightjar_policy::continue_here::APP_GONE {
+        let body = if plan.joined && !plan.join && body == nightjar_policy::continue_here::APP_GONE
+        {
             tr("The connection to the PC was lost.").to_owned()
         } else {
             body
@@ -297,6 +298,22 @@ impl App {
         ios_bridge::hold_full_rate(streaming || moving);
     }
 
+    /// Asks iOS for a connected monitor while a stream starts (`Streaming::follow_monitor` does while
+    /// one runs), and gives it back after: iOS mirrors the device then, launcher and all.
+    #[cfg(target_os = "ios")]
+    pub(crate) fn follow_monitor_want(&mut self) {
+        if self.streaming.is_some() {
+            return;
+        }
+        let want = self.launcher.settings.external_display && self.launch_pending();
+        ios_bridge::monitor::want(ios_bridge::uikit_window(self.window), want);
+        if !want && !ios_bridge::monitor::window().is_null() {
+            ios_bridge::monitor::hide();
+            // Settings shows the device's own size again.
+            self.launcher.display = stream_display_of(self.window);
+        }
+    }
+
     /// Refreshes `launcher.hdr_display` from the single-source-of-truth display HDR probe.
     pub(crate) fn refresh_hdr_display(&mut self) {
         let capable = sdl::display_hdr_capable(self.window, self.renderer);
@@ -405,6 +422,11 @@ impl App {
                                                 self.launcher.profiles.screen = Some(screen);
                                                 #[cfg(target_os = "linux")]
                                                 crate::startup::refresh_linux_vrr_support(
+                                                    self.window,
+                                                    &mut self.launcher,
+                                                );
+                                                #[cfg(target_os = "macos")]
+                                                crate::startup::refresh_mac_vrr_support(
                                                     self.window,
                                                     &mut self.launcher,
                                                 );
@@ -752,6 +774,11 @@ impl App {
         self.window_changed |= window_needs_a_frame(SDL_EventType(unsafe { event.r#type }));
         self.follow_steam_overlay();
         let pad_allowed = self.launcher_gamepad_allowed();
+        if let Some(finger) = input_source::finger(event, input_source::is_touch_screen) {
+            self.launcher.finger = finger;
+            // One plugged in since the start, or one the system only tells of when it is touched.
+            self.launcher.touch_screen |= finger && stream::finger_taps::OFFERED;
+        }
         if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id)) {
             // SAFETY: reading the event type.
             let kind = SDL_EventType(unsafe { event.r#type });
@@ -801,6 +828,9 @@ impl App {
         if refreshes_hdr_display(kind) {
             if kind != SDL_EVENT_WINDOW_FOCUS_GAINED {
                 sdl::forget_swapchain_answers();
+            } else {
+                // The player may come from the system's touch settings.
+                self.launcher.taps_kept = stream::finger_taps::system_keeps_taps();
             }
             self.refresh_hdr_display();
         }
@@ -1063,7 +1093,9 @@ impl App {
         // `gui.run()` so completion toasts appear immediately on the very next drawn frame.
         state_changed |= self.drain_screenshot_results();
         // Before a stream this frame may start, which holds the screen itself.
-        self.screen_awake.apply(Instant::now());
+        let transfer = self.launcher.transfer_needs_screen();
+        self.screen_awake.apply(Instant::now(), transfer);
+        ios_bridge::finish_in_background(transfer);
         // Before anything this frame launches or draws: SDL lost its device (`recover_renderer`).
         #[cfg(any(windows, target_os = "linux"))]
         if self.is_renderer_lost() {
@@ -1077,6 +1109,8 @@ impl App {
             self.qr_scanned(scanned);
             state_changed = true;
         }
+        self.search_step();
+        self.take_search_press();
         self.open_waiting_link();
         if !had_dialog && !matches!(self.launcher.dialog, Dialog::None) {
             state_changed = true;
@@ -1629,13 +1663,12 @@ impl App {
             }
         }
         let teardown_pending = self.teardowns_busy();
-        self.work.set_stream_audio_suppressed(
-            ui_feedback::launcher_audio_suppressed(
+        self.work
+            .set_stream_audio_suppressed(ui_feedback::launcher_audio_suppressed(
                 self.streaming.is_some(),
                 self.attempts.is_busy(),
                 teardown_pending,
-            ),
-        );
+            ));
         let work_state_changed = self.work.poll_runtime_with_launcher(&mut self.launcher);
         if work_state_changed {
             state_changed = true;
@@ -1978,6 +2011,8 @@ impl App {
                     self.launcher.profiles.screen = Some(screen);
                     #[cfg(target_os = "linux")]
                     crate::startup::refresh_linux_vrr_support(self.window, &mut self.launcher);
+                    #[cfg(target_os = "macos")]
+                    crate::startup::refresh_mac_vrr_support(self.window, &mut self.launcher);
                     self.sync_color_lut_status();
                 }
             }
