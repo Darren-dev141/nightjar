@@ -152,6 +152,23 @@ impl IdentityStore {
         write_atomic(&path, text.as_bytes(), true)
     }
 
+    /// Replaces a readable `identity.json` by `identity` and keeps a copy of the old one beside it
+    /// (`identity.json.before-moonlight`). Without the copy nothing is replaced.
+    pub fn replace_identity(&self, identity: &IdentityFile) -> io::Result<()> {
+        if self.read_only {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let path = self.path();
+        let saved = self.read_unlocked().map_err(io::Error::other)?;
+        self.unreadable.check_writable(&path)?;
+        if saved.is_some() {
+            back_up(&path, "before-moonlight")?;
+        }
+        let text = serde_json::to_string_pretty(identity).map_err(io::Error::other)?;
+        write_atomic(&path, text.as_bytes(), true)
+    }
+
     /// Loads `identity.json` if present (refusing to overwrite a corrupt file), otherwise imports
     /// valid legacy Android credentials (`uniqueid` + `client.crt` + `client.key`) or generates a
     /// fresh 2048-bit RSA identity + 16-hex-char `unique_id` and persists it as `identity.json`.
