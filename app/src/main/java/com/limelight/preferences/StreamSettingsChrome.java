@@ -411,6 +411,15 @@ final class StreamSettingsChrome {
     }
 
     /**
+     * The window hands out its first focus before the list of sections is there. The empty field took it, and a TV opened its keyboard
+     * over the page: the list got the focus right after, but the keyboard stayed and kept every key. Until the list came it takes none.
+     */
+    void searchTakesFocus(boolean takes) {
+        ((android.view.ViewGroup) activity.findViewById(R.id.settings_search_field)).setDescendantFocusability(
+                takes ? android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS : android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+    }
+
+    /**
      * Whether a search under way keeps the focus. The field over a wide page's sections is there from the start, so the window may
      * have picked it: empty, it gives the focus to the sections.
      */
@@ -454,6 +463,8 @@ final class StreamSettingsChrome {
                 if (free) list.requestFocus();
             });
         }
+        // Behind the posts above: by then the list has the first focus.
+        if (!contentPane && settings.twoPane) list.post(() -> settings.ui.searchTakesFocus(true));
         list.setDivider(null);
         list.setDividerHeight(0);
         // The selector's inset puts rows on their group's edge; under the last one, what the chrome keeps.

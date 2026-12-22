@@ -446,6 +446,7 @@ public class StreamSettings extends NightjarActivity {
         nav.dropMisplacedPanes();
         ui.setUpGlass();
         nav.bindSearchView(searchView);
+        if (twoPane && searchQuery.isEmpty()) ui.searchTakesFocus(false);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { nav.navigateBack(); }
         });
