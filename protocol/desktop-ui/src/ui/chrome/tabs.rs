@@ -4,7 +4,12 @@ use super::*;
 
 impl Launcher {
     /// A phone's destinations across the bottom, down to the window's edge: a home indicator stands on them.
-    pub(super) fn bottom_bar(&mut self, page: &Ui, blocked: bool, commands: &mut Vec<Command>) {
+    pub(in crate::ui) fn bottom_bar(
+        &mut self,
+        page: &Ui,
+        blocked: bool,
+        commands: &mut Vec<Command>,
+    ) {
         const PILL: Vec2 = vec2(58.0, 32.0);
         const ICON: f32 = 23.0;
         const SIDE: f32 = 8.0;
@@ -77,7 +82,7 @@ impl Launcher {
     }
 
     /// iPhone Duo's destinations, in a rail at the side (`safe_area::nav_rail_rect`).
-    pub(super) fn side_rail(
+    pub(in crate::ui) fn side_rail(
         &mut self,
         page: &Ui,
         duo: safe_area::Duo,

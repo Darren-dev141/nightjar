@@ -178,7 +178,12 @@ impl Launcher {
     }
 
     /// Every game of every PC under its filter chips: All, Installed, each store, Other apps.
-    pub(super) fn all_games(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
+    pub(in crate::ui) fn all_games(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        commands: &mut Vec<Command>,
+    ) {
         let sources: Vec<Source> = view.hosts.list.iter().map(Source::of).collect();
         let library = self.library.get(&sources, &self.hidden_games);
         let (entries, hidden) = (library.shown(), library.hidden());
