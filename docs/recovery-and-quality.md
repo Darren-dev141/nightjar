@@ -46,7 +46,7 @@ The microphone's mute state carries over automatic recovery, screen-lock resume,
 
 ## Choosing automatic quality
 
-**Settings → Video → Automatic quality** is off by default, on Android and on Windows and Linux. When it is on, choose a mode, **Minimum resolution** (the short edge) and **Minimum frame rate**. The stream's resolution and frame rate are the upper bounds; a minimum above them is clamped. Aspect ratio and decoder alignment are preserved, and a stream that follows the native display follows fold, window and panel changes.
+**Settings → Video → Adaptive quality** is off by default, on Android and on Windows and Linux. When it is on, choose a mode, **Minimum resolution** (the short edge) and **Minimum frame rate**. The stream's resolution and frame rate are the upper bounds; a minimum above them is clamped. Aspect ratio and decoder alignment are preserved, and a stream that follows the native display follows fold, window and panel changes.
 
 | Mode | Behavior |
 | --- | --- |

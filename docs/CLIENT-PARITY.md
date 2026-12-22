@@ -54,7 +54,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Window modes (`Fullscreen`, `Borderless`, `Windowed`, macOS `Own Space`) | N/A | Yes | Yes | macOS adds **Own Space** so three-finger swipes, Mission Control, `Cmd+Tab` and screen-sharing apps such as Discord work normally (while input is captured, **Send system keys** sends `Cmd+Tab` and Mission Control's keys to the PC; global shortcuts stay with the Mac where a macOS version or environment does not permit overriding them; `Borderless` stays default for notch MacBooks). |
 | Settings search | Yes | Yes | Yes | Desktop: the search field or Ctrl+F. |
 | Settings presets (Native, Smooth TV, Wi-Fi / Away, Battery saver) | Yes | Yes | Yes | |
-| Preview pictures for Frame pacing, HDR, Upscaling and Video size | Yes | Yes | Yes | |
+| Preview pictures for Frame pacing, HDR, Upscaling and Video scaling | Yes | Yes | Yes | |
 | PIN lock | Yes | Yes | Yes | Android can also lock individual PCs. |
 | Launching from a launcher or frontend | Yes | Yes | Yes | Android: TV home screen, Beacon, ES-DE, Daijisho, Pegasus and shortcuts. Desktop: `nightjar --host … [--app …] [--quit-on-exit]`, or moonlight-qt's `nightjar stream … …` with its stream options. |
 | Host software in the PC's details, host web UI button | Yes | Yes | Yes | |
@@ -130,7 +130,7 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | Wi-Fi and link speed reported to the PC | Yes | Yes | Yes | |
 | Stream Doctor: the cause, one-tap fixes with undo, upscaler advice, OEM 60 Hz hints | Yes | Yes | Yes | The PC's stage report needs a PC that offers it (Rubylight); Android 15/16 OEM 60 Hz unlock steps show on Android when a phone clamps high-refresh streams. |
 | Stream tips on Home from this device's own streams, with numbers, undo and a check afterwards | Yes | Yes | Yes | LG TVs measure lost pictures only, so their tips are about the bitrate. A tip about heat needs a system that says when it slows down. |
-| Speed test and PyroWave frame pace | Yes | Yes | Yes | **Settings → Streaming → Connection test** and **Settings → Advanced → PyroWave frame pace**, and both in each PC's settings; with several paired PCs you choose the PC. |
+| Speed test and PyroWave pace calibration | Yes | Yes | Yes | **Settings → Streaming → Connection test** and **Settings → Debug → PyroWave pace calibration**, and both in each PC's settings; with several paired PCs you choose the PC. |
 | Connection test | Yes | Partial | Partial | The desktop's **Connection test** reports ping, jitter and loss and measures the download speed, on PCs that offer the test; it has no network path or delay test. Its **Remote access** check verifies the paired PC over HTTPS. |
 | Test the network after a failed start | Yes | Yes | Yes | Moonlight's port-test server checks whether a firewall blocks the streaming ports. Android also runs the check by itself after some failed connections; the desktop runs it only when you choose it. |
 | Play away from home | Yes | Partial | Partial | Android has the Tailscale setup guide; the desktop has the **Remote access** check only. |

@@ -54,7 +54,7 @@ Needs an iPad or iPhone from the list above, a USB-C or HDMI monitor and, best, 
 9. Start a stream to an Apple TV or AirPlay TV in the same way.
 10. Leave the stream. The monitor must mirror the library again.
 
-Send the log (**Settings → Debug → Report a problem**). Its lines "the picture goes to a monitor" and "the picture returns from the monitor" name the size and rate iOS reported. If the monitor only ever mirrors, look for "iOS offers no monitor for this stream now": iOS then never gave Nightjar the monitor, which is the first thing to know.
+Send the log (**Settings → App → Report a problem**). Its lines "the picture goes to a monitor" and "the picture returns from the monitor" name the size and rate iOS reported. If the monitor only ever mirrors, look for "iOS offers no monitor for this stream now": iOS then never gave Nightjar the monitor, which is the first thing to know.
 
 ## Install (.ipa sideloading)
 
@@ -93,7 +93,7 @@ python3 desktop/tests/verify_ios_bundle.py --platform simulator --arch arm64 \
 
 ## Troubleshooting
 
-- **Share a problem report:** open **Settings → Debug → Report a problem** (or **Open logs folder**); Nightjar opens the iOS share sheet (`UIActivityViewController`) with the redacted log/report, and exposes its Documents folder in the iOS **Files** app (`UIFileSharingEnabled`).
+- **Share a problem report:** open **Settings → App → Report a problem** (or **Open logs folder**); Nightjar opens the iOS share sheet (`UIActivityViewController`) with the redacted log/report, and exposes its Documents folder in the iOS **Files** app (`UIFileSharingEnabled`).
 - **No PCs appear:** check **Settings → Privacy & Security → Local Network → Nightjar** on your iPhone or iPad, or add your PC by IP address under **Add PC**.
 - **Audio stops after a call or switching Bluetooth headphones:** Nightjar listens to `AVAudioSession` interruption and route-change notifications and reopens its audio stream automatically.
 - **Screen returns from background mid-stream:** Nightjar suspends Metal rendering, input, haptics and CoreMotion immediately when iOS enters the background and resumes cleanly when you switch back.
