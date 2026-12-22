@@ -433,6 +433,10 @@ proptest! {
         let _ = fec_report::FecChoice::parse(&text);
         let _ = pairing_uri::PairingUri::parse(&text);
         let _ = pairing_uri::PairingUri::parse(&[pairing_uri::PREFIX, &text].concat());
+        let _ = play_uri::PlayUri::is_link(&text);
+        let _ = play_uri::PlayUri::parse(&text);
+        let _ = play_uri::PlayUri::parse(&[play_uri::PREFIX, &text].concat());
+        let _ = play_uri::PlayUri::parse(&[play_uri::PREFIX, "v=1&", &text].concat());
     }
 
     /// A pairing link reads back as the invitation it was written from.
@@ -464,6 +468,29 @@ proptest! {
         let text = [pairing_uri::PREFIX, &query.join("&")].concat();
         if let Some(uri) = pairing_uri::PairingUri::parse(&text) {
             prop_assert_eq!(pairing_uri::PairingUri::parse(&uri.to_uri()), Some(uri));
+        }
+    }
+
+    /// A link to a game reads back as it was written.
+    #[test]
+    fn play_uri_round_trip(
+        pc in "[^\\p{Cc}]{1,40}",
+        app in "[^\\p{Cc}]{1,40}",
+        name in "\\PC{0,24}",
+    ) {
+        let link = play_uri::PlayUri { pc, app, name };
+        prop_assert_eq!(play_uri::PlayUri::parse(&link.to_uri()), Ok(link));
+    }
+
+    /// Whatever a link to a game carries, writing it out and reading it again changes nothing.
+    #[test]
+    fn play_uri_reparse(query in vec(prop_oneof![
+        Just(String::from("v=1")), Just(String::from("pc=a")), Just(String::from("app=7")),
+        "[a-z]{1,4}=[%0-9a-fA-F\\PC]{0,12}",
+    ], 0..10)) {
+        let text = [play_uri::PREFIX, &query.join("&")].concat();
+        if let Ok(link) = play_uri::PlayUri::parse(&text) {
+            prop_assert_eq!(play_uri::PlayUri::parse(&link.to_uri()), Ok(link));
         }
     }
 

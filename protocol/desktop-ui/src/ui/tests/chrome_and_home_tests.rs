@@ -785,6 +785,47 @@ fn a_games_page_makes_its_shortcut_only_where_there_is_a_place_for_one() {
     ));
 }
 
+/// Copy link is on the page and in the game's menu where links work, and names exactly that game.
+#[test]
+fn a_games_page_and_menu_copy_its_link_only_where_links_work() {
+    let mut f = home_with_games(1);
+    let pc = f.hosts.list[0].id;
+    f.l.go(Screen::Game {
+        host: pc,
+        app: 1000,
+    });
+    f.settle();
+    assert!(!shows(&f, "Copy link"), "{:?}", f.drawn);
+    f.l.play_links = true;
+    f.settle();
+    let place = |f: &Frames| {
+        f.placed
+            .iter()
+            .rfind(|(text, ..)| text == "Copy link")
+            .map(|placed| placed.1.center())
+            .expect("the row is there")
+    };
+    let copied = |commands: &[Command]| {
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::CopyPlayLink(game) if game.app_id == 1000))
+    };
+    let row = place(&f);
+    assert!(copied(&f.click_at(row, egui::PointerButton::Primary)));
+
+    f.l.dialog = Dialog::GameMenu {
+        host: pc,
+        game: GameTarget::Library {
+            app: 1000,
+            favourite: false,
+        },
+    };
+    f.settle();
+    let entry = place(&f);
+    assert!(copied(&f.click_at(entry, egui::PointerButton::Primary)));
+    assert!(f.no_dialog(), "the menu closes behind the choice");
+}
+
 /// The game page's quit on leave switch, now a row like every setting, still sends the choice.
 #[test]
 fn the_quit_on_leave_switch_sends_the_choice() {

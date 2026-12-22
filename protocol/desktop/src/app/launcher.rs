@@ -749,6 +749,14 @@ impl App {
         self.follow_steam_overlay();
         let pad_allowed = self.launcher_gamepad_allowed();
         if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id)) {
+            // SAFETY: reading the event type.
+            let kind = SDL_EventType(unsafe { event.r#type });
+            if self.link_refuses_press(event) {
+                return;
+            }
+            if kind != SDL_EVENT_MOUSE_MOTION {
+                self.link_page_used();
+            }
             if matches!(source, input_source::InputSource::Pad(_)) {
                 if pad_allowed {
                     self.screen_awake.active(Instant::now());
@@ -1666,6 +1674,7 @@ impl App {
         state_changed |= self.pair_added_step();
         state_changed |= self.take_over_step();
         self.autostream_step();
+        self.link_step();
         self.cli_step();
         let had_second_screen = self.second_screen.is_some();
         self.second_screen_step();
@@ -2122,7 +2131,9 @@ impl App {
             self.recover_after_launcher_present(present_failed);
         }
         for command in commands {
-            self.command(command);
+            if !self.link_keeps_quiet(&command) {
+                self.command(command);
+            }
         }
         // Apply post-frame HDR calibration screen transitions AFTER `paint_if_changed`/present so
         // recreating the swapchain never wipes egui's font atlas mid-frame.

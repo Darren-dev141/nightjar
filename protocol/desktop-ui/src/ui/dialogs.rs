@@ -362,6 +362,8 @@ pub enum GameAction {
     OpenOnStart,
     /// It is that game: back to the PCs.
     StopOpenOnStart,
+    /// Copy a link that opens its page.
+    CopyLink,
 }
 
 impl GameAction {
@@ -379,6 +381,7 @@ impl GameAction {
             Self::Library => (Icon::Grid, en("Open library")),
             Self::OpenOnStart => (Icon::Play, en("Open this when Nightjar starts")),
             Self::StopOpenOnStart => (Icon::Stop, en("Stop opening this when Nightjar starts")),
+            Self::CopyLink => (Icon::Link, en("Copy link")),
         };
         let hint = if enter {
             Some(en("Enter"))
@@ -805,6 +808,11 @@ impl Launcher {
                 }
             }
             (GameAction::StopOpenOnStart, _) => commands.push(Command::OpenOnStart(None)),
+            (GameAction::CopyLink, _) => {
+                if let Some(chosen) = open_game_of(host, game, &self.favourites) {
+                    commands.push(Command::CopyPlayLink(chosen));
+                }
+            }
             (GameAction::Settings, _) => {
                 if let Some(app) = classic_of(host, game, &self.favourites) {
                     commands.push(Command::AppSettings {

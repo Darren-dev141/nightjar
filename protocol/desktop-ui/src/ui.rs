@@ -164,6 +164,8 @@ pub struct Launcher {
     pub sign_in: Option<bool>,
     /// Whether this system has a desktop or an app menu to put a game's shortcut in.
     pub game_shortcuts: bool,
+    /// Whether links to a game can be copied here: a system clipboard, and links that open Nightjar.
+    pub play_links: bool,
     /// The games hidden on this device (hidden-games.json).
     pub hidden_games: Vec<crate::config::Favourite>,
     /// A PC's library page lists its hidden games too.
@@ -423,6 +425,7 @@ impl Launcher {
             open_game: None,
             sign_in: None,
             game_shortcuts: false,
+            play_links: false,
             hidden_games: Vec::new(),
             show_hidden_apps: false,
             logo: None,

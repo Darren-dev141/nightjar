@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_link_copy">Скопировать ссылку</string>
+    <string name="play_link_copy_note">Открывает страницу этой игры в Nightjar из заметки или другого приложения. Затем достаточно нажать «Играть».</string>
+    <string name="play_link_copied">Ссылка скопирована</string>
+    <string name="play_link_copy_failed">Не удалось скопировать ссылку</string>
+    <string name="play_link_failed">Не удалось открыть ссылку</string>
+    <string name="play_link_newer">Эту ссылку создала более новая версия Nightjar. Обновите Nightjar и откройте ссылку снова.</string>
+    <string name="play_link_invalid">Эта ссылка на игру повреждена. Скопируйте её снова на странице игры.</string>
+    <string name="play_link_not_paired">ПК из этой ссылки не сопряжён. Выполните сопряжение и откройте ссылку снова.</string>
+    <string name="play_link_no_pc">ПК из этой ссылки нет на этом устройстве. Добавьте его и откройте ссылку снова.</string>
+    <string name="play_link_no_game">Nightjar не знает этой игры на этом ПК. Откройте ПК в Nightjar один раз, затем снова откройте ссылку.</string>
+</resources>

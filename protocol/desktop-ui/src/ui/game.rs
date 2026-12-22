@@ -6,7 +6,7 @@ use super::chrome::{
     play_width,
 };
 use super::design_tokens as t;
-use super::dialogs::hide_keys_of;
+use super::dialogs::{hide_keys_of, open_game_of};
 use super::game_detail_cards;
 use super::hero_stage;
 use super::pcs::{PcAction, PcLine, pc_line_of};
@@ -108,6 +108,8 @@ enum RowAct {
         host: u64,
         app: u32,
     },
+    /// A link that opens this page.
+    CopyLink(crate::config::OpenGame),
     /// A shortcut on this device that starts the game.
     Shortcut(nightjar_policy::http::App),
     /// The profile the next stream uses: a list of the profiles, or, when the network's rule picks

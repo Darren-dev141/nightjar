@@ -106,6 +106,11 @@
                             android:background="?attr/glassSeparator" android:visibility="gone" />
                         <include layout="@layout/view_detail_quit_on_leave" android:layout_width="match_parent"
                             android:layout_height="wrap_content" />
+                        <View android:id="@+id/detail_copy_link_divider" android:layout_width="match_parent" android:layout_height="1dp"
+                            android:layout_marginStart="@dimen/detail_row_padding" android:layout_marginEnd="@dimen/detail_row_padding"
+                            android:background="?attr/glassSeparator" android:visibility="gone" />
+                        <include layout="@layout/view_detail_copy_link" android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
                         <View android:id="@+id/detail_controller_divider" android:layout_width="match_parent" android:layout_height="1dp"
                             android:layout_marginStart="@dimen/detail_row_padding" android:layout_marginEnd="@dimen/detail_row_padding"
                             android:background="?attr/glassSeparator" />

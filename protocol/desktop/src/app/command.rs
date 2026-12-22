@@ -81,6 +81,7 @@ impl App {
             Command::Quit => self.running = false,
             Command::OpenOnStart(game) => self.open_play_choose(game),
             Command::SetSignIn(on) => self.sign_in_set(on),
+            Command::CopyPlayLink(game) => self.copy_play_link(&game),
             Command::CreateShortcut { host, app } => {
                 if let Some(pc) = self.hosts.get(host) {
                     let target = crate::game_shortcut::Target {

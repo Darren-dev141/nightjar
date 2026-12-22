@@ -283,7 +283,7 @@ final class GameDetailView {
     /** Asks the backdrop and full-bleed sharp hero stage for this game's artwork. */
     void askBackdrop() {
         GameDetailModel m = activity.model;
-        if (backdrop == null || activity.covers == null || m == null) return;
+        if (backdrop == null || activity.covers == null || m == null || activity.quiet()) return;
         NvApp app = CoverLoaders.appOf(m.title, m.appId, m.source);
         ComputerDetails from = CoverLoaders.coverHost(shownComputer, m.source);
         Bitmap coverArt = activity.covers.peek(from, app);
@@ -456,7 +456,7 @@ final class GameDetailView {
         title.setText(m.title);
         updateEditorialMetaLine(m);
         activity.setTitle(m.title);
-        activity.covers.bind(CoverLoaders.coverHost(computer, m.source), CoverLoaders.appOf(m.title, m.appId, m.source), cover, coverText);
+        activity.covers.bind(activity.quiet() ? null : CoverLoaders.coverHost(computer, m.source), CoverLoaders.appOf(m.title, m.appId, m.source), cover, coverText);
         renderFacts(m);
 
         CharSequence chip = null;
@@ -522,11 +522,29 @@ final class GameDetailView {
         profileChoice.setText(activeProfile == null ? "" : activity.getString(R.string.settings_joined,
                 activity.getString(R.string.profiles_subtitle), activeProfile));
         renderQuitOnLeave(m, computer);
+        renderCopyLink(m, computer);
 
         if (activity.focusPending && play.isEnabled() && !play.isInTouchMode()) {
             activity.focusPending = false;
             play.requestFocus();
         }
+    }
+
+    /** Copy link, on the pages that have the row (a TV's has none). */
+    private void renderCopyLink(GameDetailModel m, ComputerDetails computer) {
+        View row = activity.findViewById(R.id.detail_copy_link);
+        if (row == null) return;
+        boolean offered = (m.source != null || activity.classicListCache)
+                && com.limelight.utils.PlayLinks.offered(activity, computer);
+        row.setVisibility(offered ? View.VISIBLE : View.GONE);
+        activity.findViewById(R.id.detail_copy_link_divider).setVisibility(offered ? View.VISIBLE : View.GONE);
+        row.setOnClickListener(offered ? v -> {
+            if (m.source == null && !activity.stableId.isEmpty()) {
+                com.limelight.utils.PlayLinks.copy(activity, computer, activity.stableId, m.title);
+            } else {
+                com.limelight.utils.PlayLinks.copy(activity, computer, m.source, m.appId, m.title);
+            }
+        } : null);
     }
 
     /** Opens the profile chooser; a choice is the active profile, and the values above follow it. */
@@ -591,7 +609,7 @@ final class GameDetailView {
 
     /** The game's facts under the host line, from a record kept on disk or a lookup that runs in the background. */
     private void renderFacts(GameDetailModel m) {
-        if (factsView == null || !GameInfo.factsWanted(activity)) return;
+        if (factsView == null || activity.quiet() || !GameInfo.factsWanted(activity)) return;
         GameInfo.Game game = new GameInfo.Game(m.title, m.source == null ? null : m.source.gameId,
                 m.source == null ? null : m.source.storeSource, m.source == null ? null : m.source.storeId);
         String id = game.name + "\n" + game.gameId + "\n" + game.storeSource + "\n" + game.storeId;

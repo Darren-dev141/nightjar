@@ -38,6 +38,7 @@ mod network_test;
 mod open_play;
 mod page_hosts;
 mod pin_clock;
+mod play_link;
 mod power;
 mod self_update;
 mod startup;
@@ -185,6 +186,8 @@ struct App {
     kept: StreamKept,
     /// A pairing link from the system, until the launcher can ask about it.
     links: Arc<link_channel::Inbox>,
+    /// The page a link to a game opened, while that still means something (`play_link`).
+    link_page: Option<play_link::LinkPage>,
     /// What `nightjar json` asks this window.
     control: control_channel::Desk,
     #[cfg(feature = "demo-library")]
@@ -971,6 +974,7 @@ fn init_app_inner(
         pin_ui::PinLock::open(store.dir())
     });
     launcher.game_shortcuts = game_shortcut::offered();
+    launcher.play_links = play_link::offered();
     launcher.favourites = store.favourites();
     launcher.hidden_games = store.hidden_games();
     launcher.system_languages = sdl::preferred_languages();
@@ -1267,6 +1271,7 @@ fn init_app_inner(
         failed_launch: None,
         kept: Default::default(),
         links,
+        link_page: None,
         control,
         #[cfg(feature = "demo-library")]
         demo: demo_driver::start(waker.clone()),

@@ -26,6 +26,7 @@ This page lists every feature with a link to its guide. Features available on on
 - **Join co-op.** Take a free player slot in a PC's split-screen co-op session, or return to your own seat. Needs a host with co-op sessions (Rubylight 3.0). [Join co-op](console.md#join-co-op)
 - **Artwork and game info.** With your own keys: covers from SteamGridDB for games without one, and genres, themes and time to beat from IGDB, with Genre and Length filters in All games, for any host. [Artwork and game info](console.md#artwork-and-game-info)
 - **Game shortcuts.** **Create shortcut** on a game's page puts it on the Windows desktop or in the Linux app menu; Android pins games to the home screen.
+- **A link to a game.** **Copy link** on a game's page opens that page from a note, an NFC tag or another app, and becomes a Home Screen icon on an iPhone through Apple's Shortcuts app. **Play** stays your own press ([links to a game](FRONTENDS.md#links-to-a-game)).
 - **Launcher integration.** Games start from the Android TV home screen, Beacon, ES-DE, Daijisho, Pegasus and home-screen shortcuts on Android ([launcher integrations](FRONTENDS.md)), and from `nightjar --host … --app …` on Windows and Linux.
 - **Games on your Android home screen.** **Create shortcut** pins a game (Android 8 and later), **Add to home screen** in a PC's settings pins its library, and the **Nightjar PC** widget wakes a PC, opens its library or launches. Phones and tablets. [Shortcuts](controls.md#shortcuts)
 

@@ -365,6 +365,7 @@
 
                 <data android:scheme="rubylight" android:host="pair" />
                 <data android:scheme="rubylight" android:host="invite" />
+                <data android:scheme="rubylight" android:host="play" />
             </intent-filter>
         </activity>
         <!-- excludeFromRecents on the stream activities is a deliberate, still-open decision:

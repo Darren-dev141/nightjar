@@ -188,6 +188,36 @@ impl Launcher {
                 },
             });
         }
+        if self.play_links
+            && host.paired()
+            && let Some(chosen) = open_game_of(
+                host,
+                GameTarget::Library {
+                    app: game.app_id,
+                    favourite: false,
+                },
+                &self.favourites,
+            )
+        {
+            let note = if cfg!(target_os = "ios") {
+                tr(
+                    "Opens this game’s page in Nightjar. For an icon on the Home Screen, paste it into Open URLs in the Shortcuts app and choose Add to Home Screen.",
+                )
+            } else {
+                tr(
+                    "Opens this game’s page in Nightjar, from a note or another app. One press on Play then starts it.",
+                )
+            };
+            rows.push(ArtRow {
+                key: "copy-link".into(),
+                label: tr("Copy link").to_owned(),
+                sub: Some((note.to_owned(), *ON_SURFACE_VARIANT)),
+                said: None,
+                wrap: true,
+                enabled: true,
+                act: RowAct::CopyLink(chosen),
+            });
+        }
         if self.game_shortcuts
             && host.paired()
             && !host.record.unique_id.is_empty()
@@ -533,6 +563,7 @@ impl Launcher {
                         host: host.id,
                         app: app.clone(),
                     }),
+                    RowAct::CopyLink(game) => commands.push(Command::CopyPlayLink(game.clone())),
                     RowAct::Shortcut(app) => commands.push(Command::CreateShortcut {
                         host: host.id,
                         app: app.clone(),

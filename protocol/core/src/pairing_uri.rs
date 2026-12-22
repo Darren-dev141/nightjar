@@ -134,14 +134,7 @@ impl PairingUri {
         let query = uri
             .strip_prefix(PREFIX)
             .or_else(|| uri.strip_prefix(SHELL_PREFIX))?;
-        let mut pairs: Vec<(&str, String)> = Vec::new();
-        for part in query.split('&') {
-            let (key, value) = part.split_once('=')?;
-            if pairs.iter().any(|(seen, _)| *seen == key) {
-                return None;
-            }
-            pairs.push((key, decode(value)?));
-        }
+        let pairs = query_pairs(query)?;
         let take = |key: &str| {
             pairs
                 .iter()
@@ -256,6 +249,20 @@ fn hidden_char(c: char) -> bool {
             | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}'
             | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
             | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// A link's keys with their decoded values. None for a part without `=`, a repeated key, a bad
+/// escape or text that is not UTF-8.
+pub(crate) fn query_pairs(query: &str) -> Option<Vec<(&str, String)>> {
+    let mut pairs: Vec<(&str, String)> = Vec::new();
+    for part in query.split('&') {
+        let (key, value) = part.split_once('=')?;
+        if pairs.iter().any(|(seen, _)| *seen == key) {
+            return None;
+        }
+        pairs.push((key, decode(value)?));
+    }
+    Some(pairs)
 }
 
 /// Percent-encodes everything but RFC 3986's unreserved characters.

@@ -18,6 +18,8 @@ pub enum Command {
     OpenOnStart(Option<crate::config::OpenGame>),
     /// "Start Nightjar when I sign in".
     SetSignIn(bool),
+    /// Copy a link that opens this game's page.
+    CopyPlayLink(crate::config::OpenGame),
     /// Put a shortcut that starts this game on the desktop or in the app menu.
     CreateShortcut {
         host: u64,
