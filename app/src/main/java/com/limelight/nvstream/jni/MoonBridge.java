@@ -1109,9 +1109,12 @@ public class MoonBridge implements MoonBridgeConstants {
         return NightjarJni.isAvailable() ? NightjarJni.sendMicrophonePcm(pcm, samples) : -1;
     }
 
-    /** Also says what a game slower than the stream needs with this frame pacing (Rust's slower_games). */
-    public static boolean sendHostTimingRequest(boolean enabled, int framePacing) {
-        return NightjarJni.isAvailable() && NightjarJni.sendHostTimingRequest(enabled, framePacing);
+    /**
+     * Also says what a game slower than the stream needs with this frame pacing (Rust's slower_games). keepsRhythm: this
+     * device evens such a game out itself.
+     */
+    public static boolean sendHostTimingRequest(boolean enabled, int framePacing, boolean keepsRhythm) {
+        return NightjarJni.isAvailable() && NightjarJni.sendHostTimingRequest(enabled, framePacing, keepsRhythm);
     }
 
     public static boolean sendLinkNoticeRequest(boolean enabled) {

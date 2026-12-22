@@ -85,6 +85,11 @@ final class MediaCodecVsyncPacer {
      * for as the time shown.
      */
     static final long BEAT_HANDOFF_NS = 1_700_000;
+    /**
+     * The rule is for screens up to about 60 Hz. At 120 Hz that hand-over is not enough: of the pictures handed over 12
+     * to 13 ms before their refresh, where Android names 10.3 ms, 119 of 287 came one later, and the rule showed no gain.
+     */
+    static final long BEAT_MIN_REFRESH_NS = 16_000_000;
     /** Whether the game's own rhythm ({@link SourceBeat}) was asked for the last picture. Decoder thread. */
     private boolean beatAsked;
     private boolean beatLogged;
@@ -343,6 +348,22 @@ final class MediaCodecVsyncPacer {
     }
 
     /**
+     * Whether this stream and screen let the app keep a slower game's rhythm by itself ({@link #beatDisplayNs}). Not with
+     * Lowest latency: there no device has shown yet that it is worth the wait. Any thread, without a lock.
+     */
+    private boolean beatFits() {
+        return r.sourceBeatEnabled && r.outputVsyncAvailable && r.vsyncIntervalNs >= BEAT_MIN_REFRESH_NS &&
+                r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY &&
+                !r.prefs.vrr && !adaptiveInUse() && !r.hostFrameTimes && r.upscaler == null &&
+                r.vulkanRenderer == null && !streamExceedsDisplayRefresh() && AvSyncOffset.appliedOffsetMs() == 0;
+    }
+
+    /** Whether it does so for now; otherwise the PC evens such a game out. Any thread. */
+    boolean keepsSlowerGamesRhythm() {
+        return beatFits() && r.sourceBeat.keeps();
+    }
+
+    /**
      * A game that runs steadily below the screen's rate, 30 fps on 60 Hz for one: the time to release this picture with
      * so that it stays as long as the game meant it to ({@link SourceBeat}), or 0 where the pacing mode's own rule
      * applies. Asked once for every picture, before that rule. Decoder thread.
@@ -351,18 +372,14 @@ final class MediaCodecVsyncPacer {
         long vsyncNs, intervalNs, leadNs;
         boolean grid;
         synchronized (r.vsyncMonitor) {
-            // Not with Lowest latency: there no device has shown yet that it is worth the wait.
-            grid = r.sourceBeatEnabled && r.outputVsyncAvailable && r.vsyncTimeNs > 0 && r.vsyncIntervalNs > 0 &&
-                    r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY &&
-                    !r.prefs.vrr && !adaptiveInUse() && !r.hostFrameTimes && r.upscaler == null &&
-                    r.vulkanRenderer == null;
+            grid = beatFits() && r.vsyncTimeNs > 0;
             vsyncNs = r.vsyncTimeNs;
             intervalNs = r.vsyncIntervalNs;
             leadNs = r.vsyncPresentationDeadlineNs + BEAT_HANDOFF_NS;
         }
         int fpsMilliHz = r.streamFrameRateMilliHz;
         long hostUs = grid ? r.hostFrameClock.hostUsFor(ptsUs) : -1;
-        if (hostUs < 0 || fpsMilliHz < 1000 || fpsMilliHz > 1_000_000 || AvSyncOffset.appliedOffsetMs() != 0) {
+        if (hostUs < 0 || fpsMilliHz < 1000 || fpsMilliHz > 1_000_000) {
             if (beatAsked) r.sourceBeat.reset();
             beatAsked = false;
             return 0;

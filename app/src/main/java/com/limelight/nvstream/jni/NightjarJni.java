@@ -309,7 +309,7 @@ public final class NightjarJni {
 
     public static native boolean requestReconfigure(int width, int height, int fpsMillihz);
 
-    public static native boolean sendHostTimingRequest(boolean enabled, int framePacing);
+    public static native boolean sendHostTimingRequest(boolean enabled, int framePacing, boolean keepsRhythm);
 
     public static native boolean sendLinkNoticeRequest(boolean enabled);
 

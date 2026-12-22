@@ -40,6 +40,14 @@ final class SourceBeat implements AutoCloseable {
         return true;
     }
 
+    /**
+     * Whether this device goes on evening out the stream's slower games by itself, or leaves them to the PC, which then
+     * fills them up with repeated pictures ({@code nightjar_policy::slower_games::OwnRhythm}). Any thread.
+     */
+    boolean keeps() {
+        return NightjarPolicyJni.sourceBeatOp(3, handle) == 1;
+    }
+
     /** Forgets the rhythm, for a new decoder or where it does not apply. */
     void reset() {
         NightjarPolicyJni.sourceBeatOp(0, handle);

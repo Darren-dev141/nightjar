@@ -90,6 +90,7 @@ final class GameAdaptation {
                 game.messages.alert(R.string.stream_device_hot, Toast.LENGTH_LONG);
             }
             game.decoderRenderer.setStreamBitrateKbps(game.currentBitrate == 0 ? game.prefConfig.bitrate : game.currentBitrate);
+            game.streamConnection.tellSlowerGames();
             if (game.foreground && !game.hostActionInProgress) {
                 // A hanging decoder holds the locks this sample reads for seconds: never on the main thread.
                 MediaCodecDecoderRenderer renderer = game.decoderRenderer;
