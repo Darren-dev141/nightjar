@@ -10,6 +10,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 
+import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.nativeapi.ConsoleSnapshot;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
@@ -24,6 +25,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -132,6 +134,25 @@ public class HeroArtLoaderTest {
         assertEquals("second call retries and succeeds", 2, calls.get());
         assertEquals(1, received.size());
         assertNotNull(received.get(0));
+    }
+
+    @Test
+    public void removingAPcDeletesItsWideArtwork() {
+        HeroArtLoader loader = new HeroArtLoader(context, "test-uid");
+        byte[] png = pngBytes(64, 36);
+        loader.setTestHooks(Runnable::run, (h, a) -> png);
+        List<Bitmap> received = new ArrayList<>();
+        // Each new version of a game's artwork is a file of its own.
+        for (int version = 0; version < 3; version++) {
+            loader.load(host(), new NvApp("Cyberpunk 2077", 42, false),
+                    source("/api/native/v1/hero/removed-" + version), received::add);
+        }
+        assertEquals(3, received.size());
+        File dir = new File(new File(context.getCacheDir(), "heroart"), host().uuid);
+        assertTrue("one file for each version", dir.list().length >= 3);
+
+        new DiskAssetLoader(context).deleteAssetsForComputer(host().uuid);
+        assertFalse("nothing of a removed PC stays in the cache", dir.exists());
     }
 
     @Test
