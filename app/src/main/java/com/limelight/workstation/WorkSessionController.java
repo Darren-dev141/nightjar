@@ -1505,7 +1505,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (!state.grants().terminal) {
             NativeApiException denied = new NativeApiException(
                     NativeApiException.Kind.INVALID_ARGUMENT,
-                    "The terminal grant is required for the integrated terminal.");
+                    "“Integrated terminal” must be on for this device to use the terminal.");
             host.onWorkError("terminal", denied);
             return;
         }
