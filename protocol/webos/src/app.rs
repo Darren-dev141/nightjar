@@ -10,6 +10,7 @@
 //! - [`session`]: active stream controls, Control Center actions, host audio/guests, and shortcuts.
 //! - [`events`]: worker event pump, screensaver policy, launch curtain tracking, and stream stats.
 //! - [`overlay`]: stream HUD, launch curtain, and Control Center overlay UI.
+//! - [`tips`]: what a stream leaves for the stream tips, and Home's card.
 //! - [`render`]: main-loop sleep scheduling, egui frame dispatch, and cover texture LRU eviction.
 
 use std::collections::{BTreeSet, HashMap};
@@ -44,6 +45,7 @@ mod render;
 mod session;
 #[cfg(test)]
 mod tests;
+mod tips;
 
 use input::StreamInputMode;
 pub(crate) use input::background_after;
@@ -230,6 +232,8 @@ pub struct App<'a> {
     next_session_id: u64,
     connecting: Option<Connecting>,
     failed: Option<LaunchSpec>,
+    /// When Home looks for its stream tip again (`tip_step`).
+    tip_due: tips::Due,
     /// A launch waiting on `Dialog::ConfirmReplace` before replacing another running game.
     pending_replace: Option<LaunchSpec>,
     running: Option<Running>,
@@ -343,6 +347,7 @@ impl<'a> App<'a> {
             next_session_id: 0,
             connecting: None,
             failed: None,
+            tip_due: tips::Due::default(),
             pending_replace: None,
             running: None,
             running_launch: None,

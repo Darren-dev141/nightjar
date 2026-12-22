@@ -286,7 +286,9 @@ impl<'a> App<'a> {
                 self.save_settings();
                 self.pads.configure(&self.launcher.settings);
                 self.pads_view = self.pads.view();
+                self.tip_due.now = true;
             }
+            Command::Tip(action) => self.tip_action(action),
             Command::ControllerSettings => {
                 self.command(Command::SaveSettings);
                 self.launcher.open(Screen::Controllers);
@@ -491,6 +493,7 @@ impl<'a> App<'a> {
                 if let Some(h) = self.model.get_mut(host) {
                     h.record.settings = (!overrides.is_empty()).then(|| overrides.clone());
                 }
+                self.tip_due.now = true;
             }
             Command::SaveAppSettings(host) => {
                 if let (Some(h), Some(app)) =
@@ -520,6 +523,11 @@ impl<'a> App<'a> {
             }
             _ => {}
         }
+        self.save_records();
+    }
+
+    /// Writes the PCs' records, which the engine's host manager then reads again.
+    pub(super) fn save_records(&mut self) {
         let records: Vec<_> = self.model.list.iter().map(|h| h.record.clone()).collect();
         let saved = self
             .hosts

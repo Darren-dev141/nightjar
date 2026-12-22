@@ -60,6 +60,8 @@ pub(super) struct Overlay {
     pub(super) shortcut_held: Option<(Vec<u16>, Instant)>,
     /// What the stream measured once a second, for the Stream Doctor.
     pub(super) health: nightjar_policy::health::StreamHealth,
+    /// The same ticks over the whole stream, for the stream tips on Home.
+    pub(super) tips: nightjar_policy::advice::Meter,
     pub(super) started: Instant,
     /// Consecutive 1-second ticks after startup grace where the TV decoder fell behind.
     pub(super) decoder_behind_ticks: u8,
@@ -104,6 +106,7 @@ impl Default for Overlay {
             bitrate_busy: false,
             shortcut_held: None,
             health: nightjar_policy::health::StreamHealth::default(),
+            tips: nightjar_policy::advice::Meter::default(),
             started: Instant::now(),
             decoder_behind_ticks: 0,
             decoder_behind_warned: false,
