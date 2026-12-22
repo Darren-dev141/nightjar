@@ -36,7 +36,7 @@
     <string name="pair_fail">Le PC a mis fin à l’association, par exemple parce que le code PIN n’a pas été saisi à temps. Relancez l’association et saisissez le nouveau code PIN sur le PC.</string>
     <string name="pair_already_in_progress">Une autre demande d’association est en attente. Terminez-la sur le PC ou attendez qu’elle expire, puis réessayez.</string>
     <string name="wol_pc_online">Le PC est en ligne</string>
-    <string name="wol_no_mac">Connectez-vous d’abord pendant que le PC est allumé.\nVoir Configurer Wake-on-LAN dans le menu du PC.</string>
+    <string name="wol_no_mac">Nightjar ne peut pas encore réveiller ce PC. Allumez-le vous-même et laissez Nightjar s’y connecter une fois. Ensuite, Nightjar pourra essayer de le réveiller.</string>
     <string name="wol_waking_pc">Réveil du PC…</string>
     <string name="wol_fail">Échec de l’envoi des paquets Wake-on-LAN</string>
     <string name="unpair_success">Dissocié</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">PC ajouté</string>
     <string name="addpc_unknown_host">PC introuvable. Vérifiez l’adresse.</string>
     <string name="addpc_enter_ip">Saisissez une adresse IP ou un nom de PC</string>
-    <string name="addpc_wrong_sitelocal">Pour le streaming via Internet, utilisez l’adresse IP publique de votre routeur.</string>
+    <string name="addpc_wrong_sitelocal">Cette adresse appartient à un autre réseau domestique. Connectez cet appareil au réseau du PC, ou utilisez un VPN ou l’adresse publique du routeur.</string>
     <string name="title_resolution_list">Résolution</string>
     <string name="summary_resolution_list">Résolution vidéo envoyée par le PC. Une résolution plus élevée est plus nette mais exige plus de bande passante et de puissance de décodage.</string>
     <string name="title_fps_list">Fréquence d’images</string>
@@ -1118,4 +1118,5 @@
     <string name="low_latency_release_immediate">Immédiat</string>
     <string name="tag_unused_fast_vsync_rate">Nécessite des fréquences de flux et d\'écran identiques</string>
     <string name="stream_ended_by_pc_error">Le PC a arrêté le stream avec une erreur (%1$s). Vérifiez l’écran du PC et son application de streaming, puis reconnectez-vous.</string>
+    <string name="library_unpaired">%1$s ne reconnaît plus cet appareil. Associez-le à nouveau pour voir ses jeux.</string>
 </resources>

@@ -36,7 +36,7 @@
     <string name="pair_fail">O PC encerrou o pareamento, por exemplo porque o PIN não foi inserido a tempo. Inicie o pareamento de novo e insira o novo PIN no PC.</string>
     <string name="pair_already_in_progress">Há outra solicitação de pareamento pendente. Conclua o pareamento no PC ou aguarde a solicitação expirar e tente novamente.</string>
     <string name="wol_pc_online">O PC está on-line</string>
-    <string name="wol_no_mac">Conecte-se primeiro com o PC ligado.\nVeja Configurar Wake-on-LAN no menu do PC.</string>
+    <string name="wol_no_mac">O Nightjar ainda não consegue despertar este PC. Ligue-o você mesmo e deixe o Nightjar se conectar uma vez. Depois disso, o Nightjar pode tentar despertá-lo.</string>
     <string name="wol_waking_pc">Despertando o PC…</string>
     <string name="wol_fail">Falha ao enviar pacotes Wake-on-LAN</string>
     <string name="unpair_success">Despareado com sucesso</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">PC adicionado</string>
     <string name="addpc_unknown_host">PC não encontrado. Verifique o endereço.</string>
     <string name="addpc_enter_ip">Insira um endereço IP ou nome do PC</string>
-    <string name="addpc_wrong_sitelocal">Para transmitir pela internet, use o endereço IP público do seu roteador.</string>
+    <string name="addpc_wrong_sitelocal">Este endereço pertence a outra rede doméstica. Conecte este dispositivo à rede do PC ou use uma VPN ou o endereço público do roteador.</string>
     <string name="title_resolution_list">Resolução</string>
     <string name="summary_resolution_list">Resolução de vídeo enviada pelo PC. Valores maiores ficam mais nítidos, mas exigem mais largura de banda e poder de decodificação.</string>
     <string name="title_fps_list">Taxa de quadros</string>
@@ -1118,4 +1118,5 @@
     <string name="low_latency_release_immediate">Imediato</string>
     <string name="tag_unused_fast_vsync_rate">Requer taxa igual no stream e na tela</string>
     <string name="stream_ended_by_pc_error">O PC encerrou a transmissão com um erro (%1$s). Confira a tela do PC e o app de transmissão dele e conecte-se novamente.</string>
+    <string name="library_unpaired">%1$s não reconhece mais este dispositivo. Pareie novamente para ver os jogos.</string>
 </resources>

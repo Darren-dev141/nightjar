@@ -36,7 +36,7 @@
     <string name="pair_fail">Il PC ha interrotto l’accoppiamento, ad esempio perché il PIN non è stato inserito in tempo. Avvia di nuovo l’accoppiamento e inserisci il nuovo PIN sul PC.</string>
     <string name="pair_already_in_progress">C’è un’altra richiesta di abbinamento in sospeso. Completala sul PC o attendi che scada, poi riprova.</string>
     <string name="wol_pc_online">Il PC è online</string>
-    <string name="wol_no_mac">Prima connettiti mentre il PC è acceso.\nVedi Configura Wake-on-LAN nel menu del PC.</string>
+    <string name="wol_no_mac">Nightjar non può ancora riattivare questo PC. Accendilo tu e lascia che Nightjar si connetta una volta. Dopo, Nightjar potrà provare a riattivarlo.</string>
     <string name="wol_waking_pc">Riattivazione del PC…</string>
     <string name="wol_fail">Invio dei pacchetti Wake-on-LAN non riuscito</string>
     <string name="unpair_success">Disaccoppiato</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">PC aggiunto</string>
     <string name="addpc_unknown_host">PC non trovato. Controlla l’indirizzo.</string>
     <string name="addpc_enter_ip">Inserisci un indirizzo IP o il nome del PC</string>
-    <string name="addpc_wrong_sitelocal">Per lo streaming via Internet, usa l’indirizzo IP pubblico del router.</string>
+    <string name="addpc_wrong_sitelocal">Questo indirizzo appartiene a un’altra rete di casa. Collega questo dispositivo alla rete del PC, oppure usa una VPN o l’indirizzo pubblico del router.</string>
     <string name="title_resolution_list">Risoluzione</string>
     <string name="summary_resolution_list">Risoluzione video inviata dal PC. Valori più alti offrono maggiore nitidezza ma richiedono più banda e potenza di decodifica.</string>
     <string name="title_fps_list">Frame rate</string>
@@ -1118,4 +1118,5 @@
     <string name="low_latency_release_immediate">Immediato</string>
     <string name="tag_unused_fast_vsync_rate">Richiede FPS dello stream e schermo uguali</string>
     <string name="stream_ended_by_pc_error">Il PC ha terminato lo stream con un errore (%1$s). Controlla lo schermo del PC e la sua app di streaming, poi riconnettiti.</string>
+    <string name="library_unpaired">%1$s non riconosce più questo dispositivo. Associalo di nuovo per vedere i giochi.</string>
 </resources>

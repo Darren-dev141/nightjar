@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="host_update_available">Доступно обновление Rubylight %1$s</string>
-    <string name="host_update_stream_notice">Доступен Rubylight %1$s. Обновите его на вкладке обслуживания в Rubylight.</string>
+    <string name="host_update_stream_notice">Доступен Rubylight %1$s. Обновите его в веб-интерфейсе ПК, в разделе «Settings».</string>
     <string name="update_stream_notice">Доступен Nightjar %1$s. Откройте настройки Nightjar для обновления.</string>
     <string name="title_check_updates">Автоматически проверять обновления</string>
     <string name="summary_check_updates">Автоматически проверять обновления при запуске без самостоятельной установки.</string>

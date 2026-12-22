@@ -36,7 +36,7 @@
     <string name="pair_fail">PC đã kết thúc ghép đôi, ví dụ vì mã PIN không được nhập kịp lúc. Hãy bắt đầu ghép đôi lại và nhập mã PIN mới trên PC.</string>
     <string name="pair_already_in_progress">Đang có một yêu cầu ghép nối khác. Hãy hoàn tất trên PC hoặc chờ yêu cầu hết hạn rồi thử lại.</string>
     <string name="wol_pc_online">Máy tính đang trực tuyến</string>
-    <string name="wol_no_mac">Hãy kết nối khi PC đang thức trước.\nXem Thiết lập Wake-on-LAN trong menu PC.</string>
+    <string name="wol_no_mac">Nightjar chưa thể đánh thức PC này. Hãy tự bật PC và để Nightjar kết nối một lần. Sau đó Nightjar có thể thử đánh thức PC.</string>
     <string name="wol_waking_pc">Đang đánh thức PC…</string>
     <string name="wol_fail">Không thể gửi gói Wake-on-LAN</string>
     <string name="unpair_success">Hủy ghép đôi thành công</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">Đã thêm PC</string>
     <string name="addpc_unknown_host">Không tìm thấy PC. Hãy kiểm tra địa chỉ.</string>
     <string name="addpc_enter_ip">Nhập địa chỉ IP hoặc tên PC</string>
-    <string name="addpc_wrong_sitelocal">Để stream qua Internet, hãy dùng địa chỉ IP công khai của router.</string>
+    <string name="addpc_wrong_sitelocal">Địa chỉ này thuộc một mạng gia đình khác. Hãy kết nối thiết bị này vào mạng của PC, hoặc dùng VPN hay địa chỉ công khai của router.</string>
     <string name="title_resolution_list">Độ phân giải</string>
     <string name="summary_resolution_list">Độ phân giải video gửi từ PC. Cao hơn sẽ sắc nét hơn nhưng cần nhiều băng thông và sức giải mã hơn.</string>
     <string name="title_fps_list">Tốc độ khung hình</string>
@@ -1116,4 +1116,5 @@
     <string name="low_latency_release_immediate">Xuất ngay</string>
     <string name="tag_unused_fast_vsync_rate">Cần FPS luồng khớp tần số màn hình</string>
     <string name="stream_ended_by_pc_error">PC đã kết thúc stream do lỗi (%1$s). Hãy kiểm tra màn hình PC và ứng dụng stream của PC rồi kết nối lại.</string>
+    <string name="library_unpaired">%1$s không còn nhận ra thiết bị này. Hãy ghép đôi lại để xem trò chơi.</string>
 </resources>

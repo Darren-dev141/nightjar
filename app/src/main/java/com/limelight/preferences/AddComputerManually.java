@@ -72,17 +72,21 @@ public class AddComputerManually extends NightjarActivity {
     private volatile String spinnerMessage;
     private boolean managerServiceBound;
     private boolean foreground;
+    /** A PC that answered while this screen was in the background, to go on with once it is back. */
+    private ComputerDetails addedInBackground;
     // Opened to pair a link the user confirmed in PairLinkActivity: the link stays in memory, and this mark in the
     // intent also tells a screen back from Recents that it leaves to the PC list.
     static final String EXTRA_FROM_LINK = "com.limelight.preferences.FROM_LINK";
     /** Opens the camera at once: the + on the PCs page offers it. */
     public static final String EXTRA_SCAN = "com.limelight.preferences.SCAN_PAIRING_CODE";
     private boolean openedFromLink;
-    // Pairs a PC added from a QR pairing link. A typed address only adds it.
+    // Pairs the PC that was just added, from a typed address or a QR pairing link.
     private final HostActions hostActions = new HostActions(this, new HostActions.Callbacks() {
         @Override public ComputerManagerService.ComputerManagerBinder binder() { return managerBinder; }
         @Override public boolean isForeground() { return foreground; }
         @Override public void onPaired(ComputerDetails computer) { finish(); }
+        // The PC is added already: its card offers Pair again.
+        @Override public void onPairingCancelled() { finish(); }
         @Override public void onRemoved(ComputerDetails computer) { }
         @Override public void onRenamed(ComputerDetails computer) { }
         @Override public void onWakeSent(ComputerDetails computer) { }
@@ -412,12 +416,10 @@ public class AddComputerManually extends NightjarActivity {
         }
         else if (!success) {
             String dialogText;
-            if (portTestResult != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTestResult != 0)  {
-                dialogText = getResources().getString(R.string.nettest_text_blocked);
-            }
-            else {
-                dialogText = getResources().getString(R.string.addpc_fail);
-            }
+            // A blocked test is one more thing to check: on a home network it says nothing about the PC.
+            boolean blocked = portTestResult != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTestResult != 0;
+            dialogText = getResources().getString(R.string.addpc_fail)
+                    + (blocked ? "\n\n" + getResources().getString(R.string.nettest_text_blocked) : "");
             forAttempt(attempt, () -> Dialog.displayDialog(this, getResources().getString(R.string.conn_error_title), dialogText, false));
         }
         else if (link != null) {
@@ -428,19 +430,26 @@ public class AddComputerManually extends NightjarActivity {
             forAttempt(attempt, () -> hostActions.pairWithLink(computer, pairingLink));
         }
         else {
-            forAttempt(attempt, new Runnable() {
-                @Override
-                public void run() {
-                Toast.makeText(AddComputerManually.this, getResources().getString(R.string.addpc_success), Toast.LENGTH_LONG).show();
-
-                if (!isFinishing()) {
-                    // Close the activity
-                    AddComputerManually.this.finish();
-                }
-                }
-            });
+            ComputerDetails stored = binder.getComputer(details.uuid);
+            forAttempt(attempt, () -> addedByAddress(stored != null ? stored : details));
         }
 
+    }
+
+    /** A PC added by its address is paired right away; one that is paired already only closes the form. */
+    @androidx.annotation.VisibleForTesting
+    void addedByAddress(ComputerDetails computer) {
+        if (!foreground) {
+            // The PC would ask for a PIN nobody sees.
+            addedInBackground = computer;
+            return;
+        }
+        if (computer.pairState == com.limelight.nvstream.http.PairingManager.PairState.PAIRED) {
+            Toast.makeText(this, R.string.addpc_success, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        hostActions.pair(computer);
     }
 
     private void startAddThread() {
@@ -512,6 +521,9 @@ public class AddComputerManually extends NightjarActivity {
             SpinnerDialog.displayDialog(this, spinnerTitle, spinnerMessage, () -> cancelAdd(attempt));
         }
         hostActions.deliverPendingResult();
+        ComputerDetails added = addedInBackground;
+        addedInBackground = null;
+        if (added != null) addedByAddress(added);
         // A screen an earlier link left open comes back rather than being created again, so this is not in onCreate.
         String confirmed = openedFromLink ? LinkGate.takeConfirmed() : null;
         if (confirmed != null) {

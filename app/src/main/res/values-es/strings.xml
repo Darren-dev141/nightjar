@@ -36,7 +36,7 @@
     <string name="pair_fail">El PC terminó la vinculación, por ejemplo porque el PIN no se introdujo a tiempo. Vuelve a iniciar la vinculación e introduce el nuevo PIN en el PC.</string>
     <string name="pair_already_in_progress">Hay otra solicitud de vinculación pendiente. Complétala en el PC o espera a que caduque y vuelve a intentarlo.</string>
     <string name="wol_pc_online">El PC está en línea</string>
-    <string name="wol_no_mac">Conéctate primero mientras el PC está activo.\nConsulta Configurar Wake-on-LAN en el menú del PC.</string>
+    <string name="wol_no_mac">Nightjar aún no puede activar este PC. Enciéndelo tú y deja que Nightjar se conecte a él una vez. Después, Nightjar podrá intentar activarlo.</string>
     <string name="wol_waking_pc">Activando PC…</string>
     <string name="wol_fail">No se han podido enviar los paquetes Wake-on-LAN</string>
     <string name="unpair_success">Desvinculado correctamente</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">PC añadido</string>
     <string name="addpc_unknown_host">PC no encontrado. Comprueba la dirección.</string>
     <string name="addpc_enter_ip">Introduce una dirección IP o un nombre de PC</string>
-    <string name="addpc_wrong_sitelocal">Para transmitir por Internet, usa la dirección IP pública de tu router.</string>
+    <string name="addpc_wrong_sitelocal">Esta dirección pertenece a otra red doméstica. Conecta este dispositivo a la red del PC, o usa una VPN o la dirección pública del router.</string>
     <string name="title_resolution_list">Resolución</string>
     <string name="summary_resolution_list">Resolución de vídeo enviada por el PC. Más alta se ve más nítida, pero exige más ancho de banda y potencia de decodificación.</string>
     <string name="title_fps_list">Velocidad de fotogramas</string>
@@ -1118,4 +1118,5 @@
     <string name="low_latency_release_immediate">Inmediato</string>
     <string name="tag_unused_fast_vsync_rate">Requiere la misma tasa en el stream y la pantalla</string>
     <string name="stream_ended_by_pc_error">El PC ha terminado la transmisión con un error (%1$s). Mira la pantalla del PC y su aplicación de transmisión y vuelve a conectarte.</string>
+    <string name="library_unpaired">%1$s ya no reconoce este dispositivo. Vuelve a vincularlo para ver sus juegos.</string>
 </resources>

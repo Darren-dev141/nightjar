@@ -55,7 +55,7 @@
 
     <!-- WOL messages -->
     <string name="wol_pc_online">Computer is online</string>
-    <string name="wol_no_mac">Connect while the PC is awake first.\nSee Wake-on-LAN setup in the PC menu.</string>
+    <string name="wol_no_mac">Nightjar can’t wake this PC yet. Turn it on yourself and let Nightjar connect to it once. After that, Nightjar can try to wake it.</string>
     <string name="wol_waking_pc">Waking PC…</string>
     <string name="wol_fail">Failed to send Wake-On-LAN packets</string>
     <string name="wol_disabled">Wake-on-LAN is turned off in Settings</string>
@@ -149,7 +149,7 @@
     <string name="addpc_success">PC added</string>
     <string name="addpc_unknown_host">PC not found. Check the address.</string>
     <string name="addpc_enter_ip">Enter an IP address or PC name</string>
-    <string name="addpc_wrong_sitelocal">For Internet streaming, use your router’s public IP address.</string>
+    <string name="addpc_wrong_sitelocal">This address belongs to a different home network. Connect this device to the PC’s network, or use a VPN or the router’s public address.</string>
 
     <!-- Preferences -->
     <string name="title_resolution_list">Resolution</string>
@@ -1173,4 +1173,5 @@
     <string name="low_latency_release_immediate">Immediate</string>
     <string name="tag_unused_fast_vsync_rate">Needs matching stream and display rate</string>
     <string name="stream_ended_by_pc_error">The PC ended the stream with an error (%1$s). Check the PC’s screen and its streaming app, then connect again.</string>
+    <string name="library_unpaired">%1$s no longer knows this device. Pair with it again to see its games.</string>
 </resources>

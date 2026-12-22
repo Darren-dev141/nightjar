@@ -36,7 +36,7 @@
     <string name="pair_fail">ПК прервал сопряжение, например потому что PIN-код не был введён вовремя. Начните сопряжение снова и введите новый PIN-код на ПК.</string>
     <string name="pair_already_in_progress">Другой запрос на сопряжение ожидает ответа. Завершите сопряжение на ПК или дождитесь истечения срока запроса и повторите попытку.</string>
     <string name="wol_pc_online">Компьютер в сети</string>
-    <string name="wol_no_mac">Сначала подключитесь, пока ПК не спит.\nСм. «Настройка Wake-on-LAN» в меню ПК.</string>
+    <string name="wol_no_mac">Nightjar пока не может разбудить этот ПК. Включите его сами и дайте Nightjar один раз подключиться. После этого Nightjar сможет попробовать его разбудить.</string>
     <string name="wol_waking_pc">ПК просыпается…</string>
     <string name="wol_fail">Не удалось отправить пакеты Wake-on-LAN</string>
     <string name="unpair_success">Сопряжение отменено</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">ПК добавлен</string>
     <string name="addpc_unknown_host">ПК не найден. Проверьте адрес.</string>
     <string name="addpc_enter_ip">Введите IP-адрес или имя ПК</string>
-    <string name="addpc_wrong_sitelocal">Для трансляции через интернет используйте публичный IP-адрес роутера.</string>
+    <string name="addpc_wrong_sitelocal">Этот адрес относится к другой домашней сети. Подключите это устройство к сети ПК или используйте VPN либо внешний адрес роутера.</string>
     <string name="title_resolution_list">Разрешение</string>
     <string name="summary_resolution_list">Разрешение видео, отправляемое с ПК. Выше — чётче картинка, но выше требования к каналу и декодированию.</string>
     <string name="title_fps_list">Частота кадров</string>
@@ -1122,4 +1122,5 @@
     <string name="low_latency_release_immediate">Немедленно</string>
     <string name="tag_unused_fast_vsync_rate">Требуется совпадение FPS и частоты экрана</string>
     <string name="stream_ended_by_pc_error">ПК завершил трансляцию с ошибкой (%1$s). Проверьте экран ПК и его приложение для трансляции, затем подключитесь снова.</string>
+    <string name="library_unpaired">%1$s больше не узнаёт это устройство. Создайте пару заново, чтобы увидеть игры.</string>
 </resources>

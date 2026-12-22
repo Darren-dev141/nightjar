@@ -36,7 +36,7 @@
     <string name="pair_fail">ПК перервав сполучення, наприклад тому, що PIN-код не було введено вчасно. Почніть сполучення знову й введіть новий PIN-код на ПК.</string>
     <string name="pair_already_in_progress">Інший запит на створення пари очікує на відповідь. Завершіть дію на ПК або зачекайте, доки мине термін дії запиту, і повторіть спробу.</string>
     <string name="wol_pc_online">Комп’ютер у мережі</string>
-    <string name="wol_no_mac">Спершу підключіться, поки ПК не спить.\nДив. «Налаштування Wake-on-LAN» у меню ПК.</string>
+    <string name="wol_no_mac">Nightjar поки не може розбудити цей ПК. Увімкніть його самостійно й дайте Nightjar один раз підключитися. Після цього Nightjar зможе спробувати його розбудити.</string>
     <string name="wol_waking_pc">ПК прокидається…</string>
     <string name="wol_fail">Не вдалося надіслати пакети Wake-on-LAN</string>
     <string name="unpair_success">Сполучення скасовано</string>
@@ -107,7 +107,7 @@
     <string name="addpc_success">ПК додано</string>
     <string name="addpc_unknown_host">ПК не знайдено. Перевірте адресу.</string>
     <string name="addpc_enter_ip">Введіть IP-адресу або ім’я ПК</string>
-    <string name="addpc_wrong_sitelocal">Для трансляції через інтернет використовуйте публічну IP-адресу роутера.</string>
+    <string name="addpc_wrong_sitelocal">Ця адреса належить до іншої домашньої мережі. Підключіть цей пристрій до мережі ПК або скористайтеся VPN чи зовнішньою адресою роутера.</string>
     <string name="title_resolution_list">Роздільна здатність</string>
     <string name="summary_resolution_list">Роздільність відео, яку надсилає ПК. Вища дає чіткішу картинку, але потребує більше каналу й потужності декодування.</string>
     <string name="title_fps_list">Частота кадрів</string>
@@ -1122,4 +1122,5 @@
     <string name="low_latency_release_immediate">Негайно</string>
     <string name="tag_unused_fast_vsync_rate">Потрібен збіг FPS потоку та частоти екрана</string>
     <string name="stream_ended_by_pc_error">ПК завершив трансляцію з помилкою (%1$s). Перевірте екран ПК і його застосунок для трансляції, потім підключіться знову.</string>
+    <string name="library_unpaired">%1$s більше не впізнає цей пристрій. Створіть пару знову, щоб побачити ігри.</string>
 </resources>
