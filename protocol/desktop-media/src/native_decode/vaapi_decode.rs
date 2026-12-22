@@ -1,10 +1,10 @@
 //! Native VA-API decode session for Linux (`docs/designs/30-native-desktop-decoders.md`
 //! Phase 4, the VA-API counterpart of the V4L2 session in `v4l2_decode`): a stateful
-//! libva session opened on a `/dev/dri/renderD*` node, H.264 and HEVC 8-bit 4:2:0 NV12
-//! only this wave. Access units are submitted one at a time (synchronously: begin
-//! picture, picture/IQ/slice parameter + slice data buffers, render, end picture) and
-//! the decoded surface is leased to the presenter, which exports it as a DMA-BUF
-//! through `crate::dmabuf`'s shared sync+export helper.
+//! libva session opened on a `/dev/dri/renderD*` node for H.264, HEVC and AV1 ([`av1`]),
+//! 8-bit 4:2:0 NV12. Pictures are submitted one at a time (begin picture, picture/IQ/slice
+//! parameter + slice data buffers, render, end picture) and the decoded surface is leased
+//! to the presenter, which imports it as FFmpeg's surfaces are: exported once per surface
+//! as a DMA-BUF (`crate::dmabuf::Export`).
 //!
 //! Hand-FFI exactly like `dmabuf::linux` loads libva for the FFmpeg path: `libva.so.2`
 //! is dlopen'ed at runtime through the existing `libloading` dependency — no link-time
@@ -17,19 +17,21 @@
 //! a Linux host with a VA-API render node.
 //!
 //! Session semantics the pipeline rung (`stream::pipeline::vaapi_direct`) relies on:
-//! decode is synchronous per access unit (no queue/FIFO attribution like V4L2's), a
-//! lease keeps its surface out of the pool until it drops, and the surface pool is
-//! sized for references, a decode target and display slack. The driver owns
-//! picture references through the picture-parameter buffers: every decode names the
+//! one access unit's pictures come back from their own calls (no queue/FIFO attribution
+//! like V4L2's), `OutputLease::finish` waits until one is decoded, a lease keeps its
+//! surface out of the pool until it drops, and the pool is sized for the references, the
+//! decode target and the pictures the caller says are held outside the decoder. The driver
+//! owns picture references through the picture-parameter buffers: every decode names the
 //! current DPB contents (our surface pool's occupied reference slots) and the active
-//! reference lists, in VA-API's stateless shape. `flush` destroys and recreates the
-//! VA context on the same surfaces (a same-size parameter change); a size change is
-//! the caller's rebuild (the session refuses it visibly at open only).
+//! reference lists, in VA-API's stateless shape. A picture that predicts from a reference
+//! the pool does not hold is refused as [`VaapiDecodeError::MissingReference`] before
+//! anything changes, never decoded from another picture. Changed [`VaSessionParams`] take a
+//! new session.
 //!
 //! Refusals are typed and visible, never silent: no libva/display, profile or VLD
 //! entrypoint missing, RT_FORMAT NV12 unsupported, surface memory not exportable as
-//! DRM-PRIME-2, picture over the config's max size, AV1 or 10-bit or interlaced or
-//! separate-colour-plane streams (this wave), HEVC entry-point subsets past the
+//! DRM-PRIME-2, picture over the config's max size, 10-bit or interlaced or
+//! separate-colour-plane streams, AV1 film grain, HEVC entry-point subsets past the
 //! driver subsets capacity, and weighted-prediction edge cases the pure builders
 //! document.
 #![cfg_attr(
@@ -43,9 +45,16 @@
 use std::fmt;
 
 use super::dpb::{Dpb, MAX_DPB_SLOTS, RefFrame};
-use super::hevc::{hevc_default_scaling_lists, long_term_lsb_lt, long_term_poc, long_term_used};
-use super::types::{Codec, CodecParams, HevcParams, HevcPictureInfo, PictureInfo, SliceKind};
-use super::v4l2_decode::capture_buffer_count;
+use super::hevc::{
+    active_references, hevc_default_scaling_lists, long_term_lsb_lt, long_term_poc, long_term_used,
+    needed_references,
+};
+use super::types::{
+    Av1SeqParams, Codec, CodecParams, HevcParams, HevcPictureInfo, HevcSliceHeader, PictureInfo,
+    SliceKind,
+};
+
+mod av1;
 
 // ---- VA constants (va/va.h unless noted; values verified against the headers) ----
 
@@ -61,6 +70,8 @@ pub const VA_PROFILE_H264_CONSTRAINED_BASELINE: i32 = 13;
 pub const VA_PROFILE_HEVC_MAIN: i32 = 17;
 /// `VAProfileHEVCMain10` (mapped for completeness; 10-bit refuses at open this wave).
 pub const VA_PROFILE_HEVC_MAIN10: i32 = 18;
+/// `VAProfileAV1Profile0`.
+pub const VA_PROFILE_AV1_PROFILE0: i32 = 32;
 /// `VAProfileH264High10`.
 pub const VA_PROFILE_H264_HIGH10: i32 = 36;
 /// `VAProfileH264High422`.
@@ -174,33 +185,7 @@ pub fn hevc_va_profile(profile_idc: u8) -> Option<i32> {
     })
 }
 
-/// Whether `profiles`/`entrypoints` (as queried from one node) offer a VLD decode of
-/// `codec` at all (any H.264 profile this rung opens, or HEVC Main). Pure so the probe
-/// decision tests on any host.
-pub fn probe_offers(profiles: &[i32], entrypoints: &[i32], codec: Codec) -> bool {
-    if !entrypoints.contains(&VA_ENTRYPOINT_VLD) {
-        return false;
-    }
-    let wanted: &[i32] = match codec {
-        Codec::H264 => &[
-            VA_PROFILE_H264_BASELINE,
-            VA_PROFILE_H264_MAIN,
-            VA_PROFILE_H264_HIGH,
-            VA_PROFILE_H264_CONSTRAINED_BASELINE,
-        ],
-        Codec::Hevc => &[VA_PROFILE_HEVC_MAIN],
-        Codec::Av1 => &[],
-    };
-    wanted.iter().any(|profile| profiles.contains(profile))
-}
-
-/// Output surface pool depth for a stream: its reference count plus display slack,
-/// clamped (the V4L2 capture-ring formula, shared).
-pub fn surface_pool_count(max_num_ref_frames: u32) -> u32 {
-    capture_buffer_count(max_num_ref_frames)
-}
-
-/// Why a VA-API session could not be probed/opened or a picture could not be decoded.
+/// Why a VA-API session could not be opened or a picture could not be decoded.
 /// Mirrors `V4l2DecodeError`'s shape: typed and visible, never a silent fallback.
 #[derive(Debug)]
 pub enum VaapiDecodeError {
@@ -217,6 +202,10 @@ pub enum VaapiDecodeError {
     /// access unit would overwrite one of them. The caller drops a lease (the presenter
     /// replaces the held picture) and the next access unit retries; counted, not hidden.
     PipelineFull,
+    /// The picture predicts from a picture the session does not hold (HEVC picture order
+    /// count, or AV1 reference slot): lost on the way, or from before the session opened.
+    /// Nothing changed; only a key frame or a picture built on held ones decodes.
+    MissingReference(i32),
     /// A size computation overflowed or a value does not fit the VA struct field.
     Overflow,
 }
@@ -226,8 +215,11 @@ impl fmt::Display for VaapiDecodeError {
         match self {
             Self::Unsupported(why) => write!(f, "unsupported: {why}"),
             Self::Va(status, op) => write!(f, "{op} failed (VAStatus {status:#x})"),
-            Self::BadParams(why) => write!(f, "session parameters refused: {why}"),
+            Self::BadParams(why) => f.write_str(why),
             Self::PipelineFull => write!(f, "every surface is leased or referenced"),
+            Self::MissingReference(reference) => {
+                write!(f, "reference picture {reference} is missing")
+            }
             Self::Overflow => write!(f, "value does not fit the VA-API struct field"),
         }
     }
@@ -379,37 +371,6 @@ pub fn config_create_attribs(rt_format_mask: u32) -> Vec<VaConfigAttrib> {
         attrib_type: VA_CONFIG_ATTRIB_RT_FORMAT,
         value: rt_format_mask & VA_RT_FORMAT_YUV420,
     }]
-}
-
-/// One way of opening a `/dev/dri/renderD*` node for libva (the access-mode
-/// half of `O_RDWR` / `O_RDONLY`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RenderNodeOpenMode {
-    /// `O_RDWR`: read+write, the mode the proven plain-C reproducer opens
-    /// `/dev/dri/renderD128` with.
-    ReadWrite,
-    /// `O_RDONLY`: read-only.
-    ReadOnly,
-}
-
-/// The open modes a render node is tried with, in order: a session
-/// (`write_required`) gets read+write only — its fd must stay usable for the
-/// GEM allocations the driver performs inside `vaCreateContext`
-/// (`CodecHalInit` on iHD), which a read-only fd refuses with
-/// `VA_STATUS_ERROR_ALLOCATION_FAILED` (0x2) even though display creation,
-/// initialization, queries and surface creation all succeed on it (the NUC
-/// failure this matches the C reproducer's `O_RDWR` against). The probe,
-/// which only initializes and queries before terminating, tries read+write
-/// first and may fall back to read-only so the listing still answers on a
-/// host where the node is not writable (the session open then refuses
-/// visibly instead of failing obscurely at context creation). Pure so the
-/// policy tests on any host.
-pub fn render_node_open_modes(write_required: bool) -> &'static [RenderNodeOpenMode] {
-    if write_required {
-        &[RenderNodeOpenMode::ReadWrite]
-    } else {
-        &[RenderNodeOpenMode::ReadWrite, RenderNodeOpenMode::ReadOnly]
-    }
 }
 
 /// `VAPictureH264` (va.h). `VA_PADDING_LOW` is 4.
@@ -744,6 +705,53 @@ fn hevc_long_term_reference(
     Ok(matched.map(|entry| entry.poc))
 }
 
+/// The pictures `info` may predict from, in the order of [`active_references`]: the POC of
+/// each (its low bits where nothing else is known) and whether `occupied` has it. Only a
+/// picture some slice predicts from must not have been lost.
+fn hevc_used_references(
+    info: &HevcPictureInfo,
+    occupied: &[PoolEntry],
+    long_term: &[Option<i32>],
+) -> Result<smallvec::SmallVec<[(i32, bool); 16]>> {
+    let mut used = smallvec::SmallVec::new();
+    if info.is_idr {
+        return Ok(used);
+    }
+    let held = |poc: i32| {
+        occupied
+            .iter()
+            .any(|entry| entry.is_reference && entry.poc == poc)
+    };
+    let st = &info.short_term_ref_pic_set;
+    for (deltas, flags) in [
+        (&st.delta_poc_s0, &st.used_by_curr_pic_s0),
+        (&st.delta_poc_s1, &st.used_by_curr_pic_s1),
+    ] {
+        for (&delta, _) in deltas.iter().zip(flags).filter(|&(_, &used)| used) {
+            let poc = info
+                .poc
+                .checked_add(delta)
+                .ok_or(VaapiDecodeError::Overflow)?;
+            used.push((poc, held(poc)));
+        }
+    }
+    for (index, poc) in long_term.iter().enumerate() {
+        if long_term_used(info, index) {
+            used.push(match *poc {
+                Some(poc) => (poc, held(poc)),
+                None => (long_term_lsb_lt(info, index), false),
+            });
+        }
+    }
+    let needed = needed_references(info);
+    for (position, &(poc, held)) in used.iter().enumerate() {
+        if !held && needed >> position & 1 == 1 {
+            return Err(VaapiDecodeError::MissingReference(poc));
+        }
+    }
+    Ok(used)
+}
+
 /// None retires a picture. A picture retained for future use still needs its
 /// surface even when the current slice does not reference it.
 fn hevc_curr_flags(info: &HevcPictureInfo, poc: i32, long_term: &[Option<i32>]) -> Option<u32> {
@@ -783,20 +791,30 @@ fn hevc_curr_flags(info: &HevcPictureInfo, poc: i32, long_term: &[Option<i32>]) 
 
 /// The parameters one VA-API session opens with, normalised so open never reaches
 /// into codec-specific shapes: the H.264 constructor translates `CodecParams`, the
-/// HEVC one `HevcParams`. 8-bit 4:2:0 progressive (frame) pictures only this wave —
-/// every other shape refuses visibly (`BadParams`), never a guessed VA profile.
+/// HEVC one `HevcParams`, the AV1 one `Av1SeqParams`. 8-bit 4:2:0 progressive (frame)
+/// pictures only — every other shape refuses visibly (`BadParams`), never a guessed VA
+/// profile. A stream whose parameters no longer equal the open session's needs a new one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VaSessionParams {
     pub codec: Codec,
     /// The `VAProfile` this session creates its config with.
     pub profile: i32,
+    /// The size of the session's surfaces.
     pub coded_width: u32,
     pub coded_height: u32,
-    pub display_width: u32,
-    pub display_height: u32,
     pub max_num_ref_frames: u32,
-    /// H.264 `log2_max_frame_num_minus4` (HEVC: 0, unused — its DPB keys on POC).
+    /// H.264 `log2_max_frame_num_minus4` (0 for the others, which do not use it).
     pub log2_max_frame_num_minus4: u8,
+}
+
+impl fmt::Display for VaSessionParams {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}x{}, VA profile {}, {} references",
+            self.coded_width, self.coded_height, self.profile, self.max_num_ref_frames
+        )
+    }
 }
 
 #[cfg_attr(
@@ -807,14 +825,10 @@ pub struct VaSessionParams {
     )
 )]
 impl VaSessionParams {
-    fn surface_count(self) -> usize {
-        if self.codec == Codec::H264 {
-            // Even the largest legal DPB needs a distinct decode target and room
-            // for a retained presenter lease beyond the 16 reference pictures.
-            (self.max_num_ref_frames as usize).clamp(2, MAX_DPB_SLOTS) + 2
-        } else {
-            surface_pool_count(self.max_num_ref_frames) as usize
-        }
+    /// The surfaces a session needs while `held` pictures are outside the decoder, waiting to
+    /// be shown or on the screen: those, the references and the picture being decoded.
+    fn surface_count(self, held: usize) -> usize {
+        (self.max_num_ref_frames as usize).clamp(2, MAX_DPB_SLOTS) + 1 + held
     }
 
     /// From H.264 parser parameters (`PictureInfo::params`).
@@ -835,9 +849,7 @@ impl VaSessionParams {
             return bad_params("field/interlaced H.264 opens no VA-API session (frames only)");
         }
         if params.bit_depth_luma != 8 || params.bit_depth_chroma != 8 {
-            return bad_params(
-                "only 8-bit H.264 opens a VA-API session (10-bit is refused this wave)",
-            );
+            return bad_params("only 8-bit H.264 opens a VA-API session");
         }
         if params.coded_width == 0 || params.coded_height == 0 {
             return bad_params("coded size is zero");
@@ -850,8 +862,6 @@ impl VaSessionParams {
             profile,
             coded_width: params.coded_width,
             coded_height: params.coded_height,
-            display_width: params.display_width,
-            display_height: params.display_height,
             max_num_ref_frames: params.max_num_ref_frames,
             log2_max_frame_num_minus4: h264.log2_max_frame_num_minus4,
         })
@@ -863,9 +873,7 @@ impl VaSessionParams {
             return bad_params("only 4:2:0 HEVC opens a VA-API session");
         }
         if params.bit_depth_luma_minus8 != 0 || params.bit_depth_chroma_minus8 != 0 {
-            return bad_params(
-                "only 8-bit HEVC opens a VA-API session (10-bit is refused this wave)",
-            );
+            return bad_params("only 8-bit HEVC opens a VA-API session");
         }
         if params.vui.as_ref().is_some_and(|vui| vui.field_seq_flag) {
             return bad_params("field-sequence HEVC opens no VA-API session (frames only)");
@@ -881,8 +889,6 @@ impl VaSessionParams {
             profile,
             coded_width: params.coded_width,
             coded_height: params.coded_height,
-            display_width: params.display_width,
-            display_height: params.display_height,
             max_num_ref_frames: u32::from(
                 params
                     .max_dec_pic_buffering_minus1
@@ -892,6 +898,28 @@ impl VaSessionParams {
                     .unwrap_or_default()
                     .saturating_add(1),
             ),
+            log2_max_frame_num_minus4: 0,
+        })
+    }
+
+    /// From AV1 sequence parameters (`Av1PictureInfo::params`). The surfaces take the
+    /// sequence's largest frame, since a driver refuses a frame larger than its surface.
+    pub fn av1(params: &Av1SeqParams) -> Result<Self> {
+        if params.seq_profile != 0 || params.mono_chrome {
+            return bad_params("only 4:2:0 AV1 opens a VA-API session");
+        }
+        if params.bit_depth != 8 {
+            return bad_params("only 8-bit AV1 opens a VA-API session");
+        }
+        if params.max_frame_width == 0 || params.max_frame_height == 0 {
+            return bad_params("coded size is zero");
+        }
+        Ok(Self {
+            codec: Codec::Av1,
+            profile: VA_PROFILE_AV1_PROFILE0,
+            coded_width: params.max_frame_width,
+            coded_height: params.max_frame_height,
+            max_num_ref_frames: av1::REFERENCE_SLOTS as u32,
             log2_max_frame_num_minus4: 0,
         })
     }
@@ -944,6 +972,13 @@ impl SurfacePool {
         self.slots.len()
     }
 
+    /// Whether a picture outside the decoder still holds the surface of `slot`.
+    fn is_leased(&self, slot: usize) -> bool {
+        self.slots
+            .get(slot)
+            .is_some_and(|state| state.lease_count != 0)
+    }
+
     /// Picks the surface slot the next decoded picture goes into: the first empty,
     /// unleased slot, else the lowest-POC occupied slot that is unleased, unpinned
     /// and not in `protected_pocs`. `None` (every surface leased or referenced) is
@@ -994,10 +1029,9 @@ impl SurfacePool {
         }
     }
 
-    /// Flush accounting: every occupant is forgotten (the recreated VA context's
-    /// DPB is empty); lease counts survive — a leased surface stays unallocatable
-    /// until its lease drops, exactly as before the flush.
-    pub fn clear_occupants(&mut self) {
+    /// Forgets every reference, for a picture that starts over. A leased surface stays
+    /// unallocatable until its lease drops.
+    fn clear_occupants(&mut self) {
         for slot in &mut self.slots {
             slot.entry = None;
         }
@@ -1111,7 +1145,11 @@ impl H264Dpb {
         // Snapshot the pre-marking DPB. An IDR uses no prior pictures, including
         // when the new sequence restarts its POC and frame numbers at zero.
         let (refs, list0, list1) = if info.is_idr {
-            (smallvec::SmallVec::<[VaRefH264; 16]>::new(), smallvec::SmallVec::new(), smallvec::SmallVec::new())
+            (
+                smallvec::SmallVec::<[VaRefH264; 16]>::new(),
+                smallvec::SmallVec::new(),
+                smallvec::SmallVec::new(),
+            )
         } else {
             let lists = self.dpb.ref_lists_for(info);
             (
@@ -1446,14 +1484,16 @@ pub fn build_h264_slice_params(
         params.chroma_offset_l0 = table
             .chroma_offset_l0
             .map(|pair| [i16::from(pair[0]), i16::from(pair[1])]);
-        params.luma_weight_l1_flag = 1;
-        params.luma_weight_l1 = table.luma_weight_l1;
-        params.luma_offset_l1 = table.luma_offset_l1;
-        params.chroma_weight_l1_flag = 1;
-        params.chroma_weight_l1 = table.chroma_weight_l1;
-        params.chroma_offset_l1 = table
-            .chroma_offset_l1
-            .map(|pair| [i16::from(pair[0]), i16::from(pair[1])]);
+        if info.slice_type == SliceKind::B {
+            params.luma_weight_l1_flag = 1;
+            params.luma_weight_l1 = table.luma_weight_l1;
+            params.luma_offset_l1 = table.luma_offset_l1;
+            params.chroma_weight_l1_flag = 1;
+            params.chroma_weight_l1 = table.chroma_weight_l1;
+            params.chroma_offset_l1 = table
+                .chroma_offset_l1
+                .map(|pair| [i16::from(pair[0]), i16::from(pair[1])]);
+        }
     }
     Ok(params)
 }
@@ -1481,10 +1521,6 @@ pub fn slice_data_span_in(au: &[u8], nal_start: usize, nal_end: usize) -> Option
 }
 
 // ---- pure HEVC builders ----
-
-fn u8_try(value: u32) -> Result<u8> {
-    u8::try_from(value).map_err(|_| VaapiDecodeError::Overflow)
-}
 
 /// Pure `VAPictureParameterBufferHEVC` builder: `curr_surface` is the surface this
 /// picture decodes into, `refs` the DPB occupants with their current-picture flags
@@ -1661,12 +1697,11 @@ pub fn build_hevc_picture_params(
     );
     set_bits(&mut slice_parsing_fields, 11, 1, u32::from(info.is_irap));
     set_bits(&mut slice_parsing_fields, 12, 1, u32::from(info.is_idr));
-    set_bits(
-        &mut slice_parsing_fields,
-        13,
-        1,
-        u32::from(info.slice_type == SliceKind::I),
-    );
+    let intra = info
+        .slices
+        .iter()
+        .all(|slice| slice.header.slice_type == SliceKind::I);
+    set_bits(&mut slice_parsing_fields, 13, 1, u32::from(intra));
     let mut out = VaPictureParamsHevc {
         curr_pic: VaPictureHevc {
             picture_id: curr_surface,
@@ -1679,7 +1714,9 @@ pub fn build_hevc_picture_params(
         pic_height_in_luma_samples: u16::try_from(params.coded_height)
             .map_err(|_| VaapiDecodeError::Overflow)?,
         pic_fields,
-        sps_max_dec_pic_buffering_minus1: u8_try(info.max_dec_pic_buffering_minus1)?,
+        // The whole stream's bound, not this picture's sub-layer's.
+        sps_max_dec_pic_buffering_minus1: params.max_dec_pic_buffering_minus1
+            [usize::from(params.max_sub_layers_minus1.min(6))],
         bit_depth_luma_minus8: params.bit_depth_luma_minus8,
         bit_depth_chroma_minus8: params.bit_depth_chroma_minus8,
         pcm_sample_bit_depth_luma_minus1: params.pcm_sample_bit_depth_luma_minus1,
@@ -1829,9 +1866,41 @@ pub fn build_hevc_subsets_buffer(info: &HevcPictureInfo) -> Result<Vec<u32>> {
     Ok(subsets)
 }
 
+/// `ChromaOffsetL0`/`L1` of an 8-bit picture (H.265 equation 7-56). The slice signals the
+/// difference from what the weight alone would make of mid-grey.
+fn hevc_chroma_offsets(
+    log2_weight_denom: u8,
+    delta_weights: &[[i8; 2]; 15],
+    delta_offsets: &[[i16; 2]; 15],
+) -> [[i8; 2]; 15] {
+    let denom = u32::from(log2_weight_denom.min(7));
+    std::array::from_fn(|entry| {
+        std::array::from_fn(|plane| {
+            let weight = (1 << denom) + i32::from(delta_weights[entry][plane]);
+            let offset = 128 + i32::from(delta_offsets[entry][plane]) - ((128 * weight) >> denom);
+            offset.clamp(-128, 127) as i8
+        })
+    })
+}
+
+/// A slice's `RefPicList`: indices into `ReferenceFrames`, 0xFF past the end of each list.
+/// `used` holds the index of each picture [`active_references`] counts.
+fn hevc_slice_lists(
+    info: &HevcPictureInfo,
+    header: &HevcSliceHeader,
+    used: &[u8],
+) -> [[u8; 15]; 2] {
+    let mut lists = [[0xff; 15]; 2];
+    for (list, positions) in lists.iter_mut().zip(active_references(info, header)) {
+        for (entry, position) in list.iter_mut().zip(positions) {
+            *entry = used.get(usize::from(position)).copied().unwrap_or(0xff);
+        }
+    }
+    lists
+}
+
 /// Pure `VASliceParameterBufferHEVC` (long format) builder for slice segment
-/// `slice_index` of `info`: `list0`/`list1` are indices into the picture's
-/// `ReferenceFrames` array (0xFF past each list's end), `slice_data_offset`/
+/// `slice_index` of `info`: `used` is what [`hevc_slice_lists`] takes, `slice_data_offset`/
 /// `slice_data_size` address this segment's NAL bytes inside its slice-data buffer
 /// (the buffer carries the start-code prefix per [`slice_data_span_in`], so the
 /// offset is the prefix length and the size counts from the NAL header, per va.h).
@@ -1846,9 +1915,7 @@ pub fn build_hevc_subsets_buffer(info: &HevcPictureInfo) -> Result<Vec<u32>> {
 /// `slice_data_num_emu_prevn_bytes` carries the header's emulation-prevention
 /// count separately. Entry-point subsets therefore start at this offset in the
 /// slice data buffer, exactly as FFmpeg's `sh->data_offset` positions its first
-/// subset. Slice-header fields
-/// are the first independent slice segment's (dependent segments inherit them
-/// in the bitstream; the VA struct signals the dependent flag itself).
+/// subset.
 /// Entry-point counts and subset-array start positions come from the slices'
 /// mirrored `entry_point_offset_minus1` values (see
 /// [`build_hevc_subsets_buffer`]); a count (or running total) past the driver
@@ -1856,8 +1923,7 @@ pub fn build_hevc_subsets_buffer(info: &HevcPictureInfo) -> Result<Vec<u32>> {
 pub fn build_hevc_slice_params(
     info: &HevcPictureInfo,
     slice_index: usize,
-    list0: &[u8],
-    list1: &[u8],
+    used: &[u8],
     slice_data_offset: u32,
     slice_data_size: u32,
 ) -> Result<VaSliceParamsHevc> {
@@ -1874,6 +1940,7 @@ pub fn build_hevc_slice_params(
             .checked_add(entry_point_count)
             .ok_or(VaapiDecodeError::Overflow)?,
     )?;
+    let header = &*slice.header;
     let last = slice_index + 1 == info.slices.len();
     let mut flags = 0u32;
     set_bits(&mut flags, 0, 1, u32::from(last));
@@ -1883,25 +1950,25 @@ pub fn build_hevc_slice_params(
         1,
         u32::from(slice.dependent_slice_segment_flag),
     );
-    set_bits(&mut flags, 2, 2, hevc_slice_type_raw(info.slice_type));
+    set_bits(&mut flags, 2, 2, hevc_slice_type_raw(header.slice_type));
     set_bits(&mut flags, 4, 2, u32::from(info.colour_plane_id));
-    set_bits(&mut flags, 6, 1, u32::from(info.sao_luma_flag));
-    set_bits(&mut flags, 7, 1, u32::from(info.sao_chroma_flag));
-    set_bits(&mut flags, 8, 1, u32::from(info.mvd_l1_zero_flag));
-    set_bits(&mut flags, 9, 1, u32::from(info.cabac_init_flag));
+    set_bits(&mut flags, 6, 1, u32::from(header.sao_luma_flag));
+    set_bits(&mut flags, 7, 1, u32::from(header.sao_chroma_flag));
+    set_bits(&mut flags, 8, 1, u32::from(header.mvd_l1_zero_flag));
+    set_bits(&mut flags, 9, 1, u32::from(header.cabac_init_flag));
     set_bits(&mut flags, 10, 1, u32::from(info.temporal_mvp_enabled_flag));
     set_bits(
         &mut flags,
         11,
         1,
-        u32::from(info.deblocking_filter_disabled_flag),
+        u32::from(header.deblocking_filter_disabled_flag),
     );
-    set_bits(&mut flags, 12, 1, u32::from(info.collocated_from_l0_flag));
+    set_bits(&mut flags, 12, 1, u32::from(header.collocated_from_l0_flag));
     set_bits(
         &mut flags,
         13,
         1,
-        u32::from(info.loop_filter_across_slices_enabled_flag),
+        u32::from(header.loop_filter_across_slices_enabled_flag),
     );
     let mut params = VaSliceParamsHevc {
         slice_data_size,
@@ -1910,16 +1977,21 @@ pub fn build_hevc_slice_params(
         slice_data_byte_offset: u32::try_from(slice.header_bit_size.div_ceil(8))
             .map_err(|_| VaapiDecodeError::Overflow)?,
         slice_segment_address: slice.segment_address,
+        ref_pic_list: hevc_slice_lists(info, header, used),
         long_slice_flags: flags,
-        collocated_ref_idx: info.collocated_ref_idx,
-        num_ref_idx_l0_active_minus1: info.num_ref_idx_l0_active_minus1,
-        num_ref_idx_l1_active_minus1: info.num_ref_idx_l1_active_minus1,
-        slice_qp_delta: info.slice_qp_delta,
-        slice_cb_qp_offset: info.slice_cb_qp_offset,
-        slice_cr_qp_offset: info.slice_cr_qp_offset,
-        slice_beta_offset_div2: info.beta_offset_div2,
-        slice_tc_offset_div2: info.tc_offset_div2,
-        five_minus_max_num_merge_cand: info.five_minus_max_num_merge_cand,
+        collocated_ref_idx: if info.temporal_mvp_enabled_flag {
+            header.collocated_ref_idx
+        } else {
+            0xff
+        },
+        num_ref_idx_l0_active_minus1: header.num_ref_idx_l0_active_minus1,
+        num_ref_idx_l1_active_minus1: header.num_ref_idx_l1_active_minus1,
+        slice_qp_delta: header.slice_qp_delta,
+        slice_cb_qp_offset: header.slice_cb_qp_offset,
+        slice_cr_qp_offset: header.slice_cr_qp_offset,
+        slice_beta_offset_div2: header.beta_offset_div2,
+        slice_tc_offset_div2: header.tc_offset_div2,
+        five_minus_max_num_merge_cand: header.five_minus_max_num_merge_cand,
         num_entry_point_offsets: u16::try_from(entry_point_count)
             .map_err(|_| VaapiDecodeError::Overflow)?,
         entry_offset_to_subset_array: u16::try_from(subset_start)
@@ -1928,154 +2000,35 @@ pub fn build_hevc_slice_params(
             .map_err(|_| VaapiDecodeError::Overflow)?,
         ..Default::default()
     };
-    params.ref_pic_list = [[0xff; 15]; 2];
-    for (index, entry) in list0.iter().take(15).enumerate() {
-        params.ref_pic_list[0][index] = *entry;
-    }
-    for (index, entry) in list1.iter().take(15).enumerate() {
-        params.ref_pic_list[1][index] = *entry;
-    }
-    if let Some(table) = &info.pred_weight_table {
+    if let Some(table) = &header.pred_weight_table {
         params.luma_log2_weight_denom = table.luma_log2_weight_denom;
         params.delta_chroma_log2_weight_denom = table.delta_chroma_log2_weight_denom;
         params.delta_luma_weight_l0 = table.delta_luma_weight_l0;
         params.luma_offset_l0 = table.luma_offset_l0;
         params.delta_chroma_weight_l0 = table.delta_chroma_weight_l0;
-        // The parser's chroma offsets are i16; VA's are i8 (spec range fits, clamping
-        // saturates a malformed out-of-range value instead of wrapping it).
-        params.chroma_offset_l0 = table.delta_chroma_offset_l0.map(|pair| {
-            [
-                pair[0].clamp(-128, 127) as i8,
-                pair[1].clamp(-128, 127) as i8,
-            ]
-        });
+        params.chroma_offset_l0 = hevc_chroma_offsets(
+            table.chroma_log2_weight_denom,
+            &table.delta_chroma_weight_l0,
+            &table.delta_chroma_offset_l0,
+        );
         params.delta_luma_weight_l1 = table.delta_luma_weight_l1;
         params.luma_offset_l1 = table.luma_offset_l1;
         params.delta_chroma_weight_l1 = table.delta_chroma_weight_l1;
-        params.chroma_offset_l1 = table.delta_chroma_offset_l1.map(|pair| {
-            [
-                pair[0].clamp(-128, 127) as i8,
-                pair[1].clamp(-128, 127) as i8,
-            ]
-        });
+        params.chroma_offset_l1 = hevc_chroma_offsets(
+            table.chroma_log2_weight_denom,
+            &table.delta_chroma_weight_l1,
+            &table.delta_chroma_offset_l1,
+        );
     }
     Ok(params)
 }
 
-/// Builds one HEVC `RefPicList` per ITU-T H.265 §8.3.4.2 (Equations 8-8..8-11):
-/// repeats `[primary, secondary, lt_curr]` cyclically up to `max(active, base.len())`
-/// and selects either sequential entries or `list_entry_lX` when modified.
-fn build_hevc_ref_list(
-    primary: &[Option<u8>],
-    secondary: &[Option<u8>],
-    lt_curr: &[Option<u8>],
-    active_minus1: u8,
-    modified: bool,
-    mod_entries: &[u32],
-) -> ([u8; 15], usize) {
-    let mut base = Vec::with_capacity(primary.len() + secondary.len() + lt_curr.len());
-    base.extend_from_slice(primary);
-    base.extend_from_slice(secondary);
-    base.extend_from_slice(lt_curr);
-    if base.is_empty() {
-        return ([0xffu8; 15], 0);
-    }
-    let active = (usize::from(active_minus1) + 1).min(15);
-    let temp_len = active.max(base.len());
-    let mut list = [0xffu8; 15];
-    let mut count = 0usize;
-    for r_idx in 0..active {
-        let resolved = if modified {
-            mod_entries
-                .get(r_idx)
-                .copied()
-                .and_then(|entry| usize::try_from(entry).ok())
-                .filter(|&idx| idx < temp_len)
-                .and_then(|idx| base[idx % base.len()])
-        } else {
-            base[r_idx % base.len()]
-        };
-        if let Some(entry) = resolved {
-            list[count] = entry;
-            count += 1;
-        }
-    }
-    (list, count)
-}
-
-/// Builds the HEVC slice `RefPicList` index arrays per ITU-T H.265 §8.3.4.2:
-/// - List 0 (P and B slices): `StCurrBefore`, then `StCurrAfter`, then `LtCurr`
-///   (repeated cyclically to `num_ref_idx_l0_active_minus1 + 1`), then reordered
-///   if `ref_pic_list_modification_flag_l0` is set.
-/// - List 1 (B slices only): `StCurrAfter`, then `StCurrBefore`, then `LtCurr`
-///   (repeated cyclically to `num_ref_idx_l1_active_minus1 + 1`), then reordered
-///   if `ref_pic_list_modification_flag_l1` is set.
-///
-/// `refs` is the picture's `ReferenceFrames` order; indices are positions in it.
-/// Entries whose POC no reference slot holds are skipped (defensive path).
-fn hevc_ref_list_indices(
-    info: &HevcPictureInfo,
-    refs: &[i32],
-    long_term: &[Option<i32>],
-) -> ([u8; 15], usize, [u8; 15], usize) {
-    if !matches!(info.slice_type, SliceKind::P | SliceKind::B) {
-        return ([0xffu8; 15], 0, [0xffu8; 15], 0);
-    }
-    let find = |poc: i32| {
-        refs.iter()
-            .position(|reference| *reference == poc)
-            .map(|index| index as u8)
-    };
-    let st = &info.short_term_ref_pic_set;
-    let st_curr_before: Vec<Option<u8>> = st
-        .delta_poc_s0
-        .iter()
-        .zip(st.used_by_curr_pic_s0.iter())
-        .filter(|&(_, &used)| used)
-        .map(|(&delta, _)| find(info.poc + delta))
-        .collect();
-    let st_curr_after: Vec<Option<u8>> = st
-        .delta_poc_s1
-        .iter()
-        .zip(st.used_by_curr_pic_s1.iter())
-        .filter(|&(_, &used)| used)
-        .map(|(&delta, _)| find(info.poc + delta))
-        .collect();
-    let lt_curr: Vec<Option<u8>> = long_term
-        .iter()
-        .enumerate()
-        .filter(|&(index, _)| long_term_used(info, index))
-        .map(|(_, poc)| poc.and_then(find))
-        .collect();
-    let rplm = &info.ref_pic_list_modification;
-    let (list0, n0) = build_hevc_ref_list(
-        &st_curr_before,
-        &st_curr_after,
-        &lt_curr,
-        info.num_ref_idx_l0_active_minus1,
-        rplm.ref_pic_list_modification_flag_l0,
-        &rplm.list_entry_l0,
-    );
-    let (list1, n1) = if info.slice_type == SliceKind::B {
-        build_hevc_ref_list(
-            &st_curr_after,
-            &st_curr_before,
-            &lt_curr,
-            info.num_ref_idx_l1_active_minus1,
-            rplm.ref_pic_list_modification_flag_l1,
-            &rplm.list_entry_l1,
-        )
-    } else {
-        ([0xffu8; 15], 0)
-    };
-    (list0, n0, list1, n1)
-}
-
 struct HevcPicture {
     target: usize,
+    /// `ReferenceFrames`, in order.
     refs: Vec<VaRefHevc>,
-    list0: Vec<u8>,
-    list1: Vec<u8>,
+    /// The index in `refs` of each picture [`active_references`] counts, 0xFF for a lost one.
+    used: smallvec::SmallVec<[u8; 16]>,
 }
 
 impl SurfacePool {
@@ -2095,6 +2048,7 @@ impl SurfacePool {
         for (index, poc) in long_term.iter_mut().enumerate() {
             *poc = hevc_long_term_reference(info, index, &occupied)?;
         }
+        let used = hevc_used_references(info, &occupied, long_term)?;
         // Use exactly the same reference set and ordering for allocation,
         // picture parameters and the slice indices into those parameters.
         for entry in occupied.into_iter().filter(|e| e.is_reference) {
@@ -2121,26 +2075,26 @@ impl SurfacePool {
                 state.entry = None;
             }
         }
-        let (l0, n0, l1, n1) = hevc_ref_list_indices(info, &protected, long_term);
-        // Truncate to the active counts the slice header resolved.
-        let active0 = (info.num_ref_idx_l0_active_minus1 as usize + 1).min(n0);
-        let active1 = (info.num_ref_idx_l1_active_minus1 as usize + 1).min(n1);
-        let list0 = l0[..active0].to_vec();
-        let list1 = l1[..active1].to_vec();
+        let index = |&(poc, held): &(i32, bool)| {
+            let index = protected.iter().position(|&listed| held && listed == poc);
+            index.map_or(0xff, |index| index as u8)
+        };
+        let used = used.iter().map(index).collect();
         self.stamp(PoolEntry {
             slot,
             poc: info.poc,
             poc_lsb: info.pic_order_cnt_lsb,
             frame_num: info.pic_order_cnt_lsb,
             bottom_poc: info.poc,
-            is_reference: info.is_reference,
+            // Until a reference picture set leaves it out. A sub-layer non-reference picture
+            // may still be read by higher sub-layers.
+            is_reference: true,
             pinned: false,
         });
         Ok(HevcPicture {
             target: slot,
             refs,
-            list0,
-            list1,
+            used,
         })
     }
 }
@@ -2160,10 +2114,12 @@ const VA_DRM_LIBRARY: &str = "libva-drm.so.2";
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use super::super::types::Av1PictureInfo;
+    use super::super::vk_decode_av1::Av1SlotMirror;
     use super::*;
     use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::{Arc, Mutex, OnceLock};
+    use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
     pub(super) type GetDisplayDrm = unsafe extern "C" fn(c_int) -> *mut c_void;
     pub(super) type Initialize = unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int) -> c_int;
@@ -2368,11 +2324,11 @@ mod linux {
     }
 
     /// Render-node paths in `/dev/dri`, lowest first: FFmpeg's VAAPI opens the first
-    /// one by default, so the probe tries them in this order. Enumeration is by
+    /// one by default. Enumeration is by
     /// directory entry, not a guessed minor range: DRM render minors start at 128
     /// (`renderD128` is the first node), so a `0..64` scan finds nothing on a real
     /// host (the NUC probe returned an empty list with `renderD128` present).
-    pub fn render_node_paths() -> Vec<String> {
+    fn render_node_paths() -> Vec<String> {
         render_node_paths_in(std::path::Path::new("/dev/dri"))
     }
 
@@ -2396,175 +2352,26 @@ mod linux {
         nodes.into_iter().map(|(_, path)| path).collect()
     }
 
-    /// What the probe found at one render node (the `nightjar:` refusal lines name
-    /// these): vendor string plus the profile/entrypoint answers.
-    #[derive(Clone, Debug, Default)]
-    pub struct ProbeInfo {
-        pub node: String,
-        pub vendor: String,
-    }
-
-    /// Opens render node `path` in the modes [`render_node_open_modes`] lists
-    /// for `write_required` (session: read+write only, matching the proven C
-    /// reproducer's `O_RDWR`; probe: read+write, then read-only), every one
-    /// `O_CLOEXEC` so the fd never leaks into a child. The last failure is
-    /// the typed refusal, naming the mode that failed.
-    pub(super) fn open_render_node(path: &str, write_required: bool) -> Result<std::fs::File> {
+    /// Opens render node `path` read+write (`O_RDWR`, as the proven plain-C reproducer does)
+    /// and `O_CLOEXEC`, so the fd never leaks into a child. A read-only fd passes display
+    /// creation, queries and surface creation, and then fails the GEM allocations inside
+    /// `vaCreateContext` with `VA_STATUS_ERROR_ALLOCATION_FAILED` on iHD.
+    pub(super) fn open_render_node(path: &str) -> Result<std::fs::File> {
         use std::os::unix::fs::OpenOptionsExt;
-        let mut last_error: Option<(RenderNodeOpenMode, std::io::Error)> = None;
-        for mode in render_node_open_modes(write_required) {
-            let mut options = std::fs::OpenOptions::new();
-            options.read(true).custom_flags(libc::O_CLOEXEC);
-            if *mode == RenderNodeOpenMode::ReadWrite {
-                options.write(true);
-            }
-            match options.open(path) {
-                Ok(file) => return Ok(file),
-                Err(error) => last_error = Some((*mode, error)),
-            }
-        }
-        match last_error {
-            Some((RenderNodeOpenMode::ReadWrite, error)) => unsupported(format!(
-                "cannot open {path} read-write (VA-API sessions need a writable render node): {error}"
-            )),
-            Some((RenderNodeOpenMode::ReadOnly, error)) => {
-                unsupported(format!("cannot open {path} read-only: {error}"))
-            }
-            None => unsupported(format!("cannot open {path}")),
-        }
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_CLOEXEC)
+            .open(path)
+            .map_err(|error| {
+                VaapiDecodeError::Unsupported(format!(
+                    "cannot open {path} read-write (VA-API sessions need a writable render node): {error}"
+                ))
+            })
     }
 
-    /// Opens one render node's VA display, initializes it, and answers whether it
-    /// offers `codec` VLD decode (see [`probe_offers`]); the display is terminated
-    /// before returning. Any failure is the typed refusal the rung logs.
-    pub fn probe_device(path: &str, codec: Codec) -> Result<ProbeInfo> {
-        let fns = libva_fns()?;
-        let file = open_render_node(path, false)?;
-        use std::os::unix::io::AsRawFd;
-        // SAFETY: `file` stays open for the whole probe; libva dups/owns its use of the fd.
-        let display = unsafe { (fns.get_display_drm)(file.as_raw_fd()) };
-        if display.is_null() {
-            return unsupported(format!("vaGetDisplayDRM({path}) returned no display"));
-        }
-        let probe = probe_display(fns, display, codec);
-        // SAFETY: `display` came from vaGetDisplayDRM and was initialized in the probe
-        // (or the probe failed before initializing — vaTerminate tolerates both here:
-        // libva returns an error status we ignore, the display was never handed out).
-        unsafe { (fns.terminate)(display) };
-        let vendor = probe?.1;
-        Ok(ProbeInfo {
-            node: path.to_owned(),
-            vendor,
-        })
-    }
-
-    fn probe_display(
-        fns: &'static VaVtable,
-        display: *mut c_void,
-        codec: Codec,
-    ) -> Result<((), String)> {
-        let (mut major, mut minor) = (0, 0);
-        // SAFETY: `display` is a live VADisplay from vaGetDisplayDRM.
-        check(
-            unsafe { (fns.initialize)(display, &mut major, &mut minor) },
-            "vaInitialize",
-        )?;
-        // SAFETY: libva's static vendor string or null.
-        let vendor = unsafe { (fns.query_vendor_string)(display) };
-        let vendor = if vendor.is_null() {
-            String::new()
-        } else {
-            // SAFETY: `vendor` points at libva's NUL-terminated static string.
-            unsafe { CStr::from_ptr(vendor) }
-                .to_string_lossy()
-                .into_owned()
-        };
-        let mut profiles = [0i32; 64];
-        let mut num_profiles: c_int = 0;
-        // SAFETY: buffers sized for the query (libva caps at the array length).
-        check(
-            unsafe {
-                (fns.query_config_profiles)(display, profiles.as_mut_ptr(), &mut num_profiles)
-            },
-            "vaQueryConfigProfiles",
-        )?;
-        let profiles = &profiles[..(num_profiles.max(0) as usize).min(profiles.len())];
-        // Probe with the rung's headline profiles: entrypoints are per-profile.
-        let mut offers = false;
-        for profile in [
-            VA_PROFILE_H264_HIGH,
-            VA_PROFILE_HEVC_MAIN,
-            VA_PROFILE_H264_MAIN,
-        ] {
-            if !profiles.contains(&profile) {
-                continue;
-            }
-            let mut entrypoints = [0i32; 16];
-            let mut num_entrypoints: c_int = 0;
-            // SAFETY: `profile` is in the queried list; buffers sized for the query.
-            check(
-                unsafe {
-                    (fns.query_config_entrypoints)(
-                        display,
-                        profile,
-                        entrypoints.as_mut_ptr(),
-                        &mut num_entrypoints,
-                    )
-                },
-                "vaQueryConfigEntrypoints",
-            )?;
-            let entrypoints =
-                &entrypoints[..(num_entrypoints.max(0) as usize).min(entrypoints.len())];
-            if probe_offers(profiles, entrypoints, codec) {
-                offers = true;
-                break;
-            }
-        }
-        if !offers {
-            return unsupported(format!(
-                "VA-API offers no VLD decode for {codec:?} (vendor {vendor}, profiles {profiles:?})"
-            ));
-        }
-        Ok(((), vendor))
-    }
-
-    /// Whether any render node offers `codec` VLD decode (the rung's probe, cached
-    /// per process and codec: the display opens are setup-time only, but there is
-    /// no reason to repeat them per stream).
-    pub fn probe_found(codec: Codec) -> bool {
-        static H264: OnceLock<bool> = OnceLock::new();
-        static HEVC: OnceLock<bool> = OnceLock::new();
-        let cell = match codec {
-            Codec::H264 => &H264,
-            Codec::Hevc => &HEVC,
-            Codec::Av1 => return false,
-        };
-        *cell.get_or_init(|| {
-            let nodes = render_node_paths();
-            if nodes.is_empty() {
-                eprintln!("nightjar: VA-API probe ({codec:?}): no render nodes in /dev/dri");
-                return false;
-            }
-            for path in &nodes {
-                match probe_device(path, codec) {
-                    Ok(info) => {
-                        eprintln!(
-                            "nightjar: VA-API probe {path} ({codec:?}): offers VLD decode (vendor {})",
-                            info.vendor
-                        );
-                        return true;
-                    }
-                    Err(error) => {
-                        eprintln!("nightjar: VA-API probe {path} ({codec:?}): {error}")
-                    }
-                }
-            }
-            false
-        })
-    }
-
-    /// Creates the decode context for `params` on `surfaces` (the one creation
-    /// path both `open` and `flush` use), passing the pool as render targets:
+    /// Creates the decode context for `params` on `surfaces`, passing the pool as render
+    /// targets:
     /// FFmpeg's `ff_vaapi_decode_init` passes its frames pool's stored surface
     /// list (`ctx->hwfc->surface_ids`, `ctx->hwfc->nb_surfaces`,
     /// vaapi_decode.c `vaCreateContext`) — the list today's call dropped for
@@ -2616,10 +2423,65 @@ mod linux {
 
     struct State {
         pool: SurfacePool,
-        /// H.264 DPB for reference-list derivation and marking (HEVC tracks its
-        /// references through the pool's POC stamps, above).
-        dpb: Option<H264Dpb>,
+        references: References,
     }
+
+    /// How a codec's references are tracked.
+    enum References {
+        /// Reference-list derivation and marking.
+        H264(H264Dpb),
+        /// Through the pool's POC stamps, above.
+        Hevc,
+        /// Which pool slot each AV1 reference slot names.
+        Av1(Av1SlotMirror),
+    }
+
+    impl References {
+        fn new(params: &VaSessionParams, surfaces: usize) -> Self {
+            match params.codec {
+                Codec::H264 => Self::H264(H264Dpb::new(params)),
+                Codec::Hevc => Self::Hevc,
+                Codec::Av1 => Self::Av1(Av1SlotMirror::new(surfaces)),
+            }
+        }
+    }
+
+    /// One buffer of a picture: `count` elements of `size` bytes from `data`, which libva
+    /// copies while it creates the buffer.
+    struct BufferSpec {
+        kind: u32,
+        data: *mut c_void,
+        size: usize,
+        count: usize,
+    }
+
+    impl BufferSpec {
+        /// `elements`, each one an element of the buffer.
+        fn array<T>(kind: u32, elements: &[T]) -> Self {
+            Self {
+                kind,
+                data: elements.as_ptr() as *mut c_void,
+                size: std::mem::size_of::<T>(),
+                count: elements.len(),
+            }
+        }
+
+        /// `contents` as the buffer's only element.
+        fn whole<T>(kind: u32, contents: &[T]) -> Self {
+            Self {
+                kind,
+                data: contents.as_ptr() as *mut c_void,
+                size: std::mem::size_of_val(contents),
+                count: 1,
+            }
+        }
+
+        fn one<T>(kind: u32, value: &T) -> Self {
+            Self::array(kind, std::slice::from_ref(value))
+        }
+    }
+
+    type BufferSpecs = smallvec::SmallVec<[BufferSpec; 8]>;
 
     struct Inner {
         /// Kept open for the display's lifetime (vaGetDisplayDRM borrows the fd's
@@ -2631,39 +2493,31 @@ mod linux {
         fns: &'static VaVtable,
         display: usize,
         config: u32,
-        /// The live decode context id (recreated by `flush` under `io_lock`;
-        /// atomic so lease drops never race the swap).
-        context: std::sync::atomic::AtomicU32,
+        /// Used by [`Session`] alone, one picture at a time.
+        context: u32,
         surfaces: Vec<u32>,
+        /// Leases go back to the pool on the presenter's thread.
         state: Mutex<State>,
-        /// Serializes whole decode/flush operations on the one context (libva
-        /// contexts are single-operation at a time; lease exports go through
-        /// `crate::dmabuf`'s own sync+export, which libva locks internally).
-        io_lock: Mutex<()>,
     }
-
-    // SAFETY: `Inner` is only touched through `state`/`io_lock` after construction; the
-    // display pointer is used under those locks (lease exports read it as an integer).
-    unsafe impl Send for Inner {}
-    // SAFETY: see the `Send` note above.
-    unsafe impl Sync for Inner {}
 
     impl Inner {
         fn display(&self) -> *mut c_void {
             self.display as *mut c_void
         }
 
-        fn context_id(&self) -> u32 {
-            self.context.load(Ordering::Acquire)
+        fn state(&self) -> MutexGuard<'_, State> {
+            self.state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
         }
 
-        /// Creates every buffer in `specs` ((type, data pointer, byte size)) on this
+        /// Creates every buffer in `specs` on this
         /// session's context, destroying the partial set on any failure (the local
         /// buffers die with the call, never leak into the driver).
-        fn create_all(&self, specs: &[(u32, *mut c_void, usize)]) -> Result<smallvec::SmallVec<[u32; 8]>> {
+        fn create_all(&self, specs: &[BufferSpec]) -> Result<smallvec::SmallVec<[u32; 8]>> {
             let mut created = smallvec::SmallVec::with_capacity(specs.len());
-            for &(buffer_type, data, size) in specs {
-                match self.create_buffer(self.context_id(), buffer_type, data, size) {
+            for spec in specs {
+                match self.create_buffer(spec) {
                     Ok(buffer) => created.push(buffer),
                     Err(error) => {
                         for buffer in &created {
@@ -2677,25 +2531,21 @@ mod linux {
             Ok(created)
         }
 
-        fn create_buffer(
-            &self,
-            context: u32,
-            buffer_type: u32,
-            data: *mut c_void,
-            size: usize,
-        ) -> Result<u32> {
+        fn create_buffer(&self, spec: &BufferSpec) -> Result<u32> {
+            let size = c_uint::try_from(spec.size).map_err(|_| VaapiDecodeError::Overflow)?;
+            let count = c_uint::try_from(spec.count).map_err(|_| VaapiDecodeError::Overflow)?;
             let mut buffer = 0u32;
-            // SAFETY: `data` points at `size` bytes the caller keeps alive for the call;
-            // libva copies param/data buffers at render time.
+            // SAFETY: `data` points at `count` elements of `size` bytes that the caller keeps
+            // alive for the call, in which libva copies them.
             check(
                 unsafe {
                     (self.fns.create_buffer)(
                         self.display(),
-                        context,
-                        buffer_type,
-                        size as c_uint,
-                        1,
-                        data,
+                        self.context,
+                        spec.kind,
+                        size,
+                        count,
+                        spec.data,
                         &mut buffer,
                     )
                 },
@@ -2711,20 +2561,13 @@ mod linux {
             // outlived every lease (leases hold the Arc). Statuses are best-effort: the
             // display is going away either way.
             unsafe {
-                let context = self.context_id();
-                if context != 0 {
-                    (self.fns.destroy_context)(self.display(), context);
-                }
-                if !self.surfaces.is_empty() {
-                    (self.fns.destroy_surfaces)(
-                        self.display(),
-                        self.surfaces.as_mut_ptr(),
-                        self.surfaces.len() as c_int,
-                    );
-                }
-                if self.config != 0 {
-                    (self.fns.destroy_config)(self.display(), self.config);
-                }
+                (self.fns.destroy_context)(self.display(), self.context);
+                (self.fns.destroy_surfaces)(
+                    self.display(),
+                    self.surfaces.as_mut_ptr(),
+                    self.surfaces.len() as c_int,
+                );
+                (self.fns.destroy_config)(self.display(), self.config);
                 (self.fns.terminate)(self.display());
             }
         }
@@ -2732,20 +2575,40 @@ mod linux {
 
     /// One leased decoded surface: the presenter's handle until it drops, which
     /// returns the surface to the pool (never destroys it per frame — the pool owns
-    /// the surfaces for the session's life). The exported DMA-BUF descriptor is
-    /// built lazily on first use (sync + `vaExportSurfaceHandle` through
-    /// `crate::dmabuf`), cached, and its fds closed on drop.
+    /// the surfaces for the session's life).
     pub struct OutputLease {
         inner: Arc<Inner>,
         slot: usize,
-        surface: u32,
-        generation: u64,
-        exported: std::cell::OnceCell<std::result::Result<crate::dmabuf::Descriptor, String>>,
+        export: crate::dmabuf::Export,
     }
 
+    // SAFETY: the export's display is the one `inner` keeps alive, which libva serves from any
+    // thread, and its file descriptors belong to the export alone.
+    unsafe impl Send for OutputLease {}
+
     impl OutputLease {
+        fn new(inner: &Arc<Inner>, slot: usize) -> Self {
+            inner.state().pool.acquire_lease(slot);
+            // SAFETY: the surface is `inner`'s, and `inner` holds its display and surfaces
+            // until the last lease is gone.
+            let export = unsafe {
+                crate::dmabuf::Export::of_native_surface(
+                    inner.display(),
+                    inner.surfaces[slot],
+                    inner.generation,
+                    inner.params.coded_width,
+                    inner.params.coded_height,
+                )
+            };
+            Self {
+                inner: Arc::clone(inner),
+                slot,
+                export,
+            }
+        }
+
         pub fn generation(&self) -> u64 {
-            self.generation
+            self.inner.generation
         }
 
         pub fn coded_size(&self) -> (u32, u32) {
@@ -2755,77 +2618,47 @@ mod linux {
             )
         }
 
-        /// The pool slot (surface index) this lease holds.
         pub fn surface(&self) -> u32 {
-            self.surface
+            self.export.surface()
         }
 
-        /// The surface's DMA-BUF descriptor (sync first), exported on first use and
-        /// cached: the fds stay this lease's until it drops.
-        pub fn descriptor(&self) -> std::result::Result<&crate::dmabuf::Descriptor, String> {
-            // SAFETY: the lease's inner keeps the display alive; the surface is this
-            // lease's pool slot, finished decoding (decode is synchronous per picture).
-            self.exported
-                .get_or_init(|| unsafe {
-                    crate::dmabuf::sync_and_export_surface(self.inner.display(), self.surface)
-                })
-                .as_ref()
-                .map_err(Clone::clone)
+        #[cfg(test)]
+        pub(super) fn display(&self) -> *mut c_void {
+            self.inner.display()
+        }
+
+        /// What the presenter imports the surface from.
+        pub fn export(&self) -> &crate::dmabuf::Export {
+            &self.export
+        }
+
+        /// Waits until the picture is decoded, and tells a picture the GPU could not decode
+        /// (`ExportError::DecodeError`) from one that cannot go to the presenter.
+        pub fn finish(&self) -> std::result::Result<(), crate::dmabuf::ExportError> {
+            self.export.finish().map(|_| ())
         }
 
         /// A second lease on the same surface (the presenter's retained picture):
         /// increments the pool lease count so the surface cannot be reallocated
         /// until both leases drop.
         pub fn clone_ref(&self) -> Self {
-            {
-                let mut state = self
-                    .inner
-                    .state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                state.pool.acquire_lease(self.slot);
-            }
-            Self {
-                inner: Arc::clone(&self.inner),
-                slot: self.slot,
-                surface: self.surface,
-                generation: self.generation,
-                exported: std::cell::OnceCell::new(),
-            }
+            Self::new(&self.inner, self.slot)
         }
     }
 
     impl fmt::Debug for OutputLease {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             f.debug_struct("VaapiOutputLease")
-                .field("surface", &self.surface)
-                .field("generation", &self.generation)
+                .field("surface", &self.surface())
+                .field("generation", &self.generation())
                 .finish()
         }
     }
 
     impl Drop for OutputLease {
         fn drop(&mut self) {
-            if let Some(Ok(descriptor)) = self.exported.get() {
-                let objects = (descriptor.num_objects as usize).min(4);
-                for object in &descriptor.objects[..objects] {
-                    // SAFETY: descriptors vaExportSurfaceHandle opened for this lease alone.
-                    unsafe { libc::close(object.fd) };
-                }
-            }
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            state.pool.release_lease(self.slot);
+            self.inner.state().pool.release_lease(self.slot);
         }
-    }
-
-    /// One decoded picture: its lease.
-    #[derive(Debug)]
-    pub struct DecodedPicture {
-        pub lease: OutputLease,
     }
 
     /// RAII guard for resources created during `Session::open_on_display`; destroys
@@ -2913,55 +2746,38 @@ mod linux {
         }
     }
 
-    /// A stateful VA-API decode session. Methods take `&self` (interior locking
-    /// serializes the context), so one session can be shared between the decode
-    /// thread and lease drops on the presenter thread.
+    /// A stateful VA-API decode session, whose leases can drop on the presenter thread while
+    /// the decode thread submits.
     pub struct Session {
         inner: Arc<Inner>,
     }
 
     impl Session {
-        /// Opens `path` (a `/dev/dri/renderD*` node) for H.264 `params`.
-        pub fn open_h264(path: &str, params: &CodecParams) -> Result<Self> {
-            Self::open(path, VaSessionParams::h264(params)?)
-        }
-
-        /// Opens `path` for HEVC `params`.
-        pub fn open_hevc(path: &str, params: &HevcParams) -> Result<Self> {
-            Self::open(path, VaSessionParams::hevc(params)?)
-        }
-
-        /// Opens the first render node (lowest first) that accepts `params`.
-        pub fn open_first(params: VaSessionParams) -> Result<Self> {
-            let nodes = render_node_paths();
-            let mut last: Option<String> = None;
-            for path in &nodes {
-                match Self::open(path, params) {
-                    Ok(session) => return Ok(session),
-                    Err(VaapiDecodeError::Unsupported(why)) => last = Some(why),
-                    Err(error) => return Err(error),
-                }
-            }
-            unsupported(format!(
-                "no VA-API render node opens a {:?} session (tried {nodes:?}; last: {})",
-                params.codec,
-                last.unwrap_or_else(|| "no render node".to_owned())
-            ))
+        /// Opens render node `node`, or the lowest one for none, which is FFmpeg's default
+        /// device, for `params` while `held` pictures may be outside the decoder.
+        pub fn open_node(node: Option<u32>, params: VaSessionParams, held: usize) -> Result<Self> {
+            let path = match node {
+                Some(minor) => format!("/dev/dri/renderD{minor}"),
+                None => render_node_paths().into_iter().next().ok_or_else(|| {
+                    VaapiDecodeError::Unsupported("no render node in /dev/dri".to_owned())
+                })?,
+            };
+            Self::open(&path, params, held)
         }
 
         /// Opens `path` for `params`: display + initialize, profile/entrypoint/
         /// RT-format/max-size checks, config, context, exportable surfaces. Every
         /// failure refuses visibly with what was missing.
-        pub fn open(path: &str, params: VaSessionParams) -> Result<Self> {
+        fn open(path: &str, params: VaSessionParams, held: usize) -> Result<Self> {
             let fns = libva_fns()?;
-            let file = open_render_node(path, true)?;
+            let file = open_render_node(path)?;
             use std::os::unix::io::AsRawFd;
             // SAFETY: `file` is kept in the session for its whole life (see Inner).
             let display = unsafe { (fns.get_display_drm)(file.as_raw_fd()) };
             if display.is_null() {
                 return unsupported(format!("vaGetDisplayDRM({path}) returned no display"));
             }
-            Self::open_with_vtable(fns, display, file, path, params)
+            Self::open_with_vtable(fns, display, file, path, params, held)
         }
 
         pub(super) fn open_with_vtable(
@@ -2970,8 +2786,9 @@ mod linux {
             file: std::fs::File,
             path: &str,
             params: VaSessionParams,
+            held: usize,
         ) -> Result<Self> {
-            let opened = Self::open_on_display(fns, display, file, path, params);
+            let opened = Self::open_on_display(fns, display, file, path, params, held);
             if opened.is_err() {
                 // SAFETY: `display` was never handed out on the error path.
                 unsafe { (fns.terminate)(display) };
@@ -2985,6 +2802,7 @@ mod linux {
             file: std::fs::File,
             path: &str,
             params: VaSessionParams,
+            held: usize,
         ) -> Result<Arc<Inner>> {
             let (mut major, mut minor) = (0, 0);
             // SAFETY: `display` is a live VADisplay from vaGetDisplayDRM.
@@ -2992,7 +2810,7 @@ mod linux {
                 unsafe { (fns.initialize)(display, &mut major, &mut minor) },
                 "vaInitialize",
             )?;
-            // Vendor string for the refusal lines (also the probe's answer).
+            // Vendor string for the refusal lines.
             let vendor = {
                 // SAFETY: libva's static vendor string or null.
                 let text = unsafe { (fns.query_vendor_string)(display) };
@@ -3142,7 +2960,7 @@ mod linux {
                     ));
                 }
             }
-            let count = params.surface_count();
+            let count = params.surface_count(held);
             let mut surfaces = vec![0u32; count];
             // Surfaces before the context, passed as its render targets:
             // FFmpeg initializes its frames pool (allocating surfaces) before
@@ -3182,7 +3000,6 @@ mod linux {
             let context = create_context_on(fns, display, config, &guard.surfaces, &params)?;
             guard.context = context;
             let (config, surfaces, context) = guard.disarm();
-            let dpb = (params.codec == Codec::H264).then(|| H264Dpb::new(&params));
             Ok(Arc::new(Inner {
                 _file: file,
                 path: path.to_owned(),
@@ -3191,13 +3008,12 @@ mod linux {
                 fns,
                 display: display as usize,
                 config,
-                context: std::sync::atomic::AtomicU32::new(context),
+                context,
                 surfaces,
                 state: Mutex::new(State {
                     pool: SurfacePool::new(count),
-                    dpb,
+                    references: References::new(&params, count),
                 }),
-                io_lock: Mutex::new(()),
             }))
         }
 
@@ -3220,75 +3036,18 @@ mod linux {
             &self.inner.params
         }
 
-        /// Flushes the decoder: destroys and recreates the VA context (the same
-        /// surfaces stay the picture pool) and forgets every DPB occupant (the
-        /// recreated context starts with an empty DPB). Leased surfaces stay leased (their counts survive);
-        /// the caller drops its attribution state with this. A same-size parameter
-        /// change flushes this way; a size change is refused by the caller's key
-        /// check and rebuilds the whole session instead.
-        pub fn flush(&self) -> Result<()> {
-            let _guard = self
-                .inner
-                .io_lock
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let old_context = self.inner.context_id();
-            if old_context != 0 {
-                // SAFETY: the context is this session's; destroying it is the flush contract.
-                unsafe {
-                    check(
-                        (self.inner.fns.destroy_context)(self.inner.display(), old_context),
-                        "vaDestroyContext",
-                    )?;
-                }
-                // Clear immediately so Drop (or a retry) never double-destroys if
-                // `create_context_on` fails below.
-                self.inner.context.store(0, Ordering::Release);
-            }
-            let context = create_context_on(
-                self.inner.fns,
-                self.inner.display(),
-                self.inner.config,
-                &self.inner.surfaces,
-                &self.inner.params,
-            )?;
-            self.inner.context.store(context, Ordering::Release);
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            state.pool.clear_occupants();
-            if let Some(dpb) = state.dpb.as_mut() {
-                *dpb = H264Dpb::new(&self.inner.params);
-            }
-            Ok(())
-        }
-
-        fn make_lease(&self, slot: usize) -> OutputLease {
-            {
-                let mut state = self
-                    .inner
-                    .state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                state.pool.acquire_lease(slot);
-            }
-            OutputLease {
-                inner: Arc::clone(&self.inner),
-                slot,
-                surface: self.inner.surfaces[slot],
-                generation: self.inner.generation,
-                exported: std::cell::OnceCell::new(),
-            }
+        /// Submits one picture's buffers with pool slot `slot` as its target and leases it.
+        fn decode_into(&mut self, slot: usize, specs: &[BufferSpec]) -> Result<OutputLease> {
+            let mut buffers = self.inner.create_all(specs)?;
+            let rendered = self.render_buffers(self.inner.surfaces[slot], &mut buffers);
+            self.destroy_buffers(&buffers);
+            rendered?;
+            Ok(OutputLease::new(&self.inner, slot))
         }
 
         fn render_buffers(&self, target: u32, buffers: &mut [u32]) -> Result<()> {
             let inner = &self.inner;
-            let context = inner.context_id();
-            if context == 0 {
-                return bad_params("VA-API decode context is unavailable after a failed flush");
-            }
+            let context = inner.context;
             let Ok(count) = c_int::try_from(buffers.len()) else {
                 return bad_params("too many VA-API picture buffers");
             };
@@ -3306,7 +3065,12 @@ mod linux {
                     active: true,
                 };
                 check(
-                    (inner.fns.render_picture)(inner.display(), context, buffers.as_mut_ptr(), count),
+                    (inner.fns.render_picture)(
+                        inner.display(),
+                        context,
+                        buffers.as_mut_ptr(),
+                        count,
+                    ),
                     "vaRenderPicture",
                 )?;
                 pic_guard.disarm();
@@ -3327,15 +3091,12 @@ mod linux {
         }
 
         /// Decodes one H.264 access unit (`info` from the Phase 1 parser) into a
-        /// pool surface and leases it. Synchronous: returns only after end-picture.
-        pub fn decode_h264(&self, au: &[u8], info: &PictureInfo) -> Result<DecodedPicture> {
-            let _guard = self
-                .inner
-                .io_lock
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if self.inner.context_id() == 0 {
-                return bad_params("VA-API decode context is unavailable after a failed flush");
+        /// pool surface and leases it.
+        pub fn decode_h264(&mut self, au: &[u8], info: &PictureInfo) -> Result<OutputLease> {
+            if info.slices_differ {
+                return Err(VaapiDecodeError::Unsupported(
+                    "an H.264 picture whose slices have different references".into(),
+                ));
             }
             let H264Picture {
                 target,
@@ -3344,22 +3105,15 @@ mod linux {
                 list0,
                 list1,
             } = {
-                let mut state = self
-                    .inner
-                    .state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let State { dpb, pool } = &mut *state;
-                let dpb = dpb.as_mut().ok_or(VaapiDecodeError::BadParams(
-                    "H.264 decode on a non-H.264 session",
-                ))?;
+                let State { pool, references } = &mut *self.inner.state();
+                let References::H264(dpb) = references else {
+                    return bad_params("H.264 decode on a non-H.264 session");
+                };
                 dpb.prepare(pool, &self.inner.surfaces, info)?
             };
             let pic = build_h264_picture_params(info, curr, &refs)?;
             let iq = build_h264_iq_matrix(info)?;
-            let inner = &self.inner;
-            let mut slice_buffers: Vec<(VaSliceParamsH264, &[u8])> =
-                Vec::with_capacity(info.slices.len());
+            let mut slices: Vec<(VaSliceParamsH264, &[u8])> = Vec::with_capacity(info.slices.len());
             for (index, slice) in info.slices.iter().enumerate() {
                 let (span_start, code_len) =
                     slice_data_span_in(au, slice.nal_range.start, slice.nal_range.end).ok_or(
@@ -3374,64 +3128,35 @@ mod linux {
                     code_len as u32,
                     (data.len() - code_len) as u32,
                 )?;
-                slice_buffers.push((slice_params, data));
+                slices.push((slice_params, data));
             }
-            let mut specs = smallvec::SmallVec::<[(u32, *mut c_void, usize); 8]>::with_capacity(2 + slice_buffers.len() * 2);
-            specs.push((
-                VA_PICTURE_PARAMETER_BUFFER_TYPE,
-                &pic as *const VaPictureParamsH264 as *mut c_void,
-                std::mem::size_of::<VaPictureParamsH264>(),
-            ));
-            specs.push((
-                VA_IQ_MATRIX_BUFFER_TYPE,
-                &iq as *const VaIqMatrixH264 as *mut c_void,
-                std::mem::size_of::<VaIqMatrixH264>(),
-            ));
-            for (slice_params, data) in &slice_buffers {
-                specs.push((
+            let mut specs = BufferSpecs::with_capacity(2 + slices.len() * 2);
+            specs.push(BufferSpec::one(VA_PICTURE_PARAMETER_BUFFER_TYPE, &pic));
+            specs.push(BufferSpec::one(VA_IQ_MATRIX_BUFFER_TYPE, &iq));
+            for (slice_params, data) in &slices {
+                specs.push(BufferSpec::one(
                     VA_SLICE_PARAMETER_BUFFER_TYPE,
-                    slice_params as *const VaSliceParamsH264 as *mut c_void,
-                    std::mem::size_of::<VaSliceParamsH264>(),
+                    slice_params,
                 ));
-                specs.push((
-                    VA_SLICE_DATA_BUFFER_TYPE,
-                    data.as_ptr() as *mut c_void,
-                    data.len(),
-                ));
+                specs.push(BufferSpec::whole(VA_SLICE_DATA_BUFFER_TYPE, data));
             }
-            let mut buffers = inner.create_all(&specs)?;
-            let rendered = self.render_buffers(curr.surface, &mut buffers);
-            self.destroy_buffers(&buffers);
-            rendered?;
-            Ok(DecodedPicture {
-                lease: self.make_lease(target),
-            })
+            self.decode_into(target, &specs)
         }
 
-        /// Decodes one HEVC access unit (`info` from the Phase 1 parser).
+        /// Decodes one HEVC access unit (`info` from the Phase 1 parser). None for a picture
+        /// the stream does not output, which is decoded as a reference only.
         /// Entry-point subsets (tiles/WPP rows inside a slice segment) ride the
         /// `VASubsetsParameterBufferType` buffer from `build_hevc_subsets_buffer`;
         /// a count past the driver capacity refuses visibly there, before any
         /// buffer is created.
-        pub fn decode_hevc(&self, au: &[u8], info: &HevcPictureInfo) -> Result<DecodedPicture> {
-            let _guard = self
+        pub fn decode_hevc(
+            &mut self,
+            au: &[u8],
+            info: &HevcPictureInfo,
+        ) -> Result<Option<OutputLease>> {
+            let HevcPicture { target, refs, used } = self
                 .inner
-                .io_lock
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if self.inner.context_id() == 0 {
-                return bad_params("VA-API decode context is unavailable after a failed flush");
-            }
-            let HevcPicture {
-                target,
-                refs,
-                list0,
-                list1,
-            } = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .state()
                 .pool
                 .prepare_hevc(&self.inner.surfaces, info)?;
             let pic = build_hevc_picture_params(info, self.inner.surfaces[target], &refs)?;
@@ -3443,9 +3168,7 @@ mod linux {
             } else {
                 None
             };
-            let inner = &self.inner;
-            let mut slice_buffers: Vec<(VaSliceParamsHevc, &[u8])> =
-                Vec::with_capacity(info.slices.len());
+            let mut slices: Vec<(VaSliceParamsHevc, &[u8])> = Vec::with_capacity(info.slices.len());
             for (index, slice) in info.slices.iter().enumerate() {
                 let (span_start, code_len) =
                     slice_data_span_in(au, slice.nal_range.start, slice.nal_range.end).ok_or(
@@ -3455,52 +3178,78 @@ mod linux {
                 let slice_params = build_hevc_slice_params(
                     info,
                     index,
-                    &list0,
-                    &list1,
+                    &used,
                     code_len as u32,
                     (data.len() - code_len) as u32,
                 )?;
-                slice_buffers.push((slice_params, data));
+                slices.push((slice_params, data));
             }
-            let mut specs = smallvec::SmallVec::<[(u32, *mut c_void, usize); 8]>::with_capacity(3 + slice_buffers.len() * 2);
-            specs.push((
-                VA_PICTURE_PARAMETER_BUFFER_TYPE,
-                &pic as *const VaPictureParamsHevc as *mut c_void,
-                std::mem::size_of::<VaPictureParamsHevc>(),
-            ));
+            let mut specs = BufferSpecs::with_capacity(3 + slices.len() * 2);
+            specs.push(BufferSpec::one(VA_PICTURE_PARAMETER_BUFFER_TYPE, &pic));
             if let Some(iq) = &iq {
-                specs.push((
-                    VA_IQ_MATRIX_BUFFER_TYPE,
-                    iq as *const VaIqMatrixHevc as *mut c_void,
-                    std::mem::size_of::<VaIqMatrixHevc>(),
-                ));
+                specs.push(BufferSpec::one(VA_IQ_MATRIX_BUFFER_TYPE, iq));
             }
             if !subsets.is_empty() {
-                specs.push((
+                specs.push(BufferSpec::whole(
                     VA_SUBSETS_PARAMETER_BUFFER_TYPE,
-                    subsets.as_ptr() as *mut c_void,
-                    subsets.len() * std::mem::size_of::<u32>(),
+                    &subsets,
                 ));
             }
-            for (slice_params, data) in &slice_buffers {
-                specs.push((
+            for (slice_params, data) in &slices {
+                specs.push(BufferSpec::one(
                     VA_SLICE_PARAMETER_BUFFER_TYPE,
-                    slice_params as *const VaSliceParamsHevc as *mut c_void,
-                    std::mem::size_of::<VaSliceParamsHevc>(),
+                    slice_params,
                 ));
-                specs.push((
-                    VA_SLICE_DATA_BUFFER_TYPE,
-                    data.as_ptr() as *mut c_void,
-                    data.len(),
-                ));
+                specs.push(BufferSpec::whole(VA_SLICE_DATA_BUFFER_TYPE, data));
             }
-            let mut buffers = inner.create_all(&specs)?;
-            let rendered = self.render_buffers(self.inner.surfaces[target], &mut buffers);
-            self.destroy_buffers(&buffers);
-            rendered?;
-            Ok(DecodedPicture {
-                lease: self.make_lease(target),
-            })
+            let lease = self.decode_into(target, &specs)?;
+            Ok(info.pic_output_flag.then_some(lease))
+        }
+
+        /// Decodes one AV1 picture of an access unit. None for a hidden frame, which is
+        /// decoded as a reference: a later `show_existing_frame` leases its surface.
+        pub fn decode_av1(
+            &mut self,
+            au: &[u8],
+            info: &Av1PictureInfo,
+        ) -> Result<Option<OutputLease>> {
+            if info.frame.show_existing_frame {
+                let target = {
+                    let References::Av1(slots) = &mut self.inner.state().references else {
+                        return bad_params("AV1 decode on a non-AV1 session");
+                    };
+                    av1::show_existing(slots, &info.frame)?
+                };
+                return Ok(Some(OutputLease::new(&self.inner, target)));
+            }
+            let av1::Picture { target, map } = {
+                let State { pool, references } = &mut *self.inner.state();
+                let References::Av1(slots) = references else {
+                    return bad_params("AV1 decode on a non-AV1 session");
+                };
+                av1::prepare(pool, slots, &self.inner.surfaces, &info.frame)?
+            };
+            let pic = av1::build_picture_params(info, self.inner.surfaces[target], map)?;
+            let mut groups = smallvec::SmallVec::<[(av1::Tiles, &[u8]); 1]>::new();
+            for group in &info.tile_groups {
+                let data = au
+                    .get(group.obu_range.clone())
+                    .ok_or(VaapiDecodeError::BadParams(
+                        "tile group outside the access unit",
+                    ))?;
+                groups.push((av1::build_tile_params(group)?, data));
+            }
+            let mut specs = BufferSpecs::with_capacity(1 + groups.len() * 2);
+            specs.push(BufferSpec::one(VA_PICTURE_PARAMETER_BUFFER_TYPE, &pic));
+            for (tiles, data) in &groups {
+                specs.push(BufferSpec::array(VA_SLICE_PARAMETER_BUFFER_TYPE, tiles));
+                specs.push(BufferSpec::whole(VA_SLICE_DATA_BUFFER_TYPE, data));
+            }
+            let lease = self.decode_into(target, &specs)?;
+            if let References::Av1(slots) = &mut self.inner.state().references {
+                slots.apply_refresh(&info.frame, target);
+            }
+            Ok(info.frame.show_frame.then_some(lease))
         }
     }
 
@@ -3516,12 +3265,7 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{
-    DecodedPicture, DecodedPicture as VaapiDecodedPicture, OutputLease,
-    OutputLease as VaapiOutputLease, ProbeInfo, Session, Session as VaapiSession,
-    probe_device as vaapi_probe_device, probe_found as vaapi_probe_found,
-    render_node_paths as vaapi_render_node_paths,
-};
+pub use linux::{OutputLease, Session};
 
 #[cfg(test)]
 #[path = "vaapi_decode_tests.rs"]
@@ -3530,3 +3274,5 @@ mod tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "vaapi_decode_linux_tests.rs"]
 mod linux_gpu_tests;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use linux_gpu_tests::read_nv12;

@@ -76,9 +76,13 @@ pub(super) fn dpb_slot_cap(probe_max: u32) -> u32 {
     probe_max.clamp(1, MAX_DPB_SLOTS)
 }
 
-/// Distinct output images a `slots`-slot session creates (`slots + 2`).
-pub(super) fn output_image_count(slots: u32) -> u32 {
-    slots + 2
+/// Distinct output images a `slots`-slot session creates while `held` pictures may be outside
+/// the decoder, waiting to be shown or on the screen: those and the one being decoded, at least
+/// `slots + 2`, and never more than the presenter wraps (see [`MAX_DPB_SLOTS`]).
+pub(super) fn output_image_count(slots: u32, held: u32) -> u32 {
+    (slots + 2)
+        .max(held.saturating_add(1))
+        .min(MAX_DPB_SLOTS + 2)
 }
 
 /// Whether the DPB must be one layered image (`arrayLayers = maxDpbSlots`, one
@@ -719,6 +723,8 @@ pub struct SharedDevice {
     /// The SDL mutex held around every queue submit on the shared device, as a raw
     /// `*mut SDL_Mutex`; null when the device has no such lock (an owned session).
     pub queue_lock: *mut std::ffi::c_void,
+    /// Pictures the lender may have waiting or on the screen at once.
+    pub held: u32,
     /// The `vkGetInstanceProcAddr` the lender's instance was loaded with (SDL's, for a
     /// renderer device): the session loads its instance-level video entry points
     /// through it, as an owned open loads them through its entry's static fn.
@@ -2042,6 +2048,7 @@ impl Session {
                 video_family_hint,
                 copy_family_hint,
                 queue_lock,
+                held,
                 instance_fns,
                 validation,
             } = vk_common::open_vulkan_source(source)?;
@@ -2261,6 +2268,7 @@ impl Session {
                     coded,
                     display: (params.display_width, params.display_height),
                     slots,
+                    held,
                     submit_scratch_len: active as usize + 2,
                     bitstream_capacity,
                     log_prefix: "nightjar vk_decode",

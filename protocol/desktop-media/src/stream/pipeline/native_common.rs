@@ -49,6 +49,21 @@ pub(super) fn check_stall(
     Ok(())
 }
 
+/// [`check_stall`] for a decoder that may be `waiting` for a key frame. The pictures it drops
+/// until then are no stall of its own, and `Decoder::frame_failed` bounds the wait.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+pub(super) fn check_stall_unless_waiting(
+    waiting: bool,
+    stall_since_us: Option<u64>,
+    now_us: u64,
+    label: &str,
+) -> Result<(), String> {
+    if waiting {
+        return Ok(());
+    }
+    check_stall(stall_since_us, now_us, label)
+}
+
 /// Clears `stall_since_us` only when a frame actually reached the decoded counter; dropped
 /// or failed frames leave `last_decoded_count` unchanged so the stall deadline stays armed.
 #[cfg(any(
@@ -151,21 +166,25 @@ pub(super) fn build_dmabuf_meta(input: DmabufMetaInput<'_>) -> crate::media::V4l
 
 /// Shared accounting for an unrecoverable `PipelineFull` frame drop: arms the stall clock,
 /// increments `replaced`, logs once per open session, and returns [`DecodeStatus::NeedIdr`].
+/// `Err` when frames have been dropped like this for [`SILENT_STALL_US`] with none decoded.
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 pub(super) fn record_pipeline_full_drop(
     shared: &Shared,
     stall_since_us: &mut Option<u64>,
     said_full: &mut bool,
     started: u64,
-    message: &str,
-) -> DecodeStatus {
+    label: &str,
+) -> Result<DecodeStatus, String> {
     arm_stall_since(stall_since_us, started);
+    check_stall(*stall_since_us, started, label)?;
     shared.counters.replaced.fetch_add(1, Ordering::Relaxed);
     if !*said_full {
         *said_full = true;
-        eprintln!("{message}");
+        eprintln!(
+            "nightjar: {label}: every output picture is in use, dropping this frame (counted, not repeated) and asking for a key frame"
+        );
     }
-    pipeline_full_status(false)
+    Ok(pipeline_full_status(false))
 }
 
 /// Records one presented picture's timing sample into `shared.decode_window`.
@@ -308,7 +327,7 @@ pub(super) enum Parsed {
 }
 
 /// Sole-owner bundle of the H.264, HEVC, and AV1 Phase 1 parsers for 3-codec native rungs
-/// (`vk_direct`, `d3d12_direct`).
+/// (`vk_direct`, `d3d12_direct`, `vaapi_direct`).
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 pub(super) struct AllCodecParsers {
     h264: SendParser,
@@ -362,8 +381,7 @@ impl AllCodecParsers {
     }
 }
 
-/// Sole-owner bundle of the H.264 and HEVC Phase 1 parsers for 2-codec Linux DMA-BUF rungs
-/// (`vaapi_direct`, `v4l2_direct`).
+/// Sole-owner bundle of the H.264 and HEVC Phase 1 parsers for `v4l2_direct`.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(super) struct H264HevcParsers {
     h264: SendParser,
@@ -566,8 +584,8 @@ pub(super) fn parsed_coded_size(parsed: &Parsed) -> (u32, u32) {
     }
 }
 
-/// Whether a parsed H.264/HEVC access unit is 8-bit 4:2:0 (the only format Linux's NV12
-/// DMA-BUF native rungs admit this wave).
+/// Whether a parsed H.264/HEVC access unit is 8-bit 4:2:0 (the only format `v4l2_direct`
+/// admits this wave).
 #[cfg(target_os = "linux")]
 pub(super) fn is_eight_bit_420_h264_hevc(parsed: &Parsed) -> bool {
     match parsed {
@@ -621,7 +639,6 @@ pub(super) fn pipeline_full_status(succeeded_on_retry: bool) -> DecodeStatus {
 /// Context for [`handle_parse_error`].
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 pub(super) struct ParseErrorCtx<'a> {
-    pub(super) started: u64,
     pub(super) waiting_for_idr: bool,
     pub(super) rebuilt: bool,
     pub(super) frame_type: FrameType,
@@ -631,15 +648,14 @@ pub(super) struct ParseErrorCtx<'a> {
 
 /// Returns `Ok(DecodeStatus::NeedIdr)` while waiting for an opening/recovery keyframe on a
 /// non-IDR parse error; otherwise records a decode error and returns a formatted failure.
+/// Waiting is no stall of the decoder's: `Decoder::frame_failed` bounds it.
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 pub(super) fn handle_parse_error(
     shared: &Shared,
-    stall_since_us: &mut Option<u64>,
     ctx: ParseErrorCtx<'_>,
     error: ParseError,
 ) -> Result<DecodeStatus, String> {
     if ctx.waiting_for_idr && !ctx.rebuilt && ctx.frame_type != FrameType::Idr {
-        arm_stall_since(stall_since_us, ctx.started);
         return Ok(DecodeStatus::NeedIdr);
     }
     shared
@@ -653,7 +669,7 @@ pub(super) fn handle_parse_error(
     ))
 }
 
-/// Validates that a parsed access unit for the Linux DMA-BUF rungs is 8-bit 4:2:0 H.264/HEVC,
+/// Validates that a parsed access unit for `v4l2_direct` is 8-bit 4:2:0 H.264/HEVC,
 /// recording a decode error and returning a refusal message otherwise.
 #[cfg(target_os = "linux")]
 pub(super) fn require_eight_bit_420_dmabuf(
@@ -674,9 +690,9 @@ pub(super) fn require_eight_bit_420_dmabuf(
     ))
 }
 
-/// Shared pure rung gate for the Linux DMA-BUF native rungs (`vaapi_direct` and `v4l2_direct`):
-/// native decoders on, 8-bit unpacked 4:2:0 H.264 or HEVC, not refused this stream, DMA-BUF
-/// presenter ready, probed device node available, and `Hardware::Auto` selected.
+/// The pure rung gate of `v4l2_direct`: native decoders on, 8-bit unpacked 4:2:0 H.264 or
+/// HEVC, not refused this stream, DMA-BUF presenter ready, probed device node available, and
+/// `Hardware::Auto` selected.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn dmabuf_rung_eligible(
@@ -868,7 +884,7 @@ mod tests {
                 base.7,
                 base.8
             ),
-            "AV1: the DMA-BUF rungs open H.264/HEVC only"
+            "AV1: the V4L2 rung opens H.264/HEVC only"
         );
         assert!(
             !dmabuf_rung_eligible(
@@ -917,6 +933,25 @@ mod tests {
     #[test]
     fn stall_bound_is_the_shared_one_and_a_half_seconds() {
         assert_eq!(SILENT_STALL_US, 1_500_000);
+    }
+
+    #[test]
+    fn a_late_key_frame_is_no_stall() {
+        let check =
+            |waiting| check_stall_unless_waiting(waiting, Some(0), SILENT_STALL_US, "test").is_ok();
+        assert!(check(true));
+        assert!(!check(false));
+    }
+
+    #[test]
+    fn a_pool_that_stays_full_is_a_stall_after_one_and_a_half_seconds() {
+        let shared = Shared::new(std::sync::Arc::new(|| {}), 1);
+        let (mut stall, mut said) = (None, false);
+        let mut full = |now| record_pipeline_full_drop(&shared, &mut stall, &mut said, now, "test");
+        assert_eq!(full(1_000), Ok(DecodeStatus::NeedIdr));
+        assert_eq!(full(1_000 + SILENT_STALL_US - 1), Ok(DecodeStatus::NeedIdr));
+        assert!(full(1_000 + SILENT_STALL_US).is_err());
+        assert_eq!(shared.counters.replaced.load(Ordering::Relaxed), 2);
     }
 
     #[test]

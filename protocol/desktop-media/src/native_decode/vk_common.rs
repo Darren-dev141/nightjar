@@ -342,6 +342,7 @@ pub(super) struct PicturePoolParams<'a> {
     pub(super) output_component_mapping: vk::ComponentMapping,
     pub(super) coded: vk::Extent2D,
     pub(super) slots: u32,
+    pub(super) held: u32,
     pub(super) log_prefix: &'a str,
     pub(super) extra_log: &'a str,
 }
@@ -731,12 +732,11 @@ impl QueueSubmitCtx<'_> {
                     params.copy_family,
                 );
                 let output_families: Arc<[u32]> = Arc::from(output_families_vec);
-                // Slots + 2: the presenter holds the shown frame while the
-                // next decodes, so the output ring must outnumber the DPB
-                // (which stays session-owned). Output slots enter the shared
+                // The presenter holds pictures while the next decodes, and the DPB
+                // stays session-owned. Output slots enter the shared
                 // pool owning their image and the session semaphore guard; a
                 // slot leaves the pool only by being leased.
-                let outputs = output_image_count(params.slots);
+                let outputs = output_image_count(params.slots, params.held);
                 let mut output_slots: Vec<Arc<PictureSlot>> = Vec::new();
                 for _ in 0..outputs {
                     output_slots.push(Arc::new(make_picture_image(
@@ -1433,6 +1433,7 @@ pub(super) struct OpenedSource {
     pub(super) video_family_hint: Option<u32>,
     pub(super) copy_family_hint: Option<u32>,
     pub(super) queue_lock: *mut std::ffi::c_void,
+    pub(super) held: u32,
     pub(super) instance_fns: ash::khr::video_queue::InstanceFn,
     pub(super) validation: Option<ValidationDiagnostic>,
 }
@@ -1457,6 +1458,7 @@ pub(super) unsafe fn open_vulkan_source(source: OpenSource) -> Result<OpenedSour
             video_family_hint,
             copy_family_hint,
             queue_lock,
+            held,
             shared_get_instance_proc_addr,
             validation,
         ) = match source {
@@ -1511,6 +1513,7 @@ pub(super) unsafe fn open_vulkan_source(source: OpenSource) -> Result<OpenedSour
                     None,
                     None,
                     ptr::null_mut(),
+                    0,
                     None,
                     validation,
                 )
@@ -1523,6 +1526,7 @@ pub(super) unsafe fn open_vulkan_source(source: OpenSource) -> Result<OpenedSour
                 shared.video_queue_family,
                 shared.copy_queue_family,
                 shared.queue_lock,
+                shared.held,
                 Some(shared.get_instance_proc_addr),
                 None,
             ),
@@ -1543,6 +1547,7 @@ pub(super) unsafe fn open_vulkan_source(source: OpenSource) -> Result<OpenedSour
             video_family_hint,
             copy_family_hint,
             queue_lock,
+            held,
             instance_fns,
             validation,
         })
@@ -2412,6 +2417,8 @@ pub(super) struct SessionOpenCoreSpec<'a> {
     pub(super) coded: vk::Extent2D,
     pub(super) display: (u32, u32),
     pub(super) slots: u32,
+    /// Pictures that may be outside the decoder at once.
+    pub(super) held: u32,
     pub(super) submit_scratch_len: usize,
     pub(super) bitstream_capacity: usize,
     pub(super) log_prefix: &'a str,
@@ -2667,6 +2674,7 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
             core.reset_video_session()?;
             core.make_picture_pools(
                 spec.slots,
+                spec.held,
                 spec.mem_props,
                 spec.probe,
                 spec.profile,
@@ -2686,9 +2694,11 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn make_picture_pools(
         &mut self,
         slots: u32,
+        held: u32,
         mem_props: &vk::PhysicalDeviceMemoryProperties,
         probe: &Probe,
         profile: &vk::VideoProfileInfoKHR<'_>,
@@ -2720,6 +2730,7 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
                     output_component_mapping: self.output_component_mapping,
                     coded: self.coded,
                     slots,
+                    held,
                     log_prefix,
                     extra_log,
                 },

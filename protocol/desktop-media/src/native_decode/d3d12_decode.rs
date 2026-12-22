@@ -60,7 +60,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 #[cfg(any(windows, test))]
 use super::dpb::Dpb;
 use super::dpb::{DpbError, RefFrame, RefList};
-use super::hevc::hevc_default_scaling_lists;
+use super::hevc::{hevc_default_scaling_lists, long_term_used};
 #[cfg(any(windows, test))]
 use super::types::Av1SeqParams;
 use super::types::{
@@ -756,10 +756,9 @@ pub fn build_hevc_pic_params(
     let set = &info.short_term_ref_pic_set;
     let before = set.used_by_curr_pic_s0.iter().filter(|&&used| used).count();
     let after = set.used_by_curr_pic_s1.iter().filter(|&&used| used).count();
-    let long_term = info
-        .used_by_curr_pic_lt
-        .iter()
-        .filter(|&&used| used)
+    let long_term = usize::from(info.num_long_term_sps) + usize::from(info.num_long_term_pics);
+    let long_term = (0..long_term)
+        .filter(|&index| long_term_used(info, index))
         .count();
     if before > 8 || after > 8 || long_term > 8 || before + after + long_term > 15 {
         return Err(D3d12DecodeError::BadParams(
@@ -771,7 +770,8 @@ pub fn build_hevc_pic_params(
             "HEVC current slot outside the DPB capacity cannot be the DXVA CurrPic",
         ));
     }
-    if refs.len() != before + after + long_term {
+    // None at all is a picture whose references are lost, none of them read.
+    if !refs.is_empty() && refs.len() != before + after + long_term {
         return Err(D3d12DecodeError::BadParams(
             "HEVC resolved references do not match the picture's RPS used-by-current set",
         ));
@@ -929,14 +929,26 @@ pub fn build_hevc_pic_params(
     }
     let mut ref_pic_list = [0xFFu8; 15];
     let mut pic_order_cnt_val_list = [0i32; 15];
-    for (entry, reference) in refs.iter().enumerate() {
-        ref_pic_list[entry] = hevc_pic_entry(reference.slot as u32, reference.long_term)?;
-        pic_order_cnt_val_list[entry] = reference.poc;
+    // A picture standing in for a lost one is in the set twice, and in this list once.
+    let mut listed = smallvec::SmallVec::<[PocRef; 16]>::new();
+    let mut set_entries = smallvec::SmallVec::<[u8; 16]>::new();
+    for reference in refs {
+        let entry = listed.iter().position(|other| other == reference);
+        let entry = entry.unwrap_or(listed.len());
+        if entry == listed.len() {
+            ref_pic_list[entry] = hevc_pic_entry(reference.slot as u32, reference.long_term)?;
+            pic_order_cnt_val_list[entry] = reference.poc;
+            listed.push(*reference);
+        }
+        set_entries.push(entry as u8);
     }
     let rps_index = |start: usize, count: usize| -> [u8; 8] {
         let mut entries = [0xFFu8; 8];
-        for (offset, slot) in entries.iter_mut().take(count).enumerate() {
-            *slot = (start + offset) as u8;
+        for (slot, &entry) in entries
+            .iter_mut()
+            .zip(set_entries.iter().skip(start).take(count))
+        {
+            *slot = entry;
         }
         entries
     };
@@ -989,12 +1001,15 @@ pub fn build_hevc_pic_params(
 }
 
 /// Adds the pictures `pp`'s picture keeps for later ones without predicting from them, after
-/// its `used` references. DXVA's `RefPicList` names every picture still marked for reference,
+/// its used references. DXVA's `RefPicList` names every picture still marked for reference,
 /// as FFmpeg fills it: a driver may drop what it holds for a surface missing from the list,
 /// such as its motion vectors, and a later picture can still predict from it. The `RefPicSet`
 /// arrays index the used entries only, so they stay as built.
 #[cfg(any(windows, test))]
-fn list_kept_hevc_references(pp: &mut PicParamsHevc, used: usize, kept: &[PocRef]) -> Result<()> {
+fn list_kept_hevc_references(pp: &mut PicParamsHevc, kept: &[PocRef]) -> Result<()> {
+    let list = pp.ref_pic_list;
+    let used = list.iter().position(|&entry| entry == 0xFF);
+    let used = used.unwrap_or(list.len());
     if used + kept.len() > pp.ref_pic_list.len() {
         return Err(D3d12DecodeError::BadParams(
             "HEVC keeps more references than the DXVA RefPicList holds (15)",
@@ -3982,7 +3997,7 @@ mod session_impl {
                     let mut pic_params =
                         build_hevc_pic_params(info, &refs, slot, capacity, feedback)?;
                     let kept = staged.kept_unused(slot, &refs);
-                    list_kept_hevc_references(&mut pic_params, refs.len(), &kept)?;
+                    list_kept_hevc_references(&mut pic_params, &kept)?;
                     // Listed surfaces are bound for reading, like the used ones.
                     reference_slots.extend(kept.iter().map(|reference| reference.slot));
                     let aux = if hevc_uses_qmatrix(&info.params) {

@@ -13,7 +13,7 @@
 //!
 //! The HEVC derivation (`HevcPocState`, §8.3.1) sits at the bottom of this module: IDR is
 //! POC 0, every other picture derives its MSB from the previous temporal-id-0 picture
-//! (`PrevTid0Pic`, with the simplification documented there).
+//! (`PrevTid0Pic`).
 
 use super::types::H264Params;
 
@@ -298,21 +298,14 @@ impl HevcPocState {
 
     /// Derives this picture's POC and advances the state. `pic_order_cnt_lsb`
     /// is `None` only for IDR (the syntax element is absent there; POC is 0).
-    ///
-    /// Deliberate simplification of §8.3.1, documented: the spec takes
-    /// `PrevTid0Pic` from the previous *reference* picture with temporal id 0
-    /// (excluding parameter-set/SEI/audit NAL types, which carry no picture
-    /// here anyway); this state anchors on any previous temporal-id-0 picture.
-    /// The bundled clips (and Rubylight's low-delay encodes) keep every picture
-    /// a reference at temporal id 0, where the two readings coincide. A stream
-    /// relying on non-reference temporal-id-0 pictures as POC anchors would
-    /// derive a different msb after an lsb wrap; such streams are not fed to
-    /// the native decoder today.
+    /// `anchor` is whether later pictures count from this one (`PrevTid0Pic`):
+    /// it has temporal id 0 and is neither a leading picture nor a sub-layer
+    /// non-reference one.
     pub fn compute(
         &mut self,
         log2_max_pic_order_cnt_lsb_minus4: u8,
         pic_order_cnt_lsb: Option<u32>,
-        temporal_id: u8,
+        anchor: bool,
         is_idr: bool,
     ) -> i32 {
         // cros-codecs bounds the SPS value to 12; the clamp only keeps a stray
@@ -342,7 +335,7 @@ impl HevcPocState {
         } else {
             (0, 0)
         };
-        if temporal_id == 0 {
+        if anchor {
             self.prev_tid0_poc_lsb = lsb;
             self.prev_tid0_poc = poc;
             self.has_prev_tid0 = true;
@@ -608,7 +601,7 @@ mod tests {
         // log2_max_pic_order_cnt_lsb_minus4 = 0, MaxPicOrderCntLsb = 16.
         let mut state = HevcPocState::new();
         let at = |state: &mut HevcPocState, lsb: u32, tid: u8, idr: bool| {
-            state.compute(0, Some(lsb), tid, idr)
+            state.compute(0, Some(lsb), tid == 0, idr)
         };
         assert_eq!(at(&mut state, 0, 0, true), 0, "IDR is POC 0");
         assert_eq!(at(&mut state, 2, 0, false), 2);

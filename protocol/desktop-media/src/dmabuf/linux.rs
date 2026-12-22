@@ -101,12 +101,58 @@ pub struct Export {
     generation: Generation,
     exported: std::cell::OnceCell<Result<Descriptor, String>>,
     /// Set when the presenter cannot import: the decoder maps its pictures to memory from then on.
-    decline: Arc<AtomicBool>,
+    /// None for the native VA-API session, which gives way to FFmpeg instead.
+    decline: Option<Arc<AtomicBool>>,
 }
 
 impl Export {
+    /// The export of `surface`, decoded by the native VA-API session of generation `session`
+    /// into surfaces of `width` x `height`. The presenter caches its import like that of an
+    /// FFmpeg picture. A pool is told apart by its frames context's address there and by an odd
+    /// number here, which no address is.
+    ///
+    /// # Safety
+    /// `display` is a live `VADisplay` and `surface` belongs to it, as long as the export lives.
+    #[cfg(target_os = "linux")]
+    pub(crate) unsafe fn of_native_surface(
+        display: *mut c_void,
+        surface: c_uint,
+        session: u64,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        Self {
+            display,
+            surface,
+            prime_inodes: None,
+            frames: std::ptr::null_mut(),
+            generation: Generation {
+                frames: (session as usize) << 1 | 1,
+                width,
+                height,
+            },
+            exported: std::cell::OnceCell::new(),
+            decline: None,
+        }
+    }
+
     pub fn decline(&self) {
-        self.decline.store(true, Ordering::Relaxed);
+        if let Some(decline) = &self.decline {
+            decline.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Waits until the surface is decoded (moonlight-qt syncs first too) and returns when it
+    /// was. Exports it then unless imports are cached (`caching`): the presenter exports it only
+    /// when it has no import of the surface yet.
+    pub(crate) fn finish(&self) -> Result<std::time::Instant, ExportError> {
+        // SAFETY: the display and surface of the live picture this export belongs to.
+        unsafe { sync_surface_typed(self.display, self.surface)? };
+        let synced_at = std::time::Instant::now();
+        if !caching() {
+            self.descriptor().map_err(ExportError::Export)?;
+        }
+        Ok(synced_at)
     }
 
     /// The surface's id in its pool.
@@ -191,37 +237,7 @@ pub(crate) unsafe fn sync_surface_typed(
     Ok(())
 }
 
-/// Syncs one surface on `display` (`vaSyncSurface`): blocks until its decode finished.
-///
-/// # Safety
-/// `display` is a live `VADisplay` and `surface` belongs to it.
-pub(crate) unsafe fn sync_surface(display: *mut c_void, surface: c_uint) -> Result<(), String> {
-    // SAFETY: Caller upholds the `sync_surface_typed` safety contract.
-    unsafe { sync_surface_typed(display, surface).map_err(ExportError::into_message) }
-}
-
-/// Syncs a surface and exports it as a DMA-BUF [`Descriptor`]
-/// (`DRM_PRIME_2 | READ_ONLY | SEPARATE_LAYERS`), for a display/surface pair the caller owns
-/// (the native VA-API session's leases; the FFmpeg path above syncs separately because its
-/// `Export` defers the export until the presenter needs it). The descriptor's fds are the
-/// caller's to close.
-///
-/// # Safety
-/// `display` is a live `VADisplay` and `surface` belongs to it and has finished decoding (or
-/// the sync may wait for that).
-pub(crate) unsafe fn sync_and_export_surface(
-    display: *mut c_void,
-    surface: c_uint,
-) -> Result<Descriptor, String> {
-    // SAFETY: Caller guarantees the display/surface pair.
-    unsafe { sync_surface(display, surface)? };
-    // SAFETY: Same guarantee.
-    unsafe { export_surface(display, surface) }
-}
-
-/// Syncs a VAAPI frame's surface once its decoding is done (moonlight-qt syncs first too),
-/// and exports it unless imports are cached (`caching`): then the presenter exports it only
-/// when it has no import of the surface yet.
+/// Syncs a VAAPI frame's surface, and exports it unless imports are cached (`Export::finish`).
 ///
 /// # Safety
 /// `frame` is a live `AV_PIX_FMT_VAAPI` frame with its frames context, which outlives the
@@ -270,8 +286,6 @@ pub unsafe fn export_timed_typed(
         // AVVAAPIDeviceContext begins with the VADisplay.
         let display = *device.hwctx.cast::<*mut c_void>();
         let surface = frame.data[3] as usize as c_uint;
-        sync_surface_typed(display, surface)?;
-        let synced_at = std::time::Instant::now();
         let generation = Generation {
             frames: (*frame.hw_frames_ctx).data as usize,
             width: frame.width.max(0) as u32,
@@ -285,11 +299,9 @@ pub unsafe fn export_timed_typed(
             frames: frame.hw_frames_ctx,
             generation,
             exported: std::cell::OnceCell::new(),
-            decline: decline.clone(),
+            decline: Some(decline.clone()),
         };
-        if !caching() {
-            export.descriptor().map_err(ExportError::Export)?;
-        }
+        let synced_at = export.finish()?;
         Ok((export, synced_at))
     }
 }

@@ -106,6 +106,9 @@ pub(super) fn presenter_wired() -> bool {
     cfg!(target_os = "linux")
 }
 
+#[cfg(target_os = "linux")]
+const LABEL: &str = "native V4L2 video";
+
 /// The native rung's pure gate (see [`super::native_common::dmabuf_rung_eligible`]).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 pub(super) use super::native_common::dmabuf_rung_eligible as rung_eligible;
@@ -391,7 +394,7 @@ impl V4l2Direct {
             &mut self.stall_since_us,
             decoded_now,
         );
-        check_stall(self.stall_since_us, now_us, "native V4L2 video")?;
+        check_stall(self.stall_since_us, now_us, LABEL)?;
 
         let started = session::now_us();
         // Parse -> open/flush -> queue -> drain, retried exactly once after an
@@ -416,9 +419,7 @@ impl V4l2Direct {
                 Err(error) => {
                     return handle_parse_error(
                         &self.shared,
-                        &mut self.stall_since_us,
                         ParseErrorCtx {
-                            started,
                             waiting_for_idr: self.session.is_none(),
                             rebuilt,
                             frame_type: frame.frame_type,
@@ -550,13 +551,13 @@ impl V4l2Direct {
                     match retry {
                         Ok(()) => {}
                         Err(V4l2DecodeError::PipelineFull) => {
-                            return Ok(record_pipeline_full_drop(
+                            return record_pipeline_full_drop(
                                 &self.shared,
                                 &mut self.stall_since_us,
                                 &mut self.said_full,
                                 started,
-                                "nightjar: native V4L2: every driver buffer is still queued or shown, dropping this frame (counted, not repeated)",
-                            ));
+                                LABEL,
+                            );
                         }
                         Err(error) => {
                             self.shared

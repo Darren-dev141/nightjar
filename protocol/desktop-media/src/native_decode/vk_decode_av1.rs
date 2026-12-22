@@ -1539,6 +1539,7 @@ impl Session {
                 video_family_hint,
                 copy_family_hint,
                 queue_lock,
+                held,
                 instance_fns,
                 validation,
             } = vk_common::open_vulkan_source(source)?;
@@ -1777,6 +1778,7 @@ impl Session {
                     // sequence maximum stands in and `decode_picture` updates it.
                     display: (params.max_frame_width, params.max_frame_height),
                     slots,
+                    held,
                     submit_scratch_len: (probe.max_active_reference_pictures as usize).max(1) + 2,
                     bitstream_capacity,
                     log_prefix: "nightjar vk_decode_av1",

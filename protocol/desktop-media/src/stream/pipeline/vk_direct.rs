@@ -32,9 +32,9 @@ use nightjar_core::video::Frame;
 use sdl3_sys::everything::*;
 
 use super::native_common::{
-    AllCodecParsers, ParseErrorCtx, Parsed, arm_stall_since, check_stall, finish_rebuild,
-    frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for, meta_color_trc,
-    native_codec_of, parsed_centred_chroma, parsed_coded_size, parsed_display_size,
+    AllCodecParsers, ParseErrorCtx, Parsed, arm_stall_since, check_stall_unless_waiting,
+    finish_rebuild, frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for,
+    meta_color_trc, native_codec_of, parsed_centred_chroma, parsed_coded_size, parsed_display_size,
     parsed_is_keyframe, parsed_sei, parsed_transfer_characteristics, record_decode_window,
     record_pipeline_full_drop, resolve_picture_geometry, starts_with_keyframe,
     sync_confirmed_decoded,
@@ -50,6 +50,8 @@ use crate::native_decode::vk_decode_hevc::{Session as HevcSession, VkHevcDecodeE
 #[cfg(target_os = "linux")]
 use crate::stream::pyrowave_sdk::zero_copy::{self, SdlVulkan};
 
+const LABEL: &str = "native Vulkan video";
+
 /// Whether the presenter can sample native Vulkan pictures: the decode session opens on
 /// the renderer's Vulkan device ([`Session::open_on_device`] on the pipeline's GPU
 /// device) and the presenter samples its leased images in place on that device
@@ -64,6 +66,7 @@ pub(super) fn presenter_wired() -> bool {
 /// as a [`SharedDevice`] for [`Session::open_on_device`]: refused, naming why, when the
 /// renderer is not the GPU renderer, when its device was not made with the video
 /// features or the video decode extensions, or when SDL does not share its device.
+/// `held` pictures may be waiting or on the screen at once.
 ///
 /// # Safety
 /// `gpu` must be a live SDL GPU device that outlives the session made from it (the
@@ -72,6 +75,7 @@ pub(super) fn presenter_wired() -> bool {
 pub(in crate::stream) unsafe fn shared_device(
     gpu: *mut c_void,
     codec: Codec,
+    held: u32,
 ) -> Result<SharedDevice, String> {
     // SAFETY: Caller guarantees `gpu` is the renderer's live SDL GPU device.
     unsafe {
@@ -147,6 +151,7 @@ pub(in crate::stream) unsafe fn shared_device(
             // (`VUID-vkGetDeviceQueue-queueFamilyIndex-00384`).
             copy_queue_family: Some(sdl.family),
             queue_lock: sdl.lock.cast(),
+            held,
             get_instance_proc_addr,
         })
     }
@@ -155,7 +160,11 @@ pub(in crate::stream) unsafe fn shared_device(
 /// Non-Linux: no shared-device presenter exists (see [`presenter_wired`]), so the rung
 /// refuses visibly instead of opening an owned-device session nobody can sample.
 #[cfg(not(target_os = "linux"))]
-unsafe fn shared_device(_gpu: *mut c_void, _codec: Codec) -> Result<SharedDevice, String> {
+unsafe fn shared_device(
+    _gpu: *mut c_void,
+    _codec: Codec,
+    _held: u32,
+) -> Result<SharedDevice, String> {
     Err("native Vulkan device sharing is Linux-only (presenter not wired here)".into())
 }
 
@@ -428,6 +437,8 @@ pub(super) struct VkDirect {
     /// as a raw address so this state stays `Send` like the decoder it rides on; 0 when
     /// the renderer has none, which refuses the rung at the first frame.
     gpu: usize,
+    /// Pictures that may wait for the presenter (`ffmpeg::pool_waiting`).
+    waiting: usize,
     codec: Codec,
     parsers: AllCodecParsers,
     session: Option<NativeSession>,
@@ -450,12 +461,18 @@ pub(super) struct VkDirect {
 }
 
 impl VkDirect {
-    pub(super) fn new(setup: VideoSetup, shared: Arc<Shared>, gpu: *mut c_void) -> Self {
+    pub(super) fn new(
+        setup: VideoSetup,
+        shared: Arc<Shared>,
+        gpu: *mut c_void,
+        waiting: usize,
+    ) -> Self {
         let codec = native_codec_of(&setup);
         Self {
             setup,
             shared,
             gpu: gpu as usize,
+            waiting,
             codec,
             parsers: AllCodecParsers::new(),
             session: None,
@@ -515,7 +532,8 @@ impl VkDirect {
                 &mut self.stall_since_us,
             );
         }
-        check_stall(self.stall_since_us, now_us, "native Vulkan video")
+        let waiting = self.awaiting_idr || self.session.is_none();
+        check_stall_unless_waiting(waiting, self.stall_since_us, now_us, LABEL)
             .map_err(VkDirectError::Fallback)?;
 
         let started = session::now_us();
@@ -536,10 +554,8 @@ impl VkDirect {
                 Err(error) => {
                     return handle_parse_error(
                         &self.shared,
-                        &mut self.stall_since_us,
                         ParseErrorCtx {
-                            started,
-                            waiting_for_idr: self.session.is_none() || self.awaiting_idr,
+                            waiting_for_idr: waiting,
                             rebuilt,
                             frame_type: frame.frame_type,
                             backend_label: "native Vulkan",
@@ -551,7 +567,6 @@ impl VkDirect {
                 }
             };
             if self.awaiting_idr && !starts_with_keyframe(&pictures, frame.frame_type) {
-                arm_stall_since(&mut self.stall_since_us, started);
                 return Ok(DecodeStatus::NeedIdr);
             }
             // 8- or 10-bit 4:2:0 (all codecs) or 4:4:4 (HEVC `chroma_format_idc`
@@ -649,12 +664,14 @@ impl VkDirect {
                     }
                     // SAFETY: `gpu` is the renderer's live SDL GPU device, kept alive by the
                     // renderer for the stream's life (see `shared_device`).
-                    let shared = unsafe { shared_device(self.gpu as *mut c_void, self.codec) }
-                        .map_err(|error| {
-                            VkDirectError::Fallback(format!(
-                                "native Vulkan video session refused: {error}"
-                            ))
-                        })?;
+                    let held = crate::media::pool_extra(self.waiting) as u32;
+                    let shared =
+                        unsafe { shared_device(self.gpu as *mut c_void, self.codec, held) }
+                            .map_err(|error| {
+                                VkDirectError::Fallback(format!(
+                                    "native Vulkan video session refused: {error}"
+                                ))
+                            })?;
                     let session = match (&self.codec, parsed) {
                         (Codec::H264, Parsed::H264(info)) => {
                             let session = H264Session::open_on_device(
@@ -797,7 +814,7 @@ impl VkDirect {
                                 dolby_vision: sei.dolby_vision,
                                 session_generation: decoded.lease.generation(),
                             };
-                            self.shared.queue(Decoded {
+                            let decoded = Decoded {
                                 picture: Picture::VkVideo {
                                     lease: decoded.lease,
                                     meta,
@@ -814,7 +831,8 @@ impl VkDirect {
                                 early: 0,
                                 first_block_us: 0,
                                 visible,
-                            });
+                            };
+                            self.shared.queue_pooled(decoded, self.waiting);
                         }
                     }
                     Ok(None) => {
@@ -830,13 +848,14 @@ impl VkDirect {
                     }
                     Err(DecodeFail::Full) => {
                         self.awaiting_idr = true;
-                        return Ok(record_pipeline_full_drop(
+                        return record_pipeline_full_drop(
                             &self.shared,
                             &mut self.stall_since_us,
                             &mut self.said_full,
                             started,
-                            "nightjar: native Vulkan video: output ring full after eviction, dropping frame and requesting IDR",
-                        ));
+                            LABEL,
+                        )
+                        .map_err(VkDirectError::Fallback);
                     }
                     Err(DecodeFail::ParameterChange(message)) => {
                         // In-rung rebuild, once: a parameter-identity change on a
@@ -914,7 +933,10 @@ impl VkDirect {
                     }
                 }
             } // for (parsed, shape) in pictures
-            self.awaiting_idr = false;
+            if std::mem::take(&mut self.awaiting_idr) {
+                // The GPU gets its whole 1.5 s to confirm the key frame that ended the wait.
+                self.stall_since_us = Some(started);
+            }
             // Every picture of the AU decoded (or was not for output); the
             // AU's decode time counts once, however many pictures it carried.
             let ready = session::now_us();

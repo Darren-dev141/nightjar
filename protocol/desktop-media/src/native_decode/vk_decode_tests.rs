@@ -152,12 +152,19 @@ fn dpb_slot_cap_keeps_outputs_below_the_presenter_wrap_limit() {
     assert_eq!(dpb_slot_cap(u32::MAX), MAX_DPB_SLOTS);
     assert_eq!(dpb_slot_cap(0), 1);
     assert_eq!(dpb_slot_cap(30), 30);
-    let outputs = output_image_count(dpb_slot_cap(u32::MAX));
+    let outputs = output_image_count(dpb_slot_cap(u32::MAX), u32::MAX);
     assert_eq!(outputs, 62);
     assert!(
         outputs < 64,
         "outputs {outputs} must stay below WRAPPED_LIMIT 64"
     );
+}
+
+#[test]
+fn outputs_cover_the_pictures_outside_and_the_one_being_decoded() {
+    assert_eq!(output_image_count(3, 0), 5);
+    assert_eq!(output_image_count(3, 6), 7);
+    assert_eq!(output_image_count(9, 6), 11);
 }
 
 #[test]

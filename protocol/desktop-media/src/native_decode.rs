@@ -36,6 +36,8 @@ pub mod h264;
 pub mod hdr;
 pub mod hevc;
 pub mod poc;
+#[cfg(test)]
+pub(crate) mod stream_tests;
 pub mod types;
 pub mod v4l2_decode;
 pub mod vaapi_decode;
@@ -67,8 +69,7 @@ pub use v4l2_decode::{
 };
 #[cfg(target_os = "linux")]
 pub use vaapi_decode::{
-    DecodedPicture as VaapiDecodedPicture, OutputLease as VaapiOutputLease,
-    Session as VaapiSession, VaapiDecodeError, vaapi_probe_found,
+    OutputLease as VaapiOutputLease, Session as VaapiSession, VaapiDecodeError,
 };
 #[cfg(target_os = "linux")]
 pub(crate) use vk_common::reclaim_deferred_vulkan_device;

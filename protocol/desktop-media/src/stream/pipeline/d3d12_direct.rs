@@ -39,9 +39,9 @@ use nightjar_core::session::{self, DecodeStatus, VideoSetup};
 use nightjar_core::video::Frame;
 
 use super::native_common::{
-    AllCodecParsers, ParseErrorCtx, Parsed, arm_stall_since, check_stall, finish_rebuild,
-    frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for, meta_color_trc,
-    native_codec_of, parsed_centred_chroma, parsed_coded_size, parsed_display_size,
+    AllCodecParsers, ParseErrorCtx, Parsed, arm_stall_since, check_stall_unless_waiting,
+    finish_rebuild, frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for,
+    meta_color_trc, native_codec_of, parsed_centred_chroma, parsed_coded_size, parsed_display_size,
     parsed_is_keyframe, parsed_sei, parsed_transfer_characteristics, record_decode_window,
     record_pipeline_full_drop, resolve_picture_geometry, starts_with_keyframe,
     sync_confirmed_decoded,
@@ -52,6 +52,8 @@ use crate::native_decode::Codec;
 use crate::native_decode::d3d12_decode::{
     D3d12DecodeError, MAX_TRANSIENT_OUTPUTS, OutputLease, Session,
 };
+
+const LABEL: &str = "native D3D12VA";
 
 /// Whether the presenter can show native D3D12VA pictures: `upload_d3d12` in the
 /// presenter waits the lease's fence, opens its shared handle on the presenter D3D11
@@ -243,7 +245,8 @@ impl D3d12Direct {
                 &mut self.stall_since_us,
             );
         }
-        check_stall(self.stall_since_us, now_us, "native D3D12VA")?;
+        let waiting = self.awaiting_idr || self.session.as_ref().is_none_or(Session::is_poisoned);
+        check_stall_unless_waiting(waiting, self.stall_since_us, now_us, LABEL)?;
 
         let started = session::now_us();
         // Parse -> open -> decode, retried exactly once after an in-rung rebuild
@@ -261,14 +264,9 @@ impl D3d12Direct {
             let pictures = match self.parsers.parse_access_unit(self.codec, frame.data()) {
                 Ok(pictures) => pictures,
                 Err(error) => {
-                    let waiting = self.session.is_none()
-                        || self.awaiting_idr
-                        || self.session.as_ref().is_some_and(Session::is_poisoned);
                     return handle_parse_error(
                         &self.shared,
-                        &mut self.stall_since_us,
                         ParseErrorCtx {
-                            started,
                             waiting_for_idr: waiting,
                             rebuilt,
                             frame_type: frame.frame_type,
@@ -280,7 +278,6 @@ impl D3d12Direct {
                 }
             };
             if self.awaiting_idr && !starts_with_keyframe(&pictures, frame.frame_type) {
-                arm_stall_since(&mut self.stall_since_us, started);
                 return Ok(DecodeStatus::NeedIdr);
             }
             // Shape gate per picture: 4:2:0, or packed 4:4:4 on the packed rung,
@@ -481,13 +478,13 @@ impl D3d12Direct {
                     }
                     Err(DecodeFail::Full) => {
                         self.awaiting_idr = true;
-                        return Ok(record_pipeline_full_drop(
+                        return record_pipeline_full_drop(
                             &self.shared,
                             &mut self.stall_since_us,
                             &mut self.said_full,
                             started,
-                            "nightjar: native D3D12VA: output ring full after eviction, dropping frame and requesting IDR",
-                        ));
+                            LABEL,
+                        );
                     }
                     Err(DecodeFail::NeedIdr) => {
                         if !rebuilt
@@ -502,7 +499,6 @@ impl D3d12Direct {
                             continue 'attempt;
                         }
                         self.awaiting_idr = true;
-                        arm_stall_since(&mut self.stall_since_us, started);
                         return Ok(DecodeStatus::NeedIdr);
                     }
                     Err(DecodeFail::ParameterChange(message)) => {
@@ -553,6 +549,15 @@ impl D3d12Direct {
                             .counters
                             .decode_errors
                             .fetch_add(1, Ordering::Relaxed);
+                        if !self.awaiting_idr && !parsed_is_keyframe(parsed, frame.frame_type) {
+                            // Refused before anything was submitted, so the session is as good
+                            // as before the picture; only what it refers to was lost.
+                            eprintln!(
+                                "nightjar: native D3D12VA missing reference ({message}); requesting IDR"
+                            );
+                            self.awaiting_idr = true;
+                            return Ok(DecodeStatus::NeedIdr);
+                        }
                         return Err(message);
                     }
                     Err(DecodeFail::Fatal(message)) => {
@@ -564,7 +569,10 @@ impl D3d12Direct {
                     }
                 }
             } // for (parsed, shape) in pictures
-            self.awaiting_idr = false;
+            if std::mem::take(&mut self.awaiting_idr) {
+                // The GPU gets its whole 1.5 s to confirm the key frame that ended the wait.
+                self.stall_since_us = Some(started);
+            }
             // Every picture of the AU decoded (or was not for output); the
             // AU's decode time counts once, however many pictures it carried.
             let ready = session::now_us();
@@ -601,8 +609,8 @@ enum DecodeFail {
     /// (see `rebuild_kind`): on a keyframe the submit retries this AU once on
     /// a rebuilt session, otherwise it is the sticky fallback.
     ParameterChange(String),
-    /// A reference/DPB refusal (`MissingReference`, `ReferenceEvicted`): fatal
-    /// normally, or triggers one session rebuild on a recovery keyframe.
+    /// A reference/DPB refusal (`MissingReference`, `ReferenceEvicted`): asks for a key
+    /// frame, or triggers one session rebuild on a recovery keyframe.
     StaleDpb(String),
     Fatal(String),
 }
