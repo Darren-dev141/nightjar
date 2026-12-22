@@ -48,9 +48,9 @@ pub enum RemedyId {
     /// the way out of washed-out colours in games that switch HDR on through the graphics
     /// card's own interface. For this stream; the PC's `hdr_picture` setting keeps it per game.
     Hdr10Picture,
-    /// Play the running game on the PC's real HDR display from its next start on, and read its
-    /// picture as HDR10. The one remedy that is saved, as the game's own settings, so it needs
-    /// the Host control permission; undo puts the game's previous settings back.
+    /// Play the running game on the PC's real HDR display from its next start on. The one remedy
+    /// that is saved, as the game's own settings, so it needs the Host control permission; undo
+    /// puts the game's previous settings back.
     HdrDisplay,
     /// A remedy from a newer host; a request naming it is refused.
     #[serde(other)]
