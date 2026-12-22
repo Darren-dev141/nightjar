@@ -231,6 +231,7 @@ python scripts/demo/pictures.py <screenshots> store        # only Google Play's
 Keep `docs/assets/shots/desktop-home.png`, `desktop-settings.png` and `stream.png` as they are, although no page shows them: the
 Linux store entry of Nightjar up to 8.0.1 loads them from `main`. `docs/assets/banner.png` is the Decky plugin's picture there.
 
+Put Android's settings scenes last in `scenes.txt`: a Home drawn right after one still shows a small library.
 A scene marked `film` in `scenes.txt` is saved frame by frame at 20 fps; the README's film of the desktop is made of these.
 `pwsh scripts/demo/readme-preview.ps1` shows the README as GitHub draws it, at 1440 and 393 px.
 

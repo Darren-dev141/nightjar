@@ -355,6 +355,7 @@ public class OverlayShotsTest {
             @Override public void gamepad(int buttons, short lx, short ly, short rx, short ry, byte lt, byte rt) { }
         }, prefs, "pc/app");
         controller.refreshLayout();
+        controller.show();
         for (int i = 0; i < 2; i++) {
             window.measure(View.MeasureSpec.makeMeasureSpec(size.widthPixels, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(size.heightPixels, View.MeasureSpec.EXACTLY));
