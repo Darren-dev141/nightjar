@@ -2157,12 +2157,12 @@ fn finish_pending_video_reply(
     };
     let accepted = {
         let Some(channels) = state.channels.as_mut() else {
-            return ("refused", Some("video".to_owned()));
+            return refuse_video(state);
+        };
+        let Ok(tls) = channels.transport().binding() else {
+            return refuse_video(state);
         };
         let mut controller = lock(&state.controller);
-        let Ok(tls) = channels.transport().binding() else {
-            return ("refused", Some("video".to_owned()));
-        };
         pending.negotiation.accept(&mut controller, tls, reply)
     };
     match accepted {
@@ -2181,13 +2181,34 @@ fn finish_pending_video_reply(
             ("video_bound", Some("video".to_owned()))
         }
         Err(_) => {
-            state.video_workspace = false;
             if pending.fallback_to_standard && begin_video_locked(state, false).is_ok() {
                 return ("video_retrying", Some("video".to_owned()));
             }
-            ("refused", Some("video".to_owned()))
+            refuse_video(state)
         }
     }
+}
+
+fn refuse_video(state: &mut WorkSessionState) -> (&'static str, Option<String>) {
+    // The host closes this connection on a failed replacement. Retire the
+    // old lease and its surfaces before Java reads them in the same poll.
+    // A standalone snapshot can already have superseded the old binding.
+    if state
+        .video
+        .as_ref()
+        .and_then(WorkVideo::track_presentation_state)
+        .is_some()
+    {
+        let lost = handle_connection_lost(state);
+        state.queued_connection_lost = Some(lost);
+    } else {
+        state.video = None;
+        state.video_workspace = false;
+        state.keyframe_requested = false;
+        state.clear_video_queue();
+        state.clear_video_presentation();
+    }
+    ("refused", Some("video".to_owned()))
 }
 
 fn maybe_send_keyframe_request(state: &mut WorkSessionState) -> bool {
@@ -8617,12 +8638,30 @@ mod tests {
         assert!(renewal.video_live && renewal.pending_video);
         poll_until(opened.handle, "video");
         assert!(peek_video_frame(opened.handle).unwrap().unwrap().idr);
+        let before = SESSIONS
+            .with(opened.handle, WorkSessionState::surface_json)
+            .unwrap();
+        assert_eq!(surface_snapshot(opened.handle).unwrap().surfaces.len(), 1);
         let refused = poll_until(opened.handle, "refused");
         assert_eq!(refused.service.as_deref(), Some("video"));
         assert!(!refused.negotiation_pending);
-        poll_until(opened.handle, "connection_lost");
-        assert!(!surface_snapshot(opened.handle).unwrap().video_live);
+        assert!(!refused.request_keyframe);
+        assert!(!refused.video_workspace);
+        let snapshot = surface_snapshot(opened.handle).unwrap();
+        assert!(!snapshot.video_live);
+        assert!(snapshot.surfaces.is_empty());
+        assert!(snapshot.focused.is_none());
         assert!(peek_video_frame(opened.handle).unwrap().is_none());
+        let after = SESSIONS
+            .with(opened.handle, WorkSessionState::surface_json)
+            .unwrap();
+        assert_ne!(before, after);
+        assert_eq!(after.as_ref(), ok_json(Ok(snapshot)));
+        assert_eq!(
+            poll_session(opened.handle).unwrap().event,
+            "connection_lost"
+        );
+        assert_eq!(poll_session(opened.handle).unwrap().event, "none");
 
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
         fixture.stop();
