@@ -33,10 +33,17 @@ const HERO_BLUR_SIGMA: f32 = 16.0;
 /// blur radius is unchanged.
 const HERO_QUARTER_SIZE: [usize; 2] = [HERO_SIZE[0] / 4, HERO_SIZE[1] / 4];
 
+/// The thumbnail grid of wide art.
+const WIDE_SIZE: [usize; 2] = [96, 54];
+/// How soft the copy behind a stage is, in pixels of half a thumbnail: about 45 points on a window 1280 wide.
+const SOFT_SIGMA: f32 = 1.5;
+
 /// Keep the thumbnail and a quarter-resolution blur from the cover worker so the UI
 /// can grade the wash for either theme without rerunning the Gaussian passes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedCover {
+    /// The thumbnail's size: [`HERO_SIZE`] for a cover, [`WIDE_SIZE`] for wide art.
+    size: [usize; 2],
     thumb: Arc<[[u8; 3]]>,
     plain_margins: bool,
     /// Quarter-size (`HERO_SIZE / 4`) double-blurred hero wash base.
@@ -47,25 +54,46 @@ impl PreparedCover {
     /// Computes the `HERO_SIZE` thumbnail and double-blurred hero wash base off the UI thread.
     pub fn from_cover(cover: &ColorImage) -> Self {
         let small = squash_to(cover, HERO_SIZE);
-        let thumb: Vec<[u8; 3]> = small
-            .iter()
-            .map(|c| c.map(|v| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8))
-            .collect();
+        let thumb = bytes_of(&small);
         let hero_blur: Vec<[u16; 3]> = hero_blur_quarter(&small)
             .into_iter()
             .map(|c| c.map(|v| (v * 65535.0 + 0.5).clamp(0.0, 65535.0) as u16))
             .collect();
         Self {
+            size: HERO_SIZE,
             plain_margins: plain_margins(&thumb),
             thumb: thumb.into(),
             hero_blur: Some(hero_blur.into()),
         }
     }
 
+    /// What a stage needs of wide art beside the art itself, off the UI thread.
+    pub fn from_wide(art: &ColorImage) -> Self {
+        Self {
+            size: WIDE_SIZE,
+            thumb: bytes_of(&squash_to(art, WIDE_SIZE)).into(),
+            plain_margins: false,
+            hero_blur: None,
+        }
+    }
+
+    /// The picture out of focus, in its own colours.
+    fn soft(&self) -> ColorImage {
+        let small: Vec<[f32; 3]> = self
+            .thumb
+            .iter()
+            .map(|c| c.map(|v| f32::from(v) / 255.0))
+            .collect();
+        let half = [self.size[0] / 2, self.size[1] / 2];
+        let blurred = gaussian(&downsample(&small, self.size, 2), half, SOFT_SIGMA);
+        finish(&blurred, half)
+    }
+
     #[cfg(any(test, feature = "demo-library"))]
     fn thumb_only(cover: &ColorImage) -> Self {
         let thumb = thumb_bytes(cover);
         Self {
+            size: HERO_SIZE,
             plain_margins: plain_margins(&thumb),
             thumb,
             hero_blur: None,
@@ -122,6 +150,32 @@ struct CoverThumbs {
     by_art: HashMap<TextureId, Arc<PreparedCover>>,
     /// Squashed `HERO_SIZE` thumbnail (and optional worker-blurred hero wash) by Night ambient `TextureId`.
     by_ambient: HashMap<TextureId, Arc<PreparedCover>>,
+    /// The soft copies stages have shown, by the `TextureId` of their picture.
+    softs: HashMap<TextureId, egui::TextureHandle>,
+}
+
+fn bytes_of(pixels: &[[f32; 3]]) -> Vec<[u8; 3]> {
+    pixels
+        .iter()
+        .map(|c| c.map(|v| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8))
+        .collect()
+}
+
+/// The picture uploaded as `art` out of focus, for the stage it stands on: baked once, from the thumbnail
+/// its worker made. None for a picture nobody prepared.
+pub fn soft_texture(ctx: &Context, art: TextureId) -> Option<egui::TextureHandle> {
+    let cache = cover_cache(ctx);
+    let prepared = {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(soft) = guard.softs.get(&art) {
+            return Some(soft.clone());
+        }
+        guard.by_art.get(&art).cloned()?
+    };
+    let soft = ctx.load_texture("stage-soft", prepared.soft(), egui::TextureOptions::LINEAR);
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    guard.softs.insert(art, soft.clone());
+    Some(soft)
 }
 
 fn cover_cache(ctx: &Context) -> Arc<Mutex<CoverThumbs>> {
@@ -133,11 +187,7 @@ fn cover_cache(ctx: &Context) -> Arc<Mutex<CoverThumbs>> {
 
 #[cfg(any(test, feature = "demo-library"))]
 fn thumb_bytes(cover: &ColorImage) -> Arc<[[u8; 3]]> {
-    let vec: Vec<[u8; 3]> = squash_to(cover, HERO_SIZE)
-        .into_iter()
-        .map(|c| c.map(|v| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8))
-        .collect();
-    vec.into()
+    bytes_of(&squash_to(cover, HERO_SIZE)).into()
 }
 
 fn thumb_image(thumb: &[[u8; 3]]) -> ColorImage {
@@ -219,6 +269,7 @@ pub fn retain_covers(ctx: &Context, mut keep: impl FnMut(TextureId) -> bool) {
     let cache = cover_cache(ctx);
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     guard.by_art.retain(|&id, _| keep(id));
+    guard.softs.retain(|&id, _| keep(id));
     guard.by_ambient.retain(|&id, _| keep(id));
 }
 

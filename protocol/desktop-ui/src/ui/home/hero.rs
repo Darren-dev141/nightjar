@@ -1,0 +1,560 @@
+//! What Home's stage says of the game at hand, and the two buttons under it.
+
+use super::*;
+use crate::ui::pcs::PcAction;
+use crate::ui::stage::{ACTION_GAP, Line, Placed, Stage, played_words};
+
+/// How long the focus rests on a cover before a TV's stage turns to that game.
+const REST: f64 = 0.3;
+
+/// The game a TV's stage follows the focus to.
+#[derive(Clone, Debug, Default)]
+pub(in crate::ui) struct Follow {
+    /// What has the focus, and since when.
+    next: Option<(Hero, f64)>,
+    pub shown: Option<Hero>,
+}
+
+/// What is known of a game beyond its name.
+pub(in crate::ui) struct Known {
+    pub store: String,
+    pub genres: Vec<String>,
+    pub year: Option<String>,
+    pub minutes: Option<u64>,
+}
+
+impl Known {
+    pub(in crate::ui) fn of(
+        game: &rubylight_native_api::library::Game,
+        minutes: Option<u64>,
+        hosts: &crate::hosts_model::Hosts,
+    ) -> Self {
+        let store_ref = game
+            .store
+            .as_ref()
+            .map(|s| (s.source.as_str(), s.id.as_str()));
+        let looked_up = crate::hosts::game_of(&game.title, game.game_id.as_deref(), store_ref);
+        let key = nightjar_policy::game_info::names::key(&looked_up.name, looked_up.steam);
+        let facts = hosts.facts(&key);
+        Self {
+            store: game
+                .store
+                .as_ref()
+                .map(|s| console::store_name(&s.source, &s.name))
+                .unwrap_or_default(),
+            genres: facts.map_or_else(Vec::new, |f| {
+                let named = f.genres.iter().filter(|g| !g.is_empty());
+                named.take(2).cloned().collect()
+            }),
+            year: facts.and_then(|f| f.release_year).map(|y| y.to_string()),
+            minutes: minutes.filter(|&m| m > 0),
+        }
+    }
+}
+
+/// The parts of a line that say something, with a dot between them.
+fn joined(parts: impl IntoIterator<Item = String>) -> Option<Line> {
+    let said: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    (!said.is_empty()).then(|| Line::new(said.join(" \u{b7} "), *ON_SURFACE_VARIANT))
+}
+
+/// The line over a game's title and the one under it. A game that runs says where, and its facts say the
+/// rest; any other says where it is from and how long it was played. `recency` stands in for a play time
+/// nobody counted.
+pub(in crate::ui) fn game_lines(
+    host: &Host,
+    state: GameState,
+    running: bool,
+    known: Known,
+    recency: String,
+) -> (Option<Line>, Option<Line>) {
+    let pc = host.display_name();
+    let ink = *ON_SURFACE;
+    let played = played_words(known.minutes);
+    let says_state = if running {
+        Some(Line::new(trf("Running on {}", &[&pc]), ink).dot(*OK))
+    } else {
+        match super::super::pcs::pc_line_of(host) {
+            line @ (pcs::PcLine::Offline | pcs::PcLine::NotPaired | pcs::PcLine::Checking) => {
+                let words = format!("{pc} \u{b7} {}", line.words());
+                Some(Line::new(words, ink).dot(shade::COLOR_OFFLINE.get()))
+            }
+            _ if state == GameState::Suspended => {
+                let words = format!("{} \u{b7} {pc}", tr("Suspended"));
+                Some(Line::new(words, ink).dot(*WARN))
+            }
+            _ => None,
+        }
+    };
+    let genres = known.genres.into_iter();
+    let year = known.year.unwrap_or_default();
+    match says_state {
+        Some(line) => {
+            let played = played.unwrap_or_default();
+            let facts = std::iter::once(known.store).chain(genres).chain([played]);
+            (Some(line), joined(facts))
+        }
+        None => {
+            let time = played.unwrap_or(recency);
+            let from = joined([known.store, time]).map(|line| Line { ink, ..line });
+            (from, joined(genres.chain([year])))
+        }
+    }
+}
+
+/// Whether the PC says the game runs right now. A cached library may still carry a running flag: only the
+/// live library, the session or a matching current app counts.
+pub(in crate::ui) fn live_running(host: &Host, state: &PlayState) -> bool {
+    if host.reach != Reach::Online || !host.paired() || state.detail.state == GameState::Suspended {
+        return false;
+    }
+    let matched = state
+        .classic
+        .as_ref()
+        .is_some_and(|app| library::is_running_entry(host, app));
+    matched
+        || (state.detail.state == GameState::Running
+            && host.native.error.is_none()
+            && (host.native.library_live
+                || host.native.session.as_ref().is_some_and(|s| s.game_running)))
+}
+
+impl Launcher {
+    /// A TV's stage turns to the game the focus rests on; elsewhere it stays with the one to continue.
+    pub(super) fn follow(&mut self, ctx: &egui::Context, host: u64, app: u32, title: &str) {
+        if !self.tv {
+            return;
+        }
+        let game = Hero {
+            host,
+            app,
+            title: title.to_owned(),
+        };
+        if self.follow.shown.as_ref() == Some(&game) {
+            self.follow.next = None;
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        match &self.follow.next {
+            Some((next, since)) if *next == game => {
+                if now - since >= REST {
+                    self.follow.shown = Some(game);
+                    self.follow.next = None;
+                    ctx.request_repaint();
+                } else {
+                    let left = (REST - (now - since)).max(0.0);
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+                }
+            }
+            _ => {
+                self.follow.next = Some((game, now));
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(REST));
+            }
+        }
+    }
+
+    /// What fills a game's stage: the wide art the PC or the art service has, else the cover's colours with
+    /// the cover, else the title's tile. Asks for what is missing.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::ui) fn stage_picture(
+        &self,
+        ui: &Ui,
+        view: &View<'_>,
+        host: &Host,
+        app: u32,
+        title: &str,
+        game: Option<&rubylight_native_api::library::Game>,
+        commands: &mut Vec<Command>,
+    ) -> Picture {
+        let ctx = ui.ctx();
+        let has_cover = game.is_some_and(|g| g.artwork.cover.is_some());
+        let cover = shown_cover_art(view, host.id, app, has_cover);
+        if has_cover {
+            request_cover_unseen(ui, view, host.id, app, commands);
+        }
+        let hue = {
+            use nightjar_policy::tile::{tile_pair, title_hash};
+            tile_pair(title_hash(title))
+        };
+        if let Some(version) = host.wide_request(app as i32, view.hosts.offers_art()) {
+            commands.push(Command::RequestHeroArt {
+                host: host.id,
+                app: app as i32,
+                version,
+            });
+        }
+        let soft = |texture: &TextureHandle| crate::ambient::soft_texture(ctx, texture.id());
+        let cover_soft = match cover {
+            Some(Art::Ready(texture)) => {
+                crate::hosts::cover_used(ctx, texture);
+                soft(texture)
+            }
+            _ => None,
+        };
+        if let Some(Art::Ready(art)) = host.hero_art.get(&(app as i32)) {
+            crate::hosts::cover_used(ctx, art);
+            return Picture::Wide {
+                art: art.clone(),
+                soft: soft(art).or(cover_soft),
+            };
+        }
+        let sharp = Sharp {
+            id: Id::unique(("cover-in", host.id, app)),
+            title: title.to_owned(),
+            art: cover.cloned(),
+        };
+        match cover {
+            Some(Art::Ready(_) | Art::Loading | Art::Dropped) => Picture::Cover {
+                soft: cover_soft,
+                sharp,
+            },
+            Some(Art::Missing) | None => Picture::Tile { hue, sharp },
+        }
+    }
+
+    /// The stage of Home: the game to continue, with Resume or Play and what else can be done with it.
+    pub(super) fn home_stage(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        sources: &[Source<'_>],
+        home: &HomeData,
+        first: &mut bool,
+        commands: &mut Vec<Command>,
+    ) -> Option<Placed> {
+        let hero = home.hero.as_ref()?;
+        let host = view.hosts.get(hero.host)?;
+        let source = sources.iter().find(|s| s.id == hero.host)?;
+        let game = source
+            .library
+            .and_then(|l| l.games.iter().find(|g| g.app_id == hero.app))?;
+        let state = self.play_state(host, source, game);
+        let running = live_running(host, &state);
+        let entry = home.library.shown_entry_for(hero.host, hero.app);
+        let known = Known::of(
+            game,
+            played_minutes(entry, sources, source, game),
+            view.hosts,
+        );
+        let recency = entry.map_or_else(String::new, |e| {
+            let played = console::last_played(e, sources, &self.recents);
+            console::list_line(e, played, unix_now())
+        });
+        // The line of a game nobody counted names its launcher itself.
+        let known = Known {
+            store: if known.minutes.is_none() && recency.starts_with(&known.store) && !running {
+                String::new()
+            } else {
+                known.store
+            },
+            ..known
+        };
+        let (status, facts) = game_lines(host, state.detail.state, running, known, recency);
+        let problem = state.list_problem(host);
+        let mut lines: Vec<Line> = facts.into_iter().collect();
+        if let Some(why) = &problem {
+            lines.push(Line::new(why.clone(), *ERROR).rows(3));
+        }
+        let picture = if self.settings.home_artwork {
+            self.stage_picture(ui, view, host, hero.app, &hero.title, Some(game), commands)
+        } else {
+            Picture::Plain
+        };
+        let placed = Stage {
+            id: Id::unique("home-stage"),
+            game: Id::unique(("stage", hero.host, hero.app)),
+            picture,
+            status: status.clone(),
+            title: &hero.title,
+            lines,
+            over: 0.0,
+        }
+        .show(ui);
+
+        self.stage_actions(
+            ui,
+            host,
+            game,
+            &state,
+            problem.is_some(),
+            &placed,
+            first,
+            commands,
+        );
+        self.stage_title(ui, hero, status.as_ref(), &placed);
+        #[cfg(test)]
+        ui.ctx().data_mut(|d| d.insert_temp(placed_id(), placed));
+        Some(placed)
+    }
+
+    /// The title and the sharp cover open the game's page; a right-click opens its menu.
+    fn stage_title(&mut self, ui: &mut Ui, hero: &Hero, status: Option<&Line>, placed: &Placed) {
+        let title = ui
+            .interact(
+                placed.title.expand2(vec2(8.0, 2.0)),
+                Id::unique("hero-cover"),
+                Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        title.widget_info(|| {
+            let said = status.map_or_else(
+                || hero.title.clone(),
+                |line| format!("{}, {}", hero.title, line.words),
+            );
+            egui::WidgetInfo::labeled(egui::Role::Button, true, said)
+        });
+        focus_ring(
+            ui,
+            placed.title.expand2(vec2(8.0, 2.0)),
+            &title,
+            radius::CONTROL,
+        );
+        self.focus_item(&title, "hero-cover", false);
+        let mut press = title;
+        if let Some(cover) = placed.cover {
+            let cover = ui
+                .interact(cover, Id::unique("hero-art"), Sense::CLICK)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            press = press.union(cover);
+        }
+        if press.clicked() {
+            self.open(Screen::Game {
+                host: hero.host,
+                app: hero.app,
+            });
+        }
+        if let Some(anchor) = menu_request(ui, &press, None) {
+            self.open_menu(hero.menu(), anchor, "hero-cover".into());
+        }
+    }
+
+    /// Resume or Play, or what the PC needs first, then More.
+    #[allow(clippy::too_many_arguments)]
+    fn stage_actions(
+        &mut self,
+        ui: &mut Ui,
+        host: &Host,
+        game: &rubylight_native_api::library::Game,
+        state: &PlayState,
+        problem: bool,
+        placed: &Placed,
+        first: &mut bool,
+        commands: &mut Vec<Command>,
+    ) {
+        // Play starts from the PC's app list: read it while the player is here, not on the press.
+        if state.detail.can_start && matches!(host.apps, Apps::NotLoaded) {
+            commands.push(Command::LoadApps(host.id));
+        }
+        let room = placed.actions;
+        let height = Size::STAGE.height;
+        let main = self.main_action(host, game, state);
+        let more = height + ACTION_GAP;
+        let retry = tr("Try again");
+        let retry_face = Face::new(Some(Icon::Refresh), retry, Tone::Quiet, Size::STAGE);
+        let retry_w = if problem {
+            retry_face.width(ui) + ACTION_GAP
+        } else {
+            0.0
+        };
+        let left = room.width() - more - retry_w;
+        let width = if placed.upright && ui.available_width() < 500.0 {
+            left
+        } else {
+            main.face().width(ui).min(left)
+        };
+        let play_rect = Rect::from_min_size(room.min, vec2(width, height));
+        let id = Id::unique("hero-play");
+        let play = button_in(ui, play_rect, id, main.face(), main.enabled);
+        let takes = *first && main.enabled;
+        if takes {
+            *first = false;
+        }
+        self.focus_item(&play, "hero-play", takes);
+        if game_action_clicked(&play, host, game, main.label, main.working) {
+            match main.needs {
+                Some(action) => commands.push(action.command(host.id)),
+                None => self.press_play(host, game, state, commands),
+            }
+        }
+        let menu = GameTarget::Library {
+            app: game.app_id,
+            favourite: false,
+        };
+        let menu = Dialog::GameMenu {
+            host: host.id,
+            game: menu,
+        };
+        if main.needs.is_none()
+            && let Some(anchor) = menu_request_going(ui, &play, None, main.said)
+        {
+            self.open_menu(menu.clone(), anchor, "hero-play".into());
+        }
+        let mut x = play_rect.right() + ACTION_GAP;
+        if problem {
+            let rect = Rect::from_min_size(pos2(x, room.top()), vec2(retry_w - ACTION_GAP, height));
+            x = rect.right() + ACTION_GAP;
+            let r = button_in(ui, rect, Id::unique("hero-retry"), retry_face, true);
+            self.focus_item(&r, "hero-retry", std::mem::take(first));
+            if r.clicked() {
+                commands.push(Command::ReadAppsAgain(host.id));
+            }
+        }
+        let rect = Rect::from_min_size(pos2(x, room.top()), Vec2::splat(height));
+        let face = Face::new(Some(Icon::Dots), "", Tone::Quiet, Size::STAGE).said(tr("Options"));
+        let options = button_in(ui, rect, Id::unique("hero-options"), face, true)
+            .on_hover_text(tr("Options"));
+        self.focus_item(&options, "hero-options", std::mem::take(first));
+        let asked = menu_request_going(ui, &options, None, en("Options"));
+        let pressed = options.clicked().then_some(Anchor::Below(rect));
+        if let Some(anchor) = asked.or(pressed) {
+            self.open_menu(menu, anchor, "hero-options".into());
+        }
+    }
+
+    /// The ruby button of a game's stage: Resume or Play, or what its PC needs before it can.
+    pub(in crate::ui) fn main_action(
+        &self,
+        host: &Host,
+        game: &rubylight_native_api::library::Game,
+        state: &PlayState,
+    ) -> MainAction {
+        let away = host.reach == Reach::Offline || (host.reach == Reach::Online && !host.paired());
+        if away {
+            let action = self.pc_action(host);
+            let checking = action.checking(host);
+            let label = if checking {
+                tr("Checking…")
+            } else {
+                action.words()
+            };
+            return MainAction {
+                label,
+                said: "",
+                icon: match action {
+                    PcAction::Pair => Icon::Lock,
+                    other => other.icon().unwrap_or(Icon::Refresh),
+                },
+                enabled: !checking,
+                working: checking,
+                needs: Some(action),
+            };
+        }
+        let said = if state.resumes {
+            en("Resume")
+        } else {
+            en("Play")
+        };
+        MainAction {
+            label: tr(said),
+            said,
+            icon: Icon::Play,
+            enabled: state.could_play(host),
+            working: self.playing_soon(host.id, game.app_id),
+            needs: None,
+        }
+    }
+
+    /// No games at all: the PC's name where a title would be, one sentence and the one way to games.
+    pub(super) fn empty_stage(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        commands: &mut Vec<Command>,
+    ) -> Placed {
+        let words = tr(
+            "No games to show yet. They appear here once a PC that shares its game library is online.",
+        );
+        let name = self
+            .capsule_host(view)
+            .map_or_else(|| tr("Library").to_owned(), |h| h.display_name().to_owned());
+        let placed = Stage {
+            id: Id::unique("home-stage"),
+            game: Id::unique("no-games"),
+            picture: Picture::Plain,
+            status: None,
+            title: &name,
+            lines: vec![Line::new(words, *ON_SURFACE_VARIANT).rows(4)],
+            over: 0.0,
+        }
+        .show(ui);
+        let room = UiBuilder::new()
+            .max_rect(placed.actions)
+            .layout(Layout::left_to_right(Align::Center));
+        ui.scope_builder(room, |ui| self.empty_library_way(ui, view, commands));
+        #[cfg(test)]
+        ui.ctx().data_mut(|d| d.insert_temp(placed_id(), placed));
+        placed
+    }
+}
+
+/// See [`Launcher::main_action`].
+pub(in crate::ui) struct MainAction {
+    pub label: &'static str,
+    /// The word in English, for the hint that names it.
+    pub said: &'static str,
+    pub icon: Icon,
+    pub enabled: bool,
+    pub working: bool,
+    /// What the PC needs instead.
+    pub needs: Option<PcAction>,
+}
+
+impl MainAction {
+    pub(in crate::ui) fn face(&self) -> Face<'static> {
+        Face::new(Some(self.icon), self.label, Tone::Primary, Size::PLAY).working(self.working)
+    }
+}
+
+impl Hero {
+    fn menu(&self) -> Dialog {
+        Dialog::GameMenu {
+            host: self.host,
+            game: GameTarget::Library {
+                app: self.app,
+                favourite: false,
+            },
+        }
+    }
+}
+
+/// How long a game was played, on its own PC or on the one that counted most.
+fn played_minutes(
+    entry: Option<&console::Entry>,
+    sources: &[Source<'_>],
+    source: &Source<'_>,
+    game: &rubylight_native_api::library::Game,
+) -> Option<u64> {
+    let on = |source: &Source<'_>, install: &str| {
+        source
+            .playtime_minutes
+            .and_then(|minutes| minutes.get(install).copied())
+            .filter(|&minutes| minutes > 0)
+    };
+    on(source, &game.install_id).or_else(|| {
+        entry?
+            .copies
+            .iter()
+            .filter_map(|copy| {
+                let source = sources.iter().find(|s| s.id == copy.host)?;
+                on(source, &copy.install_id)
+            })
+            .max()
+    })
+}
+
+pub(super) fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+fn placed_id() -> Id {
+    Id::unique("home-stage-placed")
+}
+
+/// Where the last frame placed Home's stage, for a test.
+#[cfg(test)]
+pub(in crate::ui) fn placed(ctx: &egui::Context) -> Option<Placed> {
+    ctx.data(|d| d.get_temp(placed_id()))
+}

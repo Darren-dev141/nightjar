@@ -411,20 +411,33 @@ pub(crate) enum ToTop {
     Now,
 }
 
-/// A page that scrolls whole: the area is the window, so what it holds passes beneath the chrome and
-/// runs out at the window's edges, and the wheel works anywhere on it. Only the words and covers keep
-/// the margin. Returns how far it has scrolled.
+/// A page that scrolls whole: the area is the window, so what it holds passes beneath the bar and runs out
+/// at the window's edges, and the wheel works anywhere on it. Only the words and covers keep the margin.
+/// Returns how far it has scrolled.
 pub(super) fn page_scroll(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug + Copy,
     to_top: ToTop,
     add: impl FnOnce(&mut Ui),
 ) -> f32 {
-    let top = chrome::page_top(ui.ctx());
-    page_scroll_from(ui, id, to_top, top, add)
+    let area = frame::page_rect(ui.ctx());
+    let top = frame::page_top(ui.ctx());
+    scroll_area(ui, id, to_top, area, top, top, add)
 }
 
-/// [`page_scroll`] for a page whose head starts `top` down, with no chrome to clear.
+/// [`page_scroll`] for a page with a stage, which goes up behind the bar: it starts at the window's top.
+pub(super) fn stage_scroll(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug + Copy,
+    to_top: ToTop,
+    add: impl FnOnce(&mut Ui),
+) -> f32 {
+    let area = frame::page_rect(ui.ctx());
+    let under = frame::bar_end(ui.ctx());
+    scroll_area(ui, id, to_top, area, 0.0, under, add)
+}
+
+/// [`page_scroll`] for a page that covers the launcher, whose head starts `top` down.
 pub(crate) fn page_scroll_from(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug + Copy,
@@ -432,9 +445,23 @@ pub(crate) fn page_scroll_from(
     top: f32,
     add: impl FnOnce(&mut Ui),
 ) -> f32 {
-    let full = ui.ctx().content_rect();
-    let (left, right) = chrome::page_margins(ui.ctx(), full.width());
-    ui.scope_builder(egui::UiBuilder::new().max_rect(full), |ui| {
+    let area = ui.ctx().content_rect();
+    scroll_area(ui, id, to_top, area, top, top, add)
+}
+
+/// Scrolls the part `area` of the window whole. What it holds starts `top` down and keeps the page's
+/// margins; what the focus comes to rests `under` down, clear of what lies over the area.
+pub(super) fn scroll_area(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug + Copy,
+    to_top: ToTop,
+    area: Rect,
+    top: f32,
+    under: f32,
+    add: impl FnOnce(&mut Ui),
+) -> f32 {
+    let (left, right) = frame::margins(ui.ctx());
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
         let mut area = egui::ScrollArea::vertical().id_salt(id).auto_shrink(false);
         if to_top == ToTop::Now {
             area = area.vertical_scroll_offset(0.0);
@@ -453,7 +480,7 @@ pub(crate) fn page_scroll_from(
         }
         let list = area.show(ui, |ui| {
             ui.spacing_mut().scroll.bar_outer_margin = bar_margin;
-            crate::gui::follow_focus_under(ui, id, top);
+            crate::gui::follow_focus_under(ui, id, under);
             let page = ui.available_rect_before_wrap();
             if to_top == ToTop::Glide {
                 ui.scroll_to_rect(
@@ -482,17 +509,18 @@ pub(crate) fn page_scroll_from(
                 }
                 add(ui);
                 flush_group_run(ui.ctx());
-                // Room past the last row for the screen's bottom safe area too (a TV's overscan, a
-                // home indicator), so the page scrolls its last focus clear of it.
-                ui.add_space(
-                    space::XXL
-                        + safe_area::safe_area(ui.ctx()).bottom
-                        + chrome::home_footer_height(ui.ctx()),
-                );
+                // Room past the last row, clear of the window's own bottom (a home indicator, a TV's
+                // overscan) where nothing fixed stands there.
+                let safe = if frame::foot(ui.ctx()) > 0.0 {
+                    0.0
+                } else {
+                    safe_area::safe_area(ui.ctx()).bottom
+                };
+                ui.add_space(space::XXL + safe);
             });
         });
         ui.spacing_mut().scroll.bar_outer_margin = bar_margin;
-        scroll_bottom_fade(ui, &list, crate::theme::shade::TINT_FADE.get());
+        scroll_bottom_fade(ui, &list, frame::canvas(ui.ctx()));
         list.state.clamped_offset().y
     })
     .inner
@@ -619,7 +647,7 @@ pub(crate) fn section(ui: &mut Ui, title: &str) {
 /// A section heading, a group's distance from what stands above it; scrolls itself to the top when
 /// `jump` names it (a section chip was used).
 pub(super) fn section_at(ui: &mut Ui, title: &str, jump: &mut Option<&'static str>) {
-    let below = chrome::page_top(ui.ctx());
+    let below = frame::bar_end(ui.ctx()) + space::S;
     section_below(ui, title, jump, below);
 }
 
@@ -720,58 +748,8 @@ const ROW_MARGIN: (i8, i8) = if cfg!(target_os = "tvos") {
 /// One row of a settings group, as wide as the column up to [`SETTINGS_W`]. A row placed right
 /// after another joins its group. `add` draws what the row holds, inside its margins.
 pub(crate) fn group_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Rect {
-    let run_id = row_run_id();
-    let ctx = ui.ctx();
-    let pass = ctx.cumulative_pass_nr();
-    let hook_id = egui::Id::unique("settings-row-run-end-pass");
-    if !ctx.data(|d| d.get_temp::<bool>(hook_id)).unwrap_or(false) {
-        ctx.data_mut(|d| d.insert_temp(hook_id, true));
-        ctx.on_end_pass(
-            "nightjar-group-row-flush",
-            std::sync::Arc::new(|ui: &mut Ui| flush_group_run(ui.ctx())),
-        );
-    }
-    let gap = ui.spacing().item_spacing.y;
     let width = ui.available_width().min(SETTINGS_W);
-    let (left, top) = (ui.cursor().left(), ui.cursor().top());
-    let prev = ui
-        .data(|d| d.get_temp::<RowRun>(run_id))
-        .filter(|run| run.pass == pass);
-    let earlier = prev.filter(|run| {
-        run.layer == ui.layer_id()
-            && (run.bottom + gap - top).abs() < 0.5
-            && (run.left - left).abs() < 0.5
-            && (run.right - (left + width)).abs() < 0.5
-    });
-    if earlier.is_none()
-        && let Some(finished) = prev
-    {
-        paint_row_run(ctx, finished);
-    }
-    // Not this `ui`'s painter: a switched-off row would fade the whole group with it.
-    let clip_rect = ui.clip_rect();
-    let painter = ctx.layer_painter(ui.layer_id()).with_clip_rect(clip_rect);
-    let run = match earlier {
-        Some(run) => {
-            ui.add_space(-gap);
-            let line = Rect::from_min_max(
-                Pos2::new(run.left + f32::from(ROW_MARGIN.0), run.bottom - 0.5),
-                Pos2::new(run.right, run.bottom + 0.5),
-            );
-            painter.rect_filled(line, CornerRadius::ZERO, *OUTLINE_VARIANT);
-            run
-        }
-        None => RowRun {
-            pass,
-            layer: ui.layer_id(),
-            clip_rect,
-            background: painter.add(egui::Shape::Noop),
-            top,
-            bottom: top,
-            left,
-            right: left + width,
-        },
-    };
+    let run = join_run(ui, width, f32::from(ROW_MARGIN.0));
     let rect = Frame::new()
         // iPhone Duo: room between the controls of two rows for a fingertip.
         .inner_margin(Margin::symmetric(
@@ -790,12 +768,78 @@ pub(crate) fn group_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Rect {
         })
         .response
         .rect;
-    let run = RowRun {
-        bottom: rect.bottom(),
-        ..run
-    };
-    ui.data_mut(|d| d.insert_temp(run_id, run));
+    keep_run(ui, run, rect.bottom());
     rect
+}
+
+/// The place of a row `height` high on the surface of a group, for a row that draws itself. It joins the
+/// row it follows directly, with a line between them that starts `line_from` in, where the words do.
+pub(super) fn surface_row(ui: &mut Ui, height: f32, line_from: f32) -> Rect {
+    let width = ui.available_width();
+    let run = join_run(ui, width, line_from);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    keep_run(ui, run, rect.bottom());
+    rect
+}
+
+/// Where the row at the cursor goes on a surface: the run it joins, with the line over it, or a new one.
+fn join_run(ui: &mut Ui, width: f32, line_from: f32) -> RowRun {
+    let run_id = row_run_id();
+    let ctx = ui.ctx().clone();
+    let pass = ctx.cumulative_pass_nr();
+    let hook_id = egui::Id::unique("settings-row-run-end-pass");
+    if !ctx.data(|d| d.get_temp::<bool>(hook_id)).unwrap_or(false) {
+        ctx.data_mut(|d| d.insert_temp(hook_id, true));
+        ctx.on_end_pass(
+            "nightjar-group-row-flush",
+            Arc::new(|ui: &mut Ui| flush_group_run(ui.ctx())),
+        );
+    }
+    let gap = ui.spacing().item_spacing.y;
+    let (left, top) = (ui.cursor().left(), ui.cursor().top());
+    let prev = ui
+        .data(|d| d.get_temp::<RowRun>(run_id))
+        .filter(|run| run.pass == pass);
+    let earlier = prev.filter(|run| {
+        run.layer == ui.layer_id()
+            && (run.bottom + gap - top).abs() < 0.5
+            && (run.left - left).abs() < 0.5
+            && (run.right - (left + width)).abs() < 0.5
+    });
+    if earlier.is_none()
+        && let Some(finished) = prev
+    {
+        paint_row_run(&ctx, finished);
+    }
+    // Not this `ui`'s painter: a switched-off row would fade the whole group with it.
+    let clip_rect = ui.clip_rect();
+    let painter = ctx.layer_painter(ui.layer_id()).with_clip_rect(clip_rect);
+    match earlier {
+        Some(run) => {
+            ui.add_space(-gap);
+            let line = Rect::from_min_max(
+                Pos2::new(run.left + line_from, run.bottom - 0.5),
+                Pos2::new(run.right, run.bottom + 0.5),
+            );
+            painter.rect_filled(line, CornerRadius::ZERO, *OUTLINE_VARIANT);
+            run
+        }
+        None => RowRun {
+            pass,
+            layer: ui.layer_id(),
+            clip_rect,
+            background: painter.add(egui::Shape::Noop),
+            top,
+            bottom: top,
+            left,
+            right: left + width,
+        },
+    }
+}
+
+/// The run goes on to `bottom` for the row after this one.
+fn keep_run(ui: &Ui, run: RowRun, bottom: f32) {
+    ui.data_mut(|d| d.insert_temp(row_run_id(), RowRun { bottom, ..run }));
 }
 
 /// A list choice in a row: egui's combo box as a filled control with a chevron, in the focus

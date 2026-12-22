@@ -21,12 +21,11 @@ pub mod doctor_card;
 pub mod feedback_hook;
 pub mod files;
 mod first_run;
+mod frame;
 mod game;
-mod game_detail_cards;
 pub mod glass;
 mod hdr_calibration;
 mod help;
-mod hero_stage;
 mod home;
 mod host_details_limiter;
 pub mod hub_conflict;
@@ -52,6 +51,7 @@ mod settings;
 pub use settings::ios::touch_mode_name;
 mod settings_previews;
 mod spring;
+mod stage;
 mod store_badges;
 pub mod stream_hud;
 mod types;
@@ -102,10 +102,10 @@ pub mod tv_stream {
     };
 }
 pub(crate) use icons::Icon;
-use navigation::{destination_icon, page_area};
+use navigation::page_area;
 pub use types::{
-    Command, ConnectingView, DESTINATIONS, Dialog, GUIDES, HubConflictChoice, McpBridgeStatus,
-    Screen, UpdateCheckStatus, View, WakeAvailability, WakeRelayView, WakingView,
+    Command, ConnectingView, Dialog, GUIDES, HubConflictChoice, McpBridgeStatus, Screen,
+    UpdateCheckStatus, View, WakeAvailability, WakeRelayView, WakingView,
 };
 
 pub struct Launcher {
@@ -204,15 +204,19 @@ pub struct Launcher {
     home_root: bool,
     /// The width the header's actions took last frame, to keep them at the right edge.
     header_width: f32,
-    /// The game Home is about; the chrome's PC capsule speaks of its PC.
+    /// The game Home is about; the bar's PC picker speaks of its PC.
     hero: Option<home::Hero>,
+    /// The game a TV's stage follows the focus to.
+    follow: home::Follow,
     /// Current, eligible Work page only. The local preference lives on the PC record.
     work_host: Option<u64>,
     /// Only a check requested here should keep the Work action busy during a native read.
     work_check: Option<u64>,
-    /// Origin for a controller step between paints. Only the live host can
-    /// accept the choice, and every frame resolves eligibility afresh.
-    home_tabs: Option<(Screen, u64)>,
+    /// The selected PC while it offers Work: the bar then has that destination. Resolved on every
+    /// frame, so a controller's step between two never goes by a remembered offer.
+    work_offer: Option<u64>,
+    /// Games (false) or Work (true) was chosen from another page: which side Home opens on.
+    side_asked: Option<bool>,
     workspace_panel: crate::workspaces::WorkspacePanel,
     /// Nightjar 8.0 Work destination state (sub-tabs, search, drafts, confirmation dialogs).
     pub work_ui: work::WorkUiState,
@@ -224,9 +228,9 @@ pub struct Launcher {
     /// All games was opened for the search, so leaving the search leaves it too.
     search_pushed: bool,
     library_query: String,
-    /// How far under the chrome this page's content scrolls: an item revealed rests below it.
+    /// How far under the bar this page's content scrolls: an item revealed rests below it.
     scroll_inset: f32,
-    /// How far Home has scrolled, for the scrim under the chrome.
+    /// How far the page has scrolled, for the ground under the bar.
     page_scrolled: f32,
     /// The stream menu's demo page, over its still.
     #[cfg(any(test, feature = "demo-library"))]
@@ -243,8 +247,6 @@ pub struct Launcher {
     found_shown: bool,
     /// Play pressed before the PC's app list arrived: it starts when the list lands.
     pending_play: Option<library::PendingPlay>,
-    /// Where the page's Back has its slot this frame: None on a page without one.
-    back_slot: Option<f32>,
     /// The display's tearing support, for the VRR setting's note.
     pub tearing_supported: bool,
     /// A display of this computer shows HDR, read once when SDL starts (`sdl::any_display_hdr`).
@@ -331,7 +333,6 @@ pub struct Launcher {
     pub update_status: UpdateCheckStatus,
 }
 
-const CONTENT_MAX: f32 = 1760.0;
 /// Seconds a pairing link's question shows before Pair can be chosen.
 const PAIR_LINK_DELAY: f64 = 1.0;
 /// The column of settings rows takes what the page gives it up to this, so that on a very wide
@@ -434,9 +435,11 @@ impl Launcher {
             home_root: false,
             header_width: 0.0,
             hero: None,
+            follow: Default::default(),
             work_host: None,
             work_check: None,
-            home_tabs: None,
+            work_offer: None,
+            side_asked: None,
             workspace_panel: Default::default(),
             work_ui: Default::default(),
             work_intents: Vec::new(),
@@ -455,7 +458,6 @@ impl Launcher {
             refreshing_empty: None,
             found_shown: false,
             pending_play: None,
-            back_slot: None,
             tearing_supported: false,
             hdr_display: false,
             hdr_display_probe: None,
@@ -502,6 +504,7 @@ impl Launcher {
     pub fn ui(&mut self, ui: &mut Ui, view: View<'_>) -> Vec<Command> {
         let mut commands = Vec::new();
         let ctx = ui.ctx().clone();
+        safe_area::set_tv(&ctx, self.tv);
         feedback_hook::set_sounds_enabled(&ctx, self.settings.ui_sounds);
         numpad::set_pad_active(
             &ctx,
@@ -650,7 +653,6 @@ impl Launcher {
         // covers the launcher whole.
         if self.scene_up(&view) {
             self.launch_scene(ui, &view, escape, &mut commands);
-            self.button_hints(&ctx, &view);
             self.draw_toast(&ctx);
             return commands;
         }
@@ -676,7 +678,7 @@ impl Launcher {
         }
         let logo = self.logo(&ctx);
         let full = ui.max_rect();
-        // Home's hero is known before anything is drawn: the backdrop and the chrome speak of it.
+        // Home's game is known before anything is drawn: the bar speaks of its PC.
         let mut home_data =
             (self.screen == Screen::Home).then(|| home::HomeData::gather(self, &sources));
         if let Some(data) = &home_data {
@@ -686,15 +688,15 @@ impl Launcher {
         if self.screen == Screen::Home && view.hosts.list.is_empty() {
             self.go(Screen::Hosts);
         }
-        self.sync_destination(ui, &view);
-        self.layout_destination_bar(&ctx, &view);
-        ui.painter().rect_filled(full, 0.0, *NIGHT);
-        let (left, right) = chrome::page_margins(&ctx, full.width());
+        self.sync_destination(ui, &view, &mut commands);
+        frame::keep_hints(&ctx, self.wants_hints());
+        ui.painter().rect_filled(full, 0.0, frame::canvas(&ctx));
+        let (left, right) = frame::margins(&ctx);
         let content = Rect::from_min_max(
-            Pos2::new(full.left() + left, full.top() + chrome::page_top(&ctx)),
+            Pos2::new(full.left() + left, full.top() + frame::page_top(&ctx)),
             Pos2::new(
                 full.right() - right,
-                full.bottom() - 16.0 - chrome::home_footer_height(&ctx),
+                (frame::page_rect(&ctx).bottom() - 16.0).max(full.top() + 1.0),
             ),
         );
         let mut child = ui.new_child(
@@ -713,11 +715,11 @@ impl Launcher {
         if blocked {
             self.focus_screen = false;
         }
-        let brand = self.top_bar(ui, &view, blocked, &mut commands);
+        self.top_bar(ui, &view, logo, blocked, &mut commands);
         self.settle_play(&view, &sources, &mut commands);
-        self.back_slot = None;
-        // Every page scrolls whole beneath the chrome, so whatever is revealed rests below it.
-        self.scroll_inset = chrome::page_top(&ctx);
+        // Every page scrolls whole beneath the bar, so whatever is revealed rests below it.
+        self.scroll_inset = frame::bar_end(&ctx) + space::S;
+        self.page_scrolled = 0.0;
         let drawn_screen = self.screen;
         ui.add_enabled_ui(!blocked, |ui| {
             if let Some(pc) = self
@@ -726,6 +728,10 @@ impl Launcher {
             {
                 let to_top = self.chrome_to_top();
                 self.page_scrolled = page_scroll(ui, ("work", self.screen, pc.id), to_top, |ui| {
+                    if frame::Form::of(ui.ctx()) == frame::Form::Phone {
+                        // Under the PC picker and Search.
+                        ui.add_space(design_tokens::SIZE_TOUCH_MIN + space::M);
+                    }
                     self.header(ui, &view, &mut commands);
                     self.work_page(ui, pc, &mut commands);
                 });
@@ -741,15 +747,20 @@ impl Launcher {
                     | Screen::HostSettings(_)
                     | Screen::AppSettings(_)
                     | Screen::ProfileSettings(_) => self.settings_page(ui, &view, &mut commands),
+                    // Its stage goes up behind the bar.
+                    Screen::Game { host, app } => {
+                        let to_top = self.chrome_to_top();
+                        let area = page_area(self.screen);
+                        self.page_scrolled = stage_scroll(ui, area, to_top, |ui| {
+                            self.game(ui, &view, host, app, &mut commands);
+                        });
+                    }
                     screen => {
                         let to_top = self.chrome_to_top();
                         self.page_scrolled = page_scroll(ui, page_area(screen), to_top, |ui| {
                             self.header(ui, &view, &mut commands);
                             match screen {
                                 Screen::AllGames => self.all_games(ui, &view, &mut commands),
-                                Screen::Game { host, app } => {
-                                    self.game(ui, &view, host, app, &mut commands)
-                                }
                                 Screen::Hosts => self.hosts(ui, &view, &mut commands),
                                 Screen::Apps(id) => self.apps(ui, &view, id, &mut commands),
                                 Screen::HostDetails(id) => {
@@ -770,6 +781,7 @@ impl Launcher {
                                     self.latency_benchmark_page(ui, &view, &mut commands)
                                 }
                                 Screen::Home
+                                | Screen::Game { .. }
                                 | Screen::Settings
                                 | Screen::HostSettings(_)
                                 | Screen::AppSettings(_)
@@ -785,10 +797,11 @@ impl Launcher {
                 feedback_hook::report(&ctx, nightjar_policy::ui_feedback_contract::Event::Back);
                 self.back(&mut commands, false);
             }
-            self.paint_brand(&ctx, brand, logo);
-            // What rose over its neighbours, under the chrome and whatever covers the page.
+            // What rose over its neighbours, under the bar and whatever covers the page.
             glass::flush_deferred(ui);
         });
+        self.paint_ground(ui, &view);
+        self.paint_hints(ui, &view);
         if blocked {
             self.focus_screen = held_focus;
         } else if self.restore_key.is_some() {
@@ -832,11 +845,8 @@ impl Launcher {
         if let Some(waking_view) = &view.waking {
             waking(&ctx, waking_view, &mut commands);
         }
-        self.button_hints(&ctx, &view);
-        if chrome::home_footer_height(&ctx) > 0.0 {
-            self.home_footer(ui, &view, blocked, &mut commands);
-        } else if safe_area::uses_bottom_tab_bar(&ctx, full) {
-            self.bottom_tab_bar(ui, blocked, &mut commands);
+        if frame::has_bottom_bar(&ctx) {
+            self.bottom_bar(ui, blocked, &mut commands);
         } else if let Some(duo) = safe_area::duo(&ctx) {
             self.side_rail(ui, duo, blocked, &mut commands);
         }
@@ -931,59 +941,43 @@ impl Launcher {
         }
     }
 
-    /// Under the chrome, below the top level: a row that leads back and names the page, with that
-    /// page's actions at its right.
-    fn header(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
-        let title = match self.screen {
-            Screen::Home | Screen::Hosts | Screen::Settings | Screen::Help => return,
-            // Search stage renders its own circular close pill, bold heading, and magnified glass capsule.
-            Screen::AllGames if self.search_open => return,
-            // The page itself is headed by the game's title, beside its cover.
-            Screen::Game { .. } => String::new(),
-            Screen::Apps(id) if self.work_host == Some(id) => String::new(),
-            Screen::AllGames => tr("All games").to_owned(),
-            Screen::Apps(id) => {
-                let name = view.hosts.get(id).map_or("", |h| h.display_name());
-                // A compact or truncated PC selector still needs the name on the page.
-                let named = ui.available_width() >= 760.0
-                    && ui
-                        .ctx()
-                        .read_response(Id::unique("top-pc"))
-                        .is_some_and(|pc| {
-                            pc.rect.width() >= 96.0
-                                && chrome::measure(ui, name, semibold(15.0))
-                                    <= pc.rect.width() - 74.0 + 0.5
-                        });
-                if named {
-                    tr("Library").to_owned()
-                } else {
-                    name.to_owned()
-                }
-            }
-            Screen::HostDetails(id) | Screen::Files(id) => view
-                .hosts
-                .get(id)
-                .map_or("", |h| h.display_name())
-                .to_owned(),
-            Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_) => {
-                self.edit_name.clone()
-            }
-            Screen::Profiles => tr("Profiles").to_owned(),
-            Screen::Controllers => tr("Button remapping").to_owned(),
-            Screen::Shortcuts => tr("Keyboard shortcuts").to_owned(),
-            Screen::StreamHotkeys => tr("Stream hotkeys").to_owned(),
-            Screen::About => tr("About").to_owned(),
-            Screen::LatencyBenchmark => tr("Latency benchmark").to_owned(),
-            Screen::HdrCalibration => tr("HDR display calibration").to_owned(),
-        };
-        // Back names where it leads when that is a destination's page, so a screen reader tells
-        // it from the destination of the same name in the row above.
+    /// What names a page under the bar, None where a stage or the page itself does.
+    fn page_title(&self, view: &View<'_>) -> Option<String> {
+        let pc = |id: u64| view.hosts.get(id).map_or("", |h| h.display_name());
         let said = match self.screen {
+            Screen::Home | Screen::Settings | Screen::Help | Screen::Game { .. } => return None,
+            // The search has its own heading beside its field.
+            Screen::AllGames if self.search_open => return None,
+            // With no PC yet the page is the first run's.
+            Screen::Hosts if first_run::first_run_of(view.hosts).is_some() => return None,
+            Screen::Hosts => tr("PCs"),
+            Screen::AllGames => tr("All games"),
+            // Work names its PC itself, with its state.
+            Screen::Apps(id) if self.work_host == Some(id) => "",
+            Screen::Apps(id) | Screen::HostDetails(id) | Screen::Files(id) => pc(id),
+            Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_) => {
+                &self.edit_name
+            }
+            Screen::Profiles => tr("Profiles"),
+            Screen::Controllers => tr("Button remapping"),
+            Screen::Shortcuts => tr("Keyboard shortcuts"),
+            Screen::StreamHotkeys => tr("Stream hotkeys"),
+            Screen::About => tr("About"),
+            Screen::LatencyBenchmark => tr("Latency benchmark"),
+            Screen::HdrCalibration => tr("HDR display calibration"),
+        };
+        Some(said.to_owned())
+    }
+
+    /// What the way back says to a screen reader: it names a destination it leads to, to tell it from
+    /// that destination's own button.
+    fn back_said(&self) -> &'static str {
+        match self.screen {
             Screen::Apps(_) if self.trail.last().is_none_or(|(s, _)| *s == Screen::Hosts) => {
-                en("Back to PCs")
+                tr("Back to PCs")
             }
             Screen::Profiles if matches!(self.trail.last(), Some((Screen::Game { .. }, _))) => {
-                en("Back")
+                tr("Back")
             }
             Screen::Profiles
             | Screen::Controllers
@@ -991,61 +985,84 @@ impl Launcher {
             | Screen::StreamHotkeys
             | Screen::About
             | Screen::LatencyBenchmark
-            | Screen::HdrCalibration => en("Back to Settings"),
-            _ => en("Back"),
+            | Screen::HdrCalibration => tr("Back to Settings"),
+            _ => tr("Back"),
+        }
+    }
+
+    /// The row that names a page under the bar: the way back at its start, the page's actions at its end.
+    fn header(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
+        let Some(title) = self.page_title(view) else {
+            return;
         };
-        // iPhone Duo's Back stands on the side rail: the row keeps no room for it, and a page with
-        // nothing else in its row has no row.
-        let on_rail = safe_area::duo(ui.ctx()).is_some();
-        // Work keeps Back alongside its PC heading instead of an otherwise empty title row.
-        if on_rail || matches!(self.screen, Screen::Apps(id) if self.work_host == Some(id)) {
-            let slot = Rect::from_min_size(ui.cursor().min, Vec2::splat(chrome::BACK_SIZE));
-            if self.sticky_back(ui, slot, tr(said)).clicked() {
+        let ctx = ui.ctx().clone();
+        let form = frame::Form::of(&ctx);
+        let on_rail = safe_area::duo(&ctx).is_some();
+        let back = self.has_back() && !self.tv;
+        // Work has no row of its own: its heading stands beside Back.
+        let bare = title.is_empty();
+        let height = chrome::BACK_SIZE;
+        let start = ui.cursor().min;
+        let mut indent = 0.0;
+        if back {
+            let slot = Rect::from_min_size(
+                start - vec2(chrome::ICON_OVERHANG, 0.0),
+                Vec2::splat(height),
+            );
+            if self.back_button(ui, slot, self.back_said()).clicked() {
                 self.back_pressed = true;
             }
-            if title.is_empty() {
-                return;
-            }
+            indent = if on_rail {
+                0.0
+            } else if form == frame::Form::Phone {
+                height + space::M
+            } else {
+                height - chrome::ICON_OVERHANG + 2.0
+            };
+        }
+        if bare {
+            return;
         }
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 14.0;
-            let library = matches!(self.screen, Screen::Apps(_));
-            let height = if library {
-                library::tools_height(self.tv)
-            } else {
-                chrome::BACK_SIZE
-            };
+            ui.spacing_mut().item_spacing.x = 0.0;
             ui.set_min_height(height);
-            if !on_rail {
-                let (row, _) =
-                    ui.allocate_exact_size(vec2(chrome::BACK_SIZE, height), Sense::hover());
-                let slot = Rect::from_center_size(row.center(), Vec2::splat(chrome::BACK_SIZE));
-                if self.sticky_back(ui, slot, tr(said)).clicked() {
-                    self.back_pressed = true;
-                }
-            }
-            // A long name ends in an ellipsis before the page's actions.
-            let gap = if library { space::M } else { 2.0 * space::M };
-            let room = ui.available_width() - self.header_width - gap;
-            // A folded Duo held upright has room for the actions alone: no title rather than three dots.
-            if !title.is_empty() && (!on_rail || room >= 2.0 * chrome::BACK_SIZE) {
-                // Keep a short PC name legible beside View and Refresh on a narrow screen.
-                let mut font = bold(chrome::PAGE_TITLE);
-                if library {
-                    let width = chrome::measure(ui, &title, font.clone());
-                    font.size =
-                        (font.size * (room - 2.0) / width.max(1.0)).clamp(text::SECTION, font.size);
-                }
-                ui.allocate_ui(vec2(room.max(0.0), chrome::BACK_SIZE), |ui| {
-                    ui.add(
-                        egui::Label::new(RichText::new(title).font(font).color(PAPER)).truncate(),
-                    );
-                });
-            }
+            ui.add_space(indent);
+            // A long name ends in an ellipsis before the page's actions, after it has given way in size.
+            let gap = if self.header_width > 0.0 {
+                space::L
+            } else {
+                0.0
+            };
+            let room = (ui.available_width() - self.header_width - gap).max(1.0);
+            let title = title_galley(ui, &title, room);
+            let (rect, _) = ui.allocate_exact_size(vec2(title.size().x, height), Sense::hover());
+            let heading = ui.interact(rect, Id::unique("page-title"), Sense::hover());
+            heading
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title.text()));
+            let at = pos2(rect.left(), rect.center().y - title.size().y / 2.0);
+            ui.painter().galley(at, title, *ON_SURFACE);
             self.actions(ui, view, commands);
         });
-        ui.add_space(space::L);
+        ui.add_space(form.head_gaps().1);
     }
+}
+
+/// A page's title in one line, a little smaller where `room` is short of it.
+fn title_galley(ui: &Ui, title: &str, room: f32) -> std::sync::Arc<egui::Galley> {
+    use design_tokens as t;
+    let wanted = chrome::measure(ui, title, bold(t::TYPE_LARGE_TITLE_SIZE));
+    let size = (t::TYPE_LARGE_TITLE_SIZE * room / wanted.max(1.0))
+        .clamp(text::TITLE, t::TYPE_LARGE_TITLE_SIZE);
+    let format = egui::TextFormat {
+        font_id: bold(size),
+        color: *ON_SURFACE,
+        extra_letter_spacing: t::TYPE_LARGE_TITLE_TRACK,
+        line_height: Some(t::TYPE_LARGE_TITLE_LINE),
+        ..Default::default()
+    };
+    let mut job = egui::text::LayoutJob::single_section(title.to_owned(), format);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    ui.painter().layout_job(job)
 }
 
 /// [`Launcher::inherited_from`] for a game (`pc` is its PC's own settings) or a PC (`pc` None).

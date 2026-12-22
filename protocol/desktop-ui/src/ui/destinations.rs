@@ -1,4 +1,4 @@
-//! Local Games and Work navigation on Home and the selected PC's library.
+//! Games and Work: which side of Home or a PC's library shows, and the Work page.
 //! The live host projection supplies eligibility. A remembered tab grants no access.
 
 use super::*;
@@ -23,10 +23,34 @@ impl Launcher {
         .filter(|pc| pc.work_available())
     }
 
-    pub(super) fn sync_destination(&mut self, ui: &mut Ui, view: &View<'_>) {
+    pub(super) fn sync_destination(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        commands: &mut Vec<Command>,
+    ) {
         let pc = self.destination_pc(view);
-        self.home_tabs = pc.map(|pc| (self.screen, pc.id));
-        let selected = resolve(pc.is_some(), pc.is_some_and(|h| h.record.last_home_work));
+        let here = matches!(self.screen, Screen::Home | Screen::Apps(_));
+        // On another page the bar speaks of the selected PC, and Work leads to that one.
+        let offers = if here {
+            pc
+        } else {
+            self.capsule_host(view).filter(|pc| pc.work_available())
+        };
+        self.work_offer = offers.map(|pc| pc.id);
+        let mut works = pc.is_some_and(|pc| pc.record.last_home_work);
+        if here
+            && let Some(asked) = self.side_asked.take()
+            && let Some(pc) = pc
+            && asked != works
+        {
+            commands.push(Command::RememberHome {
+                host: pc.id,
+                work: asked,
+            });
+            works = asked;
+        }
+        let selected = resolve(pc.is_some(), works);
         let next = pc.filter(|_| selected == Destination::Work).map(|h| h.id);
         if self.work_host != next {
             self.workspace_panel.show_bound(ui, None);
@@ -65,85 +89,22 @@ impl Launcher {
         }
     }
 
-    pub(super) fn destination_tabs(
-        &mut self,
-        ui: &mut Ui,
-        pc: &Host,
-        rect: Rect,
-        sense: Sense,
-        commands: &mut Vec<Command>,
-    ) {
-        let gap = 8.0;
-        let width = (rect.width() - gap) / 2.0;
-        let active = f32::from(self.work_host.is_some());
-        let progress = spring::glide(ui.ctx(), Id::unique(("destination", pc.id)), active);
-        let mark = Rect::from_min_size(
-            rect.min + vec2(progress * (width + gap), 0.0),
-            vec2(width, rect.height()),
-        )
-        .shrink2(vec2(0.0, 3.0));
-        ui.painter()
-            .rect_filled(mark, radius::CONTROL, *SURFACE_HIGH);
-        ui.painter().hline(
-            mark.x_range().shrink(width * 0.22),
-            mark.bottom() - 1.5,
-            Stroke::new(
-                3.0,
-                if high_contrast() {
-                    *ON_SURFACE
-                } else {
-                    *ACCENT_TEXT
-                },
-            ),
-        );
-        let mut clicked = None;
-        for (index, (work, label)) in [(false, tr("Games")), (true, tr("Work"))]
-            .into_iter()
-            .enumerate()
-        {
-            let selected = work == self.work_host.is_some();
-            let slot = Rect::from_min_size(
-                rect.min + vec2(index as f32 * (width + gap), 0.0),
-                vec2(width, rect.height()),
-            );
-            let key = if work { "home-work" } else { "home-games" };
-            let response = ui.interact(slot, Id::unique(key), sense);
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(egui::Role::Button, sense.interactive(), selected, label)
-            });
-            self.focus_chrome(&response, key);
-            if response.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            let feel = glass::feel(ui.ctx(), &response, 1.0, 1.0);
-            chrome::hover_lift(ui, slot, design_tokens::RADIUS_CONTROL, feel);
-            let ink = if selected || response.hovered() {
-                *ON_SURFACE
-            } else {
-                *ON_SURFACE_VARIANT
-            };
-            let font = if selected { bold(18.0) } else { semibold(18.0) };
-            let name_w = chrome::measure(ui, label, font.clone());
-            let mut font = font;
-            font.size *= ((width - 10.0) / name_w.max(1.0)).clamp(0.8, 1.0);
-            ui.painter().text(
-                slot.center() - vec2(0.0, 2.0),
-                Align2::CENTER_CENTER,
-                label,
-                font,
-                ink,
-            );
-            focus_ring(ui, slot, &response, radius::CONTROL);
-            if library::clicked_for(&response, (pc.id, &pc.record.unique_id)) && !selected {
-                clicked = Some(work);
-            }
-        }
-        if let Some(work) = clicked {
-            self.select_home_tab(ui, pc.id, work, commands);
+    /// Home opens on Games or Work next, whatever its PC showed last.
+    pub(super) fn ask_side(&mut self, work: bool) {
+        self.side_asked = Some(work);
+        if work {
+            self.work_host = self.work_offer;
         }
     }
 
-    fn select_home_tab(&mut self, ui: &mut Ui, host: u64, work: bool, commands: &mut Vec<Command>) {
+    /// Shows a PC's Games or Work, and remembers it for that PC.
+    pub(super) fn select_side(
+        &mut self,
+        ui: &mut Ui,
+        host: u64,
+        work: bool,
+        commands: &mut Vec<Command>,
+    ) {
         self.workspace_panel.show_bound(ui, None);
         self.work_ui.reset();
         self.work_host = work.then_some(host);
@@ -384,7 +345,7 @@ impl Launcher {
                 commands.push(Command::Refresh(pc.id));
             }
             if self.work_action(ui, Action::Games, games_w) {
-                self.select_home_tab(ui, pc.id, false, commands);
+                self.select_side(ui, pc.id, false, commands);
             }
             if self.work_action(ui, Action::Pcs, pcs_w) {
                 self.go_destination(Screen::Hosts, commands);
