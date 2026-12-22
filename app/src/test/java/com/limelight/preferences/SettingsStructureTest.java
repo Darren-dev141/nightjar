@@ -349,7 +349,7 @@ public class SettingsStructureTest {
         mobileData(true);
         org.json.JSONArray questions = new org.json.JSONArray(new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("../protocol/policy/search-questions.json")), java.nio.charset.StandardCharsets.UTF_8));
-        assertEquals(60, questions.length());
+        assertEquals(61, questions.length());
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
             StreamSettings.SettingsFragment fragment = open(controller.get(), "video");
             List<String> missed = new ArrayList<>();
