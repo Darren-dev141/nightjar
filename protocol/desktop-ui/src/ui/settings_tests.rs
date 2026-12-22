@@ -549,7 +549,7 @@ fn row_words<'f>(f: &'f Frames, label: &str) -> Vec<&'f str> {
         f.placed
             .iter()
             .filter(|(t, r, _)| {
-                t != label && r.left() > at.right() && (r.center().y - at.center().y).abs() < 24.0
+                t != label && r.left() > at.right() && (r.center().y - at.center().y).abs() < 32.0
             })
             .map(|(t, ..)| t.as_str())
             .collect()
@@ -587,7 +587,7 @@ fn click_value(f: &mut Frames, label: &str, text: &str) -> Vec<Command> {
                 .find(|(t, r, _)| {
                     t == text
                         && r.left() > row.right()
-                        && (r.center().y - row.center().y).abs() < 24.0
+                        && (r.center().y - row.center().y).abs() < 32.0
                 })
                 .map(|(_, r, _)| r.center())
         })
@@ -918,8 +918,7 @@ fn a_sections_fold_counts_its_rows_and_opens_and_closes() {
     );
 }
 
-/// A row shows its label and value; its one-line hint comes while the pointer is over it or focus
-/// is in it, without moving the rows below.
+/// A row shows its label and value; its hint comes whole while the pointer is over it or focus is in it.
 #[test]
 fn a_rows_hint_shows_on_hover_and_focus_only() {
     let mut f = settings_with(Settings::default());
@@ -952,8 +951,7 @@ fn a_rows_hint_shows_on_hover_and_focus_only() {
     f.settle();
     assert!(shows(&f, rate_hint), "{:?}", f.drawn);
     assert!(y(&f, "HDR") >= below - 0.5, "the rows below never move up");
-    // Under the pointer no row changes size, however narrow the room: the hint keeps one line,
-    // cut (its whole text is the tooltip), and the rows below stay where they are.
+    // In less room the hint takes the lines it needs: it is never cut, and no tooltip covers the next row.
     f.size = vec2(740.0, 4000.0);
     f.settle();
     let below = y(&f, "HDR");
@@ -965,17 +963,18 @@ fn a_rows_hint_shows_on_hover_and_focus_only() {
         .1;
     f.frame(vec![egui::Event::PointerMoved(rate.center())]);
     f.settle();
-    let hint = f
+    let hints: Vec<Rect> = f
         .placed
         .iter()
-        .find(|(t, ..)| t == rate_hint)
-        .expect("the hint")
-        .1;
-    assert!(hint.height() < 24.0, "one line: {hint:?}");
-    assert!(hint_elided(&f, rate_hint), "cut under a pointer");
+        .filter(|(t, ..)| t == rate_hint)
+        .map(|p| p.1)
+        .collect();
+    assert_eq!(hints.len(), 1, "in the row alone");
+    assert!(!hint_elided(&f, rate_hint), "whole under a pointer");
     assert!(
-        (y(&f, "HDR") - below).abs() < 0.5,
-        "no row moves under the pointer"
+        y(&f, "HDR") >= below - 0.5 && hints[0].bottom() < y(&f, "HDR"),
+        "the row makes room for it: {:?}",
+        hints[0]
     );
 }
 

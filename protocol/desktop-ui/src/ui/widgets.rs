@@ -5,12 +5,14 @@ use super::*;
 use std::sync::Arc;
 
 mod buttons;
+mod rows;
 pub use buttons::Tone;
 pub(crate) use buttons::{
     Face, Size, button, button_at_least, button_in, button_with, danger_button, pin_key,
     primary_button, quiet_button, round_button, segments,
 };
 pub(super) use buttons::{link_button, quiet_icon, text_button};
+pub(crate) use rows::{Sharing, WordLine, name_width, row, words_and_control};
 
 /// A switch, ruby when on; returns whether it changed.
 pub(crate) fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
@@ -700,6 +702,9 @@ struct RowRun {
     layer: egui::LayerId,
     clip_rect: Rect,
     background: egui::layers::ShapeIdx,
+    /// The line over the last row, and whether that row has the focus (`focused_surface_row`).
+    line: Option<egui::layers::ShapeIdx>,
+    focused: bool,
     top: f32,
     bottom: f32,
     left: f32,
@@ -830,20 +835,54 @@ fn join_run(ui: &mut Ui, width: f32, line_from: f32) -> RowRun {
                 Pos2::new(run.left + line_from, run.bottom - 0.5),
                 Pos2::new(run.right, run.bottom + 0.5),
             );
-            painter.rect_filled(line, CornerRadius::ZERO, *OUTLINE_VARIANT);
-            run
+            let line = (!run.focused)
+                .then(|| painter.rect_filled(line, CornerRadius::ZERO, *OUTLINE_VARIANT));
+            RowRun {
+                line,
+                focused: false,
+                ..run
+            }
         }
         None => RowRun {
             pass,
             layer: ui.layer_id(),
             clip_rect,
             background: painter.add(egui::Shape::Noop),
+            line: None,
+            focused: false,
             top,
             bottom: top,
             left,
             right: left + width,
         },
     }
+}
+
+/// The [`surface_row`] just drawn, whose whole width is the control `response`: while it has the focus its
+/// ring stands alone, without the lines to its neighbours running through it.
+pub(super) fn focused_surface_row(ui: &Ui, response: &Response) {
+    if !response.has_focus() {
+        return;
+    }
+    let id = row_run_id();
+    let Some(run) = ui.data(|d| d.get_temp::<RowRun>(id)) else {
+        return;
+    };
+    if let Some(line) = run.line {
+        ui.ctx()
+            .layer_painter(run.layer)
+            .set(line, egui::Shape::Noop);
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(
+            id,
+            RowRun {
+                line: None,
+                focused: true,
+                ..run
+            },
+        );
+    });
 }
 
 /// The run goes on to `bottom` for the row after this one.
@@ -1028,95 +1067,6 @@ pub(super) fn button_line<R>(
     }
 }
 
-/// Whether a row's control, as wide as it was drawn last, has room beside `label` alone.
-fn fits_beside(ui: &Ui, label: &str) -> bool {
-    let control = ui
-        .data(|d| d.get_temp::<f32>(Id::unique(("row-control-width", label))))
-        .unwrap_or(0.0);
-    let words = ui
-        .painter()
-        .layout_no_wrap(tr(label).to_owned(), semibold(text::BODY), *ON_SURFACE)
-        .size()
-        .x;
-    words + control + 3.0 * space::L <= ui.available_width()
-}
-
-/// A settings row: label and description on the left, the control on the right.
-/// Every row takes the settings column's width at most, so rows line up on every page.
-pub(crate) fn row(
-    ui: &mut Ui,
-    label: &str,
-    description: &str,
-    control: impl FnOnce(&mut Ui) -> Response,
-) -> Response {
-    let mut out = None;
-    let under = super::safe_area::duo_narrow(ui.ctx())
-        && (!description.is_empty() || !fits_beside(ui, label));
-    let room = Id::unique(("row-control-width", label));
-    group_row(ui, |ui| {
-        if under {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(tr(label))
-                        .font(semibold(text::BODY))
-                        .color(ON_SURFACE),
-                );
-                if !description.is_empty() {
-                    ui.label(
-                        RichText::new(tr(description))
-                            .font(regular(text::LABEL))
-                            .color(ON_SURFACE_VARIANT),
-                    );
-                }
-                ui.add_space(space::XS);
-                let held = ui.horizontal(|ui| {
-                    let response = control(ui);
-                    name_for_readers(ui, &response, label, description);
-                    out = Some(response);
-                });
-                ui.data_mut(|d| d.insert_temp(room, held.response.rect.width()));
-            });
-            return;
-        }
-        ui.horizontal(|ui| {
-            let control_width = 240.0;
-            if description.is_empty() {
-                // A label alone stands in the middle of the row, beside its control.
-                ui.set_min_height(GROUP_ROW_H - 2.0 * f32::from(ROW_MARGIN.1));
-                ui.label(
-                    RichText::new(tr(label))
-                        .font(semibold(text::BODY))
-                        .color(ON_SURFACE),
-                );
-            } else {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.set_width((ui.available_width() - control_width - 16.0).max(200.0));
-                    ui.label(
-                        RichText::new(tr(label))
-                            .font(semibold(text::BODY))
-                            .color(ON_SURFACE),
-                    );
-                    ui.label(
-                        RichText::new(tr(description))
-                            .font(regular(text::LABEL))
-                            .color(ON_SURFACE_VARIANT),
-                    );
-                });
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let response = control(ui);
-                name_for_readers(ui, &response, label, description);
-                if super::safe_area::duo_narrow(ui.ctx()) {
-                    ui.data_mut(|d| d.insert_temp(room, response.rect.width()));
-                }
-                out = Some(response);
-            });
-        });
-    });
-    out.expect("control drawn")
-}
-
 /// A row's switch, list or slider has no text of its own: a screen reader says the row's label for
 /// it, and its description, as Android's preferences read their title and summary.
 pub(crate) fn name_for_readers(ui: &Ui, response: &Response, label: &str, description: &str) {
@@ -1148,6 +1098,39 @@ mod tests {
                 assert!((step - 4.0 / 144.0).abs() < 1e-4, "{step} at {time}");
             }
         }
+    }
+
+    /// The ring of a focused row that is a control itself stands alone: the lines over and under it go.
+    #[test]
+    fn no_line_runs_through_a_focused_rows_ring() {
+        let ctx = egui::Context::default();
+        let mut lines = |focus: Option<usize>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                focused: true,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for n in 0..4 {
+                    let rect = surface_row(ui, 52.0, 18.0);
+                    let row = ui.interact(rect, Id::unique(("line-row", n)), Sense::click());
+                    if focus == Some(n) {
+                        row.request_focus();
+                    }
+                    focused_surface_row(ui, &row);
+                }
+            });
+            output.textures_delta.clear();
+            let is_line = |shape: &egui::Shape| {
+                matches!(shape, egui::Shape::Rect(r)
+                    if r.fill == *OUTLINE_VARIANT && r.rect.height() < 1.5)
+            };
+            output.shapes.iter().filter(|s| is_line(&s.shape)).count()
+        };
+        assert_eq!(lines(None), 3, "a line between each two rows");
+        lines(Some(1));
+        assert_eq!(lines(Some(1)), 1, "none at the focused row");
     }
 
     #[test]
@@ -1366,14 +1349,15 @@ mod tests {
         }
     }
 
-    /// On iPhone Duo's closed screen a row's button goes under its words, which it used to cover.
+    /// Where a row has no room for both, as on iPhone Duo's closed screen or a phone, its button goes under
+    /// its words, which it used to cover. Beside them it stands level with them.
     #[test]
-    fn a_rows_button_goes_under_its_words_on_a_closed_duo() {
+    fn a_rows_button_goes_under_its_words_where_there_is_no_room() {
         use super::super::safe_area::{Duo, MobileContext, set_mobile_context};
         for (duo, width, under) in [
             (true, 466.0, true),
             (true, 951.0, false),
-            (false, 466.0, false),
+            (false, 466.0, true),
         ] {
             let ctx = egui::Context::default();
             set_mobile_context(

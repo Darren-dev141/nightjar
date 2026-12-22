@@ -947,6 +947,9 @@ fn list_item(
     focus_ring(ui, ring, &response, radius::CONTROL);
     response
 }
+    if page {
+        focused_surface_row(ui, &response);
+    }
 
 /// An entry in the list beside the rows (a section, or Profiles). `role` is what a screen reader calls it.
 /// While searching, one without a hit steps back.
