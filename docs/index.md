@@ -4,7 +4,7 @@
 
 Install Nightjar on the device you play from. It works with any Moonlight-compatible PC, including Sunshine, Apollo, Vibepollo, Rubylight and NVIDIA GameStream. Check [platform requirements](../README.md#requirements) for phones, handhelds, TVs and computers.
 
-The **PC** runs the game and the **host** software. **This device** runs Nightjar. Menu paths use the labels in the app, such as **Settings → Streaming → Recover interrupted streams**. Features depend on what each host offers and permits. Desktop instructions generally cover Windows, Linux and macOS. See [macOS differences](../protocol/desktop/README.md#macos).
+The **PC** runs the game and the **host** software. **This device** runs Nightjar. Menu paths use the labels in the app, such as **Settings → Streaming → Auto-reconnect**. Features depend on what each host offers and permits. Desktop instructions generally cover Windows, Linux and macOS. See [macOS differences](../protocol/desktop/README.md#macos).
 
 <a id="user-guide"></a>
 
