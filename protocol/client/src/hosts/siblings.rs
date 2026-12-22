@@ -273,14 +273,23 @@ impl Service {
             .find(|s| s.primary.as_ref().is_some_and(|ep| matches(ep, probe)));
         let mut tls = probe.clone();
         tls.https_port = discovery.info.https_port;
-        let colocated = |old: &EndpointSlot| {
+        // mDNS can deliver IPv6, complete a poll, then advertise IPv4.
+        // Before moving a saved PC across both address and port, check its
+        // previous LAN service even if the announcement has no shared IP yet.
+        // Never extend a manual link, WAN route or tunnel to another address.
+        let lan_sighting =
+            link.is_none() && matches!(probe.slot, CandidateSlot::Local | CandidateSlot::Ipv6);
+        let comparable = |old: &EndpointSlot| {
             !is_wan_candidate(probe)
                 && !is_tunnel_address(&probe.address)
                 && old.port != probe.port
-                && same_address(&old.address, &probe.address)
+                && (same_address(&old.address, &probe.address)
+                    || (lan_sighting
+                        && !nightjar_policy::hosts::poll::is_wan_address(&old.address)
+                        && !is_tunnel_address(&old.address)))
         };
         let distinct = |s: &Service| {
-            let Some(old) = s.primary.as_ref().filter(|old| colocated(old)) else {
+            let Some(old) = s.primary.as_ref().filter(|old| comparable(old)) else {
                 return false;
             };
             let previous = ProbeCandidate {
@@ -310,7 +319,7 @@ impl Service {
             // already contradicts its pin, regardless of HTTPS reachability.
             if conflicts
                 && (owner.is_some()
-                    || (services.len() == 1 && !service.primary.as_ref().is_some_and(colocated)))
+                    || (services.len() == 1 && !service.primary.as_ref().is_some_and(comparable)))
             {
                 return Err(LinkAddOutcome::CertificateMismatch);
             }
