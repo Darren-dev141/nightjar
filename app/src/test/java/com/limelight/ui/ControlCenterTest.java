@@ -153,6 +153,7 @@ public class ControlCenterTest {
             MaterialButton cell = dock.railEntry(modules.get(i));
             android.text.Layout name = cell.getLayout();
             assertEquals(modules.get(i) + "'s name whole", 0, name.getEllipsisCount(name.getLineCount() - 1));
+            assertOnSurface(surface, cell);
             if (i % 4 == 0) {
                 if (i > 0) assertTrue("a second row", cell.getTop() >= dock.railEntry(modules.get(i - 1)).getBottom());
                 continue;
@@ -162,6 +163,41 @@ public class ControlCenterTest {
             assertTrue(cell.getLeft() >= before.getRight());
         }
         assertTrue("over the page", inWindow(surface)[1] + surface.getHeight() <= inWindow(page)[1]);
+    }
+
+    private static void assertOnSurface(View surface, MaterialButton cell) {
+        assertTrue(cell.getTag() + " stands on the surface", inWindow(cell)[1] >= inWindow(surface)[1]
+                && inWindow(cell)[1] + cell.getHeight() <= inWindow(surface)[1] + surface.getHeight());
+    }
+
+    /** Large type and longer words may need fewer to a row, and never lose one under the page. */
+    @Test @Config(qualifiers = PHONE_UPRIGHT)
+    public void everyModuleStandsOverThePageInEachLanguageAndTypeSize() throws Exception {
+        try {
+            for (String language : new String[] {"en", "de", "ja"}) {
+                for (float font : new float[] {1f, 1.3f, 2f}) {
+                    org.robolectric.RuntimeEnvironment.setQualifiers("+" + language);
+                    org.robolectric.RuntimeEnvironment.setFontScale(font);
+                    try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+                        Activity activity = controller.get();
+                        StreamMenu menu = open(activity, everything(NvApp.Role.STREAM), new ArrayList<>(), null);
+                        layOut(activity, menu);
+                        ControlCenterDock dock = menu.sheet();
+                        View surface = dock.railView(), page = dock.page().scroll();
+                        MaterialButton first = dock.railEntry(menu.modules().get(0));
+                        MaterialButton last = dock.railEntry(menu.modules().get(menu.modules().size() - 1));
+                        String what = language + " " + font;
+                        assertTrue(what + ": more than one row", last.getTop() >= first.getBottom());
+                        for (String module : menu.modules()) assertOnSurface(surface, dock.railEntry(module));
+                        assertTrue(what, inWindow(surface)[1] + surface.getHeight() <= inWindow(page)[1]);
+                        assertTrue(what + ": the page keeps room", page.getHeight() > 0);
+                        menu.sheet().dismiss();
+                    }
+                }
+            }
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(1f);
+        }
     }
 
     private static int danger(ViewGroup exits) {

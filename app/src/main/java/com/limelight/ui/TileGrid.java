@@ -105,9 +105,9 @@ public final class TileGrid extends ViewGroup {
     }
 
     /**
-     * A tile. In the Control Center its icon stands before its name and its state ({@link #setCard}), with the controller button that
-     * runs it under the icon. Elsewhere the icon stands over a label of up to two lines, and a way out under the pages has the button at
-     * its end. On, it takes the selected fill and its ink; focused, the app's ring.
+     * A tile. In the Control Center its icon stands before its name and its state ({@link #setCard}); elsewhere the icon stands over a
+     * label of up to two lines. The controller button that runs it stands at the end of a Control Center's tile and of a way out under
+     * the pages; a tile too narrow for its name beside it has it under the icon. On, it takes the selected fill and its ink; focused, the app's ring.
      */
     public static final class Tile extends MaterialButton {
         private static final float[] NAME_STEPS = {1f, .933f, .867f};
@@ -117,7 +117,7 @@ public final class TileGrid extends ViewGroup {
         private boolean capShown = true;
         private String hotkey;
         private boolean isSwitch;
-        private boolean card, hotkeyAtEnd;
+        private boolean card, hotkeyAtEnd, keyUnder;
         private android.graphics.drawable.Drawable cardIcon;
         private android.content.res.ColorStateList cardTint;
         private int iconSize, side, iconGap;
@@ -136,6 +136,7 @@ public final class TileGrid extends ViewGroup {
         /** The controller button that runs it, {@code "Y"}, or null. */
         public void setHotkey(String hotkey) {
             this.hotkey = hotkey;
+            if (card) pad();
             invalidate();
         }
 
@@ -161,7 +162,21 @@ public final class TileGrid extends ViewGroup {
 
         private void pad() {
             int above = Math.round(6 * dp);
-            setPaddingRelative(side + iconSize + iconGap, above, side, above);
+            // The words end before the key, as before the tile's edge.
+            setPaddingRelative(side + iconSize + iconGap, above, side + (keyUnder ? 0 : keyRoom()), above);
+        }
+
+        private int keyRoom() {
+            return hotkey != null && capShown ? Math.round(key.width(hotkey) + 8 * dp) : 0;
+        }
+
+        /** The size at which no word of a tile's name is wider than {@code room}, or 0. */
+        private float nameSize(float room) {
+            for (float step : NAME_STEPS) {
+                float size = Math.max(leastName, nameSize * step);
+                if (wordsFit(size, room)) return size;
+            }
+            return 0f;
         }
 
         /** The height and the icon for a window as tall as it is now. */
@@ -210,6 +225,7 @@ public final class TileGrid extends ViewGroup {
         void setCapShown(boolean shown) {
             if (capShown == shown) return;
             capShown = shown;
+            if (card) pad();
             if (!card && hotkeyAtEnd && hotkey != null) {
                 int spacing = Math.round(8 * dp);
                 setPaddingRelative(getPaddingStart(), getPaddingTop(), shown ? spacing * 5 : spacing * 3 / 2, getPaddingBottom());
@@ -252,16 +268,21 @@ public final class TileGrid extends ViewGroup {
         @Override
         protected void onMeasure(int widthSpec, int heightSpec) {
             if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
-                float room = MeasureSpec.getSize(widthSpec) - getCompoundPaddingLeft() - getCompoundPaddingRight();
-                float size = getTextSize();
-                boolean fits = wordsFit(size, room);
+                boolean fits;
                 if (card) {
-                    for (float step : NAME_STEPS) {
-                        size = Math.max(leastName, nameSize * step);
-                        fits = wordsFit(size, room);
-                        if (fits) break;
+                    float room = MeasureSpec.getSize(widthSpec) - 2 * side - iconSize - iconGap;
+                    float size = nameSize(room - keyRoom());
+                    boolean under = size == 0f && keyRoom() > 0;
+                    if (under != keyUnder) {
+                        keyUnder = under;
+                        pad();
                     }
+                    if (under) size = nameSize(room);
+                    fits = size > 0f;
+                    if (!fits) size = Math.max(leastName, nameSize * NAME_STEPS[NAME_STEPS.length - 1]);
                     if (size != getTextSize()) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
+                } else {
+                    fits = wordsFit(getTextSize(), MeasureSpec.getSize(widthSpec) - getCompoundPaddingLeft() - getCompoundPaddingRight());
                 }
                 int frequency = fits ? android.text.Layout.HYPHENATION_FREQUENCY_NONE : android.text.Layout.HYPHENATION_FREQUENCY_FULL;
                 if (getHyphenationFrequency() != frequency) setHyphenationFrequency(frequency);
@@ -283,9 +304,8 @@ public final class TileGrid extends ViewGroup {
             }
             float middle = side + iconSize / 2f;
             if (rtl) middle = getWidth() - middle;
-            float between = 4 * dp;
-            float block = iconSize + (cap ? between + key.height() : 0f);
-            int top = Math.round((getHeight() - block) / 2f);
+            float below = cap && keyUnder ? 4 * dp + key.height() : 0f;
+            int top = Math.round((getHeight() - iconSize - below) / 2f);
             if (cardIcon != null) {
                 int left = Math.round(middle - iconSize / 2f);
                 if (cardTint != null) cardIcon.setTint(cardTint.getColorForState(getDrawableState(), getCurrentTextColor()));
@@ -293,7 +313,10 @@ public final class TileGrid extends ViewGroup {
                 cardIcon.setBounds(left, top, left + iconSize, top + iconSize);
                 cardIcon.draw(canvas);
             }
-            if (cap) key.draw(canvas, hotkey, middle, top + iconSize + between + key.height() / 2f, alpha);
+            if (!cap) return;
+            float in = side + key.width(hotkey) / 2f;
+            if (keyUnder) key.draw(canvas, hotkey, middle, top + iconSize + below - key.height() / 2f, alpha);
+            else key.draw(canvas, hotkey, rtl ? in : getWidth() - in, getHeight() / 2f, alpha);
         }
     }
 

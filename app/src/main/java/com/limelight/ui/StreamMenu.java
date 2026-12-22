@@ -1,7 +1,6 @@
 package com.limelight.ui;
 
 import android.app.Activity;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.google.android.material.button.MaterialButton;
@@ -17,8 +16,8 @@ import com.limelight.nvstream.http.NvApp;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -615,7 +614,7 @@ public final class StreamMenu {
         modulePage.showBitrate(kbps, usable);
     }
 
-    /** The row under the slider says whether the next streams start with the bitrate the player set. */
+    /** The tile under the slider says whether the next streams start with the bitrate the player set. */
     public void showStartBitrate() {
         modulePage.showStartBitrate();
     }
@@ -625,8 +624,8 @@ public final class StreamMenu {
         return modulePage.bitrateSlider();
     }
 
-    MenuRow startBitrateRow() {
-        return modulePage.startBitrateRow();
+    TileGrid.Tile startBitrateTile() {
+        return modulePage.startBitrateTile();
     }
 
     /** The local stream volume slider of the Audio page; null on other pages or when hidden. */
@@ -795,28 +794,32 @@ public final class StreamMenu {
         view.setFirstAction(rows.get(firstFocus(list)));
     }
 
+    // Each section under its name: its tiles, what is done at once and the switches, then the rows that lead on or are chosen from.
     private void addRows(List<Entry> list) {
-        TileGrid tiles = null;
-        Section section = null;
-        for (Entry entry : list) {
-            CharSequence label = activity.getString(entry.label);
-            MaterialButton button;
-            if (entry.section == Section.QUICK) {
+        Map<Section, List<Entry>> sections = new LinkedHashMap<>();
+        for (Entry entry : list) sections.computeIfAbsent(entry.section, section -> new ArrayList<>()).add(entry);
+        for (Map.Entry<Section, List<Entry>> section : sections.entrySet()) {
+            if (section.getKey().title != 0) view.addSection(section.getKey().title);
+            TileGrid tiles = null;
+            for (Entry entry : section.getValue()) {
+                if (!StreamMenuCatalog.isTile(entry)) continue;
                 if (tiles == null) tiles = view.addCardGrid();
-                button = view.addCard(tiles, entry.icon, label,
-                        entry.checked == null ? null : ControlCenterCards.switchState(activity, entry.checked), entry.checked, null);
-            } else {
-                if (entry.section != section && entry.section.title != 0) view.addSection(entry.section.title);
-                MenuRow row = entry.destructive ? view.addDestructiveAction(label) : view.addAction(label);
-                if (entry.checked != null && entry.icon == R.drawable.ic_check) row.setChoice(entry.checked);
-                else if (entry.checked != null) row.setValue(ControlCenterCards.switchState(activity, entry.checked));
-                else if (!StreamMenuCatalog.leadsOn(entry.item)) row.setActs();
-                button = row;
+                CharSequence label = activity.getString(entry.label);
+                put(entry, entry.destructive ? view.addEndingCard(tiles, entry.icon, label) : view.addCard(tiles, entry.icon, label,
+                        entry.checked == null ? null : ControlCenterCards.switchState(activity, entry.checked), entry.checked, null));
             }
-            section = entry.section;
-            rows.put(entry.item, button);
-            button.setOnClickListener(pressed -> choose(entry));
+            for (Entry entry : section.getValue()) {
+                if (StreamMenuCatalog.isTile(entry)) continue;
+                MenuRow row = view.addAction(activity.getString(entry.label));
+                if (entry.checked != null) row.setChoice(entry.checked);
+                put(entry, row);
+            }
         }
+    }
+
+    private void put(Entry entry, MaterialButton button) {
+        rows.put(entry.item, button);
+        button.setOnClickListener(pressed -> choose(entry));
     }
 
     /**
@@ -937,7 +940,7 @@ public final class StreamMenu {
             if (entry.section == Section.SESSION && entry.destructive) continue;
             MaterialButton button = rows.get(entry.item);
             if (entry.checked == null || button == null || modulePage.refresh(entry, button)) continue;
-            // Without the model's page the switches are plain rows with their state at the end.
+            // Without the model's page a switch keeps this client's own words.
             boolean checked = Boolean.TRUE.equals(entry.checked);
             CharSequence state = ControlCenterCards.switchState(activity, checked);
             if (button instanceof TileGrid.Tile) {
@@ -945,9 +948,6 @@ public final class StreamMenu {
                 tile.setChecked(checked);
                 tile.setIconResource(entry.icon);
                 ControlCenterCards.write(tile, activity.getString(entry.label), state);
-            } else if (button instanceof MenuRow && entry.icon != R.drawable.ic_check) {
-                button.setText(entry.label);
-                ((MenuRow) button).setValue(state);
             }
         }
     }

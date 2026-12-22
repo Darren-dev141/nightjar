@@ -91,12 +91,6 @@ public final class MenuRow extends MaterialButton {
         invalidate();
     }
 
-    /** A row that acts at once, where it stands, leads nowhere: it has no chevron. */
-    void setActs() {
-        mark = null;
-        invalidate();
-    }
-
     /** One of several to choose from: a check stands on the chosen one, which is announced as selected. */
     void setChoice(boolean chosen) {
         mark = chosen ? AppCompatResources.getDrawable(getContext(), R.drawable.ic_check).mutate() : null;

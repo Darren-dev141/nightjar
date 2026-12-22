@@ -157,8 +157,7 @@ final class StreamMenuShortcutsPage {
                 .setOnClickListener(view -> onBack.run());
         if (editing != null) {
             KeyboardShortcuts.Shortcut target = editing;
-            MaterialButton delete = sheet.addDestructiveAction(activity.getString(R.string.keyboard_shortcuts_delete));
-            delete.setOnClickListener(view -> {
+            sheet.addEndingCard(ends, R.drawable.ic_delete, activity.getString(R.string.keyboard_shortcuts_delete)).setOnClickListener(view -> {
                 List<KeyboardShortcuts.Shortcut> list = new ArrayList<>(shortcuts.saved());
                 list.removeIf(s -> s.id.equals(target.id));
                 shortcuts.save(list);

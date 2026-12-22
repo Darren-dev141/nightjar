@@ -85,7 +85,7 @@ public final class StageArt extends View {
     private final int canvasColor;
     private final boolean day;
     private final float words;
-    private final float edge, bar;
+    private final float edge, underBar;
     private final Paint bitmap = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final Paint sharp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final Paint startScrim = new Paint(Paint.DITHER_FLAG);
@@ -98,6 +98,7 @@ public final class StageArt extends View {
     private ValueAnimator fade;
     private String wanted;
     private int topInset;
+    private boolean bar = true;
     private float topReach;
 
     public StageArt(Context context) {
@@ -114,7 +115,7 @@ public final class StageArt extends View {
         canvasColor = MaterialColors.getColor(context, R.attr.glassCanvas, Color.BLACK) | 0xFF000000;
         words = wordsStrength(look);
         edge = contrast ? .96f : day ? .86f : .80f;
-        bar = contrast ? .90f : day ? .74f : .66f;
+        underBar = contrast ? .90f : day ? .74f : .66f;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setWillNotDraw(false);
     }
@@ -128,6 +129,17 @@ public final class StageArt extends View {
     public void setTopInset(int pixels) {
         if (topInset == pixels) return;
         topInset = pixels;
+        shade(getWidth(), getHeight());
+        invalidate();
+    }
+
+    /**
+     * Whether the page has a bar over the art, as most do. Without one the picture reaches the window's edge, and only the top inset,
+     * the status bar's clock, is shaded.
+     */
+    void setBar(boolean shown) {
+        if (bar == shown) return;
+        bar = shown;
         shade(getWidth(), getHeight());
         invalidate();
     }
@@ -250,12 +262,13 @@ public final class StageArt extends View {
     private void shade(int w, int h) {
         if (w <= 0 || h <= 0) return;
         float inset = topInset;
-        float[] at = phone ? new float[] {0, 34, 72, 112} : new float[] {0, 48, 84, 118, 150};
-        float[] alpha = phone ? new float[] {edge, .62f, .22f, 0f} : new float[] {edge, bar, .34f, .10f, 0f};
+        float[] at = !bar ? new float[] {0, 12, 24} : phone ? new float[] {0, 34, 72, 112} : new float[] {0, 48, 84, 118, 150};
+        float[] alpha = !bar ? new float[] {underBar, .22f, 0f} : phone ? new float[] {edge, .62f, .22f, 0f}
+                : new float[] {edge, underBar, .34f, .10f, 0f};
         topReach = inset + metrics.px(at[at.length - 1]);
         float[] stops = new float[at.length + 1];
         int[] colors = new int[at.length + 1];
-        colors[0] = veil(edge);
+        colors[0] = veil(bar ? edge : underBar);
         for (int i = 0; i < at.length; i++) {
             stops[i + 1] = (inset + metrics.px(at[i])) / topReach;
             colors[i + 1] = veil(alpha[i]);
@@ -297,7 +310,7 @@ public final class StageArt extends View {
         // Fading out to the plain canvas: the old layer sinks into it.
         else canvas.drawColor(veil(shown));
         if (!phone) canvas.drawRect(0, 0, w, h, startScrim);
-        canvas.drawRect(0, 0, w, Math.min(h, topReach), topScrim);
+        if (bar || topInset > 0) canvas.drawRect(0, 0, w, Math.min(h, topReach), topScrim);
         canvas.drawRect(0, h * (phone ? .56f : .52f), w, h, bottomScrim);
     }
 
