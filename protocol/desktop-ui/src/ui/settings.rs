@@ -217,6 +217,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["internet_play"],
         &["wake_on_lan"],
         &["hide_connection_warnings"],
+        &["stream_tips"],
         &["compact_overlay_device_info"],
         &["floating_stream_button"],
         &["dual_screen"],

@@ -488,6 +488,10 @@ impl Launcher {
                     }
                 });
             }
+            Dialog::TipReason => {
+                close = self.tip_reason(ctx, commands, focus_first);
+                focused = focus_first;
+            }
             Dialog::Message { title, body } => {
                 modal(ctx, "message", |ui| {
                     dialog_width(ui, 440.0);

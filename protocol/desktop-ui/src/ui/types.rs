@@ -14,6 +14,8 @@ pub enum HubConflictChoice {
 }
 
 pub enum Command {
+    /// The player's answer to Home's stream tip.
+    Tip(super::TipAction),
     /// The game a cold start goes on to, chosen in its menu; None takes it back.
     OpenOnStart(Option<crate::config::OpenGame>),
     /// "Start Nightjar when I sign in".
@@ -423,6 +425,8 @@ impl Screen {
 
 pub enum Dialog {
     None,
+    /// "Why?" of Home's stream tip (`home::tip`).
+    TipReason,
     AddHost {
         text: String,
         error: Option<String>,
