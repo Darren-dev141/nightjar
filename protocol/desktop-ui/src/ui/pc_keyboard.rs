@@ -2471,7 +2471,9 @@ mod tests {
             crate::theme::set_over_video(&ctx, false);
             crate::theme::set_theme_look(&ctx, look, false);
             let (w, h) = (1280usize, 720usize);
-            let mut canvas = crate::shot::Canvas::new(w, h);
+            const SCALE: f32 = 1.5;
+            let mut canvas = crate::shot::Canvas::new(1920, 1080);
+            let still = crate::ui::demo::video_still(&ctx);
             let mut st = PcKeyboardState {
                 visible: true,
                 shift: if name == "dark-mouse-compact" {
@@ -2490,30 +2492,26 @@ mod tests {
                 pad_style: pad,
                 ..Default::default()
             };
-            let bg = if look == Look::Day {
-                Color32::from_rgb(225, 229, 238)
-            } else {
-                Color32::from_rgb(22, 28, 42)
-            };
             let mut last_primitives = Vec::new();
             for _ in 0..3 {
-                let input = egui::RawInput {
+                let mut input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32))),
                     ..Default::default()
                 };
+                input
+                    .viewports
+                    .entry(egui::ViewportId::ROOT)
+                    .or_default()
+                    .native_pixels_per_point = Some(SCALE);
                 let mut out = ctx.run_ui(input, |ui| {
-                    ui.painter().rect_filled(
-                        Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32)),
-                        CornerRadius::ZERO,
-                        bg,
-                    );
+                    crate::ui::demo::paint_still(ui.ctx(), ui.painter(), &still);
                     let _ = draw(ui.ctx(), &mut st);
                 });
                 canvas.update_textures(&out.textures_delta);
                 out.textures_delta.clear();
-                last_primitives = ctx.tessellate(out.shapes, 1.0);
+                last_primitives = ctx.tessellate(out.shapes, SCALE);
             }
-            canvas.paint(&last_primitives, 1.0);
+            canvas.paint(&last_primitives, SCALE);
             canvas.save(&dir.join(format!("pc-keyboard-check-{name}.png")));
         }
     }

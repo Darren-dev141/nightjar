@@ -414,30 +414,8 @@ impl Launcher {
         if menu == DemoMenu::White {
             ui.painter().rect_filled(full, 0.0, egui::Color32::WHITE);
         } else {
-            let texture = self.demo_video.get_or_insert_with(|| {
-                let at = GAMES
-                    .iter()
-                    .position(|g| g.0 == "Racing Game")
-                    .expect("the demo's racing game");
-                let image = image::load_from_memory(COVERS[at])
-                    .expect("a JPEG")
-                    .to_rgba8();
-                let size = [image.width() as usize, image.height() as usize];
-                ctx.load_texture(
-                    "demo-video",
-                    egui::ColorImage::from_rgba_unmultiplied(size, &image),
-                    egui::TextureOptions::LINEAR,
-                )
-            });
-            // Cut to the window's shape, as the game fills it.
-            let [w, h] = texture.size().map(|v| v as f32);
-            let shown = (full.height() / full.width() * w / h).min(1.0);
-            let uv = egui::Rect::from_min_max(
-                egui::pos2(0.0, (1.0 - shown) * 0.62),
-                egui::pos2(1.0, (1.0 - shown) * 0.62 + shown),
-            );
-            ui.painter()
-                .image(texture.id(), full, uv, egui::Color32::WHITE);
+            let still = self.demo_video.get_or_insert_with(|| video_still(&ctx));
+            paint_still(&ctx, ui.painter(), still);
         }
         let available = stream_menu::Available {
             keyboard: false,

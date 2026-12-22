@@ -149,6 +149,20 @@ public final class DemoFixtures {
                 for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
             }
         }
+        // Wide art where HeroArtLoader looks before it asks a PC, for the games DemoConsole says have some.
+        for (int id : DemoConsole.WIDE) {
+            NvApp app = new NvApp(DemoConsole.LIBRARY[id - 1][0], id, true);
+            String name = app.getAssetCacheKey() + "_" + Integer.toHexString(DemoConsole.wideArt(id).hashCode()) + ".img";
+            if (noArt) {
+                CacheHelper.deleteCacheFile(context.getCacheDir(), "heroart", PC_UUID, name);
+                continue;
+            }
+            try (InputStream input = context.getAssets().open("demo/wide/" + id + ".jpg");
+                 OutputStream output = CacheHelper.openCacheFileForOutput(context.getCacheDir(), "heroart", PC_UUID, name)) {
+                byte[] buffer = new byte[8192];
+                for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
+            }
+        }
         // A big library repeats the covers, each game with a file of its own; written once, a start reads what is there.
         for (int i = 0; i < DemoConsole.more && !noArt; i++) {
             NvApp app = new NvApp(DemoConsole.moreTitle(i), DemoConsole.MORE_ID + i, true);

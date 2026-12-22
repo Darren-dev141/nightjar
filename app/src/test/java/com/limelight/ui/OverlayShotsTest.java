@@ -49,6 +49,7 @@ import java.util.concurrent.TimeUnit;
  * {@code cc-picture} is that module of the Control Center, {@code cc-shortcuts} and {@code cc-overlay} are pages of it, and
  * {@code cc-problems}, {@code cc-call} and {@code cc-phonecall} are Quick with something to say. {@code stats-detailed} is that style of
  * the stats, {@code stats-dialog} what sets them up, {@code stats-call} a call's notice, and {@code wheel} the quick wheel.
+ * The picture {@code game} is the demo's Racing Game, for pictures meant to be shown.
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -131,6 +132,14 @@ public class OverlayShotsTest {
         Canvas canvas = new Canvas(out);
         if (art.equals("white") || art.equals("black")) {
             canvas.drawColor(art.equals("white") ? 0xFFFFFFFF : 0xFF000000);
+            return out;
+        }
+        if (art.equals("game")) {
+            Bitmap still = BitmapFactory.decodeStream(getApplicationContext().getAssets().open("demo/wide/2.jpg"));
+            float scale = Math.max((float) w / still.getWidth(), (float) h / still.getHeight());
+            canvas.translate((w - still.getWidth() * scale) * .62f, (h - still.getHeight() * scale) / 2);
+            canvas.scale(scale, scale);
+            canvas.drawBitmap(still, 0, 0, new Paint(Paint.FILTER_BITMAP_FLAG));
             return out;
         }
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -234,6 +243,7 @@ public class OverlayShotsTest {
             state.quickSuspendOffered = state.quickSuspendPaused = true;
             state.startBitrateText = () -> activity.getString(R.string.stream_bitrate_keep);
             state.startBitrateKeep = () -> { };
+            state.appName = "Racing Game";
             if (module.equals("problems")) {
                 state.problems = activity.getString(R.string.pc_problem_sound_stopped);
                 state.problemsReconnect = true;

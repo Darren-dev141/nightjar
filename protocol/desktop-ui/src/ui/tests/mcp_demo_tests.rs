@@ -60,37 +60,38 @@ fn render_hud_frame(
     hud: &rubylight_native_api::mcp_ipc::AgentHudSnapshot,
     feed_open: &mut bool,
     time: f64,
+    scale: f32,
 ) -> (egui::TexturesDelta, Vec<egui::epaint::ClippedPrimitive>) {
-    let input = egui::RawInput {
+    let mut input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
         time: Some(time),
         focused: true,
         ..Default::default()
     };
+    input
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .native_pixels_per_point = Some(scale);
     let mut delta = egui::TexturesDelta::default();
     let mut shapes = Vec::new();
     // Settle layout over two passes when switching banner state or feed visibility.
     for _ in 0..2 {
         let output = ctx.run_ui(input.clone(), |ui| {
-            let rect = ui.max_rect();
-            ui.painter().image(
-                texture.id(),
-                rect,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                egui::Color32::WHITE,
-            );
+            crate::ui::demo::paint_still(ctx, ui.painter(), texture);
             let _ = stream_hud::agent_banner(ctx, hud, feed_open);
         });
         delta.append(output.textures_delta);
         shapes = output.shapes;
     }
-    let primitives = ctx.tessellate(shapes, 1.0);
+    let primitives = ctx.tessellate(shapes, scale);
     (delta, primitives)
 }
 
 fn render_synthetic_mcp_screenshots(out_root: Option<&Path>) {
     const WIDTH: usize = 1280;
     const HEIGHT: usize = 720;
+    const SCALE: f32 = 1.5;
     let size = Vec2::new(WIDTH as f32, HEIGHT as f32);
 
     for (theme_name, theme) in [("dark", Theme::Dark), ("light", Theme::Light)] {
@@ -112,7 +113,7 @@ fn render_synthetic_mcp_screenshots(out_root: Option<&Path>) {
             prefer_spectator_virtual_display: true,
         });
         assert_eq!(
-            guard.request_control(1_000, Some("Find Redline")),
+            guard.request_control(1_000, Some("Set the graphics to High")),
             Ok(AgentState::AwaitingApproval)
         );
         assert_eq!(guard.approve_session(1_500), Ok(AgentState::Active));
@@ -123,35 +124,33 @@ fn render_synthetic_mcp_screenshots(out_root: Option<&Path>) {
             .authorize_action(2_600, "screen_capture", "1280x720 webp (diff 100%)")
             .expect("screen_capture allowed");
         guard
-            .authorize_action(3_000, "mouse_action", "click search (842, 42)")
+            .authorize_action(3_000, "mouse_action", "click Options (412, 388)")
             .expect("mouse_action allowed");
         guard
-            .authorize_action(3_400, "keyboard_type", "\"Redline\"")
+            .authorize_action(3_400, "keyboard_type", "\"High\"")
             .expect("keyboard_type allowed");
         guard
             .authorize_action(3_800, "wait_for_visual_change", "diff 34.2% in 180 ms")
             .expect("wait_for_visual_change allowed");
 
-        let bg = if theme == Theme::Dark {
-            egui::Color32::from_rgb(20, 22, 28)
-        } else {
-            egui::Color32::from_rgb(240, 242, 246)
-        };
-        let texture = ctx.load_texture(
-            "mcp-synthetic-bg",
-            ColorImage::filled([WIDTH, HEIGHT], bg),
-            TextureOptions::LINEAR,
-        );
-        let mut canvas = Canvas::new(WIDTH, HEIGHT);
+        let texture = crate::ui::demo::video_still(&ctx);
+        let mut canvas = Canvas::new(WIDTH * 3 / 2, HEIGHT * 3 / 2);
 
         let mut feed_open = true;
         let active_hud = guard.hud_snapshot(4_000);
         assert_eq!(active_hud.recent_actions.len(), 5);
-        let (mut delta, primitives) =
-            render_hud_frame(&ctx, &texture, size, &active_hud, &mut feed_open, 4.0);
+        let (mut delta, primitives) = render_hud_frame(
+            &ctx,
+            &texture,
+            size,
+            &active_hud,
+            &mut feed_open,
+            4.0,
+            SCALE,
+        );
         canvas.update_textures(&delta);
         delta.clear();
-        canvas.paint(&primitives, 1.0);
+        canvas.paint(&primitives, SCALE);
         if let Some(dir) = out_root {
             canvas.save(&dir.join(format!("desktop-mcp-active-{theme_name}.png")));
         }
@@ -161,11 +160,18 @@ fn render_synthetic_mcp_screenshots(out_root: Option<&Path>) {
         let paused_hud = guard.hud_snapshot(4_500);
         assert!(paused_hud.paused);
         assert!(paused_hud.cooldown_remaining_ms > 0);
-        let (mut delta, primitives) =
-            render_hud_frame(&ctx, &texture, size, &paused_hud, &mut feed_open, 4.5);
+        let (mut delta, primitives) = render_hud_frame(
+            &ctx,
+            &texture,
+            size,
+            &paused_hud,
+            &mut feed_open,
+            4.5,
+            SCALE,
+        );
         canvas.update_textures(&delta);
         delta.clear();
-        canvas.paint(&primitives, 1.0);
+        canvas.paint(&primitives, SCALE);
         if let Some(dir) = out_root {
             canvas.save(&dir.join(format!("desktop-mcp-paused-{theme_name}.png")));
         }
@@ -297,6 +303,7 @@ fn mcp_takeover_screenshots() {
                 &hud,
                 &mut feed_open,
                 clock_ms as f64 / 1000.0,
+                1.0,
             );
             // Persistent canvas retains the egui font atlas; the opaque full-screen frame image
             // repaints every pixel before stream_hud::agent_banner draws over it.

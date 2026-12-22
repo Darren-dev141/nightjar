@@ -249,7 +249,8 @@ client shows how each fits; clients crop to the middle, so the titles of the
 banner and the square stay inside it. `playwright-core` is pinned in
 `scripts/demo/package.json` for this script alone. `node covers.mjs <slug>...` redraws
 some of them, and each run writes a contact sheet at 100 % to
-`out/demo/assets/covers-contact.png`.
+`out/demo/assets/covers-contact.png`. `node covers.mjs --wide` draws the 16:9 art of the
+games Home continues with to `app/src/debug/assets/demo/wide/N.jpg`; both demos show it.
 
 `GenerateAssets.java` uses JDK 17 Java2D and system Segoe UI fonts to make an
 original ten-second seamless flight animation: parallax mountains, a neon ground
