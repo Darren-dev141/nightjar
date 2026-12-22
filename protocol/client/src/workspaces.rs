@@ -119,8 +119,21 @@ impl WorkspaceConnection {
         })
     }
 
+    /// Capture placement from this connection's current rendered tracks.
+    /// Use the child monitor arrangement bound to those same tracks.
+    pub fn update_video_scene(&self, video: &crate::work_video::Video) -> Result<(), Error> {
+        self.binding.access(|w| {
+            let (revision, scene) = video.workspace_scene(w)?;
+            w.workspace_controls()
+                .update_scene(self.binding.stamp, revision, Some(scene))?;
+            self.binding.schedule(w)
+        })?;
+        (self.binding.wake)();
+        Ok(())
+    }
+
     /// Monitor scenes come from the trusted desktop integration. Application
-    /// tracks require their own immutable mapping.
+    /// tracks require their own immutable mapping in update_video_scene.
     pub fn update_scene(&self, revision: u64, scene: Option<Scene>) -> Result<(), Error> {
         let result = self.binding.access(|w| {
             let snapshot = w.snapshot().ok_or(Error::Stale)?;
