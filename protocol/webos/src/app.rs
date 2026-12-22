@@ -404,7 +404,7 @@ impl<'a> App<'a> {
         };
         app.pads.configure(&app.launcher.settings);
         app.pads.set_mappings(app.store.controller_mappings());
-        app.model.discovering = true;
+        app.model.discovering = app.hosts.searching();
         app.model.has_identity = true;
         app.seed_initial_hosts();
         app.sync_model();

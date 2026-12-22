@@ -513,8 +513,10 @@ impl<'a> App<'a> {
                 self.save_shortcuts();
             }
             Command::SearchAgain => {
-                self.launcher
-                    .toast(tr("Looking for other PCs on this network").to_owned());
+                if !self.hosts.search_again() {
+                    self.launcher
+                        .toast(tr("Can’t search this network for PCs").to_owned());
+                }
             }
             Command::Quit => self.quit = true,
             // Game facts, sign-in and the start screen are the desktop's: nothing to do here.

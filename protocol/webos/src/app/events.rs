@@ -96,6 +96,17 @@ impl<'a> App<'a> {
         self.sync_stream_input_mode();
         self.sync_screensaver();
         self.sync_host_polling();
+        self.sync_search(Instant::now());
+    }
+
+    /// Keeps looking for a first PC, and tells the pages whether a search runs.
+    fn sync_search(&mut self, now: Instant) {
+        self.hosts.keep_searching(self.model.list.is_empty(), now);
+        let searching = self.hosts.searching();
+        if self.model.discovering != searching {
+            self.model.discovering = searching;
+            self.dirty = true;
+        }
     }
 
     /// Reconcile here so disconnect, a failed connection and reconnect all
