@@ -614,6 +614,10 @@ impl<'a> App<'a> {
             .then(|| {
                 stream_controls_hint(self.pads.count(), settings.capture_system_keys).to_owned()
             });
+        let names_other_device = h.info.as_ref().is_some_and(|info| {
+            info.capabilities
+                .has(nightjar_policy::http::Feature::ContinueHere)
+        });
         self.next_session_id += 1;
         let session_id = self.next_session_id;
         let interrupt = Interrupt::default();
@@ -647,6 +651,7 @@ impl<'a> App<'a> {
             options,
             gamepad_mask: self.pads.launch_mask(),
             intent,
+            names_other_device,
             recovery: recovery.map(|r| r.backoff),
         };
         stream::start(

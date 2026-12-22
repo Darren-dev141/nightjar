@@ -220,6 +220,14 @@ fn early_stream_events_carry_session_id_for_buffering() {
         None
     );
     assert_eq!(
+        Event::StreamMoved {
+            session_id: 7,
+            device: "Phone".into(),
+        }
+        .stream_session_id(),
+        None
+    );
+    assert_eq!(
         Event::StreamFailed {
             session_id: 7,
             message: "nope".into(),
