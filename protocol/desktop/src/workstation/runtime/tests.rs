@@ -5940,23 +5940,6 @@ fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
     server_thread.join().unwrap();
 }
 
-#[test]
-fn keyframe_requests_slow_down_while_a_window_keeps_failing() {
-    let start = Instant::now();
-    let after = |secs| start + Duration::from_secs(secs);
-    let secs = |n| Some(Duration::from_secs(n));
-    assert_eq!(next_keyframe_wait(None, start), secs(1));
-    let mut last = (start, Duration::from_secs(1));
-    let early = last.0 + last.1 - Duration::from_millis(1);
-    assert_eq!(next_keyframe_wait(Some(last), early), None);
-    for (at, wait) in [(1, 2), (3, 4), (7, 8), (15, 16), (31, 30), (61, 30)] {
-        assert_eq!(next_keyframe_wait(Some(last), after(at)), secs(wait));
-        last = (after(at), Duration::from_secs(wait));
-    }
-    // A failure long after the last request starts over.
-    assert_eq!(next_keyframe_wait(Some(last), after(61 + 120)), secs(1));
-}
-
 /// Refuses the next pictures like a decoder that lost its reference.
 struct RefusingSink {
     inner: NoopVideoSink,
@@ -6092,7 +6075,7 @@ fn a_refused_picture_requests_a_keyframe_at_most_once_a_second_and_only_for_a_vi
         let _ = rt.poll_channels_or_teardown(&mut sink);
     }
     assert!(rt.media_video().needs_idr(surface));
-    assert!(rt.has_input_route() && rt.keyframe_request.is_none());
+    assert!(rt.has_input_route() && rt.video_revision == 1 && !rt.pending_video_negotiation());
 
     // Once it is back, the first request goes out. Its keyframe is refused too.
     rt.windows.set_local_minimized(surface, false);
@@ -6115,6 +6098,116 @@ fn a_refused_picture_requests_a_keyframe_at_most_once_a_second_and_only_for_a_vi
     let requests = host.join().unwrap();
     assert_eq!(requests.len(), 2, "one request for each refused picture");
     assert!(requests[1] - requests[0] >= Duration::from_millis(900));
+}
+
+#[test]
+fn work_without_a_window_says_so_and_shows_the_next_one() {
+    const HEVC_IDR: &[u8] =
+        include_bytes!("../../../../desktop-media/tests/fixtures/hevc-420-8.bin");
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
+    let ticket = test_ticket_on(server.port());
+    let record = test_record(server_id.certificate_pem());
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+
+    // The only window closes. The next one opens after two refused requests.
+    let host = std::thread::spawn(move || {
+        let mut transport = server
+            .accept_transport(&token, generation, Duration::from_secs(5))
+            .expect("accept");
+        let mut asked = Vec::new();
+        while let Ok(raw) = transport.receive() {
+            if !raw.starts_with(b"RWBN") {
+                continue;
+            }
+            let video = matches!(raw.get(5), Some(5 | 6));
+            if video {
+                asked.push(Instant::now());
+            }
+            if !video || !matches!(asked.len(), 1 | 4) {
+                let _ = transport.respond(|srv, req_raw, _| -> Result<(), WireError> {
+                    let _ = srv.receive(&token, generation, req_raw)?;
+                    Err(WireError::Denied)
+                });
+                continue;
+            }
+            let mut track = sample_video_track(10, 1280, 720);
+            track.incarnation = asked.len() as u64;
+            let key = transport
+                .respond(|srv, req_raw, send| -> Result<[u8; 16], WireError> {
+                    let (streams, reply) = srv.receive(&token, generation, req_raw)?.video(
+                        [0xD1; 16],
+                        &[track],
+                        &[],
+                        None,
+                    )?;
+                    let key = *streams[0].key;
+                    send_reply(send, &reply)?;
+                    Ok(key)
+                })
+                .expect("accept video request");
+            for rec in test_aes_gcm::build_rwvd_idr_records(
+                generation,
+                track.window,
+                track.incarnation,
+                &key,
+                1,
+                HEVC_IDR,
+            ) {
+                transport.send(&rec).unwrap();
+            }
+            if asked.len() == 1 {
+                let mut record = b"RWVD\x01\0\0\0".to_vec();
+                for id in [generation, track.window, track.incarnation] {
+                    record.extend_from_slice(&id.to_le_bytes());
+                }
+                record.extend_from_slice(&nightjar_core::work_video::end_of_track(&key, &track));
+                transport.send(&record).unwrap();
+            }
+        }
+        asked
+    });
+
+    let mut rt = WorkSessionRuntime::connect(
+        1,
+        ticket,
+        &record,
+        &client_id,
+        FakeWindowBackend::default(),
+        true,
+    )
+    .unwrap();
+    let mut sink = NoopVideoSink::default();
+    let mut notices = Vec::new();
+    let mut states = vec![false];
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while sink.presented_count < 2 && Instant::now() < deadline {
+        rt.poll_channels_or_teardown(&mut sink)
+            .unwrap_or_else(|_| panic!("the connection stays"));
+        notices.extend(rt.take_video_negotiation_notice());
+        if states.last() != Some(&rt.no_window_open()) {
+            states.push(rt.no_window_open());
+            assert_eq!(
+                rt.windows.surface_count(),
+                1,
+                "the window stays for the message"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(sink.presented_count, 2, "the next window shows by itself");
+    assert_eq!(states, [false, true, false]);
+    assert!(notices.is_empty(), "{notices:?}");
+    assert!(rt.is_active() && rt.video_negotiation_error().is_none());
+    drop(rt);
+
+    let asked = host.join().unwrap();
+    assert_eq!(asked.len(), 4);
+    for (earlier, later) in [(1, 2), (2, 3)] {
+        let wait = asked[later] - asked[earlier];
+        assert!(wait >= Duration::from_millis(900), "{wait:?}");
+    }
 }
 
 #[test]
@@ -6208,8 +6301,8 @@ fn a_window_the_host_stopped_is_asked_for_again_and_reported_if_it_keeps_failing
     assert_eq!(sink.presented_count, 1, "the window came back");
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(
-        notices[0].0, 2,
-        "the first failure recovers without a message"
+        notices[0].0, 3,
+        "only a window that came back and stopped again gets a message"
     );
     drop(rt);
     assert_eq!(host.join().unwrap(), 4);
