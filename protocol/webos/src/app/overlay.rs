@@ -37,6 +37,18 @@ pub(super) enum MenuPage {
     Doctor,
 }
 
+impl MenuPage {
+    /// Where Back leads: the page this one was opened from, or out of the Control Center.
+    pub(super) fn back(self) -> Option<MenuPage> {
+        match self {
+            MenuPage::Grid => None,
+            MenuPage::Editor => Some(MenuPage::Shortcuts),
+            MenuPage::ConfirmCommand(_) => Some(MenuPage::Commands),
+            _ => Some(MenuPage::Grid),
+        }
+    }
+}
+
 pub(super) struct Overlay {
     pub(super) open: bool,
     pub(super) center: center::State,

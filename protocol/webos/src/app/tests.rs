@@ -597,3 +597,12 @@ fn webos_stream_warnings_and_hints_are_suppressed_by_default_and_available_on_op
     assert!(pre_stream_warning_toast(false, &notices).is_some_and(|s| s.contains("1080p")));
     assert_eq!(pre_stream_warning_toast(false, &[]), None);
 }
+
+#[test]
+fn back_leads_to_the_page_a_control_center_page_was_opened_from() {
+    use super::overlay::MenuPage;
+    assert_eq!(MenuPage::ConfirmCommand(3).back(), Some(MenuPage::Commands));
+    assert_eq!(MenuPage::Editor.back(), Some(MenuPage::Shortcuts));
+    assert_eq!(MenuPage::Commands.back(), Some(MenuPage::Grid));
+    assert_eq!(MenuPage::Grid.back(), None);
+}
