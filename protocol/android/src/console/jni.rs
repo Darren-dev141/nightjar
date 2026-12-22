@@ -3,7 +3,6 @@
 //! legacy `SharedPreferences` import, clean test reset hooks, and pure JSON/policy helpers.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue};
 use jni::sys::{JNI_FALSE, jboolean, jint, jlong, jstring};
@@ -12,7 +11,7 @@ use nightjar_core::console::{
     ConsoleRepository, ConsoleSnapshot, Favourite, HostClientTransport, HostDescriptor,
     NativeTransport, Recent, has_any_library,
 };
-use nightjar_core::http::{AddedGame, ClientIdentity, NativeCapabilities, NativeLibrary};
+use nightjar_core::http::{AddedGame, NativeCapabilities, NativeLibrary};
 use nightjar_policy::console::{
     HomeFilterKey, HomeOrder, HomeSort, LibraryFilter, Sort, Source, detail,
 };
@@ -165,8 +164,11 @@ fn build_transport(
     let cert = jbytes(env, cert_der).ok_or_else(|| "missing client certificate".to_owned())?;
     let key = jbytes(env, key_pkcs8).ok_or_else(|| "missing client key".to_owned())?;
     let uid = jstr(env, unique_id).ok_or_else(|| "missing client unique id".to_owned())?;
-    let identity = ClientIdentity::from_der(uid, cert, key).map_err(|e| e.to_string())?;
-    Ok(Box::new(HostClientTransport::new(Arc::new(identity))))
+    // The app's own pool, not a new one: a client that read the library lately still has it, and
+    // asks the PC only whether it changed.
+    let (_, pool) =
+        crate::native_api::identity_and_pool(&uid, &cert, &key).map_err(|e| e.to_string())?;
+    Ok(Box::new(HostClientTransport::with_pool(pool)))
 }
 
 pub fn create_repo(base_dir: &str) -> jlong {

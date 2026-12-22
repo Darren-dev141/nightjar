@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use nightjar_core::connect::launch::is_retryable_http_error;
+use nightjar_core::hosts::client_pool::PooledHostClient;
 use nightjar_core::hosts::manager::{HostManager, HostSnapshot, LinkAddOutcome};
 use nightjar_core::hosts::pairing::{PairSecret, execute_pair_for_entry};
 use nightjar_core::hosts::{EndpointSlot, HostEntry};
@@ -55,6 +56,21 @@ fn request_client(manager: &HostManager, selected: &HostSnapshot) -> Result<Host
             selected.entry.server_certificate_der().as_deref(),
         )
         .map(|(client, _)| client)
+        .map_err(|e| e.to_string())
+}
+
+/// As [`request_client`], and back to the pool once dropped: what it keeps of the PC, the list of
+/// games above all, is there for the next read, which then costs a few bytes while nothing changed.
+fn lent_client(manager: &HostManager, selected: &HostSnapshot) -> Result<PooledHostClient, String> {
+    let endpoint = selected.request_endpoint();
+    manager
+        .pool()
+        .borrow(
+            &endpoint.address,
+            endpoint.port,
+            selected.request_https_port(),
+            selected.entry.server_certificate_der().as_deref(),
+        )
         .map_err(|e| e.to_string())
 }
 
@@ -432,7 +448,11 @@ impl Hosts {
     pub fn load_native(&self, uuid: &str) {
         let events = self.events.clone();
         let uuid = uuid.to_owned();
-        let client = self.client(&uuid);
+        let client = self
+            .manager
+            .get_snapshot(&uuid)
+            .ok_or_else(|| tr("This PC is no longer in your list.").to_owned())
+            .and_then(|reach| lent_client(&self.manager, &reach));
         std::thread::Builder::new()
             .name("native".into())
             .spawn(move || {
@@ -1158,6 +1178,30 @@ mod tests {
         search.asked(true, start);
         assert!(!search.due(false, early));
         assert!(!search.due(true, due));
+    }
+
+    #[test]
+    fn a_read_gives_its_client_back_with_what_it_keeps_of_the_pc() {
+        let dir = std::env::temp_dir().join(format!("nightjar-webos-lent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let manager = HostManager::open(&dir, None).expect("open");
+        let mut entry = HostEntry::default();
+        entry.shared.unique_id = "pc".into();
+        entry.local_endpoint = EndpointSlot::new("192.0.2.5", 47989);
+        entry.sync_shared_from_slots();
+        manager.upsert_tuple(entry);
+        let reach = manager.get_snapshot("pc").expect("known");
+        for _ in 0..2 {
+            let lent = lent_client(&manager, &reach).expect("a client");
+            assert_eq!(manager.pool().idle_len(), 0, "the one from before is used");
+            drop(lent);
+            assert_eq!(manager.pool().idle_len(), 1);
+        }
+        // One whose requests may be cancelled stays its user's own.
+        drop(request_client(&manager, &reach).expect("a client"));
+        assert_eq!(manager.pool().idle_len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
