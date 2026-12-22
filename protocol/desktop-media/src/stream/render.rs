@@ -15,6 +15,7 @@ pub use lens::LensSupport;
 use lens::Way;
 pub(super) use monitor::MonitorOutput;
 pub use monitor::display_of_monitor;
+pub(super) use pacing::slower_games;
 #[cfg(test)]
 use pump::{ModeApply, ai_in_effect, mode_to_apply, setup_size};
 pub(super) use pump::{StreamSizes, Unshown, display_wait_us, frame_shares};
@@ -984,6 +985,7 @@ impl Streaming {
         #[cfg(target_os = "linux")]
         self.take_glass_answers();
         self.sync_vrr(renderer, false);
+        self.tell_slower_games();
         if !self.phase_lock_enabled() {
             self.phase.reset();
             self.maybe_release_phase_lock();

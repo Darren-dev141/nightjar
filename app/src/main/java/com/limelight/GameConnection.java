@@ -122,7 +122,7 @@ final class GameConnection {
                 || !MoonBridge.hostSupportsControlMessage(MoonBridge.CONTROL_MESSAGE_HOST_TIMING)) {
             return;
         }
-        MoonBridge.sendHostTimingRequest(true);
+        MoonBridge.sendHostTimingRequest(true, game.prefConfig.framePacing);
     }
 
     private void requestLinkNotice() {

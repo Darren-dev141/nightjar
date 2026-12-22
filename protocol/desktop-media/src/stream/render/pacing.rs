@@ -1,5 +1,7 @@
 //! VRR pacing, fractional V-Sync hold, scan-line wait, and LFC/warp repeats.
 
+use nightjar_policy::slower_games::{self, PicturePath};
+
 use super::super::*;
 use super::pump::{exclusive_fullscreen, refresh_period_us};
 
@@ -27,7 +29,46 @@ fn uncomposed(renderer: *mut SDL_Renderer) -> bool {
         || present::uncomposed_fullscreen(exclusive_fullscreen(renderer), cfg!(windows))
 }
 
+/// What this display needs of a game slower than the stream, by the pacing in force.
+pub(in crate::stream) fn slower_games(
+    pacing: PacingMode,
+    frame_pacing: config::FramePacing,
+) -> SlowerGames {
+    #[cfg(windows)]
+    let path = PicturePath::Windows;
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+    let path = PicturePath::Apple;
+    #[cfg(target_os = "linux")]
+    let path = if crate::kms::active() {
+        PicturePath::Kms
+    } else if crate::sdl::video_driver_is("wayland") {
+        PicturePath::Wayland
+    } else {
+        PicturePath::X11
+    };
+    let waits = pacing == PacingMode::Vsync;
+    slower_games::slower_games(path, frame_pacing.into(), waits)
+}
+
 impl Streaming {
+    /// Tells the PC when the pacing changed and with it what a slower game needs: the display
+    /// check may find that this display doesn't follow the pictures, or does so again.
+    pub(super) fn tell_slower_games(&mut self) {
+        let slower_games = slower_games(self.pacer.mode, self.settings.frame_pacing);
+        if self.facts.host_timing
+            && slower_games != self.slower_games
+            && self
+                .session
+                .send(ClientMessage::HostTimingRequest(HostTimingRequest {
+                    enabled: true,
+                    slower_games,
+                }))
+                .is_ok()
+        {
+            self.slower_games = slower_games;
+        }
+    }
+
     pub(in crate::stream) fn active_display(&self) -> Display {
         #[cfg(target_os = "linux")]
         let kms_hz = self

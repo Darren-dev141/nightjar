@@ -248,19 +248,50 @@ impl Reconfigure {
 /// A client's request for [`HostTiming`] reports (client to host), sent once the stream
 /// starts. A host that does not know the id ignores it and the client keeps Moonlight's
 /// per-frame host latency.
+///
+/// A client may send it again at any time, as when its display turns out not to follow the
+/// pictures: the host goes by the latest one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HostTimingRequest {
     pub enabled: bool,
+    pub slower_games: SlowerGames,
+}
+
+/// What a client needs to show a game evenly that runs steadily at a half, a third or a quarter
+/// of the stream's rate. Hosts before 8.1 read nothing of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SlowerGames {
+    /// Nothing said (Nightjar before 8.1): the host decides by the stream.
+    #[default]
+    Unsaid = 0,
+    /// Nothing: the client shows each picture as it comes, or keeps the game's rhythm itself.
+    Even = 1,
+    /// The game's latest picture again on each beat of the stream that brings no new one. Its
+    /// display takes one picture per refresh from a queue, which would run dry between them.
+    Repeat = 2,
+}
+
+impl SlowerGames {
+    /// A value from a newer client says nothing this host knows.
+    pub fn from_wire(value: u8) -> Self {
+        match value {
+            1 => Self::Even,
+            2 => Self::Repeat,
+            _ => Self::Unsaid,
+        }
+    }
 }
 
 impl HostTimingRequest {
     const ENABLED_FLAG: u8 = 1;
 
-    /// Little-endian wire form: version, flags, reserved.
+    /// Little-endian wire form: version, flags, slower games, reserved.
     pub fn encode(&self) -> [u8; HOST_TIMING_REQUEST_BYTES] {
         let mut out = [0; HOST_TIMING_REQUEST_BYTES];
         out[0] = VERSION;
         out[1] = if self.enabled { Self::ENABLED_FLAG } else { 0 };
+        out[2] = self.slower_games as u8;
         out
     }
 
@@ -270,6 +301,7 @@ impl HostTimingRequest {
         }
         Some(Self {
             enabled: data[1] & Self::ENABLED_FLAG != 0,
+            slower_games: SlowerGames::from_wire(data[2]),
         })
     }
 }

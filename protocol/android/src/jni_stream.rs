@@ -6,6 +6,8 @@ use jni::objects::{JByteArray, JClass, JLongArray, JShortArray, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jlong};
 
 use nightjar_core::control::ClientMessage;
+use nightjar_policy::slower_games::{PicturePath, slower_games};
+use nightjar_policy::video_pacing::FramePacingMode;
 use rubylight_protocol::control::{HostTimingRequest, LinkNoticeRequest, Reconfigure};
 
 use crate::{bridge, engine, extras, jbool, platform, renderers, string};
@@ -242,10 +244,16 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_sendHostTimin
     _: JNIEnv,
     _: JClass,
     enabled: jboolean,
+    frame_pacing: jint,
 ) -> jboolean {
+    // With variable refresh rate the pacing is always Lowest latency.
+    let slower_games = FramePacingMode::from_ordinal(frame_pacing)
+        .map(|mode| slower_games(PicturePath::Android, mode, true))
+        .unwrap_or_default();
     jbool(engine::send(ClientMessage::HostTimingRequest(
         HostTimingRequest {
             enabled: enabled == JNI_TRUE,
+            slower_games,
         },
     )))
 }
