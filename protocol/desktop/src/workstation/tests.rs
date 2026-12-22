@@ -8,7 +8,7 @@ use nightjar_core::http::native_api::workstation::{
     WorkRole as WireRole, WorkstationCapabilities,
 };
 use nightjar_core::http::{ClientIdentity, HostCapabilities, NativeCapabilities, ServerInfo};
-use nightjar_desktop_ui::ui::work::{PresentationMode, WorkIntent};
+use nightjar_desktop_ui::ui::work::{PresentationMode, WorkHostState, WorkIntent};
 
 use crate::config::HostRecord;
 use crate::hosts::Reach;
@@ -89,6 +89,17 @@ fn populate_online_host(
     host.info = Some(info);
     host.native.work_offered = with_work_control;
     host.native.capabilities = Some(native_caps);
+}
+
+impl Hosts {
+    /// What the interface shows of this PC's workstation; None until the PC offers one.
+    fn work(&self, id: u64) -> Option<&WorkHostState> {
+        self.get(id)?.native.work.as_ref()
+    }
+
+    fn work_mut(&mut self, id: u64) -> Option<&mut WorkHostState> {
+        self.get_mut(id)?.native.work.as_mut()
+    }
 }
 
 fn host_record(uid: &str, name: &str, identity: &ClientIdentity) -> HostRecord {
@@ -283,7 +294,7 @@ fn offers_workstation_control_and_status_gate_preserve_truthful_placeholder() {
         WorkPhase::Ended,
         true,
     );
-    assert!(hosts_no_cap.get(id_no_cap).unwrap().native.work.is_none());
+    assert!(hosts_no_cap.work(id_no_cap).is_none());
 
     // With Feature::WorkstationControl + successful status, host.native.work is populated.
     let (mut hosts, id, _) = setup_host(true);
@@ -296,13 +307,7 @@ fn offers_workstation_control_and_status_gate_preserve_truthful_placeholder() {
         WorkPhase::Active,
         true,
     );
-    let work = hosts
-        .get(id)
-        .unwrap()
-        .native
-        .work
-        .as_ref()
-        .expect("projected");
+    let work = hosts.work(id).expect("projected");
     assert_eq!(work.generation, 7);
     assert_eq!(work.phase, WorkSessionPhase::Active);
 }
@@ -402,7 +407,7 @@ fn idle_overview_start_dispatches_once_and_shows_host_refusal() {
         &mut launcher,
         &mut hosts,
     );
-    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work = hosts.work(id).unwrap();
     assert_eq!(work.status_notice.as_deref(), Some(message));
     assert!(!coord.has_active_session());
 }
@@ -440,15 +445,7 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
     );
     assert!(!coord.has_active_session());
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .status_notice
-            .as_deref(),
+        hosts.work(id).unwrap().status_notice.as_deref(),
         Some("Approve this device on the PC first.")
     );
 
@@ -466,15 +463,7 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
     );
     assert!(!coord.has_active_session());
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .status_notice
-            .as_deref(),
+        hosts.work(id).unwrap().status_notice.as_deref(),
         Some("Host returned HTTP 503")
     );
 
@@ -496,11 +485,7 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
     );
     assert!(!coord.has_active_session());
     let notice = hosts
-        .get(id)
-        .unwrap()
-        .native
-        .work
-        .as_ref()
+        .work(id)
         .unwrap()
         .status_notice
         .as_deref()
@@ -576,14 +561,7 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
     );
     assert!(coord.has_active_session());
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
 
@@ -647,15 +625,7 @@ fn coordinator_handoff_tears_down_runtime_without_dialing_released_ticket() {
     assert!(!coord.has_active_session());
     assert!(coord.hosts.get(&id).is_some_and(|h| h.ticket.is_none()));
     assert!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .status_notice
-            .is_none(),
+        hosts.work(id).unwrap().status_notice.is_none(),
         "handoff teardown must not produce a dial error notice"
     );
 
@@ -699,17 +669,7 @@ fn coordinator_incoming_handoff_ticket_attaches_fresh_controller() {
         Some("incoming_handoff_tok")
     );
     assert_eq!(entry.extras.ticket_scope.as_deref(), Some("apps"));
-    assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .status_notice,
-        None
-    );
+    assert_eq!(hosts.work(id).unwrap().status_notice, None);
 
     server.close();
 }
@@ -1286,7 +1246,7 @@ fn b2_b3_session_replacement_isolates_delayed_disconnect_stale_drops_and_empty_s
     assert!(coord.pending_toolbar_intents.is_empty());
     assert!(coord.pending_dropped_uploads.is_empty());
     // B3: Empty runtime snapshots overwrote stale offers & transfers on Host B!
-    let work_b = hosts.get(id_b).unwrap().native.work.as_ref().unwrap();
+    let work_b = hosts.work(id_b).unwrap();
     assert!(work_b.file_offers.is_empty());
     assert!(work_b.transfers.is_empty());
 
@@ -1348,14 +1308,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
     // Verify BOTH `work.presentation` AND `runtime.windows().presentation_mode()` initialized
     // automatically to `PresentationMode::AppWindows` from `ticket.scope == "apps"`!
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
     assert_eq!(
@@ -1392,14 +1345,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
     );
     assert!(coord.pending_presentation_switch.is_none());
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
     coord.dispatch_intent(
@@ -1411,14 +1357,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
     );
     assert!(coord.pending_presentation_switch.is_none());
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
 
@@ -1438,14 +1377,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
     );
     assert!(coord.pending_presentation_switch.is_none());
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
 
@@ -1479,14 +1411,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         }
     );
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
     coord.handle_event(
@@ -1510,14 +1435,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         initial_epoch
     );
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
 
@@ -1553,14 +1471,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         &mut hosts,
     );
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
     assert!(coord.has_active_session());
@@ -1605,14 +1516,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         "desktop"
     );
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::Desktop
     );
 
@@ -1636,14 +1540,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         }
     );
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::Desktop
     );
     let mut apps_ticket = coord.hosts.get(&id).unwrap().ticket.clone().unwrap();
@@ -1671,14 +1568,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         "apps"
     );
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
 
@@ -1727,14 +1617,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         }
     );
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
     let mut reauth_ticket = coord.hosts.get(&id).unwrap().ticket.clone().unwrap();
@@ -1762,14 +1645,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         "desktop"
     );
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::Desktop
     );
 
@@ -1807,11 +1683,7 @@ fn clipboard_file_upload_refuses_without_both_grants_or_attachment() {
     );
     assert!(
         hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
+            .work(id)
             .unwrap()
             .status_notice
             .as_deref()
@@ -1836,11 +1708,7 @@ fn clipboard_file_upload_refuses_without_both_grants_or_attachment() {
     );
     assert!(
         hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
+            .work(id)
             .unwrap()
             .status_notice
             .as_deref()
@@ -1865,11 +1733,7 @@ fn clipboard_file_upload_refuses_without_both_grants_or_attachment() {
     );
     assert!(
         hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
+            .work(id)
             .unwrap()
             .status_notice
             .as_deref()
@@ -2147,14 +2011,7 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
     );
     server.wait_accepted();
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .presentation,
+        hosts.work(id).unwrap().presentation,
         PresentationMode::AppWindows
     );
     assert_eq!(
@@ -2303,7 +2160,7 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
         coord.hosts.get(&id).unwrap().extras.viewers.is_none(),
         "B5: cached detailed viewers must clear immediately when disconnect_viewers succeeds"
     );
-    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work = hosts.work(id).unwrap();
     assert!(work.viewers.is_empty());
     assert!(!work.sharing_active);
 
@@ -2317,7 +2174,7 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
         &mut launcher,
         &mut hosts,
     );
-    let work_after = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work_after = hosts.work(id).unwrap();
     assert!(work_after.viewers.is_empty());
     assert_eq!(work_after.presentation, PresentationMode::Desktop);
 
@@ -2488,15 +2345,7 @@ fn b1_display_geometry_change_renegotiates_video_and_rejected_video_preserves_de
     );
     assert_eq!(rt.video_negotiation_error(), Some(VideoError::Denied));
     assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .status_notice
-            .as_deref(),
+        hosts.work(id).unwrap().status_notice.as_deref(),
         Some("Workstation video negotiation was rejected by the host.")
     );
 
@@ -2631,11 +2480,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
         &mut hosts,
     );
     hosts
-        .get_mut(id)
-        .unwrap()
-        .native
-        .work
-        .as_mut()
+        .work_mut(id)
         .unwrap()
         .device_settings
         .clipboard_read_enabled = true;
@@ -2904,11 +2749,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
     );
     let _ = coord.sync_runtime_ui_snapshots(&mut launcher, &mut hosts);
     let o1_snap = hosts
-        .get(id)
-        .unwrap()
-        .native
-        .work
-        .as_ref()
+        .work(id)
         .unwrap()
         .file_offers
         .iter()
@@ -2923,11 +2764,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
         let _ = coord.poll_runtime();
         let _ = coord.drain_intents(&mut launcher, &mut hosts, client_display);
         let st = hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
+            .work(id)
             .unwrap()
             .file_offers
             .iter()
@@ -2941,11 +2778,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
         std::thread::sleep(Duration::from_millis(5));
     }
     let o1_after = hosts
-        .get(id)
-        .unwrap()
-        .native
-        .work
-        .as_ref()
+        .work(id)
         .unwrap()
         .file_offers
         .iter()
@@ -3004,11 +2837,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
         let _ = coord.poll_runtime();
         let _ = coord.drain_intents(&mut launcher, &mut hosts, client_display);
         let o3_accepted = hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
+            .work(id)
             .unwrap()
             .file_offers
             .iter()
@@ -3021,11 +2850,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
     }
     assert_eq!(
         hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
+            .work(id)
             .unwrap()
             .file_offers
             .iter()
@@ -3078,11 +2903,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
     );
     assert!(
         !hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
+            .work(id)
             .unwrap()
             .file_offers
             .iter()
@@ -3445,14 +3266,7 @@ fn h7_out_of_order_share_a_pagination_discarded_after_switching_to_share_b_same_
         });
 
     let _ = coord.drain_files_worker_events(&mut launcher, &mut hosts);
-    let browser = &hosts
-        .get(id)
-        .unwrap()
-        .native
-        .work
-        .as_ref()
-        .unwrap()
-        .file_browser;
+    let browser = &hosts.work(id).unwrap().file_browser;
     assert_eq!(browser.active_share_id, Some(2));
     let names: Vec<&str> = browser.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(
@@ -4173,15 +3987,7 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
         "B3: delayed Err/Unknown for old request IDs must NEVER consume a fresh same-action request"
     );
     assert_ne!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .status_notice
-            .as_deref(),
+        hosts.work(id).unwrap().status_notice.as_deref(),
         Some("stale network timeout")
     );
 
@@ -4248,10 +4054,7 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
     );
     srv2.wait_accepted();
     assert!(coord.has_active_session());
-    assert_eq!(
-        hosts.get(id).unwrap().native.work.as_ref().unwrap().phase,
-        WorkSessionPhase::Active
-    );
+    assert_eq!(hosts.work(id).unwrap().phase, WorkSessionPhase::Active);
 
     // Deliver superseded refusal #20 (RefusalReason::NotActive — exact projection.rs:466 Blocked trigger!) + stale #11!
     coord.handle_event(
@@ -4287,7 +4090,7 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
         coord.has_active_session(),
         "B3: superseded/stale refusals must NEVER tear down the live attachment"
     );
-    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work = hosts.work(id).unwrap();
     assert_eq!(
         work.phase,
         WorkSessionPhase::Active,
@@ -4530,7 +4333,7 @@ fn b5_empty_status_clears_cached_viewers_and_rejects_older_viewer_reply() {
         &mut hosts,
     );
     {
-        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        let work = hosts.work(id).unwrap();
         assert_eq!(work.viewers.len(), 1);
         assert_eq!(work.viewers[0].visit_id, 42);
         assert!(work.sharing_active);
@@ -4548,7 +4351,7 @@ fn b5_empty_status_clears_cached_viewers_and_rejects_older_viewer_reply() {
         &mut hosts,
     );
     {
-        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        let work = hosts.work(id).unwrap();
         assert!(work.viewers.is_empty());
         assert!(!work.sharing_active);
     }
@@ -4570,7 +4373,7 @@ fn b5_empty_status_clears_cached_viewers_and_rejects_older_viewer_reply() {
         &mut hosts,
     );
     {
-        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        let work = hosts.work(id).unwrap();
         assert!(
             work.viewers.is_empty(),
             "B5: unrelated Apps reply must NEVER resurrect cleared detailed viewers"
@@ -4603,7 +4406,7 @@ fn b5_empty_status_clears_cached_viewers_and_rejects_older_viewer_reply() {
         &mut launcher,
         &mut hosts,
     );
-    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work = hosts.work(id).unwrap();
     assert!(
         work.viewers.is_empty(),
         "B5: older delayed or stale-generation Viewers reply must NEVER overwrite empty audience status"
@@ -4657,7 +4460,7 @@ fn b5_empty_status_clears_cached_viewers_and_rejects_older_viewer_reply() {
         &mut launcher,
         &mut hosts,
     );
-    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work = hosts.work(id).unwrap();
     assert!(
         work.viewers.is_empty(),
         "B5: zero-generation authoritative ended status must reject delayed detailed viewers"
@@ -5368,17 +5171,7 @@ fn non_session_reply_revisions_advance_monotonically_and_authorize_next_session_
         &mut launcher,
         &mut hosts,
     );
-    assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .revision,
-        3
-    );
+    assert_eq!(hosts.work(id).unwrap().revision, 3);
     assert_eq!(coord.hosts[&id].latest_status, Some((7, 3)));
 
     // Invite/Remove answer with the host's updated Book revision.
@@ -5401,7 +5194,7 @@ fn non_session_reply_revisions_advance_monotonically_and_authorize_next_session_
         &mut hosts,
     );
     {
-        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        let work = hosts.work(id).unwrap();
         assert_eq!(work.revision, 5);
         assert_eq!(work.viewers.len(), 1);
         assert_eq!(work.viewers[0].visit_id, 42);
@@ -5429,7 +5222,7 @@ fn non_session_reply_revisions_advance_monotonically_and_authorize_next_session_
         &mut hosts,
     );
     {
-        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        let work = hosts.work(id).unwrap();
         assert_eq!(work.revision, 6);
         assert_eq!(work.displays.len(), 1);
         assert_eq!(work.displays[0].width, 2560);
@@ -5445,17 +5238,7 @@ fn non_session_reply_revisions_advance_monotonically_and_authorize_next_session_
         &mut launcher,
         &mut hosts,
     );
-    assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .revision,
-        7
-    );
+    assert_eq!(hosts.work(id).unwrap().revision, 7);
     coord.handle_event(
         id,
         WorkstationEvent::Manage(Ok(Manage {
@@ -5469,17 +5252,7 @@ fn non_session_reply_revisions_advance_monotonically_and_authorize_next_session_
         &mut launcher,
         &mut hosts,
     );
-    assert_eq!(
-        hosts
-            .get(id)
-            .unwrap()
-            .native
-            .work
-            .as_ref()
-            .unwrap()
-            .revision,
-        8
-    );
+    assert_eq!(hosts.work(id).unwrap().revision, 8);
     assert_eq!(coord.hosts[&id].latest_status, Some((7, 8)));
 
     // Delayed stale same-generation route replies/status and wrong-generation replies are
@@ -5534,7 +5307,7 @@ fn non_session_reply_revisions_advance_monotonically_and_authorize_next_session_
         &mut hosts,
     );
     {
-        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        let work = hosts.work(id).unwrap();
         assert_eq!(work.revision, 8);
         assert_eq!(work.viewers.len(), 1);
         assert_eq!(work.viewers[0].visit_id, 42);
@@ -5730,7 +5503,7 @@ fn clipboard_files_picked_queue_until_route_ready_and_honor_revocation_and_refus
         ExpectedFileOp::ClipboardFilePicker { .. } | ExpectedFileOp::PrepareClipboardUpload { .. }
     )));
     assert!(coord.in_flight_file_prep_op.is_none());
-    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work = hosts.work(id).unwrap();
     assert!(
         work.status_notice
             .as_deref()
@@ -5788,7 +5561,7 @@ fn clipboard_files_picked_queue_until_route_ready_and_honor_revocation_and_refus
         ExpectedFileOp::ClipboardFilePicker { .. } | ExpectedFileOp::PrepareClipboardUpload { .. }
     )));
     assert!(coord.in_flight_file_prep_op.is_none());
-    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work = hosts.work(id).unwrap();
     assert!(
         work.status_notice
             .as_deref()
@@ -5847,7 +5620,7 @@ fn viewer_list_updates_use_local_ticket_role_not_device_labels() {
         &mut launcher,
         &mut hosts,
     );
-    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work = hosts.work(id).unwrap();
     assert_eq!(work.local_role, WorkRole::Viewer);
     assert!(work.self_is_viewer());
     assert_eq!(work.viewers.len(), 2);
@@ -5856,7 +5629,7 @@ fn viewer_list_updates_use_local_ticket_role_not_device_labels() {
     // Clearing the ticket role removes viewer identity even before the next status reply.
     coord.hosts.get_mut(&id).unwrap().extras.local_role = None;
     coord.reproject_from_extras(id, &mut hosts);
-    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    let work = hosts.work(id).unwrap();
     assert!(!work.self_is_viewer());
     assert!(work.viewers.iter().all(|viewer| !viewer.is_self));
 }
@@ -7258,18 +7031,7 @@ fn zero_generation_idle_status_tears_down_live_runtime_and_clears_cached_display
             &mut launcher,
             &mut hosts,
         );
-        assert_eq!(
-            hosts
-                .get(id)
-                .unwrap()
-                .native
-                .work
-                .as_ref()
-                .unwrap()
-                .displays
-                .len(),
-            1
-        );
+        assert_eq!(hosts.work(id).unwrap().displays.len(), 1);
 
         // Host restarts/resets its provider and reports zero-generation Ended (-> Idle).
         let mut reset_status = work_status(WorkPhase::Ended, ready);
@@ -7295,7 +7057,7 @@ fn zero_generation_idle_status_tears_down_live_runtime_and_clears_cached_display
         assert!(entry.extras.local_role.is_none());
         assert!(entry.extras.ticket_scope.is_none());
         assert!(entry.extras.displays.is_none());
-        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        let work = hosts.work(id).unwrap();
         assert_eq!(work.phase, WorkSessionPhase::Idle);
         assert!(work.displays.is_empty());
         assert_eq!(work.readiness.ready, ready);
