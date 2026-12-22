@@ -10,8 +10,8 @@ use egui::{
 };
 
 use crate::theme::{
-    self, ERROR, MOON, OK, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, WARN, bold, high_contrast,
-    radius, regular, semibold, shade, space, text,
+    self, ACCENT_TEXT, ERROR, OK, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, WARN, bold,
+    high_contrast, radius, regular, semibold, shade, space, text,
 };
 use crate::ui::design_tokens as t;
 use crate::ui::popover::{self, PopoverItem, PopoverLeading};
@@ -350,9 +350,13 @@ fn fill_lines(places: &[Rect], room: f32) -> Vec<Rect> {
 
 /// A section's name with its quiet actions at the end. Answers which one was used.
 pub(crate) fn heading(ui: &mut Ui, title: &str, acts: &[Act<'_>]) -> Option<usize> {
-    // The last action's words end where the rows end.
+    // The last action's words end where the rows end, as far as the window reaches past them.
     const PAD: f32 = space::M;
     let room = ui.available_width();
+    let window = ui.ctx().content_rect();
+    let start = ui.cursor().left();
+    let past_end = (window.right() - start - room).clamp(0.0, PAD);
+    let past_start = (start - window.left()).clamp(0.0, PAD);
     let acts: Vec<Act<'_>> = acts
         .iter()
         .map(|act| Act {
@@ -365,7 +369,7 @@ pub(crate) fn heading(ui: &mut Ui, title: &str, acts: &[Act<'_>]) -> Option<usiz
         })
         .collect();
     let widths: Vec<f32> = acts.iter().map(|act| act.width(ui)).collect();
-    let acts_w = (widths.iter().sum::<f32>() - PAD).max(0.0);
+    let acts_w = (widths.iter().sum::<f32>() - past_end).max(0.0);
     let set = |ui: &Ui, width: f32| {
         ui.painter()
             .layout(title.to_owned(), bold(text::SECTION), *ON_SURFACE, width)
@@ -386,7 +390,7 @@ pub(crate) fn heading(ui: &mut Ui, title: &str, acts: &[Act<'_>]) -> Option<usiz
     let (mut x, y) = if beside {
         (rect.right() - acts_w, rect.top())
     } else {
-        (rect.left() - PAD, rect.bottom() - t::SIZE_TOUCH_MIN)
+        (rect.left() - past_start, rect.bottom() - t::SIZE_TOUCH_MIN)
     };
     let mut picked = None;
     for (n, (act, width)) in acts.iter().zip(widths).enumerate() {
@@ -994,7 +998,8 @@ pub(crate) fn progress_colors() -> (Color32, Color32) {
     if high_contrast() {
         (t::HC_COLOR_NIGHT, *ON_SURFACE)
     } else {
-        (shade::TINT_TRACK_FILL.get(), *MOON)
+        // The ruby of the buttons is too dark on this track to show how far it is.
+        (shade::TINT_TRACK_FILL.get(), *ACCENT_TEXT)
     }
 }
 

@@ -395,20 +395,20 @@ fn pick(f: &mut Frames, trigger: Id, key: &str) -> Vec<HostWorkIntent> {
     intents
 }
 
-/// Opens the drop-down `key` and picks the option that reads `option`.
+/// Opens the first drop-down that shows `shown` and picks the option that reads `option`.
 fn choose(f: &mut Frames, shown: &str, option: &str) {
-    let at = |f: &Frames, words: &str| {
-        let found = f.placed.iter().rev().find(|(t, _, _)| t == words);
+    let place = |found: Option<&(String, Rect, Rect)>, words: &str| {
         found
             .unwrap_or_else(|| panic!("{words} is not drawn"))
             .1
             .center()
     };
-    let place = at(f, shown);
-    f.click_at(place, egui::PointerButton::Primary);
+    // The same words can stand in the other column too, and an open list is drawn last.
+    let at = place(f.placed.iter().find(|(t, _, _)| t == shown), shown);
+    f.click_at(at, egui::PointerButton::Primary);
     f.settle();
-    let place = at(f, option);
-    f.click_at(place, egui::PointerButton::Primary);
+    let at = place(f.placed.iter().rev().find(|(t, _, _)| t == option), option);
+    f.click_at(at, egui::PointerButton::Primary);
     f.settle();
 }
 
