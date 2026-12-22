@@ -3,7 +3,7 @@
 
 use super::design_tokens as t;
 use super::frame::{self, Form};
-use super::stage::{self, Picture, Sharp};
+use super::stage::{Picture, Sharp};
 use super::*;
 use egui::TextureHandle;
 

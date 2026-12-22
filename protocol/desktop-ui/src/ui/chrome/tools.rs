@@ -35,7 +35,7 @@ impl Launcher {
     pub(super) fn search_button(&mut self, ui: &mut Ui, rect: Rect, field: bool, sense: Sense) {
         let id = Id::unique("top-search-button");
         let response = if field {
-            self.search_field(ui, rect, id, sense)
+            self.bar_search(ui, rect, id, sense)
         } else {
             let face =
                 Face::new(Some(Icon::Search), "", Tone::Quiet, Size::CONTROL).said(tr("Search"));
@@ -48,7 +48,7 @@ impl Launcher {
     }
 
     /// Search as a field: it opens the page that searches, which has the one to type in.
-    fn search_field(&self, ui: &mut Ui, rect: Rect, id: Id, sense: Sense) -> Response {
+    fn bar_search(&self, ui: &mut Ui, rect: Rect, id: Id, sense: Sense) -> Response {
         const PAD: f32 = 14.0;
         const ICON: f32 = 19.0;
         let response = ui

@@ -25,6 +25,8 @@ const UPRIGHT_FOOT: f32 = 74.0;
 /// The widest an upright stage's cover gets at the end side, over the words, and the air around it.
 const UPRIGHT_COVER: f32 = 148.0;
 const UPRIGHT_AIR: f32 = 12.0;
+/// The highest any cover is drawn: what covers are kept for.
+pub(super) const COVER_MOST: f32 = crate::hosts::COVER_POINTS[1];
 /// A launch's cover: its share of the window's height, and on an upright screen the most it gets.
 const LAUNCH_COVER: f32 = 0.6;
 const LAUNCH_COVER_UPRIGHT: f32 = 360.0;
@@ -358,7 +360,10 @@ fn cover_place(ctx: &egui::Context, rect: Rect, cover: CoverAt) -> Rect {
     let screen = ctx.content_rect();
     let end = screen.right() - frame::margins(ctx).1;
     let upright = is_upright(ctx);
-    let sized = |height: f32| vec2((height * t::COVER_ASPECT).round(), height.max(1.0));
+    let sized = |height: f32| {
+        let height = height.clamp(1.0, COVER_MOST);
+        vec2((height * t::COVER_ASPECT).round(), height)
+    };
     match cover {
         CoverAt::Page(foot) if upright => {
             let under = if Form::of(ctx) == Form::Phone {

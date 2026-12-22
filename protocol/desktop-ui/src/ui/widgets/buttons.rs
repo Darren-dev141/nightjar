@@ -452,7 +452,7 @@ pub(crate) fn round_button(ui: &mut Ui, rect: Rect, icon: Icon, said: &str) -> R
 }
 
 /// [`round_button`] with a spinner for its icon while what it does is `working`.
-pub(crate) fn round_button_working(
+fn round_button_working(
     ui: &mut Ui,
     rect: Rect,
     icon: Icon,
@@ -484,7 +484,7 @@ pub(in crate::ui) fn quiet_icon(
 
 /// A contextual action remains in the tab order and accessibility tree while its parent is at rest.
 /// Pointer, touch and keyboard always reveal the target.
-pub(in crate::ui) fn contextual_icon(
+fn contextual_icon(
     ui: &mut Ui,
     rect: Rect,
     id: Id,
