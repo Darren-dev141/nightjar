@@ -23,7 +23,7 @@ use nightjar_core::session::{
 use nightjar_desktop_config::failure_text;
 use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_policy::continue_here::APP_GONE;
-use nightjar_policy::http::{App, AppControl, AppRole, Feature, ServerInfo};
+use nightjar_policy::http::{App, AppControl, AppRole, Feature, PlayingOn, ServerInfo};
 use nightjar_policy::recovery::{self, Backoff, OpenStreamRefusal};
 
 use crate::app::{Event, send_event};
@@ -259,7 +259,8 @@ enum ConnectError {
         refusal: String,
         why: OpenStreamRefusal,
     },
-    ConfirmReplace,
+    /// The game that would close is named when another device plays it.
+    ConfirmReplace(Option<PlayingOn>),
     /// This other device plays the game now.
     Moved(String),
 }
@@ -652,8 +653,8 @@ pub fn start(
                         }
                     }
                 }
-                Err(ConnectError::ConfirmReplace) => {
-                    send_event(&events, Event::ConfirmReplace { session_id });
+                Err(ConnectError::ConfirmReplace(played)) => {
+                    send_event(&events, Event::ConfirmReplace { session_id, played });
                 }
                 Err(ConnectError::Moved(device)) => {
                     send_event(&events, Event::StreamMoved { session_id, device });
@@ -927,7 +928,15 @@ fn connect(
             }
             .into());
         }
-        LaunchOutcome::StoppedAutomaticStart => return Err(ConnectError::ConfirmReplace),
+        LaunchOutcome::StoppedAutomaticStart => {
+            // The question goes without the name when the PC cannot say who plays.
+            let played = info
+                .capabilities
+                .has(Feature::NativeApi)
+                .then(|| client.stream_move().ok()?.playing_on)
+                .flatten();
+            return Err(ConnectError::ConfirmReplace(played));
+        }
     };
     if !stop_gate().wait_until_idle(interrupt) {
         return Err("Cancelled.".to_owned().into());

@@ -165,12 +165,13 @@ public final class ContinueHereGate {
         // blur (a Shield on Android 11) shows them sharp under the dim: Quit game stood just past the panel's edge, as if the
         // panel cut it. On a TV the prompt stands on the sky instead, as the pairing PIN does.
         if (GlassForm.of(parent) == GlassForm.TELEVISION) builder.ownSurface();
+        boolean guests = NativeCapabilities.offersSessionGuests(KnownCapabilities.of(computer.uuid));
         AlertDialog dialog = builder
-                .setMessage(parent.getString(R.string.continue_here_playing_on, move.playingTitle, move.playingOn))
+                .setMessage(question(parent, move, guests))
                 .setPositiveButton(R.string.continue_here_action, (shown, which) -> PinLockActivity.runAfterPin(
                         parent, computer.uuid, computer.displayName(),
                         () -> press(parent, client::continueHere, from -> start.accept(from, false))))
-                .setNeutralButton(streamTooLabel(NativeCapabilities.offersSessionGuests(KnownCapabilities.of(computer.uuid))),
+                .setNeutralButton(streamTooLabel(guests),
                         (shown, which) -> start.accept(parent, true))
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
@@ -186,9 +187,15 @@ public final class ContinueHereGate {
      * The second stream's button: Join on a PC that makes it a guest of the device playing (which lets it in first),
      * Stream here too elsewhere.
      */
-    @VisibleForTesting
-    static int streamTooLabel(boolean sessionGuests) {
+    public static int streamTooLabel(boolean sessionGuests) {
         return sessionGuests ? R.string.guests_join : R.string.continue_here_stream_too;
+    }
+
+    /** Who plays the game, and what each of the two buttons does to the stream there. */
+    public static String question(Context context, StreamMove move, boolean sessionGuests) {
+        return context.getString(R.string.continue_here_playing_on, move.playingTitle, move.playingOn) + "\n\n"
+                + context.getString(sessionGuests ? R.string.continue_here_explains_join
+                        : R.string.continue_here_explains_too, move.playingOn);
     }
 
     /**

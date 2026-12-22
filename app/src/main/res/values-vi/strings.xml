@@ -1122,4 +1122,7 @@
     <string name="stream_bitrate_keep">Từ giờ bắt đầu với tốc độ bit này</string>
     <string name="stream_bitrate_kept">Lần truyền tiếp theo bắt đầu với %1$s</string>
     <string name="pair_pc_says">PC cho biết: “%1$s”</string>
+    <string name="continue_here_explains_too">“Tiếp tục tại đây” chuyển trò chơi sang thiết bị này và kết thúc stream trên %1$s. “Cũng phát tại đây” hiển thị trò chơi trên cả hai thiết bị.</string>
+    <string name="continue_here_explains_join">“Tiếp tục tại đây” chuyển trò chơi sang thiết bị này và kết thúc stream trên %1$s. “Tham gia” cho phép bạn chơi cùng; có thể bạn cần được cho vào trên %1$s trước.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s đang chơi trên %2$s. Stream đó sẽ kết thúc và tiến trình chưa lưu sẽ mất.</string>
 </resources>

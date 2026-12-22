@@ -2964,3 +2964,6 @@
 ["Your time as a guest is over. Ask the person playing to let you in again.", "Konuk olarak süren doldu. Oynayan kişiden seni yeniden içeri almasını iste."]
 ["You can only join a game someone is playing on this PC. Ask them to start one, then select it here.", "Yalnızca birinin bu bilgisayarda oynadığı bir oyuna katılabilirsin. Bir oyun başlatılmasını iste, sonra onu buradan seç."]
 ["Waiting for the person playing to let you in…", "Oynayan kişinin seni içeri alması bekleniyor…"]
+["Continue here moves the game to this device and ends the stream on {}. Stream here too shows it on both devices.", "“Burada devam et” oyunu bu cihaza taşır ve {} üzerindeki yayını bitirir. “Burada da yayınla” oyunu iki cihazda da gösterir."]
+["Continue here moves the game to this device and ends the stream on {0}. Join lets you play along, and you may have to be let in on {0} first.", "“Burada devam et” oyunu bu cihaza taşır ve {0} üzerindeki yayını bitirir. “Katıl” ile birlikte oynarsınız; önce {0} üzerinden içeri alınman gerekebilir."]
+["{} is playing on {}. That stream ends, and unsaved progress is lost.", "{0}, {1} üzerinde oynanıyor. O yayın sona erer ve kaydedilmemiş ilerleme kaybolur."]

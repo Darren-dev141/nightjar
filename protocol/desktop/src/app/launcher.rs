@@ -1653,9 +1653,9 @@ impl App {
                             Some(c) => self.attempt_failed(&c, e),
                             None => self.launcher.message(tr("The stream could not start"), e),
                         },
-                        ConnectFailed::ConfirmReplace(plan) => {
+                        ConnectFailed::ConfirmReplace { plan, played } => {
                             if !self.open_play_game_running() {
-                                self.ask_replace(plan);
+                                self.ask_replace(plan, played);
                             }
                         }
                         ConnectFailed::Moved { host, app, device } => {

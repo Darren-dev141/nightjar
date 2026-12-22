@@ -89,11 +89,22 @@ impl Launcher {
         let mut close = false;
         let mut focused = false;
         match dialog {
-            Dialog::ConfirmReplace { app, running } => {
+            Dialog::ConfirmReplace {
+                app,
+                running,
+                played_on,
+            } => {
                 modal(ctx, "confirm-replace", |ui| {
                     dialog_width(ui, 440.0);
                     dialog_title(ui, trf("Close {} and start {}?", &[&running, &app]));
-                    ui.label(RichText::new(tr("The PC asks before it closes the running app. Unsaved progress in it is lost.")).color(ON_SURFACE_VARIANT));
+                    let why = match played_on {
+                        Some(device) => trf(
+                            "{} is playing on {}. That stream ends, and unsaved progress is lost.",
+                            &[&running, &device],
+                        ),
+                        None => tr("The PC asks before it closes the running app. Unsaved progress in it is lost.").to_owned(),
+                    };
+                    ui.label(RichText::new(why).color(ON_SURFACE_VARIANT));
                     dialog_buttons(ui, |ui| {
                         if danger_button(ui, "Close and start").clicked() {
                             commands.push(Command::ConfirmReplace);
@@ -123,6 +134,18 @@ impl Launcher {
                 modal(ctx, "continue-here", |ui| {
                     dialog_width(ui, 440.0);
                     dialog_title(ui, trf("{} is playing on {}", &[&name, &device]));
+                    let what = if join {
+                        trf(
+                            "Continue here moves the game to this device and ends the stream on {0}. Join lets you play along, and you may have to be let in on {0} first.",
+                            &[&device],
+                        )
+                    } else {
+                        trf(
+                            "Continue here moves the game to this device and ends the stream on {}. Stream here too shows it on both devices.",
+                            &[&device],
+                        )
+                    };
+                    ui.label(RichText::new(what).color(ON_SURFACE_VARIANT));
                     dialog_buttons(ui, |ui| {
                         let here = primary_button(ui, "Continue here");
                         if focus_first {

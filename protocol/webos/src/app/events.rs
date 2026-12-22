@@ -439,19 +439,26 @@ impl<'a> App<'a> {
                     self.on_event(pending);
                 }
             }
-            Event::ConfirmReplace { session_id } => {
+            Event::ConfirmReplace { session_id, played } => {
                 if self.is_connecting_session(session_id)
                     && let Some(connecting) = self.connecting.take()
                 {
                     self.restore_pads();
-                    let running = self.model.get(connecting.launch.host).map_or_else(
-                        || "the running app".to_owned(),
-                        nightjar_desktop_ui::ui::running_name,
-                    );
+                    let (running, played_on) = match played {
+                        Some(played) => (played.app.title, Some(played.device)),
+                        None => (
+                            self.model.get(connecting.launch.host).map_or_else(
+                                || "the running app".to_owned(),
+                                nightjar_desktop_ui::ui::running_name,
+                            ),
+                            None,
+                        ),
+                    };
                     self.pending_replace = Some(connecting.launch);
                     self.launcher.ask(Dialog::ConfirmReplace {
                         app: connecting.view.app,
                         running,
+                        played_on,
                     });
                     self.dirty = true;
                 }

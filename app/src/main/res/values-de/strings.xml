@@ -1124,4 +1124,7 @@
     <string name="stream_bitrate_keep">Ab jetzt mit dieser Bitrate starten</string>
     <string name="stream_bitrate_kept">Der nächste Stream startet mit %1$s</string>
     <string name="pair_pc_says">Der PC sagt: „%1$s“</string>
+    <string name="continue_here_explains_too">„Hier fortsetzen“ holt das Spiel auf dieses Gerät und beendet den Stream auf %1$s. „Auch hier streamen“ zeigt es auf beiden Geräten.</string>
+    <string name="continue_here_explains_join">„Hier fortsetzen“ holt das Spiel auf dieses Gerät und beendet den Stream auf %1$s. Mit „Beitreten“ spielst du mit; eventuell musst du auf %1$s erst reingelassen werden.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s läuft auf %2$s. Dieser Stream endet, und nicht gespeicherter Fortschritt geht verloren.</string>
 </resources>

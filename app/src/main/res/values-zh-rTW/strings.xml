@@ -1122,4 +1122,7 @@
     <string name="stream_bitrate_keep">今後以此位元速率開始</string>
     <string name="stream_bitrate_kept">下次串流以 %1$s 開始</string>
     <string name="pair_pc_says">電腦顯示：「%1$s」</string>
+    <string name="continue_here_explains_too">「在此繼續」會將遊戲移到這部裝置，並結束 %1$s 上的串流。「也在此串流」會在兩部裝置上同時顯示。</string>
+    <string name="continue_here_explains_join">「在此繼續」會將遊戲移到這部裝置，並結束 %1$s 上的串流。選擇「加入」可以一起玩，可能需要先在 %1$s 上允許你加入。</string>
+    <string name="launch_confirm_played_elsewhere">%1$s 正在 %2$s 上執行。該串流將結束，未儲存的進度會遺失。</string>
 </resources>

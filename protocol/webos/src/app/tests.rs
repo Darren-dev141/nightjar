@@ -216,7 +216,11 @@ fn early_stream_events_carry_session_id_for_buffering() {
         None
     );
     assert_eq!(
-        Event::ConfirmReplace { session_id: 7 }.stream_session_id(),
+        Event::ConfirmReplace {
+            session_id: 7,
+            played: None,
+        }
+        .stream_session_id(),
         None
     );
     assert_eq!(

@@ -1122,4 +1122,7 @@
     <string name="stream_bitrate_keep">앞으로 이 비트레이트로 시작</string>
     <string name="stream_bitrate_kept">다음 스트림은 %1$s로 시작합니다</string>
     <string name="pair_pc_says">PC의 메시지: “%1$s”</string>
+    <string name="continue_here_explains_too">‘여기서 계속’을 선택하면 게임이 이 기기로 옮겨지고 %1$s의 스트림은 종료됩니다. ‘여기서도 스트리밍’을 선택하면 두 기기에 모두 표시됩니다.</string>
+    <string name="continue_here_explains_join">‘여기서 계속’을 선택하면 게임이 이 기기로 옮겨지고 %1$s의 스트림은 종료됩니다. ‘참가’를 선택하면 함께 플레이할 수 있으며, 먼저 %1$s에서 허용해야 할 수도 있습니다.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s: %2$s에서 플레이 중입니다. 해당 스트림이 종료되고 저장하지 않은 진행 상황은 사라집니다.</string>
 </resources>

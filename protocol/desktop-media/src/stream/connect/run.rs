@@ -304,6 +304,12 @@ pub(crate) fn connect(
     };
     let launched = match launched {
         Err(e) if asks_replace(plan, role, &e) => {
+            if plan.info.capabilities.availability(Feature::ContinueHere) == Availability::Supported
+            {
+                // The question goes without the name when the PC cannot say who plays.
+                *lock(&shared.replaces) =
+                    client.stream_move().ok().and_then(|read| read.playing_on);
+            }
             return Err(ConnectError {
                 message: e.to_string(),
                 retryable: false,

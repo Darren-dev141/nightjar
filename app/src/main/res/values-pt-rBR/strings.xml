@@ -1124,4 +1124,7 @@
     <string name="stream_bitrate_keep">Começar com esta taxa de bits de agora em diante</string>
     <string name="stream_bitrate_kept">A próxima transmissão começa com %1$s</string>
     <string name="pair_pc_says">O PC diz: “%1$s”</string>
+    <string name="continue_here_explains_too">“Continuar aqui” traz o jogo para este dispositivo e encerra a transmissão em %1$s. “Transmitir aqui também” mostra o jogo nos dois dispositivos.</string>
+    <string name="continue_here_explains_join">“Continuar aqui” traz o jogo para este dispositivo e encerra a transmissão em %1$s. Com “Entrar”, vocês jogam juntos; talvez seja preciso primeiro deixar você entrar em %1$s.</string>
+    <string name="launch_confirm_played_elsewhere">%1$s está sendo jogado em %2$s. Essa transmissão será encerrada e o progresso não salvo será perdido.</string>
 </resources>

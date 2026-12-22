@@ -9,7 +9,11 @@ pub enum ConnectFailed {
     Message(String),
     /// The PC asks the user to confirm closing the running app; the plan launches again with
     /// the answer.
-    ConfirmReplace(Box<LaunchPlan>),
+    ConfirmReplace {
+        plan: Box<LaunchPlan>,
+        /// The game that would close, when another device plays it.
+        played: Option<nightjar_core::http::PlayingOn>,
+    },
     /// A recovery found that the stream moved to `device`; it stops there.
     Moved { host: u64, app: i32, device: String },
     /// The PC refused full chroma after the launch: the plan that asked for it, whose app now runs
@@ -403,7 +407,10 @@ impl Connecting {
             } else if expired {
                 ConnectFailed::Message(recovery_gave_up(lock(&self.shared.last_failure).as_deref()))
             } else if e.asks_replace {
-                ConnectFailed::ConfirmReplace(Box::new(self.plan.clone()))
+                ConnectFailed::ConfirmReplace {
+                    plan: Box::new(self.plan.clone()),
+                    played: lock(&self.shared.replaces).take(),
+                }
             } else if e.packed_refused {
                 ConnectFailed::PackedRefused(Box::new(self.plan.clone()))
             } else {

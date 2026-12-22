@@ -75,6 +75,7 @@ fn a_worker_s_message_waits_for_the_pin_and_the_replace_prompt_but_not_for_a_run
     l.ask(Dialog::ConfirmReplace {
         app: "Hades".into(),
         running: "Celeste".into(),
+        played_on: None,
     });
     l.notify(tr("Could not quit the game"), "busy");
     assert!(
@@ -1290,4 +1291,47 @@ fn triggers_do_not_switch_main_menu_tabs_while_shoulders_do() {
         Screen::Hosts,
         "trigger + pointer click must stay on PCs"
     );
+}
+
+/// Both questions about a game on another device say what happens to the stream there.
+#[test]
+fn a_question_about_another_devices_game_says_what_happens_there() {
+    let mut f = every_state()
+        .into_iter()
+        .find(|s| s.name == "library")
+        .unwrap()
+        .frames();
+    let drawn = |f: &mut Frames, dialog: Dialog| {
+        f.l.dialog = dialog;
+        f.settle();
+        f.drawn.join("\n")
+    };
+    for (join, second) in [(false, "Stream here too"), (true, "Join")] {
+        let text = drawn(
+            &mut f,
+            Dialog::ContinueHere {
+                host: 1,
+                app: 7,
+                resume: true,
+                name: "Hades".into(),
+                device: "TV".into(),
+                join,
+            },
+        );
+        assert!(text.contains("Hades is playing on TV"), "{text}");
+        assert!(text.contains("ends the stream on TV"), "{text}");
+        assert!(text.contains(&format!("{second} ")), "{text}");
+    }
+    let replace = |played_on: Option<String>| Dialog::ConfirmReplace {
+        app: "Celeste".into(),
+        running: "Hades".into(),
+        played_on,
+    };
+    let text = drawn(&mut f, replace(Some("TV".into())));
+    assert!(
+        text.contains("Hades is playing on TV. That stream ends"),
+        "{text}"
+    );
+    let text = drawn(&mut f, replace(None));
+    assert!(!text.contains("That stream ends"), "{text}");
 }

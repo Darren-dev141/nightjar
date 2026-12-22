@@ -103,7 +103,8 @@ pub enum Event {
     Stage { session_id: u64, stage: String },
     StreamStarted { session_id: u64, running: Box<Running> },
     /// The PC asks to confirm closing the running game before starting this one.
-    ConfirmReplace { session_id: u64 },
+    /// `played`: the game that would close, when another device plays it.
+    ConfirmReplace { session_id: u64, played: Option<nightjar_policy::http::PlayingOn> },
     StreamFailed { session_id: u64, message: String },
     /// The game to resume is another device's now.
     StreamMoved { session_id: u64, device: String },

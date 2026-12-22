@@ -2964,3 +2964,6 @@
 ["Your time as a guest is over. Ask the person playing to let you in again.", "ゲストとしての時間が終了しました。プレイ中の人に、もう一度参加を許可してもらってください。"]
 ["You can only join a game someone is playing on this PC. Ask them to start one, then select it here.", "参加できるのは、この PC で誰かがプレイ中のゲームだけです。ゲームを始めてもらってから、ここで選んでください。"]
 ["Waiting for the person playing to let you in…", "プレイ中の人が参加を許可するのを待っています…"]
+["Continue here moves the game to this device and ends the stream on {}. Stream here too shows it on both devices.", "「ここで続ける」を選ぶと、ゲームがこのデバイスに移り、{} の配信は終了します。「ここでも配信」を選ぶと、両方のデバイスに表示されます。"]
+["Continue here moves the game to this device and ends the stream on {0}. Join lets you play along, and you may have to be let in on {0} first.", "「ここで続ける」を選ぶと、ゲームがこのデバイスに移り、{0} の配信は終了します。「参加」を選ぶと一緒にプレイできます。先に {0} で参加の許可が必要な場合があります。"]
+["{} is playing on {}. That stream ends, and unsaved progress is lost.", "{0} は {1} でプレイ中です。その配信は終了し、保存していない進行状況は失われます。"]

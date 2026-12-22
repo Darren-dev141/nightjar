@@ -1915,6 +1915,7 @@ mod device_loss_tests {
         let mut dialog = Dialog::ConfirmReplace {
             app: "Elden Ring".into(),
             running: "Desktop".into(),
+            played_on: None,
         };
         let mut lost = Vec::new();
 
