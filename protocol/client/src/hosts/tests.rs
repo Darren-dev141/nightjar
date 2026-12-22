@@ -916,6 +916,60 @@ fn poll_saves_only_changes_and_remove_tombstones_cleanly() {
 }
 
 #[test]
+fn what_the_player_set_for_a_pc_survives_the_next_poll() {
+    use super::manager::HostManager;
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    let dir = temp_dir("player-choices");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let srv = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut sock, _) = listener.accept().unwrap();
+            reply_http_xml(
+                &mut sock,
+                r#"<root status_code="200"><hostname>StudioPC</hostname><uniqueid>pc-quit</uniqueid><state>MJ_SERVER_FREE</state><PairStatus>0</PairStatus><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort></root>"#,
+            );
+        }
+    });
+
+    // The app starts with everything on.
+    let mut on = HostEntry::default();
+    on.shared.unique_id = "pc-quit".into();
+    on.shared.name = "StudioPC".into();
+    on.local_endpoint = EndpointSlot::new("127.0.0.1", port);
+    on.sync_shared_from_slots();
+    let mut off = on.clone();
+    on.shared.quit_on_leave.insert("id:42".into());
+    on.shared.own_wake_macs = vec!["aa:bb:cc:dd:ee:03".into()];
+    on.extra
+        .insert("settings".into(), serde_json::json!({ "hdr": true }));
+    off.extra
+        .insert("settings".into(), serde_json::json!({ "hdr": false }));
+    HostStore::open(&dir).replace_entry(on.clone()).unwrap();
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    mgr.set_stun_resolver(Arc::new(|_| None));
+
+    for saved in [&off, &on] {
+        // The interface writes the file and has it read again; then the PC answers.
+        HostStore::open(&dir).replace_entry(saved.clone()).unwrap();
+        mgr.reload_from_store();
+        mgr.poll_host("pc-quit", true);
+        let known = mgr.get_snapshot("pc-quit").expect("known").entry;
+        let stored = mgr.store().get_by_uuid("pc-quit").expect("stored");
+        for entry in [&known, &stored] {
+            assert_eq!(entry.shared.quit_on_leave, saved.shared.quit_on_leave);
+            assert_eq!(entry.shared.own_wake_macs, saved.shared.own_wake_macs);
+            assert_eq!(entry.extra.get("settings"), saved.extra.get("settings"));
+        }
+    }
+
+    srv.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn start_and_stop_polling_join_worker_threads_cleanly() {
     use super::manager::HostManager;
     use std::sync::Arc;

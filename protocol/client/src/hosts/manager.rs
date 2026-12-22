@@ -511,7 +511,9 @@ impl HostManager {
         }
     }
 
-    /// Loads saved entries from `hosts.json` into in-memory tuples.
+    /// Loads saved entries from `hosts.json` into in-memory tuples. What only the player sets
+    /// follows the file for a known PC too, cleared or switched off included: the next poll writes
+    /// the tuple back over the file.
     pub fn reload_from_store(&self) {
         let _guard = self
             .inner
@@ -526,7 +528,20 @@ impl HostManager {
             if !entry.has_android_slots() {
                 entry.sync_slots_from_shared();
             }
+            let uuid = entry.shared.unique_id.clone();
+            let quit_on_leave = entry.shared.quit_on_leave.clone();
+            let own_wake_macs = entry.shared.own_wake_macs.clone();
+            // The desktop's and the TV's own settings of the PC and its games.
+            let extra = entry.extra.clone();
             self.upsert_tuple(entry);
+            // Not part of the merge above: discovery merges entries that have these empty.
+            if let Some(tuple) = self.get_tuple(&uuid) {
+                let mut tuple = tuple.lock().unwrap_or_else(|e| e.into_inner());
+                let known = &mut tuple.snapshot.entry;
+                known.shared.quit_on_leave = quit_on_leave;
+                known.shared.own_wake_macs = own_wake_macs;
+                known.extra = extra;
+            }
         }
     }
 
