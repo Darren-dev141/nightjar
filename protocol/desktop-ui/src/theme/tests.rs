@@ -1007,6 +1007,40 @@ fn definitions_insert_emoji_fallback_after_figtree_and_script_faces() {
     }
 }
 
+/// Hack with a line gap as large as Yu Gothic's: its Cyrillic stands on the line of Figtree's Latin.
+#[test]
+fn a_system_faces_letters_stand_on_figtrees_line() {
+    let mut bytes = egui::FontDefinitions::default().font_data["Hack"]
+        .bytes()
+        .to_vec();
+    let tables = u16::from_be_bytes([bytes[4], bytes[5]]);
+    let hhea = (0..usize::from(tables))
+        .map(|n| 12 + 16 * n)
+        .find(|at| &bytes[*at..at + 4] == b"hhea")
+        .map(|at| u32::from_be_bytes(bytes[at + 8..at + 12].try_into().unwrap()) as usize)
+        .expect("a table with the face's row");
+    bytes[hhea + 8..hhea + 10].copy_from_slice(&1700i16.to_be_bytes());
+
+    let ctx = egui::Context::default();
+    ctx.set_fonts(fonts::definitions(SystemFonts {
+        regular: Some(egui::FontData::from_owned(bytes)),
+        ..SystemFonts::default()
+    }));
+    let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+    let row = ctx.fonts_mut(|fonts| {
+        fonts.layout_no_wrap("HЖ".to_owned(), regular(40.0), egui::Color32::WHITE)
+    });
+    let feet: Vec<f32> = row.rows[0]
+        .glyphs
+        .iter()
+        .map(|glyph| glyph.pos.y + glyph.uv_rect.offset.y + glyph.uv_rect.size.y)
+        .collect();
+    assert!(
+        (feet[0] - feet[1]).abs() <= 2.0,
+        "Latin and Cyrillic end at {feet:?}"
+    );
+}
+
 #[test]
 fn loaded_with_triggers_background_load_for_latin_languages_when_loader_registered() {
     let _guard = LOADED.lock().unwrap_or_else(PoisonError::into_inner);

@@ -7,6 +7,8 @@
 //! The capsule and the toast take no pointer and sit under the Control Center; the app decides
 //! when each shows and what it says.
 
+use std::sync::Arc;
+
 use egui::{
     Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Shape, Stroke, StrokeKind, Ui,
     Vec2,
@@ -22,8 +24,9 @@ pub const CAPSULE_RADIUS: f32 = t::RADIUS_CONTROL;
 pub const TOAST_RADIUS: f32 = t::RADIUS_CONTROL;
 /// The round of a prompt.
 const PROMPT_RADIUS: f32 = t::RADIUS_PANEL;
-/// The height of the statistics' one line.
-const LINE_H: f32 = 32.0;
+/// How high Compact's and Micro's one line of words stands inside its capsule.
+const LINE_H: f32 = 20.0;
+const MICRO_LINE_H: f32 = 16.0;
 
 /// The HUD's label ink and the quieter one of keys and notes. High contrast takes white for both.
 pub fn inks() -> (Color32, Color32) {
@@ -91,7 +94,7 @@ pub enum Stats<'a> {
         text: &'a str,
         notice: Option<&'a str>,
     },
-    /// Compact's numbers without their labels: smaller, monospaced so the width holds as digits change.
+    /// Compact's numbers without their labels: smaller.
     Micro {
         mark: &'a str,
         health: [u8; 3],
@@ -103,6 +106,72 @@ pub enum Stats<'a> {
         title: &'a str,
         lines: &'a [(String, String)],
     },
+}
+
+/// `line` on one line with every digit in a place as wide as the widest, so it keeps its width while the
+/// numbers change.
+fn even_figures(ui: &Ui, line: &str, font: &egui::FontId, ink: Color32) -> Arc<egui::Galley> {
+    let width = |c: char| ui.ctx().fonts_mut(|fonts| fonts.glyph_width(font, c));
+    let place = ('0'..='9').map(width).fold(0.0, f32::max);
+    let mut job = egui::text::LayoutJob::default();
+    // What is left beside a digit goes half before it and half after.
+    let mut after = 0.0;
+    for c in line.chars() {
+        let side = if c.is_ascii_digit() {
+            (place - width(c)) / 2.0
+        } else {
+            0.0
+        };
+        job.append(
+            c.encode_utf8(&mut [0; 4]),
+            after + side,
+            egui::TextFormat::simple(font.clone(), ink),
+        );
+        after = side;
+    }
+    ui.painter().layout_job(job)
+}
+
+/// One line of the statistics, `height` high: the health `mark`, then the words, both centred on the
+/// middle of a digit.
+fn marked_line(
+    ui: &mut Ui,
+    (mark, mark_ink): (&str, Color32),
+    (words, font, ink): (&str, egui::FontId, Color32),
+    height: f32,
+) {
+    const GAP: f32 = 6.0;
+    let words = if words.is_empty() {
+        tr("Waiting for video")
+    } else {
+        words
+    };
+    let painter = ui.painter();
+    let digit = painter.layout_no_wrap("0".to_owned(), font.clone(), ink);
+    let mark = painter.layout_no_wrap(mark.to_owned(), semibold(text::CAPTION), mark_ink);
+    let line = even_figures(ui, words, &font, ink);
+    let size = egui::vec2(mark.size().x + GAP + line.size().x, height);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let middle = rect.center().y;
+    let at = egui::pos2(rect.left() + mark.size().x / 2.0, middle);
+    let left = rect.left() + mark.size().x + GAP;
+    let above = if digit.mesh_bounds.is_finite() {
+        digit.mesh_bounds.center().y
+    } else {
+        digit.size().y / 2.0
+    };
+    let painter = ui.painter();
+    painter.galley(crate::glyphs::centred_on_ink(&mark, at), mark, mark_ink);
+    painter.galley(egui::pos2(left, middle - above), line, ink);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+}
+
+/// What the stream said, under its one line of statistics.
+fn stats_notice(ui: &mut Ui, notice: Option<&str>, ink: Color32) {
+    if let Some(notice) = notice {
+        let words = RichText::new(notice).font(regular(text::CAPTION));
+        ui.label(words.color(ink));
+    }
 }
 
 /// The statistics capsule in its corner. It takes no pointer and sits under the Control Center.
@@ -133,7 +202,7 @@ pub fn stats_at(
     );
     let micro = matches!(stats, Stats::Micro { .. });
     let (margin, radius) = if micro {
-        (Margin::symmetric(8, 4), MICRO_RADIUS)
+        (Margin::symmetric(10, 6), MICRO_RADIUS)
     } else if matches!(stats, Stats::Compact { .. }) {
         (Margin::symmetric(12, 6), CAPSULE_RADIUS)
     } else {
@@ -152,25 +221,10 @@ pub fn stats_at(
                     text: line,
                     notice,
                 } => {
-                    let mono = egui::FontId::monospace(text::CAPTION);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        let mark_ink = Color32::from_rgb(r, g, b).gamma_multiply(text_alpha);
-                        ui.label(RichText::new(mark).font(mono.clone()).color(mark_ink));
-                        let line = if line.is_empty() {
-                            tr("Waiting for video")
-                        } else {
-                            line
-                        };
-                        ui.label(RichText::new(line).font(mono).color(ink));
-                    });
-                    if let Some(notice) = notice {
-                        ui.label(
-                            RichText::new(notice)
-                                .font(regular(text::CAPTION))
-                                .color(quiet),
-                        );
-                    }
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let mark = (mark, Color32::from_rgb(r, g, b).gamma_multiply(text_alpha));
+                    marked_line(ui, mark, (line, semibold(text::CAPTION), ink), MICRO_LINE_H);
+                    stats_notice(ui, notice, quiet);
                 }
                 Stats::Compact {
                     mark,
@@ -178,28 +232,10 @@ pub fn stats_at(
                     text: line,
                     notice,
                 } => {
-                    ui.horizontal(|ui| {
-                        ui.set_min_height(LINE_H - 12.0);
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        ui.label(
-                            RichText::new(mark)
-                                .font(semibold(text::CAPTION))
-                                .color(Color32::from_rgb(r, g, b).gamma_multiply(text_alpha)),
-                        );
-                        let line = if line.is_empty() {
-                            tr("Waiting for video")
-                        } else {
-                            line
-                        };
-                        ui.label(RichText::new(line).font(semibold(text::LABEL)).color(ink));
-                    });
-                    if let Some(notice) = notice {
-                        ui.label(
-                            RichText::new(notice)
-                                .font(regular(text::CAPTION))
-                                .color(quiet),
-                        );
-                    }
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let mark = (mark, Color32::from_rgb(r, g, b).gamma_multiply(text_alpha));
+                    marked_line(ui, mark, (line, semibold(text::LABEL), ink), LINE_H);
+                    stats_notice(ui, notice, quiet);
                 }
                 Stats::Lines { title, lines } => {
                     ui.label(RichText::new(title).font(semibold(text::LABEL)).color(ink));
@@ -348,6 +384,7 @@ pub fn sw_decode_badge(ctx: &Context, notice: &str) -> Rect {
         .show(ctx, |ui| {
             ui.set_max_width((ctx.content_rect().width() - 32.0).clamp(160.0, 560.0));
             capsule(ui, Margin::symmetric(12, 7), CAPSULE_RADIUS, |ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let (dot, _) =
@@ -1066,6 +1103,33 @@ mod shots;
 mod tests {
     use super::*;
     use crate::theme::{self, Look};
+
+    /// The capsule keeps its width while the numbers change, and says them whole.
+    #[test]
+    fn the_statistics_keep_their_width_while_the_numbers_change() {
+        theme::own_palette();
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut widths = Vec::new();
+        for _ in 0..2 {
+            ctx.run_ui(egui::RawInput::default(), |ui| {
+                let font = semibold(text::CAPTION);
+                widths = ["111 · 1ms · 1%", "120 · 4ms · 0%", "888 · 8ms · 8%"]
+                    .map(|line| {
+                        let galley = even_figures(ui, line, &font, Color32::WHITE);
+                        assert_eq!((galley.text(), galley.rows.len()), (line, 1));
+                        galley.size().x
+                    })
+                    .to_vec();
+            })
+            .textures_delta
+            .clear();
+        }
+        assert!(
+            widths.iter().all(|w| (w - widths[0]).abs() <= 1.0),
+            "{widths:?}"
+        );
+    }
 
     /// The stream's HUD over a white frame, as the app draws it: the capsule, a toast and a prompt.
     fn frame(

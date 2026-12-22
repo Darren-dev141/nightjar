@@ -136,6 +136,8 @@ enum Entry {
     Controller {
         id: u64,
         state: Pending,
+        /// The player moved or let go of something. Not the neutral state that follows an arrival.
+        by_player: bool,
     },
     RelativeMouse,
     AbsoluteMouse,
@@ -244,6 +246,8 @@ pub struct InputQueue {
     /// analog updates bypass ENet while button/mask transitions and any single stick or trigger
     /// returning to neutral stay on reliable ENet.
     controller_direct_state: [Option<(u16, u32, u8)>; MAX_CONTROLLERS as usize],
+    /// The slots whose last state had a button, stick or trigger in use.
+    controllers_in_use: u16,
 }
 
 impl InputQueue {
@@ -285,6 +289,7 @@ impl InputQueue {
             direct_input: None,
             direct_scratch: Vec::with_capacity(64),
             controller_direct_state: [None; MAX_CONTROLLERS as usize],
+            controllers_in_use: 0,
         };
         let _ = queue.offer(Entry::Event(Pending::new(InputEvent::EnableHaptics)));
         queue
@@ -473,6 +478,15 @@ impl InputQueue {
     /// The line for the log when input was late or missed since the last one.
     pub(crate) fn watch_line(&mut self, now: Instant, ending: bool) -> Option<String> {
         self.watch.line(now, ending)
+    }
+
+    /// [`Self::watch_line`] for a connection that ended by itself: what is still queued never
+    /// reaches the PC, and no later line says so.
+    pub(crate) fn lost_line(&mut self, now: Instant) -> Option<String> {
+        for entry in self.entries.iter() {
+            self.watch.missed(entry_kind(entry), Miss::ConnectionEnded, now);
+        }
+        self.watch.line(now, true)
     }
 
     /// Whether input is held back for a silent host.

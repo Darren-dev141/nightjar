@@ -527,6 +527,8 @@ fn quit_game_in_the_footer_has_dangers_ink() {
         egui::Window::new("Control Center")
             .id(egui::Id::unique("footer-test"))
             .title_bar(false)
+            // A window that fades in would dim every ink.
+            .fade_in(false)
             .min_width(412.0)
             .max_width(412.0)
             .show(ui.ctx(), |ui| {
@@ -541,6 +543,8 @@ fn quit_game_in_the_footer_has_dangers_ink() {
             egui::Window::new("Control Center")
                 .id(egui::Id::unique("footer-test"))
                 .title_bar(false)
+                // A window that fades in would dim every ink.
+                .fade_in(false)
                 .min_width(412.0)
                 .max_width(412.0)
                 .show(ui.ctx(), |ui| {

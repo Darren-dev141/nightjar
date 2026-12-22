@@ -28,6 +28,8 @@ fn shoot(name: &str, size: egui::Vec2, look: Look, video: Color32, mut add: impl
     let ctx = Context::default();
     theme::apply(&ctx);
     theme::set_over_video(&ctx, true);
+    // A dialog that still fades in would look dim.
+    ctx.global_style_mut(|style| style.animation_time = 0.0);
     let (mut shapes, mut textures) = (Vec::new(), egui::TexturesDelta::default());
     for _ in 0..5 {
         let input = egui::RawInput {
@@ -285,20 +287,22 @@ fn editor_overlay_screenshots() {
                 );
             },
         );
-        let mut open = true;
-        shoot(
-            &format!("numpad-{name}"),
-            vec2(960.0, 540.0),
-            look,
-            video,
-            |ctx| {
-                if std::mem::take(&mut open) {
-                    let owner = Id::unique("numpad-shot");
-                    numpad::open(ctx, owner, 120.0, 10.0, 500.0, 1.0, true);
-                }
-                numpad::show(ctx);
-            },
-        );
+        for (place, size) in [("tv", vec2(960.0, 540.0)), ("deck", vec2(1280.0, 800.0))] {
+            let mut open = true;
+            shoot(
+                &format!("numpad-{place}-{name}"),
+                size,
+                look,
+                video,
+                |ctx| {
+                    if std::mem::take(&mut open) {
+                        let owner = Id::unique("numpad-shot");
+                        numpad::open(ctx, owner, 120.0, 10.0, 500.0, 1.0, true);
+                    }
+                    numpad::show(ctx);
+                },
+            );
+        }
         let mut center = center::State::default();
         let mut saved = crate::shortcuts::Shortcuts::default();
         let mut draft = crate::stream_menu::Draft {

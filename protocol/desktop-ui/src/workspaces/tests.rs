@@ -194,7 +194,10 @@ impl Harness {
     /// Opens the menu of the workspace `key`.
     fn open_menu(&mut self, view: &View, key: &str) {
         assert!(self.activate(view, row_button_id(key, "more")).is_none());
-        let _ = self.frame(Some(view), Vec::new());
+        // It is measured before it shows.
+        for _ in 0..2 {
+            let _ = self.frame(Some(view), Vec::new());
+        }
         assert!(rows::menu_is_open(&self.ctx));
     }
 

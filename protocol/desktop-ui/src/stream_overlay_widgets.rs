@@ -229,7 +229,7 @@ fn bitrate_slider_inner(
                 ui.label(tr("Bitrate"));
             }
             ui.add_enabled_ui(enabled, |ui| {
-                crate::theme::slider(
+                crate::theme::column_slider(
                     ui,
                     &mut at,
                     0.0..=f64::from(positions_for(ceiling)),
@@ -534,7 +534,13 @@ pub fn usb_leftover_notice(ui: &mut egui::Ui, left: usize, giving_back: bool) ->
         menu_style::note(ui, tr("Giving back…"));
         return false;
     }
-    menu_style::action_keys(ui, tr("Give back to Windows"), None).clicked()
+    menu_style::action(
+        ui,
+        crate::glyphs::Icon::Usb,
+        tr("Give back to Windows"),
+        None,
+    )
+    .clicked()
 }
 
 /// The stream controls' USB section rendered from a pure `UsbPanelView`.

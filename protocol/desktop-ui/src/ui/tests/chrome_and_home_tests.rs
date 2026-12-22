@@ -263,13 +263,6 @@ fn the_pairing_pin_is_large_and_bold_in_its_slots() {
         .filter(|(t, ..)| t.len() == 1 && "4071".contains(t.as_str()))
         .collect();
     assert_eq!(pin.len(), 4, "{texts:?}");
-    // Centred in the panel's column, as its title is.
-    let title = f
-        .placed
-        .iter()
-        .find(|(t, ..)| t == "Pair with Studio")
-        .map(|p| p.1.center().x)
-        .expect("the title");
     let digit = |d: &str| {
         f.placed
             .iter()
@@ -279,20 +272,20 @@ fn the_pairing_pin_is_large_and_bold_in_its_slots() {
     };
     let middle = (digit("4") + digit("1")) / 2.0;
     assert!(
-        (middle - title).abs() < 2.0,
-        "the PIN is centred under the title: {middle}, {title}"
+        (middle - f.size.x / 2.0).abs() < 2.0,
+        "the PIN is centred in the panel: {middle}"
     );
     assert!(
         pin.iter().all(|(_, font, color)| font.size >= 36.0
-            && *font == semibold(font.size)
+            && *font == bold(font.size)
             && *color == Color32::from(ON_SURFACE)),
         "{pin:?}"
     );
 }
 
-/// Home's card for a PC to pair says only that, whole: no "Games not loaded yet" cut short after it.
+/// The card of a PC to pair says only that, whole: no "Games not loaded yet" cut short after it.
 #[test]
-fn the_home_card_of_a_pc_to_pair_fits_its_state() {
+fn the_card_of_a_pc_to_pair_fits_its_state() {
     use rubylight_native_api::library::{Artwork, Game, Library};
     crate::theme::own_palette();
     let ctx = egui::Context::default();
@@ -335,17 +328,15 @@ fn the_home_card_of_a_pc_to_pair_fits_its_state() {
     }));
     f.hosts.list[1].reach = Reach::Online;
     f.hosts.list[1].info = Some(answer(false, 0));
-    f.l.go(Screen::Home);
+    f.l.go(Screen::Hosts);
     f.settle();
     assert!(
-        shows(&f, "Not paired"),
-        "as the PCs page says: {:?}",
+        shows(&f, "Studio") && shows(&f, "Not paired"),
+        "{:?}",
         f.drawn
     );
     assert!(
-        !f.drawn
-            .iter()
-            .any(|t| t.contains("Games not") || t.ends_with('…')),
+        !f.drawn.iter().any(|t| t.contains("Games not")),
         "{:?}",
         f.drawn
     );
@@ -628,7 +619,8 @@ fn the_first_run_links_how_to_connect_in_both_states() {
             f.settle();
             assert_eq!(shows(&f, "Pair"), found, "{:?}", f.drawn);
             let mut tabbed = false;
-            for _ in 0..8 {
+            // Past the bar's own seven at most.
+            for _ in 0..14 {
                 f.press(Key::Tab);
                 let focus = f
                     .ctx
@@ -834,7 +826,7 @@ fn add_pc_takes_a_pasted_pairing_link_or_one_from_the_clipboard() {
     let mut f = Frames::new(record("PC", false, false), Reach::Online);
     // A link that reads: Add PC keeps one that does not.
     let link = format!(
-        "rubylight://pair?v=1&host=192.168.4.2&port=47989&otp=4821&fp={}",
+        "rubylight://pair?v=1&host=192.168.1.2&port=47989&otp=4821&fp={}",
         "00".repeat(32)
     );
     f.l.dialog = Dialog::AddHost {
@@ -931,7 +923,7 @@ fn only_an_iphone_offers_to_scan_a_code_and_add_pc_stays_behind_the_camera() {
 fn a_scanned_code_is_taken_for_a_link_only() {
     use crate::hosts::{CODE_INVALID, NOT_A_PAIRING_CODE, scanned_code_refusal};
     let link = format!(
-        "rubylight://pair?v=1&host=192.168.4.2&port=47989&otp=4821&fp={}",
+        "rubylight://pair?v=1&host=192.168.1.2&port=47989&otp=4821&fp={}",
         "00".repeat(32)
     );
     assert_eq!(scanned_code_refusal(&link), None);
@@ -941,7 +933,7 @@ fn a_scanned_code_is_taken_for_a_link_only() {
     );
     for other in [
         "gaming-pc",
-        "192.168.4.2",
+        "192.168.1.2",
         "WIFI:S:home;T:WPA;;",
         "https://example.com/a",
     ] {

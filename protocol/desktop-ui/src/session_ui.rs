@@ -82,8 +82,7 @@ pub fn show(
     ui.add_space(theme::space::S);
 
     if let Some(exit) = page.confirming {
-        menu_style::text_block(ui, tr(exit.confirm()));
-        ui.add_space(theme::space::S);
+        menu_style::question(ui, tr(exit.confirm()));
         let width = ((ui.available_width() - menu_style::TILE_GAP) / 2.0).floor();
         ui.add_enabled_ui(!working, |ui| {
             ui.horizontal(|ui| {
@@ -113,34 +112,45 @@ pub fn show(
         if resume.clicked() {
             outcome = Outcome::Resume;
         }
-        ui.add_space(theme::space::XS);
+        menu_style::clear_ring(ui);
         ui.add_enabled_ui(!working, |ui| {
-            if state.host_menu() {
-                if menu_style::action(ui, Icon::Screen, tr("Open the PC’s menu"), None).clicked() {
-                    outcome = Outcome::HostMenu;
-                }
-                menu_style::note(ui, tr("Return to the stream and show the PC’s own menu in it."));
+            if state.host_menu()
+                && menu_style::explained(
+                    ui,
+                    Icon::Screen,
+                    tr("Open the PC’s menu"),
+                    tr("Return to the stream and show the PC’s own menu in it."),
+                    false,
+                )
+                .clicked()
+            {
+                outcome = Outcome::HostMenu;
             }
-            if menu_style::action(ui, Icon::Power, tr("Disconnect"), None).clicked() {
+            if menu_style::explained(
+                ui,
+                Icon::Leave,
+                tr("Disconnect"),
+                tr("Leave the stream. The game keeps running and the session stays suspended on the PC."),
+                false,
+            )
+            .clicked()
+            {
                 outcome = Outcome::Disconnect;
             }
-            menu_style::note(ui, tr("Leave the stream. The game keeps running and the session stays suspended on the PC."));
         });
-        let actions = state.actions(hints);
-        if !actions.is_empty() {
-            ui.add_space(theme::space::M);
-        }
-        for entry in actions {
+        for entry in state.actions(hints) {
             let enabled = !working && entry.blocked.is_none();
+            let detail = tr(entry.blocked.unwrap_or_else(|| describe(entry.exit)));
+            let label = tr(entry.exit.label());
             if ui
-                .add_enabled_ui(enabled, |ui| menu_style::danger(ui, tr(entry.exit.label())))
+                .add_enabled_ui(enabled, |ui| {
+                    menu_style::explained(ui, Icon::Power, label, detail, true)
+                })
                 .inner
                 .clicked()
             {
                 page.confirming = Some(entry.exit);
             }
-            let note = entry.blocked.unwrap_or_else(|| describe(entry.exit));
-            menu_style::note(ui, tr(note));
         }
     }
     match &state.exit {

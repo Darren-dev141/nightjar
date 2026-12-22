@@ -1790,6 +1790,7 @@ dependencies = [
  "rubylight-native-api",
  "rubylight-protocol",
  "serde_json",
+ "skrifa",
 ]
 
 [[package]]

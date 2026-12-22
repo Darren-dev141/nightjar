@@ -418,6 +418,30 @@ pub struct AppTile<'a> {
     pub enabled: bool,
 }
 
+/// The tile of a row in the dock that does something at once, for the app to draw among the module's
+/// tiles; None for a row that opens more or sets something, which stays a row.
+pub fn row_tile(id: &str) -> Option<AppTile<'static>> {
+    let (id, icon, label) = match id {
+        "image_clipboard_send" => ("image_clipboard_send", Icon::Image, tr("Send image to PC")),
+        "image_clipboard_receive" => (
+            "image_clipboard_receive",
+            Icon::Image,
+            tr("Copy PC image here"),
+        ),
+        "reconnect" => ("reconnect", Icon::Reconnect, tr("Reconnect")),
+        "end_host_session" => ("end_host_session", Icon::Power, tr(HostExit::End.label())),
+        _ => return None,
+    };
+    Some(AppTile {
+        id,
+        icon,
+        label,
+        state: None,
+        on: None,
+        enabled: true,
+    })
+}
+
 /// A card's own id, so the focus finds it again the next time the Control Center opens.
 pub fn card_id(id: &str) -> egui::Id {
     egui::Id::unique(("control-center-card", id))
@@ -630,7 +654,7 @@ pub fn dock_footer_with_policy(
             .find(|(_, id)| leave(id) == Some(way))
             .and_then(|(key, _)| hotkey_cap(&ctx, *key))
     };
-    ui.add_space(menu_style::TILE_GAP - ui.spacing().item_spacing.y);
+    menu_style::clear_ring(ui);
     let count = exits.len() as f32;
     let width = ((ui.available_width() - menu_style::TILE_GAP * (count - 1.0)) / count).floor();
     ui.horizontal(|ui| {
@@ -719,8 +743,7 @@ pub fn confirm_update_host(ui: &mut Ui, version: &str, focus_first: bool) -> Opt
 }
 
 fn ask(ui: &mut Ui, question: &str, action: &str, focus_first: bool) -> Option<bool> {
-    menu_style::text_block(ui, question);
-    ui.add_space(space::M);
+    menu_style::question(ui, question);
     let mut answer = None;
     let width = ((ui.available_width() - menu_style::TILE_GAP) / 2.0).floor();
     ui.horizontal(|ui| {
@@ -814,7 +837,7 @@ pub fn shortcuts_page_for_platform(
     if !saved.data.is_empty() {
         menu_style::caption(ui, tr("Edit shortcuts"));
         for (index, shortcut) in saved.data.iter().enumerate() {
-            if menu_style::action_keys(
+            if menu_style::opens(
                 ui,
                 &shortcut.name,
                 Some(&format::chord_label_for_platform(&shortcut.keys, platform)),
