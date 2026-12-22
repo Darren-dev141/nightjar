@@ -790,6 +790,23 @@ public class GameLifecycleTest {
         }
     }
 
+    /** Android destroys the old screen late; until then it hears of calls and of losing the front as before. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aReplacedStreamNoLongerSilencesItsSuccessor() {
+        ActivityController<Game> replaced = openedStream(false);
+        ActivityController<Game> successor = openedStream(false);
+        replaced.get().prefConfig.muteOnFocusLoss = true;
+        replaced.get().lifecycle.followFocusForAudio(false);
+        assertFalse(ReflectionHelpers.<Boolean>getField(replaced.get().lifecycle, "backgroundMuted"));
+        successor.get().prefConfig.muteOnFocusLoss = true;
+        successor.get().lifecycle.followFocusForAudio(false);
+        assertTrue("the new one does", ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
+        replaced.destroy();
+        successor.destroy();
+        assertFalse(ReflectionHelpers.<Boolean>getField(successor.get().lifecycle, "backgroundMuted"));
+    }
+
     /** The real stream screen through its onCreate, which opens its connection. */
     private static ActivityController<Game> openedStream(boolean microphoneMuted) {
         Intent intent = new Intent(org.robolectric.RuntimeEnvironment.getApplication(), Game.class)
