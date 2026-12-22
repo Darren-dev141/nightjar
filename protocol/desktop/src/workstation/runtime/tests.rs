@@ -271,20 +271,46 @@ fn settle_loopback_channels(
     );
 }
 
+fn connect(
+    ticket: AttachmentTicket,
+    record: &HostRecord,
+    client_id: &ClientIdentity,
+) -> Result<WorkSessionRuntime<FakeWindowBackend>, String> {
+    let backend = FakeWindowBackend::default();
+    WorkSessionRuntime::connect_from_ticket(1, ticket, record, client_id, backend)
+}
+
+fn reattach(
+    detached: DetachedWorkSession,
+    ticket: AttachmentTicket,
+    record: &HostRecord,
+    client_id: &ClientIdentity,
+) -> Result<(WorkSessionRuntime<FakeWindowBackend>, bool), String> {
+    let backend = FakeWindowBackend::default();
+    WorkSessionRuntime::reattach_from_ticket(1, detached, ticket, record, client_id, backend, false)
+}
+
+/// The host's yes to the input bind it has just received.
+fn accept_input(
+    transport: &mut nightjar_core::work_connection::ServerTransport,
+    token: &str,
+    generation: u64,
+    id: [u8; 16],
+) -> Result<(), WireError> {
+    transport.respond(|srv, raw, send| -> Result<(), WireError> {
+        let verified = srv.receive(token, generation, raw)?;
+        let (_channel, reply) = verified.input(id)?;
+        send_reply(send, &reply)
+    })
+}
+
 fn connect_file_session(
     ticket: AttachmentTicket,
     record: &HostRecord,
     client_id: &ClientIdentity,
     file_cancel: bool,
 ) -> (WorkSessionRuntime<FakeWindowBackend>, NoopVideoSink) {
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        record,
-        client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, record, client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     rt.set_capabilities(WorkstationCapabilities {
@@ -539,12 +565,7 @@ fn loopback_tls13_runtime_attaches_and_tears_down_immediately_on_server_disconne
 
         // Accept one input bind request so the runtime dispatches a real key over TLS 1.3.
         let _ = transport.delivery(true).unwrap().expect("input bind");
-        transport
-            .respond(|srv, raw, send| -> Result<(), WireError> {
-                let verified = srv.receive(&server_token, server_gen, raw)?;
-                let (_channel, reply) = verified.input([0x5A; 16])?;
-                send_reply(send, &reply)
-            })
+        accept_input(&mut transport, &server_token, server_gen, [0x5A; 16])
             .expect("respond input bind");
 
         // Read one input record, then wait for close signal and close the socket.
@@ -553,14 +574,8 @@ fn loopback_tls13_runtime_attaches_and_tears_down_immediately_on_server_disconne
         transport.close();
     });
 
-    let mut runtime = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .expect("live loopback connect_from_ticket");
+    let mut runtime =
+        connect(ticket, &record, &client_id).expect("live loopback connect_from_ticket");
     assert!(runtime.is_active());
     assert!(runtime.has_live_channels());
 
@@ -864,14 +879,7 @@ fn loopback_webauthn_negotiation_explicit_approval_cancel_and_revocation_abort()
         transport.close();
     });
 
-    let mut runtime = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut runtime = connect(ticket, &record, &client_id).unwrap();
     let invocations = Arc::new(AtomicUsize::new(0));
     let cancel_seen = Arc::new(AtomicBool::new(false));
     let (late_tx, late_rx) = std::sync::mpsc::channel();
@@ -1104,14 +1112,7 @@ fn webauthn_handoff_and_focus_loss_abort_ceremony_immediately() {
         transport.close();
     });
 
-    let mut runtime = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut runtime = connect(ticket, &record, &client_id).unwrap();
     let entered_flag = Arc::new(AtomicBool::new(false));
     let cancel_flag = Arc::new(AtomicBool::new(false));
     runtime.set_webauthn_backend(Arc::new(HoldingBackend {
@@ -1291,14 +1292,7 @@ fn loopback_wheel_pen_capability_gating_and_focus_loss_pen_lift() {
         transport.close();
     });
 
-    let mut runtime = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut runtime = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut runtime, &mut sink);
     let app = sample_surface(10, SurfaceKind::Application, None);
@@ -1405,37 +1399,18 @@ fn loopback_multi_window_a_to_b_focus_switch_rebinds_input() {
         // 1. Bind input for window A.
         let raw_a = transport.receive().expect("bind A");
         assert!(raw_a.starts_with(b"RWBN"));
-        transport
-            .respond(|srv, raw, send| -> Result<(), WireError> {
-                let verified = srv.receive(&token, generation, raw)?;
-                let (_ch, reply) = verified.input([0x41; 16])?;
-                send_reply(send, &reply)
-            })
-            .expect("reply A");
+        accept_input(&mut transport, &token, generation, [0x41; 16]).expect("reply A");
 
         // 2. Expect RWST stopping window A input, then fresh RWBN binding window B!
         let stop_a = transport.receive().expect("stop A");
         assert!(stop_a.starts_with(b"RWST"));
         let raw_b = transport.receive().expect("bind B");
         assert!(raw_b.starts_with(b"RWBN"));
-        transport
-            .respond(|srv, raw, send| -> Result<(), WireError> {
-                let verified = srv.receive(&token, generation, raw)?;
-                let (_ch, reply) = verified.input([0x42; 16])?;
-                send_reply(send, &reply)
-            })
-            .expect("reply B");
+        accept_input(&mut transport, &token, generation, [0x42; 16]).expect("reply B");
         transport.close();
     });
 
-    let mut runtime = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut runtime = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut runtime, &mut sink);
     let app_a = sample_surface(101, SurfaceKind::Application, None);
@@ -1540,25 +1515,13 @@ fn host_stopped_input_waits_for_explicit_refocus_and_never_loops_on_presented_fr
         // Explicit refocus is the reset gesture and binds a fresh route.
         let raw = transport.receive().expect("explicit refocus input bind");
         assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&4));
-        transport
-            .respond(|srv, raw, send| -> Result<(), WireError> {
-                let verified = srv.receive(&token, generation, raw)?;
-                let (_ch, reply) = verified.input([0x43; 16])?;
-                send_reply(send, &reply)
-            })
+        accept_input(&mut transport, &token, generation, [0x43; 16])
             .expect("accept explicit refocus input bind");
         let _ = close_rx.recv_timeout(Duration::from_secs(3));
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
@@ -1687,12 +1650,7 @@ fn host_refused_input_bind_blocks_presented_frame_retries_until_pointer_gesture(
         // An explicit pointer gesture retries and succeeds.
         let raw = transport.receive().expect("pointer retry input bind");
         assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&4));
-        transport
-            .respond(|srv, raw, send| -> Result<(), WireError> {
-                let verified = srv.receive(&token, generation, raw)?;
-                let (_ch, reply) = verified.input([0x52; 16])?;
-                send_reply(send, &reply)
-            })
+        accept_input(&mut transport, &token, generation, [0x52; 16])
             .expect("accept pointer retry input bind");
 
         // The retry gesture itself must not be replayed as an input record.
@@ -1707,14 +1665,7 @@ fn host_refused_input_bind_blocks_presented_frame_retries_until_pointer_gesture(
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     let mut saw_refused = false;
     let deadline = Instant::now() + Duration::from_secs(4);
@@ -1912,14 +1863,7 @@ fn loopback_clipboard_file_upload_announces_offer_then_negotiates_kind7_and_send
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     rt.sync_file_grants(true, true);
@@ -2044,12 +1988,7 @@ fn desktop_pending_download_cancel_defers_cleanup_and_retires_new_stream_after_r
                     })
                     .expect("reply pending direct download");
             } else if raw.starts_with(b"RWBN") {
-                transport
-                    .respond(|srv, raw, send| -> Result<(), WireError> {
-                        let verified = srv.receive(&token, generation, raw)?;
-                        let (_in_ch, reply) = verified.input([0x81; 16])?;
-                        send_reply(send, &reply)
-                    })
+                accept_input(&mut transport, &token, generation, [0x81; 16])
                     .expect("reply input bind");
             } else if raw.starts_with(b"RWFC") {
                 transport
@@ -2151,12 +2090,7 @@ fn desktop_pending_download_teardown_cleans_staging_after_dropping_negotiation()
             if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
                 let _ = request_tx.send(());
             } else if raw.starts_with(b"RWBN") {
-                transport
-                    .respond(|srv, raw, send| -> Result<(), WireError> {
-                        let verified = srv.receive(&token, generation, raw)?;
-                        let (_in_ch, reply) = verified.input([0x89; 16])?;
-                        send_reply(send, &reply)
-                    })
+                accept_input(&mut transport, &token, generation, [0x89; 16])
                     .expect("reply input bind");
             }
         }
@@ -2251,12 +2185,8 @@ fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
                 })
                 .expect("reply direct download");
             } else if raw.starts_with(b"RWBN") {
-                t1.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token1_srv, generation, raw)?;
-                    let (_in_ch, reply) = verified.input([0x81; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("reply input bind");
+                accept_input(&mut t1, &token1_srv, generation, [0x81; 16])
+                    .expect("reply input bind");
             }
         }
         t1.close();
@@ -2274,12 +2204,8 @@ fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
         );
         while let Ok(raw) = t2.receive() {
             if raw.starts_with(b"RWBN") {
-                t2.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token2_srv, generation2, raw)?;
-                    let (_in_ch, reply) = verified.input([0x8A; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("reply input bind");
+                accept_input(&mut t2, &token2_srv, generation2, [0x8A; 16])
+                    .expect("reply input bind");
             } else if raw.starts_with(b"RWFC") {
                 t2.handle_file_cancel(&raw, |stream| {
                     assert_eq!(stream, [0x83; 16]);
@@ -2328,16 +2254,7 @@ fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
     ticket2.attachment_token = token2;
     ticket2.generation = generation + 1;
     ticket2.work_port = port2;
-    let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        detached,
-        ticket2,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-        false,
-    )
-    .unwrap();
+    let (mut rt2, resumed) = reattach(detached, ticket2, &record, &client_id).unwrap();
     assert!(resumed);
     drain_video_bind(&mut rt2, &mut sink);
     rt2.set_capabilities(WorkstationCapabilities {
@@ -2426,12 +2343,8 @@ fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
                 })
                 .expect("reply direct download");
             } else if raw.starts_with(b"RWBN") {
-                t1.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token1_srv, generation, raw)?;
-                    let (_in_ch, reply) = verified.input([0x81; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("reply input bind");
+                accept_input(&mut t1, &token1_srv, generation, [0x81; 16])
+                    .expect("reply input bind");
             }
         }
         t1.close();
@@ -2455,12 +2368,8 @@ fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
                 });
                 assert_eq!(refused, Err(WireError::Denied));
             } else if raw.starts_with(b"RWBN") {
-                t2.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token2_srv, generation2, raw)?;
-                    let (_in_ch, reply) = verified.input([0x8A; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("reply input bind");
+                accept_input(&mut t2, &token2_srv, generation2, [0x8A; 16])
+                    .expect("reply input bind");
             } else if raw.starts_with(b"RWFC") {
                 t2.handle_file_cancel(&raw, |stream| {
                     assert_eq!(stream, [0x86; 16]);
@@ -2507,16 +2416,7 @@ fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
     ticket2.attachment_token = token2;
     ticket2.generation = generation + 1;
     ticket2.work_port = port2;
-    let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        detached,
-        ticket2,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-        false,
-    )
-    .unwrap();
+    let (mut rt2, resumed) = reattach(detached, ticket2, &record, &client_id).unwrap();
     assert!(resumed);
     drain_video_bind(&mut rt2, &mut sink);
     rt2.set_capabilities(WorkstationCapabilities {
@@ -2626,12 +2526,7 @@ fn desktop_active_download_chunk_error_cancels_current_stream_and_stays_live() {
                         .ok();
                 }
             } else if raw.starts_with(b"RWBN") {
-                transport
-                    .respond(|srv, raw, send| -> Result<(), WireError> {
-                        let verified = srv.receive(&token, generation, raw)?;
-                        let (_in_ch, reply) = verified.input([0x81; 16])?;
-                        send_reply(send, &reply)
-                    })
+                accept_input(&mut transport, &token, generation, [0x81; 16])
                     .expect("reply input bind");
             } else if raw.starts_with(b"RWFC") {
                 transport
@@ -2764,12 +2659,8 @@ fn verify_detached_cancellation(cancel_before_disconnect: bool) {
                 })
                 .expect("reply direct download");
             } else if raw.starts_with(b"RWBN") {
-                t1.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token1_srv, generation, raw)?;
-                    let (_in_ch, reply) = verified.input([0x81; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("reply input bind");
+                accept_input(&mut t1, &token1_srv, generation, [0x81; 16])
+                    .expect("reply input bind");
             }
         }
         t1.close();
@@ -2794,12 +2685,7 @@ fn verify_detached_cancellation(cancel_before_disconnect: bool) {
                 .expect("handle detached paused stream cancel");
                 let _ = rwfc_tx.send([0x85; 16]);
             } else if raw.starts_with(b"RWBN") {
-                t2.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token2_srv, generation2, raw)?;
-                    let (_in_ch, reply) = verified.input([0x8A; 16])?;
-                    send_reply(send, &reply)
-                })
-                .ok();
+                accept_input(&mut t2, &token2_srv, generation2, [0x8A; 16]).ok();
             }
         }
         t2.close();
@@ -2854,16 +2740,7 @@ fn verify_detached_cancellation(cancel_before_disconnect: bool) {
     ticket2.attachment_token = token2;
     ticket2.generation = generation + 1;
     ticket2.work_port = port2;
-    let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        detached,
-        ticket2,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-        false,
-    )
-    .unwrap();
+    let (mut rt2, resumed) = reattach(detached, ticket2, &record, &client_id).unwrap();
     assert!(resumed);
     drain_video_bind(&mut rt2, &mut sink);
     rt2.set_capabilities(WorkstationCapabilities {
@@ -2946,12 +2823,7 @@ fn desktop_pending_cancel_local_accept_failure_projects_connection_loss_and_clea
                     })
                     .expect("reply direct download");
             } else if raw.starts_with(b"RWBN") {
-                transport
-                    .respond(|srv, raw, send| -> Result<(), WireError> {
-                        let verified = srv.receive(&token, generation, raw)?;
-                        let (_in_ch, reply) = verified.input([0x81; 16])?;
-                        send_reply(send, &reply)
-                    })
+                accept_input(&mut transport, &token, generation, [0x81; 16])
                     .expect("reply input bind");
             }
         }
@@ -3132,14 +3004,7 @@ fn loopback_clipboard_rgba_image_large_text_and_isolated_microphone() {
         transport.close();
     });
 
-    let mut runtime = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut runtime = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut runtime, &mut sink);
     runtime.switch_presentation(PresentationMode::AppWindows);
@@ -3296,12 +3161,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
                 .expect("verify kind 11 download");
                 break;
             } else if raw1.starts_with(b"RWBN") {
-                t1.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token1_srv, generation, raw)?;
-                    let (_in_ch, reply) = verified.input([0x64; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("c1 input");
+                accept_input(&mut t1, &token1_srv, generation, [0x64; 16]).expect("c1 input");
             }
         }
         let _ = t1.receive();
@@ -3330,12 +3190,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
                 .expect("verify kind 8 resume");
                 break;
             } else if raw_res.starts_with(b"RWBN") {
-                t2.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token2_srv, generation, raw)?;
-                    let (_in_ch, reply) = verified.input([0x66; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("c2 input");
+                accept_input(&mut t2, &token2_srv, generation, [0x66; 16]).expect("c2 input");
             }
         }
         let _ = t2.receive();
@@ -3364,12 +3219,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
                 .expect("verify kind 11 upload");
                 break;
             } else if raw_ul.starts_with(b"RWBN") {
-                t3.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token3_srv, generation, raw)?;
-                    let (_in_ch, reply) = verified.input([0x68; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("c3 input");
+                accept_input(&mut t3, &token3_srv, generation, [0x68; 16]).expect("c3 input");
             }
         }
         let chunk = t3.receive().expect("rwft upload chunk");
@@ -3382,14 +3232,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
     ticket1.attachment_token = token1;
     ticket1.work_port = port1;
 
-    let mut rt1 = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket1,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt1 = connect(ticket1, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt1, &mut sink);
     rt1.switch_presentation(PresentationMode::AppWindows);
@@ -3428,16 +3271,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
     ticket2.attachment_token = token2;
     ticket2.generation = generation + 1;
     ticket2.work_port = port2;
-    let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        detached,
-        ticket2,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-        false,
-    )
-    .unwrap();
+    let (mut rt2, resumed) = reattach(detached, ticket2, &record, &client_id).unwrap();
     assert!(resumed);
     assert_eq!(rt2.stamp().generation, old_stamp.generation + 1);
     assert!(rt2.stamp().selection_revision > old_stamp.selection_revision);
@@ -3502,14 +3336,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
     ticket3.generation = generation + 1;
     ticket3.attachment_token = token3;
     ticket3.work_port = port3;
-    let mut rt3 = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket3,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt3 = connect(ticket3, &record, &client_id).unwrap();
     drain_video_bind(&mut rt3, &mut sink);
     poll_while(&mut rt3, &mut sink, |rt| !rt.has_input_route());
     rt3.sync_file_grants(true, true);
@@ -3574,12 +3401,7 @@ fn loopback_video_negotiation_rwvd_decode_and_native_present_establishes_receipt
             .receive()
             .expect("auto input bind after real render");
         assert!(raw_in.starts_with(b"RWBN"));
-        transport
-            .respond(|srv, raw, send| -> Result<(), WireError> {
-                let verified = srv.receive(&token, generation, raw)?;
-                let (_ch, reply) = verified.input([0x72; 16])?;
-                send_reply(send, &reply)
-            })
+        accept_input(&mut transport, &token, generation, [0x72; 16])
             .expect("accept input after presentation");
 
         // 4. Renegotiate video: client MUST stop input (RWST) first, then host removes window 44
@@ -3610,14 +3432,7 @@ fn loopback_video_negotiation_rwvd_decode_and_native_present_establishes_receipt
         transport.close();
     });
 
-    let mut runtime = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut runtime = connect(ticket, &record, &client_id).unwrap();
     let mut sink = SdlWorkVideoSink::new();
     let surface_44 = SurfaceKey::new(WindowId::new(44), Incarnation::new(1));
     let surface_45_v1 = SurfaceKey::new(WindowId::new(45), Incarnation::new(1));
@@ -3755,12 +3570,8 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
                 .expect("verify direct download negotiation");
                 break;
             } else if raw.starts_with(b"RWBN") {
-                t1.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token1_srv, generation, raw)?;
-                    let (_in_ch, reply) = verified.input([0x6A; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("accept c1 input");
+                accept_input(&mut t1, &token1_srv, generation, [0x6A; 16])
+                    .expect("accept c1 input");
             }
         }
         let _ = t1.receive();
@@ -3788,12 +3599,8 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
                 .expect("verify resumed direct download");
                 break;
             } else if raw.starts_with(b"RWBN") {
-                t2.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token2_srv, generation2, raw)?;
-                    let (_in_ch, reply) = verified.input([0x6D; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("accept c2 input");
+                accept_input(&mut t2, &token2_srv, generation2, [0x6D; 16])
+                    .expect("accept c2 input");
             }
         }
         let _ = t2.receive();
@@ -3807,14 +3614,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
     ticket1.scope = "desktop".into();
     ticket1.resume_binding = Some("11111111111111111111111111111111".into());
     let rotated_binding = "22222222222222222222222222222222";
-    let mut rt1 = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket1.clone(),
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt1 = connect(ticket1.clone(), &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt1, &mut sink);
     poll_while(&mut rt1, &mut sink, |rt| !rt.has_input_route());
@@ -3884,16 +3684,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
     ticket2.generation = generation + 1;
     ticket2.scope = "apps".into();
     ticket2.resume_binding = Some(rotated_binding.into());
-    let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        detached,
-        ticket2,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-        false,
-    )
-    .unwrap();
+    let (mut rt2, resumed) = reattach(detached, ticket2, &record, &client_id).unwrap();
     assert!(resumed);
     assert_eq!(rt2.stamp().presentation, initial_presentation);
     assert!(rt2.resume_file_transfer(dl_id, true).is_err());
@@ -4006,12 +3797,8 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
                     break;
                 }
                 _ => {
-                    t1.respond(|srv, raw, send| -> Result<(), WireError> {
-                        let verified = srv.receive(&token1_srv, generation, raw)?;
-                        let (_in_ch, reply) = verified.input([0x73; 16])?;
-                        send_reply(send, &reply)
-                    })
-                    .expect("accept c1 input");
+                    accept_input(&mut t1, &token1_srv, generation, [0x73; 16])
+                        .expect("accept c1 input");
                 }
             }
         }
@@ -4053,12 +3840,8 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
                     break;
                 }
                 _ => {
-                    t2.respond(|srv, raw, send| -> Result<(), WireError> {
-                        let verified = srv.receive(&token2_srv, generation2, raw)?;
-                        let (_in_ch, reply) = verified.input([0x77; 16])?;
-                        send_reply(send, &reply)
-                    })
-                    .expect("accept c2 input");
+                    accept_input(&mut t2, &token2_srv, generation2, [0x77; 16])
+                        .expect("accept c2 input");
                 }
             }
         }
@@ -4083,14 +3866,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
     ticket1.scope = "desktop".into();
     ticket1.resume_binding = Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into());
     let rotated_binding = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    let mut rt1 = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket1.clone(),
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt1 = connect(ticket1.clone(), &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt1, &mut sink);
     let initial_presentation = rt1.stamp().presentation;
@@ -4127,16 +3903,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
     ticket2.generation = generation + 1;
     ticket2.scope = "apps".into();
     ticket2.resume_binding = Some(rotated_binding.into());
-    let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        detached,
-        ticket2,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-        false,
-    )
-    .unwrap();
+    let (mut rt2, resumed) = reattach(detached, ticket2, &record, &client_id).unwrap();
     assert!(resumed);
     assert_eq!(rt2.stamp().presentation, initial_presentation);
     drain_video_bind(&mut rt2, &mut sink);
@@ -4248,12 +4015,8 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
                 })
                 .expect("grant clip download read route");
             } else if raw.starts_with(b"RWBN") {
-                t1.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token1_srv, generation, raw)?;
-                    let (_in_ch, reply) = verified.input([0x7B; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("accept c1 input");
+                accept_input(&mut t1, &token1_srv, generation, [0x7B; 16])
+                    .expect("accept c1 input");
             }
             if !offer_sent && let Some(channel) = clip_ch.as_mut() {
                 offer_sent = true;
@@ -4303,12 +4066,8 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
                 })
                 .expect("grant reattached clip download read route");
             } else if raw.starts_with(b"RWBN") {
-                t2.respond(|srv, raw, send| -> Result<(), WireError> {
-                    let verified = srv.receive(&token2_srv, generation2, raw)?;
-                    let (_in_ch, reply) = verified.input([0x7F; 16])?;
-                    send_reply(send, &reply)
-                })
-                .expect("accept c2 input");
+                accept_input(&mut t2, &token2_srv, generation2, [0x7F; 16])
+                    .expect("accept c2 input");
             }
         }
         t2.close();
@@ -4321,14 +4080,7 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
     ticket1.scope = "desktop".into();
     ticket1.resume_binding = Some("cccccccccccccccccccccccccccccccc".into());
     let rotated_binding = "dddddddddddddddddddddddddddddddd";
-    let mut rt1 = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket1.clone(),
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt1 = connect(ticket1.clone(), &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt1, &mut sink);
     let initial_presentation = rt1.stamp().presentation;
@@ -4382,16 +4134,7 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
     ticket2.generation = generation + 1;
     ticket2.scope = "apps".into();
     ticket2.resume_binding = Some(rotated_binding.into());
-    let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        detached,
-        ticket2,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-        false,
-    )
-    .unwrap();
+    let (mut rt2, resumed) = reattach(detached, ticket2, &record, &client_id).unwrap();
     assert!(resumed);
     assert_eq!(rt2.stamp().presentation, initial_presentation);
     drain_video_bind(&mut rt2, &mut sink);
@@ -4604,17 +4347,9 @@ fn presentation_switch_keeps_stable_presentation_and_latest_continuity_tuple() {
     // Reused retired attachment token still fails loudly before any transport dial.
     let mut reused = valid;
     reused.attachment_token = ticket.attachment_token.clone();
-    let err = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        saved,
-        reused,
-        &record,
-        &client,
-        FakeWindowBackend::default(),
-        false,
-    )
-    .err()
-    .expect("retired token must be rejected");
+    let err = reattach(saved, reused, &record, &client)
+        .err()
+        .expect("retired token must be rejected");
     assert!(
         err.contains("previous workstation connection expired"),
         "{err}"
@@ -4691,15 +4426,7 @@ fn detached_resume_keeps_selection_history_without_a_transfer_and_rejects_retire
     next.resume_binding.clone_from(&ticket.resume_binding);
     assert!(!saved.matches_owner(&next));
 
-    let result = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        saved,
-        ticket,
-        &record,
-        &client,
-        FakeWindowBackend::default(),
-        false,
-    );
+    let result = reattach(saved, ticket, &record, &client);
     assert_eq!(
         result.err().as_deref(),
         Some(en(
@@ -4784,14 +4511,7 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
 
     let rec_a = test_record(server_id_a.certificate_pem());
     let ticket_a = test_ticket_with("tok_a", port_a);
-    let mut rt_a = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket_a,
-        &rec_a,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt_a = connect(ticket_a, &rec_a, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt_a, &mut sink);
     poll_while(&mut rt_a, &mut sink, |rt| !rt.has_input_route());
@@ -4817,16 +4537,7 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
     // Attempt reattach against a host with a DIFFERENT pinned certificate -> MUST discard detached transfers!
     let rec_b = test_record(server_id_b.certificate_pem());
     let ticket_b = test_ticket_with("tok_b", port_b);
-    let (mut rt_b, resumed) = WorkSessionRuntime::reattach_from_ticket(
-        1,
-        detached,
-        ticket_b,
-        &rec_b,
-        &client_id,
-        FakeWindowBackend::default(),
-        false,
-    )
-    .unwrap();
+    let (mut rt_b, resumed) = reattach(detached, ticket_b, &rec_b, &client_id).unwrap();
     assert!(!resumed);
     drain_video_bind(&mut rt_b, &mut sink);
     assert!(
@@ -4916,14 +4627,7 @@ fn soft_teardown_clears_input_route_and_clipboard_revocation_renegotiates() {
         tr.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     let app = sample_surface(10, SurfaceKind::Application, None);
@@ -5358,12 +5062,7 @@ fn h2_soft_teardown_blocks_channel_reopening_across_polls_and_rejects_late_input
                 }
                 if raw.get(5) == Some(&4) {
                     let _ = phase_rx.recv(); // "send-late-accept"
-                    transport
-                        .respond(|srv, req_raw, send| -> Result<(), WireError> {
-                            let verified = srv.receive(&token, generation, req_raw)?;
-                            let (_ch, reply) = verified.input([0x74; 16])?;
-                            send_reply(send, &reply)
-                        })
+                    accept_input(&mut transport, &token, generation, [0x74; 16])
                         .expect("send late input accept");
                     break;
                 } else if matches!(raw.get(5), Some(5 | 6)) {
@@ -5392,14 +5091,7 @@ fn h2_soft_teardown_blocks_channel_reopening_across_polls_and_rejects_late_input
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     rt.set_capabilities(WorkstationCapabilities {
         microphone: true,
@@ -5603,14 +5295,7 @@ fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_co
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
 
@@ -5898,14 +5583,7 @@ fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     rt.set_capabilities(WorkstationCapabilities {
@@ -6350,12 +6028,7 @@ fn h2_soft_suspended_blocks_video_negotiation_drops_frames_and_requests_keyframe
         // so the connection is idle before focus loss.
         let raw_in = transport.receive().expect("initial input bind");
         assert!(raw_in.starts_with(b"RWBN") && raw_in.get(5) == Some(&4));
-        transport
-            .respond(|srv, req_raw, send| -> Result<(), WireError> {
-                let verified = srv.receive(&token, generation, req_raw)?;
-                let (_ch, reply) = verified.input([0xA9; 16])?;
-                send_reply(send, &reply)
-            })
+        accept_input(&mut transport, &token, generation, [0xA9; 16])
             .expect("accept initial input bind");
 
         // Wait until client enters soft suspend, then push a real encrypted RWVD IDR frame
@@ -6411,14 +6084,7 @@ fn h2_soft_suspended_blocks_video_negotiation_drops_frames_and_requests_keyframe
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     let init_input_deadline = Instant::now() + Duration::from_secs(3);
@@ -6541,12 +6207,7 @@ fn h2_immediate_refocus_without_intervening_packets_still_requests_keyframe() {
         // Accept initial Service::Input bind so connection is idle before focus loss.
         let raw_in = transport.receive().expect("initial input bind");
         assert!(raw_in.starts_with(b"RWBN") && raw_in.get(5) == Some(&4));
-        transport
-            .respond(|srv, req_raw, send| -> Result<(), WireError> {
-                let verified = srv.receive(&token, generation, req_raw)?;
-                let (_ch, reply) = verified.input([0xB9; 16])?;
-                send_reply(send, &reply)
-            })
+        accept_input(&mut transport, &token, generation, [0xB9; 16])
             .expect("accept initial input bind");
         // Send zero packets during focus loss; expect immediate keyframe renegotiation on refocus!
         let mut resumed_track = sample_video_track(10, 1280, 720);
@@ -6589,14 +6250,7 @@ fn h2_immediate_refocus_without_intervening_packets_still_requests_keyframe() {
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .expect("connect");
+    let mut rt = connect(ticket, &record, &client_id).expect("connect");
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     let init_input_deadline = Instant::now() + Duration::from_secs(3);
@@ -6713,14 +6367,7 @@ fn h5_obsolete_clipboard_bind_refusal_after_narrowing_renegotiates_read_only() {
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
 
@@ -6865,14 +6512,7 @@ fn loopback_failed_clipboard_upload_announcement_preserves_next_bind_sequence() 
         let _ = transport.receive();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     rt.sync_file_grants(true, true);
@@ -7011,26 +6651,14 @@ fn run_direct_upload_pause_before_reply(early_resume: bool) {
                 let _ = chunk_tx.send(());
                 break;
             } else if raw.starts_with(b"RWBN") {
-                transport
-                    .respond(|srv, raw, send| -> Result<(), WireError> {
-                        let verified = srv.receive(&token, generation, raw)?;
-                        let (_in_ch, reply) = verified.input([0x7A; 16])?;
-                        send_reply(send, &reply)
-                    })
+                accept_input(&mut transport, &token, generation, [0x7A; 16])
                     .expect("reply input bind");
             }
         }
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
@@ -7233,14 +6861,7 @@ fn loopback_pause_before_clipboard_upload_reply_holds_chunks_until_resume() {
         transport.close();
     });
 
-    let mut rt = WorkSessionRuntime::connect_from_ticket(
-        1,
-        ticket,
-        &record,
-        &client_id,
-        FakeWindowBackend::default(),
-    )
-    .unwrap();
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     rt.sync_file_grants(true, true);
