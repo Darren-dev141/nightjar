@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_link_copy">Copiar link</string>
+    <string name="play_link_copy_note">Abre a página deste jogo no Nightjar a partir de uma nota ou de outro app. Depois, basta tocar em Jogar.</string>
+    <string name="play_link_copied">Link copiado</string>
+    <string name="play_link_copy_failed">Não foi possível copiar o link</string>
+    <string name="play_link_failed">Não foi possível abrir o link</string>
+    <string name="play_link_newer">Este link foi criado por uma versão mais nova do Nightjar. Atualize o Nightjar e abra o link de novo.</string>
+    <string name="play_link_invalid">Este link para um jogo está danificado. Copie-o de novo na página do jogo.</string>
+    <string name="play_link_not_paired">O PC deste link não está pareado. Pareie-o e abra o link de novo.</string>
+    <string name="play_link_no_pc">O PC deste link não está neste dispositivo. Adicione-o e abra o link de novo.</string>
+    <string name="play_link_no_game">O Nightjar não conhece este jogo nesse PC. Abra o PC uma vez no Nightjar e depois abra o link de novo.</string>
+</resources>

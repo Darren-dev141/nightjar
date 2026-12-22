@@ -101,6 +101,8 @@ public final class ConsoleSnapshot {
         public final Long lastPlayed;
         /** Minutes it was played, 0 for never, or null when the host does not say; set by the library reader. */
         public Integer playtimeMinutes;
+        /** The update its store still has to finish, or null; set by the library reader. */
+        public GameUpdate update;
         /** False when the host says it cannot start the game; null when it does not say. */
         public final Boolean launchable;
         /** The Steam collections or Playnite categories the host keeps it in, by name. */
@@ -533,6 +535,7 @@ public final class ConsoleSnapshot {
                         optNonEmpty(c, "logo_path"),
                         optNonEmpty(c, "landscape_path"),
                         copyIndex);
+                s.update = GameUpdate.parse(c.optObject("update"));
                 srcs.add(s);
                 sourceOrder.put(s, copyIndex);
                 byHost.computeIfAbsent(hostUid, key -> new ArrayList<>()).add(s);

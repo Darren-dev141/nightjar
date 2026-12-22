@@ -60,17 +60,34 @@ pub(super) fn device_decodes(node: Option<u32>, codec: Codec) -> bool {
     })
 }
 
-/// Whether that driver also decodes the pictures of a short clip right, or why not.
+/// The last picture the device makes of a clip's `samples`, as tight NV12.
+fn decode_clip(node: Option<u32>, codec: Codec, samples: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+    if !device_decodes(node, codec) {
+        return Err("the device has no VA driver of its own that decodes it".into());
+    }
+    let mut decoder = Standalone::new(node, codec);
+    let mut last = None;
+    for data in samples {
+        last = decoder.decode(data)?.or(last);
+    }
+    let lease = last.ok_or("it showed no picture")?;
+    read_nv12(&lease, native_check::SIZE.0, native_check::SIZE.1)
+}
+
+/// Whether the device decodes the pictures of a short clip right, or why not.
 pub(super) fn device_decodes_right(node: Option<u32>, codec: Codec) -> Result<(), String> {
-    native_check::passed(LABEL, node, codec, |samples| {
-        let mut decoder = Standalone::new(node, codec);
-        let mut last = None;
-        for data in samples {
-            last = decoder.decode(data)?.or(last);
-        }
-        let lease = last.ok_or("it showed no picture")?;
-        read_nv12(&lease, native_check::SIZE.0, native_check::SIZE.1)
+    native_check::passed((LABEL, node, codec), move |samples| {
+        decode_clip(node, codec, samples)
     })
+}
+
+/// Asks that in the background for the codecs most streams have.
+pub(super) fn check_ahead(node: Option<u32>) {
+    for codec in [Codec::Hevc, Codec::H264] {
+        native_check::start((LABEL, node, codec), move |samples| {
+            decode_clip(node, codec, samples)
+        });
+    }
 }
 
 /// The decoder without a stream, for the checks.
@@ -213,6 +230,11 @@ impl VaapiDirect {
             said_full: false,
             rebuilds: 0,
         }
+    }
+
+    /// Leaves the device's decoder out of the streams after this one, until Nightjar restarts.
+    pub(super) fn leave_out(&self, reason: &str) {
+        native_check::refuse((LABEL, self.node, self.codec), reason);
     }
 
     /// Drops the session and the parser state, so that decoding the same key frame again seeds

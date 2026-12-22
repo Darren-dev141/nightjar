@@ -25,14 +25,14 @@ const BUTTON: Size = Size {
 };
 
 /// A small window or a folded phone still keeps the panel clear of both edges.
-pub(super) fn fit_width(ui: &mut Ui, width: f32) {
+pub(in crate::ui) fn fit_width(ui: &mut Ui, width: f32) {
     let room = ui.ctx().content_rect().width() - 2.0 * (DIALOG_MARGIN + space::M);
     dialog_width(ui, width.min(room.max(160.0)));
 }
 
 /// Manual addresses and one-time PINs use the same order as the other dialogs.
 /// Longer translations can take another row instead of pushing Cancel off screen.
-pub(super) fn form_actions(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub(in crate::ui) fn form_actions(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let order = Layout::right_to_left(Align::Center).with_main_wrap(true);
     ui.add_space(gaps(ui).0);
     ui.allocate_ui_with_layout(vec2(ui.available_width(), BUTTON.height), order, |ui| {
@@ -41,8 +41,21 @@ pub(super) fn form_actions(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-pub(super) fn form_button(ui: &mut Ui, words: &str, tone: Tone, enabled: bool) -> Response {
+pub(in crate::ui) fn form_button(ui: &mut Ui, words: &str, tone: Tone, enabled: bool) -> Response {
     ui.add_enabled(enabled, |ui: &mut Ui| button(ui, None, words, tone, BUTTON))
+}
+
+/// The most rows [`form_actions`] needs for these buttons: one, or one each when they don't fit.
+pub(in crate::ui) fn form_rows<'a>(ui: &Ui, words: impl Iterator<Item = &'a str>) -> usize {
+    let widths: Vec<f32> = words
+        .map(|label| chrome::measure(ui, label, semibold(BUTTON.font)) + 2.0 * BUTTON.pad)
+        .collect();
+    let gaps = widths.len().saturating_sub(1) as f32 * space::M;
+    if widths.iter().sum::<f32>() + gaps > ui.available_width() {
+        widths.len()
+    } else {
+        1
+    }
 }
 
 /// Keep Add and Cancel together. On a narrow window the clipboard shortcut
@@ -112,7 +125,7 @@ pub(super) fn form_pad(
 }
 
 /// The instructions can scroll in landscape. The actions stay on screen.
-fn body(ui: &mut Ui, rows: usize, first: bool, add: impl FnOnce(&mut Ui)) {
+pub(in crate::ui) fn body(ui: &mut Ui, rows: usize, first: bool, add: impl FnOnce(&mut Ui)) {
     let (large, _) = gaps(ui);
     let footer = rows as f32 * (BUTTON.height + BUTTON_GAP);
     let room = ui.ctx().content_rect().height() - 2.0 * (DIALOG_MARGIN + space::M) - footer - large;

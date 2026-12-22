@@ -127,4 +127,37 @@ public class Hdr10PlusSeiTest {
         byte[] noTrailing = bytes("2a 32 04", T35);
         assertNull(Hdr10PlusSei.av1(noTrailing, noTrailing.length));
     }
+
+    /** What is left for the decoder of a packed frame once its HDR10+ unit is taken out. */
+    private static byte[] withoutUnit(byte[] frame, boolean av1, boolean inPlace) {
+        Hdr10PlusSei.Scratch scratch = new Hdr10PlusSei.Scratch();
+        java.nio.ByteBuffer direct = direct(frame);
+        // The same payload again, as in a scene that does not change: the range is still this frame's.
+        byte[] previous = bytes(T35);
+        byte[] t35 = av1 ? inPlace ? Hdr10PlusSei.av1IfChanged(direct, frame.length, previous, scratch)
+                : Hdr10PlusSei.av1IfChanged(frame, frame.length, previous, scratch)
+                : inPlace ? Hdr10PlusSei.hevcIfChanged(direct, frame.length, previous, scratch)
+                : Hdr10PlusSei.hevcIfChanged(frame, frame.length, previous, scratch);
+        assertSame(previous, t35);
+        java.nio.ByteBuffer left = java.nio.ByteBuffer.allocate(HdrBitstream.putLength(frame.length, scratch.unit));
+        if (inPlace) HdrBitstream.put(left, direct, frame.length, scratch.unit);
+        else HdrBitstream.put(left, frame, frame.length, scratch.unit);
+        return left.array();
+    }
+
+    @Test
+    public void takingTheUnitOutLeavesTheRestOfThePackedFrame() {
+        for (boolean inPlace : new boolean[] {false, true}) {
+            assertArrayEquals(bytes(HEVC_AUD, HEVC_IDR_SLICE),
+                    withoutUnit(bytes(HEVC_AUD, HEVC_SEI, HEVC_IDR_SLICE), false, inPlace));
+            assertArrayEquals(bytes(HEVC_SLICE), withoutUnit(bytes(HEVC_SEI, HEVC_SLICE), false, inPlace));
+            // A four-byte start code after the unit belongs to the next one.
+            assertArrayEquals(bytes(HEVC_AUD, HEVC_SLICE),
+                    withoutUnit(bytes(HEVC_SEI, HEVC_AUD, HEVC_SLICE), false, inPlace));
+            assertArrayEquals(bytes(AV1_TEMPORAL_DELIMITER, AV1_SEQUENCE_HEADER, AV1_FRAME),
+                    withoutUnit(bytes(AV1_TEMPORAL_DELIMITER, AV1_SEQUENCE_HEADER, AV1_OBU, AV1_FRAME), true, inPlace));
+            assertArrayEquals(bytes(AV1_TEMPORAL_DELIMITER, AV1_FRAME),
+                    withoutUnit(bytes(AV1_TEMPORAL_DELIMITER, AV1_OBU, AV1_FRAME), true, inPlace));
+        }
+    }
 }

@@ -75,4 +75,6 @@
     <string name="doctor_remedy_wifi_keepawake">Maintenir le Wi-Fi actif (ce stream)</string>
     <string name="doctor_undo_wifi_keepawake">Annuler le maintien du Wi-Fi actif</string>
     <string name="doctor_advice_wifi_keepawake">Activez « Maintenir le Wi-Fi actif » dans les paramètres si l’économie d’énergie Wi-Fi continue de regrouper les images.</string>
+    <string name="doctor_advice_router_scan">Toutes les %1$d s environ, le Wi-Fi s’interrompt plusieurs fois, environ %2$d ms à chaque fois. C’est en général le routeur qui examine d’autres canaux. Un canal Wi-Fi fixe dans ses réglages peut y mettre fin.</string>
+    <string name="doctor_advice_stop_scans">Sur cet appareil : dans Paramètres → Position → Services de localisation, désactivez Recherche Wi-Fi et Recherche Bluetooth.</string>
 </resources>

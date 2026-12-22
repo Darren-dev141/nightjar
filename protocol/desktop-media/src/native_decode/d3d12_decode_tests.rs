@@ -172,7 +172,8 @@ fn transient_ring_has_an_output_for_every_picture_the_pacer_holds() {
     for waiting in [13, 16, 22, 28] {
         assert_eq!(
             transient_output_limit(2, waiting),
-            waiting + crate::media::HELD_BEYOND_WAITING
+            waiting + crate::media::HELD_BEYOND_WAITING + 1,
+            "and one to decode into while they are all held"
         );
     }
     assert_eq!(
@@ -222,6 +223,7 @@ fn dxva_struct_sizes_match_the_packed_sdk_layout() {
     // HEVC mirrors (dxva.h lines 1177-1332): the local structs must be the SDK's
     // packed bytes, or the driver reads past/through every following field.
     assert_eq!(std::mem::size_of::<PicParamsHevc>(), 232);
+    assert_eq!(std::mem::size_of::<PicParamsHevcRangeExt>(), 253);
     assert_eq!(std::mem::size_of::<QmatrixHevc>(), 1000);
     assert_eq!(std::mem::size_of::<SliceHevcShort>(), 10);
     assert_eq!(std::mem::align_of::<PicParamsHevc>(), 1);
@@ -508,6 +510,53 @@ fn pic_params_core_dxva_fields_match_the_sdk_conventions() {
     info.params.level_idc = 31;
     let pp_31 = build_h264_pic_params(&info, &refs, 0, 8, &bottoms, 7).unwrap();
     assert_eq!(pp_31.w_bit_fields & (1 << 14), 1 << 14);
+}
+
+/// Slices of one picture may have different types and reference counts, so the picture
+/// parameters describe none of them in particular.
+#[test]
+fn h264_pic_params_describe_every_slice_of_the_picture() {
+    let clip = crate::mp4::read(H264_CLIP).unwrap();
+    let mut parser = Parser::new();
+    let mut parse = |au: &[u8]| parser.parse_access_unit(Codec::H264, au).unwrap();
+    let intra_flag = |info: &PictureInfo| {
+        let pp = build_h264_pic_params(info, &[], 0, 4, &[], 1).unwrap();
+        pp.w_bit_fields & (1 << 15) != 0
+    };
+    let intra = parse(&clip.samples[0]);
+    assert!(
+        intra
+            .slices
+            .iter()
+            .all(|slice| slice.slice_type == SliceKind::I)
+    );
+    assert!(intra_flag(&intra));
+    let mut mixed = parse(&clip.samples[1]);
+    assert!(
+        mixed
+            .slices
+            .iter()
+            .all(|slice| slice.slice_type == SliceKind::P)
+    );
+    assert!(!intra_flag(&mixed));
+
+    // An intra slice first, then the picture's own P slices.
+    mixed.slice_type = SliceKind::I;
+    mixed.slices.insert(0, intra.slices[0].clone());
+    assert!(!intra_flag(&mixed), "the P slices predict from a reference");
+
+    // The first slice's own counts are not the picture's.
+    mixed.num_ref_idx_l0_active = 1;
+    mixed.num_ref_idx_l1_active = 1;
+    let params = mixed.params.h264.as_mut().unwrap();
+    params.num_ref_idx_l0_default_active_minus1 = 3;
+    params.num_ref_idx_l1_default_active_minus1 = 2;
+    let pp = build_h264_pic_params(&mixed, &[], 0, 4, &[], 1).unwrap();
+    let counts = (
+        pp.num_ref_idx_l0_active_minus1,
+        pp.num_ref_idx_l1_active_minus1,
+    );
+    assert_eq!(counts, (3, 2));
 }
 
 /// A synthetic reference picture cloned from the clip's shape for the DPB
@@ -836,18 +885,18 @@ fn slice_packing_and_control_match_phase1_ranges() {
         assert_eq!(location, expect_offset);
         assert_eq!(
             bytes,
-            (4 + (slice.nal_range.end - slice.nal_range.start)) as u32
+            (3 + (slice.nal_range.end - slice.nal_range.start)) as u32
         );
         assert_eq!(bad, 0);
         let at = location as usize;
-        assert_eq!(&packed[at..at + 4], &[0, 0, 0, 1], "start code per slice");
+        assert_eq!(&packed[at..at + 3], &[0, 0, 1], "FFmpeg's start code");
         assert_eq!(
-            packed[at + 4],
+            packed[at + 3],
             0x65,
             "first slice is an IDR slice (nal_ref_idc=3, type 5)"
         );
         assert_eq!(
-            &packed[at + 4..at + bytes as usize],
+            &packed[at + 3..at + bytes as usize],
             &au[slice.nal_range.clone()],
             "packed bytes are the Phase-1 NAL range verbatim"
         );
@@ -1099,6 +1148,57 @@ fn hevc_ref_pic_list_names_pictures_kept_for_later_frames() {
     let list = pp.ref_pic_list;
     assert_eq!(list[0], anchor as u8);
     assert_eq!(list[1..], [0xFF; 14], "dropped pictures leave the list");
+}
+
+#[test]
+fn hevc_range_extensions_reach_the_driver_in_the_sdk_layout() {
+    use crate::native_decode::types::{HevcPpsRangeExtension, HevcSpsRangeExtension};
+    let (_, info) = hevc_clip_pictures().swap_remove(0);
+    let mut params = info.params.clone();
+    params.chroma_format_idc = 3;
+    params.range_extension = Some(HevcSpsRangeExtension {
+        transform_skip_rotation_enabled_flag: true,
+        transform_skip_context_enabled_flag: false,
+        implicit_rdpcm_enabled_flag: true,
+        explicit_rdpcm_enabled_flag: false,
+        extended_precision_processing_flag: false,
+        intra_smoothing_disabled_flag: true,
+        high_precision_offsets_enabled_flag: false,
+        persistent_rice_adaptation_enabled_flag: true,
+        cabac_bypass_alignment_enabled_flag: true,
+    });
+    params.pps_range_extension = Some(HevcPpsRangeExtension {
+        log2_max_transform_skip_block_size_minus2: 3,
+        cross_component_prediction_enabled_flag: true,
+        chroma_qp_offset_list_enabled_flag: true,
+        diff_cu_chroma_qp_offset_depth: 1,
+        chroma_qp_offset_list_len_minus1: 1,
+        cb_qp_offset_list: [-12, 12, 7, 7, 7, 7],
+        cr_qp_offset_list: [5, -5, 7, 7, 7, 7],
+        log2_sao_offset_scale_luma: 2,
+        log2_sao_offset_scale_chroma: 4,
+    });
+    let main = build_hevc_pic_params(&info, &[], 0, 4, 9).unwrap();
+    let ext = build_hevc_range_ext(main, &params).unwrap();
+    // SAFETY: a packed structure of plain integers has no padding.
+    let bytes = unsafe { std::mem::transmute::<PicParamsHevcRangeExt, [u8; 253]>(ext) };
+    // SAFETY: as above.
+    let main = unsafe { std::mem::transmute::<PicParamsHevc, [u8; 232]>(main) };
+    assert_eq!(bytes[..232], main);
+    let flags: u16 = 1 | 1 << 2 | 1 << 5 | 1 << 6 | 1 << 8 | 1 << 9 | 1 << 10;
+    assert_eq!(bytes[232..234], flags.to_le_bytes());
+    assert_eq!(bytes[234..238], [1, 2, 4, 3]);
+    assert_eq!(bytes[238..244], [-12i8 as u8, 12, 0, 0, 0, 0]);
+    assert_eq!(bytes[244..250], [5, -5i8 as u8, 0, 0, 0, 0]);
+    assert_eq!(bytes[250..], [1, 0, 0]);
+
+    refuse_untold_hevc_tools(&params).unwrap();
+    params.chroma_format_idc = 1;
+    assert!(
+        refuse_untold_hevc_tools(&params).is_err(),
+        "4:2:0 profiles have no such fields"
+    );
+    refuse_untold_hevc_tools(&info.params).unwrap();
 }
 
 #[test]
@@ -1479,6 +1579,69 @@ fn av1_pic_params_mirror_the_clip_sequence_and_frame() {
         );
     }
     let _ = info1;
+}
+
+#[test]
+fn av1_pictures_may_be_smaller_than_the_sequence_allows_but_not_larger() {
+    let (_, mut info) = av1_clip_pictures().swap_remove(0);
+    let (width, height) = (info.params.max_frame_width, info.params.max_frame_height);
+    let mirror = Av1SlotMirror::new(9);
+    let mut sizes = |upscaled, frame_width, frame_height| {
+        info.frame.upscaled_width = upscaled;
+        info.frame.frame_width = frame_width;
+        info.frame.frame_height = frame_height;
+        build_av1_pic_params(&info, &mirror, &[(0, 0); 9], 0)
+            .map(|pp| ((pp.width, pp.height), (pp.max_width, pp.max_height)))
+    };
+    let largest = (width, height);
+    let half = (width / 2, height / 2);
+    assert_eq!(sizes(half.0, half.0, half.1).unwrap(), (half, largest));
+    // Superres codes half the width and the driver gets the whole.
+    assert_eq!(sizes(width, half.0, height).unwrap(), (largest, largest));
+    for (wide, high) in [(width + 1, height), (width, height + 1)] {
+        assert!(matches!(
+            sizes(wide, wide, high),
+            Err(D3d12DecodeError::BadParams(reason)) if reason.contains("larger")
+        ));
+    }
+}
+
+/// The expected values are FFmpeg's `get_shear_params_valid` for the same matrices.
+#[test]
+fn av1_global_motion_the_warp_filter_cannot_follow_is_marked_invalid() {
+    const ONE: i32 = 1 << 16;
+    for (matrix, valid) in [
+        ([0, 0, ONE, 0, 0, ONE], true),
+        ([0, 0, 66_000, 500, -500, 66_000], true),
+        ([0, 0, ONE, 9_280, 0, ONE], true),
+        ([0, 0, ONE, 9_408, 0, ONE], false),
+        ([0, 0, ONE, 0, 16_000, ONE], true),
+        ([0, 0, ONE, 0, 16_384, ONE], false),
+        ([0, 0, ONE, 8_000, -8_191, ONE], true),
+        ([0, 0, 81_920, 0, 0, ONE], false),
+        ([0, 0, 0, 0, 0, ONE], false),
+        ([0, 0, i32::MAX, i32::MIN, i32::MIN, i32::MAX], false),
+    ] {
+        assert_eq!(
+            Av1GlobalMotionInfo::warp_valid(&matrix),
+            valid,
+            "{matrix:?}"
+        );
+    }
+
+    let (_, mut info) = av1_clip_pictures().swap_remove(1);
+    let last = 1;
+    let mut flags = |gm_type, matrix| {
+        info.frame.global_motion.gm_type[last] = gm_type;
+        info.frame.global_motion.gm_params[last] = matrix;
+        let mirror = Av1SlotMirror::new(9);
+        let pp = build_av1_pic_params(&info, &mirror, &[(0, 0); 9], 0).unwrap();
+        pp.frame_refs[0].global_motion_flags
+    };
+    let turn = |sine| [0, 0, ONE, sine, -sine, ONE];
+    assert_eq!(flags(2, turn(500)), 0b100);
+    assert_eq!(flags(2, turn(9_408)), 0b101, "too strong a turn");
+    assert_eq!(flags(0, turn(0)), 1, "no motion");
 }
 
 /// The `RefFrameMapTextureIndex` table for the mirror's current state.

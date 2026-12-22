@@ -31,6 +31,52 @@ public class StreamProblemsTest {
                 "{\"problems\":[\"sound_stopped\",\"controller_driver\"],\"reconnect\":true}"));
     }
 
+    private static final String TRYING = "{\"problems\":[],\"reconnect\":false,\"colour\":[{\"name\":\"read_as_hdr10\","
+            + "\"display\":null,\"remedy\":\"hdr10_picture\",\"undo\":true,\"trial_id\":\"t-9\"}]}";
+
+    @Test
+    public void aColourLineHasItsTextAndTheButtonThatHelps() {
+        android.content.res.Resources resources = RuntimeEnvironment.getApplication().getResources();
+        StreamProblems offered = StreamProblems.parse("{\"problems\":[],\"reconnect\":false,\"colour\":["
+                + "{\"name\":\"can_play_on\",\"display\":\"Living room TV\",\"remedy\":\"hdr_display\",\"undo\":false,"
+                + "\"trial_id\":null},{\"name\":\"from_a_newer_policy\",\"display\":null,\"remedy\":null,\"undo\":false,"
+                + "\"trial_id\":null}]}");
+        assertNull("no paragraph among the others", offered.text(resources));
+        assertFalse(offered.reconnect);
+        assertEquals(1, offered.colours.size());
+        StreamProblems.Colour line = offered.colours.get(0);
+        assertEquals(resources.getString(R.string.pc_colour_can_play_on, "Living room TV"), line.text(resources));
+        assertEquals("Play on Living room TV next time", line.button(resources));
+        assertNull(line.trialId);
+
+        StreamProblems trying = StreamProblems.parse(TRYING);
+        assertEquals(resources.getString(R.string.library_undo), trying.colours.get(0).button(resources));
+        assertEquals("t-9", trying.colours.get(0).trialId);
+        assertEquals(trying, StreamProblems.parse(TRYING));
+        assertFalse("another button is another answer", trying.equals(offered));
+
+        StreamProblems.Colour plain = StreamProblems.parse("{\"problems\":[],\"reconnect\":false,\"colour\":["
+                + "{\"name\":\"hdr_needs_real_display\",\"display\":null,\"remedy\":null,\"undo\":false,"
+                + "\"trial_id\":null}]}").colours.get(0);
+        assertEquals(resources.getString(R.string.pc_problem_hdr_needs_real_display), plain.text(resources));
+        assertNull("the text alone says what to do", plain.button(resources));
+    }
+
+    @Test
+    public void theSharedPolicyOffersTheRemedyToTheOwnerOnly() {
+        for (boolean owner : new boolean[] {true, false}) {
+            NativeStreamDoctor pc = NativeStreamDoctor.parse(com.limelight.nvstream.jni.Json.parseObject(
+                    "{\"schema_version\":1,\"session_active\":true,\"caller_is_owner\":" + owner + ",\"window_seconds\":30,"
+                            + "\"encoder\":null,\"host_stages\":null,\"active_trials\":[],\"eligible_remedies\":["
+                            + "{\"id\":\"hdr10_picture\",\"configurable\":true}],"
+                            + "\"problems\":[\"hdr_picture_unlabelled\"]}"));
+            List<StreamProblems.Colour> lines = StreamProblems.coloursOf(pc);
+            assertEquals(1, lines.size());
+            assertEquals(owner ? NativeStreamDoctor.HDR10_PICTURE : null, lines.get(0).remedy);
+            assertTrue("a device without the picture", StreamProblems.of(pc, false, true, true, true).colours.isEmpty());
+        }
+    }
+
     @Test
     public void nothingWrongSaysNothing() {
         for (String answer : new String[] {null, "{\"problems\":[],\"reconnect\":false}",

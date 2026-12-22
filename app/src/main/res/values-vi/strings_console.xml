@@ -67,4 +67,13 @@
     <string name="console_pc_off_body">Kiểm tra xem PC đã thức, có kết nối mạng và đang chạy ứng dụng phát trực tuyến chưa.</string>
     <string name="console_pc_off_title">Không thể kết nối với PC</string>
     <string name="console_host_cached_games">Trò chơi đã lưu: %1$d</string>
+    <string name="game_update_waiting">Đang chờ cập nhật</string>
+    <string name="game_update_waiting_size">Đang chờ cập nhật, %1$s</string>
+    <string name="game_update_running_percent">Đang cập nhật, %1$d%%</string>
+    <string name="game_update_running">Đang cập nhật…</string>
+    <string name="game_update_paused">Đã tạm dừng cập nhật</string>
+    <string name="game_update_paused_percent">Đã tạm dừng cập nhật, %1$d%%</string>
+    <string name="game_update_now">Cập nhật ngay</string>
+    <string name="game_update_asked">Đã yêu cầu %1$s cập nhật %2$s</string>
+    <string name="game_update_failed">Không thể cập nhật %1$s</string>
 </resources>

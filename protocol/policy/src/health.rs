@@ -8,6 +8,7 @@
 
 use std::collections::VecDeque;
 
+use crate::channel_scan::Beat;
 use crate::stats::Stats;
 
 pub const HISTORY_MS: u64 = 30_000;
@@ -39,6 +40,8 @@ pub enum Finding {
     Host,
     Presentation,
     Heat,
+    /// Stalls that come back at a steady distance: [`Report::stall_period_ms`] or
+    /// [`Report::channel_scan`].
     Periodic,
     /// Frames arrived in bursts: late against the host's clock in many seconds (see
     /// [`BURST_MIN_VOTES`]).
@@ -116,6 +119,8 @@ pub struct Report {
     pub host_includes_send: bool,
     /// Counted samples with late frames, the evidence of [`Finding::Bursts`].
     pub late_samples: usize,
+    /// The access point keeps leaving its Wi-Fi channel, as of the last sample.
+    pub channel_scan: Option<Beat>,
 }
 
 impl Report {
@@ -273,7 +278,8 @@ impl StreamHealth {
             })
             .collect();
         // A rhythm spans minutes, so it stands on its own rather than on the last 30 seconds.
-        if self.stall_period_ms > 0 {
+        let channel_scan = self.samples.back().and_then(|last| last.channel_scan);
+        if self.stall_period_ms > 0 || channel_scan.is_some() {
             findings.push(Finding::Periodic);
         }
         let recent = self.samples.back().is_some_and(|last| {
@@ -291,6 +297,7 @@ impl StreamHealth {
             stall_period_ms: self.stall_period_ms,
             host_includes_send,
             late_samples: votes[Finding::Bursts as usize] as usize,
+            channel_scan,
         }
     }
 }

@@ -2,7 +2,7 @@
 
 [Nightjar docs](index.md) › [Launcher integrations](FRONTENDS.md)
 
-`nightjar json <request>` lets a launcher, a plugin or a script use the PCs, games and settings Nightjar already has. It opens no window. It needs Nightjar 8.0.2 or later for Windows, Linux or macOS.
+`nightjar json <request>` lets a launcher, a plugin or a script use the PCs, games and settings Nightjar already has. It opens no window. Nightjar's own [Decky plugin](../decky/README.md) is built on it. It needs Nightjar 8.0.2 or later for Windows, Linux or macOS.
 
 | Request | Answers with |
 | --- | --- |

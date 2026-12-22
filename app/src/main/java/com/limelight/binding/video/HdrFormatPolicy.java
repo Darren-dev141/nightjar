@@ -97,6 +97,11 @@ public final class HdrFormatPolicy {
      * range. Beside DV_81 it also marks, to and from the engine, a stream asked for that way.
      */
     public static final int DV_81_FULL_RANGE = 0x40;
+    /**
+     * Flag to and from the engine, never a format or an offer (rubylight_protocol::hdr::PACKED_HDR10_PLUS):
+     * a packed 4:4:4 stream asked for with HDR10+ metadata.
+     */
+    public static final int PACKED_HDR10_PLUS = 0x20;
     public static final int OFFER_FLAGS = PYROWAVE_HLG | DV_81_FULL_RANGE;
 
     public static final String MIME_DOLBY_VISION = "video/dolby-vision";

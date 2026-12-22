@@ -98,6 +98,8 @@ pub enum Event {
     /// A host's native API read (Rubylight): its capabilities, library, session and more.
     Native { uuid: String, result: Result<Box<crate::hosts::NativeRead>, String> },
     Quit { uuid: String, result: Result<(), String> },
+    /// Update now was sent for the game `title`; true when its `store` was asked.
+    GameUpdate { uuid: String, store: String, title: String, result: Result<bool, String> },
     /// A detached native session action completed on the PC; refresh host state and game list.
     RefreshHost { uuid: String },
     /// The wake packets of wake `run` for the PC `host` went out, or none could.

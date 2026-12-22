@@ -16,6 +16,7 @@ pub const PROBLEMS_EVERY: Duration = Duration::from_millis(stream_problems::READ
 pub struct Poll {
     asked: Option<Instant>,
     in_flight: bool,
+    stale: bool,
 }
 
 impl Poll {
@@ -45,9 +46,16 @@ impl Poll {
         true
     }
 
-    /// The read came back, answered or not.
-    pub fn answered(&mut self) {
+    /// The read came back, answered or not. False when a remedy went through meanwhile: what it
+    /// read may be older than the PC's answer to that.
+    pub fn answered(&mut self) -> bool {
         self.in_flight = false;
+        !std::mem::take(&mut self.stale)
+    }
+
+    /// The PC answered a remedy: a read still on its way no longer counts.
+    pub fn overtaken(&mut self) {
+        self.stale = self.in_flight;
     }
 }
 
@@ -58,12 +66,14 @@ pub enum Pick {
     UndoBitrate,
     UndoWifiKeepAwake,
     UndoResolution,
+    /// A button at a line about the picture's colours.
+    Colour(Press),
 }
 
 /// What a pick asks of the stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// `POST /stream/doctor/apply`: apply a host remedy (`BitrateStepdown` or `WifiKeepAwake`).
+    /// `POST /stream/doctor/apply`: apply a host remedy.
     HostApply(RemedyId),
     /// `POST /stream/doctor/apply`: undo the host's trial with this id.
     HostUndo(RemedyId, String),
@@ -98,14 +108,14 @@ impl DoctorV2 {
         self.heard = Some(now);
     }
 
-    /// The problems of the host's last answer that this device shows, none once it is old.
-    pub fn problems(&self, uses: Uses, now: Instant) -> Vec<HostProblem> {
+    /// What this device shows of the host's last answer, nothing once it is old.
+    pub fn problems(&self, uses: Uses, now: Instant) -> Page {
         let fresh = self.heard.is_some_and(|at| {
             now.saturating_duration_since(at) < Duration::from_millis(stream_problems::FRESH_MS)
         });
         match &self.snapshot {
-            Some(snapshot) if fresh => stream_problems::shown(&snapshot.problems, uses),
-            _ => Vec::new(),
+            Some(snapshot) if fresh => stream_problems::page(snapshot, uses),
+            _ => Page::default(),
         }
     }
 
@@ -251,6 +261,15 @@ impl DoctorV2 {
                 .host_keepawake_trial()
                 .map(|id| Step::HostUndo(RemedyId::WifiKeepAwake, id.to_owned())),
             Pick::UndoResolution => self.resize_undo(mode).map(Step::Mode),
+            Pick::Colour(Press {
+                remedy,
+                undo: false,
+            }) => stream_problems::applies(self.snapshot.as_ref()?, remedy)
+                .then_some(Step::HostApply(remedy)),
+            Pick::Colour(Press { remedy, undo: true }) => {
+                stream_problems::undoable(self.snapshot.as_ref()?, remedy)
+                    .map(|trial| Step::HostUndo(remedy, trial.trial_id.clone()))
+            }
         }
     }
 }

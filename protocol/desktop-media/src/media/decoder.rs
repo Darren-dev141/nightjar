@@ -394,6 +394,10 @@ impl VideoDecoder {
         let _ = kms_planes;
         first_opened(order, |backend| {
             #[cfg(target_os = "linux")]
+            if backend == Hardware::Vaapi && super::picture_check::left_out(codec, pictures) {
+                return Err("it decoded the check into a wrong picture on this device".into());
+            }
+            #[cfg(target_os = "linux")]
             if prime_candidate(codec, pictures, backend, kms_planes) && crate::kms::hevc_drm_prime()
             {
                 match Self::open_backend(codec, pictures, backend, 1, true, true) {

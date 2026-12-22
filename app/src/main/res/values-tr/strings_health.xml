@@ -75,4 +75,6 @@
     <string name="doctor_remedy_wifi_keepawake">Wi-Fi’ı uyanık tut (bu yayın)</string>
     <string name="doctor_undo_wifi_keepawake">Wi-Fi’ı uyanık tutmayı geri al</string>
     <string name="doctor_advice_wifi_keepawake">Wi-Fi güç tasarrufu kareleri biriktirmeye devam ederse Ayarlar’dan “Wi-Fi’ı uyanık tut” seçeneğini açın.</string>
+    <string name="doctor_advice_router_scan">Yaklaşık %1$d saniyede bir Wi-Fi birkaç kez, her seferinde yaklaşık %2$d ms duraklıyor. Bu genellikle yönlendiricinin diğer kanallara bakmasıdır. Ayarlarında sabit bir Wi-Fi kanalı seçmek bunu önleyebilir.</string>
+    <string name="doctor_advice_stop_scans">Bu cihazda: Ayarlar → Konum → Konum hizmetleri bölümünde Wi-Fi taramasını ve Bluetooth taramasını kapatın.</string>
 </resources>

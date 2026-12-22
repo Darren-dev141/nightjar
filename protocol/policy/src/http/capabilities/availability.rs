@@ -502,6 +502,7 @@ impl Evidence {
             Feature::MonitorSwitch => self.native_feature(self.monitor_switch_offered, None),
             Feature::DvrDownload => self.native_feature(self.dvr_download_offered, None),
             Feature::WorkstationAgent => self.native_feature(self.workstation_agent_offered, None),
+            Feature::GameUpdates => self.native_feature(self.game_updates_offered, None),
         }
     }
 

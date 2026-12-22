@@ -149,7 +149,7 @@ pub(super) fn dots_rect(shown: Rect, badge: Badge) -> Rect {
     let y = shown.bottom() - INSET - SIZE;
     let x = match badge {
         Badge::Running => shown.left() + INSET,
-        Badge::None | Badge::NotInstalled => shown.right() - INSET - SIZE,
+        Badge::None | Badge::NotInstalled | Badge::Update(_) => shown.right() - INSET - SIZE,
     };
     Rect::from_min_size(pos2(x, y), Vec2::splat(SIZE))
 }
@@ -716,6 +716,59 @@ pub(super) enum Badge {
     Running,
     /// In the PC's library but not installed: the art dims under a "Not installed" pill.
     NotInstalled,
+    /// Its store has an update to finish first: a pill says so, the art stays bright.
+    Update(console::UpdateLine),
+}
+
+impl Badge {
+    pub(super) fn of(entry: &console::Entry) -> Self {
+        if entry.running() {
+            Self::Running
+        } else if !entry.installed() {
+            Self::NotInstalled
+        } else {
+            entry.update().map_or(Self::None, Self::Update)
+        }
+    }
+
+    /// What a screen reader says for a cover or line named `name`.
+    fn said(self, name: &str) -> String {
+        match self {
+            Self::Running => trf("{}, running", &[&name]),
+            Self::NotInstalled => trf("{}, not installed", &[&name]),
+            Self::Update(line) => format!("{name}, {}", update_words(line)),
+            Self::None => name.to_owned(),
+        }
+    }
+}
+
+/// "Update waiting, 12 GB", "Updating, 40 %".
+pub(super) fn update_words(line: console::UpdateLine) -> String {
+    use console::UpdateLine::{Paused, Updating, Waiting};
+    let percent = |value: u8| trf("{} %", &[&value]);
+    match line {
+        Waiting { bytes: Some(bytes) } => {
+            // "12 GB", not "12.0 GB".
+            let size = super::files::size(bytes).replace(".0 ", " ");
+            trf("Update waiting, {}", &[&size])
+        }
+        Updating {
+            percent: Some(done),
+        } => trf("Updating, {}", &[&percent(done)]),
+        Paused {
+            percent: Some(done),
+        } => trf("Update paused, {}", &[&percent(done)]),
+        _ => update_state(line).to_owned(),
+    }
+}
+
+/// [`update_words`] without its number, for a cover too narrow for both.
+fn update_state(line: console::UpdateLine) -> &'static str {
+    match line {
+        console::UpdateLine::Waiting { .. } => tr("Update waiting"),
+        console::UpdateLine::Updating { .. } => tr("Updating…"),
+        console::UpdateLine::Paused { .. } => tr("Update paused"),
+    }
 }
 
 /// A game's cover, `width` wide at 2:3, its title on one line under it. Pointed at it rises a
@@ -887,11 +940,7 @@ fn cover_slot(
     let caption = if captioned { POSTER_CAPTION } else { 0.0 };
     let (rect, _) = ui.allocate_exact_size(vec2(width, height + caption), Sense::hover());
     let response = ui.interact(rect, ui.scope_id().with(("slot", cover_id)), Sense::click());
-    let said = match badge {
-        Badge::Running => trf("{}, running", &[&name]),
-        Badge::NotInstalled => trf("{}, not installed", &[&name]),
-        Badge::None => name.to_owned(),
-    };
+    let said = badge.said(name);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
     if !ui.is_rect_visible(rect.expand(LIFT + 6.0)) {
         return response;
@@ -997,21 +1046,37 @@ fn cover_slot(
     match badge {
         Badge::None => {}
         Badge::Running => running_dot(&mut shapes, shown),
-        Badge::NotInstalled => {
-            glass::solid(
-                &mut shapes,
-                &ctx,
-                shown,
-                t::RADIUS_COVER,
-                Color32::from_black_alpha(92),
-            );
-            let words = ui.painter().layout_no_wrap(
-                tr("Not installed").to_owned(),
-                semibold(10.5),
-                Color32::WHITE,
-            );
+        Badge::NotInstalled | Badge::Update(_) => {
             let pill_h = 22.0;
-            let pill_w = (words.size().x + 14.0).min(shown.width() - 44.0);
+            let room = shown.width() - 44.0;
+            let set = |words: String| {
+                ui.painter()
+                    .layout_no_wrap(words, semibold(10.5), Color32::WHITE)
+            };
+            let words = if let Badge::Update(line) = badge {
+                let whole = set(update_words(line));
+                if whole.size().x + 14.0 <= room {
+                    whole
+                } else {
+                    let mut job = egui::text::LayoutJob::simple_singleline(
+                        update_state(line).to_owned(),
+                        semibold(10.5),
+                        Color32::WHITE,
+                    );
+                    job.wrap = egui::text::TextWrapping::truncate_at_width((room - 14.0).max(24.0));
+                    ui.painter().layout_job(job)
+                }
+            } else {
+                glass::solid(
+                    &mut shapes,
+                    &ctx,
+                    shown,
+                    t::RADIUS_COVER,
+                    Color32::from_black_alpha(92),
+                );
+                set(tr("Not installed").to_owned())
+            };
+            let pill_w = (words.size().x + 14.0).min(room);
             // Bottom-left corner stays clear of cover logotypes across the upper poster area and
             // balances horizontally with the circular store badge at bottom-right.
             let pill_y = shown.bottom() - 8.0 - pill_h;
@@ -1050,7 +1115,7 @@ fn cover_slot(
             let badge_pos = match badge {
                 // Keep clear of the bottom-right running status disc.
                 Badge::Running => pos2(shown.right() - 8.0 - badge_sz, shown.top() + 8.0),
-                Badge::None | Badge::NotInstalled => pos2(
+                Badge::None | Badge::NotInstalled | Badge::Update(_) => pos2(
                     shown.right() - 8.0 - badge_sz,
                     shown.bottom() - 8.0 - badge_sz,
                 ),
@@ -1302,11 +1367,7 @@ pub(super) fn list_row(
         ui.scope_id().with(("list-slot", cover_id)),
         Sense::click(),
     );
-    let said = match badge {
-        Badge::Running => trf("{}, running", &[&name]),
-        Badge::NotInstalled => trf("{}, not installed", &[&name]),
-        Badge::None => name.to_owned(),
-    };
+    let said = badge.said(name);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{said}, {line}"))
     });
@@ -1341,10 +1402,10 @@ pub(super) fn list_row(
         semibold(text::CARD_TITLE),
         *ON_SURFACE,
     );
-    let below = if badge == Badge::NotInstalled {
-        format!("{line} · {}", tr("Not installed"))
-    } else {
-        line.to_owned()
+    let below = match badge {
+        Badge::NotInstalled => format!("{line} · {}", tr("Not installed")),
+        Badge::Update(update) => format!("{line} · {}", update_words(update)),
+        Badge::None | Badge::Running => line.to_owned(),
     };
     card_line(
         &inside,

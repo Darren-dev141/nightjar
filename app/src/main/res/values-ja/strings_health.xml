@@ -73,4 +73,6 @@
     <string name="doctor_remedy_wifi_keepawake">Wi-Fiをスリープさせない（このストリーム）</string>
     <string name="doctor_undo_wifi_keepawake">「Wi-Fi をスリープさせない」を元に戻す</string>
     <string name="doctor_advice_wifi_keepawake">Wi-Fi の省電力機能によるフレームのまとめ送りが続く場合は、設定で「Wi-Fiをスリープさせない」を有効にしてください。</string>
+    <string name="doctor_advice_router_scan">約 %1$d 秒ごとに Wi-Fi が数回、それぞれ約 %2$d ms 途切れます。多くの場合、ルーターがほかのチャンネルを調べています。ルーターの設定で Wi-Fi チャンネルを固定すると、止まることがあります。</string>
+    <string name="doctor_advice_stop_scans">このデバイスでは: [設定] → [位置情報] → [位置情報サービス] で、Wi-Fi のスキャンと Bluetooth のスキャンをオフにします。</string>
 </resources>

@@ -121,6 +121,25 @@ fn a_launch_early_in_the_stream_is_not_bursts() {
 }
 
 #[test]
+fn a_router_that_leaves_its_channel_is_a_finding_while_it_does() {
+    let beat = Beat {
+        apart_ms: 225,
+        returns_ms: 5_000,
+        pause_ms: 28,
+    };
+    let mut health = StreamHealth::default();
+    for n in 1..=5 {
+        health.add(&Stats {
+            channel_scan: (n < 5).then_some(beat),
+            ..sample(n * 1000, 0.5)
+        });
+        let report = health.report(n * 1000);
+        assert_eq!(report.channel_scan, (n < 5).then_some(beat));
+        assert_eq!(report.findings.contains(&Finding::Periodic), n < 5);
+    }
+}
+
+#[test]
 fn one_run_of_late_seconds_is_not_bursts_unless_it_goes_on() {
     let late = |health: &mut StreamHealth, from: u64, to: u64, frames: u32| {
         for n in from..=to {

@@ -45,20 +45,33 @@ public class MeteredNoticeTest {
 
     @Test
     public void itIsToldOnceADayAndNamesTheCap() {
-        String told = MeteredNotice.take(app, config);
+        String told = MeteredNotice.take(app, config, true);
         assertTrue(told, told.contains(app.getString(R.string.title_mobile_bitrate)));
-        assertNull("not at the next start", MeteredNotice.take(app, config));
+        assertNull("not at the next start", MeteredNotice.take(app, config, true));
         toldAt(System.currentTimeMillis() - 2 * DateUtils.DAY_IN_MILLIS);
-        assertNotNull("another day", MeteredNotice.take(app, config));
+        assertNotNull("another day", MeteredNotice.take(app, config, true));
+    }
+
+    /** On by default, that switch hid the notice from everybody. */
+    @Test
+    public void hidingConnectionWarningsDoesNotHideIt() {
+        assertTrue("the default", config.disableWarnings);
+        assertNotNull(MeteredNotice.take(app, config, true));
+    }
+
+    @Test
+    public void homeNetworksAreNotToldOfAndDoNotCount() {
+        assertNull(MeteredNotice.take(app, config, false));
+        assertNotNull(MeteredNotice.take(app, config, true));
     }
 
     @Test
     public void theCapIsNotNamedWhereItIsSetOrDoesNotAct() {
         config.mobileBitrateLimit = 10_000;
-        assertEquals(app.getString(R.string.conn_metered), MeteredNotice.take(app, config));
+        assertEquals(app.getString(R.string.conn_metered), MeteredNotice.take(app, config, true));
         toldAt(0);
         config.mobileBitrateLimit = 0;
         config.layers.network = StreamLayers.Network.OTHER;
-        assertEquals("a metered cable", app.getString(R.string.conn_metered), MeteredNotice.take(app, config));
+        assertEquals("a metered cable", app.getString(R.string.conn_metered), MeteredNotice.take(app, config, true));
     }
 }

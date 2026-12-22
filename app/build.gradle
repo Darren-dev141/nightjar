@@ -620,7 +620,7 @@ android {
         unitTests.includeAndroidResources = true
         unitTests.all {
             // Robolectric resolves Android images itself, outside Gradle's repositories.
-            if (System.getenv('NIGHTJAR_CENTRAL_MIRROR') == '1') {
+            if (System.getenv('NIGHTJAR_CENTRAL_MIRROR') == '1' || System.getenv('NIGHTJAR_ROBOLECTRIC_MIRROR') == '1') {
                 systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
             }
             // -PunitTestForks=N for more 2 GB test JVMs; on CI's four cores four took 490 s, two 376 s.
@@ -773,6 +773,9 @@ android {
             resValue "string", "app_label", brandName
 
             minifyEnabled true
+            // Leaves out what Material and AppCompat bring for widgets this app doesn't have.
+            // Names looked up at run time are listed in src/main/res/raw/keep.xml.
+            shrinkResources true
             signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -795,6 +798,8 @@ android {
 
     packaging {
         jniLibs.useLegacyPackaging = true
+        // Metadata for kotlin-reflect and the coroutines debugger, which the app doesn't use
+        resources.excludes += ['kotlin/**', 'DebugProbesKt.bin', 'org/jcodec/testing/**']
     }
 }
 

@@ -37,6 +37,12 @@ pub const DV_81_FULL_RANGE: u8 = 0x40;
 /// Every offer flag this version defines; never a format, so `hdrFormat` refuses them.
 pub const OFFER_FLAGS: u8 = PYROWAVE_HLG | DV_81_FULL_RANGE;
 
+/// Never on the wire: beside the format a client's app hands its engine, the wish for HDR10+ in a
+/// packed 4:4:4 stream, and beside the format the engine reports back, that the ANNOUNCE asked for
+/// it ([`HDR10_PLUS_ANNOUNCE_ATTRIBUTE`](crate::packed444::HDR10_PLUS_ANNOUNCE_ATTRIBUTE)). A host
+/// that listed the bit in [`SERVERINFO_FIELD`] would be ignored, as any unknown one.
+pub const PACKED_HDR10_PLUS: u8 = 0x20;
+
 /// Serverinfo element: the formats the host can encode and its offer flags, decimal 0-255.
 pub const SERVERINFO_FIELD: &str = "HdrFormats";
 /// DESCRIBE attribute: the formats this stream can use.
@@ -88,6 +94,8 @@ mod tests {
         assert_eq!(PYROWAVE_HLG, 0x80);
         assert_eq!(DV_81_FULL_RANGE, 0x40);
         assert_eq!(OFFER_FLAGS & ALL, 0);
+        assert_eq!(PACKED_HDR10_PLUS & (ALL | OFFER_FLAGS), 0);
+        assert!(!single_bit(PACKED_HDR10_PLUS));
         assert!(!single_bit(DV_81_FULL_RANGE));
         assert!(!single_bit(DV_81_FULL_RANGE | DV_81));
         assert!(!single_bit(PYROWAVE_HLG));

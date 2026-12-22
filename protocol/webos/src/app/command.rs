@@ -320,6 +320,25 @@ impl<'a> App<'a> {
                 Running::Same => self.quit_app(host),
             },
             Command::CloseGame(host) => self.quit_app(host),
+            Command::UpdateGame { host, app } => {
+                let game = self
+                    .model
+                    .get(host)
+                    .and_then(|pc| pc.native.library.as_ref())
+                    .and_then(|library| library.games.iter().find(|game| game.app_id == app))
+                    .cloned();
+                if let Some((uuid, game)) = self.uuid_of(host).zip(game) {
+                    let store = game
+                        .store
+                        .as_ref()
+                        .map(|store| {
+                            nightjar_policy::console::store_name(&store.source, &store.name)
+                        })
+                        .unwrap_or_default();
+                    self.hosts
+                        .update_game(&uuid, game.install_id, store, game.title);
+                }
+            }
             Command::Pair(host) => {
                 if let Some(uuid) = self.uuid_of(host) {
                     let pin = nightjar_core::hosts::pairing::random_pin();

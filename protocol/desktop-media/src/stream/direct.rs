@@ -166,65 +166,6 @@ pub struct Tone {
     pub static_peak: Option<f32>,
 }
 
-/// Where the tone map's content peak came from.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PeakSource {
-    DolbyVision,
-    Hdr10Plus,
-    Measured,
-    Static,
-    Hlg,
-    None,
-}
-
-impl PeakSource {
-    fn describe(self) -> &'static str {
-        match self {
-            Self::DolbyVision => "the stream's Dolby Vision metadata",
-            Self::Hdr10Plus => "the stream's HDR10+ metadata",
-            Self::Measured => "the peak measured on the pictures",
-            Self::Static => "the stream's static HDR metadata",
-            Self::Hlg => "the display's peak (HLG)",
-            Self::None => "nothing (no tone mapping)",
-        }
-    }
-}
-
-/// The content peak in nits: Dolby Vision first, then HDR10+, then the measured peak (never
-/// above the static one), then the static peak.
-pub fn content_peak(
-    dolby_vision: Option<f32>,
-    hdr10_plus: Option<f32>,
-    measured: Option<f32>,
-    static_peak: Option<f32>,
-) -> (Option<f32>, PeakSource) {
-    let usable = |peak: Option<f32>| peak.filter(|p| p.is_finite() && *p > 0.0);
-    if let Some(peak) = usable(dolby_vision) {
-        return (Some(peak), PeakSource::DolbyVision);
-    }
-    if let Some(peak) = usable(hdr10_plus) {
-        return (Some(peak), PeakSource::Hdr10Plus);
-    }
-    if let Some(peak) = usable(measured) {
-        return (
-            Some(usable(static_peak).map_or(peak, |s| peak.min(s))),
-            PeakSource::Measured,
-        );
-    }
-    match usable(static_peak) {
-        Some(peak) => (Some(peak), PeakSource::Static),
-        None => (None, PeakSource::None),
-    }
-}
-
-/// SDL's "Chrome" tone map factors for content `peak` nits over `white_nits` on a display with
-/// `headroom` (SDL_render_d3d11.c), or None when the content fits.
-pub fn tonemap_factors(peak: f32, white_nits: f32, headroom: f32) -> Option<(f32, f32)> {
-    let input = peak / white_nits;
-    (input.is_finite() && headroom > 0.0 && input > headroom)
-        .then(|| (headroom / (input * input), 1.0 / headroom))
-}
-
 /// Nits of a PQ code value (SMPTE ST 2084).
 pub fn pq_nits(code: f64) -> f64 {
     let p = code.clamp(0.0, 1.0).powf(1.0 / 78.84375);
@@ -234,6 +175,7 @@ pub fn pq_nits(code: f64) -> f64 {
 pub use super::hlg::hlg_display;
 #[cfg(test)]
 pub use super::hlg::{HlgDisplay, hlg_nits};
+pub use super::tone_map::{PeakSource, content_peak, tonemap_factors};
 
 /// The peak in nits of a maxRGB histogram over PQ codes: the top of the bin under which all but
 /// `ABOVE_PEAK` of the samples lie. None for an empty histogram.
@@ -1178,41 +1120,6 @@ mod tests {
         assert!(
             !note_histogram_failure(&mut failures, &mut disabled),
             "reported once only"
-        );
-    }
-
-    #[test]
-    fn dolby_vision_wins_then_hdr10_plus_then_the_measured_peak_then_the_static_one() {
-        assert_eq!(
-            content_peak(Some(450.0), Some(600.0), Some(900.0), Some(1000.0)),
-            (Some(450.0), PeakSource::DolbyVision)
-        );
-        assert_eq!(
-            content_peak(None, Some(600.0), Some(900.0), Some(1000.0)),
-            (Some(600.0), PeakSource::Hdr10Plus)
-        );
-        assert_eq!(
-            content_peak(None, None, Some(900.0), Some(1000.0)),
-            (Some(900.0), PeakSource::Measured)
-        );
-        assert_eq!(
-            content_peak(None, None, Some(1500.0), Some(1000.0)),
-            (Some(1000.0), PeakSource::Measured),
-            "never above the static peak"
-        );
-        assert_eq!(
-            content_peak(None, Some(0.0), None, Some(1000.0)),
-            (Some(1000.0), PeakSource::Static),
-            "an empty HDR10+ peak is no peak"
-        );
-        assert_eq!(
-            content_peak(Some(f32::NAN), Some(600.0), None, None),
-            (Some(600.0), PeakSource::Hdr10Plus),
-            "nor an unreadable RPU peak"
-        );
-        assert_eq!(
-            content_peak(None, None, None, None),
-            (None, PeakSource::None)
         );
     }
 

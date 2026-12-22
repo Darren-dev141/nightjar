@@ -118,7 +118,8 @@ public final class HostCapabilities {
         PRIVACY_CURTAIN(0),
         MONITOR_SWITCH(0),
         DVR_DOWNLOAD(0),
-        WORKSTATION_AGENT(0);
+        WORKSTATION_AGENT(0),
+        GAME_UPDATES(0);
 
         @StringRes public final int label;
 

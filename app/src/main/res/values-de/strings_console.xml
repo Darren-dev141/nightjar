@@ -70,4 +70,13 @@
     <string name="console_pc_off_body">Prüfe, ob der PC wach und verbunden ist und die Streaming-App läuft.</string>
     <string name="console_pc_off_title">PC nicht erreichbar</string>
     <string name="console_host_cached_games">Gespeicherte Spiele: %1$d</string>
+    <string name="game_update_waiting">Update steht aus</string>
+    <string name="game_update_waiting_size">Update steht aus, %1$s</string>
+    <string name="game_update_running_percent">Wird aktualisiert, %1$d %%</string>
+    <string name="game_update_running">Wird aktualisiert…</string>
+    <string name="game_update_paused">Update pausiert</string>
+    <string name="game_update_paused_percent">Update pausiert, %1$d %%</string>
+    <string name="game_update_now">Jetzt aktualisieren</string>
+    <string name="game_update_asked">%1$s soll jetzt %2$s aktualisieren</string>
+    <string name="game_update_failed">%1$s konnte nicht aktualisiert werden</string>
 </resources>

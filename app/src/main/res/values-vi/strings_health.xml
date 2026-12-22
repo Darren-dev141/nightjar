@@ -73,4 +73,6 @@
     <string name="doctor_remedy_wifi_keepawake">Giữ Wi-Fi hoạt động (stream này)</string>
     <string name="doctor_undo_wifi_keepawake">Hoàn tác “Giữ Wi-Fi hoạt động”</string>
     <string name="doctor_advice_wifi_keepawake">Hãy bật “Giữ Wi-Fi hoạt động” trong Cài đặt nếu chế độ tiết kiệm điện của Wi-Fi vẫn gom khung hình lại.</string>
+    <string name="doctor_advice_router_scan">Cứ khoảng %1$d giây, Wi-Fi lại ngắt vài lần, mỗi lần khoảng %2$d ms. Thường là bộ định tuyến đang dò các kênh khác. Đặt kênh Wi-Fi cố định trong cài đặt của nó có thể khắc phục việc này.</string>
+    <string name="doctor_advice_stop_scans">Trên thiết bị này: trong Cài đặt → Vị trí → Dịch vụ vị trí, tắt Quét tìm Wi-Fi và Quét tìm Bluetooth.</string>
 </resources>

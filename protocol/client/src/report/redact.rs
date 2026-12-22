@@ -47,10 +47,15 @@ const MAIL_WORD: &str = r"A-Za-z0-9_\x{80}-\x{10FFFF}";
 /// runs such as the chroma format `4:4:4` or a time `00:01:23` are no address and stay readable.
 const IPV6_OR_MAC: &str = r"(?:[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){0,6}::[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){0,6}|(?:[0-9a-fA-F]{1,4}:){4,7}[0-9a-fA-F]{1,4})(?:%[A-Za-z0-9_]+)?";
 
-/// In order: URLs, e-mail addresses, IPv4, IPv6 and MAC addresses (colons, then dashes), UUIDs,
+/// In order: keys and certificates in PEM, whole or cut off, URLs, e-mail addresses, IPv4, IPv6
+/// and MAC addresses (colons, then dashes), UUIDs,
 /// long hex, keys and other long tokens, Android paths. Each with the mark that replaces it.
 static SENSITIVE: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     [
+        (
+            r"(?s)-----BEGIN [A-Z0-9 ]+-----.*?(?:-----END [A-Z0-9 ]+-----|\z)".into(),
+            "[data]",
+        ),
         (format!("[a-zA-Z][a-zA-Z0-9+.-]*://{NOT_SPACE}+"), "[url]"),
         (
             format!(r"[{MAIL_WORD}.+-]+@[{MAIL_WORD}-]+(?:\.[{MAIL_WORD}-]+)+"),

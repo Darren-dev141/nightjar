@@ -295,12 +295,17 @@ impl Stamper {
 /// Longest line held back for redaction; a longer one is redacted and written in parts.
 const OPEN_LINE_LIMIT: usize = 64 * 1024;
 
+/// How many lines after a PEM block's first can still belong to it: more than the longest key has.
+const PEM_LINES: usize = 128;
+
 /// Redacts the log a whole line at a time (`nightjar_core::report::redact::scrub`, the rules of
 /// the Android app's problem reports: the PCs' names and addresses, IDs, keys and PINs): a line
-/// is held back until its end arrives.
+/// is held back until its end arrives. A PEM block over several lines is hidden to its end.
 #[derive(Default)]
 pub struct Redactor {
     open: Vec<u8>,
+    /// Lines that can still belong to a PEM block that began and did not end.
+    pem_lines: usize,
 }
 
 impl Redactor {
@@ -312,7 +317,7 @@ impl Redactor {
         if let Some(last) = chunk.iter().rposition(|&b| b == b'\n') {
             let lines: Vec<u8> = self.open.drain(..held + last + 1).collect();
             for line in lines.split_inclusive(|&b| b == b'\n') {
-                redact_line(line, out);
+                self.line(line, out);
             }
         }
         while self.open.len() > OPEN_LINE_LIMIT {
@@ -324,7 +329,29 @@ impl Redactor {
     /// Append what is held back, redacted, to `out`.
     pub fn release(&mut self, out: &mut Vec<u8>) {
         let open = std::mem::take(&mut self.open);
-        redact_line(&open, out);
+        self.line(&open, out);
+    }
+
+    /// Append one line, redacted. Inside a PEM block a line of nothing but Base64 is part of it;
+    /// other threads' lines between them are written as usual.
+    fn line(&mut self, line: &[u8], out: &mut Vec<u8>) {
+        let text = line.trim_ascii();
+        let last = |mark: &[u8]| text.windows(mark.len()).rposition(|w| w == mark);
+        let (begin, end) = (last(b"-----BEGIN "), last(b"-----END "));
+        if begin.is_some() || end.is_some() {
+            self.pem_lines = if begin > end { PEM_LINES } else { 0 };
+        } else if self.pem_lines > 0 {
+            self.pem_lines -= 1;
+            let base64 = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
+            if !text.is_empty() && text.iter().all(base64) {
+                out.extend_from_slice(b"[data]");
+                if line.ends_with(b"\n") {
+                    out.push(b'\n');
+                }
+                return;
+            }
+        }
+        redact_line(line, out);
     }
 
     pub fn holds_text(&self) -> bool {

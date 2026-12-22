@@ -371,6 +371,26 @@ impl<'a> App<'a> {
                 }
                 self.dirty = true;
             }
+            Event::GameUpdate {
+                uuid,
+                store,
+                title,
+                result,
+            } => {
+                match result {
+                    Ok(true) => {
+                        self.toast(nightjar_desktop_ui::console::update_asked(&store, &title));
+                    }
+                    // Up to date or updating by now: the line on the page says so.
+                    Ok(false) => {}
+                    Err(e) => self.launcher.notify(tr("Could not update the game"), e),
+                }
+                // The library says what the store does: read it at the next turn.
+                if let Some(host) = self.id_of(&uuid).and_then(|id| self.model.get_mut(id)) {
+                    host.native.full_at = None;
+                }
+                self.dirty = true;
+            }
             Event::RefreshHost { uuid } => {
                 if let Some(id) = self.id_of(&uuid) {
                     self.hosts.refresh(&uuid);

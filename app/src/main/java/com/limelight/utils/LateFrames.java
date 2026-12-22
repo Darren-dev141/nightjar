@@ -20,8 +20,19 @@ package com.limelight.utils;
  * that much newer arrives, or at a tick that much later, as when the picture stops. A late frame
  * counts in the tick it is judged in. Fed by the decoder and control threads, read by the health
  * sample.
+ * <p>
+ * Every late frame also goes to {@link Stalls}, which looks for a router that keeps leaving its channel.
  */
-public final class LateFrames {
+public final class LateFrames implements AutoCloseable {
+    /** What looks for a beat in the stalls ({@link ChannelScan}). */
+    public interface Stalls extends AutoCloseable {
+        /** A frame came {@code lateUs} later than the PC's own times explain; it was due at {@code dueUs}. */
+        void stall(long dueUs, long lateUs);
+        /** Once a second. The beat, null while there is none. */
+        ChannelScan.Beat tick(long nowUs);
+        @Override void close();
+    }
+
     /** Timestamp steps longer than this start over (a new stream or a long pause). */
     private static final long MAX_HOST_STEP_US = 1_000_000;
     /** How long a frame waits for its timing report, on the arrivals' clock. */
@@ -57,6 +68,18 @@ public final class LateFrames {
     /** The host sends timing reports: frames wait for theirs. */
     private boolean reports;
     private int count;
+
+    private final Stalls stalls;
+    private volatile ChannelScan.Beat channelScan;
+
+    /** Counts late frames only. */
+    public LateFrames() {
+        this(null);
+    }
+
+    public LateFrames(Stalls stalls) {
+        this.stalls = stalls;
+    }
 
     /**
      * How late a frame must be to count: three quarters of a frame interval, at least 8 ms. At that
@@ -162,8 +185,10 @@ public final class LateFrames {
                 } else {
                     hostStepUs = 0;
                 }
-                if (receiveUs - lastReceiveUs - hostUs - hostStepUs >= thresholdUs(fps)) {
+                long lateUs = receiveUs - lastReceiveUs - hostUs - hostStepUs;
+                if (lateUs >= thresholdUs(fps)) {
                     count++;
+                    if (stalls != null) stalls.stall(receiveUs - lateUs, lateUs);
                 }
             }
         }
@@ -185,10 +210,24 @@ public final class LateFrames {
      * arrivals' clock (-1 for none), first judges the frames that waited {@link #REPORT_WAIT_US} for a
      * report.
      */
-    public synchronized int tick(long nowUs) {
-        settle(nowUs);
-        int late = count;
-        count = 0;
+    public int tick(long nowUs) {
+        int late;
+        synchronized (this) {
+            settle(nowUs);
+            late = count;
+            count = 0;
+        }
+        // Outside the lock: once a minute this looks at the whole minute, and frames keep arriving.
+        if (stalls != null && nowUs >= 0) channelScan = stalls.tick(nowUs);
         return late;
+    }
+
+    /** The beat of a router that keeps leaving its channel, as of the last {@link #tick(long)}; null without one. */
+    public ChannelScan.Beat channelScan() {
+        return channelScan;
+    }
+
+    @Override public void close() {
+        if (stalls != null) stalls.close();
     }
 }

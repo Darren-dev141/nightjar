@@ -95,6 +95,16 @@ public class ClientBackupTest {
         assertArrayEquals(secret, decrypted);
     }
 
+    /** The desktop's {@code nightjar_core::backup} opens and writes the same text. */
+    @Test
+    public void cryptoOpensTheEnvelopeTheDesktopWrites() throws Exception {
+        String envelope = "{\"format\":\"nightjar-backup-v1\",\"version\":1,\"kdf\":\"PBKDF2-HMAC-SHA256\",\"iterations\":10000,\"cipher\":\"AES-256-GCM\""
+                + ",\"salt\":\"AAECAwQFBgcICQoLDA0ODw==\",\"iv\":\"ZGVmZ2hpamtsbW5v\""
+                + ",\"ciphertext\":\"1HknOsYar5Q4eN3HZnQFrktrpATW8WUSC+d5cfGFk7ut7CUPWInqDT/laarkAPzLdQ==\"}";
+        assertEquals("{\"schemaVersion\":1,\"sections\":{}}",
+                new String(BackupCrypto.decrypt(envelope, "K\u00e4se 7".toCharArray()), StandardCharsets.UTF_8));
+    }
+
     @Test
     public void cryptoRejectsWrongPasswordAndTamperedEnvelope() throws Exception {
         byte[] payload = "sensitive-client-state".getBytes(StandardCharsets.UTF_8);
