@@ -56,7 +56,15 @@ public final class ThermalMonitor {
     }
 
     static boolean throttles(float headroom, int status) {
-        return status >= PowerManager.THERMAL_STATUS_SEVERE || headroom >= 1f;
+        return status >= PowerManager.THERMAL_STATUS_SEVERE || headroom >= 1f && believable(headroom, status);
+    }
+
+    /**
+     * Whether the headroom and the status can both be true. 1.0 is where severe throttling begins, so a device that reports no
+     * heat at all at that point has no limits behind its headroom: a TCL TV gives over 1.0 all day, at 67 °C and with no limit named.
+     */
+    private static boolean believable(float headroom, int status) {
+        return headroom < 1f || status > PowerManager.THERMAL_STATUS_NONE;
     }
 
     /** Last forecast headroom, or NaN when the phone does not report one. */
@@ -75,7 +83,7 @@ public final class ThermalMonitor {
     static int levelFor(float headroom, int status) {
         int fromStatus = status >= PowerManager.THERMAL_STATUS_SEVERE ? HOT :
                 status >= PowerManager.THERMAL_STATUS_MODERATE ? WARM : NORMAL;
-        int fromHeadroom = !(headroom >= 0) ? NORMAL : headroom >= HOT_HEADROOM ? HOT :
+        int fromHeadroom = !(headroom >= 0) || !believable(headroom, status) ? NORMAL : headroom >= HOT_HEADROOM ? HOT :
                 headroom >= WARM_HEADROOM ? WARM : NORMAL;
         return Math.max(fromStatus, fromHeadroom);
     }
