@@ -197,13 +197,22 @@ impl Streaming {
         {
             return;
         }
-        if ticks <= 0 || !shows_rate(ticks as u32, mode.fps_millihz) {
-            self.fps_evidence = 0;
-            return;
-        }
-        self.fps_evidence += 1;
-        if self.fps_evidence < FPS_EVIDENCE_FRAMES {
-            return;
+        // The mode the stream runs at already, as automatic quality asks for when it is turned on:
+        // there is nothing to wait for, and a still desktop or a slow game on VRR sends fewer
+        // pictures than the rate, which would read as a refusal.
+        let unchanged = self
+            .mode_before
+            .as_ref()
+            .is_some_and(|before| before.runs_at(mode.fps_millihz));
+        if !unchanged {
+            if ticks <= 0 || !shows_rate(ticks as u32, mode.fps_millihz) {
+                self.fps_evidence = 0;
+                return;
+            }
+            self.fps_evidence += 1;
+            if self.fps_evidence < FPS_EVIDENCE_FRAMES {
+                return;
+            }
         }
         self.fps_evidence = 0;
         self.stream_sizes.applied();
