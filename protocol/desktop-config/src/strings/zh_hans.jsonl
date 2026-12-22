@@ -3223,7 +3223,6 @@
 ["Spatial sound: your PC does it", "空间音频：由你的电脑处理"]
 ["Spatial sound: not on this output", "空间音频：此输出不支持"]
 ["Spatial sound: from the next stream", "空间音频：从下次串流起"]
-["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "平衡为默认选项，让每帧画面都有自己的一次刷新，动态更均匀，画面最多晚半次屏幕刷新显示（60 Hz 时约 8 ms，120 Hz 时约 4 ms）。最低延迟在关闭 V-Sync 时立即显示画面，开启 V-Sync 时在下次刷新显示。最流畅会按顺序排队显示画面，以额外延迟换取更平稳的动态效果。"]
 ["Offline · Looking over the internet…", "离线 · 正在通过互联网查找…"]
 ["This device isn’t on this PC’s network, so Nightjar is looking for the PC over the internet. This can take a minute or two.", "此设备不在这台电脑的网络中，因此 Nightjar 正在通过互联网查找这台电脑。这可能需要一两分钟。"]
 ["Looking for the PC…", "正在查找电脑…"]

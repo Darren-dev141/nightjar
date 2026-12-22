@@ -17,6 +17,7 @@ use super::menu_extras::audio_write;
 use super::output_watch::{self, OutputWatch};
 use super::pipeline::Notice;
 use crate::config::Settings;
+use crate::strings::en;
 
 /// How long outputs may come and go before the system is asked: it lists several at once, and
 /// moves the sound a moment later.
@@ -229,6 +230,18 @@ impl Live {
     }
 }
 
+/// What the player reads, in English; empty with the setting off.
+fn text(state: State) -> &'static str {
+    match state {
+        State::Off => "",
+        State::Device => en("Spatial sound: this device does it"),
+        State::DeviceHeadTracking => en("Spatial sound: this device does it, with head tracking"),
+        State::Pc => en("Spatial sound: your PC does it"),
+        State::NotHere => en("Spatial sound: not on this output"),
+        State::NextStream => en("Spatial sound: from the next stream"),
+    }
+}
+
 /// The PC's headphone surround in its answer: whether it is on, where it can be switched.
 fn switchable(audio: &Audio) -> Option<bool> {
     let setting = audio.settings.iter().find(|s| s.id == HEADPHONE_SURROUND)?;
@@ -334,15 +347,13 @@ impl Streaming {
         self.needs_redraw = true;
     }
 
-    /// The stream menu's line; empty with the setting off.
+    /// The stream menu's line, for `tr`; empty with the setting off.
     pub fn spatial_sound_text(&self) -> &'static str {
-        self.spatial_sound
-            .state(
-                &self.facts.spatial_sound,
-                self.shared.sound_placed.load(Ordering::Acquire),
-                self.host_audio.headphone_surround(),
-            )
-            .text()
+        text(self.spatial_sound.state(
+            &self.facts.spatial_sound,
+            self.shared.sound_placed.load(Ordering::Acquire),
+            self.host_audio.headphone_surround(),
+        ))
     }
 
     /// This device was asked to place the sound, so the PC's headphone surround isn't offered.
@@ -528,6 +539,13 @@ mod tests {
         );
         let off = Start::default().plays(2);
         assert_eq!(Live::new(&off, 0, now).state(&off, false, None), State::Off);
+    }
+
+    #[test]
+    fn every_state_but_off_says_something() {
+        for state in State::ALL {
+            assert_eq!(text(state).is_empty(), state == State::Off);
+        }
     }
 
     #[test]

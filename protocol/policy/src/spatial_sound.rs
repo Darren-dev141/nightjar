@@ -157,18 +157,6 @@ impl State {
     pub fn code(self) -> i32 {
         self as i32
     }
-
-    /// The English text; empty with the setting off.
-    pub fn text(self) -> &'static str {
-        match self {
-            Self::Off => "",
-            Self::Device => "Spatial sound: this device does it",
-            Self::DeviceHeadTracking => "Spatial sound: this device does it, with head tracking",
-            Self::Pc => "Spatial sound: your PC does it",
-            Self::NotHere => "Spatial sound: not on this output",
-            Self::NextStream => "Spatial sound: from the next stream",
-        }
-    }
 }
 
 /// The state of a stream that plays `channels`, with the output and the PC's headphone surround
@@ -425,10 +413,9 @@ mod tests {
     }
 
     #[test]
-    fn a_state_keeps_its_number_and_says_something() {
+    fn a_state_keeps_its_number() {
         for (code, state) in State::ALL.into_iter().enumerate() {
             assert_eq!(state.code(), code as i32);
-            assert_eq!(state.text().is_empty(), state == State::Off);
         }
     }
 }

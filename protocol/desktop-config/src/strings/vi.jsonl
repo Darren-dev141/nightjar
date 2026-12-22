@@ -3223,7 +3223,6 @@
 ["Spatial sound: your PC does it", "Âm thanh không gian: PC của bạn đang xử lý"]
 ["Spatial sound: not on this output", "Âm thanh không gian: không dùng được với đầu ra này"]
 ["Spatial sound: from the next stream", "Âm thanh không gian: từ lần stream sau"]
-["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Cân bằng, tùy chọn mặc định, cho mỗi khung hình một lần làm tươi riêng để chuyển động đều hơn, muộn hơn tối đa nửa nhịp làm tươi màn hình (khoảng 8 ms ở 60 Hz, 4 ms ở 120 Hz). Độ trễ thấp nhất hiển thị khung hình ngay lập tức khi tắt V-Sync, hoặc ở nhịp làm tươi kế tiếp khi bật V-Sync. Mượt nhất xếp hàng khung hình theo thứ tự để chuyển động đều hơn với độ trễ cao hơn."]
 ["Offline · Looking over the internet…", "Ngoại tuyến · Đang tìm qua internet…"]
 ["This device isn’t on this PC’s network, so Nightjar is looking for the PC over the internet. This can take a minute or two.", "Thiết bị này không ở trong mạng của PC này nên Nightjar đang tìm PC qua internet. Việc này có thể mất một hoặc hai phút."]
 ["Looking for the PC…", "Đang tìm PC…"]

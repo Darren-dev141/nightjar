@@ -3223,7 +3223,6 @@
 ["Spatial sound: your PC does it", "Raumklang: Das macht dein PC"]
 ["Spatial sound: not on this output", "Raumklang: auf dieser Ausgabe nicht möglich"]
 ["Spatial sound: from the next stream", "Raumklang: ab dem nächsten Stream"]
-["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Ausgewogen, der Standard, gibt jedem Bild einen eigenen Refresh für gleichmäßigere Bewegung, bis zu einen halben Bildschirm-Refresh später (etwa 8 ms bei 60 Hz, 4 ms bei 120 Hz). Niedrigste Latenz zeigt Bilder bei deaktiviertem V-Sync sofort oder sonst beim nächsten Refresh. Am gleichmäßigsten reiht Bilder der Reihe nach für ruhigere Bewegung bei zusätzlicher Verzögerung ein."]
 ["Offline · Looking over the internet…", "Offline · Wird über das Internet gesucht…"]
 ["This device isn’t on this PC’s network, so Nightjar is looking for the PC over the internet. This can take a minute or two.", "Dieses Gerät ist nicht im Netzwerk dieses PCs. Nightjar sucht den PC deshalb über das Internet. Das kann ein bis zwei Minuten dauern."]
 ["Looking for the PC…", "PC wird gesucht…"]

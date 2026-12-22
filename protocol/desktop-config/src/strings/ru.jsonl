@@ -3223,7 +3223,6 @@
 ["Spatial sound: your PC does it", "Пространственный звук: это делает ваш ПК"]
 ["Spatial sound: not on this output", "Пространственный звук: не на этом выходе"]
 ["Spatial sound: from the next stream", "Пространственный звук: со следующей трансляции"]
-["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Сбалансированно (по умолчанию) даёт каждому кадру собственное обновление экрана: движение ровнее, но кадр появляется позже, до половины обновления экрана (около 8 мс при 60 Гц, 4 мс при 120 Гц). Минимальная задержка показывает кадры сразу при выключенном V-Sync или на следующем обновлении при включённом. Максимально плавно выстраивает кадры по порядку для ровного движения с дополнительной задержкой."]
 ["Offline · Looking over the internet…", "Не в сети · Поиск через интернет…"]
 ["This device isn’t on this PC’s network, so Nightjar is looking for the PC over the internet. This can take a minute or two.", "Это устройство не в сети этого ПК, поэтому Nightjar ищет ПК через интернет. Это может занять одну-две минуты."]
 ["Looking for the PC…", "Поиск ПК…"]

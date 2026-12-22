@@ -75,7 +75,7 @@ const SENTENCES: &[&str] = &[
     "nightjar: no audio output ({})",
     "nightjar: audio output devices changed; reopening playback stream",
     "nightjar: audio: no output with a 5 ms period ({}); trying 10 ms",
-    "nightjar: audio: 7.1.4 through WASAPI ({} Hz -> {} Hz), {} frames a period",
+    "nightjar: audio: {} channels through WASAPI ({} Hz -> {} Hz), {} frames a period",
     "nightjar: audio: PCM passthrough, {channels} channels, {pcm_bits}-bit, {} ms packets",
     "nightjar: audio: holding sound for packets up to {reserve_ms:.1} ms late ({queued_ms:.1} ms queued, so far {concealed} concealed, {skipped} left out)",
 ];
