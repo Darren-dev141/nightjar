@@ -1318,22 +1318,28 @@ fn the_question_about_balanced_waits_until_the_answer_changes_something() {
     }
 }
 
-/// Enter (a controller's A) takes the focused Use Balanced; Escape (B) keeps Lowest latency.
+/// Enter (a controller's A) takes the focused Keep, as Escape (B) does; Use Balanced is a step away.
 #[test]
 fn the_question_about_balanced_is_answered_without_a_pointer() {
     use crate::config::FramePacing;
-    for (key, pacing) in [
-        (Key::Enter, FramePacing::Balanced),
-        (Key::Escape, FramePacing::Latency),
+    for (keys, pacing) in [
+        (&[Key::Enter][..], FramePacing::Latency),
+        (&[Key::Escape], FramePacing::Latency),
+        (&[Key::ArrowRight, Key::Enter], FramePacing::Balanced),
     ] {
         let mut f = asked_about_balanced();
-        let commands = f.press(key);
+        let (key, steps) = keys.split_last().expect("a key");
+        for step in steps {
+            let _ = f.press(*step);
+            f.settle();
+        }
+        let commands = f.press(*key);
         f.settle();
         assert!(
             commands.iter().any(|c| matches!(c, Command::SaveSettings)),
-            "{key:?} is saved"
+            "{keys:?} is saved"
         );
-        assert_eq!(f.l.settings.frame_pacing, pacing, "{key:?}");
+        assert_eq!(f.l.settings.frame_pacing, pacing, "{keys:?}");
         assert!(!f.l.settings.balanced_pacing_notice && !f.l.ask_balanced_pacing());
     }
 }

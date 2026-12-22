@@ -319,7 +319,8 @@ impl Default for FramePacing {
 }
 
 impl FramePacing {
-    /// What a new install starts with: Balanced on Windows, where it is more even for about 2 ms.
+    /// What a new install starts with: Balanced on Windows, where it is more even for up to
+    /// half a refresh of delay.
     /// Lowest latency elsewhere: on Wayland and with Vulkan its queue is the more even of the two.
     pub const STANDARD: Self = if cfg!(windows) {
         Self::Balanced
