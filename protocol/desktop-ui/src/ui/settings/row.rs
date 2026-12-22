@@ -166,7 +166,14 @@ pub(super) fn settings_row(
         };
         let response = words_and_control(ui, &sharing, words, control);
         let margin = vec2(18.0, 10.0);
-        let focused = focus_in_row(ui, ui.min_rect().expand2(margin));
+        let lines = ui.min_rect().expand2(margin);
+        let focused = focus_in_row(ui, lines);
+        // The page went to the control before the row grew by its hint, which took the control along: now
+        // the row stands whole.
+        let grew_id = Id::unique(("settings-hint-grew", label, scoped));
+        if ui.data_mut(|d| d.remove_temp::<bool>(grew_id)).is_some() && focused {
+            crate::gui::scroll_into_view(ui, lines, frame::page_top(ui.ctx()));
+        }
         if let Some(slot) = card.borrow_mut().as_mut() {
             details(ui, label, slot);
         }
@@ -174,7 +181,12 @@ pub(super) fn settings_row(
         let row = ui.min_rect().expand2(margin);
         let now = focused || (wide && ui.rect_contains_pointer(row));
         if now != open {
-            ui.data_mut(|d| d.insert_temp(open_id, now));
+            ui.data_mut(|d| {
+                d.insert_temp(open_id, now);
+                if focused && !shows {
+                    d.insert_temp(grew_id, true);
+                }
+            });
             ui.ctx().request_repaint();
         }
         out = Some(response);
