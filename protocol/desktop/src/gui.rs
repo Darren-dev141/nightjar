@@ -392,7 +392,9 @@ impl Gui {
         ui_zoom: u32,
         control_center_scale: u32,
     ) -> f32 {
-        let zoom = if (menu_visible && control_center_scale != 0) || ui_zoom != 0 {
+        let zoom = if (menu_visible && control_center_scale != 0)
+            || !nightjar_desktop_ui::ui::viewport_scale::follows_screen(ui_zoom)
+        {
             nightjar_desktop_ui::ui::viewport_scale::overlay_zoom_percent(
                 menu_visible,
                 ui_zoom,
@@ -421,7 +423,7 @@ impl Gui {
 
     pub fn new() -> Self {
         let ctx = egui::Context::default();
-        // The UI zoom is ours (85-250 % steps, saved in the settings); egui's own Ctrl+=/-/0 would
+        // The UI zoom is ours (85-400 % steps, saved in the settings); egui's own Ctrl+=/-/0 would
         // zoom outside those steps and never be saved.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         Self {

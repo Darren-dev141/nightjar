@@ -384,18 +384,17 @@ const PAIR_LINK_DELAY: f64 = 1.0;
 pub(crate) const SETTINGS_W: f32 = 1300.0;
 
 /// The monitor's height in egui points, with the OS scale divided out (`gui::Gui` fills
-/// `monitor_size` from the window's display). Where the platform reports none, the window's own
-/// screen rect stands in; with neither, Auto stays at 100 %.
-fn auto_zoom_now(ctx: &egui::Context) -> u32 {
-    let (height, os_scale) = ctx.input(|i| {
+/// `monitor_size` from the window's display), and that scale. Where the platform reports none, the
+/// window's own screen rect stands in; with neither, Auto stays at 100 %.
+pub(in crate::ui) fn monitor_height(ctx: &egui::Context) -> (Option<f32>, f32) {
+    ctx.input(|i| {
         let viewport = i.viewport();
         let height = viewport
             .monitor_size
             .or_else(|| viewport.outer_rect.map(|rect| rect.size()))
             .map(|size| size.y);
         (height, viewport.native_pixels_per_point.unwrap_or(1.0))
-    });
-    viewport_scale::auto_percent(height, os_scale)
+    })
 }
 
 impl Launcher {

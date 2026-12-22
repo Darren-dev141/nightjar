@@ -478,6 +478,36 @@ fn a_pcs_options_in_a_short_window_stay_below_the_top_bar() {
 fn at_150_percent_in_german_every_settings_page_fits_the_width() {
     let mut f = Frames::new(record("PC", true, false), Reach::Online);
     fit_150(&mut f);
+    every_settings_page_fits(f);
+}
+
+/// nightjar#442: a 65" 4K TV on a PC. Auto is 200 % there and 250 % was the end; the sizes above it
+/// fit every page as well, and a 1080p screen is not offered them.
+#[test]
+fn a_4k_tv_is_offered_300_and_400_percent_and_every_page_fits() {
+    for (steps, percent) in [(2, 300), (3, 400)] {
+        let mut f = Frames::new(record("PC", true, false), Reach::Online);
+        f.l.settings.language = crate::config::Language::German;
+        f.monitor = Some(vec2(3840.0, 2160.0));
+        f.settle();
+        assert_eq!(f.ctx.zoom_factor(), 2.0, "Auto");
+        for _ in 0..steps {
+            f.press_with(Key::Equals, egui::Modifiers::COMMAND);
+        }
+        assert_eq!(f.l.settings.ui_zoom, percent);
+        f.size = vec2(3840.0, 2160.0) / (percent as f32 / 100.0);
+        f.settle();
+        assert_eq!(f.ctx.zoom_factor(), percent as f32 / 100.0);
+        every_settings_page_fits(f);
+    }
+    let mut f = Frames::new(record("PC", true, false), Reach::Online);
+    f.monitor = Some(vec2(1920.0, 1080.0));
+    f.l.settings.ui_zoom = 250;
+    f.press_with(Key::Equals, egui::Modifiers::COMMAND);
+    assert_eq!(f.l.settings.ui_zoom, 250, "the top step on 1080p");
+}
+
+fn every_settings_page_fits(mut f: Frames) {
     // With the controller row in the shortcut's editor.
     f.l.pad_shortcuts = Some(Default::default());
     // Every row of every section.

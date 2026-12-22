@@ -25,6 +25,24 @@ pub fn tv_percent() -> u32 {
         .unwrap_or(150)
 }
 
+/// Up to this size every screen is offered each step, whatever is left of it. Auto ends here too.
+const ANY_SCREEN: u32 = 250;
+/// The height in points a larger step must leave: that of a 1280x720 window at 150 %, the smallest
+/// the layout tests hold every page to. 4K at 400 % leaves 540, a TV's 1080-line plane at 300 % only 360.
+const LARGE_STEP_MIN_HEIGHT: f32 = 480.0;
+
+/// Whether the Interface size setting offers `step` on a monitor `height_points` tall (nightjar#442):
+/// the steps over [`ANY_SCREEN`] only where the pages still fit, never on a screen of unknown size.
+pub fn offers(step: u32, height_points: Option<f32>) -> bool {
+    step <= ANY_SCREEN
+        || height_points.is_some_and(|h| h * 100.0 >= step as f32 * LARGE_STEP_MIN_HEIGHT)
+}
+
+/// Whether the size on the screen depends on the screen: Auto, and a step not every screen is offered.
+pub fn follows_screen(ui_zoom: u32) -> bool {
+    ui_zoom == 0 || crate::config::nearest_zoom(ui_zoom) > ANY_SCREEN
+}
+
 /// Auto's size in percent for a monitor `height_points` tall (the OS scale divided out) at the
 /// OS scale `os_scale`. A system that already scales its screen keeps 100 %, and so does a screen
 /// whose size is not known. An Apple TV is a TV at couch distance whatever its scale: the TV size.
@@ -47,22 +65,21 @@ pub fn auto_percent(height_points: Option<f32>, os_scale: f32) -> u32 {
         user_scale_pct: 100,
         tv_compact: false,
     };
-    let largest = crate::config::UI_ZOOM_STEPS
-        .iter()
-        .copied()
-        .max()
-        .unwrap_or(250);
-    // Never past the largest size the setting offers, as before.
-    ((scale(&viewport).ui * 100.0).round() as u32).min(largest)
+    ((scale(&viewport).ui * 100.0).round() as u32).min(ANY_SCREEN)
 }
 
 /// The launcher's zoom in percent for the Interface size setting `ui_zoom` (0 is Auto): Auto
-/// follows the screen, any other size is that step exactly.
+/// follows the screen, any other size is that step exactly. A step this screen is not offered, chosen
+/// for a TV the device is no longer docked to, shows as the largest one it is; the setting stays.
 pub fn zoom_percent(ui_zoom: u32, height_points: Option<f32>, os_scale: f32) -> u32 {
     if ui_zoom == 0 {
         auto_percent(height_points, os_scale)
     } else {
-        crate::config::nearest_zoom(ui_zoom)
+        let chosen = crate::config::nearest_zoom(ui_zoom);
+        crate::config::UI_ZOOM_STEPS
+            .into_iter()
+            .rfind(|step| *step <= chosen && offers(*step, height_points))
+            .unwrap_or(chosen)
     }
 }
 
@@ -125,15 +142,18 @@ mod tests {
         assert_eq!(
             zoom_percent(0, Some(4320.0), 1.0),
             250,
-            "8K: the largest size the setting has"
+            "8K: Auto's largest size"
         );
     }
 
     #[test]
     fn a_size_the_user_chose_is_exact() {
-        // The setting's steps are 85, 100, 115, 130, 150, 200 and 250 %; each applies as it is.
+        // Each step applies as it is on 4K; 85 to 250 % do on every screen.
         for step in crate::config::UI_ZOOM_STEPS {
-            assert_eq!(zoom_percent(step, Some(1080.0), 1.0), step);
+            if step <= 250 {
+                assert_eq!(zoom_percent(step, Some(1080.0), 1.0), step);
+                assert_eq!(zoom_percent(step, None, 1.0), step);
+            }
             assert_eq!(
                 zoom_percent(step, Some(2160.0), 1.0),
                 step,
@@ -151,6 +171,34 @@ mod tests {
             "a chosen 100 % is not Auto"
         );
         assert_eq!(zoom_percent(85, Some(800.0), 1.0), 85);
+    }
+
+    /// nightjar#442: on a 4K TV, where Auto is 200 %, 250 % was the end. The larger steps stop where
+    /// the pages would no longer fit, and give way when the device leaves the TV.
+    #[test]
+    fn sizes_over_250_percent_need_a_screen_tall_enough_for_them() {
+        let offered = |height| {
+            crate::config::UI_ZOOM_STEPS
+                .into_iter()
+                .filter(|step| *step > 250 && offers(*step, height))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(offered(Some(2160.0)), [300, 400], "4K at 100 %");
+        assert_eq!(offered(Some(1440.0)), [300], "1440p, or 4K at 150 %");
+        assert_eq!(offered(Some(1080.0)), [], "1080p, an LG or Apple TV");
+        assert_eq!(offered(Some(800.0)), [], "a Deck's own panel");
+        assert_eq!(offered(None), [], "a screen of unknown size");
+
+        assert_eq!(zoom_percent(400, Some(2160.0), 1.0), 400);
+        assert_eq!(zoom_percent(400, Some(1440.0), 1.0), 300);
+        assert_eq!(zoom_percent(400, Some(800.0), 1.0), 250, "undocked");
+        assert_eq!(zoom_percent(400, None, 1.0), 250);
+        assert_eq!(
+            overlay_zoom_percent(false, 300, 0, Some(2160.0), 1.0),
+            300,
+            "the overlay goes along"
+        );
+        assert!(follows_screen(0) && follows_screen(300) && !follows_screen(250));
     }
 
     #[test]

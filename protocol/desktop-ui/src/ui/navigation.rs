@@ -24,11 +24,7 @@ impl Launcher {
         }
         // The stream's overlay runs without the launcher and resolves Auto itself (`Gui::follow_auto_zoom`).
         ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, crate::gui::AutoZoom(s.ui_zoom == 0)));
-        let zoom = if s.ui_zoom == 0 {
-            self.auto_zoom.unwrap_or_else(|| auto_zoom_now(ctx)) as f32 / 100.0
-        } else {
-            crate::config::nearest_zoom(s.ui_zoom) as f32 / 100.0
-        };
+        let zoom = self.zoom_now(ctx) as f32 / 100.0;
         if (ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
             ctx.set_zoom_factor(zoom);
         }
@@ -39,6 +35,16 @@ impl Launcher {
             self.title_scripts = (sig, collect_title_scripts(hosts));
         }
         crate::theme::fonts_for_scripts(ctx, lang, self.title_scripts.1);
+    }
+
+    /// The zoom in percent on this screen: the setting's, or Auto's.
+    fn zoom_now(&self, ctx: &egui::Context) -> u32 {
+        let stored = self.settings.ui_zoom;
+        if let (0, Some(auto)) = (stored, self.auto_zoom) {
+            return auto;
+        }
+        let (height, os_scale) = monitor_height(ctx);
+        viewport_scale::zoom_percent(stored, height, os_scale)
     }
 
     /// Ctrl+= and Ctrl+- step the zoom from Auto's current size, Ctrl+0 returns to Auto. Returns
@@ -63,15 +69,14 @@ impl Launcher {
         });
         let Some(step) = step else { return false };
         let stored = self.settings.ui_zoom;
-        let current = if stored == 0 {
-            self.auto_zoom.unwrap_or_else(|| auto_zoom_now(ctx))
-        } else {
-            stored
-        };
         let zoom = if step == 0 {
             0
         } else {
-            step_zoom(current, step)
+            let next = step_zoom(self.zoom_now(ctx), step);
+            if step > 0 && !viewport_scale::offers(next, monitor_height(ctx).0) {
+                return false;
+            }
+            next
         };
         let changed = zoom != stored;
         self.settings.ui_zoom = zoom;

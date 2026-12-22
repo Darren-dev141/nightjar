@@ -29,7 +29,7 @@ pub const DISPLAY_SCALES: [u32; 13] = [
     500,
 ];
 /// Desktop launcher UI zoom steps in percent (0 is Auto).
-pub const UI_ZOOM_STEPS: [u32; 7] = [85, 100, 115, 130, 150, 200, 250];
+pub const UI_ZOOM_STEPS: [u32; 9] = [85, 100, 115, 130, 150, 200, 250, 300, 400];
 /// Control Center scale steps in percent (0 is Auto / follows UI scale).
 pub const CONTROL_CENTER_SCALE_STEPS: [u32; 6] = [75, 85, 100, 115, 130, 150];
 /// Fixed video FEC percentages offered in settings.

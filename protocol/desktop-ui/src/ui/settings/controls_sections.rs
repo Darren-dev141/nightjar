@@ -1503,7 +1503,9 @@ pub(super) fn draw_controls_sections(
                     .selected_text(name(s.ui_zoom))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut s.ui_zoom, 0, name(0));
-                        for step in UI_ZOOM_STEPS {
+                        let height = crate::ui::monitor_height(ui.ctx()).0;
+                        let offered = |step: &u32| crate::ui::viewport_scale::offers(*step, height);
+                        for step in UI_ZOOM_STEPS.into_iter().filter(offered) {
                             ui.selectable_value(&mut s.ui_zoom, step, name(step));
                         }
                     })
