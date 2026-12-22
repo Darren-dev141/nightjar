@@ -25,6 +25,9 @@ pub const MESSAGE: &str = "clientWarningMessage";
 pub const VIRTUAL_DISPLAY_UNAVAILABLE: &str = "virtual_display_unavailable";
 /// The client asked for the physical display over the host's virtual display setting.
 pub const VIRTUAL_DISPLAY_DISABLED_BY_CLIENT: &str = "virtual_display_disabled_by_client";
+/// The game runs in the Steam account the PC is signed in to, not in the one chosen for the
+/// device. The message says why. Rubylight's own code.
+pub const STEAM_ACCOUNT_KEPT: &str = "steam_account_kept";
 
 /// A code made only of `[a-z0-9_]`, 1 to 64 bytes; anything else is rejected.
 pub fn code(raw: &str) -> Option<String> {

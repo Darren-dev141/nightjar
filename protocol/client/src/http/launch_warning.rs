@@ -7,7 +7,7 @@
 
 use super::xml::Element;
 pub use rubylight_protocol::launch_warning::{
-    CODE, MAX_CODE_BYTES, MAX_LINE_BREAKS, MAX_MESSAGE_BYTES, MESSAGE,
+    CODE, MAX_CODE_BYTES, MAX_LINE_BREAKS, MAX_MESSAGE_BYTES, MESSAGE, STEAM_ACCOUNT_KEPT,
     VIRTUAL_DISPLAY_DISABLED_BY_CLIENT, VIRTUAL_DISPLAY_UNAVAILABLE, code, is_control_or_format,
     message,
 };
