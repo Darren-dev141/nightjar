@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use super::record::SharedHostFields;
 
+/// How many of the addresses a router or network hands out stay among a PC's others once the PC
+/// has moved on: enough for a PC with several adapters that is used in a few places.
+pub const MAX_FORMER_ADDRESSES: usize = 8;
+
 /// Default HTTP port when a legacy entry specifies `0`.
 pub const DEFAULT_HTTP_PORT: u16 = 47989;
 
@@ -118,10 +122,11 @@ pub fn sync_shared_from_slots(shared: &mut SharedHostFields, slots: &HostSlots) 
             other_ports.push(port);
         }
     }
-    for slot in [&slots.local, &slots.manual, &slots.ipv6]
-        .into_iter()
-        .flatten()
-    {
+    let known = [&slots.local, &slots.manual, &slots.ipv6];
+    drop_former_addresses(&mut other_addrs, |address| {
+        known.into_iter().flatten().any(|s| s.address == address)
+    });
+    for slot in known.into_iter().flatten() {
         if slot.address != shared.address && !other_addrs.contains(&slot.address) {
             other_addrs.push(slot.address.clone());
         }
@@ -133,6 +138,34 @@ pub fn sync_shared_from_slots(shared: &mut SharedHostFields, slots: &HostSlots) 
     shared.other_http_ports = other_ports;
 
     shared.pinned_address = slots.pinned.as_ref().map(|p| p.address.clone());
+}
+
+/// Keeps the newest [`MAX_FORMER_ADDRESSES`] of the addresses in `others` (oldest first) that a
+/// router or network handed out. A PC whose address changes every day would otherwise get one more
+/// each day, and every poll and wake asks all of them. An address `in_use`, a name, a VPN's and a
+/// public IPv4 address stay: the player may have typed them, and nothing finds them again.
+pub fn drop_former_addresses(others: &mut Vec<String>, in_use: impl Fn(&str) -> bool) {
+    let former = |address: &String| handed_out(address) && !in_use(address);
+    let mut excess = others
+        .iter()
+        .filter(|address| former(address))
+        .count()
+        .saturating_sub(MAX_FORMER_ADDRESSES);
+    others.retain(|address| {
+        let drop = excess > 0 && former(address);
+        excess -= usize::from(drop);
+        !drop
+    });
+}
+
+/// Whether a home router or an IPv6 network gave out this address: discovery finds the PC's next one.
+fn handed_out(address: &str) -> bool {
+    let literal = address.split_once('%').map_or(address, |(ip, _)| ip);
+    match literal.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => v4.is_private() || v4.is_link_local(),
+        Ok(v6) => !is_overlay_ip(v6),
+        Err(_) => false,
+    }
 }
 
 /// Populates missing typed [`HostSlots`] from legacy flat [`SharedHostFields`].
@@ -282,5 +315,61 @@ mod tests {
         slots.pinned = None;
         sync_shared_from_slots(&mut shared, &slots);
         assert_eq!(shared.pinned_address, None);
+    }
+
+    #[test]
+    fn a_pc_whose_address_changes_every_day_keeps_only_its_last_ones() {
+        let typed = ["pc.example.net", "100.101.102.103", "203.0.113.5"];
+        let mut shared = SharedHostFields {
+            other_addresses: typed.map(String::from).to_vec(),
+            ..SharedHostFields::default()
+        };
+        let mut slots = HostSlots::default();
+        for day in 1..=200 {
+            // Android's discovery replaces the slots: the old addresses are only in the list.
+            slots.local = EndpointSlot::new(&format!("192.168.1.{day}"), DEFAULT_HTTP_PORT);
+            slots.ipv6 = EndpointSlot::new(&format!("2001:db8:{day:x}::5"), DEFAULT_HTTP_PORT);
+            sync_shared_from_slots(&mut shared, &slots);
+        }
+        let others = &shared.other_addresses;
+        assert!(
+            typed.iter().all(|t| others.iter().any(|a| a == t)),
+            "{others:?}"
+        );
+        assert!(
+            others.contains(&"2001:db8:c8::5".to_owned()),
+            "today's: {others:?}"
+        );
+        assert!(others.contains(&"2001:db8:c7::5".to_owned()), "yesterday's");
+        assert_eq!(others.len(), typed.len() + MAX_FORMER_ADDRESSES + 1);
+        // Nothing left to change: the PC is not saved again at every poll.
+        let before = shared.clone();
+        sync_shared_from_slots(&mut shared, &slots);
+        assert_eq!(shared, before);
+    }
+
+    #[test]
+    fn only_addresses_that_were_handed_out_are_forgotten() {
+        for (address, forgotten) in [
+            ("192.168.1.20", true),
+            ("10.0.0.7", true),
+            ("169.254.3.4", true),
+            ("2001:db8::7", true),
+            ("fd12::7", true),
+            ("fe80::7%wlan0", true),
+            ("100.64.0.9", false),
+            ("fd7a:115c:a1e0::9", false),
+            ("203.0.113.9", false),
+            ("gaming-pc", false),
+            ("gaming-pc.fritz.box", false),
+        ] {
+            let mut others = vec![address.to_owned()];
+            others.extend((1..=MAX_FORMER_ADDRESSES).map(|i| format!("172.16.0.{i}")));
+            let mut used = others.clone();
+            drop_former_addresses(&mut others, |_| false);
+            assert_eq!(!others.iter().any(|a| a == address), forgotten, "{address}");
+            drop_former_addresses(&mut used, |a| a == address);
+            assert!(used.iter().any(|a| a == address), "{address} is in use");
+        }
     }
 }

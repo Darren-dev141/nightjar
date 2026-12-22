@@ -412,3 +412,32 @@ fn an_older_failed_check_does_not_take_a_pc_offline_that_answered_as_a_new_one()
         "asked again when due"
     );
 }
+
+/// A router that gives the PC another address every day: each poll and each wake asks all the
+/// addresses that are kept.
+#[test]
+fn a_pc_that_moves_every_day_keeps_its_last_addresses_and_the_ones_typed_for_it() {
+    let mut desk = pc("desk", "192.168.1.1");
+    desk.other_addresses = vec!["desk.example.net".into(), "100.101.102.103".into()];
+    let mut hosts = away(vec![desk]);
+    let id = hosts.list[0].id;
+    for day in 2..=100 {
+        let event = Event::Info {
+            id,
+            seq: hosts.get(id).unwrap().info_seq + 1,
+            address: format!("192.168.1.{day}"),
+            path: InfoPath::Pinned,
+            result: Ok(Box::new(native_info_of("desk", true))),
+        };
+        send(&mut hosts, event);
+    }
+    let record = &hosts.get(id).unwrap().record;
+    assert_eq!(record.address, "192.168.1.100");
+    let last = (92..=99).map(|day| format!("192.168.1.{day}"));
+    let kept: Vec<String> = ["desk.example.net", "100.101.102.103"]
+        .map(String::from)
+        .into_iter()
+        .chain(last)
+        .collect();
+    assert_eq!(record.other_addresses, kept);
+}

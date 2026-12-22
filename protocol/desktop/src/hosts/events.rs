@@ -1609,8 +1609,8 @@ fn invalidate_host_cover_textures(host: &mut Host, updated_covers: &[u32]) {
 }
 
 /// Makes `address` the PC's own, keeping the old one among its others. A pinned PC keeps its
-/// address: an answer from another one was still in flight when the user pinned it. True when the
-/// record changed.
+/// address: an answer from another one was still in flight when the user pinned it. Only the last
+/// few it had stay ([`nightjar_policy::hosts::drop_former_addresses`]). True when the record changed.
 fn move_to(record: &mut HostRecord, address: &str) -> bool {
     if record.address == address || record.pinned_address.is_some() {
         return false;
@@ -1620,6 +1620,7 @@ fn move_to(record: &mut HostRecord, address: &str) -> bool {
     // An older build kept the remote address as the PC's own: it stays the remote one.
     if !record.other_addresses.contains(&old) && record.remote_address.as_ref() != Some(&old) {
         record.other_addresses.push(old);
+        nightjar_policy::hosts::drop_former_addresses(&mut record.other_addresses, |_| false);
     }
     let port = http_port(record.http_port);
     record.set_primary_endpoint(address, port);
