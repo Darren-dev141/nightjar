@@ -129,12 +129,21 @@ static void hlgCurve() {
     }
 }
 
-// The report must say what black level and peak the screen was told (nightjar#360).
+// The report must say what black level and peak the screen was told, which light levels are the
+// renderer's own, and why it was told nothing (nightjar#360).
 static void theReportNamesTheHdrMetadata() {
-    assert(hdrMetadataReport(true, 500.0f, 500 * 0.0001f, 500.0f, 200.0f) ==
-           ", HDR metadata 500 to 0.0500 nits, MaxCLL 500, MaxFALL 200");
-    assert(hdrMetadataReport(true, 0.0f, 0.0f, 0.0f, 0.0f) == ", no HDR metadata");
-    assert(hdrMetadataReport(false, 500.0f, 0.05f, 500.0f, 200.0f) == ", no HDR metadata");
+    const auto report = [](HdrMetadataState state, bool ownMaxCll, bool ownMaxFall) {
+        return hdrMetadataReport(state, 500.0f, 500 * 0.0001f, 480.0f, ownMaxCll, 200.0f, ownMaxFall);
+    };
+    assert(report(HdrMetadataState::kGiven, false, false) ==
+           ", HDR metadata 500 to 0.0500 nits, MaxCLL 480, MaxFALL 200");
+    assert(report(HdrMetadataState::kGiven, true, false) ==
+           ", HDR metadata 500 to 0.0500 nits, MaxCLL 480 (ours), MaxFALL 200");
+    assert(report(HdrMetadataState::kGiven, false, true) ==
+           ", HDR metadata 500 to 0.0500 nits, MaxCLL 480, MaxFALL 200 (ours)");
+    assert(report(HdrMetadataState::kNone, true, true) == ", no HDR metadata from the PC");
+    assert(report(HdrMetadataState::kPlaceholder, true, true) == ", placeholder HDR metadata left out");
+    assert(report(HdrMetadataState::kUnsupported, true, true) == ", HDR metadata not supported here");
 }
 
 int main() {

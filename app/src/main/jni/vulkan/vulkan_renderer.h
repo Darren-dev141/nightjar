@@ -25,6 +25,7 @@
 #include "frame_pacer.h"
 #include "hdr10plus_window.h"
 #include "ndk_api.h"
+#include "output_format.h"
 #include "pacer_trace.h"
 #include "perf_hint.h"
 #include "present_scheduler.h"
@@ -314,6 +315,10 @@ private:
     struct HdrMetadata {
         VkHdrMetadataEXT vk {VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
         float contentPeakNits = 1000.0f;
+        // For the problem report only (hdrMetadataReport()), and not compared
+        HdrMetadataState state = HdrMetadataState::kNone;
+        bool ownMaxCll = false;
+        bool ownMaxFall = false;
     };
 
     VulkanRenderer(const NdkApi* ndk, const RendererConfig& config);

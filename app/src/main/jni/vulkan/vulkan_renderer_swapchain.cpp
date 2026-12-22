@@ -613,10 +613,7 @@ bool VulkanRenderer::ensureConversion(const ConversionKey& key) {
     haveConversion_ = true;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        conversionDescription_ = key.ycbcr ?
-                conversionReport({key.model, key.range}, {key.suggestedModel, key.suggestedRange}, key.format,
-                                 key.externalFormat) :
-                std::string();
+        conversionDescription_ = conversionReport(key);
     }
     ALOGI("YCbCr conversion: external format %" PRIu64 ", format %d, model %d, range %d, filter %d, "
           "components %d %d %d %d", key.externalFormat, key.format, key.model, key.range, key.filter,
