@@ -856,6 +856,10 @@ impl Store {
                 "nightjar: cannot read {}: {e}; no controller combo is assigned",
                 path.display()
             );
+            // The next save replaces it: a newer version may still read the copy.
+            if let Err(e) = back_up(&path, "bad") {
+                eprintln!("nightjar: cannot copy {}: {e}", path.display());
+            }
             Default::default()
         })
     }
@@ -1406,6 +1410,11 @@ mod tests {
 
         std::fs::write(&file, "{broken").unwrap();
         assert!(store.pad_shortcuts().is_empty());
+        store.save_pad_shortcuts(&combos).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("shortcut-combos.json.bad")).unwrap(),
+            "{broken"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

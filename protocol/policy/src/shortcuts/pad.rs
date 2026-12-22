@@ -37,6 +37,8 @@ impl<'a> From<&'a super::Shortcut> for Target<'a> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PadShortcuts {
     data: Vec<(Combo, Entry)>,
+    /// Combos a newer version has: nothing here uses them, but they stay in the file.
+    unknown: Vec<Entry>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -56,15 +58,22 @@ impl Serialize for PadShortcuts {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         File {
             version: 1,
-            data: self.data.iter().map(|(_, entry)| entry.clone()).collect(),
+            data: self
+                .data
+                .iter()
+                .map(|(_, entry)| entry)
+                .chain(&self.unknown)
+                .cloned()
+                .collect(),
         }
         .serialize(serializer)
     }
 }
 
 impl PadShortcuts {
-    /// Reads what [`Self::encode`] wrote. A combo this version does not know, or a second one for a
-    /// shortcut, is left out; a text that is no such file at all is an error, with nothing assigned.
+    /// Reads what [`Self::encode`] wrote. A second combo for a shortcut is left out, and one this
+    /// version does not know is kept but not used. A text that is no such file, or a newer version's,
+    /// is an error, with nothing assigned.
     pub fn parse(text: &str) -> Result<Self, String> {
         if text.len() > MAX_BYTES {
             return Err("too large".into());
@@ -75,11 +84,14 @@ impl PadShortcuts {
         }
         let mut all = Self::default();
         for entry in file.data {
-            if let Some(combo) = Combo::from_key(&entry.combo)
-                && !all
-                    .data
-                    .iter()
-                    .any(|(taken, other)| *taken == combo || other.id == entry.id)
+            let Some(combo) = Combo::from_key(&entry.combo) else {
+                all.unknown.push(entry);
+                continue;
+            };
+            if !all
+                .data
+                .iter()
+                .any(|(taken, other)| *taken == combo || other.id == entry.id)
             {
                 all.data.push((combo, entry));
             }
@@ -91,8 +103,9 @@ impl PadShortcuts {
         serde_json::to_string(self).expect("controller combos serialize")
     }
 
+    /// Nothing to keep in a file.
     pub fn is_empty(&self) -> bool {
-        self.data.is_empty()
+        self.data.is_empty() && self.unknown.is_empty()
     }
 
     /// The assigned combos as [`Combo::bit`]s.
@@ -126,6 +139,7 @@ impl PadShortcuts {
         }
         self.data.retain(|(_, entry)| entry.id != target.id);
         if let Some(combo) = combo {
+            self.unknown.retain(|entry| entry.id != target.id);
             self.data.push((
                 combo,
                 Entry {
@@ -141,12 +155,14 @@ impl PadShortcuts {
     /// Drops the combos of shortcuts that are gone or have other keys now; a new name or place in
     /// the list keeps them. Call it whenever the saved shortcuts change. True when one was dropped.
     pub fn retain<'a>(&mut self, shortcuts: impl Iterator<Item = Target<'a>> + Clone) -> bool {
-        let before = self.data.len();
-        self.data.retain(|(_, entry)| {
+        let fits = |entry: &Entry| {
             shortcuts
                 .clone()
                 .any(|s| s.id == entry.id && same_keys(&entry.keys, s.keys))
-        });
+        };
+        let before = self.data.len();
+        self.data.retain(|(_, entry)| fits(entry));
+        self.unknown.retain(fits);
         self.data.len() != before
     }
 }
@@ -249,6 +265,18 @@ mod tests {
             }),
             Some(Combo::Up)
         );
+        // A newer version's combo is still there after a save here, until its shortcut gets one.
+        let c = [("c", ["TAB".to_owned()]), ("a", ["WIN".to_owned()])];
+        let targets = || c.iter().map(|(id, keys)| Target { id, keys });
+        let mut again = PadShortcuts::parse(&pads.encode()).unwrap();
+        assert_eq!(again, pads);
+        again.retain(targets());
+        assert!(again.assign(targets().next().unwrap(), None));
+        assert!(again.encode().contains("select_start"));
+        assert!(again.assign(targets().next().unwrap(), Some(Combo::A)));
+        assert!(!again.encode().contains("select_start"));
+        again.retain(targets().skip(1));
+        assert_eq!(again.mask(), Combo::X.bit());
         for bad in ["", "[]", r#"{"version":2,"data":[]}"#] {
             assert!(PadShortcuts::parse(bad).is_err(), "{bad}");
         }

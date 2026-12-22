@@ -84,7 +84,8 @@ struct Saved {
 
 /// The combos in `text` that still fit the `saved` shortcuts (`[{"id","keys"}]`), after giving the
 /// shortcut `change.0` the combo at `change.1` (-1: none). `ok` is false when another shortcut has
-/// that combo or the shortcut is gone: nothing changes then.
+/// that combo or the shortcut is gone: nothing changes then. A text this version cannot read stays
+/// as it is until a combo is chosen here.
 fn assignments(text: &str, saved: &str, change: Option<(&str, i32)>) -> serde_json::Value {
     let saved: Vec<Saved> = serde_json::from_str(saved).unwrap_or_default();
     let targets = || {
@@ -93,8 +94,9 @@ fn assignments(text: &str, saved: &str, change: Option<(&str, i32)>) -> serde_js
             keys: &s.keys,
         })
     };
-    // An unreadable text is one nobody assigned anything with.
-    let mut pads = PadShortcuts::parse(text).unwrap_or_default();
+    let read = PadShortcuts::parse(text);
+    let unreadable = read.is_err() && !text.is_empty();
+    let mut pads = read.unwrap_or_default();
     pads.retain(targets());
     let ok = change.is_none_or(|(id, combo)| {
         targets().find(|t| t.id == id).is_some_and(|target| {
@@ -105,9 +107,16 @@ fn assignments(text: &str, saved: &str, change: Option<(&str, i32)>) -> serde_js
         })
     });
     let owners: Vec<_> = Combo::ALL.map(|combo| pads.owner(combo)).to_vec();
+    let text = if !pads.is_empty() {
+        Some(pads.encode())
+    } else if unreadable {
+        Some(text.to_owned())
+    } else {
+        None
+    };
     serde_json::json!({
         "ok": ok,
-        "text": if pads.is_empty() { None } else { Some(pads.encode()) },
+        "text": text,
         "owners": owners,
     })
 }
