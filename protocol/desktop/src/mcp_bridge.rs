@@ -52,6 +52,9 @@ const CAPTURE_REPLY_TIMEOUT: Duration = Duration::from_millis(DEFAULT_CAPTURE_DE
 const DEFAULT_MAX_CAPTURE_WIDTH: u32 = 1920;
 /// Default upper bound height for captures when the caller omits `max_height`.
 const DEFAULT_MAX_CAPTURE_HEIGHT: u32 = 1080;
+/// Characters the agent types at once. What went out can't be taken back, so the human's
+/// input is looked at again after each piece.
+const TYPE_PIECE_CHARS: usize = 64;
 /// Safe pixel cap for raw RGBA captures so base64 JSON stays well under 16 MiB.
 const MAX_RAW_CAPTURE_PIXELS: u64 = 1920 * 1080;
 /// Maximum bytes read from the end of the persistent log file for `DevLogs`.
@@ -502,14 +505,7 @@ impl BridgeShared {
                     }
                     guard.preempt_epoch()
                 };
-                self.dispatch_and_wait(req.id, MAIN_REPLY_TIMEOUT, |reply, _, _| {
-                    BridgeCommand::KeyboardType {
-                        id: req.id,
-                        expected_epoch,
-                        text,
-                        reply,
-                    }
-                })
+                self.type_in_pieces(req.id, expected_epoch, &text)
             }
             McpOp::KeyboardHotkey { keys } => {
                 let summary = keys.join("+");
@@ -774,6 +770,67 @@ impl BridgeShared {
             McpErrorCode::Preempted,
             "agent control ended before the result was ready",
         ))
+    }
+
+    fn check_action_epoch(&self, expected_epoch: u64) -> Result<(), (McpErrorCode, String)> {
+        let now = now_ms();
+        let guard = self.lock_guard();
+        if guard.preempt_epoch() != expected_epoch {
+            return Err((
+                McpErrorCode::Preempted,
+                "action dropped because agent control was preempted or reset".to_owned(),
+            ));
+        }
+        let state = guard.state(now);
+        match state {
+            AgentState::Active => Ok(()),
+            AgentState::Disabled => Err((
+                McpErrorCode::Disabled,
+                "agent control is disabled".to_owned(),
+            )),
+            AgentState::Killed => Err((
+                McpErrorCode::KillSwitch,
+                "panic kill switch is active".to_owned(),
+            )),
+            AgentState::HumanPaused => Err((
+                McpErrorCode::Preempted,
+                "human takeover cooldown is active".to_owned(),
+            )),
+            AgentState::AwaitingApproval | AgentState::Idle => Err((
+                McpErrorCode::AwaitingApproval,
+                "agent control lease is no longer active".to_owned(),
+            )),
+        }
+    }
+
+    /// Types `text` piece by piece, each through the main loop, which looks for the human's
+    /// input and checks the agent's lease before it sends one.
+    fn type_in_pieces(&self, id: u64, expected_epoch: u64, text: &str) -> OutgoingResponse {
+        let mut rest = text;
+        loop {
+            let end = rest
+                .char_indices()
+                .nth(TYPE_PIECE_CHARS)
+                .map_or(rest.len(), |(at, _)| at);
+            let (piece, later) = rest.split_at(end);
+            let mut out = self.dispatch_and_wait(id, MAIN_REPLY_TIMEOUT, |reply, _, _| {
+                BridgeCommand::KeyboardType {
+                    id,
+                    expected_epoch,
+                    text: piece.to_owned(),
+                    reply,
+                }
+            });
+            let typed = text.len() - rest.len();
+            if let Some(err) = out.resp.error.as_mut().filter(|_| typed > 0) {
+                let chars = text[..typed].chars().count();
+                err.message = format!("{} (the first {chars} characters were typed)", err.message);
+            }
+            if !out.resp.ok || later.is_empty() {
+                return out;
+            }
+            rest = later;
+        }
     }
 
     fn dispatch_and_wait(
@@ -1190,34 +1247,16 @@ impl McpBridge {
     /// Verifies that `expected_epoch` still matches `AgentGuard::preempt_epoch()` and that
     /// the guard is still [`AgentState::Active`].
     pub fn check_action_epoch(&self, expected_epoch: u64) -> Result<(), (McpErrorCode, String)> {
-        let now = now_ms();
-        let guard = self.shared.lock_guard();
-        if guard.preempt_epoch() != expected_epoch {
-            return Err((
-                McpErrorCode::Preempted,
-                "action dropped because agent control was preempted or reset".to_owned(),
-            ));
-        }
-        let state = guard.state(now);
-        match state {
-            AgentState::Active => Ok(()),
-            AgentState::Disabled => Err((
-                McpErrorCode::Disabled,
-                "agent control is disabled".to_owned(),
-            )),
-            AgentState::Killed => Err((
-                McpErrorCode::KillSwitch,
-                "panic kill switch is active".to_owned(),
-            )),
-            AgentState::HumanPaused => Err((
-                McpErrorCode::Preempted,
-                "human takeover cooldown is active".to_owned(),
-            )),
-            AgentState::AwaitingApproval | AgentState::Idle => Err((
-                McpErrorCode::AwaitingApproval,
-                "agent control lease is no longer active".to_owned(),
-            )),
-        }
+        self.shared.check_action_epoch(expected_epoch)
+    }
+
+    /// [`Self::check_action_epoch`] for a worker thread, which asks again right before it acts.
+    pub fn action_check(
+        &self,
+        expected_epoch: u64,
+    ) -> impl Fn() -> Result<(), (McpErrorCode, String)> + Send + 'static + use<> {
+        let shared = Arc::clone(&self.shared);
+        move || shared.check_action_epoch(expected_epoch)
     }
 
     /// Builds a [`SessionStatusResult`] snapshot from live stream/app metadata and `AgentGuard`.
@@ -2506,6 +2545,86 @@ mod tests {
         // 8. Local UI reset_killed() succeeds -> Idle.
         bridge.reset_killed();
         assert_eq!(bridge.hud_snapshot().state, AgentState::Idle);
+    }
+
+    #[test]
+    fn typing_stops_where_the_human_took_over() {
+        let text = "ä".repeat(TYPE_PIECE_CHARS * 3);
+        for take_over in [false, true] {
+            let (_woken, wake) = test_waker();
+            let mut bridge = McpBridge::new_for_test(
+                AgentGuardConfig {
+                    enabled: true,
+                    require_session_approval: false,
+                    ..AgentGuardConfig::default()
+                },
+                wake,
+            );
+            let _ = bridge.shared.lock_guard().request_control(now_ms(), None);
+            let shared = Arc::clone(&bridge.shared);
+            let req = McpIpcRequest {
+                id: 1,
+                version: IPC_PROTOCOL_VERSION,
+                profile: McpProfile::ComputerUse,
+                op: McpOp::KeyboardType { text: text.clone() },
+            };
+            let agent = std::thread::spawn(move || shared.handle_request(None, req).resp);
+            let mut typed = String::new();
+            while !agent.is_finished() {
+                for queued in bridge.drain_commands() {
+                    let BridgeCommand::KeyboardType {
+                        id,
+                        expected_epoch,
+                        text,
+                        reply,
+                    } = queued.cmd
+                    else {
+                        panic!("unexpected command");
+                    };
+                    let resp = match bridge.check_action_epoch(expected_epoch) {
+                        Ok(()) => {
+                            typed.push_str(&text);
+                            McpIpcResponse::ok(id, McpResult::Ack { detail: None })
+                        }
+                        Err((code, msg)) => McpIpcResponse::err(id, code, msg),
+                    };
+                    if take_over {
+                        let _ = bridge.sync_human_input_epoch(1);
+                    }
+                    reply.send(OutgoingResponse::plain(resp)).unwrap();
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let resp = agent.join().unwrap();
+            assert_eq!(resp.ok, !take_over);
+            if take_over {
+                assert_eq!(typed.chars().count(), TYPE_PIECE_CHARS);
+                let err = resp.error.unwrap();
+                assert_eq!(err.code, McpErrorCode::Preempted);
+                assert!(err.message.contains("the first 64 characters"));
+            } else {
+                assert_eq!(typed, text);
+            }
+        }
+    }
+
+    #[test]
+    fn a_worker_sees_that_the_human_took_over() {
+        let (_woken, wake) = test_waker();
+        let bridge = McpBridge::new_for_test(
+            AgentGuardConfig {
+                enabled: true,
+                require_session_approval: false,
+                ..AgentGuardConfig::default()
+            },
+            wake,
+        );
+        let _ = bridge.shared.lock_guard().request_control(now_ms(), None);
+        let epoch = bridge.shared.lock_guard().preempt_epoch();
+        let allowed = bridge.action_check(epoch);
+        assert_eq!(allowed(), Ok(()));
+        let _ = bridge.sync_human_input_epoch(1);
+        assert_eq!(allowed().unwrap_err().0, McpErrorCode::Preempted);
     }
 
     #[test]

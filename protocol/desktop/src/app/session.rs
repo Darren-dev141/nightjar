@@ -1909,7 +1909,8 @@ impl App {
                     reply,
                 } => match bridge.check_action_epoch(expected_epoch) {
                     Ok(()) => {
-                        streaming.spawn_agent_clipboard_set(text, move |res| {
+                        let allowed = bridge.action_check(expected_epoch);
+                        streaming.spawn_agent_clipboard_set(text, allowed, move |res| {
                             let resp = match res {
                                 Ok(()) => McpIpcResponse::ok(id, McpResult::Ack { detail: None }),
                                 Err((code, msg)) => McpIpcResponse::err(id, code, msg),

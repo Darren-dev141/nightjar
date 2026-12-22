@@ -1121,9 +1121,14 @@ impl Streaming {
 
     /// Routes an authorized MCP `ClipboardSet` through host clipboard sync without mutating
     /// the local desktop clipboard, returning `Unsupported` when host clipboard sync is disabled.
+    /// The PC is asked what it allows first, which can take a while: `allowed` tells right
+    /// before the text goes out whether the agent is still in control.
     pub fn spawn_agent_clipboard_set(
         &self,
         text: String,
+        allowed: impl Fn() -> Result<(), (rubylight_native_api::mcp_ipc::McpErrorCode, String)>
+        + Send
+        + 'static,
         on_done: impl FnOnce(Result<(), (rubylight_native_api::mcp_ipc::McpErrorCode, String)>)
         + Send
         + 'static,
@@ -1160,6 +1165,7 @@ impl Streaming {
                                 "host clipboard sync is disabled or denied by the PC".to_owned(),
                             ));
                         }
+                        allowed()?;
                         client
                             .send_clipboard(&text)
                             .map_err(|e| (McpErrorCode::Internal, e.to_string()))
