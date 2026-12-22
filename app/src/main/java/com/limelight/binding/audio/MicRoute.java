@@ -368,7 +368,12 @@ public class MicRoute {
         return resolveCurrentInput().a2dpGuardActive;
     }
 
-    private static boolean leAudio(int[] types) {
+    /** Whether a Bluetooth LE Audio device is connected for playback. */
+    static boolean leAudioOutput(AudioManager audio) {
+        return leAudio(types(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)));
+    }
+
+    static boolean leAudio(int[] types) {
         return contains(types, TYPE_BLE_HEADSET) || contains(types, TYPE_BLE_SPEAKER)
                 || contains(types, TYPE_BLE_BROADCAST);
     }

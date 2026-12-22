@@ -653,6 +653,8 @@ final class NvConnectionPreflight {
                     conn.readMicrophoneSettings(hintPrefs);
                     if (conn.micEnabled && !conn.micPermitted) {
                         LimeLog.warning("Microphone: on in settings but the permission is not granted; not sending");
+                    } else if (!conn.micEnabled && NvConnectionAudio.hasMicrophonePermission(appContext)) {
+                        LimeLog.info("Microphone: off; Android's permission is granted");
                     }
                     MoonBridge.setNetworkGracePeriodMs(NetworkGrace.nativeMilliseconds(hintPrefs.networkGraceSeconds));
                     MoonBridge.requestPacked444(context.streamConfig.isPacked444());
