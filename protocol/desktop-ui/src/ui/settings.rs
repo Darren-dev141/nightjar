@@ -302,7 +302,7 @@ pub(super) const CUSTOM_FPS: std::ops::RangeInclusive<u32> = 10..=500;
 pub(super) const MOBILE_BITRATES_KBPS: [u32; 8] =
     [0, 3_000, 5_000, 10_000, 15_000, 20_000, 30_000, 50_000];
 
-/// The page lays the section list beside the rows from this width on; below it, chips.
+/// The page lays the section list beside the rows from this width on; below it, the list is a page of its own.
 const SIDE_LIST_FROM: f32 = 860.0;
 /// The section list's width; narrower on an Apple TV, whose 960 dp canvas keeps it beside the rows.
 const SIDE_LIST_W: f32 = if cfg!(target_os = "tvos") {
