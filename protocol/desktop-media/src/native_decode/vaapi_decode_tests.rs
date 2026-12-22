@@ -639,8 +639,10 @@ fn hevc_builders_pin_fields_from_the_bundled_clip() {
         default_lists = hevc_default_scaling_lists();
         &default_lists
     };
-    assert_eq!(iq.scaling_list_4x4, lists.scaling_list_4x4);
-    assert_eq!(iq.scaling_list_16x16, lists.scaling_list_16x16);
+    assert_eq!(
+        iq.scaling_list_16x16[5],
+        raster(&lists.scaling_list_16x16[5], &DIAGONAL_8X8)
+    );
     let slice = build_hevc_slice_params(&info, 0, &[], &[], 3, 100).unwrap();
     assert_eq!(slice.slice_data_offset, 3);
     assert_eq!(slice.slice_data_size, 100);
@@ -675,6 +677,41 @@ fn hevc_builders_pin_fields_from_the_bundled_clip() {
     );
 }
 
+/// va.h and va_dec_hevc.h: scaling lists in raster order, the stream's are in scan order.
+#[test]
+fn scaling_lists_reach_the_driver_in_raster_order() {
+    assert_eq!(
+        ZIGZAG_4X4,
+        [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15]
+    );
+    assert_eq!(
+        ZIGZAG_8X8[..16],
+        [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5]
+    );
+    assert_eq!(
+        DIAGONAL_4X4,
+        [0, 4, 1, 8, 5, 2, 12, 9, 6, 3, 13, 10, 7, 14, 11, 15]
+    );
+    // H.265 table 7-6's intra matrix, whose rows are also its columns.
+    let intra = raster(
+        &hevc_default_scaling_lists().scaling_list_8x8[0],
+        &DIAGONAL_8X8,
+    );
+    assert_eq!(intra[..8], [16, 16, 16, 16, 17, 18, 21, 24]);
+    assert_eq!(intra[56..], [24, 25, 29, 36, 47, 65, 88, 115]);
+
+    let clip = crate::mp4::read(H264_CLIP).expect("bundled H.264 clip");
+    let mut info = crate::native_decode::Parser::new()
+        .parse_access_unit(Codec::H264, &clip.samples[0])
+        .expect("first AU parses");
+    let h264 = info.params.h264.as_mut().unwrap();
+    h264.pps_scaling_lists_4x4[2] = std::array::from_fn(|index| index as u8);
+    h264.pps_scaling_lists_8x8[1] = std::array::from_fn(|index| index as u8);
+    let iq = build_h264_iq_matrix(&info).unwrap();
+    assert_eq!(iq.scaling_list_4x4[2][..8], [0, 1, 5, 6, 2, 4, 7, 12]);
+    assert_eq!(iq.scaling_list_8x8[1][..8], [0, 1, 5, 6, 14, 15, 27, 28]);
+}
+
 /// Regression: the parser stores the two signalled 32x32 scaling lists in
 /// slots 0 and 3 (cros-codecs steps matrixId by 3 for that size; slot 1 is
 /// never written), so the VA IQ matrix must take slots 0 and 3 — taking
@@ -695,11 +732,7 @@ fn hevc_iq_matrix_takes_32x32_slots_0_and_3() {
     info.params.scaling_lists.scaling_list_dc_coef_minus8_32x32 = [0, 5, 0, 8, 0, 0];
     let iq = build_hevc_iq_matrix(&info).unwrap();
     assert_eq!(
-        iq.scaling_list_32x32[0],
-        info.params.scaling_lists.scaling_list_32x32[0]
-    );
-    assert_eq!(
-        iq.scaling_list_32x32[1], info.params.scaling_lists.scaling_list_32x32[3],
+        iq.scaling_list_32x32[1], [9; 64],
         "second 32x32 list is slot 3, not the never-written slot 1"
     );
     assert_eq!(
@@ -1092,13 +1125,15 @@ fn hevc_iq_matrix_uses_table_defaults_when_scaling_lists_absent() {
     info.params.pps_scaling_lists = Default::default();
 
     let iq = build_hevc_iq_matrix(&info).unwrap();
+    let intra = raster(&HEVC_DEFAULT_SCALING_LIST_INTRA, &DIAGONAL_8X8);
+    let inter = raster(&HEVC_DEFAULT_SCALING_LIST_INTER, &DIAGONAL_8X8);
     assert_eq!(iq.scaling_list_4x4, [[16; 16]; 6]);
-    assert_eq!(iq.scaling_list_8x8[0], HEVC_DEFAULT_SCALING_LIST_INTRA);
-    assert_eq!(iq.scaling_list_8x8[3], HEVC_DEFAULT_SCALING_LIST_INTER);
-    assert_eq!(iq.scaling_list_16x16[0], HEVC_DEFAULT_SCALING_LIST_INTRA);
-    assert_eq!(iq.scaling_list_16x16[5], HEVC_DEFAULT_SCALING_LIST_INTER);
-    assert_eq!(iq.scaling_list_32x32[0], HEVC_DEFAULT_SCALING_LIST_INTRA);
-    assert_eq!(iq.scaling_list_32x32[1], HEVC_DEFAULT_SCALING_LIST_INTER);
+    assert_eq!(iq.scaling_list_8x8[0], intra);
+    assert_eq!(iq.scaling_list_8x8[3], inter);
+    assert_eq!(iq.scaling_list_16x16[0], intra);
+    assert_eq!(iq.scaling_list_16x16[5], inter);
+    assert_eq!(iq.scaling_list_32x32[0], intra);
+    assert_eq!(iq.scaling_list_32x32[1], inter);
     assert_eq!(iq.scaling_list_dc_16x16, [16; 6]);
     assert_eq!(iq.scaling_list_dc_32x32, [16; 2]);
 }

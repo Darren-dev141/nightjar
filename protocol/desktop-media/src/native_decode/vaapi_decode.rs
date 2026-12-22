@@ -1019,6 +1019,44 @@ impl SurfacePool {
     }
 }
 
+/// Raster positions of a square block's entries in the order the codec scans them: HEVC goes
+/// up each diagonal, H.264's zigzag down every other one.
+const fn scan_order<const N: usize>(side: usize, zigzag: bool) -> [u8; N] {
+    let mut order = [0; N];
+    let (mut at, mut diagonal) = (0, 0);
+    while at < N {
+        let mut step = 0;
+        while step <= diagonal {
+            let (x, y) = if zigzag && diagonal % 2 == 1 {
+                (diagonal - step, step)
+            } else {
+                (step, diagonal - step)
+            };
+            if x < side && y < side {
+                order[at] = (y * side + x) as u8;
+                at += 1;
+            }
+            step += 1;
+        }
+        diagonal += 1;
+    }
+    order
+}
+
+const ZIGZAG_4X4: [u8; 16] = scan_order(4, true);
+const ZIGZAG_8X8: [u8; 64] = scan_order(8, true);
+const DIAGONAL_4X4: [u8; 16] = scan_order(4, false);
+const DIAGONAL_8X8: [u8; 64] = scan_order(8, false);
+
+/// A scaling list as VA-API takes it. The stream, Vulkan and DXVA have it in scan order.
+fn raster<const N: usize>(list: &[u8; N], scan: &[u8; N]) -> [u8; N] {
+    let mut raster = [0; N];
+    for (&weight, &position) in list.iter().zip(scan) {
+        raster[usize::from(position)] = weight;
+    }
+    raster
+}
+
 // ---- pure H.264 builders ----
 
 /// Logical DPB slots can be reused as soon as marking retires a picture, while
@@ -1306,8 +1344,12 @@ pub fn build_h264_iq_matrix(info: &PictureInfo) -> Result<VaIqMatrixH264> {
             "picture carries no H.264 detail",
         ))?;
     Ok(VaIqMatrixH264 {
-        scaling_list_4x4: h264.pps_scaling_lists_4x4,
-        scaling_list_8x8: [h264.pps_scaling_lists_8x8[0], h264.pps_scaling_lists_8x8[1]],
+        scaling_list_4x4: h264
+            .pps_scaling_lists_4x4
+            .each_ref()
+            .map(|list| raster(list, &ZIGZAG_4X4)),
+        scaling_list_8x8: [0, 1]
+            .map(|index| raster(&h264.pps_scaling_lists_8x8[index], &ZIGZAG_8X8)),
         ..Default::default()
     })
 }
@@ -1603,7 +1645,7 @@ pub fn build_hevc_picture_params(
         &mut slice_parsing_fields,
         8,
         1,
-        u32::from(params.deblocking_filter_control_present_flag),
+        u32::from(params.deblocking_filter_override_enabled_flag),
     );
     set_bits(
         &mut slice_parsing_fields,
@@ -1716,10 +1758,20 @@ pub fn build_hevc_iq_matrix(info: &HevcPictureInfo) -> Result<VaIqMatrixHevc> {
     // builders in this tree, take slots 0 and 3 for the same reason).
     let dc32: [u8; 2] = [dc32_all[0], dc32_all[3]];
     Ok(VaIqMatrixHevc {
-        scaling_list_4x4: lists.scaling_list_4x4,
-        scaling_list_8x8: lists.scaling_list_8x8,
-        scaling_list_16x16: lists.scaling_list_16x16,
-        scaling_list_32x32: [lists.scaling_list_32x32[0], lists.scaling_list_32x32[3]],
+        scaling_list_4x4: lists
+            .scaling_list_4x4
+            .each_ref()
+            .map(|list| raster(list, &DIAGONAL_4X4)),
+        scaling_list_8x8: lists
+            .scaling_list_8x8
+            .each_ref()
+            .map(|list| raster(list, &DIAGONAL_8X8)),
+        scaling_list_16x16: lists
+            .scaling_list_16x16
+            .each_ref()
+            .map(|list| raster(list, &DIAGONAL_8X8)),
+        scaling_list_32x32: [0, 3]
+            .map(|index| raster(&lists.scaling_list_32x32[index], &DIAGONAL_8X8)),
         scaling_list_dc_16x16: dc16,
         scaling_list_dc_32x32: dc32,
         ..Default::default()
