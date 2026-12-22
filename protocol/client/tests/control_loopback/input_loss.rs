@@ -60,7 +60,7 @@ impl Relay {
                     random ^= random << 13;
                     random ^= random >> 17;
                     random ^= random << 5;
-                    if lossy.load(Ordering::Relaxed) && random % 5 == 0 {
+                    if lossy.load(Ordering::Relaxed) && random.is_multiple_of(5) {
                         continue;
                     }
                     if up {
