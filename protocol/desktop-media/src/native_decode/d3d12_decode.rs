@@ -2104,6 +2104,11 @@ fn h264_open_params(params: &CodecParams) -> Result<(u32, u32, Dpb)> {
             "field pictures are not supported in Phase 3 (DXVA field flags are not mirrored)",
         ));
     }
+    if params.is_full_baseline() {
+        return Err(D3d12DecodeError::BadParams(
+            "of H.264 Baseline only the constrained subset opens",
+        ));
+    }
     Ok((
         params.coded_width,
         params.coded_height,
