@@ -73,6 +73,7 @@ pub mod settings_catalog_gen;
 pub mod settings_search;
 pub mod shortcuts;
 pub mod simple_profile;
+pub mod source_beat;
 pub mod spatial_sound;
 pub mod stats;
 pub mod stick;
