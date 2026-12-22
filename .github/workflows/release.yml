@@ -1180,6 +1180,9 @@ jobs:
             scripts/gen_flatpak_repo_meta.py
             scripts/apple_release.py
             scripts/gen_webos_repo.py
+            scripts/gen_packages.py
+            scripts/gen_homebrew_cask.py
+            packaging
           sparse-checkout-cone-mode: false
       - name: Fetch the desktop packages
         if: needs.preflight.outputs.promote_run == ''
