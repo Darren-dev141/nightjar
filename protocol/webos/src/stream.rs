@@ -9,21 +9,23 @@ use std::time::{Duration, Instant};
 use nightjar_core::connect::LocalLaunchFailure;
 use nightjar_core::connect::launch::{
     ConfirmChoice, ConfirmReplace, HostClientLaunch, LaunchFlowError, LaunchFlowOptions,
-    LaunchOutcome, LaunchTarget, execute_launch_or_resume,
+    LaunchOutcome, LaunchTarget, execute_launch_or_resume, is_retryable_http_error,
 };
 use nightjar_core::control::{ConnectionStatus, ControlEvent};
 use nightjar_core::http::{HostClient, LaunchRequest};
+use nightjar_core::route::{RouteWaitOutcome, route_problem, wait_for_route};
 use nightjar_core::sdp::*;
 use nightjar_core::session::{
     HostInfo, Interrupt, Listener, Location, Session, SessionConfig, Stage,
 };
 use nightjar_desktop_config::failure_text;
-use nightjar_desktop_config::strings::tr;
+use nightjar_desktop_config::strings::{tr, trf};
 use nightjar_policy::continue_here::APP_GONE;
 use nightjar_policy::http::{App, AppControl, AppRole, Feature};
+use nightjar_policy::recovery::{self, Backoff};
 
 use crate::app::{Event, send_event};
-use crate::hosts::{SelectedClient, request_text};
+use crate::hosts::{Refusal, SelectedClient, request_text};
 use crate::logf;
 use crate::media::{self, MediaShared};
 use crate::settings::{Codec, StreamOptions};
@@ -157,10 +159,13 @@ pub struct Request {
     pub session_id: u64,
     pub uuid: String,
     pub address: String,
+    pub http_port: u16,
     pub app: App,
     pub options: StreamOptions,
     pub gamepad_mask: u16,
     pub intent: LaunchIntent,
+    /// This start brings back a stream that dropped, within what is left of the retry budget.
+    pub recovery: Option<Backoff>,
 }
 
 /// A running stream, owned by the UI thread.
@@ -184,6 +189,34 @@ pub struct Running {
     /// index as one byte (Rubylight) or four.
     pub server_commands: Vec<String>,
     pub one_byte_commands: bool,
+    /// What an automatic reconnect that brought this stream back left of the retry budget.
+    pub recovery: Option<Backoff>,
+}
+
+/// The session's clock, which the retry budget outlives streams on.
+pub fn now_ms() -> u64 {
+    nightjar_core::session::now_us() / 1000
+}
+
+/// The retry budget for a stream that ended with `code`, or `None` when it stays ended: only a lost
+/// connection of a stream that showed a picture comes back on its own. `earlier` is the budget its
+/// last reconnect left, renewed once the stream ran long enough.
+pub fn recovery_after(
+    earlier: Option<&Backoff>,
+    auto_reconnect: bool,
+    code: i32,
+    frames: u64,
+    connected_ms: u64,
+    now_ms: u64,
+) -> Option<Backoff> {
+    let video_started = recovery::video_started(frames > 0, earlier.is_some());
+    if !auto_reconnect || !recovery::recovers_termination(code, video_started) {
+        return None;
+    }
+    let mut backoff = earlier.cloned().unwrap_or_default();
+    backoff.reset_after(connected_ms);
+    backoff.begin(now_ms);
+    backoff.allows_attempt(now_ms).then_some(backoff)
 }
 
 struct ReplacePolicy {
@@ -211,14 +244,50 @@ fn launch_flow_options(intent: LaunchIntent, hdr: bool) -> LaunchFlowOptions {
 }
 
 enum ConnectError {
-    Message(String),
+    /// Why it failed, and whether an automatic reconnect tries again.
+    Message {
+        text: String,
+        retry: bool,
+    },
     ConfirmReplace,
 }
 
 impl From<String> for ConnectError {
-    fn from(message: String) -> Self {
-        Self::Message(message)
+    fn from(text: String) -> Self {
+        Self::Message { text, retry: false }
     }
+}
+
+impl From<Refusal> for ConnectError {
+    fn from(Refusal { text, retry }: Refusal) -> Self {
+        Self::Message { text, retry }
+    }
+}
+
+impl From<LaunchFlowError> for ConnectError {
+    fn from(e: LaunchFlowError) -> Self {
+        let retry = match &e {
+            LaunchFlowError::Http(e) => is_retryable_http_error(e),
+            LaunchFlowError::HostStatus { code, message } => {
+                recovery::host_still_closing(*code, message)
+            }
+            _ => false,
+        };
+        Self::Message {
+            text: flow_error_text(e),
+            retry,
+        }
+    }
+}
+
+/// Whether a reconnect tries again after its stream's start failed at `stage`, as on the desktop.
+/// Video and audio stay out: a decoder that fails reports codes a lost connection uses too.
+fn transient_start(stage: Stage, code: i32) -> bool {
+    recovery::RETRYABLE_STAGES
+        .iter()
+        .any(|name| stage.name().eq_ignore_ascii_case(name))
+        && (recovery::transient_termination(code)
+            || code == nightjar_core::session::error::UNUSABLE_ANSWER)
 }
 
 struct EventListener {
@@ -256,6 +325,7 @@ impl Listener for EventListener {
             &self.events,
             Event::StreamEnded {
                 session_id: self.session_id,
+                code: error,
                 reason: termination_text(error),
             },
         );
@@ -423,14 +493,14 @@ fn offered_formats(codec: Codec, hdr: bool) -> u32 {
 
 /// Asks the PC for something that changes it, unless the start was cancelled meanwhile: a slow PC
 /// can answer the request before it long after the player pressed Cancel or left the app.
-fn unless_cancelled<T>(
+fn unless_cancelled<T, E: Into<ConnectError>>(
     interrupt: &Interrupt,
-    ask: impl FnOnce() -> Result<T, String>,
+    ask: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, ConnectError> {
     if interrupt.is_interrupted() {
         return Err("Cancelled.".to_owned().into());
     }
-    Ok(ask()?)
+    ask().map_err(Into::into)
 }
 
 /// Starts `request` on a worker thread; the result arrives as `Event::StreamStarted`,
@@ -451,7 +521,7 @@ pub fn start(
             // Kept until a stream that was cancelled meanwhile is stopped again, below.
             let turn = start_turn().take_turn(&interrupt, TURN_LIMIT);
             let result = if turn.is_some() {
-                connect(client, request, &events, &interrupt)
+                connect_or_recover(&client, &request, &events, &interrupt)
             } else {
                 Err("Cancelled.".to_owned().into())
             };
@@ -480,12 +550,12 @@ pub fn start(
                 Err(ConnectError::ConfirmReplace) => {
                     send_event(&events, Event::ConfirmReplace { session_id });
                 }
-                Err(ConnectError::Message(message)) => {
+                Err(ConnectError::Message { text, .. }) => {
                     send_event(
                         &events,
                         Event::StreamFailed {
                             session_id,
-                            message,
+                            message: text,
                         },
                     );
                 }
@@ -502,14 +572,118 @@ pub fn start(
     }
 }
 
+/// Waits `ms`; false once the player cancelled.
+fn pause(ms: u64, interrupt: &Interrupt) -> bool {
+    let until = Instant::now() + Duration::from_millis(ms);
+    while !interrupt.is_interrupted() {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        std::thread::sleep(left.min(Duration::from_millis(20)));
+    }
+    false
+}
+
+/// Tries to bring a dropped stream back until the budget is spent, the player cancels or the PC
+/// says something only the player can settle. `wait` announces an attempt by its number and waits
+/// its delay; `attempt` gets the milliseconds left. Returns what is left of the budget too.
+fn recover<T>(
+    mut backoff: Backoff,
+    now_ms: &dyn Fn() -> u64,
+    wait: &dyn Fn(u32, u64) -> bool,
+    attempt: &mut dyn FnMut(u64) -> Result<T, ConnectError>,
+) -> Result<(T, Backoff), ConnectError> {
+    let mut last_failure: Option<String> = None;
+    loop {
+        let Some(delay) = backoff.next_delay(now_ms()) else {
+            return Err(recovery::recovery_gave_up(
+                last_failure.as_deref(),
+                tr(recovery::RECOVERY_UNREACHABLE),
+                tr(recovery::RECOVERY_STOPPED),
+            )
+            .into());
+        };
+        if !wait(backoff.attempts(), delay) {
+            return Err("Cancelled.".to_owned().into());
+        }
+        match attempt(backoff.remaining(now_ms())) {
+            Ok(done) => return Ok((done, backoff)),
+            Err(ConnectError::Message { text, retry: true }) => {
+                logf!("reconnect attempt {} failed: {text}", backoff.attempts());
+                last_failure = Some(text);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn connect_or_recover(
+    client: &Result<SelectedClient, String>,
+    request: &Request,
+    events: &Sender<Event>,
+    interrupt: &Interrupt,
+) -> Result<Running, ConnectError> {
+    let Some(backoff) = &request.recovery else {
+        return connect(client, request, events, interrupt);
+    };
+    let (mut running, backoff) = recover(
+        backoff.clone(),
+        &now_ms,
+        &|attempt, delay| {
+            send_event(
+                events,
+                Event::Stage {
+                    session_id: request.session_id,
+                    stage: trf(
+                        "Reconnecting · attempt {} of {}",
+                        &[&attempt, &recovery::MAX_ATTEMPTS],
+                    ),
+                },
+            );
+            pause(delay, interrupt)
+        },
+        &mut |remaining_ms| {
+            // The TV's network is often back before it has an address toward the PC.
+            let route = wait_for_route(
+                now_ms() + remaining_ms,
+                &now_ms,
+                &|| route_problem(&request.address, request.http_port),
+                &|| interrupt.is_interrupted(),
+                &|ms| pause(ms, interrupt),
+                &|line| logf!("{line}"),
+                &|line| logf!("{line}"),
+            );
+            if route == RouteWaitOutcome::Cancelled {
+                return Err("Cancelled.".to_owned().into());
+            }
+            connect(client, request, events, interrupt)
+        },
+    )?;
+    running.recovery = Some(backoff);
+    Ok(running)
+}
+
 fn connect(
-    client: Result<SelectedClient, String>,
-    request: Request,
+    client: &Result<SelectedClient, String>,
+    request: &Request,
     events: &Sender<Event>,
     interrupt: &Interrupt,
 ) -> Result<Running, ConnectError> {
     let session_id = request.session_id;
-    let client = client?;
+    let client = client.as_ref().map_err(Clone::clone)?;
+    // A reconnect keeps saying which attempt it is until the stream itself starts.
+    let stage = |words: &str| {
+        if request.recovery.is_none() {
+            send_event(
+                events,
+                Event::Stage {
+                    session_id,
+                    stage: words.to_owned(),
+                },
+            );
+        }
+    };
     // A legacy TV (NDL v1, webOS 4 and earlier) decodes H.264 through 1080p60 stereo only;
     // cap the negotiation itself so explicit settings above that still stream.
     let mut options = request.options.clone();
@@ -529,24 +703,12 @@ fn connect(
     if !stop_gate().wait_until_idle(interrupt) {
         return Err("Cancelled.".to_owned().into());
     }
-    send_event(
-        events,
-        Event::Stage {
-            session_id,
-            stage: "Contacting the PC…".into(),
-        },
-    );
+    stage("Contacting the PC…");
     let (client, info) = client.verify()?;
     if request.intent.continue_here {
-        send_event(
-            events,
-            Event::Stage {
-                session_id,
-                stage: "Moving the stream here…".into(),
-            },
-        );
+        stage("Moving the stream here…");
         unless_cancelled(interrupt, || {
-            client.continue_here().map_err(|e| request_text(&e))
+            client.continue_here().map_err(|e| Refusal::of(&e))
         })?;
         if interrupt.is_interrupted() {
             return Err("Cancelled.".to_owned().into());
@@ -610,13 +772,7 @@ fn connect(
     let confirm = ReplacePolicy {
         allow: request.intent.confirm_replace,
     };
-    send_event(
-        events,
-        Event::Stage {
-            session_id,
-            stage: "Starting the game…".into(),
-        },
-    );
+    stage("Starting the game…");
     let transport = HostClientLaunch {
         client: &client,
         request: launch,
@@ -625,7 +781,6 @@ fn connect(
     };
     let launched = match unless_cancelled(interrupt, || {
         execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
-            .map_err(flow_error_text)
     })? {
         LaunchOutcome::Started { launched, .. } => launched,
         LaunchOutcome::ActionCompleted(message) => {
@@ -716,7 +871,8 @@ fn connect(
     .map_err(|e| {
         logf!("the stream could not start: {e}");
         let detail = shared.take_error();
-        if detail.is_empty() {
+        let retry = detail.is_empty() && transient_start(e.stage, e.code);
+        let text = if detail.is_empty() {
             // A handshake the PC refused looks like a blocked port: ask the PC first.
             failure_text::stage_failed_text(e.stage.name(), e.code, info.external_port, || {
                 nightjar_policy::launch::refused_in_handshake(Some(e.stage.name()))
@@ -731,7 +887,8 @@ fn connect(
             })
         } else {
             format!("The stream could not start: {detail}")
-        }
+        };
+        ConnectError::Message { text, retry }
     })?;
     let codec = shared.codec_name();
     let server_commands = if info.capabilities.has(Feature::ServerCommands) {
@@ -744,9 +901,9 @@ fn connect(
     Ok(Running {
         session_id,
         session,
-        uuid: request.uuid,
-        app_name: request.app.name,
-        app_uuid: request.app.uuid,
+        uuid: request.uuid.clone(),
+        app_name: request.app.name.clone(),
+        app_uuid: request.app.uuid.clone(),
         width,
         height,
         fps,
@@ -757,6 +914,7 @@ fn connect(
         bitrate_kbps: settings.bitrate_kbps,
         server_commands,
         one_byte_commands,
+        recovery: None,
     })
 }
 
@@ -869,15 +1027,120 @@ mod tests {
     #[test]
     fn a_cancelled_start_asks_the_pc_for_nothing_more() {
         let interrupt = Interrupt::default();
-        assert!(matches!(unless_cancelled(&interrupt, || Ok(7)), Ok(7)));
+        let ask = || Ok::<_, String>(7);
+        assert!(matches!(unless_cancelled(&interrupt, ask), Ok(7)));
         interrupt.interrupt();
         let mut asked = false;
         let result = unless_cancelled(&interrupt, || {
             asked = true;
-            Ok(())
+            Ok::<_, String>(())
         });
-        assert!(matches!(result, Err(ConnectError::Message(text)) if text == "Cancelled."));
+        assert!(
+            matches!(result, Err(ConnectError::Message { text, retry: false }) if text == "Cancelled.")
+        );
         assert!(!asked, "the game must not start after Cancel");
+    }
+
+    #[test]
+    fn a_lost_connection_comes_back_and_an_ended_stream_does_not() {
+        let after = |code, frames| recovery_after(None, true, code, frames, 5_000, 1_000);
+        for lost in [110, 104, -100, -101, -1] {
+            assert!(after(lost, 60).is_some(), "{lost}");
+            // Never a picture: a firewall, which reconnecting would only hide.
+            assert_eq!(after(lost, 0), None, "{lost}");
+        }
+        // Ended on the PC, and the PC shut down.
+        for ended in [0, nightjar_core::session::error::HOST_GONE] {
+            assert_eq!(after(ended, 60), None, "{ended}");
+        }
+        assert_eq!(recovery_after(None, false, 110, 60, 5_000, 1_000), None);
+
+        // Short streams between drops share one budget; a stable one renews it.
+        let mut backoff = after(110, 60).expect("first drop");
+        while backoff.next_delay(1_000).is_some() {}
+        let again =
+            |connected| recovery_after(Some(&backoff), true, 110, 0, connected, 40_000).is_some();
+        assert!(!again(5_000));
+        assert!(again(recovery::STABLE_MS));
+    }
+
+    #[test]
+    fn a_reconnect_tries_the_shared_delays_then_says_why_it_stopped() {
+        use std::cell::{Cell, RefCell};
+        let lost = |text: &str| ConnectError::Message {
+            text: text.into(),
+            retry: true,
+        };
+        let now = Cell::new(1_000);
+        let waited = RefCell::new(Vec::new());
+        let wait = |attempt: u32, delay: u64| {
+            waited.borrow_mut().push((attempt, delay));
+            now.set(now.get() + delay);
+            true
+        };
+        let gave_up = recover::<()>(Backoff::default(), &|| now.get(), &wait, &mut |_| {
+            Err(lost("No answer."))
+        });
+        let expected = [(1, 0), (2, 2_000), (3, 4_000), (4, 8_000), (5, 13_000)];
+        assert_eq!(*waited.borrow(), expected);
+        assert!(
+            matches!(gave_up, Err(ConnectError::Message { text, retry: false })
+            if text.starts_with("No answer.") && text.contains(recovery::RECOVERY_STOPPED))
+        );
+
+        // The third attempt works, and the budget remembers the two before it.
+        now.set(1_000);
+        let mut tries = 0;
+        let back = recover(Backoff::default(), &|| now.get(), &wait, &mut |_| {
+            tries += 1;
+            if tries < 3 {
+                Err(lost("busy"))
+            } else {
+                Ok(tries)
+            }
+        });
+        assert!(matches!(back, Ok((3, backoff)) if backoff.attempts() == 3));
+
+        // What only the player can settle ends it at once, as does Stop reconnecting.
+        let mut tries = 0;
+        let gone = recover::<()>(Backoff::default(), &|| now.get(), &wait, &mut |_| {
+            tries += 1;
+            Err(LaunchFlowError::Local(LocalLaunchFailure::SessionChanged).into())
+        });
+        assert!(matches!(gone, Err(ConnectError::Message { text, .. }) if text == APP_GONE));
+        assert_eq!(tries, 1);
+        let stopped = recover(
+            Backoff::default(),
+            &|| now.get(),
+            &|_, _| false,
+            &mut |_| Ok(()),
+        );
+        assert!(matches!(stopped, Err(ConnectError::Message { text, .. }) if text == "Cancelled."));
+    }
+
+    #[test]
+    fn a_reconnect_tries_again_only_after_a_lost_connection() {
+        let retried = |e: LaunchFlowError| {
+            matches!(
+                ConnectError::from(e),
+                ConnectError::Message { retry: true, .. }
+            )
+        };
+        let status = |code, message: &str| LaunchFlowError::HostStatus {
+            code,
+            message: message.into(),
+        };
+        assert!(retried(status(503, recovery::HOST_STILL_CLOSING)));
+        assert!(!retried(status(503, "Encoder busy")));
+        assert!(!retried(status(403, "")));
+        let timed_out = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        assert!(retried(LaunchFlowError::Http(timed_out.into())));
+        assert!(!retried(LaunchFlowError::SessionEnded));
+
+        assert!(transient_start(Stage::RtspHandshake, 110));
+        assert!(transient_start(Stage::ControlStreamStart, 104));
+        assert!(!transient_start(Stage::RtspHandshake, 403));
+        assert!(!transient_start(Stage::VideoStreamInit, -1));
     }
 
     #[test]

@@ -12,6 +12,7 @@ use nightjar_policy::http::Feature;
 use crate::logf;
 use crate::stream;
 
+use super::command::Recovery;
 use super::overlay::MenuPage;
 use super::{App, Event, LaunchSpec, send_event};
 
@@ -315,6 +316,43 @@ impl<'a> App<'a> {
         self.end_stream(false, None);
         if let Some(spec) = launch {
             self.launch(spec.host, spec.app, spec.intent);
+        }
+    }
+
+    /// The connection ended by itself: a stream that lost it comes back on its own when it may, and
+    /// else its card says why.
+    pub(super) fn stream_dropped(&mut self, code: i32, reason: Option<String>) {
+        let recovery = self.running.as_ref().and_then(|running| {
+            let frames = running.media.frames.load(std::sync::atomic::Ordering::Relaxed);
+            stream::recovery_after(
+                running.recovery.as_ref(),
+                self.stream_auto_reconnect && !self.background,
+                code,
+                frames,
+                self.overlay.started.elapsed().as_millis() as u64,
+                stream::now_ms(),
+            )
+            .map(|backoff| Recovery {
+                backoff,
+                bitrate_kbps: running.bitrate_kbps,
+            })
+        });
+        let (Some(recovery), Some(spec)) = (recovery, self.running_launch.map(LaunchSpec::again))
+        else {
+            self.end_stream(false, reason);
+            return;
+        };
+        logf!("the connection was lost: reconnecting");
+        self.end_stream(false, None);
+        self.launch_with(spec.host, spec.app, spec.intent, Some(recovery));
+        if self.connecting.is_none()
+            && let Some(body) = reason
+        {
+            // The PC or the game is gone from the list: there is nothing to go back to.
+            self.launcher.ask_after(Dialog::Message {
+                title: "Stream ended".into(),
+                body,
+            });
         }
     }
 

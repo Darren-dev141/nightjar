@@ -9,6 +9,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+use nightjar_core::connect::launch::is_retryable_http_error;
 use nightjar_core::hosts::manager::{HostManager, HostSnapshot};
 use nightjar_core::hosts::pairing::{PairSecret, execute_pair_for_entry};
 use nightjar_core::hosts::{EndpointSlot, HostEntry};
@@ -52,13 +53,41 @@ pub struct SelectedClient {
 }
 
 impl SelectedClient {
-    pub fn verify(self) -> Result<(HostClient, ServerInfo), String> {
+    pub fn verify(&self) -> Result<(HostClient, ServerInfo), Refusal> {
         let info = self
             .client
             .server_info_https()
-            .map_err(|e| request_text(&e))?;
+            .map_err(|e| Refusal::of(&e))?;
         verify_identity(&self.server_id, &info)?;
-        Ok((self.client, info))
+        Ok((self.client.detached(), info))
+    }
+}
+
+/// Why a request to the PC failed, for the player, and whether asking again can help.
+pub struct Refusal {
+    pub text: String,
+    /// The connection failed, not the PC's answer: a recovery tries again.
+    pub retry: bool,
+}
+
+impl Refusal {
+    pub fn of(error: &HttpError) -> Self {
+        Self {
+            text: request_text(error),
+            retry: is_retryable_http_error(error),
+        }
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(text: String) -> Self {
+        Self { text, retry: false }
+    }
+}
+
+impl From<Refusal> for String {
+    fn from(refusal: Refusal) -> Self {
+        refusal.text
     }
 }
 
@@ -157,10 +186,10 @@ impl Hosts {
         })
     }
 
-    pub fn address(&self, uuid: &str) -> Option<String> {
+    pub fn endpoint(&self, uuid: &str) -> Option<EndpointSlot> {
         self.manager
             .get_snapshot(uuid)
-            .map(|s| s.request_endpoint().address)
+            .map(|s| s.request_endpoint())
     }
 
     /// Parks or resumes the background serverinfo polls. Paused while a stream is

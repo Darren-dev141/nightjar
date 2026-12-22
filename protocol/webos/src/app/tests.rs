@@ -190,6 +190,7 @@ fn early_stream_events_carry_session_id_for_buffering() {
     assert_eq!(
         Event::StreamEnded {
             session_id: 7,
+            code: 110,
             reason: Some("ended".into()),
         }
         .stream_session_id(),

@@ -9,6 +9,7 @@ use nightjar_desktop_ui::hosts_model::{
     Apps, Host as UiHost, LaunchApp, launch_target, running_app_unlisted,
 };
 use nightjar_desktop_ui::ui::{Command, ConnectingView, Dialog, Screen, settings_line};
+use nightjar_policy::recovery::Backoff;
 
 use crate::logf;
 use crate::settings::StreamOptions;
@@ -527,6 +528,17 @@ impl<'a> App<'a> {
     }
 
     pub(super) fn launch(&mut self, host: u64, app_id: i32, intent: LaunchIntent) {
+        self.launch_with(host, app_id, intent, None);
+    }
+
+    /// [`Self::launch`], or with `recovery` the automatic way back into a stream that dropped.
+    pub(super) fn launch_with(
+        &mut self,
+        host: u64,
+        app_id: i32,
+        intent: LaunchIntent,
+        recovery: Option<Recovery>,
+    ) {
         if self.connecting.is_some() || self.running.is_some() {
             return;
         }
@@ -543,7 +555,7 @@ impl<'a> App<'a> {
             );
             return;
         };
-        let Some(address) = self.hosts.address(&uuid) else {
+        let Some(endpoint) = self.hosts.endpoint(&uuid) else {
             return;
         };
         // The PC's and the game's own settings over the profile in use and the shared ones, as the
@@ -565,6 +577,10 @@ impl<'a> App<'a> {
             StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
         let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;
         let legacy_adjusted = is_legacy_ndl && options.limit_to_legacy_for(&settings);
+        if let Some(recovery) = &recovery {
+            options.bitrate_kbps = recovery.bitrate_kbps;
+        }
+        let recovering = recovery.is_some();
         // Chosen on another device: the TV has no PyroWave decoder, and says so (below).
         let pyrowave = settings.codec.is_pyrowave();
         let (width, height, fps, bitrate_kbps) = (
@@ -577,6 +593,7 @@ impl<'a> App<'a> {
         self.pads.configure(&settings);
         self.stream_mouse_mode = settings.mouse_mode;
         self.stream_capture_system_keys = settings.capture_system_keys;
+        self.stream_auto_reconnect = settings.auto_reconnect;
         logf!(
             "launch {} on {}: {}x{}@{} {} kbps {}",
             app.name,
@@ -606,17 +623,20 @@ impl<'a> App<'a> {
                 app: app_id,
                 intent,
             },
+            recovering,
             mode: settings_line((width, height, fps, bitrate_kbps)),
             pending_events: Vec::new(),
         });
         let request = stream::Request {
             session_id,
             uuid: uuid.clone(),
-            address,
+            address: endpoint.address,
+            http_port: endpoint.port,
             app,
             options,
             gamepad_mask: self.pads.launch_mask(),
             intent,
+            recovery: recovery.map(|r| r.backoff),
         };
         stream::start(
             self.hosts.selected_client(&uuid),
@@ -624,6 +644,11 @@ impl<'a> App<'a> {
             self.tx.clone(),
             interrupt,
         );
+        self.dirty = true;
+        if recovering {
+            // The first start said what follows.
+            return;
+        }
         // One toast shows at a time, so what the start has to say goes in one.
         let mut notices = Vec::new();
         if legacy_adjusted {
@@ -659,8 +684,14 @@ impl<'a> App<'a> {
         ) {
             self.toast(text);
         }
-        self.dirty = true;
     }
+}
+
+/// What a dropped stream takes along into its automatic reconnect.
+pub(super) struct Recovery {
+    pub(super) backoff: Backoff,
+    /// The bitrate the stream had, which the player may have changed in it.
+    pub(super) bitrate_kbps: u32,
 }
 
 /// What the run's first failed save tells the player (title, text); `told` keeps later ones quiet.

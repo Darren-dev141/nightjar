@@ -9,7 +9,7 @@ use nightjar_core::http::NativeLibrary;
 use nightjar_desktop_config::config::ClassicApps;
 use nightjar_desktop_config::strings::notice_shown;
 use nightjar_desktop_ui::hosts_model::{Apps, Art, merge_native};
-use nightjar_desktop_ui::ui::{Command, Dialog};
+use nightjar_desktop_ui::ui::{Command, Dialog, Failure};
 
 use crate::logf;
 use crate::stream;
@@ -199,7 +199,9 @@ impl<'a> App<'a> {
                         // finds its game there.
                         Err(e) if matches!(host.apps, Apps::Loaded(_)) => {
                             logf!("reading the games of {uuid} again failed: {e}");
-                            if matches!(self.launcher.dialog, Dialog::None) {
+                            if matches!(self.launcher.dialog, Dialog::None)
+                                && self.connecting.is_none()
+                            {
                                 self.launcher.toast(e);
                             }
                         }
@@ -458,14 +460,26 @@ impl<'a> App<'a> {
                 {
                     self.restore_pads();
                     self.failed = Some(connecting.launch);
-                    self.launcher
-                        .start_failed(connecting.view, message, Some(connecting.mode));
+                    self.launcher.connection_failed(
+                        connecting.view,
+                        message,
+                        Some(connecting.mode),
+                        if connecting.recovering {
+                            Failure::Reconnect
+                        } else {
+                            Failure::Start
+                        },
+                    );
                     self.dirty = true;
                 }
             }
-            Event::StreamEnded { session_id, reason } => {
+            Event::StreamEnded {
+                session_id,
+                code,
+                reason,
+            } => {
                 if self.is_running_session(session_id) {
-                    self.end_stream(false, reason);
+                    self.stream_dropped(code, reason);
                 }
             }
             Event::Rumble {

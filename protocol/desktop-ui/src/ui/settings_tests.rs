@@ -1603,7 +1603,8 @@ fn a_tv_leaves_out_the_settings_only_the_desktop_uses() {
     );
     let keys = setting_keys(&f);
     assert!(
-        !keys.contains(&"auto_reconnect")
+        !keys.contains(&"network_grace_ms")
+            && keys.contains(&"auto_reconnect")
             && keys.contains(&"overlay")
             && keys.contains(&"hide_connection_warnings"),
         "{keys:?}"

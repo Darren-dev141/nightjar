@@ -103,7 +103,7 @@ pub enum Event {
     ConfirmReplace { session_id: u64 },
     StreamFailed { session_id: u64, message: String },
     /// The stream is over, with the reason when it was not ended as asked.
-    StreamEnded { session_id: u64, reason: Option<String> },
+    StreamEnded { session_id: u64, code: i32, reason: Option<String> },
     Rumble { session_id: u64, controller: u16, low: u16, high: u16 },
     ConnectionPoor { session_id: u64, poor: bool },
     /// The PC's answer to a bitrate change: the rate it now streams at.
@@ -182,6 +182,8 @@ struct Connecting {
     view: ConnectingView,
     interrupt: Interrupt,
     launch: LaunchSpec,
+    /// Brings back a stream that dropped, on its own.
+    recovering: bool,
     /// The size, rate and bitrate asked for, on the card of a start that fails.
     mode: String,
     /// Session-scoped events received while `Session::start` was finishing, replayed right after
@@ -214,6 +216,8 @@ pub struct App<'a> {
     stream_mouse_mode: MouseMode,
     /// Send system keys snapshotted for the active stream (honouring PC/game overrides).
     stream_capture_system_keys: bool,
+    /// Auto-reconnect snapshotted for the active stream (honouring PC/game overrides).
+    stream_auto_reconnect: bool,
     /// Currently applied SDL pointer/relative/Meta-key state so transitions stay idempotent.
     applied_input_mode: StreamInputMode,
     tx: Sender<Event>,
@@ -327,6 +331,7 @@ impl<'a> App<'a> {
             stream_keyboard: false,
             stream_mouse_mode: MouseMode::Capture,
             stream_capture_system_keys: true,
+            stream_auto_reconnect: true,
             applied_input_mode: StreamInputMode::default(),
             tx,
             rx,
