@@ -138,6 +138,15 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     private long refreshFollowsNs;
     private final long[] refreshGapsNs = new long[4];
     private int refreshGapIndex;
+    // The magnifier (StreamMagnifier): the lens drawn over the picture, whether it changed since the last draw, and
+    // when the picture on screen came. The GL thread's.
+    private static final long LENS_STILL_NS = 50_000_000L;
+    private static final long LENS_RETRY_MS = 8L;
+    private MagnifierLens lens = MagnifierLens.CLOSED;
+    private boolean lensChanged;
+    private long pictureNs;
+    private int maxViewport;
+    private final Runnable lensRedraw = this::redrawForLens;
     // A redraw between pictures moves the shift by at least this much, picture px, or moves the
     // off-diagonal homography cross terms (h01, h10) by at least REDRAW_CROSS.
     static final float REDRAW_SHIFT_PX = 0.25f;
@@ -313,6 +322,48 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         }
     }
 
+    /** The magnifier to draw over each picture, {@link MagnifierLens#CLOSED} for none. */
+    void setLens(MagnifierLens value) {
+        handler.post(() -> {
+            if (closed) return;
+            lens = value;
+            lensChanged = true;
+            handler.removeCallbacks(lensRedraw);
+            handler.post(lensRedraw);
+        });
+    }
+
+    /**
+     * Draws the picture on screen again for a lens that changed while the PC sends nothing, as a desktop
+     * standing still does. Pictures that keep coming bring the lens along, so none is drawn twice then.
+     */
+    private void redrawForLens() {
+        if (closed || paused || !lensChanged || pictureNs == 0 || policy.getReason() != UpscalingPolicy.Reason.NONE) return;
+        long waitNs = pictureNs + LENS_STILL_NS - System.nanoTime();
+        if (waitNs > 0) {
+            handler.postDelayed(lensRedraw, waitNs / 1_000_000L + 1);
+            return;
+        }
+        try {
+            if (fence != 0 && pollFenceNonBlocking() && frameAvailable) {
+                drawFrame();
+                return;
+            }
+            if (fence != 0 || frameAvailable || frames.oldestReleaseNs() != 0) {
+                handler.postDelayed(lensRedraw, LENS_RETRY_MS);
+                return;
+            }
+            long nowNs = System.nanoTime();
+            workStartNs = nowNs;
+            gpuStartNs = nowNs;
+            pendingDrops = 0;
+            render(shownPtsUs, nowNs);
+        } catch (RuntimeException e) {
+            LimeLog.warning("Magnifier redraw failed: " + e);
+            failGpu(e);
+        }
+    }
+
     void setFrameRate(int fps) {
         // Keep hysteresis updates on the thread that records completed GPU work.
         handler.post(() -> policy.setFrameRate(fps));
@@ -363,6 +414,8 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         }
         if (packing != null) require(extensions.contains("GL_EXT_YUV_target"), "raw YUV sampling");
         require(EGL14.eglSwapInterval(display, 0), "EGL swap interval");
+        GLES30.glGetIntegerv(GLES30.GL_MAX_VIEWPORT_DIMS, size, 0);
+        maxViewport = Math.min(size[0], size[1]);
         querySurfaceSize();
         lastSurfaceQueryNs = System.nanoTime();
         surfaceWidth = size[0];
@@ -972,6 +1025,7 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             if (!frames.consume(texture.getTimestamp(), frame)) return;
             workStartNs = frame[0];
             gpuStartNs = System.nanoTime();
+            pictureNs = gpuStartNs;
             pendingDrops = (int) frame[2];
             if (gpuStartNs - lastSurfaceQueryNs >= SURFACE_QUERY_INTERVAL_NS) {
                 lastSurfaceQueryNs = gpuStartNs;
@@ -1050,7 +1104,26 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
         GLES30.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+        lensChanged = false;
+        if (lens.open()) drawLens(useLut);
         if (checkErrors) require(GLES30.glGetError() == GLES30.GL_NO_ERROR, "Upscaling draw");
+    }
+
+    /** The magnifier: the last draw once more with the program still in use, enlarged and cut to the lens. */
+    private void drawLens(boolean useLut) {
+        int[] pass = lens.glPass(viewport, surfaceWidth, surfaceHeight, maxViewport);
+        if (pass == null) return;
+        // Packed 4:4:4 at its own size reads one pixel for one: enlarged, it has to interpolate.
+        int nativeUniform = useLut ? lutNativeResolutionUniform : nativeResolutionUniform;
+        boolean interpolate = packing != null && nativeUniform >= 0 &&
+                viewport[2] == packing.width && viewport[3] == packing.height;
+        if (interpolate) GLES30.glUniform1i(nativeUniform, 0);
+        GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glScissor(pass[4], pass[5], pass[6], pass[7]);
+        GLES30.glViewport(pass[0], pass[1], pass[2], pass[3]);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        if (interpolate) GLES30.glUniform1i(nativeUniform, 1);
     }
 
     static boolean shouldDisarmZeroShift(float drawnX, float drawnY, float drawnH01, float drawnH10) {

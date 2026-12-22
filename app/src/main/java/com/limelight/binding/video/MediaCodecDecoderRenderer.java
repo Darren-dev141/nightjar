@@ -160,6 +160,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     final CodecRecoverySteps.Codec recoveryCodec = recovery.createRecoveryCodec();
     final ScheduledRelease scheduledRelease = new ScheduledRelease(presentScheduler, inFlight, vsyncPacer.createReleasePort());
     final MediaCodecColorLut colorLut = new MediaCodecColorLut(this);
+    final StreamMagnifier magnifier = new StreamMagnifier(this);
 
     public MediaCodecDecoderRenderer(Activity activity, PreferenceConfiguration prefs,
                                      CrashListener crashListener, int consecutiveCrashCount,
@@ -240,6 +241,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public boolean takeHeatNotice() { return telemetry.powerMonitor != null && telemetry.powerMonitor.takeHeatNotice(); }
     public void setHeatEffects(boolean holdsBitrate, boolean easesLoad) { heatHoldsBitrate = holdsBitrate; heatEasesLoad = easesLoad; }
     public void onOutputDisplayChanged(Display display) { colorLut.onOutputDisplayChanged(display); }
+    public StreamMagnifier getMagnifier() { return magnifier; }
     public boolean canToggleColorLut() { return colorLut.canToggleInStream(); }
     public boolean isColorLutSessionEnabled() { return colorLut.isSessionEnabled(); }
     public boolean toggleColorLutSession() { return colorLut.toggleSessionEnabled(); }
@@ -538,6 +540,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 if (result == 0) pyroWaveRenderer.setTransfer(getStreamTransfer() == MediaFormat.COLOR_TRANSFER_HLG);
                 if (result == 0 && currentHdrMode != null) pyroWaveRenderer.setHdrMode(currentHdrMode, currentHdrMetadata);
                 if (result == 0) colorLut.applyToActivePresenter();
+                if (result == 0) magnifier.onPresenterReady();
                 if (result == 0) telemetry.updateDecoderDiagnostics();
             } else {
                 pyroWaveRenderer.cleanup();

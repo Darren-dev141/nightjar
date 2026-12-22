@@ -1,7 +1,7 @@
 // VulkanRenderer frame draw/present submission, VK_GOOGLE_display_timing collection,
 // and capture/present latency reporting.
 // Adapted from MoreOrLessSoftware/moonlight-android (see SOURCE).
-// Modified 2026-12-21 for RamazanKara/Rubylight to share HDR10+ metadata.
+// Modified 2026-12-21 for RamazanKara/Rubylight to share HDR10+ metadata, 2026-12-22 to draw the magnifier.
 
 #include "vulkan_renderer_internal.h"
 #include "../shared_present.h"
@@ -326,6 +326,23 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
     vk_.vkCmdPushConstants(cmd, activeLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(pc), &pc);
     vk_.vkCmdDraw(cmd, 3, 1, 0, 0);
+    // The magnifier: the same draw once more, enlarged and cut to the lens
+    LensDraw lens;
+    const uint32_t lensVersion = lens_.take(&lens);
+    if (lens.zoom > 0.0f && !frontBuffer_) {
+        const int turns = std::max(quarterTurns(preTransform_), 0);
+        const VkExtent2D shown = preRotatedExtent(extent_, preTransform_);
+        LensPass pass;
+        if (lensPass(lens, {0.0f, 0.0f, static_cast<float>(shown.width), static_cast<float>(shown.height)},
+                     extent_.width, extent_.height, turns, maxViewport_, &pass)) {
+            const VkViewport enlarged {pass.viewport.x, pass.viewport.y, pass.viewport.width, pass.viewport.height,
+                                       0.0f, 1.0f};
+            const VkRect2D cut {{pass.scissorX, pass.scissorY}, {pass.scissorWidth, pass.scissorHeight}};
+            vk_.vkCmdSetViewport(cmd, 0, 1, &enlarged);
+            vk_.vkCmdSetScissor(cmd, 0, 1, &cut);
+            vk_.vkCmdDraw(cmd, 3, 1, 0, 0);
+        }
+    }
     vk_.vkCmdEndRenderPass(cmd);
     if (linear) {
         linearBarrier(cmd, VK_IMAGE_LAYOUT_GENERAL, true);
@@ -533,6 +550,7 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
         lastNewFrameNs_ = lastPresentNs_;
     }
     current_ = frame;
+    lensDrawn_ = lensVersion;
     imported->lastUsed = frameCounter_;
     frameCounter_++;
 

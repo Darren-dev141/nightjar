@@ -366,6 +366,14 @@ Java_com_limelight_binding_video_PyroWaveDecoderRenderer_nativeSetFrameWarp(JNIE
 }
 
 JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_PyroWaveDecoderRenderer_nativeSetLens(
+        JNIEnv *, jclass, jlong handle, jfloat x, jfloat y, jfloat width, jfloat height, jfloat spotX, jfloat spotY,
+        jfloat zoom) {
+    auto *renderer = reinterpret_cast<Renderer *>(handle);
+    if (renderer != nullptr) renderer->setLens({x, y, width, height, spotX, spotY, zoom});
+}
+
+JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_PyroWaveDecoderRenderer_nativeSetColorLut(
         JNIEnv *env, jclass, jlong handle, jint size, jfloatArray domainMin, jfloatArray domainMax,
         jbyteArray rgba16f, jboolean forHdr, jboolean enabled, jlong revision) {

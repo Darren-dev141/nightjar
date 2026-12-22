@@ -212,6 +212,7 @@ final class MediaCodecVulkanHelper {
         r.reconfigure.publishVulkanRenderer(null);
         if (vulkan != null) handedBackVulkan = vulkan;
         r.colorLut.onPresenterHandedBackToDirect();
+        r.magnifier.onPresenterHandedBackToDirect();
         // Frame Warp chooses Vulkan unasked; only a user who asked for it hears it is unused.
         if (r.prefs.vulkanRender) {
             // The standard renderer now shows the HDR: only say Vulkan is not used.
@@ -246,8 +247,9 @@ final class MediaCodecVulkanHelper {
         synchronized (r.codecRecoveryMonitor) {
             if (r.stopping) return false;
             r.upscaler = candidate;
-            return true;
         }
+        r.magnifier.onPresenterReady();
+        return true;
     }
 
     void setupUpscaling() {
@@ -579,6 +581,7 @@ final class MediaCodecVulkanHelper {
                 return;
             }
             r.colorLut.onPresenterHandedBackToDirect();
+            r.magnifier.onPresenterHandedBackToDirect();
             if (warp) {
                 declineFrameWarp(r.upscalingPolicy.getReason() == UpscalingPolicy.Reason.HDR ?
                         R.string.frame_warp_reason_hdr : R.string.frame_warp_reason_renderer);

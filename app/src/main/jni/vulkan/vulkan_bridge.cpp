@@ -247,6 +247,16 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeDrawsFrameWarp(JNIEn
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_VulkanRendererBridge_nativeSetLens(
+        JNIEnv*, jclass, jlong handle, jfloat x, jfloat y, jfloat width, jfloat height, jfloat spotX, jfloat spotY,
+        jfloat zoom) {
+    VulkanRenderer* renderer = fromHandle(handle);
+    if (renderer) {
+        renderer->setLens({x, y, width, height, spotX, spotY, zoom});
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_VulkanRendererBridge_nativeSetColorLut(
         JNIEnv* env, jclass, jlong handle, jint size, jfloatArray domainMin, jfloatArray domainMax,
         jbyteArray rgba16f, jboolean forHdr, jboolean enabled, jlong revision) {
