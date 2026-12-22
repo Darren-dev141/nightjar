@@ -164,7 +164,7 @@ Stop guessing what a slider does. Nightjar 8.0 turns video and controller tuning
 - **Zero-latency local cursor &amp; automatic mouse mode:** **Local cursor** draws your PC’s real cursor shape locally at your display’s native refresh rate across Android and desktop Nightjar — including a synced cursor sprite overlay in desktop **Captured** mouse mode and HiDPI-scaled Wayland OS cursors — eliminating video-round-trip pointer lag. With **Automatic mouse mode** on supporting hosts, Nightjar switches instantly between captured FPS mouse-look in games and a desktop pointer in menus and on Windows with zero timers (plus desktop **pointer lock**, native precision touchpad gestures, and a smooth **250 Hz** desktop controller-emulated mouse).
 - **Every modern controller, first-class:** Live interactive diagram, **stick calibration wizard**, per-game emulated controller overrides, and deadzone curve for **Xbox**, **PlayStation DualSense**, **Nintendo Switch / Switch 2 Pro** and **Steam Deck**, plus native direct-HID/BLE support for **Steam Controller (2026)** (dual capacitive trackpads, back grips, stick touch, gyro &amp; haptics) and Nintendo **Joy-Con L+R** pairing.
 - **DualSense haptics, speaker &amp; Audio-to-Haptics:** Adaptive triggers, lightbar, Edge paddles, waveform haptics and controller speaker over USB (and Bluetooth DualSense speaker/haptics on Windows, Linux &amp; macOS), plus client-side **Audio-to-Haptics** and Razer Kishi Sensa HD support on Android.
-- **Sculpted Android touch &amp; FPS studio:** Drag, resize, split and mirror-lock on-screen controls with grid snapping, named presets, floating WASD/camera **FPS touch zones**, aim-while-holding touch buttons, custom keyboard/mouse buttons, **stylus handwriting isolation** (with pressure and tilt), **Android 16.1+ physical keyboard capture**, and JSON layout import/export.
+- **Sculpted Android touch &amp; FPS studio:** Drag, resize, split and mirror-lock on-screen controls with grid snapping, named presets, floating WASD/camera **FPS touch zones** with optional **gyro aiming**, aim-while-holding touch buttons, custom keyboard/mouse buttons, **stylus handwriting isolation** (with pressure and tilt), **Android 16.1+ physical keyboard capture**, JSON layout import/export and presets you can move to another device.
 
 [Controls &amp; Controller Studio guide](docs/controls.md) · [Settings precedence &amp; profiles](docs/settings.md#which-value-a-stream-uses)
 
@@ -343,7 +343,7 @@ Grab the package for your screen from the [latest release](https://github.com/Ra
 | Steam Deck &amp; SteamOS | Follow the [Flatpak, Game Mode &amp; Decky Loader guide](docs/steam-deck.md). |
 | iPhone &amp; iPad | [Sideload the iOS IPA](docs/ios.md) (`Nightjar-<version>-ios-arm64.ipa`) with AltStore, SideStore, Sideloadly or Xcode. |
 | Apple TV 4K | [Re-sign and install the tvOS build](docs/tvos.md) with an Apple TV provisioning profile. |
-| LG TV (webOS 5+) | Follow the [LG webOS guide](docs/webos.md) for Homebrew Channel or Developer Mode. |
+| LG TV (webOS 5+) | Follow the [LG webOS guide](docs/webos.md) for Homebrew Channel or Developer Mode. TVs with webOS 4.4 have [a package of their own](docs/webos.md). |
 
 <details>
 <summary>Desktop package names and Linux install commands</summary>
@@ -397,7 +397,7 @@ Error correction, host-side automatic bitrate, PyroWave and Dolby passthrough al
 | macOS | macOS 13+ on Apple Silicon or Intel (VideoToolbox + Metal + MetalFX + ProMotion + Own Space). PyroWave defaults to CPU; choose **GPU** in Settings on Apple Silicon for native [Metal decoding](docs/pyrowave-decode.md). |
 | iOS &amp; iPadOS | iOS / iPadOS 16+ (`arm64`), built with the iOS 27.1 SDK for **iPhone Duo** full-screen and half-open layouts while preserving iOS 16+ support. |
 | Apple TV | Apple TV 4K with tvOS 17+. |
-| LG TV | webOS 5+. |
+| LG TV | webOS 5+, or webOS 4.4 with the separate `arm-webos44.ipk`. |
 | PC | Any Moonlight-compatible streaming host. |
 
 Run the built-in decoder benchmark to measure your own hardware, or browse community-submitted [device results](docs/devices.md#devices).
