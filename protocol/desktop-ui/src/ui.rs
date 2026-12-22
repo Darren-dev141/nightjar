@@ -20,6 +20,7 @@ pub mod doctor_card;
 pub mod feedback_hook;
 pub mod files;
 mod first_run;
+mod from_moonlight;
 mod game;
 mod game_detail_cards;
 pub mod glass;
@@ -80,6 +81,7 @@ pub use cards::focus_has_options;
 use cards::*;
 pub(crate) use chrome::{BACK_SIZE, PAGE_TITLE};
 use dialogs::*;
+pub use from_moonlight::FromMoonlight;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
 pub use launch_scene::{Failure, settings_line};
 use library::*;
@@ -243,6 +245,9 @@ pub struct Launcher {
     back_pressed: bool,
     /// The PC whose empty list is being read again: its page holds still until the answer.
     refreshing_empty: Option<u64>,
+    /// Where Moonlight's PCs can be taken over from; None on devices without Moonlight's settings
+    /// (a TV, a phone).
+    pub from_moonlight: Option<FromMoonlight>,
     /// The first run shows a found PC: when it first does, its Pair takes the focus.
     found_shown: bool,
     /// Play pressed before the PC's app list arrived: it starts when the list lands.
@@ -462,6 +467,7 @@ impl Launcher {
             page_to_top: false,
             back_pressed: false,
             refreshing_empty: None,
+            from_moonlight: None,
             found_shown: false,
             pending_play: None,
             back_slot: None,

@@ -20,6 +20,7 @@ mod crash_dump;
 #[cfg(feature = "demo-library")]
 mod demo_driver;
 mod font_loader;
+mod from_moonlight;
 mod game_info;
 mod gui;
 mod hdr_calibration_render;
@@ -144,6 +145,13 @@ struct App {
     taking_over: Option<(u64, u64, Instant)>,
     identity: Option<Receiver<Result<ClientIdentity, String>>>,
     shortcut_file: Option<(bool, sdl::FileChoice)>,
+    /// Moonlight's settings file being chosen, and Moonlight's settings being read.
+    moonlight_file: Option<sdl::FileChoice>,
+    moonlight_read: Option<
+        Receiver<
+            Result<nightjar_core::hosts::moonlight::MoonlightSettings, from_moonlight::Problem>,
+        >,
+    >,
     /// Where Export latency CSV saves the last stream's measurements, being chosen.
     latency_csv_file: Option<sdl::FileChoice>,
     /// Active `.cube` file picker request for importing a 3D LUT into `(kind, display_id, display_name)`.
@@ -1024,6 +1032,9 @@ fn init_app_inner(
         )));
     }
     launcher.game_info_keys = hosts.game_info_keys();
+    if !second_screen::this_process() && !store.is_read_only() {
+        launcher.from_moonlight = from_moonlight::offer();
+    }
     {
         // Open on Home when it is on and some PC has a library to show.
         let hosts_view = hosts.ui_view();
@@ -1206,6 +1217,8 @@ fn init_app_inner(
         taking_over: None,
         identity: None,
         shortcut_file: None,
+        moonlight_file: None,
+        moonlight_read: None,
         latency_csv_file: None,
         color_lut_file: None,
         folder_pick: None,

@@ -5358,6 +5358,13 @@ scope = "ui_state"
 override_allowed = false
 
 [[desktop_setting]]
+key = "moonlight_offer_seen"
+rust_type = "bool"
+default_expr = "false"
+scope = "ui_state"
+override_allowed = false
+
+[[desktop_setting]]
 key = "control_center_opened"
 rust_type = "bool"
 default_expr = "false"

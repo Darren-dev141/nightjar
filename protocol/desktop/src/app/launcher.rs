@@ -1182,6 +1182,7 @@ impl App {
                 Err(e) => self.launcher.message(tr("File dialog unavailable"), e),
             }
         }
+        state_changed |= self.poll_moonlight();
         if let Some(result) = self
             .latency_csv_file
             .as_ref()

@@ -597,6 +597,7 @@ impl Launcher {
                 | Dialog::ApprovePairing { .. }
                 | Dialog::Otp { .. }
                 | Dialog::AddHost { .. }
+                | Dialog::FromMoonlight
                 | Dialog::Pairing { .. }
                 | Dialog::PairError { .. }
                 | Dialog::PairingHelp
@@ -1042,7 +1043,7 @@ impl Launcher {
 mod host_dialogs;
 mod menus;
 mod pair_dialogs;
-mod pairing_panel;
+pub(super) mod pairing_panel;
 mod session_dialogs;
 mod shortcut_combo;
 

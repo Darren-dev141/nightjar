@@ -270,6 +270,10 @@ pub enum Command {
     CancelPair,
     /// An address, or a QR pairing link to add and pair with (see `hosts::parse_entry`).
     AddHost(String),
+    /// Take over the PCs from the Moonlight on this computer.
+    FromMoonlight,
+    /// The same from a file of Moonlight's the player chooses.
+    ChooseMoonlightFile,
     /// Add PC from a pairing link on the clipboard.
     AddFromClipboard,
     /// iPhone and iPad: add PC from a QR code the camera reads. Add PC stays open behind it.
@@ -442,6 +446,8 @@ pub enum Dialog {
         text: String,
         error: Option<String>,
     },
+    /// Add PC → From Moonlight: what it does, and where from.
+    FromMoonlight,
     Pairing {
         host: u64,
         pin: String,

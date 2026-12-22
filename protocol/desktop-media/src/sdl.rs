@@ -312,6 +312,52 @@ pub fn choose_cube_file(window: *mut SDL_Window) -> FileChoice {
     receiver
 }
 
+/// Moonlight's settings file, `Moonlight.conf` or a portable copy's `Moonlight.ini`. The dialog
+/// starts in `folder` where the system supports that, even one this process can't see.
+pub fn choose_moonlight_file(window: *mut SDL_Window, folder: Option<&str>) -> FileChoice {
+    struct Request {
+        sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
+        filter: SDL_DialogFileFilter,
+        _folder: Option<std::ffi::CString>,
+    }
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
+        // SDL calls once; the request keeps the filter and the folder alive until this callback.
+        let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
+        let _ = request.sender.send(unsafe { chosen_path(files) });
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let folder = folder.and_then(|folder| std::ffi::CString::new(folder).ok());
+    // Its text stays where it is when the request takes the string over.
+    let start = folder
+        .as_ref()
+        .map_or(std::ptr::null(), |folder| folder.as_ptr());
+    let request = Box::into_raw(Box::new(Request {
+        sender,
+        filter: SDL_DialogFileFilter {
+            name: c"Moonlight".as_ptr(),
+            pattern: c"conf;ini".as_ptr(),
+        },
+        _folder: folder,
+    }));
+    // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
+    unsafe {
+        SDL_ShowOpenFileDialog(
+            Some(chosen),
+            request.cast(),
+            window,
+            &(*request).filter,
+            1,
+            start,
+            false,
+        );
+    }
+    receiver
+}
+
 /// A folder (`folder`) or a file of any type, to open. On iPhone and iPad the folder is Nightjar's
 /// own in the Files app: another app's is not Nightjar's to write to later.
 pub fn choose_path(window: *mut SDL_Window, folder: bool) -> FileChoice {
