@@ -75,6 +75,7 @@ use crate::stream_types::{
 use crate::strings::{en, tr, trf};
 use crate::theme::*;
 pub use about::SOURCE as ABOUT_SOURCE;
+pub use cards::focus_has_options;
 use cards::*;
 pub(crate) use chrome::{BACK_SIZE, PAGE_TITLE};
 use dialogs::*;

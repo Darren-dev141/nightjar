@@ -348,6 +348,13 @@ fn wait_schedule_and_needs_frame_wake_while_in_controller_test() {
         now
     ));
 
+    // An OK held on the remote opens the options on time, without another event.
+    let held = WaitSchedule {
+        hold_ok_until: Some(now + Duration::from_millis(40)),
+        ..idle
+    };
+    assert_eq!(held.wait_ms(now), 40);
+
     // Explicit egui `repaint_at` also wakes `wait_ms` and triggers `should_draw_frame` on time.
     let scheduled = WaitSchedule {
         repaint_at: Some(now + Duration::from_millis(12)),

@@ -516,7 +516,11 @@ impl<'a> App<'a> {
             }
             return;
         }
-        self.set_input_source(InputSource::Keyboard);
+        // The TV's own keyboard may send letters as keys too: typing says nothing of the device.
+        if down && !self.keyboard.typing() {
+            self.key_device = input::key_device(&key, self.key_device);
+        }
+        self.set_input_source(self.key_device);
         let mut nav = input::nav_for_key(&key);
         // A held Back must not close what its first press opened.
         if key.repeat && matches!(nav, Some(Nav::Back)) {
@@ -558,6 +562,17 @@ impl<'a> App<'a> {
                     if !down && self.keyboard.take_ok_release() {
                         return;
                     }
+                    // Hold OK opens what the coloured keys do, which many remotes no longer have.
+                    if down && self.ok_may_hold() {
+                        self.held_ok.press(Instant::now());
+                        return;
+                    }
+                    if !down && self.held_ok.release() && !self.streaming() {
+                        self.nav(k);
+                        return;
+                    }
+                } else if down {
+                    self.held_ok.forget();
                 }
                 if down {
                     if self.overlay.open && nav == Nav::Back {
@@ -635,6 +650,23 @@ impl<'a> App<'a> {
             self.stream_keyboard = false;
         }
         self.stream_keyboard
+    }
+
+    /// Whether an OK pressed now waits to see if it is held: a remote's, on something with options.
+    fn ok_may_hold(&self) -> bool {
+        self.input_source == InputSource::Remote
+            && !self.streaming()
+            && self.connecting.is_none()
+            && nightjar_desktop_ui::ui::focus_has_options(&self.egui)
+    }
+
+    /// Opens the options of what has focus once OK was held long enough.
+    pub(super) fn hold_ok_tick(&mut self, now: Instant) {
+        if self.streaming() || self.connecting.is_some() || self.background {
+            self.held_ok.forget();
+        } else if self.held_ok.due(now) {
+            self.nav(Key::F2);
+        }
     }
 
     fn nav(&mut self, key: Key) {

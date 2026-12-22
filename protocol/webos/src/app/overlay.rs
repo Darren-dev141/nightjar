@@ -371,6 +371,8 @@ impl<'a> App<'a> {
             }
             _ => "BACK".to_owned(),
         };
+        // The desktop's key combinations do nothing here, so no row names one.
+        menu_style::set_keys_named(ctx, false);
         let menu_focus = &mut self.overlay.menu_focus;
         let shown = center::show(
             ctx,

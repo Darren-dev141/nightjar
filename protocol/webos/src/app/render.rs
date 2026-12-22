@@ -31,6 +31,7 @@ impl<'a> App<'a> {
             mouse_active: self.pads.mouse_active(),
             guide_check_until: self.guide_check_until,
             nav_repeat_in: self.nav_repeat.next(Instant::now()),
+            hold_ok_until: self.held_ok.until(),
             overlay_sampling: self.launcher.settings.overlay || self.overlay.open,
             overlay_sample_at: self.overlay.sample.map(|(at, ..)| at),
         }
@@ -179,6 +180,7 @@ pub(super) struct WaitSchedule {
     pub(super) guide_check_until: Option<Instant>,
     /// Until a held direction steps again.
     pub(super) nav_repeat_in: Option<Duration>,
+    pub(super) hold_ok_until: Option<Instant>,
     pub(super) overlay_sampling: bool,
     pub(super) overlay_sample_at: Option<Instant>,
 }
@@ -198,6 +200,9 @@ impl WaitSchedule {
             cap(at.saturating_duration_since(now));
         }
         if let Some(until) = self.toast_until {
+            cap(until.saturating_duration_since(now));
+        }
+        if let Some(until) = self.hold_ok_until {
             cap(until.saturating_duration_since(now));
         }
         if let Some(at) = self.shortcut_at {

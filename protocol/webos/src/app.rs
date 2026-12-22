@@ -249,6 +249,10 @@ pub struct App<'a> {
     /// Points per pixel of the last frame, to place the pointer.
     points_per_pixel: f32,
     input_source: InputSource,
+    /// The remote or a USB keyboard, whichever pressed a key of its own last (`input::key_device`).
+    key_device: InputSource,
+    /// OK held on something with options (Hold OK).
+    held_ok: crate::input::HeldOk,
     /// Another app covers Nightjar. SDL still reads the controllers then, for the app in front.
     background: bool,
     pub quit: bool,
@@ -319,7 +323,7 @@ impl<'a> App<'a> {
         // monitor.
         launcher.hdr_display = true;
         launcher.hdr_display_probe = Some(|| true);
-        launcher.input_source = InputSource::Keyboard;
+        launcher.input_source = InputSource::Remote;
         egui.options_mut(|o| o.zoom_with_keyboard = false);
         let waker: nightjar_desktop_config::hosts_types::Waker = Arc::new(|| {});
         let mut app = Self {
@@ -357,7 +361,9 @@ impl<'a> App<'a> {
             overlay: Overlay::default(),
             window: (1920, 1080),
             points_per_pixel: 1.0,
-            input_source: InputSource::Keyboard,
+            input_source: InputSource::Remote,
+            key_device: InputSource::Remote,
+            held_ok: crate::input::HeldOk::default(),
             background: false,
             quit: false,
             save_failed_told: false,

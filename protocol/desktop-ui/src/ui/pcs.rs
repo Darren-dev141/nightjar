@@ -1020,6 +1020,8 @@ impl Launcher {
             )),
             _ => None,
         };
+        // The card's options also open from its smaller buttons, as the hint beside them says.
+        let mut asked = None;
         // A host update keeps priority in a narrow footer. The menu always has
         // the same scoped route for cards without room for a dedicated shortcut.
         let gear = more_rect.translate(vec2(-ACTION_H - space::S, 0.0));
@@ -1044,9 +1046,7 @@ impl Launcher {
             let mut whole_settings = settings.clone();
             whole_settings.rect = slot;
             self.focus_item(&whole_settings, &format!("pc-settings:{}", host.id), false);
-            if settings.has_focus() {
-                hint_here(ui.ctx(), label);
-            }
+            asked = menu_request_going(ui, &settings, None, label);
             if clicked_for(&settings, (host.id, &host.record.unique_id)) {
                 commands.push(Command::HostSettings(host.id));
             }
@@ -1072,9 +1072,7 @@ impl Launcher {
         whole_more.rect = slot;
         self.focus_item(&whole_more, &format!("options:{}", host.id), false);
         if let Some(ref update_btn) = update_response {
-            if update_btn.has_focus() {
-                hint_here(ui.ctx(), tr("Update host"));
-            }
+            asked = asked.or_else(|| menu_request_going(ui, update_btn, None, tr("Update host")));
             if update_btn.clicked()
                 && let Some(version) = update_offer
             {
@@ -1093,7 +1091,8 @@ impl Launcher {
             host_clicked(host, self.settings.quick_resume, commands);
         }
         let anchor = menu_request(ui, &card, Some(&more))
-            .or_else(|| menu_request(ui, &action_response, None));
+            .or_else(|| menu_request(ui, &action_response, None))
+            .or(asked);
         if action_response.has_focus() {
             hint_here(ui.ctx(), action.words());
         }

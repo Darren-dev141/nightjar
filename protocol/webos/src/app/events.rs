@@ -58,6 +58,7 @@ impl<'a> App<'a> {
             self.update_stats();
         }
         self.follow_curtain();
+        self.hold_ok_tick(Instant::now());
         // A held Guide opens the Control Center once held long enough; a short press goes to the PC.
         if self.streaming_input()
             && let Some(running) = &self.running
