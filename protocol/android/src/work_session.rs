@@ -8009,7 +8009,8 @@ mod tests {
         pkt[0] = 0x90;
         pkt[2..4].copy_from_slice(&seq_start.to_be_bytes());
         pkt[4..8].copy_from_slice(&(frame_num * 1500).to_be_bytes());
-        pkt[16..20].copy_from_slice(&(0u32).to_le_bytes());
+        // The stream packet index, which counts on with the sequence.
+        pkt[16..20].copy_from_slice(&(u32::from(seq_start) << 8).to_le_bytes());
         pkt[20..24].copy_from_slice(&frame_num.to_le_bytes());
         pkt[24] = 1 | 4 | 2; // single packet frame (start + end)
         pkt[26] = 0x10;
@@ -8028,7 +8029,7 @@ mod tests {
         datagram.extend_from_slice(&window.to_le_bytes());
         datagram.extend_from_slice(&incarnation.to_le_bytes());
         datagram.extend_from_slice(&iv);
-        datagram.extend_from_slice(&1u32.to_le_bytes());
+        datagram.extend_from_slice(&frame_num.to_le_bytes());
         datagram.extend_from_slice(&tag);
         datagram.extend_from_slice(&pkt);
         datagram
