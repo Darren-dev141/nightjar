@@ -52,6 +52,8 @@ final class GameLifecycle {
     // The microphone was unmuted until the call muted it: only then does the call unmute it
     // again, so a user's own mute is never undone by a call ending.
     private boolean mutedMicForCall;
+    // A controller already held the microphone muted when the call muted it.
+    private boolean mutedBeforeCall;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
     // Transient focus is held only while a call is on (requested on entering the call,
@@ -500,6 +502,15 @@ final class GameLifecycle {
         }
     }
 
+    /**
+     * Whether the next stream of this session starts with the microphone muted. A call's own mute
+     * ends with the call, which the next stream watches itself: carried over, it would look like
+     * the user's and stay.
+     */
+    boolean microphoneMutedForReconnect() {
+        return game.conn.isMicrophoneMutedForReconnect() && (!mutedMicForCall || mutedBeforeCall);
+    }
+
     // On the main thread (mode listener executor, or the poll above).
     private void onCallMode(int mode) {
         boolean inCall = MicOnlySession.isCall(mode);
@@ -510,6 +521,7 @@ final class GameLifecycle {
         if (inCall) {
             requestTransientAudioFocus();
             if (game.conn != null && !game.conn.isMicrophoneMuted()) {
+                mutedBeforeCall = game.conn.isMicrophoneMutedForReconnect();
                 game.conn.setMicrophoneMuted(true);
                 mutedMicForCall = true;
             }

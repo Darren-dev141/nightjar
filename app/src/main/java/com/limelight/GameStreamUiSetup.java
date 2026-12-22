@@ -488,9 +488,11 @@ final class GameStreamUiSetup {
         // From here the stream (connecting) counts as active for the decoder benchmark's
         // deferral, and a call on this device gets the lifecycle's audio/mic watch.
         if (mediaStream) DecoderBenchmark.setStreamActive(true);
+        // The session's own mute comes first: restored after the watch, it would undo the mute of a
+        // call that is already on.
+        game.streamRecovery.restoreMicrophoneMute();
         game.lifecycle.startCallAudioWatch();
         maybeShowBatteryHint(game);
-        game.streamRecovery.restoreMicrophoneMute();
         game.conn.setMicrophoneNoticeListener(() -> game.runOnUiThread(game.menuActions::showMicrophoneNotice));
         game.controllerHandler = new ControllerHandler(game, game.conn, game, game.prefConfig);
         game.controllerHandler.setControllerAddedListener(() -> game.sayControllersOff(1));

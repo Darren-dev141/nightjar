@@ -3,6 +3,7 @@ package com.limelight;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.net.wifi.WifiManager;
 import android.os.Looper;
 import android.view.SurfaceHolder;
@@ -722,6 +723,35 @@ public class GameLifecycleTest {
             assertFalse(ReflectionHelpers.getField(activity.lifecycle, "mutedMicForCall"));
         } finally {
             ReflectionHelpers.setField(activity, "conn", null);
+        }
+    }
+
+    /** A stream that starts while a call is on: the call's end restores the session's own choice. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aStreamStartedDuringACallIsMutedUntilTheCallEnds() {
+        Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        for (boolean mutedByUser : new boolean[] {false, true}) {
+            audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            Intent intent = new Intent(context, Game.class)
+                    .putExtra(Game.EXTRA_HOST, "192.0.2.1")
+                    .putExtra(Game.EXTRA_UNIQUEID, "device")
+                    .putExtra(Game.EXTRA_PC_UUID, "pc")
+                    .putExtra(Game.EXTRA_APP_ID, 7)
+                    .putExtra(Game.EXTRA_MICROPHONE_MUTED, mutedByUser);
+            ActivityController<Game> controller = Robolectric.buildActivity(Game.class, intent).create();
+            Game activity = controller.get();
+            try {
+                assertNotNull("the screen got as far as its connection", activity.conn);
+                assertTrue("during the call", activity.conn.isMicrophoneMuted());
+                ReflectionHelpers.callInstanceMethod(activity.lifecycle, "onCallMode",
+                        ReflectionHelpers.ClassParameter.from(int.class, AudioManager.MODE_NORMAL));
+                assertEquals("after the call", mutedByUser, activity.conn.isMicrophoneMuted());
+            } finally {
+                audio.setMode(AudioManager.MODE_NORMAL);
+                controller.destroy();
+            }
         }
     }
 

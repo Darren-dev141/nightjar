@@ -67,7 +67,7 @@ final class GameRecovery {
 
     void rememberMicrophoneMute() {
         if (game.conn != null && (game.connected || game.connecting)) {
-            game.getIntent().putExtra(Game.EXTRA_MICROPHONE_MUTED, game.conn.isMicrophoneMutedForReconnect());
+            game.getIntent().putExtra(Game.EXTRA_MICROPHONE_MUTED, game.lifecycle.microphoneMutedForReconnect());
         }
     }
 

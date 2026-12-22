@@ -157,6 +157,29 @@ public class GameRecoveryTest {
         }
     }
 
+    /** The next stream watches the call itself: a call's mute carried over would stay after it. */
+    @Test public void aCallsMuteEndsWithTheCallWhileTheUsersReachesTheNextStream() throws Exception {
+        for (String mutedBy : new String[] {"call", "user", "controller"}) {
+            Game game = recoveryGame();
+            MuteConnection connection = new MuteConnection();
+            ReflectionHelpers.setField(game, "conn", connection);
+            if (mutedBy.equals("user")) connection.setMicrophoneMuted(true);
+            if (mutedBy.equals("controller")) connection.controllerMicrophoneState(new Object(), false, false, true);
+            ReflectionHelpers.callInstanceMethod(game.lifecycle, "onCallMode",
+                    ReflectionHelpers.ClassParameter.from(int.class, android.media.AudioManager.MODE_IN_CALL));
+            assertTrue(mutedBy, connection.isMicrophoneMuted());
+            try {
+                assertTrue(ReflectionHelpers.callInstanceMethod(game.streamRecovery, "tryAutomaticRecovery"));
+                assertRestoredMute(awaitRecoveryLaunch(game, 1), !mutedBy.equals("call"));
+            } finally {
+                // The call also silenced the sound, for the whole process.
+                ReflectionHelpers.callInstanceMethod(game.lifecycle, "onCallMode",
+                        ReflectionHelpers.ClassParameter.from(int.class, android.media.AudioManager.MODE_NORMAL));
+                cleanupRecovery(game);
+            }
+        }
+    }
+
     @Test public void lockResumeKeepsHostMuteAfterTheStoppedConnectionClearsControllerState() throws Exception {
         Game game = establishedGame();
         MuteConnection connection = new MuteConnection();
