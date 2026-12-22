@@ -58,7 +58,7 @@
     <string name="early_termination_error">Auf dem PC läuft ein geschütztes Video, das nicht gestreamt werden kann. Schließe es auf dem PC und starte den Stream erneut.</string>
     <string name="early_stop_error">Der PC hat den Stream vor dem ersten Bild beendet.\nVielleicht wurde das Spiel geschlossen. Starte es erneut.</string>
     <string name="host_failure_reason">Der PC meldet: %1$s</string>
-    <string name="frame_conversion_error">Videofehler am PC.\nSchalte HDR aus oder ändere die Auflösung.</string>
+    <string name="frame_conversion_error">Videocodierung auf dem PC fehlgeschlagen.\nSchalte HDR aus oder ändere die Auflösung.</string>
     <string name="check_ports_msg">Diese Ports in der Firewall des PCs erlauben und beim Spielen über das Internet im Router weiterleiten:</string>
     <string name="conn_establishing_title">Verbindung wird aufgebaut</string>
     <string name="conn_establishing_msg">Verbindung wird gestartet</string>
