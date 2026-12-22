@@ -188,6 +188,19 @@ public class GameDetailWakeTest {
             rig.transport.reply("tower", "session", ok(NativeApiFixtures.session("streaming", "other_device", "null", "[]")));
         }
 
+        /** Presses Quit game in the question; the PC answers the read that follows once the latch opens. */
+        java.util.concurrent.CountDownLatch confirmQuit(androidx.appcompat.app.AlertDialog dialog) {
+            java.util.concurrent.CountDownLatch pcAnswers = new java.util.concurrent.CountDownLatch(1);
+            ReflectionHelpers.<java.util.concurrent.ExecutorService>getField(screen, "worker")
+                    .submit(() -> pcAnswers.await(5, TimeUnit.SECONDS));
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+            // The click is only posted: the read is queued once the main looper ran.
+            pass(1);
+            assertEquals(screen.getString(R.string.applist_quit_app) + " Portal...",
+                    org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+            return pcAnswers;
+        }
+
         /** The time passes on the main looper, as the waker's one-second ticks need. */
         void pass(long ms) {
             shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS);
@@ -320,7 +333,9 @@ public class GameDetailWakeTest {
                 assertEquals(page.screen.getString(R.string.applist_quit_other_device_confirm),
                         String.valueOf(dialog.<TextView>findViewById(android.R.id.message).getText()));
                 if (changes) page.otherDeviceRuns(false);
-                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+                java.util.concurrent.CountDownLatch pcAnswers = page.confirmQuit(dialog);
+                assertTrue("nothing is quit before the PC answered", page.screen.quits.isEmpty());
+                pcAnswers.countDown();
                 page.readsDone();
                 if (changes) {
                     assertTrue("Zelda runs now", page.screen.quits.isEmpty());
@@ -333,6 +348,24 @@ public class GameDetailWakeTest {
                 page.close();
             }
         }
+    }
+
+    @Test
+    public void closingThePageBeforeThePcAnsweredSaysThatNothingWasQuit() throws Exception {
+        Page page = new Page("aa:bb:cc:dd:ee:ff");
+        page.waitForWakeButton();
+        page.otherDeviceRuns(true);
+        page.host(true, "aa:bb:cc:dd:ee:ff");
+        View quit = page.screen.findViewById(R.id.detail_end);
+        await(quit::isShown);
+        page.readsDone();
+        assertTrue(quit.performClick());
+        page.confirmQuit((androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog());
+        String notQuit = page.screen.getString(R.string.applist_quit_fail_check, "Portal");
+        page.close();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(page.screen.quits.isEmpty());
+        assertEquals(notQuit, org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
     }
 
     @Test

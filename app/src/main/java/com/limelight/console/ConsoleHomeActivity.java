@@ -668,7 +668,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         hostActions.destroy();
         feed.unbind();
         worker.shutdownNow();
-        starWorker.shutdownNow();
+        RunningGameRead.dropped(starWorker.shutdownNow());
         if (chrome != null) chrome.destroy();
         if (ambience != null) ambience.destroy();
         if (covers != null) covers.release();

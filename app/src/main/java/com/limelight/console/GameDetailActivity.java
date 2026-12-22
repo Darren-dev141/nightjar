@@ -291,7 +291,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         if (feed != null) {
             feed.unbind();
         }
-        worker.shutdownNow();
+        RunningGameRead.dropped(worker.shutdownNow());
         if (covers != null) {
             covers.release();
         }
@@ -739,7 +739,8 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
                     if (issue == 0 && (!actionShown.sameSession(current) || model == null
                             || !model.stillRunning(app, current))) issue = R.string.library_replace_changed;
                     if (issue == 0 && RunningGameRead.needed(current)) {
-                        RunningGameRead.start(this, worker, repository, current, read -> endIfRead(actionShown, app, read));
+                        RunningGameRead.start(this, worker, repository, app, current,
+                                read -> endIfRead(actionShown, app, read));
                     } else {
                         endUnless(issue, app, current);
                     }

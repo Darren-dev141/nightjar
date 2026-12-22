@@ -208,9 +208,17 @@ public class HomeHeroPlayTest {
     }
 
     private void confirmQuit() throws Exception {
+        java.util.concurrent.ExecutorService worker = ReflectionHelpers.getField(home, "starWorker");
+        java.util.concurrent.CountDownLatch pcAnswers = new java.util.concurrent.CountDownLatch(1);
+        worker.submit(() -> pcAnswers.await(5, java.util.concurrent.TimeUnit.SECONDS));
         prompt().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-        ReflectionHelpers.<java.util.concurrent.ExecutorService>getField(home, "starWorker")
-                .submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        // The click is only posted: the read is queued once the main looper ran.
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue("nothing is quit before the PC answered", home.ended.isEmpty());
+        assertEquals(home.getString(R.string.applist_quit_app) + " Portal...",
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        pcAnswers.countDown();
+        worker.submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
         shadowOf(Looper.getMainLooper()).idle();
     }
 

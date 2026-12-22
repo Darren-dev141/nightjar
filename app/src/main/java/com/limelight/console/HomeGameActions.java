@@ -161,7 +161,7 @@ final class HomeGameActions {
             }
             if (issue == 0 && RunningGameRead.needed(current)) {
                 // On the star thread, not behind a refresh from every PC.
-                RunningGameRead.start(activity, host.starWorker(), host.repository(), current,
+                RunningGameRead.start(activity, host.starWorker(), host.repository(), app, current,
                         read -> endIfRead(card, shown, app, read));
             } else {
                 endUnless(issue, app, current);
