@@ -3879,15 +3879,7 @@ public final class WorkHostState {
     }
 
     private static void deleteQuietly(@Nullable String path) {
-        if (path == null || path.isEmpty()) return;
-        try {
-            File file = new File(path);
-            if (file.isFile()) {
-                //noinspection ResultOfMethodCallIgnored
-                file.delete();
-            }
-        } catch (RuntimeException ignored) {
-        }
+        if (path != null && !path.isEmpty()) WorkFileStore.deleteQuietly(new File(path));
     }
 
     private void reportError(String action, NativeApiException error) {
