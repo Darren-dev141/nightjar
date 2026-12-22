@@ -326,8 +326,7 @@ impl Streaming {
             facts,
             pacer: Pacer::with_backlog(connecting.pacing, min_interval, backlog)
                 .with_frame_pacing(settings.frame_pacing, stream_fps)
-                .with_drop_late_frames(true)
-                .with_host_frame_times(false),
+                .with_kms(crate::kms::active()),
             texture: VideoTexture::new(connecting.settings.upscaling == config::Upscaling::Bilinear, hdr_stream),
             upscaler: None,
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
@@ -383,6 +382,8 @@ impl Streaming {
             miss_watch: present::MissWatch::default(),
             #[cfg(target_os = "linux")]
             gamescope_fifo: present::FifoWatch::default(),
+            #[cfg(target_os = "linux")]
+            grid_presents: false,
             phase_steady_windows: std::env::var("NIGHTJAR_PHASE_STEADY_WINDOWS").ok().and_then(|windows| windows.parse().ok()).unwrap_or(phase::STEADY_WINDOWS),
             scan_waits: (0, 0),
             scan_tally: scan_sync::Tally::default(),

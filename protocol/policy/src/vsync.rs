@@ -45,7 +45,6 @@ pub fn report_refreshes(held: u32, refresh_period_ns: u64) -> u32 {
     }
 }
 
-pub const HOST_GRID_LATCH_ROOM_US: i64 = 1_000;
 pub const MAX_QUEUED_FRAME_NS: u64 = 250_000_000;
 pub const MAX_QUEUED_FRAME_US: u64 = 250_000;
 pub const EARLY_FOR_NS: u64 = 2_000_000_000;

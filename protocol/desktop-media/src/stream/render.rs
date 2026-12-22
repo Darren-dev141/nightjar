@@ -90,6 +90,12 @@ impl Streaming {
             .as_ref()
             .or_else(|| probe.map(race_probe::RaceProbe::verdict));
         let interval = self.vrr.step(&mut self.pacer.mode, verdict, now);
+        // The renderer gets its interval again when Balanced's grid begins or ends (`linux_interval`).
+        #[cfg(target_os = "linux")]
+        let refresh_output = {
+            let grid = self.pacer.host_grid();
+            refresh_output | (std::mem::replace(&mut self.grid_presents, grid) != grid)
+        };
         #[cfg(target_os = "linux")]
         if let Some(kms) = self.kms.as_mut().filter(|kms| kms.engaged()) {
             kms.set_tearing(self.pacer.mode != PacingMode::Vsync);
@@ -137,7 +143,7 @@ impl Streaming {
         let interval = self
             .vrr
             .renderer_interval(interval, display_vrr, refresh_output)
-            .map(|interval| self.gamescope_interval(renderer, interval));
+            .map(|interval| self.linux_interval(renderer, interval));
         #[cfg(not(target_os = "linux"))]
         let _ = (display_vrr, refresh_output);
         if self.pacer.mode != before {
@@ -939,9 +945,6 @@ impl Streaming {
             self.offset.rtt_us(),
         );
         self.pacer.set_link_profile(profile);
-        if self.pacer.host_grid() {
-            self.sync_host_grid(renderer);
-        }
         let now = session::now_us();
         #[cfg(target_os = "linux")]
         if self.should_defer_kms_commit(now) {
@@ -967,6 +970,9 @@ impl Streaming {
             .replaced
             .fetch_add(u64::from(dropped), Ordering::Relaxed);
         let mut has_picture = picture.is_some();
+        if has_picture && self.pacer.host_grid() {
+            self.sync_host_grid(renderer);
+        }
         // Without a picture or a redraw, the held picture may go out again: for a VRR panel
         // about to refresh by itself, or shifted anew by Frame Warp.
         let kept = !has_picture && !self.needs_redraw && self.lfc_repeat(now);
@@ -1059,11 +1065,6 @@ impl Streaming {
                         && !self.skipped.waits()
                         && self.pacer.skips_instead_of_waiting(refresh_hz);
                     let exclusive = exclusive_fullscreen(renderer);
-                    let room_us = if self.pacer.host_grid() {
-                        present::HOST_GRID_LATCH_ROOM_US
-                    } else {
-                        0
-                    };
                     let held = self.vrr.held(self.pacer.mode);
                     let fallback_refresh_ns = (1e9 / f64::from(refresh_hz.max(1.0))).round() as i64;
                     #[cfg(target_os = "linux")]
@@ -1107,9 +1108,11 @@ impl Streaming {
                     // present raced the refresh.
                     let aim_us = if held > 1 && has_hold_anchor {
                         phase::held_present_lead_us(refresh_us, self.held_guard_us) as i64
+                    } else if let Some(aim_us) = self.pacer.grid_aim_us() {
+                        aim_us
                     } else {
                         let deadline_us = self.deadline_us(renderer, refresh_hz);
-                        present::phase_lock_aim_us(skipping, exclusive, deadline_us) + room_us
+                        present::phase_lock_aim_us(skipping, exclusive, deadline_us)
                     };
                     let timing = phase::aimed(timing, aim_us);
                     // Steady-report suppression requires a miss signal (`MissWatch` -> `phase.missed()`)

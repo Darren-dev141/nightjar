@@ -57,7 +57,6 @@ impl Streaming {
         let vrr = present::fractional_vsync_stands_aside(
             self.plan.vrr && !self.vrr.fell_back,
             self.pacer.mode,
-            false,
         );
         // Respect the user's Fractional V-Sync setting directly (Recommended and Presets enable it
         // by default for Auto/Balanced/Smoothest, and the user can override it in Display & image).
@@ -85,12 +84,18 @@ impl Streaming {
         }
     }
 
-    /// The sync interval the renderer gets for `interval`, the pacing's: under gamescope a V-Sync
-    /// stream whose presents were found held in gamescope's FIFO queue asks for MAILBOX with V-Sync
-    /// off (`watch_gamescope_fifo`, Nightjar #181), and the other modes take IMMEDIATE again
-    /// (`present::prefers_immediate`). Elsewhere, and until then, it is `interval`.
+    /// The sync interval the renderer gets for `interval`, the pacing's. Balanced's grid hands over
+    /// one picture a refresh: V-Sync's queue would keep a late one, and all after it, a refresh
+    /// behind, so where it can, the display takes the newest picture instead (`sdl::shows_newest`).
+    /// Under gamescope a V-Sync stream whose presents were found held in gamescope's FIFO queue asks
+    /// for MAILBOX with V-Sync off (`watch_gamescope_fifo`, Nightjar #181), and the other modes take
+    /// IMMEDIATE again (`present::prefers_immediate`). Elsewhere, and until then, it is `interval`.
     #[cfg(target_os = "linux")]
-    pub(super) fn gamescope_interval(&self, renderer: *mut SDL_Renderer, interval: i32) -> i32 {
+    pub(super) fn linux_interval(&self, renderer: *mut SDL_Renderer, interval: i32) -> i32 {
+        if self.pacer.host_grid() && crate::sdl::shows_newest(renderer) {
+            crate::sdl::prefer_mailbox(renderer);
+            return 0;
+        }
         let gamescope = crate::handheld::gamescope();
         if !gamescope {
             return interval;
@@ -139,6 +144,7 @@ impl Streaming {
     ) {
         let gamescope = crate::handheld::gamescope();
         if !gamescope
+            || self.pacer.host_grid()
             || self.gamescope_fifo.settled()
             || !present::gamescope_fifo_watched(
                 self.pacer.mode,
@@ -630,22 +636,18 @@ impl Streaming {
         Some(unsafe { present::present_adaptive(renderer, latched) || SDL_RenderPresent(renderer) })
     }
 
-    /// The PC's frame times at V-Sync: the display's refresh grid and the desktop's deadline before
-    /// a refresh, for the pictures accepted next (`Pacer::set_grid`). Exclusive fullscreen, which
-    /// nothing composes, has no deadline before the refresh.
+    /// Balanced's grid: the display's refreshes and how long before one a picture has to be there,
+    /// for the pictures accepted next (`Pacer::set_grid`).
     pub(super) fn sync_host_grid(&mut self, renderer: *mut SDL_Renderer) {
         let refresh_hz = self.active_refresh_hz();
-        let deadline_us = if exclusive_fullscreen(renderer) {
-            0
-        } else {
-            self.present_deadline_us
-                .unwrap_or_else(|| present::deadline_before_refresh(refresh_hz))
-        };
+        let deadline_us = self.deadline_us(renderer, refresh_hz);
         // The refresh grid itself: a hold of 1 never reads the anchor.
-        let grid = self
-            .display_timing(renderer, session::now_us(), refresh_hz, 1, false)
-            .map(|(refresh_us, period_ns)| present::refresh_grid(refresh_us, period_ns));
-        self.pacer.set_grid(grid, deadline_us);
+        if let Some((refresh_us, period_ns)) =
+            self.display_timing(renderer, session::now_us(), refresh_hz, 1, false)
+        {
+            self.pacer
+                .set_grid(present::refresh_grid(refresh_us, period_ns), deadline_us);
+        }
     }
 
     /// When the next picture that already waits is due.

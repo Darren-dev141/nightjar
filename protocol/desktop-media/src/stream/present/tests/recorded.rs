@@ -1,5 +1,5 @@
-//! Recorded arrivals replayed through the V-Sync paths: how many pictures are lost and how long the
-//! rest take.
+//! Recorded arrivals replayed through the V-Sync paths: how many pictures are lost, how evenly the
+//! rest come out and how long they take.
 //!
 //! The arrivals are 8,192 pictures from each of the three timing logs of nightjar#412, a wired 4K
 //! stream at 60 fps. They are replayed on an even beat at 60 and at 120 fps, each as late as
@@ -62,13 +62,17 @@ impl Panel {
         START_US + self.phase_us + index * (1_000_000 + self.ppm) as u64 / self.hz
     }
 
+    /// The first refresh at or after `at_us`.
+    fn first_after(self, at_us: u64) -> u64 {
+        let guess = at_us.saturating_sub(START_US + self.phase_us) / (self.refresh_us() + 1);
+        (guess.saturating_sub(1)..)
+            .find(|&index| self.refresh(index) >= at_us)
+            .unwrap()
+    }
+
     /// The first refresh a picture presented at `at_us` can make.
     fn first_for(self, at_us: u64) -> u64 {
-        let ready_us = at_us + self.needs_us;
-        let guess = ready_us.saturating_sub(START_US + self.phase_us) / (self.refresh_us() + 1);
-        (guess.saturating_sub(1)..)
-            .find(|&index| self.refresh(index) >= ready_us)
-            .unwrap()
+        self.first_after(at_us + self.needs_us)
     }
 
     /// Clocks from 100 ppm fast to 100 ppm slow, each at four places in the refresh.
@@ -109,8 +113,12 @@ impl Replay {
 struct Sum {
     lost: usize,
     shown: usize,
+    /// Steps on the screen over three quarters of a refresh longer or shorter than the PC's.
+    badly_timed: usize,
     /// From decoded to shown.
     delay_us: u64,
+    /// Of what was shown at which refresh.
+    checksum: u64,
 }
 
 impl Sum {
@@ -119,6 +127,15 @@ impl Sum {
         self.shown += replay.shown.len();
         for &(number, refresh) in &replay.shown {
             self.delay_us += panel.refresh(refresh) - arrivals[number].ready_us;
+            self.checksum =
+                (self.checksum ^ (number as u64 * 65_537 + refresh)).wrapping_mul(0x100_0000_01b3);
+        }
+        for pair in replay.shown.windows(2) {
+            let ((last, from), (number, to)) = (pair[0], pair[1]);
+            let screen_us = panel.refresh(to) - panel.refresh(from);
+            let pc_us = arrivals[number].pc_us - arrivals[last].pc_us;
+            let off_us = screen_us.abs_diff(pc_us);
+            self.badly_timed += usize::from(off_us * 4 > panel.refresh_us() * 3);
         }
     }
 
@@ -186,6 +203,11 @@ fn without_waiting(mut pacer: Pacer, arrivals: &[Arrival], panel: Panel) -> Repl
         let (Some(taken), _) = take_over_kept(due, &mut kept, overdue) else {
             continue;
         };
+        if pacer.host_grid() {
+            let refresh = panel.refresh(panel.first_after(now_us));
+            let grid = refresh_grid(refresh as i64, refresh_us as i64 * 1000);
+            pacer.set_grid(grid, deadline_before_refresh(panel.hz as f32));
+        }
         let held = skipped.hold();
         replay.tried += 1;
         now_us += DRAW_US;
@@ -220,6 +242,38 @@ fn without_waiting(mut pacer: Pacer, arrivals: &[Arrival], panel: Panel) -> Repl
         }
         let number = taken.decoded.number as usize;
         replay.shown.push((number, refresh));
+    }
+}
+
+/// A KMS plane: a picture is committed a quarter of a refresh before the next one, or at once if it
+/// comes later than that, and the commit returns at the refresh.
+fn on_a_plane(pacer: Pacer, arrivals: &[Arrival], panel: Panel) -> Replay {
+    let mut pacer = pacer.with_kms(true);
+    let refresh_us = panel.refresh_us();
+    let mut replay = Replay::default();
+    let (mut now_us, mut next) = (0, 0);
+    loop {
+        let decoded_us = arrivals.get(next).map(|a| a.ready_us + HANDOFF_US);
+        let Some(wake_us) = decoded_us.into_iter().chain(pacer.next_due()).min() else {
+            return replay;
+        };
+        now_us = wake_us.max(now_us);
+        accept(&mut pacer, arrivals, &mut next, now_us);
+        if let Some(last) = replay.last() {
+            let returned_us = panel.refresh(last);
+            let commit_us = returned_us + refresh_us - (refresh_us / 4).clamp(1_500, 4_000);
+            if (returned_us..commit_us).contains(&now_us) {
+                now_us = commit_us;
+                accept(&mut pacer, arrivals, &mut next, now_us);
+            }
+        }
+        let Some(taken) = pacer.take_due_for_kms(now_us, true).0 else {
+            continue;
+        };
+        let refresh = panel.first_for(now_us).max(replay.next_refresh());
+        let number = taken.decoded.number as usize;
+        replay.shown.push((number, refresh));
+        now_us = panel.refresh(refresh);
     }
 }
 
@@ -258,5 +312,87 @@ fn a_display_that_needs_a_longer_hold_loses_no_more_pictures_than_in_6_5_1() {
             sum.mean_delay_us()
         );
         assert!(sum.lost * 100 <= in_6_5_1 * 103);
+    }
+}
+
+type Present = fn(Pacer, &[Arrival], Panel) -> Replay;
+
+/// A stream at the display's own rate on every display clock.
+fn at_the_displays_rate(present: Present, pacing: FramePacing, fps: u64, needs_us: u64) -> Sum {
+    let arrivals = arrivals_at(fps);
+    let mut sum = Sum::default();
+    for panel in Panel::each(fps, needs_us) {
+        let mut pacer = Pacer::new(PacingMode::Vsync, panel.refresh_us() as i64)
+            .with_frame_pacing(pacing, fps as u32);
+        pacer.set_link_profile(LinkProfile::Lan);
+        sum.add(&present(pacer, &arrivals, panel), &arrivals, panel);
+    }
+    println!(
+        "{pacing:?} at {fps} Hz: {} us, {sum:?}",
+        sum.mean_delay_us()
+    );
+    sum
+}
+
+/// The checksums are from before Balanced got the refresh grid: Lowest latency still shows the same
+/// pictures at the same refreshes.
+#[test]
+fn lowest_latency_is_what_it_was_before_balanced_changed() {
+    let latency = FramePacing::Latency;
+    let sums = [(60, 5_200), (120, 4_500)]
+        .map(|(fps, needs_us)| at_the_displays_rate(without_waiting, latency, fps, needs_us))
+        .map(|sum| sum.checksum);
+    assert_eq!(sums, [0xfc87_3955_5793_d5e7, 0x767c_30bf_cea9_a366]);
+    let sums = [60, 120]
+        .map(|fps| at_the_displays_rate(on_a_plane, latency, fps, 600))
+        .map(|sum| sum.checksum);
+    assert_eq!(sums, [0x3da9_c688_515a_885e, 0x2b85_38fe_e874_7c3f]);
+}
+
+/// In a composed window Balanced has at most two thirds of Lowest latency's badly timed pictures and
+/// takes at most 1.5 ms longer.
+#[test]
+fn balanced_is_evener_than_lowest_latency_and_hardly_slower() {
+    for (fps, needs_us) in [(60, 5_200), (120, 4_500)] {
+        let [latency, balanced] = [FramePacing::Latency, FramePacing::Balanced]
+            .map(|pacing| at_the_displays_rate(without_waiting, pacing, fps, needs_us));
+        assert!(balanced.badly_timed * 3 <= latency.badly_timed * 2);
+        assert!(balanced.mean_delay_us() <= latency.mean_delay_us() + 1_500);
+    }
+}
+
+/// On a KMS plane Balanced shows the pictures in turn.
+#[test]
+fn balanced_is_evener_than_lowest_latency_on_a_kms_plane() {
+    for fps in [60, 120] {
+        let [latency, balanced] = [FramePacing::Latency, FramePacing::Balanced]
+            .map(|pacing| at_the_displays_rate(on_a_plane, pacing, fps, 600));
+        assert!(balanced.badly_timed * 10 <= latency.badly_timed * 9);
+        assert!(balanced.mean_delay_us() <= latency.mean_delay_us() + 1_000);
+    }
+}
+
+/// A Rubylight host sends a still picture twice a second. After a minute of them, Balanced shows
+/// the first moving pictures at the refreshes Lowest latency does.
+#[test]
+fn a_still_screen_does_not_hold_balanceds_first_moving_pictures() {
+    const STILL: u64 = 120;
+    let moving_us = START_US + STILL * 500_000;
+    let arrivals = arrivals(
+        (0..STILL)
+            .map(|k| START_US + k * 500_000)
+            .chain((0..60).map(|k| moving_us + k * 16_667)),
+    );
+    // A fifth of a second. The delay is learnt for a quarter.
+    let first = STILL as usize + 12;
+    for panel in Panel::each(60, 5_200) {
+        let [latency, balanced] = [FramePacing::Latency, FramePacing::Balanced].map(|pacing| {
+            let pacer = Pacer::new(PacingMode::Vsync, panel.refresh_us() as i64)
+                .with_frame_pacing(pacing, 60);
+            let mut shown = without_waiting(pacer, &arrivals, panel).shown;
+            shown.retain(|&(number, _)| number < first);
+            shown
+        });
+        assert_eq!(balanced, latency, "{panel:?}");
     }
 }

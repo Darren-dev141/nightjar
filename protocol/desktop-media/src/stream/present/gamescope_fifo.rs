@@ -17,8 +17,6 @@
 //! MAILBOX and the player is told; presents that still wait go back to FIFO, said in the log only.
 
 use super::PacingMode;
-#[cfg(test)]
-use super::{FramePacing, in_order_pacing};
 
 /// Whether a stream is one whose presents the watch reads: V-Sync under gamescope on the GPU
 /// (Vulkan) renderer, whose swapchain goes through gamescope's layer, with a frame pacing that
@@ -332,40 +330,11 @@ mod tests {
 
     #[test]
     fn only_gamescope_v_sync_streams_taking_the_newest_picture_on_vulkan_are_watched() {
-        // The issue's settings: Lowest latency with V-Sync, and the PC's frame times (6.3.2).
-        assert!(gamescope_fifo_watched(
-            PacingMode::Vsync,
-            in_order_pacing(FramePacing::Latency, true, false),
-            true,
-            true
-        ));
-        assert!(gamescope_fifo_watched(
-            PacingMode::Vsync,
-            in_order_pacing(FramePacing::Latency, true, true),
-            true,
-            true
-        ));
-        assert!(gamescope_fifo_watched(
-            PacingMode::Vsync,
-            in_order_pacing(FramePacing::Balanced, true, false),
-            true,
-            true
-        ));
-        for (pacing, drop_late) in [
-            (FramePacing::CapFps, true),
-            (FramePacing::Smoothness, true),
-            (FramePacing::Balanced, false),
-        ] {
-            assert!(
-                !gamescope_fifo_watched(
-                    PacingMode::Vsync,
-                    in_order_pacing(pacing, drop_late, false),
-                    true,
-                    true
-                ),
-                "{pacing:?} keeps FIFO"
-            );
-        }
+        assert!(gamescope_fifo_watched(PacingMode::Vsync, false, true, true));
+        assert!(
+            !gamescope_fifo_watched(PacingMode::Vsync, true, true, true),
+            "a pacing that shows every picture in turn keeps FIFO"
+        );
         assert!(
             !gamescope_fifo_watched(PacingMode::Vsync, false, false, true),
             "a desktop compositor is not watched"

@@ -421,6 +421,9 @@ pub struct Streaming {
     /// Finds gamescope's FIFO queue holding a V-Sync stream's pictures back (Nightjar #181).
     #[cfg(target_os = "linux")]
     gamescope_fifo: present::FifoWatch,
+    /// Whether the renderer has the sync interval of Balanced's grid (`linux_interval`).
+    #[cfg(target_os = "linux")]
+    grid_presents: bool,
     /// How long a stream that skips keeps a new place from the host (`phase::SteadyReports`), from
     /// `NIGHTJAR_PHASE_STEADY_WINDOWS` for measurement runs, 0 to send every report as it is.
     phase_steady_windows: u32,

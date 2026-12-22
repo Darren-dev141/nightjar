@@ -94,10 +94,13 @@ pub fn refresh_grid(refresh_us: i64, period_ns: i64) -> Grid {
     }
 }
 
-/// What the phase lock adds to its aim while the PC's frame times place each picture on the grid:
-/// with the pictures right at the deadline, ordinary jitter moves them between two refreshes, so
-/// the PC keeps them a little earlier (Android's `SCHEDULED_LATCH_ROOM_NS`).
-pub use nightjar_policy::vsync::HOST_GRID_LATCH_ROOM_US;
+/// The share of pictures, in percent, that Balanced waits for on the refresh grid, where a late one
+/// costs a whole refresh. With the clock's own 60 recorded arrivals came out no evener than with
+/// Lowest latency at 120 Hz (`tests/recorded.rs`).
+const BALANCED_PERCENTILE: u8 = 95;
+
+/// How long Balanced counts refreshes on from the last one the display told of.
+const GRID_AGE_US: i64 = 1_000_000;
 
 /// Whether a stream asks the GPU renderer for IMMEDIATE before MAILBOX when it presents without
 /// V-Sync (`sdl::prefer_immediate`): MAILBOX never tears, so it would hold each picture for the
@@ -107,20 +110,6 @@ pub use nightjar_policy::vsync::HOST_GRID_LATCH_ROOM_US;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn prefers_immediate(vrr: bool, wayland: bool, gamescope: bool) -> bool {
     !(vrr && wayland && !gamescope)
-}
-
-/// Whether the frame pacing shows every picture in turn, one a refresh, instead of the newest due
-/// one, while the mode is V-Sync (`Pacer::keeps_every_picture`): the FPS limit, the smoothest
-/// pacing, and Balanced without Keep only the newest frame. The PC's frame times take the lowest
-/// latency's newest picture.
-pub fn in_order_pacing(
-    frame_pacing: FramePacing,
-    drop_late_frames: bool,
-    host_frame_times: bool,
-) -> bool {
-    !host_frame_times
-        && (matches!(frame_pacing, FramePacing::CapFps | FramePacing::Smoothness)
-            || (frame_pacing == FramePacing::Balanced && !drop_late_frames))
 }
 
 #[path = "gamescope_fifo.rs"]
@@ -189,14 +178,9 @@ pub fn deadline_before_refresh(refresh_hz: f32) -> i64 {
 
 /// Whether fractional V-Sync stands aside for VRR: VRR is active on this display (`vrr_active`,
 /// false when VRR is off or when the display check fell back to V-Sync on a fixed-refresh or
-/// windowed display), or the pacing shows pictures as they come. The PC's frame times place each
-/// picture on a refresh of their own (`Pacer::host_grid`), so it stands aside for them too.
-pub fn fractional_vsync_stands_aside(
-    vrr_active: bool,
-    mode: PacingMode,
-    host_frame_times: bool,
-) -> bool {
-    vrr_active || mode != PacingMode::Vsync || host_frame_times
+/// windowed display), or the pacing shows pictures as they come.
+pub fn fractional_vsync_stands_aside(vrr_active: bool, mode: PacingMode) -> bool {
+    vrr_active || mode != PacingMode::Vsync
 }
 
 /// The draws a held picture's margin follows (`DrawTime`): 32, half a second at 60 fps.
@@ -508,22 +492,16 @@ pub struct Pacer {
     pub(super) pending: std::sync::Arc<std::sync::Mutex<VecDeque<Pending>>>,
     /// The frame pacing setting, which applies while the mode is V-Sync.
     pub(super) frame_pacing: FramePacing,
-    /// Keep only the newest frame (`Settings::drop_late_frames`, Android's
-    /// `checkbox_drop_late_frames`): off, Balanced shows every picture in turn as the in-order
-    /// pacings do instead of the newest due one.
-    pub(super) drop_late_frames: bool,
-    /// The PC's frame times without VRR (`Settings::host_frame_times`): while the mode is V-Sync,
-    /// the clock places each picture on the display's refresh grid and the frame pacing setting
-    /// is not used (the lowest latency's newest picture is taken).
-    pub(super) host_frame_times: bool,
-    /// The display's refresh grid and the desktop's deadline before a refresh (µs), for the PC's
-    /// frame times; None until the render thread reads the display's timing (`set_grid`).
+    /// The pictures go straight to the display (KMS), where each present waits for the refresh.
+    kms: bool,
+    /// The display's refreshes and how long before one a picture has to be there (µs), for Balanced
+    /// (`host_grid`), as last told (`set_grid`).
     grid: Option<Grid>,
     deadline_us: i64,
     /// The display's shortest refresh interval, for a clock made again.
     min_interval_us: i64,
-    /// Whether the clock last learnt its delay on the refresh grid: a VRR stream that the display
-    /// check turns to V-Sync with the PC's frame times, or back, starts its delay again.
+    /// Whether the clock last learnt its delay on the refresh grid: a Balanced stream that the
+    /// display check turns from VRR to V-Sync, or back, starts its delay again.
     clock_on_grid: bool,
     /// One frame of the stream (`frame_us`).
     frame_us: u64,
@@ -557,12 +535,12 @@ impl Pacer {
     ) -> Self {
         Self {
             mode,
-            // The clock only schedules in HostTimes, which needs a VRR display.
-            clock: PresentClock::new(ClockSettings::adaptive(min_interval_us)),
+            // The clock schedules in HostTimes, which needs a VRR display, and on Balanced's grid.
+            clock: PresentClock::new(ClockSettings::adaptive(min_interval_us))
+                .with_grid_percentile(BALANCED_PERCENTILE),
             pending,
             frame_pacing: FramePacing::Latency,
-            drop_late_frames: true,
-            host_frame_times: false,
+            kms: false,
             grid: None,
             deadline_us: 0,
             min_interval_us,
@@ -603,75 +581,63 @@ impl Pacer {
         self
     }
 
-    /// Keep only the newest frame, for Balanced frame pacing.
-    pub fn with_drop_late_frames(mut self, drop_late_frames: bool) -> Self {
-        self.drop_late_frames = drop_late_frames;
+    /// Whether the pictures go straight to the display (KMS), for Balanced.
+    pub fn with_kms(mut self, kms: bool) -> Self {
+        self.kms = kms;
         self
     }
 
-    /// The PC's frame times for V-Sync. A stream that starts at V-Sync learns its delay for a
-    /// fixed refresh (the grid's share of frames, `PresentClock::schedule_on_grid`), not a VRR
-    /// panel's link; a VRR stream keeps its clock when the display check turns it to V-Sync.
-    pub fn with_host_frame_times(mut self, host_frame_times: bool) -> Self {
-        self.host_frame_times = host_frame_times;
-        if host_frame_times && self.mode == PacingMode::Vsync {
-            self.clock = PresentClock::new(ClockSettings {
-                min_interval_us: self.min_interval_us,
-                ..ClockSettings::default()
-            });
-        }
-        self.clock_on_grid = self.host_grid();
-        self
+    /// Whether the stream has a picture for every refresh: the display's own rate, within 2%.
+    fn at_display_rate(&self) -> bool {
+        let refresh_us = self.min_interval_us.max(0) as u64;
+        refresh_us > 0 && self.frame_us.abs_diff(refresh_us) * 50 <= refresh_us
     }
 
-    /// Whether the PC's frame times place this stream's pictures on the refresh grid now.
+    /// Whether Balanced gives each picture a refresh of its own by the PC's clock now: at V-Sync and
+    /// the display's own rate. Straight to the display (KMS) they are shown in turn instead
+    /// (`in_order`). Apple's displays keep the newest picture, as their timing has not been measured.
     pub fn host_grid(&self) -> bool {
-        self.mode == PacingMode::Vsync && self.host_frame_times
+        !cfg!(target_vendor = "apple")
+            && !self.kms
+            && self.paced(FramePacing::Balanced)
+            && self.at_display_rate()
     }
 
-    /// The display's refresh grid (None while its timing can't be read: pictures then go out at
-    /// their time and V-Sync takes the refresh after) and the desktop's deadline before a refresh,
-    /// for the pictures accepted next.
-    pub fn set_grid(&mut self, grid: Option<Grid>, deadline_us: i64) {
-        self.grid = grid;
+    /// How far ahead of its refresh the phase lock aims a picture on the grid: at the time it goes out
+    /// (`refresh_grid`). Aimed at the deadline, ordinary jitter moved pictures between two refreshes,
+    /// and at 60 Hz most waited for the later one.
+    pub fn grid_aim_us(&self) -> Option<i64> {
+        let lead_us = self.grid.map_or(0, |grid| grid.lead_us);
+        self.host_grid().then_some(self.deadline_us + lead_us)
+    }
+
+    /// The display's refreshes and how long before one a picture has to be there, for the pictures
+    /// accepted next.
+    pub fn set_grid(&mut self, grid: Grid, deadline_us: i64) {
+        self.grid = Some(grid);
         self.deadline_us = deadline_us.max(0);
-    }
-
-    /// The frame pacing that shapes this stream's presents: the PC's frame times take the
-    /// lowest latency's newest picture.
-    fn effective_pacing(&self) -> FramePacing {
-        if self.host_frame_times {
-            FramePacing::Latency
-        } else {
-            self.frame_pacing
-        }
     }
 
     /// Whether this stream skips a picture that would wait behind the last one, on this display.
     /// Balanced that keeps every picture keeps it as the in-order pacings do.
     pub fn skips_instead_of_waiting(&self, refresh_hz: f32) -> bool {
         !self.keeps_every_picture()
-            && skips_instead_of_waiting(
-                self.mode,
-                self.effective_pacing(),
-                self.frame_us,
-                refresh_hz,
-            )
+            && skips_instead_of_waiting(self.mode, self.frame_pacing, self.frame_us, refresh_hz)
     }
 
-    /// Whether pictures are shown in turn, one a refresh, instead of the newest due one: the FPS
-    /// limit, the smoothest pacing, and Balanced without Keep only the newest frame.
+    /// Whether pictures are shown in turn, one a refresh, instead of the newest due one.
     pub fn keeps_every_picture(&self) -> bool {
         self.mode == PacingMode::Vsync && self.in_order()
     }
 
-    /// Whether this stream's frame pacing shows every picture in turn while the mode is V-Sync.
+    /// Whether this stream's frame pacing shows every picture in turn while the mode is V-Sync: the
+    /// FPS limit, the smoothest pacing, and Balanced straight to the display (KMS) at its own rate.
     pub fn in_order(&self) -> bool {
-        in_order_pacing(
-            self.frame_pacing,
-            self.drop_late_frames,
-            self.host_frame_times,
-        )
+        match self.frame_pacing {
+            FramePacing::Latency => false,
+            FramePacing::Balanced => self.kms && self.at_display_rate(),
+            FramePacing::CapFps | FramePacing::Smoothness => true,
+        }
     }
 
     /// Updates the display's shortest refresh interval (µs) after a display change.
@@ -683,8 +649,15 @@ impl Pacer {
         self.clock.set_min_interval_us(min_interval_us);
     }
 
-    /// Updates the [`PresentClock`]'s [`LinkProfile`] when changed.
+    /// Updates the [`PresentClock`]'s [`LinkProfile`] when changed. The tighter ones are for a display
+    /// that refreshes when a picture comes. On Balanced's grid a late one costs a whole refresh, so
+    /// there it is the one with the most room whatever the link.
     pub fn set_link_profile(&mut self, profile: LinkProfile) {
+        let profile = if self.host_grid() {
+            LinkProfile::WanWifi
+        } else {
+            profile
+        };
         if self.clock.link_profile() != profile {
             self.clock.set_link_profile(profile);
         }
@@ -724,7 +697,6 @@ impl Pacer {
     fn balanced_on_clock(&self) -> bool {
         let refresh_us = self.min_interval_us.max(0) as u64;
         self.paced(FramePacing::Balanced)
-            && !self.keeps_every_picture()
             && self.held_refreshes == 1
             && refresh_us > 0
             && self.frame_us.saturating_mul(100) > refresh_us.saturating_mul(102)
@@ -768,7 +740,7 @@ impl Pacer {
 
     /// Whether the frame pacing setting shapes this stream's presents now.
     pub(super) fn paced(&self, pacing: FramePacing) -> bool {
-        self.mode == PacingMode::Vsync && self.effective_pacing() == pacing
+        self.mode == PacingMode::Vsync && self.frame_pacing == pacing
     }
 
     /// The FPS limit's slot for a picture ready at `ready_us`: a frame after the last slot, but
@@ -784,7 +756,7 @@ impl Pacer {
 
     /// Takes newly decoded pictures, scheduling each once, in order.
     pub fn accept(&mut self, decoded: Decoded) {
-        if self.host_frame_times && self.host_grid() != self.clock_on_grid {
+        if self.host_grid() != self.clock_on_grid {
             // A grid's lateness under the desktop's deadline is no VRR delay, nor the other way
             // round: the clock forgets the frames it saw (its clock sync stays).
             self.clock.reset();
@@ -822,42 +794,37 @@ impl Pacer {
         });
     }
 
-    /// When a picture of the PC's frame times goes out at V-Sync: its time on the PC's clock plus the
-    /// learnt delay, moved onto the refresh grid. The clock sees each picture ready the desktop's
-    /// deadline later than it is, so the refresh it picks is one the picture can still make; it is
-    /// presented that much before the clock's release (`lead_us` ahead of the deadline), never
-    /// before it is ready. Without a grid V-Sync takes the refresh after its time.
+    /// When a picture on Balanced's grid goes out: its time on the PC's clock plus the learnt delay,
+    /// moved onto the refresh grid. The clock sees each picture ready the deadline later than it is,
+    /// so the refresh it picks is one the picture can still make; it is presented that much before
+    /// the clock's release (`lead_us` ahead of the deadline), never before it is ready.
+    ///
+    /// Shown at once instead, as with Lowest latency: a picture with no cadence to keep
+    /// (`PresentClock::on_cadence`), like the first ones after a still screen, and each one while the
+    /// display has told no refresh for a second. Counted from an old one, a refresh could be off.
     fn schedule_on_grid(&mut self, decoded: &Decoded) -> (u64, i64, bool) {
-        let deadline = self.deadline_us as u64;
-        let ready = decoded.ready_us + deadline;
-        let (release_us, hold_us, late) = match self.grid {
-            Some(grid) => {
-                let s = if self.decode_queue_observed {
-                    let behind = self.clock.is_decoder_behind();
-                    self.clock
-                        .schedule_on_grid_with_behind(decoded.rtp, ready, grid, behind)
-                } else {
-                    self.clock
-                        .schedule_on_grid_queued(decoded.rtp, ready, grid, self.decode_queue)
-                };
-                (s.release_us, s.hold_us, s.late)
-            }
-            None => {
-                let s = if self.decode_queue_observed {
-                    let behind = self.clock.is_decoder_behind();
-                    self.clock.schedule_with_behind(decoded.rtp, ready, behind)
-                } else {
-                    self.clock
-                        .schedule_queued(decoded.rtp, ready, self.decode_queue)
-                };
-                (s.present_us, s.hold_us, s.late)
-            }
+        let ready_us = decoded.ready_us;
+        let at_once = (ready_us, 0, false);
+        let Some(grid) = self
+            .grid
+            .filter(|grid| ready_us as i64 - grid.anchor_us < GRID_AGE_US)
+        else {
+            return at_once;
         };
-        (
-            release_us.saturating_sub(deadline).max(decoded.ready_us),
-            hold_us,
-            late,
-        )
+        let deadline_us = self.deadline_us as u64;
+        let ready_us = ready_us + deadline_us;
+        let s = if self.decode_queue_observed {
+            let behind = self.clock.is_decoder_behind();
+            self.clock
+                .schedule_on_grid_with_behind(decoded.rtp, ready_us, grid, behind)
+        } else {
+            self.clock
+                .schedule_on_grid_queued(decoded.rtp, ready_us, grid, self.decode_queue)
+        };
+        if !self.clock.on_cadence() {
+            return at_once;
+        }
+        (s.release_us - deadline_us, s.hold_us, s.late)
     }
 
     /// When the next picture is due, if one is waiting.
@@ -872,9 +839,9 @@ impl Pacer {
     }
 
     /// The newest picture due at `now_us`; older due ones are dropped (counted in the
-    /// return's second value). With the FPS limit, the smoothest frame pacing or Balanced without
-    /// Keep only the newest frame it is the oldest due picture instead, one a refresh: an older one
-    /// is dropped only once it is more than a frame old and a newer one is due.
+    /// return's second value). A pacing that shows pictures in turn (`in_order`) takes the oldest due
+    /// one instead, one a refresh: an older one is dropped only once it is more than a frame old and
+    /// a newer one is due.
     pub fn take_due(&mut self, now_us: u64) -> (Option<Pending>, u32) {
         self.take_due_for_kms(now_us, false)
     }

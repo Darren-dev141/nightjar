@@ -108,6 +108,25 @@ fn a_frame_behind_in_the_decode_queue_takes_the_first_vsync_and_is_not_learnt() 
         (window, len, next, delay),
         "the window is unchanged"
     );
+    assert!(!clock.on_cadence(), "shown when ready");
+}
+
+#[test]
+fn a_frame_is_on_cadence_once_the_delay_is_learnt_and_not_after_a_still_picture() {
+    let mut clock = PresentClock::default();
+    for i in 0..300 {
+        let host = i * 10_000;
+        clock.schedule_on_grid(rtp(host), (host + 20_000) as u64, grid(10_000, 0));
+        assert_eq!(
+            clock.on_cadence(),
+            i >= 25,
+            "a quarter of a second, frame {i}"
+        );
+    }
+    for (host, on_cadence) in [(6_000_000, false), (6_010_000, true)] {
+        clock.schedule(rtp(host), (host + 20_000) as u64);
+        assert_eq!(clock.on_cadence(), on_cadence, "{host} us");
+    }
 }
 
 #[test]
@@ -182,25 +201,34 @@ fn without_a_grid_the_schedule_is_unchanged() {
 
 #[test]
 fn a_grid_learns_the_delay_of_a_lower_percentile() {
+    let covering = |percentile| {
+        PresentClock::new(Settings {
+            percentile,
+            ..Settings::default()
+        })
+    };
     let mut plain = PresentClock::default();
-    let mut lower = PresentClock::new(Settings {
-        percentile: GRID_PERCENTILE,
-        ..Settings::default()
-    });
+    let mut lower = covering(GRID_PERCENTILE);
+    let mut chosen = covering(90);
     let mut on_grid = PresentClock::default();
+    let mut on_grid_90 = PresentClock::default().with_grid_percentile(90);
     let mut noise = Lcg(11);
     for i in 0..1500 {
         let host = i * 11_111;
         let ready = (host + 20_000 + noise.next(8_000) + 7_000_000) as u64;
-        plain.schedule(rtp(host), ready);
-        lower.schedule(rtp(host), ready);
-        on_grid.schedule_on_grid(rtp(host), ready, grid(16_667, 1_000));
+        for clock in [&mut plain, &mut lower, &mut chosen] {
+            clock.schedule(rtp(host), ready);
+        }
+        for clock in [&mut on_grid, &mut on_grid_90] {
+            clock.schedule_on_grid(rtp(host), ready, grid(16_667, 1_000));
+        }
     }
     assert_eq!(
         on_grid.delay_us(),
         lower.delay_us(),
         "the same rule with the grid's percentile"
     );
+    assert_eq!(on_grid_90.delay_us(), chosen.delay_us(), "or a chosen one");
     // Lateness is uniform over 8 ms (on the clocks' offset of 7 s and 20 ms of path): the 60th
     // percentile is near 4.8 ms above the path, the 97th near 7.8 ms (a window of 128 frames is noisy).
     let (grid_delay, plain_delay) = (on_grid.delay_us().unwrap(), plain.delay_us().unwrap());

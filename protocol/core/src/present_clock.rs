@@ -253,6 +253,8 @@ pub struct PresentClock {
     link_profile: LinkProfile,
     /// Time constant of the adaptive burst-hold fall, in host microseconds.
     release_tau_us: i64,
+    /// The share of frames, in percent, the delay covers on a refresh grid.
+    grid_percentile: u8,
     /// The last RTP timestamp and its unwrapped tick count.
     unwrap: Option<(u32, i64)>,
     delay_us: Option<i64>,
@@ -272,9 +274,11 @@ pub struct PresentClock {
     /// Average host time between frames, in microseconds (an exponential average, 1/16 per
     /// frame); 0 until the second frame.
     step_us: i64,
-    /// A grid schedule was asked for: the delay covers [`GRID_PERCENTILE`], also for the frames
+    /// A grid schedule was asked for: the delay covers `grid_percentile`, also for the frames
     /// that are only scheduled (a dropped frame teaches the clock its lateness that way).
     on_grid: bool,
+    /// The last frame was scheduled by its host time ([`Self::on_cadence`]).
+    on_cadence: bool,
     rate: ContentRate,
     rate_unwrap: Option<(u32, i64)>,
     /// Frames in a row scheduled while others waited in the decode queue.
@@ -334,6 +338,7 @@ impl PresentClock {
             window_cap: 0,
             link_profile: LinkProfile::Default,
             release_tau_us: RELEASE_TAU_US,
+            grid_percentile: GRID_PERCENTILE,
             unwrap: None,
             delay_us: None,
             last_present: None,
@@ -346,6 +351,7 @@ impl PresentClock {
             last_bumped: false,
             step_us: 0,
             on_grid: false,
+            on_cadence: false,
             rate: ContentRate::new(),
             rate_unwrap: None,
             queued_streak: 0,
@@ -365,6 +371,7 @@ impl PresentClock {
         self.rate.reset();
         self.rate_unwrap = None;
         self.queued_streak = 0;
+        self.on_cadence = false;
         // The next grid schedule says so again.
         self.on_grid = false;
     }
@@ -381,6 +388,12 @@ impl PresentClock {
     /// The current delay from host present to client present, beyond the clocks' offset.
     pub fn delay_us(&self) -> Option<i64> {
         self.delay_us
+    }
+
+    /// Whether the last frame was scheduled by its host time. Until the delay is learnt, after a
+    /// still picture and with the decoder behind, a frame is shown as soon as it is ready instead.
+    pub fn on_cadence(&self) -> bool {
+        self.on_cadence
     }
 
     /// Applies a [`LinkProfile`] (`margin_us`, `max_spread_us`, and `release_tau_us`).
@@ -421,6 +434,13 @@ impl PresentClock {
     /// Overrides the adaptive burst-release time constant, in microseconds (clamped to `>= 1`).
     pub fn with_release_tau_us(mut self, tau_us: i64) -> Self {
         self.release_tau_us = tau_us.max(1);
+        self
+    }
+
+    /// Covers `percentile` percent of the frames on a refresh grid instead of [`GRID_PERCENTILE`],
+    /// at most `Settings::percentile`.
+    pub fn with_grid_percentile(mut self, percentile: u8) -> Self {
+        self.grid_percentile = percentile;
         self
     }
 
@@ -576,6 +596,7 @@ impl PresentClock {
     pub fn schedule_behind(&mut self, rtp: u32, ready_us: u64) -> Schedule {
         let ready = ready_us as i64;
         let host = self.host_us(rtp);
+        self.on_cadence = false;
         self.start_us.get_or_insert(host);
         self.advance(host);
         let present = self.last_present.map_or(ready, |last| ready.max(last));
@@ -689,8 +710,9 @@ impl PresentClock {
     ///   otherwise it shares and says so;
     /// - release is `lead_us` before the vsync, and at once for a frame ready later than that.
     ///
-    /// Once a grid was given the delay covers [`GRID_PERCENTILE`] of the window, not
-    /// `Settings::percentile`, for [`schedule`](Self::schedule) too.
+    /// Once a grid was given the delay covers [`GRID_PERCENTILE`] of the window (or
+    /// [`with_grid_percentile`](Self::with_grid_percentile)'s), not `Settings::percentile`, for
+    /// [`schedule`](Self::schedule) too.
     ///
     /// Without an interval this is [`schedule`](Self::schedule) with the extra fields.
     pub fn schedule_on_grid(&mut self, rtp: u32, ready_us: u64, grid: Grid) -> GridSchedule {
@@ -769,7 +791,7 @@ impl PresentClock {
     /// median.
     fn percentile_delay(&self, step: i64) -> i64 {
         let percentile = if self.on_grid {
-            GRID_PERCENTILE.min(self.settings.percentile)
+            self.grid_percentile.min(self.settings.percentile)
         } else {
             self.settings.percentile
         };
@@ -870,6 +892,7 @@ impl PresentClock {
         let step = self.advance(host);
         // How far this frame's own lateness raised the delay (`follow_link`).
         let mut raised = 0;
+        self.on_cadence = false;
         let mut present = if step > STILL_STEP_US {
             if host - self.moved_us > STILL_FORGET_US {
                 self.forget_lateness();
@@ -885,6 +908,7 @@ impl PresentClock {
             let (delay, by) = self.next_delay(Some(lateness), step);
             raised = by;
             self.delay_us = Some(delay);
+            self.on_cadence = true;
             host + delay
         };
         if let Some(last) = self.last_present {

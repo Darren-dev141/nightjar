@@ -28,6 +28,19 @@ pub fn prefer_mailbox(renderer: *mut SDL_Renderer) {
     unsafe { SDL_SetBooleanProperty(SDL_GetRendererProperties(renderer), PREFER_IMMEDIATE_PROPERTY.as_ptr(), false) };
 }
 
+/// Whether a sync interval of 0 after [`prefer_mailbox`] shows the newest picture at each refresh,
+/// without tearing: the GPU renderer where the display takes MAILBOX, and OpenGL on Wayland, which
+/// never tears and only waits for the compositor with an interval of 1.
+#[cfg(target_os = "linux")]
+pub fn shows_newest(renderer: *mut SDL_Renderer) -> bool {
+    let device = super::renderer_pointer(renderer, SDL_PROP_RENDERER_GPU_DEVICE_POINTER).cast::<SDL_GPUDevice>();
+    if device.is_null() {
+        return video_driver_is("wayland") && (super::renderer_is(renderer, "opengl") || super::renderer_is(renderer, "opengles2"));
+    }
+    // SAFETY: the live renderer's own window and device.
+    unsafe { SDL_WindowSupportsGPUPresentMode(device, SDL_GetRenderWindow(renderer), SDL_GPU_PRESENTMODE_MAILBOX) }
+}
+
 /// The coming stream presents IMMEDIATE under VRR too (`stream::wl_scanout::vrr_tearing`: without
 /// Tear-free VRR), where `present::prefers_immediate` keeps MAILBOX for a Wayland desktop's VRR.
 #[cfg(target_os = "linux")]

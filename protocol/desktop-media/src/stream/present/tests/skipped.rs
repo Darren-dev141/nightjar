@@ -505,27 +505,15 @@ fn the_desktop_deadline_stays_under_most_of_a_refresh() {
 #[test]
 fn fractional_vsync_stands_aside_while_vrr_is_active_and_engages_on_fallback() {
     assert!(
-        !fractional_vsync_stands_aside(false, PacingMode::Vsync, false),
+        !fractional_vsync_stands_aside(false, PacingMode::Vsync),
         "VRR off or fallen back to V-Sync: held"
     );
     assert!(
-        fractional_vsync_stands_aside(true, PacingMode::Vsync, false),
+        fractional_vsync_stands_aside(true, PacingMode::Vsync),
         "VRR active: fractional V-Sync stands aside"
     );
-    assert!(fractional_vsync_stands_aside(
-        false,
-        PacingMode::Immediate,
-        false
-    ));
-    assert!(fractional_vsync_stands_aside(
-        true,
-        PacingMode::HostTimes,
-        false
-    ));
-    assert!(
-        fractional_vsync_stands_aside(false, PacingMode::Vsync, true),
-        "the PC's frame times: fractional V-Sync stands aside"
-    );
+    assert!(fractional_vsync_stands_aside(false, PacingMode::Immediate));
+    assert!(fractional_vsync_stands_aside(true, PacingMode::HostTimes));
 }
 
 #[test]
@@ -861,38 +849,32 @@ fn refused_skipped_picture_keeps_uploaded_flag_across_overdue_retry() {
     );
 }
 
-/// Nightjar #175: in-order V-Sync modes (`Smoothness`, `CapFps`, and `Balanced` without
-/// `drop_late_frames`) must present directly via V-Sync `SDL_RenderPresent` rather than
-/// pre-waiting on `EGL_CHROMIUM_sync_control` `sbc` completion (which serialized pipelined
+/// Nightjar #175: in-order V-Sync modes (`Smoothness`, `CapFps`, and `Balanced` under KMS)
+/// must present directly via V-Sync `SDL_RenderPresent` rather than pre-waiting on
+/// `EGL_CHROMIUM_sync_control` `sbc` completion (which serialized pipelined
 /// Xwayland/gamescope swaps and stacked 2-refresh timeouts onto `SDL_RenderPresent`, pushing
 /// Steam Deck OLED 89.89 Hz Smoothness display p95 to ~51 ms and ~35 replaced/min).
-/// Balanced/Latency with `drop_late_frames` still use no-wait presents (`present_without_waiting`).
+/// Latency and Balanced elsewhere still use no-wait presents (`present_without_waiting`).
 #[test]
 fn smoothness_and_in_order_vsync_never_use_no_wait_or_egl_sbc_serialization() {
     let deck_hz = 89.89f32;
     let deck_interval = 11_125i64;
-    for (pacing, drop_late) in [
-        (FramePacing::Smoothness, true),
+    for (pacing, kms) in [
         (FramePacing::Smoothness, false),
-        (FramePacing::CapFps, true),
-        (FramePacing::Balanced, false),
+        (FramePacing::CapFps, false),
+        (FramePacing::Balanced, true),
     ] {
         let pacer = Pacer::new(PacingMode::Vsync, deck_interval)
             .with_frame_pacing(pacing, 90)
-            .with_drop_late_frames(drop_late);
-        assert!(
-            pacer.keeps_every_picture(),
-            "{pacing:?} drop_late={drop_late}"
-        );
+            .with_kms(kms);
+        assert!(pacer.keeps_every_picture(), "{pacing:?}");
         assert!(
             !pacer.skips_instead_of_waiting(deck_hz),
-            "{pacing:?} drop_late={drop_late} must present directly via V-Sync without no-wait/SBC pre-wait"
+            "{pacing:?} must present directly via V-Sync without no-wait/SBC pre-wait"
         );
     }
     for pacing in [FramePacing::Balanced, FramePacing::Latency] {
-        let pacer = Pacer::new(PacingMode::Vsync, deck_interval)
-            .with_frame_pacing(pacing, 90)
-            .with_drop_late_frames(true);
+        let pacer = Pacer::new(PacingMode::Vsync, deck_interval).with_frame_pacing(pacing, 90);
         assert!(!pacer.keeps_every_picture(), "{pacing:?}");
         assert!(
             pacer.skips_instead_of_waiting(deck_hz),
