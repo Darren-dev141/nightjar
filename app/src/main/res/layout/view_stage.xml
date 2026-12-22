@@ -12,7 +12,8 @@
                 android:maxLines="1" android:ellipsize="end"
                 android:textAppearance="@style/TextAppearance.Nightjar.Body" android:textColor="?attr/colorOnSurface" />
         </LinearLayout>
-        <TextView android:id="@+id/hero_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        <!-- Not match_parent: a new name of the same height would then keep the width of the last one, and a longer name was cut. -->
+        <TextView android:id="@+id/hero_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end" android:accessibilityHeading="true"
             android:textAppearance="@style/TextAppearance.Nightjar.Stage" android:textColor="?attr/colorOnSurface" />
         <LinearLayout android:id="@+id/stage_facts_line" android:layout_width="match_parent" android:layout_height="wrap_content"
