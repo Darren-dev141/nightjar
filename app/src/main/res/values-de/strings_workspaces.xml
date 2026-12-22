@@ -51,5 +51,5 @@
     <string name="ws_toolbar_agent_awaiting_approval">KI-AGENT BITTET UM STEUERUNG</string>
     <string name="ws_toolbar_agent_killed">KI-AGENT GESTOPPT – Not-Aus aktiv</string>
     <string name="ws_window_failing">Der PC kann eines deiner Fenster gerade nicht zeigen. Nightjar versucht es weiter.</string>
-    <string name="ws_no_window">In Work ist kein Fenster offen</string>
+    <string name="ws_no_window">In der Arbeitsstation ist kein Fenster offen</string>
 </resources>

@@ -51,5 +51,5 @@
     <string name="ws_toolbar_agent_awaiting_approval">AI エージェントが操作の許可を求めています</string>
     <string name="ws_toolbar_agent_killed">AIエージェント停止 — 緊急停止が有効</string>
     <string name="ws_window_failing">PC は現在、ウィンドウの 1 つを表示できません。Nightjar が再試行を続けます。</string>
-    <string name="ws_no_window">Work で開いているウィンドウはありません</string>
+    <string name="ws_no_window">ワークステーションで開いているウィンドウはありません</string>
 </resources>

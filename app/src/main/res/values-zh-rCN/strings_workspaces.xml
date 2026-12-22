@@ -51,5 +51,5 @@
     <string name="ws_toolbar_agent_awaiting_approval">AI 代理正在请求控制权</string>
     <string name="ws_toolbar_agent_killed">AI 代理已停止 — 紧急停止已启用</string>
     <string name="ws_window_failing">电脑目前无法显示你的其中一个窗口。Nightjar 会继续尝试。</string>
-    <string name="ws_no_window">Work 中没有打开的窗口</string>
+    <string name="ws_no_window">工作站中没有打开的窗口</string>
 </resources>

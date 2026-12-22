@@ -51,5 +51,5 @@
     <string name="ws_toolbar_agent_awaiting_approval">AGENT IA DEMANDANT LE CONTRÔLE</string>
     <string name="ws_toolbar_agent_killed">AGENT IA ARRÊTÉ — Arrêt d\'urgence actif</string>
     <string name="ws_window_failing">Le PC ne peut pas afficher l’une de vos fenêtres pour le moment. Nightjar continue d’essayer.</string>
-    <string name="ws_no_window">Aucune fenêtre ouverte dans Work</string>
+    <string name="ws_no_window">Aucune fenêtre ouverte dans le poste de travail</string>
 </resources>

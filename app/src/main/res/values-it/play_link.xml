@@ -7,7 +7,7 @@
     <string name="play_link_failed">Impossibile aprire il link</string>
     <string name="play_link_newer">Questo link è stato creato da una versione più recente di Nightjar. Aggiorna Nightjar, poi riapri il link.</string>
     <string name="play_link_invalid">Questo link a un gioco è danneggiato. Copialo di nuovo dalla pagina del gioco.</string>
-    <string name="play_link_not_paired">Il PC di questo link non è associato. Associalo, poi riapri il link.</string>
+    <string name="play_link_not_paired">Il PC di questo link non è accoppiato. Accoppialo, poi riapri il link.</string>
     <string name="play_link_no_pc">Il PC di questo link non è su questo dispositivo. Aggiungilo, poi riapri il link.</string>
     <string name="play_link_no_game">Nightjar non conosce questo gioco su quel PC. Apri il PC una volta in Nightjar, poi riapri il link.</string>
 </resources>

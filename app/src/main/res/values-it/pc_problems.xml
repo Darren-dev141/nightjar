@@ -18,7 +18,7 @@
     <string name="pc_colour_looks_like_hdr10">L’immagine di questo gioco sembra HDR10, ma Windows non lo segnala. Se i colori sembrano sbiaditi, leggila come HDR10. Se poi sono sbagliati, annulla.</string>
     <string name="pc_colour_read_as_hdr10">Il PC legge l’immagine di questo gioco come HDR10 per questo stream. Se ora i colori sono sbagliati, annulla.</string>
     <string name="pc_colour_can_play_on">Questo gioco offre l’HDR solo su un vero schermo HDR, non su quello virtuale che vedi ora. Il PC può mostrarlo su %1$s dal prossimo avvio.</string>
-    <string name="pc_colour_play_on_needs_host_control">Questo gioco offre l’HDR solo su un vero schermo HDR, non su quello virtuale che vedi ora. Per giocarci su %1$s, attiva il controllo dell’host per questo dispositivo nell’interfaccia web del PC.</string>
+    <string name="pc_colour_play_on_needs_host_control">Questo gioco offre l’HDR solo su un vero schermo HDR, non su quello virtuale che vedi ora. Per giocarci su %1$s, attiva “Controllo dell’host” per questo dispositivo nell’interfaccia web del PC.</string>
     <string name="pc_colour_play_on_is_the_owners">Questo gioco offre l’HDR solo su un vero schermo HDR, non su quello virtuale che vedi ora. Il dispositivo che ha avviato lo stream può farlo mostrare dal PC su %1$s dal prossimo avvio.</string>
     <string name="pc_colour_plays_on_hdr_display">Dal prossimo avvio il PC mostra questo gioco sul suo schermo HDR. La scelta è salvata per il gioco.</string>
     <string name="pc_colour_button_read_as_hdr10">Leggi come HDR10</string>

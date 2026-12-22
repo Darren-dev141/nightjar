@@ -18,7 +18,7 @@
     <string name="pc_colour_looks_like_hdr10">이 게임의 화면은 HDR10처럼 보이지만 Windows는 그렇게 알리지 않습니다. 색이 바래 보이면 HDR10으로 읽으세요. 그 후 색이 이상해 보이면 되돌리세요.</string>
     <string name="pc_colour_read_as_hdr10">PC가 이 스트림 동안 이 게임의 화면을 HDR10으로 읽습니다. 지금 색이 이상해 보이면 되돌리세요.</string>
     <string name="pc_colour_can_play_on">이 게임은 실제 HDR 디스플레이에서만 HDR을 제공하며, 지금 보고 있는 가상 디스플레이에서는 제공하지 않습니다. 다음 실행부터 PC가 %1$s에서 플레이할 수 있습니다.</string>
-    <string name="pc_colour_play_on_needs_host_control">이 게임은 실제 HDR 디스플레이에서만 HDR을 제공하며, 지금 보고 있는 가상 디스플레이에서는 제공하지 않습니다. %1$s에서 플레이하려면 PC 웹 UI에서 이 기기의 호스트 제어를 켜 주세요.</string>
+    <string name="pc_colour_play_on_needs_host_control">이 게임은 실제 HDR 디스플레이에서만 HDR을 제공하며, 지금 보고 있는 가상 디스플레이에서는 제공하지 않습니다. %1$s에서 플레이하려면 PC 웹 UI에서 이 기기의 ‘호스트 제어’를 켜 주세요.</string>
     <string name="pc_colour_play_on_is_the_owners">이 게임은 실제 HDR 디스플레이에서만 HDR을 제공하며, 지금 보고 있는 가상 디스플레이에서는 제공하지 않습니다. 스트림을 시작한 기기에서 다음 실행부터 %1$s에서 플레이하도록 정할 수 있습니다.</string>
     <string name="pc_colour_plays_on_hdr_display">다음 실행부터 PC가 이 게임을 HDR 디스플레이에 표시합니다. 이 게임에 저장되었습니다.</string>
     <string name="pc_colour_button_read_as_hdr10">HDR10으로 읽기</string>
