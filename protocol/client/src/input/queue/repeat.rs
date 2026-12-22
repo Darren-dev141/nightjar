@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use rubylight_protocol::direct_input::{FLAG_REPEAT, StreamKey};
-use rubylight_protocol::input_repeat::Sender;
+use rubylight_protocol::input_repeat::{Sender, trigger_pulled};
 
 use super::poll::note_sent;
 use super::{InputQueue, InputSink};
@@ -59,15 +59,20 @@ impl Repeat {
     }
 }
 
-/// A trigger from here on counts as pulled, so passing it is an event like a button's.
-const TRIGGER_PULLED: u8 = 128;
-
 /// The bits [`InputQueue::send_controller`] adds to a controller's axes for pulled triggers,
 /// above its four for axes away from neutral.
 pub(super) const TRIGGER_BITS: u8 = 0x30;
 
-pub(super) fn trigger_bits(left: u8, right: u8) -> u8 {
-    (u8::from(left >= TRIGGER_PULLED) << 4) | (u8::from(right >= TRIGGER_PULLED) << 5)
+/// Those bits for the triggers' values now, after `before`.
+pub(super) fn trigger_bits(before: u8, left: u8, right: u8) -> u8 {
+    let bit = |value, bit: u8| {
+        if trigger_pulled(value, before & bit != 0) {
+            bit
+        } else {
+            0
+        }
+    };
+    bit(left, 0x10) | bit(right, 0x20)
 }
 
 /// Whether the events of `channel` are numbered. Screen touch, pen and laptop touchpad are not:

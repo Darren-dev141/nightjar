@@ -274,8 +274,10 @@ impl InputQueue {
             | (u8::from(right_stick != (0, 0)) << 3);
         // With numbered input a trigger's pull is an event as well: a shot must not be lost
         // because the state that held it was, nor merged with its release.
+        let pulled =
+            self.controller_direct_state[slot].map_or(0, |(_, _, axes)| axes & TRIGGER_BITS);
         let triggers = if self.repeat.is_some() {
-            trigger_bits(left_trigger, right_trigger)
+            trigger_bits(pulled, left_trigger, right_trigger)
         } else {
             0
         };
@@ -300,17 +302,14 @@ impl InputQueue {
             return Ok(());
         }
         let sunshine = self.sunshine;
-        let numbered = self.repeat.is_some();
         let same_buttons = |queued: &InputEvent| match queued {
             InputEvent::Controller {
                 active_mask: old_active,
                 buttons: old,
-                left_trigger: old_left,
-                right_trigger: old_right,
                 ..
             } => {
                 *old_active == active_mask
-                    && (!numbered || trigger_bits(*old_left, *old_right) == triggers)
+                    && pulled == triggers
                     && *old as u16 == buttons as u16
                     && (!sunshine || (*old >> 16) as u16 == (buttons >> 16) as u16)
             }

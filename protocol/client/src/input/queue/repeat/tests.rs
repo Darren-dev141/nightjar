@@ -233,6 +233,22 @@ fn a_trigger_pull_is_an_event_and_never_merges_with_its_release() {
     assert_eq!(triggers, [0, 250, 0]);
 }
 
+/// A throttle held near half pull jitters by a step or two. It is one pull, not many events.
+#[test]
+fn a_trigger_held_halfway_is_not_pulled_again_and_again() {
+    let (mut q, mut pc) = pair(9, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+    let mut out = Vec::new();
+    for n in 0..20 {
+        q.send_controller(0, 1, 0, 127 + n % 2, 0, (0, 0), (0, 0))
+            .unwrap();
+        q.poll(Instant::now(), false, &mut out);
+    }
+    // The first report of the controller, the pull, and nothing for the 18 after them.
+    assert_eq!(pc.enet(&out).len(), 2);
+    q.send_controller(0, 1, 0, 95, 0, (0, 0), (0, 0)).unwrap();
+    assert!(!q.is_empty(), "let go: an event");
+}
+
 #[test]
 fn a_new_report_after_a_confirmation_is_watched_again() {
     let (mut q, mut pc) = pair(8, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
