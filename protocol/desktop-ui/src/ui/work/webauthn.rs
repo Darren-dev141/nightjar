@@ -75,7 +75,7 @@ mod tests {
         PeripheralClass, WorkDeviceSettings, WorkGrants, WorkHostState, WorkPeripheralDevice,
         WorkUiState, devices,
     };
-    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
+    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
     use nightjar_policy::workstation::webauthn::WebAuthnCeremony;
     use std::collections::BTreeSet;
 

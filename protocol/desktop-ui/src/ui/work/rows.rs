@@ -1,4 +1,4 @@
-//! What Work's sections are made of: a heading with one quiet action, and rows on one surface. A row is a
+//! What Work's sections are made of: a heading with its quiet actions, and rows on one surface. A row is a
 //! name, muted lines about it, and what can be done with it at its end. Where both have no room side by
 //! side, the actions go below the words. It holds no text of its own.
 
@@ -1073,6 +1073,7 @@ pub(crate) fn question(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui)) -> bo
         .backdrop_color(widgets::dialog_scrim())
         .frame(Frame::new().inner_margin(Margin::same(DIALOG_MARGIN as i8)))
         .show(ctx, |ui| {
+            glass::page_behind(ui.ctx(), ui.opacity());
             widgets::glass_behind(
                 ui,
                 glass::Material::Panel,
