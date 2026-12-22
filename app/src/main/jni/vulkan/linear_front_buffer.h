@@ -36,9 +36,14 @@ inline int32_t linearBufferTransform(VkSurfaceTransformFlagBitsKHR preTransform)
 // AHARDWAREBUFFER_USAGE_FRONT_BUFFER is Android 13's
 inline constexpr int kLinearLayerApi = 33;
 
+// Only debug.nightjar.linear_front_buffer 0 turns the layer off, for comparing both on one device
+inline bool linearLayerSwitchedOff(const char* property) {
+    return property[0] == '0' && property[1] == '\0';
+}
+
 struct LinearLayerCase {
     bool confirmedUncompressed = false;  // The driver says the swapchain's image is not compressed
-    bool switchedOff = false;            // debug.nightjar.linear_front_buffer is not 1
+    bool switchedOff = false;            // debug.nightjar.linear_front_buffer 0
     bool failedBefore = false;           // In this stream
     bool hdr = false;                    // HDR metadata travels with the swapchain
     bool functions = false;              // The NDK and Vulkan entry points, and sync fd export

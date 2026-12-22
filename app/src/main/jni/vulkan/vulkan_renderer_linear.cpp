@@ -31,8 +31,7 @@ const char* VulkanRenderer::setUpLinearLayer(bool confirmedUncompressed) {
     __system_property_get("debug.nightjar.linear_front_buffer", wanted);
     LinearLayerCase query;
     query.confirmedUncompressed = confirmedUncompressed;
-    // Off unless adb shell setprop debug.nightjar.linear_front_buffer 1: it has yet to run on devices
-    query.switchedOff = strcmp(wanted, "1") != 0;
+    query.switchedOff = linearLayerSwitchedOff(wanted);
     query.failedBefore = linearLayerFailed_;
     query.hdr = outputHdr_;
     query.functions = ndk_->hasSurfaceLayers() && hasSyncFdExport_ && vk_.vkGetSemaphoreFdKHR &&

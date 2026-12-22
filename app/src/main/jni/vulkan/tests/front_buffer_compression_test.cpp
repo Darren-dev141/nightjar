@@ -177,8 +177,17 @@ static void linearLayerOnlyWhereTheDriverConfirmsNothing() {
         change(query);
         assert(query.refusal() && !strcmp(query.refusal(), why));
     };
-    // A confirmed image never changes, whatever else holds
+    // A confirmed image never changes, whatever else holds and whatever the switch says
     refused([](LinearLayerCase& q) { q.confirmedUncompressed = true; }, "not needed");
+    for (const char* property : {"", "1", "0"}) {
+        LinearLayerCase confirmed = linearCase();
+        confirmed.confirmedUncompressed = true;
+        confirmed.switchedOff = vkr::linearLayerSwitchedOff(property);
+        assert(confirmed.refusal() && !strcmp(confirmed.refusal(), "not needed"));
+        LinearLayerCase unconfirmed = linearCase();
+        unconfirmed.switchedOff = vkr::linearLayerSwitchedOff(property);
+        assert(!strcmp(property, "0") ? !strcmp(unconfirmed.refusal(), "switched off") : !unconfirmed.refusal());
+    }
     refused([](LinearLayerCase& q) { q.switchedOff = true; }, "switched off");
     refused([](LinearLayerCase& q) { q.failedBefore = true; }, "failed before");
     refused([](LinearLayerCase& q) { q.hdr = true; }, "HDR");
