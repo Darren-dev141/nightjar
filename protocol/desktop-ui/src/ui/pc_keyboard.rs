@@ -367,8 +367,6 @@ pub struct PcKeyboardState {
     last_text_field_focused: bool,
     /// The fingers on the keys.
     fingers: touch::Fingers,
-    /// What the controller hints took below the keys when last drawn.
-    hints_height: f32,
 }
 
 impl Default for PcKeyboardState {
@@ -394,7 +392,6 @@ impl Default for PcKeyboardState {
             closed_by_user: false,
             last_text_field_focused: false,
             fingers: touch::Fingers::default(),
-            hints_height: 0.0,
         }
     }
 }
@@ -1254,13 +1251,17 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                     let row_h = state.key_height(row_h, screen.height());
                     let now = ui.input(|i| i.time);
                     let spacing = ui.spacing().item_spacing.y;
+                    let hints = state.pad_style.map(|style| {
+                        let short = screen.height() < 480.0;
+                        Hints::new(ui, style, state.swap_face_buttons, &pal, avail_w, short)
+                    });
                     let taken = safe.top
                         + safe.bottom
                         + BELOW
                         + ABOVE
                         + 2.0 * f32::from(MARGIN_Y)
                         + (ui.cursor().top() - ui.min_rect().top())
-                        + state.hints_height;
+                        + hints.as_ref().map_or(0.0, Hints::height);
                     let fit = RowFit {
                         key: row_h,
                         line: ui.spacing().interact_size.y,
@@ -1275,6 +1276,7 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                         let gaps = gap * (row.len().saturating_sub(1) as f32);
                         let unit = ((avail_w - gaps) / total_w).max(16.0);
                         ui.horizontal(|ui| {
+                            fill_line(ui);
                             ui.spacing_mut().item_spacing = Vec2::splat(gap);
                             let mut used = 0.0_f32;
                             for (c_idx, key) in row.iter().enumerate() {
@@ -1328,7 +1330,6 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                             ui.add_space(fit.between);
                         }
                     }
-                    let keys_bottom = ui.min_rect().bottom();
                     // Paint gamepad focus ring above all keycaps so adjacent keys never clip it.
                     if let Some(rect) = focused_rect {
                         let cr = CornerRadius::same(8);
@@ -1345,15 +1346,8 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                             StrokeKind::Outside,
                         );
                     }
-                    if let Some(style) = state.pad_style {
-                        ui.add_space(spacing + 7.0);
-                        draw_gamepad_hints(ui, style, state.swap_face_buttons, &pal);
-                    }
-                    // Known only now, they shorten the keys from the next pass on.
-                    let hints = ui.min_rect().bottom() - keys_bottom;
-                    if (hints - state.hints_height).abs() > 0.5 {
-                        state.hints_height = hints;
-                        ctx.request_repaint();
+                    if let Some(hints) = hints {
+                        hints.draw(ui, &pal);
                     }
                 });
             let panel = frame.response.rect;
@@ -1386,6 +1380,12 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
     events
 }
 
+/// Gives a row its height in egui's first pass too. That one measures a new area unseen and makes
+/// rows as low as what is in them, so the keyboard first showed too far down.
+fn fill_line(ui: &mut Ui) {
+    ui.set_min_height(ui.spacing().interact_size.y);
+}
+
 fn draw_header(
     ui: &mut Ui,
     state: &mut PcKeyboardState,
@@ -1394,6 +1394,7 @@ fn draw_header(
     events: &mut Vec<PcKeyEvent>,
 ) {
     ui.horizontal(|ui| {
+        fill_line(ui);
         ui.spacing_mut().item_spacing.x = 8.0;
         // On a narrow phone the held modifiers need the title's room beside the buttons.
         if width >= 480.0 || state.modifiers() == 0 {
@@ -1748,65 +1749,162 @@ fn draw_keycap(
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, primary));
 }
 
-fn draw_gamepad_hints(ui: &mut Ui, style: Style, swap_face: bool, pal: &Palette) {
-    let sep_y = ui.cursor().top();
-    let full = ui.available_rect_before_wrap();
-    ui.painter().line_segment(
-        [pos2(full.left(), sep_y), pos2(full.right(), sep_y)],
-        Stroke::new(1.0, pal.divider),
-    );
-    ui.add_space(5.0);
-    let confirm = style.face(if swap_face { Face::East } else { Face::South });
-    let cancel = style.face(if swap_face { Face::South } else { Face::East });
-    let items: [(&str, Option<&str>); 8] = [
-        (confirm, Some(tr("OK"))),
-        (cancel, Some(tr("Close"))),
-        (style.face(Face::West), None),
-        (style.face(Face::North), Some(tr("Space"))),
-        (style.left_shoulder(), Some(tr("Shift"))),
-        (style.right_shoulder(), Some(tr("Layout"))),
-        (style.start(), Some(tr("Enter"))),
-        (style.select(), Some(tr("Keys"))),
-    ];
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(12.0, 4.0);
-        for (btn, desc) in items {
+/// What the controller's buttons do, below the keys. Measured before the keys are laid out, which
+/// get lower where the hints leave them little room.
+struct Hints {
+    items: Vec<Hint>,
+    /// How many of them each line has.
+    lines: Vec<usize>,
+    /// A line's height, and the space above the divider.
+    line: f32,
+    above: f32,
+}
+
+impl Hints {
+    /// egui does not wrap a row of rows, and one line of all the hints is wider than a phone or a
+    /// narrow window, so they are measured and split to fit `width`.
+    fn new(ui: &Ui, style: Style, swap_face: bool, pal: &Palette, width: f32, short: bool) -> Self {
+        let confirm = style.face(if swap_face { Face::East } else { Face::South });
+        let cancel = style.face(if swap_face { Face::South } else { Face::East });
+        let items: Vec<Hint> = [
+            (confirm, Some(tr("OK"))),
+            (cancel, Some(tr("Close"))),
+            (style.face(Face::West), None),
+            (style.face(Face::North), Some(tr("Space"))),
+            (style.left_shoulder(), Some(tr("Shift"))),
+            (style.right_shoulder(), Some(tr("Layout"))),
+            (style.start(), Some(tr("Enter"))),
+            (style.select(), Some(tr("Keys"))),
+        ]
+        .into_iter()
+        .map(|(button, desc)| Hint::new(ui, button, desc, pal))
+        .collect();
+        let widths: Vec<f32> = items.iter().map(Hint::width).collect();
+        let lines = hint_lines(&widths, width);
+        let spacing = ui.spacing();
+        let lowest = items.iter().map(Hint::height).fold(HINT_HEIGHT, f32::max);
+        Self {
+            line: if short || lines.len() > 1 {
+                lowest
+            } else {
+                lowest.max(spacing.interact_size.y)
+            },
+            above: 7.0 + if short { 0.0 } else { spacing.item_spacing.y },
+            items,
+            lines,
+        }
+    }
+
+    fn height(&self) -> f32 {
+        let lines = self.lines.len() as f32;
+        self.above + HINT_BELOW_DIVIDER + lines * self.line + (lines - 1.0) * HINT_LINE_GAP
+    }
+
+    fn draw(self, ui: &mut Ui, pal: &Palette) {
+        ui.add_space(self.above);
+        let full = ui.available_rect_before_wrap();
+        ui.painter().line_segment(
+            [full.left_top(), full.right_top()],
+            Stroke::new(1.0, pal.divider),
+        );
+        ui.add_space(HINT_BELOW_DIVIDER);
+        ui.spacing_mut().interact_size.y = self.line;
+        let mut items = self.items.into_iter();
+        for (index, count) in self.lines.into_iter().enumerate() {
+            if index > 0 {
+                ui.add_space(HINT_LINE_GAP);
+            }
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let g = ui.painter().layout_no_wrap(
-                    btn.to_owned(),
-                    semibold(text::CAPTION),
-                    pal.key_text,
-                );
-                let bw = (g.size().x + 10.0).max(20.0);
-                let (brect, _) = ui.allocate_exact_size(vec2(bw, 19.0), Sense::hover());
-                let cr = CornerRadius::same(5);
-                ui.painter().rect(
-                    brect,
-                    cr,
-                    pal.badge_fill,
-                    Stroke::new(1.0, pal.key_rim),
-                    StrokeKind::Inside,
-                );
-                ui.painter()
-                    .galley(brect.center() - g.size() * 0.5, g, pal.key_text);
-                match desc {
-                    Some(text) => {
-                        ui.label(
-                            egui::RichText::new(text)
-                                .font(regular(text::CAPTION))
-                                .color(pal.secondary_text),
-                        );
-                    }
-                    None => {
-                        let (icon_rect, _) =
-                            ui.allocate_exact_size(vec2(18.0, 19.0), Sense::hover());
-                        draw_backspace_icon(ui, icon_rect.center(), 13.0, pal.secondary_text);
-                    }
+                fill_line(ui);
+                ui.spacing_mut().item_spacing.x = HINT_GAP;
+                for hint in items.by_ref().take(count) {
+                    ui.horizontal(|ui| hint.draw(ui, pal));
                 }
             });
         }
-    });
+    }
+}
+
+const HINT_BELOW_DIVIDER: f32 = 5.0;
+const HINT_LINE_GAP: f32 = 4.0;
+const HINT_HEIGHT: f32 = 19.0;
+/// The space between two hints, and between a button and what it does.
+const HINT_GAP: f32 = 12.0;
+const HINT_INNER_GAP: f32 = 4.0;
+const BACKSPACE_ICON_WIDTH: f32 = 18.0;
+
+/// A controller button and what it does; without a text it is the backspace icon.
+struct Hint {
+    badge: f32,
+    button: std::sync::Arc<egui::Galley>,
+    desc: Option<std::sync::Arc<egui::Galley>>,
+}
+
+impl Hint {
+    fn new(ui: &Ui, button: &str, desc: Option<&str>, pal: &Palette) -> Self {
+        let line =
+            |text: &str, font, color| ui.painter().layout_no_wrap(text.to_owned(), font, color);
+        let button = line(button, semibold(text::CAPTION), pal.key_text);
+        Self {
+            badge: (button.size().x + 10.0).max(20.0),
+            button,
+            desc: desc.map(|desc| line(desc, regular(text::CAPTION), pal.secondary_text)),
+        }
+    }
+
+    fn height(&self) -> f32 {
+        self.desc.as_ref().map_or(0.0, |text| text.size().y)
+    }
+
+    fn width(&self) -> f32 {
+        let desc = self
+            .desc
+            .as_ref()
+            .map_or(BACKSPACE_ICON_WIDTH, |text| text.size().x);
+        self.badge + HINT_INNER_GAP + desc
+    }
+
+    fn draw(self, ui: &mut Ui, pal: &Palette) {
+        ui.spacing_mut().item_spacing.x = HINT_INNER_GAP;
+        let (badge, _) = ui.allocate_exact_size(vec2(self.badge, HINT_HEIGHT), Sense::hover());
+        ui.painter().rect(
+            badge,
+            CornerRadius::same(5),
+            pal.badge_fill,
+            Stroke::new(1.0, pal.key_rim),
+            StrokeKind::Inside,
+        );
+        ui.painter().galley(
+            badge.center() - self.button.size() * 0.5,
+            self.button,
+            pal.key_text,
+        );
+        if let Some(text) = self.desc {
+            ui.label(text);
+        } else {
+            let (icon, _) =
+                ui.allocate_exact_size(vec2(BACKSPACE_ICON_WIDTH, HINT_HEIGHT), Sense::hover());
+            draw_backspace_icon(ui, icon.center(), 13.0, pal.secondary_text);
+        }
+    }
+}
+
+/// How many hints of these `widths` go on each line of `room`.
+fn hint_lines(widths: &[f32], room: f32) -> Vec<usize> {
+    let mut lines: Vec<usize> = Vec::new();
+    let mut used = f32::INFINITY;
+    for width in widths {
+        // egui rounds what it lays out to whole pixels.
+        let width = width.ceil() + 1.0;
+        if used + HINT_GAP + width > room {
+            lines.push(0);
+            used = width;
+        } else {
+            used += HINT_GAP + width;
+        }
+        *lines.last_mut().expect("the first hint starts a line") += 1;
+    }
+    lines
 }
 
 /// Crisp vector backspace glyph (`⌫`) independent of bundled font coverage.
@@ -2347,7 +2445,8 @@ mod tests {
                 st.pad_style = pad;
                 st.set_shown(shown, &mut Vec::new());
                 st.toggle_choosing();
-                for _ in 0..3 {
+                // egui shows a new area from its second pass on, and it is in its place then.
+                for _ in 0..2 {
                     let input = egui::RawInput {
                         screen_rect: Some(screen),
                         ..Default::default()
@@ -2381,6 +2480,15 @@ mod tests {
         let lower = fit.into_room(6, 180.0);
         assert_eq!((lower.key, lower.between), (27.0, RowFit::MIN_BETWEEN));
         assert_eq!(fit.into_room(6, 0.0).key, RowFit::MIN_KEY);
+    }
+
+    /// One line of hints was wider than a phone and pushed the keyboard off both its sides.
+    #[test]
+    fn controller_hints_take_another_line_where_one_is_too_wide() {
+        let widths = [50.0; 8];
+        assert_eq!(hint_lines(&widths, 900.0), [8]);
+        assert_eq!(hint_lines(&widths, 327.0), [5, 3]);
+        assert_eq!(hint_lines(&widths, 10.0), [1; 8], "never an empty line");
     }
 
     #[test]
