@@ -268,7 +268,7 @@ impl Launcher {
         // A start under way takes precedence over a previous failure. Keep the PC and
         // game of the request, irrespective of changes to the library under the scene.
         if let Some(launch) = &view.connecting {
-            let picture = self.launch_picture(ui, view, launch, commands);
+            let picture = self.launch_picture(ui, view, launch);
             if Self::connecting_words(ui, launch, picture, self.reconnecting) || escape {
                 commands.push(Command::CancelConnect);
             }
@@ -305,7 +305,7 @@ impl Launcher {
                 settings: settings.as_deref(),
                 test,
             };
-            let picture = self.launch_picture(ui, view, launch, commands);
+            let picture = self.launch_picture(ui, view, launch);
             let first = std::mem::take(&mut self.focus_dialog);
             let action = page.draw(ui, picture, first);
             // A simultaneous Enter or pointer release must not retry a page dismissed with B.
@@ -329,14 +329,9 @@ impl Launcher {
         }
     }
 
-    /// The art of what starts, as its page and Home show it.
-    fn launch_picture(
-        &mut self,
-        ui: &Ui,
-        view: &View<'_>,
-        launch: &ConnectingView,
-        commands: &mut Vec<Command>,
-    ) -> Picture {
+    /// The art of what starts, as its page and Home show it. Only what is here already: nothing is asked
+    /// of the PC for it while the stream starts.
+    fn launch_picture(&self, ui: &Ui, view: &View<'_>, launch: &ConnectingView) -> Picture {
         let Some(host) = view.hosts.get(launch.host_id) else {
             return Picture::Plain;
         };
@@ -344,7 +339,8 @@ impl Launcher {
         let game = host
             .library()
             .and_then(|l| l.games.iter().find(|g| g.app_id == app));
-        self.stage_picture(ui, view, host, app, launch.title(), game, commands)
+        let asked = &mut Vec::new();
+        self.stage_picture(ui, view, host, app, launch.title(), game, asked)
     }
 
     /// The settings this start used, where they can be changed: the game's own, else its PC's, else
@@ -581,7 +577,9 @@ impl FailurePage<'_> {
         // The card comes without a press, with the focus on its button: a screen reader hears
         // there what happened and why.
         ui.ctx().accesskit_node_builder(main.id, |node| {
-            node.set_description(format!("{}. {}", failure_title(self.failure), self.body));
+            let ended = self.ended.map_or_else(String::new, |why| format!("{why} "));
+            let title = failure_title(self.failure);
+            node.set_description(format!("{title}. {ended}{}", self.advice));
         });
         let mut pressed = main.clicked().then_some(self.primary);
         if self.primary == Remedy::Back {

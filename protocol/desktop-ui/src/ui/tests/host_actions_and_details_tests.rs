@@ -326,17 +326,26 @@ fn freshly_paired_pc_options_prioritise_the_library_and_hide_locked_power_detail
     }
 }
 
-/// The hint offers Options on the gear too, so F2, X and a held OK open them there.
+/// The hint offers Options on the card's smaller buttons too, so F2, X and a held OK open them there.
 #[test]
-fn a_pcs_options_open_from_its_gear() {
-    let mut f = paired_menu_state(false).frames();
-    let gear = Id::unique(("pc-action", f.hosts.list[0].id)).with("settings");
-    assert!(f.ctx.read_response(gear).is_some(), "{:?}", f.drawn);
-    f.ctx.memory_mut(|m| m.request_focus(gear));
-    f.settle();
-    assert!(crate::ui::focus_has_options(&f.ctx));
-    f.press(Key::F2);
-    assert!(f.options_open(), "{:?}", f.drawn);
+fn a_pcs_options_open_from_its_gear_and_its_update_button() {
+    let offered = every_state()
+        .into_iter()
+        .find(|s| s.name == "power")
+        .unwrap()
+        .frames();
+    for (mut f, button) in [
+        (paired_menu_state(false).frames(), "settings"),
+        (offered, "update-host"),
+    ] {
+        let button = Id::unique(("pc-action", f.hosts.list[0].id)).with(button);
+        assert!(f.ctx.read_response(button).is_some(), "{:?}", f.drawn);
+        f.ctx.memory_mut(|m| m.request_focus(button));
+        f.settle();
+        assert!(crate::ui::focus_has_options(&f.ctx));
+        f.press(Key::F2);
+        assert!(f.options_open(), "{:?}", f.drawn);
+    }
 }
 
 #[test]
