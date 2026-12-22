@@ -3223,3 +3223,4 @@
 ["Changing the Steam account on the PC…", "正在切换电脑上的 Steam 账户…"]
 ["Settings and PCs are as they were. Restore the backup again.", "设置和电脑保持原样。请重新恢复备份。"]
 ["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "部分文件已经是备份的内容。它们之前的版本就在旁边，位于 Nightjar 的设置文件夹中，文件名以 .before-restore 结尾。"]
+["{0}%, here {1}%", "{0}%，此处为 {1}%"]

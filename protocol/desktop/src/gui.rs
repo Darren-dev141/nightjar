@@ -392,17 +392,14 @@ impl Gui {
         ui_zoom: u32,
         control_center_scale: u32,
     ) -> f32 {
-        let zoom = if (menu_visible && control_center_scale != 0)
-            || !nightjar_desktop_ui::ui::viewport_scale::follows_screen(ui_zoom)
-        {
+        let percent = if (menu_visible && control_center_scale != 0) || ui_zoom != 0 {
             nightjar_desktop_ui::ui::viewport_scale::overlay_zoom_percent(
                 menu_visible,
                 ui_zoom,
                 control_center_scale,
                 None,
                 1.0,
-            ) as f32
-                / 100.0
+            )
         } else {
             let scale = Scale::of(window);
             let height = monitor_size(window, &scale).map(|size| size.y);
@@ -412,9 +409,13 @@ impl Gui {
                 control_center_scale,
                 height,
                 scale.pixels_per_point,
-            ) as f32
-                / 100.0
+            )
         };
+        let zoom = nightjar_desktop_ui::ui::viewport_scale::fitted(percent, || {
+            let scale = Scale::of(window);
+            Some(scale.point(scale.size.x, scale.size.y).to_vec2())
+        }) as f32
+            / 100.0;
         if (self.ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
             self.ctx.set_zoom_factor(zoom);
         }
@@ -1240,15 +1241,19 @@ impl Gui {
             max_texture_side: Some(max_texture_side),
             ..Default::default()
         };
+        // At 100 %: the size a larger Interface size step is measured against.
+        let inner = Rect::from_min_size(Pos2::ZERO, Vec2::new(w as f32, h as f32) / native);
         if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
             viewport.native_pixels_per_point = Some(native);
             viewport.monitor_size = monitor;
+            viewport.inner_rect = Some(inner);
         } else {
             input.viewports.insert(
                 egui::ViewportId::ROOT,
                 egui::ViewportInfo {
                     native_pixels_per_point: Some(native),
                     monitor_size: monitor,
+                    inner_rect: Some(inner),
                     focused: Some(self.focused),
                     ..Default::default()
                 },

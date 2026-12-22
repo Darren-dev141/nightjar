@@ -3223,3 +3223,4 @@
 ["Changing the Steam account on the PC…", "Cambio dell’account Steam sul PC…"]
 ["Settings and PCs are as they were. Restore the backup again.", "Impostazioni e PC sono come prima. Ripristina di nuovo il backup."]
 ["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "Alcuni file hanno già il contenuto del backup. Le versioni precedenti sono accanto, nella cartella delle impostazioni di Nightjar, e terminano con .before-restore."]
+["{0}%, here {1}%", "{0}%, qui {1}%"]

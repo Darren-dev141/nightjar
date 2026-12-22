@@ -37,14 +37,15 @@ impl Launcher {
         crate::theme::fonts_for_scripts(ctx, lang, self.title_scripts.1);
     }
 
-    /// The zoom in percent on this screen: the setting's, or Auto's.
+    /// The zoom in percent in this window: the setting's as far as it fits, or Auto's.
     fn zoom_now(&self, ctx: &egui::Context) -> u32 {
         let stored = self.settings.ui_zoom;
         if let (0, Some(auto)) = (stored, self.auto_zoom) {
             return auto;
         }
         let (height, os_scale) = monitor_height(ctx);
-        viewport_scale::zoom_percent(stored, height, os_scale)
+        let zoom = viewport_scale::zoom_percent(stored, height, os_scale);
+        viewport_scale::fitted(zoom, || window_size(ctx))
     }
 
     /// Ctrl+= and Ctrl+- step the zoom from Auto's current size, Ctrl+0 returns to Auto. Returns
@@ -73,7 +74,7 @@ impl Launcher {
             0
         } else {
             let next = step_zoom(self.zoom_now(ctx), step);
-            if step > 0 && !viewport_scale::offers(next, monitor_height(ctx).0) {
+            if step > 0 && !viewport_scale::offers(next, window_size(ctx)) {
                 return false;
             }
             next

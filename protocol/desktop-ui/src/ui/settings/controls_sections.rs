@@ -1499,12 +1499,18 @@ pub(super) fn draw_controls_sections(
                         format!("{}%", crate::config::nearest_zoom(zoom))
                     }
                 };
+                let window = crate::ui::window_size(ui.ctx());
+                let chosen = crate::config::nearest_zoom(s.ui_zoom);
+                let shown = crate::ui::viewport_scale::fitted(chosen, || window);
                 Combo::from_id_salt("ui-zoom")
-                    .selected_text(name(s.ui_zoom))
+                    .selected_text(if shown == chosen {
+                        name(s.ui_zoom)
+                    } else {
+                        trf("{0}%, here {1}%", &[&chosen, &shown])
+                    })
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut s.ui_zoom, 0, name(0));
-                        let height = crate::ui::monitor_height(ui.ctx()).0;
-                        let offered = |step: &u32| crate::ui::viewport_scale::offers(*step, height);
+                        let offered = |step: &u32| crate::ui::viewport_scale::offers(*step, window);
                         for step in UI_ZOOM_STEPS.into_iter().filter(offered) {
                             ui.selectable_value(&mut s.ui_zoom, step, name(step));
                         }

@@ -3223,3 +3223,4 @@
 ["Changing the Steam account on the PC…", "PCのSteamアカウントを切り替えています…"]
 ["Settings and PCs are as they were. Restore the backup again.", "設定と PC は元のままです。もう一度バックアップを復元してください。"]
 ["Some files already hold the backup’s contents. Their earlier versions are beside them in Nightjar’s settings folder and end in .before-restore.", "一部のファイルはすでにバックアップの内容になっています。以前の内容は Nightjar の設定フォルダーの同じ場所にあり、名前の末尾は .before-restore です。"]
+["{0}%, here {1}%", "{0}%（ここでは {1}%）"]

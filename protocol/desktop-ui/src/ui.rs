@@ -397,6 +397,11 @@ pub(in crate::ui) fn monitor_height(ctx: &egui::Context) -> (Option<f32>, f32) {
     })
 }
 
+/// The window's size in egui points at 100 %, as `gui::Gui` reports it; a TV app reports none.
+pub(in crate::ui) fn window_size(ctx: &egui::Context) -> Option<Vec2> {
+    ctx.input(|i| i.viewport().inner_rect.map(|rect| rect.size()))
+}
+
 impl Launcher {
     /// Whether this platform and display offer VRR in the settings UI: matches `startup.rs`,
     /// where Linux checks DRM `vrr_capable` (plus opt-in GR10 dock recovery), Windows queries the
