@@ -32,9 +32,9 @@ pub(super) struct Kind {
     pub name: &'static str,
     pub rule: Rule,
     /// Brings the file as another window left it onto what this version writes.
-    pub tidy: fn(&mut Value),
+    pub tidy: Option<fn(&mut Value)>,
     /// Puts what `saved` holds and this version doesn't know into the value that replaces it.
-    pub keep: fn(saved: &Value, now: &mut Value),
+    pub keep: Option<fn(saved: &Value, now: &mut Value)>,
 }
 
 /// What this window last read or saved of a file.
@@ -201,13 +201,17 @@ impl Files {
         let saved = text.as_deref().map(serde_json::from_str::<Value>);
         let (value, whole) = match (saved, seen) {
             (Some(Ok(mut saved)), Some(seen)) if !as_seen => {
-                (kind.tidy)(&mut saved);
+                if let Some(tidy) = kind.tidy {
+                    tidy(&mut saved);
+                }
                 let merged = merge(&kind.rule, Some(&seen.value), Some(&now), Some(&saved));
                 (merged.unwrap_or_else(|| now.clone()), false)
             }
             (Some(Ok(saved)), _) => {
                 let mut value = now.clone();
-                (kind.keep)(&saved, &mut value);
+                if let Some(keep) = kind.keep {
+                    keep(&saved, &mut value);
+                }
                 (value, true)
             }
             (Some(Err(e)), _) => {

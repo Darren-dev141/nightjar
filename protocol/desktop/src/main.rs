@@ -847,7 +847,7 @@ fn init_app_inner(
     if !second_screen::this_process()
         && gpu_adapters::choose_at_start(
             settings.graphics_card,
-            any_yuv444_asked(&store, &settings),
+            any_yuv444_asked(&settings, &hosts, &profiles),
             store.dir(),
         )
     {

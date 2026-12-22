@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use super::files::Kind;
 use super::merge::Rule;
-use super::migrate::tidy_settings;
+use super::migrate::{tidy_layer, tidy_settings};
+use super::store::each_profiles_settings;
 
 /// Settings that one choice writes together, which two windows' changes must not mix. The rows of
 /// the settings page with several keys are all here (a test in `settings.rs` holds them to it).
@@ -32,8 +33,28 @@ const SETTINGS_RULE: Rule = Rule::Fields {
 pub(super) static SETTINGS: Kind = Kind {
     name: "settings.json",
     rule: SETTINGS_RULE,
-    tidy: tidy_settings,
-    keep: keep_newer_settings,
+    tidy: Some(tidy_settings),
+    keep: Some(keep_newer_settings),
+};
+
+pub(super) static PROFILES: Kind = Kind {
+    name: "profiles.json",
+    rule: Rule::Fields {
+        named: &[(
+            "entries",
+            Rule::Entries {
+                id: |profile| profile["id"].to_string(),
+                entry: &Rule::Fields {
+                    named: &[("settings", SETTINGS_RULE)],
+                    together: &[],
+                },
+                comes_back: |_, _| true,
+            },
+        )],
+        together: &[],
+    },
+    tidy: Some(tidy_profiles),
+    keep: None,
 };
 
 /// Downgrade retention, as the stream hotkeys keep unread entries (`save_hotkeys`): keys a newer
@@ -62,4 +83,8 @@ fn keep_newer_settings(saved: &Value, now: &mut Value) {
     if let Some(kept) = kept_version.filter(|kept| *kept > written_version) {
         map.insert("settings_version".into(), kept.into());
     }
+}
+
+fn tidy_profiles(profiles: &mut Value) {
+    each_profiles_settings(profiles, tidy_layer);
 }

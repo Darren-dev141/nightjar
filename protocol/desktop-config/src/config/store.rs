@@ -8,7 +8,7 @@ use nightjar_policy::http::NativeLibrary;
 use serde::{Deserialize, Serialize};
 
 use super::files::{Files, Kind};
-use super::kinds::SETTINGS;
+use super::kinds::{PROFILES, SETTINGS};
 use super::{HostRecord, Identity, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
 pub use crate::{downloads_dir, register_internet_hook};
@@ -69,6 +69,13 @@ fn keep_readable_settings(values: &mut serde_json::Value) {
 
 /// profiles.json with each profile's unreadable settings left out.
 fn keep_readable_profiles(profiles: &mut serde_json::Value) {
+    each_profiles_settings(profiles, keep_readable_settings);
+}
+
+pub(super) fn each_profiles_settings(
+    profiles: &mut serde_json::Value,
+    change: fn(&mut serde_json::Value),
+) {
     let entries = profiles
         .get_mut("entries")
         .and_then(serde_json::Value::as_array_mut);
@@ -77,7 +84,7 @@ fn keep_readable_profiles(profiles: &mut serde_json::Value) {
         .flatten()
         .filter_map(|profile| profile.get_mut("settings"))
     {
-        keep_readable_settings(settings);
+        change(settings);
     }
 }
 
@@ -390,6 +397,18 @@ impl Store {
         &self.dir
     }
 
+    /// Reads a file other windows write too, like [`Self::read_or_keep_readable`].
+    fn read_shared<T: Default + Serialize + for<'de> Deserialize<'de>>(
+        &self,
+        kind: &'static Kind,
+        keep_readable: fn(&mut serde_json::Value),
+    ) -> T {
+        let text = std::fs::read_to_string(self.dir.join(kind.name));
+        let value = self.readable(kind.name, &text, keep_readable);
+        self.files.has_read(kind, &value, text.ok());
+        value
+    }
+
     /// Reads `name`, or the default when there is none. A file this version can't read whole is
     /// first copied to `<name>.bad`, because the next save replaces it; then it is read again
     /// with what `keep_readable` left of it, so one unreadable value doesn't cost the rest.
@@ -398,8 +417,19 @@ impl Store {
         name: &str,
         keep_readable: fn(&mut serde_json::Value),
     ) -> T {
+        let text = std::fs::read_to_string(self.dir.join(name));
+        self.readable(name, &text, keep_readable)
+    }
+
+    /// `text`, the contents of `name`, as [`Self::read_or_keep_readable`] reads them.
+    fn readable<T: Default + for<'de> Deserialize<'de>>(
+        &self,
+        name: &str,
+        text: &std::io::Result<String>,
+        keep_readable: fn(&mut serde_json::Value),
+    ) -> T {
         let path = self.dir.join(name);
-        let text = match std::fs::read_to_string(&path) {
+        let text = match text {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return T::default(),
             // Not an empty file: something is there that this run cannot read. Keep it as it is,
@@ -413,7 +443,7 @@ impl Store {
                 return T::default();
             }
         };
-        let error = match serde_json::from_str(&text) {
+        let error = match serde_json::from_str(text) {
             Ok(value) => return value,
             Err(error) => error,
         };
@@ -423,7 +453,7 @@ impl Store {
         {
             eprintln!("nightjar: could not keep a copy of {}: {e}", path.display());
         }
-        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(text) else {
             return T::default();
         };
         keep_readable(&mut value);
@@ -500,11 +530,11 @@ impl Store {
     }
 
     pub fn profiles(&self) -> Profiles {
-        self.read_or_keep_readable("profiles.json", keep_readable_profiles)
+        self.read_shared(&PROFILES, keep_readable_profiles)
     }
 
     pub fn save_profiles(&self, profiles: &Profiles) -> std::io::Result<()> {
-        self.write(&self.dir.join("profiles.json"), profiles)
+        self.save(&PROFILES, profiles)
     }
 
     pub fn hdr_calibrations(&self) -> nightjar_policy::hdr_calibration::CalibrationStore {

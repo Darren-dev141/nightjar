@@ -146,3 +146,36 @@ fn windows_that_save_at_the_same_time_lose_nothing() {
     assert_eq!((saved.fps, saved.overlay_opacity), (50, 50));
     std::fs::remove_dir_all(dir).ok();
 }
+
+fn layer(text: &str) -> Overrides {
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn profiles_made_and_changed_in_two_windows_are_all_kept() {
+    let (dir, launcher, stream) = windows("profiles");
+    let mut ours = launcher.profiles();
+    let couch = ours.create("Couch", layer(r#"{"fps":60}"#)).unwrap();
+    let desk = ours.create("Desk", layer("{}")).unwrap();
+    launcher.save_profiles(&ours).unwrap();
+
+    let mut theirs = stream.profiles();
+    assert_eq!(theirs, ours);
+    // Here a new profile, one that goes and the one in use; there a new one and the bitrate a
+    // stream started to keep in the profile in use.
+    let travel = ours.create("Travel", layer(r#"{"hdr":false}"#)).unwrap();
+    ours.delete(desk);
+    ours.active = Some(couch);
+    launcher.save_profiles(&ours).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    let guest = theirs.create("Guest", layer("{}")).unwrap();
+    theirs.entries[0].settings = layer(r#"{"fps":60,"bitrate_kbps":5000}"#);
+    stream.save_profiles(&theirs).unwrap();
+
+    let saved = Store::at(dir.clone()).unwrap().profiles();
+    let ids: Vec<u64> = saved.entries.iter().map(|profile| profile.id).collect();
+    assert_eq!(ids, [couch, guest, travel]);
+    assert_eq!(saved.active, Some(couch));
+    assert_eq!(saved.entries[0].settings, theirs.entries[0].settings);
+    std::fs::remove_dir_all(dir).ok();
+}

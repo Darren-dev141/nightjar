@@ -15,6 +15,13 @@ pub(super) enum Rule {
         /// Fields that are one choice together: a change of one takes all of them along.
         together: &'static [&'static [&'static str]],
     },
+    /// A list whose entries are told apart by their ID, each by the same rule.
+    Entries {
+        id: fn(&Value) -> String,
+        entry: &'static Rule,
+        /// Whether an entry this window changed comes back when another window removed it.
+        comes_back: fn(was: &Value, now: &Value) -> bool,
+    },
 }
 
 /// `saved` with what changed between `was` and `now`. None stands for a value that is not there,
@@ -44,6 +51,18 @@ pub(super) fn merge(
             was.and_then(Value::as_object),
             new.as_object(),
             saved.as_object(),
+        ),
+        Rule::Entries {
+            id,
+            entry,
+            comes_back,
+        } => entries(
+            *id,
+            entry,
+            *comes_back,
+            was.and_then(Value::as_array),
+            new.as_array(),
+            saved.as_array(),
         ),
     };
     merged.or_else(|| now.cloned())
@@ -79,6 +98,76 @@ fn fields<'a>(
         };
     }
     Some(Value::Object(merged))
+}
+
+/// An entry of a list with its ID.
+type Entry<'a> = (String, &'a Value);
+
+/// The entries with their IDs. One that repeats an ID gets another, so none is lost.
+fn with_ids(id: fn(&Value) -> String, list: &[Value]) -> Vec<Entry<'_>> {
+    let mut entries: Vec<Entry> = Vec::with_capacity(list.len());
+    for entry in list {
+        let mut id = id(entry);
+        while find(&entries, &id).is_some() {
+            id.push('+');
+        }
+        entries.push((id, entry));
+    }
+    entries
+}
+
+fn find<'a>(list: &[Entry<'a>], id: &str) -> Option<&'a Value> {
+    list.iter()
+        .find(|(known, _)| known == id)
+        .map(|(_, entry)| *entry)
+}
+
+/// The IDs of `list` that `other` has as well, in the order of `list`.
+fn common<'a>(list: &'a [Entry], other: &[Entry]) -> Vec<&'a str> {
+    list.iter()
+        .map(|(id, _)| id.as_str())
+        .filter(|id| find(other, id).is_some())
+        .collect()
+}
+
+/// None when either side holds something else than a list.
+fn entries(
+    id: fn(&Value) -> String,
+    rule: &Rule,
+    comes_back: fn(&Value, &Value) -> bool,
+    was: Option<&Vec<Value>>,
+    now: Option<&Vec<Value>>,
+    saved: Option<&Vec<Value>>,
+) -> Option<Value> {
+    let was = with_ids(id, was.map(Vec::as_slice).unwrap_or_default());
+    let (now, saved) = (with_ids(id, now?), with_ids(id, saved?));
+    // The file's order, unless this window sorted the list. What only the other list has goes
+    // behind the entry it follows there.
+    let sorted = common(&now, &was) != common(&was, &now);
+    let (first, second) = if sorted {
+        (&now, &saved)
+    } else {
+        (&saved, &now)
+    };
+    let mut order: Vec<&str> = first.iter().map(|(id, _)| id.as_str()).collect();
+    let mut next = 0;
+    for (id, _) in second {
+        match order.iter().position(|known| *known == id.as_str()) {
+            Some(at) => next = at + 1,
+            None => {
+                order.insert(next, id);
+                next += 1;
+            }
+        }
+    }
+    let merged = order.into_iter().filter_map(|id| {
+        let (was, now, saved) = (find(&was, id), find(&now, id), find(&saved, id));
+        match (was, now, saved) {
+            (Some(was), Some(now), None) if !comes_back(was, now) => None,
+            _ => merge(rule, was, now, saved),
+        }
+    });
+    Some(Value::Array(merged.collect()))
 }
 
 #[cfg(test)]
@@ -120,6 +209,55 @@ mod tests {
         assert_eq!(
             merged(&rule, json!({"fps": 60}), json!({"fps": 60}), json!([1])),
             json!([1])
+        );
+    }
+
+    #[test]
+    fn a_list_keeps_the_entries_of_both_windows() {
+        fn rule(comes_back: fn(&Value, &Value) -> bool) -> Rule {
+            Rule::Entries {
+                id: |entry| entry["id"].to_string(),
+                entry: &Rule::Fields {
+                    named: &[],
+                    together: &[],
+                },
+                comes_back,
+            }
+        }
+        let was = json!([{"id": 1, "a": 1, "b": 1}, {"id": 2}, {"id": 3}, {"id": 4}]);
+        // Here: 1 changed, 2 removed, 5 added at the end, 6 at the front.
+        let now = json!([{"id": 6}, {"id": 1, "a": 2, "b": 1}, {"id": 3}, {"id": 4}, {"id": 5}]);
+        // There: 1 changed, 3 removed, 7 added behind 1.
+        let saved = json!([{"id": 1, "a": 1, "b": 3}, {"id": 7}, {"id": 2}, {"id": 4}]);
+        assert_eq!(
+            merged(&rule(|_, _| true), was.clone(), now, saved.clone()),
+            json!([{"id": 6}, {"id": 1, "a": 2, "b": 3}, {"id": 7}, {"id": 4}, {"id": 5}]),
+        );
+
+        // Sorted here: this window's order, with the other's new entry behind the one it follows.
+        let sorted = json!([{"id": 4}, {"id": 3, "c": 1}, {"id": 2}, {"id": 1, "a": 1, "b": 1}]);
+        let four_one = json!([{"id": 4}, {"id": 2}, {"id": 1, "a": 1, "b": 3}, {"id": 7}]);
+        let mut with_three = four_one.clone();
+        with_three
+            .as_array_mut()
+            .unwrap()
+            .insert(1, json!({"id": 3, "c": 1}));
+        // An entry changed here and removed there comes back or stays away, as the list says.
+        let comes_back = rule(|_, _| true);
+        let stays_away = rule(|_, _| false);
+        assert_eq!(
+            merged(&comes_back, was.clone(), sorted.clone(), saved.clone()),
+            with_three
+        );
+        assert_eq!(merged(&stays_away, was, sorted, saved), four_one);
+
+        // Two entries with one ID are both kept.
+        let twice = json!([{"id": 1, "a": 1}, {"id": 1, "a": 2}]);
+        let mut added = twice.clone();
+        added.as_array_mut().unwrap().push(json!({"id": 9}));
+        assert_eq!(
+            merged(&comes_back, twice.clone(), added.clone(), twice),
+            added
         );
     }
 }

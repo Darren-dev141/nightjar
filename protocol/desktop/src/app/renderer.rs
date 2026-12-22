@@ -169,11 +169,11 @@ pub(crate) use crate::render_device::renderer_gone;
 
 /// Whether any layer (the global settings, a PC, a game or a profile) asks for YUV 4:4:4.
 #[cfg(windows)]
-pub(crate) fn any_yuv444_asked(store: &config::Store, settings: &config::Settings) -> bool {
-    let hosts: Vec<config::HostRecord> = nightjar_core::hosts::HostStore::open(store.dir())
-        .with_read_only(store.is_read_only())
-        .load_records(config::keep_readable_settings_value);
-    let profiles = store.profiles();
+pub(crate) fn any_yuv444_asked(
+    settings: &config::Settings,
+    hosts: &[config::HostRecord],
+    profiles: &config::Profiles,
+) -> bool {
     settings.prefer_yuv444
         || hosts
             .iter()
@@ -831,7 +831,11 @@ impl App {
         self.graphics_card = choice;
         if gpu_adapters::choose_now(
             choice,
-            any_yuv444_asked(&self.store, &self.launcher.settings),
+            any_yuv444_asked(
+                &self.launcher.settings,
+                &self.hosts.records(),
+                &self.launcher.profiles,
+            ),
             self.store.dir(),
         ) {
             self.running = false;
