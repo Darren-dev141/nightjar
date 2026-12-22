@@ -652,7 +652,7 @@ pub use fonts::{
 };
 
 #[cfg(test)]
-use controls::{filled_rail, inside, rail_position, value_floats, value_rect};
+use controls::{filled_rail, rail_position, value_floats, value_rect};
 #[cfg(test)]
 use std::sync::PoisonError;
 

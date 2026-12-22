@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn inside(polygon: &[(f32, f32)], x: f32, y: f32) -> bool {
+fn inside(polygon: &[(f32, f32)], x: f32, y: f32) -> bool {
     let mut inside = false;
     let mut j = polygon.len() - 1;
     for i in 0..polygon.len() {
@@ -412,7 +412,7 @@ fn mark_at(x: f32, y: f32) -> Option<Color32> {
 pub fn logo_rgba(size: usize) -> Vec<u8> {
     let scale = 64.0 / size as f32;
     let mut out = vec![0u8; size * size * 4];
-    for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
+    for (i, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (px, py) = ((i % size) as f32, (i / size) as f32);
         let (mut sum, mut hits) = ([0u32; 3], 0u32);
         for sample in 0..16 {
@@ -430,7 +430,7 @@ pub fn logo_rgba(size: usize) -> Vec<u8> {
         }
         if hits > 0 {
             let [r, g, b] = sum.map(|channel| (channel / hits) as u8);
-            pixel.copy_from_slice(&[r, g, b, (hits * 255 / 16) as u8]);
+            *pixel = [r, g, b, (hits * 255 / 16) as u8];
         }
     }
     out
