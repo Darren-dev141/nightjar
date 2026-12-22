@@ -4,8 +4,9 @@
 use nightjar_policy::console::RECENT_LIMIT;
 use serde_json::Value;
 
+use super::HostRecord;
 use super::files::Kind;
-use super::merge::Rule;
+use super::merge::{IdChange, Rule};
 use super::migrate::{tidy_layer, tidy_settings};
 use super::store::{HOTKEYS_FILE, PAD_SHORTCUTS_FILE, each_profiles_settings};
 
@@ -51,6 +52,7 @@ pub(super) static PROFILES: Kind = Kind {
                     together: &[],
                 },
                 comes_back: |_, _| true,
+                changes: None,
             },
         )],
         together: &[],
@@ -70,6 +72,8 @@ pub(super) static HOSTS: Kind = Kind {
                 ("app_settings", Rule::Each(&SETTINGS_RULE)),
                 ("quit_on_leave", NAMES),
                 ("notices", NAMES),
+                ("server_certificate", Rule::Given),
+                ("internet_play", Rule::Given),
             ],
             together: &[
                 &[
@@ -88,6 +92,7 @@ pub(super) static HOSTS: Kind = Kind {
             ],
         },
         comes_back: paired_again,
+        changes: Some(&PC_ANSWERS),
     },
     tidy: Some(tidy_hosts),
     keep: None,
@@ -103,6 +108,7 @@ pub(super) static SHORTCUTS: Kind = Kind {
                 id: |shortcut| shortcut["id"].to_string(),
                 entry: &Rule::Whole,
                 comes_back: |_, _| true,
+                changes: None,
             },
         )],
         together: &[],
@@ -123,6 +129,7 @@ pub(super) static PAD_SHORTCUTS: Kind = Kind {
                 id: |entry| entry["combo"].to_string(),
                 entry: &Rule::Whole,
                 comes_back: |_, _| true,
+                changes: None,
             },
         )],
         together: &[],
@@ -175,6 +182,7 @@ pub(super) static RECENTS: Kind = Kind {
         entry: &Rule::Whole,
         // It was played again here.
         comes_back: |_, _| true,
+        changes: None,
     },
     tidy: None,
     keep: None,
@@ -244,6 +252,7 @@ const NAMES: Rule = Rule::Entries {
     id: |name| name.to_string(),
     entry: &Rule::Whole,
     comes_back: |_, _| true,
+    changes: None,
 };
 
 /// A list of games, each there or not. One taken off in another window stays off.
@@ -251,6 +260,7 @@ const GAMES: Rule = Rule::Entries {
     id: game_id,
     entry: &Rule::Whole,
     comes_back: |_, _| false,
+    changes: None,
 };
 
 /// A LUT's file, name and size are one choice, and whether it is on another.
@@ -317,11 +327,36 @@ fn pc_id(pc: &Value) -> String {
     }
 }
 
+/// A PC gets its ID with its first answer, in each window when that one asks it.
+static PC_ANSWERS: IdChange = IdChange {
+    same: same_pc,
+    blank: || serde_json::to_value(HostRecord::default()).unwrap_or_default(),
+};
+
+/// Whether `now` is the PC `was` after it answered: a window goes on with the PC's record then, and
+/// also when another PC, or the same one set up anew, answers at its address.
+fn same_pc(was: &Value, now: &Value) -> bool {
+    let port = |pc: &Value| match pc["http_port"].as_u64() {
+        None | Some(0) => u64::from(nightjar_policy::hosts::DEFAULT_HTTP_PORT),
+        Some(port) => port,
+    };
+    let address = &was["address"];
+    let others = now["other_addresses"].as_array().into_iter().flatten();
+    address.as_str().is_some_and(|address| !address.is_empty())
+        && port(was) == port(now)
+        && others
+            .chain([&now["address"], &now["remote_address"]])
+            .any(|known| known == address)
+}
+
 /// A PC removed in another window stays away, although each poll here changes something about it:
-/// its address, its name. Only pairing it here brings it back.
+/// its address, its name, the ID of one that had not answered yet. Pairing it here brings it back,
+/// and so does another PC that answers in its place.
 fn paired_again(was: &Value, now: &Value) -> bool {
     let certificate = &now["server_certificate"];
+    let answered = was["unique_id"].as_str().is_some_and(|id| !id.is_empty());
     certificate.is_string() && *certificate != was["server_certificate"]
+        || answered && was["unique_id"] != now["unique_id"]
 }
 
 /// The entries that are no chord this version reads, and the newer version that wrote them.

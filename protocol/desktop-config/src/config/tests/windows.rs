@@ -1,5 +1,5 @@
 //! Two Nightjar windows on one config folder: each has a store of its own, as two processes do, and
-//! neither loses what the other saved.
+//! neither loses what the other saved. The last tests start processes of their own.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -139,9 +139,50 @@ fn a_save_that_waits_for_another_window_is_written_later() {
     let held = hold();
     settings.fps = 120;
     stream.save_settings(&settings).unwrap();
-    stream.finish_saves();
+    stream.finish_saves().unwrap();
     assert_eq!(read(&dir, "settings.json")["fps"], 120);
     drop(held);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The disk is full, or the file is held: the player is told although the save counted as done, and
+/// it is written once it can be.
+#[test]
+fn a_waiting_save_that_fails_is_told_and_not_lost() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let (dir, _, stream) = windows("late");
+    let mut settings = stream.settings();
+    let told = std::sync::Arc::new(AtomicU32::new(0));
+    stream.on_late_failure({
+        let told = told.clone();
+        move || {
+            told.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let lock = std::fs::File::create(dir.join(LOCK_FILE)).unwrap();
+    lock.lock().unwrap();
+    settings.fps = 90;
+    stream.save_settings(&settings).unwrap();
+    assert!(!stream.failed_late());
+    // Nothing can be read there or put in its place.
+    let path = dir.join("settings.json");
+    std::fs::create_dir(&path).unwrap();
+    drop(lock);
+    let until = Instant::now() + Duration::from_secs(20);
+    while told.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < until, "the failure is told");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(stream.failed_late() && !stream.failed_late(), "once");
+    assert!(stream.finish_saves().is_err());
+    std::fs::remove_dir(&path).unwrap();
+    stream.finish_saves().unwrap();
+    assert_eq!(read(&dir, "settings.json")["fps"], 90);
+    // A later save is the newer one: the end does not write the old one over it.
+    settings.fps = 120;
+    stream.save_settings(&settings).unwrap();
+    stream.finish_saves().unwrap();
+    assert_eq!(read(&dir, "settings.json")["fps"], 120);
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -163,8 +204,8 @@ fn windows_that_save_at_the_same_time_lose_nothing() {
             }
         });
     });
-    launcher.finish_saves();
-    stream.finish_saves();
+    launcher.finish_saves().unwrap();
+    stream.finish_saves().unwrap();
     let saved = Store::at(dir.clone()).unwrap().settings();
     assert_eq!((saved.fps, saved.overlay_opacity), (50, 50));
     std::fs::remove_dir_all(dir).ok();
@@ -266,6 +307,154 @@ fn the_pc_list_keeps_what_both_windows_did_to_it() {
     stream.save_hosts(&theirs).unwrap();
     let saved = Store::at(dir.clone()).unwrap().hosts();
     assert!(saved.contains(&theirs[1]));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A PC typed in by its address, before anything answered there.
+fn typed() -> HostRecord {
+    HostRecord {
+        name: "192.0.2.7".into(),
+        address: "192.0.2.7".into(),
+        manual: true,
+        ..HostRecord::default()
+    }
+}
+
+/// The same PC after its first answer, which came from another of its addresses.
+fn answered() -> HostRecord {
+    HostRecord {
+        unique_id: "den".into(),
+        name: "DEN-PC".into(),
+        address: "192.0.2.8".into(),
+        other_addresses: vec!["192.0.2.7".into()],
+        ..typed()
+    }
+}
+
+/// [`answered`], paired and set up in one window.
+fn set_up() -> HostRecord {
+    HostRecord {
+        server_certificate: Some("den's".into()),
+        internet_play: Some("den's way in".into()),
+        alias: Some("Living room".into()),
+        settings: Some(layer(r#"{"fps":60}"#)),
+        app_settings: BTreeMap::from([("id:1".to_owned(), layer(r#"{"hdr":false}"#))]),
+        ..answered()
+    }
+}
+
+/// A window that was minimized meanwhile gets the PC's first answer after the other paired it.
+#[test]
+fn a_pc_paired_in_one_window_stays_paired_when_the_other_first_hears_from_it() {
+    let (dir, launcher, stream) = windows("first-answer");
+    launcher.save_hosts(&[typed()]).unwrap();
+    assert_eq!(stream.hosts(), [typed()]);
+    launcher.save_hosts(&[set_up()]).unwrap();
+    stream.save_hosts(&[answered()]).unwrap();
+    let restarted = Store::at(dir.clone()).unwrap();
+    assert_eq!(restarted.hosts(), [set_up()]);
+    // The window goes on with a list that has no pairing: its next polls do not take it either.
+    let found = HostRecord {
+        mac: Some("02:00:00:00:00:01".into()),
+        ..answered()
+    };
+    stream.save_hosts(&[found.clone()]).unwrap();
+    let expected = HostRecord {
+        mac: found.mac.clone(),
+        ..set_up()
+    };
+    assert_eq!(restarted.hosts(), [expected]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The one that has not heard from the PC yet changes something: it is still one PC.
+#[test]
+fn a_change_to_a_pc_that_answered_in_the_other_window_is_kept() {
+    let (dir, launcher, stream) = windows("named-before");
+    launcher.save_hosts(&[typed()]).unwrap();
+    assert_eq!(stream.hosts().len(), 1);
+    let paired = HostRecord {
+        alias: None,
+        ..set_up()
+    };
+    launcher.save_hosts(&[paired]).unwrap();
+    let named = HostRecord {
+        alias: Some("Living room".into()),
+        ..typed()
+    };
+    stream.save_hosts(&[named]).unwrap();
+    assert_eq!(Store::at(dir.clone()).unwrap().hosts(), [set_up()]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_pc_typed_in_in_both_windows_keeps_the_pairing_of_one() {
+    for heard_before_saving in [false, true] {
+        let (dir, launcher, stream) = windows("typed-twice");
+        assert!(launcher.hosts().is_empty() && stream.hosts().is_empty());
+        launcher.save_hosts(&[typed()]).unwrap();
+        launcher.save_hosts(&[set_up()]).unwrap();
+        if !heard_before_saving {
+            stream.save_hosts(&[typed()]).unwrap();
+        }
+        stream.save_hosts(&[answered()]).unwrap();
+        let saved = Store::at(dir.clone()).unwrap().hosts();
+        assert_eq!(saved, [set_up()], "{heard_before_saving}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[test]
+fn a_pc_removed_before_it_answered_stays_away_when_the_other_window_hears_from_it() {
+    let (dir, launcher, stream) = windows("removed-early");
+    launcher.save_hosts(&[typed(), pc("attic", None)]).unwrap();
+    assert_eq!(stream.hosts().len(), 2);
+    launcher.save_hosts(&[pc("attic", None)]).unwrap();
+    stream.save_hosts(&[answered(), pc("attic", None)]).unwrap();
+    let restarted = Store::at(dir.clone()).unwrap();
+    assert_eq!(restarted.hosts(), [pc("attic", None)]);
+    // Pairing it there is a choice again.
+    stream.save_hosts(&[set_up(), pc("attic", None)]).unwrap();
+    assert!(restarted.hosts().contains(&set_up()));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A PC set up anew answers with another ID and is paired again in one window. The other one still
+/// has the certificate from before, or has dropped it.
+#[test]
+fn a_pairing_with_a_pc_set_up_anew_is_not_undone_by_the_old_one() {
+    for dropped in [false, true] {
+        let (dir, launcher, stream) = windows("set-up-anew");
+        launcher.save_hosts(&[set_up()]).unwrap();
+        assert_eq!(stream.hosts(), [set_up()]);
+        let anew = |certificate: Option<&str>| HostRecord {
+            unique_id: "den-2".into(),
+            server_certificate: certificate.map(Into::into),
+            ..set_up()
+        };
+        launcher.save_hosts(&[anew(Some("new"))]).unwrap();
+        let theirs = anew((!dropped).then_some("den's"));
+        stream.save_hosts(&[theirs]).unwrap();
+        let saved = Store::at(dir.clone()).unwrap().hosts();
+        assert_eq!(saved, [anew(Some("new"))], "{dropped}");
+        // Unpaired by the one that has it: gone.
+        launcher.save_hosts(&[anew(None)]).unwrap();
+        assert_eq!(Store::at(dir.clone()).unwrap().hosts(), [anew(None)]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+/// Taking over Moonlight's key asks this: a PC paired in any window knows only Nightjar's own.
+#[test]
+fn a_pc_paired_in_the_other_window_counts_as_paired() {
+    let (dir, launcher, stream) = windows("paired-there");
+    assert!(!launcher.has_paired_pc_saved(), "no list yet");
+    launcher.save_hosts(&[typed()]).unwrap();
+    assert!(!launcher.has_paired_pc_saved());
+    stream.save_hosts(&[set_up()]).unwrap();
+    assert!(launcher.has_paired_pc_saved());
+    std::fs::write(dir.join("hosts.json"), "{ cut off").unwrap();
+    assert!(launcher.has_paired_pc_saved(), "it may hold one");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -597,5 +786,109 @@ fn on_screen_controls_moved_in_two_windows_all_stay_moved() {
     place(&mut ours, ControlId::L3, 0.3);
     let restarted = Store::at(dir.clone()).unwrap();
     assert_eq!(restarted.osc_layouts(), (ours, theirs_upright));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// What a process started by [`another_window`] does, and the folder it does it in.
+const PART: &str = "NIGHTJAR_TEST_WINDOW_PART";
+const FOLDER: &str = "NIGHTJAR_TEST_WINDOW_FOLDER";
+/// How many saves each of two windows makes at the same time.
+const SAVES: u32 = 40;
+
+/// Not a test by itself: this program run once more, as another window of the folder.
+#[test]
+fn another_window_of_a_test() {
+    let (Ok(part), Some(dir)) = (std::env::var(PART), std::env::var_os(FOLDER)) else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    let store = Store::at(dir.clone()).unwrap();
+    let (mut settings, mut hosts) = (store.settings(), store.hosts());
+    let _held = (part == "hold").then(|| {
+        let lock = std::fs::File::create(dir.join(LOCK_FILE)).unwrap();
+        lock.lock().unwrap();
+        lock
+    });
+    std::fs::write(dir.join(format!("{part}.ready")), "").unwrap();
+    // The one that holds the lock is killed here; nothing creates its "go".
+    wait_for(&dir.join(if part == "hold" { "never" } else { "go" }));
+    for n in 1..=SAVES {
+        match part.as_str() {
+            "a" => settings.fps = 60 + n,
+            _ => settings.overlay_opacity = 10 + n,
+        }
+        store.save_settings(&settings).unwrap();
+        hosts.push(pc(&format!("{part}{n}"), Some("paired")));
+        store.save_hosts(&hosts).unwrap();
+    }
+    store.finish_saves().unwrap();
+}
+
+fn wait_for(path: &std::path::Path) {
+    let until = Instant::now() + Duration::from_secs(60);
+    while !path.exists() {
+        assert!(Instant::now() < until, "{} appears", path.display());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A process that ends with the test, also with one that fails.
+struct Window(std::process::Child);
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Starts [`another_window_of_a_test`] on `dir` and waits until it has read the files.
+fn another_window(dir: &std::path::Path, part: &str) -> Window {
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([&format!("{module}::another_window_of_a_test"), "--exact"])
+        .env(PART, part)
+        .env(FOLDER, dir)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let window = Window(child);
+    wait_for(&dir.join(format!("{part}.ready")));
+    window
+}
+
+#[test]
+fn two_processes_that_save_at_the_same_time_lose_nothing() {
+    let (dir, store, _) = windows("processes");
+    let mut started = ["a", "b"].map(|part| another_window(&dir, part));
+    std::fs::write(dir.join("go"), "").unwrap();
+    for window in &mut started {
+        assert!(window.0.wait().unwrap().success());
+    }
+    let settings = store.settings();
+    let last = (settings.fps, settings.overlay_opacity);
+    assert_eq!(last, (60 + SAVES, 10 + SAVES));
+    let saved: BTreeSet<String> = store.hosts().into_iter().map(|pc| pc.unique_id).collect();
+    let all = ["a", "b"].map(|part| (1..=SAVES).map(move |n| format!("{part}{n}")));
+    assert_eq!(saved, all.into_iter().flatten().collect());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A window that crashes in the middle of a save holds up nobody: the system lets go of its lock.
+#[test]
+fn a_window_that_was_killed_does_not_keep_the_lock() {
+    let (dir, store, _) = windows("killed");
+    let mut settings = store.settings();
+    let holding = another_window(&dir, "hold");
+    settings.fps = 90;
+    store.save_settings(&settings).unwrap();
+    assert!(!dir.join("settings.json").exists(), "it waits its turn");
+    drop(holding);
+    let until = Instant::now() + Duration::from_secs(20);
+    while !dir.join("settings.json").exists() {
+        assert!(Instant::now() < until, "the waiting save is written");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(read(&dir, "settings.json")["fps"], 90);
     std::fs::remove_dir_all(dir).ok();
 }

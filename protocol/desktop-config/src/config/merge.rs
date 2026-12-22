@@ -8,6 +8,9 @@ use serde_json::{Map, Value};
 pub(super) enum Rule {
     /// The value as a whole.
     Whole,
+    /// The value as a whole, and one this window takes away is gone only if it is the one it had: what
+    /// another window was given meanwhile stays.
+    Given,
     /// Every field by itself.
     Fields {
         /// Fields with a rule of their own; the others are taken whole.
@@ -23,7 +26,18 @@ pub(super) enum Rule {
         entry: &'static Rule,
         /// Whether an entry this window changed comes back when another window removed it.
         comes_back: fn(was: &Value, now: &Value) -> bool,
+        /// For entries whose ID can change.
+        changes: Option<&'static IdChange>,
     },
+}
+
+/// How the entries of two windows are found again where their IDs come and go.
+pub(super) struct IdChange {
+    /// Whether `now` is the entry `was` under another ID.
+    pub same: fn(was: &Value, now: &Value) -> bool,
+    /// An entry nothing was set in yet. Where two windows found the same one, only what differs from
+    /// this is a window's change: what it never set takes nothing from the other.
+    pub blank: fn() -> Value,
 }
 
 /// `saved` with what changed between `was` and `now`. None stands for a value that is not there,
@@ -41,7 +55,8 @@ pub(super) fn merge(
         return now.cloned();
     };
     let merged = match rule {
-        Rule::Whole => None,
+        Rule::Given if new.is_null() && was != Some(saved) => Some(saved.clone()),
+        Rule::Whole | Rule::Given => None,
         Rule::Fields { named, together } => fields(
             |key| {
                 named
@@ -65,10 +80,12 @@ pub(super) fn merge(
             id,
             entry,
             comes_back,
+            changes,
         } => entries(
             *id,
             entry,
             *comes_back,
+            *changes,
             was.and_then(Value::as_array),
             new.as_array(),
             saved.as_array(),
@@ -139,17 +156,55 @@ fn common<'a>(list: &'a [Entry], other: &[Entry]) -> Vec<&'a str> {
         .collect()
 }
 
+/// Gives an entry whose ID changed since `was`, here or in the file, its new ID in every list. One
+/// that a list has under both IDs is left alone.
+fn follow<'a>(
+    was: &mut [Entry<'a>],
+    now: &mut [Entry<'a>],
+    saved: &mut [Entry<'a>],
+    same: fn(&Value, &Value) -> bool,
+) {
+    for n in 0..was.len() {
+        let (old, entry) = was[n].clone();
+        let new_id = |list: &[Entry]| {
+            if find(list, &old).is_some() {
+                return None;
+            }
+            list.iter()
+                .find(|(id, other)| find(was, id).is_none() && same(entry, other))
+                .map(|(id, _)| id.clone())
+        };
+        let Some(new) = new_id(now).or_else(|| new_id(saved)) else {
+            continue;
+        };
+        let has_both = |list: &[Entry]| find(list, &old).is_some() && find(list, &new).is_some();
+        if has_both(now) || has_both(saved) {
+            continue;
+        }
+        for (id, _) in was.iter_mut().chain(now.iter_mut()).chain(saved.iter_mut()) {
+            if *id == old {
+                id.clone_from(&new);
+            }
+        }
+    }
+}
+
 /// None when either side holds something else than a list.
 fn entries(
     id: fn(&Value) -> String,
     rule: &Rule,
     comes_back: fn(&Value, &Value) -> bool,
+    changes: Option<&IdChange>,
     was: Option<&Vec<Value>>,
     now: Option<&Vec<Value>>,
     saved: Option<&Vec<Value>>,
 ) -> Option<Value> {
-    let was = with_ids(id, was.map(Vec::as_slice).unwrap_or_default());
-    let (now, saved) = (with_ids(id, now?), with_ids(id, saved?));
+    let mut was = with_ids(id, was.map(Vec::as_slice).unwrap_or_default());
+    let (mut now, mut saved) = (with_ids(id, now?), with_ids(id, saved?));
+    if let Some(changes) = changes {
+        follow(&mut was, &mut now, &mut saved, changes.same);
+    }
+    let blank = changes.map(|changes| (changes.blank)());
     // The file's order, unless this window sorted the list. What only the other list has goes
     // behind the entry it follows there.
     let sorted = common(&now, &was) != common(&was, &now);
@@ -173,6 +228,7 @@ fn entries(
         let (was, now, saved) = (find(&was, id), find(&now, id), find(&saved, id));
         match (was, now, saved) {
             (Some(was), Some(now), None) if !comes_back(was, now) => None,
+            (None, Some(_), Some(_)) => merge(rule, blank.as_ref(), now, saved),
             _ => merge(rule, was, now, saved),
         }
     });
@@ -231,6 +287,7 @@ mod tests {
                     together: &[],
                 },
                 comes_back,
+                changes: None,
             }
         }
         let was = json!([{"id": 1, "a": 1, "b": 1}, {"id": 2}, {"id": 3}, {"id": 4}]);
@@ -268,5 +325,52 @@ mod tests {
             merged(&comes_back, twice.clone(), added.clone(), twice),
             added
         );
+    }
+
+    #[test]
+    fn an_entry_that_got_another_id_is_still_the_same_one() {
+        static CHANGE: IdChange = IdChange {
+            same: |was, now| was["at"] == now["at"],
+            blank: || json!({"id": "", "at": "", "key": null, "name": null}),
+        };
+        let rule = Rule::Entries {
+            id: |entry| entry["id"].to_string(),
+            entry: &Rule::Fields {
+                named: &[("key", Rule::Given)],
+                together: &[],
+            },
+            comes_back: |_, _| false,
+            changes: Some(&CHANGE),
+        };
+        let was = json!([{"id": "", "at": "x", "key": null, "name": null}]);
+        let met = json!([{"id": "7", "at": "x", "key": null, "name": null}]);
+        let named = json!([{"id": "", "at": "x", "key": null, "name": "Den"}]);
+        let keyed = json!([{"id": "7", "at": "x", "key": "K", "name": null}]);
+        let both = json!([{"id": "7", "at": "x", "key": "K", "name": "Den"}]);
+        // It got its ID there, here, or in both, and what was set beside that stays.
+        assert_eq!(
+            merged(&rule, was.clone(), named.clone(), keyed.clone()),
+            both
+        );
+        assert_eq!(merged(&rule, was.clone(), keyed.clone(), named), both);
+        assert_eq!(merged(&rule, was.clone(), met.clone(), both.clone()), both);
+        // Found in both, by each for itself.
+        assert_eq!(merged(&rule, json!([]), met.clone(), both.clone()), both);
+        // Removed there before it had one.
+        assert_eq!(
+            merged(&rule, was.clone(), met.clone(), json!([])),
+            json!([])
+        );
+        // The file has it under both IDs: neither takes the other's place.
+        let twice = json!([was[0], both[0]]);
+        assert_eq!(merged(&rule, was, met.clone(), twice), both);
+        // The key that is taken away here is no longer the one in the file.
+        let mut other = keyed.clone();
+        other[0]["key"] = json!("K2");
+        assert_eq!(
+            merged(&rule, keyed.clone(), met.clone(), other.clone()),
+            other
+        );
+        assert_eq!(merged(&rule, keyed.clone(), met.clone(), keyed), met);
     }
 }
