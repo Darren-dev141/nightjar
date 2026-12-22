@@ -45,6 +45,7 @@ import com.limelight.ui.ShellBar;
 import com.limelight.ui.ShellFocus;
 import com.limelight.ui.TopAppBar;
 import com.limelight.update.UpdateFlow;
+import com.limelight.utils.AppStart;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
 import com.limelight.workstation.JniWorkSessionBridge;
@@ -121,6 +122,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     private View empty;
     private LibraryRecovery recovery;
     private volatile ConsoleRepository repository;
+    /** A load has read the library, or the first one is on its way ({@link #scheduleReload}). */
+    private boolean loadStarted, firstLoadDue;
     private int generation;
     private String refreshedSignature;
     /** What the last reload drew the PCs from; a poll that brings nothing else does not reload. */
@@ -289,7 +292,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             com.limelight.files.FileShareIntents.releaseStaleGrants(this, com.limelight.files.RunningTransfers.activeGrantUris());
         }
         // Once per phone and app version; a task brought back with Home in front never creates the PC list, which asks too.
-        DecoderBenchmark.runIfNeeded(this);
+        final android.content.Context app = getApplicationContext();
+        AppStart.whenUsable(() -> DecoderBenchmark.runIfNeeded(app));
         setContentView(R.layout.activity_console_home);
         UiHelper.notifyNewRootView(this);
 
@@ -664,6 +668,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         wake.cancel();
         feed.pause();
         handler.removeCallbacks(reload);
+        firstLoadDue = false;
         handler.removeCallbacks(followUpRefresh);
         handler.removeCallbacks(settle);
         handler.removeCallbacks(stopWaiting);
@@ -766,9 +771,16 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
     }
 
+    /** Every report waits for the ones right after it, but none puts off the first load, and nothing waits once every PC is known. */
     private void scheduleReload() {
+        long delay = DEBOUNCE_MS;
+        if (!loadStarted && feed.uniqueId() != null) {
+            if (!feed.waiting()) delay = 0;
+            else if (firstLoadDue) return;
+            firstLoadDue = true;
+        }
         handler.removeCallbacks(reload);
-        handler.postDelayed(reload, DEBOUNCE_MS);
+        handler.postDelayed(reload, delay);
     }
 
     /** What changes how Home looks or what it asks the hosts: a host's identity, state, address and game. */
@@ -784,7 +796,15 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         return sb.toString();
     }
 
+    /** On the worker: this reads the app's certificate and key, which takes a slow device a while. */
+    private ConsoleRepository openRepository(String uniqueId) {
+        ConsoleRepository open = repository;
+        if (open == null) repository = open = createRepository(uniqueId);
+        return open;
+    }
+
     private void reloadNow() {
+        firstLoadDue = false;
         if (!shown || isFinishing() || isDestroyed()) {
             return;
         }
@@ -798,8 +818,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             }
             return;
         }
-        if (repository == null) {
-            repository = createRepository(uniqueId);
+        loadStarted = true;
+        if (repository == null && covers == null) {
             covers = new CoverLoaders(this, uniqueId, COVER_WIDTH_DP);
             covers.setArtListener(focus::onArt);
             if (searchEnv != null) searchEnv.covers = covers;
@@ -809,7 +829,6 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
                 adapter.setCovers(covers);
             }
         }
-        final ConsoleRepository repo = repository;
         final List<ComputerDetails> hosts = feed.hosts();
         drawn.set(hosts, feed.waiting());
         final String signature = signature(hosts);
@@ -823,6 +842,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
         worker.execute(() -> {
             try {
+                ConsoleRepository repo = openRepository(uniqueId);
                 Set<String> denied = HomeModel.launchDenied(hosts);
                 ConsoleSnapshot saved = repo.cached(hosts);
                 show(mine, saved, HomeModel.of(saved, online, denied, hostFilter).sorted(view), hosts.isEmpty(), !refresh);
@@ -896,6 +916,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             if (hadFocus && !list.hasFocus() && !empty.hasFocus()) focusPending = true;
             if (!searching && !destinations.showingWork() && !destinations.tabs().hasFocus()
                     && !empty.hasFocus()) focusFirstCard(showEmpty);
+            if (showEmpty || !model.isEmpty()) AppStart.homeUsable(this, model.library.size());
         });
     }
 

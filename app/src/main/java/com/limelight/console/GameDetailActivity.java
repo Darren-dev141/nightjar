@@ -350,6 +350,13 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         reloadNow();
     }
 
+    /** On the worker: this reads the app's certificate and key, which takes a slow device a while. */
+    private ConsoleRepository openRepository(String uniqueId) {
+        ConsoleRepository open = repository;
+        if (open == null) repository = open = createRepository(uniqueId);
+        return open;
+    }
+
     private void reloadNow() {
         if (!shown || isFinishing() || isDestroyed()) {
             return;
@@ -359,15 +366,13 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         if (uniqueId == null || current == null) {
             return;
         }
-        if (repository == null) {
-            repository = createRepository(uniqueId);
+        if (covers == null) {
             covers = new CoverLoaders(this, uniqueId, ConsoleHomeActivity.COVER_WIDTH_DP);
             covers.setArtListener(app -> {
                 if (app.getAppId() == appId) views.refreshPicture();
             });
             views.refreshPicture();
         }
-        final ConsoleRepository repo = repository;
         final ComputerDetails computer = new ComputerDetails(current);
         drawn.set(drawnFrom(current), feed.checking(hostUuid));
         final String signature = ConsoleHomeActivity.signature(Collections.singletonList(computer));
@@ -383,6 +388,7 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
         }
         worker.execute(() -> {
             try {
+                ConsoleRepository repo = openRepository(uniqueId);
                 ConsoleSnapshot snapshot = repo.cached(Collections.singletonList(computer));
                 // Read here, after the saved library says which id the host gives the game, and in this task:
                 // a toggle made meanwhile bumps the version and the stale answer is dropped.

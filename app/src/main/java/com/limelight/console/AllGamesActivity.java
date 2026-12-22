@@ -94,6 +94,8 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
     /** What the last reload drew the PCs from; a poll that brings nothing else does not reload. */
     private final HostsDrawn drawn = new HostsDrawn();
     private static final long RESUME_REFRESH_MS = 500L;
+    /** A load has read the library, or the first one is on its way ({@link #scheduleReload}). */
+    private boolean loadStarted, firstLoadDue;
     private int generation;
     private boolean shown;
     private boolean pausedOnce;
@@ -459,6 +461,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         feed.pause();
         handler.removeCallbacks(followUpRefresh);
         handler.removeCallbacks(reload);
+        firstLoadDue = false;
         super.onPause();
     }
 
@@ -486,21 +489,35 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         if (drawn.changed(feed.hosts(), false)) scheduleReload();
     }
 
+    /** Every report waits for the ones right after it, but none puts off the first load, and nothing waits once every PC is known. */
     private void scheduleReload() {
+        long delay = DEBOUNCE_MS;
+        if (!loadStarted && feed.uniqueId() != null) {
+            if (!feed.waiting()) delay = 0;
+            else if (firstLoadDue) return;
+            firstLoadDue = true;
+        }
         handler.removeCallbacks(reload);
-        handler.postDelayed(reload, DEBOUNCE_MS);
+        handler.postDelayed(reload, delay);
+    }
+
+    /** On the worker: this reads the app's certificate and key, which takes a slow device a while. */
+    private ConsoleRepository openRepository(String uniqueId) {
+        ConsoleRepository open = repository;
+        if (open == null) repository = open = createRepository(uniqueId);
+        return open;
     }
 
     private void reloadNow() {
+        firstLoadDue = false;
         if (!shown || isFinishing() || isDestroyed()) return;
         String uniqueId = feed.uniqueId();
         if (uniqueId == null) return;
-        if (repository == null) {
-            repository = createRepository(uniqueId);
+        loadStarted = true;
+        if (repository == null && covers == null) {
             covers = new CoverLoaders(this, uniqueId, COVER_WIDTH_DP);
             env.covers = covers;
         }
-        final ConsoleRepository repo = repository;
         final List<ComputerDetails> hosts = feed.hosts();
         drawn.set(hosts, false);
         final String signature = ConsoleHomeActivity.signature(hosts);
@@ -512,6 +529,7 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         if (refresh) loading.setVisibility(View.VISIBLE);
         worker.execute(() -> {
             try {
+                ConsoleRepository repo = openRepository(uniqueId);
                 HomeModel cached = HomeModel.of(repo.cached(hosts), online, HomeModel.launchDenied(hosts), hostFilter);
                 show(mine, cached, cached.sorted(view), !refresh);
                 if (refresh) {

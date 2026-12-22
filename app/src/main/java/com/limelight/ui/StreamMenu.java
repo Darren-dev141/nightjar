@@ -306,6 +306,8 @@ public final class StreamMenu {
     /** Set by a test for a controller that is there (true) or not (false); null asks Android. */
     static Boolean gamepadForTest;
 
+    /** When it was asked for, in elapsed realtime: the time the first opening takes goes into the log. */
+    private final long askedAt;
     private final Activity activity;
     private final Supplier<Options> options;
     private final Listener listener;
@@ -346,6 +348,7 @@ public final class StreamMenu {
      */
     public StreamMenu(Activity activity, Supplier<Options> options, Listener listener, NativeMenuController radeon,
                       Shortcuts shortcuts, Session session) {
+        askedAt = android.os.SystemClock.elapsedRealtime();
         this.activity = activity;
         this.options = options;
         this.listener = listener;
@@ -954,5 +957,6 @@ public final class StreamMenu {
 
     public void show() {
         dock.show();
+        com.limelight.utils.AppStart.controlCenterOpened(dock.panel(), askedAt);
     }
 }

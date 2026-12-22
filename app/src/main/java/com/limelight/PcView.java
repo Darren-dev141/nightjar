@@ -25,6 +25,7 @@ import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.ShellBar;
 import com.limelight.ui.TopAppBar;
 import com.limelight.update.UpdateFlow;
+import com.limelight.utils.AppStart;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.UiHelper;
@@ -216,14 +217,11 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if (savedInstanceState == null) {
-            // Reclaim any orphaned SAF grants from prior crashed/killed file transfers while keeping unrelated or live held grants.
-            com.limelight.files.FileShareIntents.releaseStaleGrants(this, com.limelight.files.RunningTransfers.activeGrantUris());
-        }
-
-        // Once per phone and app version: lets Automatic skip codecs that decode slower here. Before Home takes over the
-        // start, which would otherwise leave it unmeasured until the PC list is opened.
-        DecoderBenchmark.runIfNeeded(this);
+        // Once per phone and app version: lets Automatic skip codecs that decode slower here. Asked for before Home takes over
+        // the start, which would otherwise leave it unmeasured until the PC list is opened.
+        final android.content.Context app = getApplicationContext();
+        // Without a renderer read before, this is the first start ever: the next one measures.
+        if (!GlPreferences.readPreferences(this).glRenderer.isEmpty()) AppStart.whenUsable(() -> DecoderBenchmark.runIfNeeded(app));
 
         // Home is the launch screen once a host has shown its games; the list of PCs stays one tap away. It then looks for
         // app updates, which this screen does when it stays.
@@ -242,6 +240,11 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
             return;
         }
         openPlayPage = openPlay != null || savedInstanceState != null ? openPlay : askedGames();
+
+        if (savedInstanceState == null) {
+            // Reclaim any orphaned SAF grants from prior crashed/killed file transfers while keeping unrelated or live held grants.
+            com.limelight.files.FileShareIntents.releaseStaleGrants(this, com.limelight.files.RunningTransfers.activeGrantUris());
+        }
 
         // Assume we're in the foreground when created to avoid a race
         // between binding to CMS and onResume()
