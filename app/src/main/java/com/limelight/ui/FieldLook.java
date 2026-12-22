@@ -32,13 +32,14 @@ public final class FieldLook {
         column.addView(field, row(field.getContext()));
     }
 
-    /** Give the layout {@code @style/Widget.Nightjar.Field}, which leaves the box out, and call this once it is inflated. */
+    /**
+     * Give the layout {@code @style/Widget.Nightjar.Field}, which leaves the box out, and its field {@code @drawable/field_control} as
+     * the background, and call this once it is inflated. The fill has to be there from the start: Material puts its own box behind a
+     * field that comes without one, and again whenever the field's state changes, over whatever was set since.
+     */
     public static void apply(TextInputLayout layout) {
         EditText field = layout.getEditText();
         if (field == null) return;
-        int start = field.getPaddingStart(), top = field.getPaddingTop(), end = field.getPaddingEnd(), bottom = field.getPaddingBottom();
-        field.setBackgroundResource(R.drawable.field_control);
-        field.setPaddingRelative(start, top, end, bottom);
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) field.setDefaultFocusHighlightEnabled(false);
         // The ring stands outside the field, and the layout's own padding is too small for it.
         for (android.view.ViewParent at = field.getParent(); at instanceof ViewGroup; at = at.getParent()) {
