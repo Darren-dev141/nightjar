@@ -1119,4 +1119,5 @@
     <string name="tag_unused_fast_vsync_rate">Requiere la misma tasa en el stream y la pantalla</string>
     <string name="stream_ended_by_pc_error">El PC ha terminado la transmisión con un error (%1$s). Mira la pantalla del PC y su aplicación de transmisión y vuelve a conectarte.</string>
     <string name="library_unpaired">%1$s ya no reconoce este dispositivo. Vuelve a vincularlo para ver sus juegos.</string>
+    <string name="backup_restore_not_saved">No se pudieron guardar algunos ajustes en este dispositivo, así que la restauración está incompleta. Libera espacio y vuelve a restaurar la copia de seguridad.</string>
 </resources>

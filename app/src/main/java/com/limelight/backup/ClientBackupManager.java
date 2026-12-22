@@ -220,6 +220,13 @@ public final class ClientBackupManager {
         }
     }
 
+    /** This device could not write a restored settings file; the ones before it are replaced. */
+    public static final class SettingsNotSavedException extends IOException {
+        SettingsNotSavedException() {
+            super("Could not save restored settings");
+        }
+    }
+
     /** Thrown when a previously granted SAF folder URI permission has been revoked or removed. */
     public static final class FolderPermissionRevokedException extends IOException {
         public FolderPermissionRevokedException(String message) {
@@ -1010,7 +1017,7 @@ public final class ClientBackupManager {
                 count++;
             }
         }
-        if (!editor.commit()) throw new IOException("Could not save restored settings");
+        if (!editor.commit()) throw new SettingsNotSavedException();
         return count;
     }
 

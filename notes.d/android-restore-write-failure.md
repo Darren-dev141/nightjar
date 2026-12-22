@@ -1,2 +1,2 @@
 ## en
-- On Android, restoring a full backup shows an error when the settings can't be saved, instead of reporting success.
+- On Android, restoring a full backup now tells you when some settings couldn't be saved, for example because storage is full, instead of reporting success.

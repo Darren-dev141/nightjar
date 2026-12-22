@@ -12,6 +12,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.preference.PreferenceManager;
 
+import com.limelight.R;
 import com.limelight.binding.input.GamepadStickCalibration;
 
 import org.json.JSONException;
@@ -296,8 +297,11 @@ public class ClientBackupTest {
                                 method.getName().equals("edit") ? failingEditor() : method.invoke(real, args));
             }
         };
-        assertThrows(IOException.class,
+        Exception error = assertThrows(ClientBackupManager.SettingsNotSavedException.class,
                 () -> new ClientBackupManager(fullDisk).restoreEncrypted(backup, password, false));
+        assertEquals("The file and password were fine", R.string.backup_restore_not_saved,
+                BackupSyncActivity.applyError(error));
+        assertEquals(R.string.backup_restore_failed_generic, BackupSyncActivity.applyError(new IOException()));
     }
 
     private SharedPreferences.Editor failingEditor() {

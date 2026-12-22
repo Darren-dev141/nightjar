@@ -1119,4 +1119,5 @@
     <string name="tag_unused_fast_vsync_rate">Eşleşen akış ve ekran yenileme hızı gerekir</string>
     <string name="stream_ended_by_pc_error">Bilgisayar yayını bir hatayla bitirdi (%1$s). Bilgisayarın ekranını ve yayın uygulamasını kontrol edip yeniden bağlanın.</string>
     <string name="library_unpaired">%1$s artık bu cihazı tanımıyor. Oyunlarını görmek için yeniden eşleştirin.</string>
+    <string name="backup_restore_not_saved">Bazı ayarlar bu cihaza kaydedilemedi, bu yüzden geri yükleme eksik kaldı. Depolama alanı açın, sonra yedeği yeniden geri yükleyin.</string>
 </resources>

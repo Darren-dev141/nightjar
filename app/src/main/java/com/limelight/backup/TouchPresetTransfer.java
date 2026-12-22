@@ -72,15 +72,15 @@ final class TouchPresetTransfer {
         JSONArray rows = new JSONArray();
         int remaining = MAX_BACKUP_FILE_BYTES;
         for (PadNamedPresets.Entry entry : entries) {
-            require(entry.updatedAtMs >= 0 && StandardCharsets.UTF_8.newEncoder().canEncode(entry.name)
-                    && PadNamedPresets.formatMeta(entry.updatedAtMs, entry.name).equals(snapshot.get(metaKey(entry.id))));
-            // read() falls back to the other orientation. Preserve an absent orientation as null.
-            String land = (String) snapshot.get(layoutKey(entry.id, true));
-            String port = (String) snapshot.get(layoutKey(entry.id, false));
-            require(land != null || port != null);
-            remaining -= (land == null ? 0 : land.length()) + (port == null ? 0 : port.length());
-            require(remaining >= 0);
             try {
+                require(entry.updatedAtMs >= 0 && StandardCharsets.UTF_8.newEncoder().canEncode(entry.name)
+                        && PadNamedPresets.formatMeta(entry.updatedAtMs, entry.name).equals(snapshot.get(metaKey(entry.id))));
+                // read() falls back to the other orientation. Preserve an absent orientation as null.
+                String land = (String) snapshot.get(layoutKey(entry.id, true));
+                String port = (String) snapshot.get(layoutKey(entry.id, false));
+                require(land != null || port != null);
+                remaining -= (land == null ? 0 : land.length()) + (port == null ? 0 : port.length());
+                require(remaining >= 0);
                 rows.put(new JSONArray().put(ids.get(entry.id)).put(entry.name).put(entry.updatedAtMs)
                         .put(checkedLayout(land, ids)).put(checkedLayout(port, ids)));
             } catch (MissingTarget e) {

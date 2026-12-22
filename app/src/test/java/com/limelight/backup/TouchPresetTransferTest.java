@@ -300,6 +300,11 @@ public class TouchPresetTransferTest {
                 "v1" + "|".repeat(TouchPresetTransfer.MAX_LAYOUT)).commit();
         assertEquals("Alpha", assertThrows(TouchPresetTransfer.InvalidPreset.class,
                 () -> TouchPresetTransfer.export(store, password)).getMessage());
+        store.edit().putString(PadNamedPresets.layoutKey(a.id, true), layout.serialize())
+                .putString(PadNamedPresets.metaKey(a.id), "007|Alpha").commit();
+        assertEquals("A fault in the preset's details names it too", "Alpha",
+                assertThrows(TouchPresetTransfer.InvalidPreset.class,
+                        () -> TouchPresetTransfer.export(store, password)).getMessage());
     }
 
     @Test

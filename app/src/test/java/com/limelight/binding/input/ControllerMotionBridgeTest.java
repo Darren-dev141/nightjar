@@ -18,6 +18,7 @@ import com.limelight.binding.input.driver.AbstractController;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.TestHosts;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
 
@@ -550,11 +551,31 @@ public class ControllerMotionBridgeTest {
         }
     }
 
-    // The pad's arrival replaced the host's virtual pad. When the new one has no motion the host asks
-    // for none, and the previous pad's rates must not start sensors nobody reads.
+    // Sunshine and Apollo keep the virtual pad they have when a pad takes player one, and ask for
+    // its motion only once.
+    @Test public void phoneGyroReturnsOnHostsThatNeverAskAgain() throws Exception {
+        for (boolean ownGyro : new boolean[] {true, false}) {
+            try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+                ControllerHandler handler = onscreenHandler(activity.get());
+                try {
+                    SensorManager padSensors = ownGyro ? Shadow.newInstanceOf(SensorManager.class) : null;
+                    ControllerHandler.InputDeviceContext pad = playerOne(handler, padSensors);
+                    assertNoOnscreenListeners(handler);
+                    handler.onInputDeviceRemoved(pad.id);
+                    assertPhoneGyroReachesHost(handler);
+                } finally {
+                    handler.destroy();
+                }
+            }
+        }
+    }
+
+    // On Rubylight the pad's arrival replaced the host's virtual pad. When the new one has no motion
+    // the host asks for none, and the previous pad's rates must not start sensors nobody reads.
     @Test public void ratesOfTheReplacedHostPadDoNotReturnWhenTheNewOneAsksForNoMotion() {
         try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
             ControllerHandler handler = onscreenHandler(activity.get());
+            handler.conn.getHostDetails().caps = TestHosts.rubylight();
             try {
                 ControllerHandler.InputDeviceContext pad = playerOne(handler, null);
                 handler.onInputDeviceRemoved(pad.id);

@@ -1174,4 +1174,5 @@
     <string name="tag_unused_fast_vsync_rate">Needs matching stream and display rate</string>
     <string name="stream_ended_by_pc_error">The PC ended the stream with an error (%1$s). Check the PC’s screen and its streaming app, then connect again.</string>
     <string name="library_unpaired">%1$s no longer knows this device. Pair with it again to see its games.</string>
+    <string name="backup_restore_not_saved">Some settings could not be saved on this device, so the restore is incomplete. Free up storage, then restore the backup again.</string>
 </resources>

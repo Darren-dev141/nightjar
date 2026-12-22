@@ -668,7 +668,7 @@ public class BackupSyncActivity extends NightjarActivity {
                                     Toast.LENGTH_LONG).show());
                         } catch (Exception e) {
                             LimeLog.warning("Backup restore apply failed: " + e);
-                            runOnUiThread(() -> showError(getString(R.string.backup_restore_failed_generic)));
+                            runOnUiThread(() -> showError(getString(applyError(e))));
                         } finally {
                             prepared.clear();
                             runOnUiThread(() -> {
@@ -695,6 +695,11 @@ public class BackupSyncActivity extends NightjarActivity {
                 }
             }
         });
+    }
+
+    static int applyError(Exception error) {
+        return error instanceof ClientBackupManager.SettingsNotSavedException
+                ? R.string.backup_restore_not_saved : R.string.backup_restore_failed_generic;
     }
 
     private interface SavePasswordCallback {
