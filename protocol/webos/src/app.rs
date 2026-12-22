@@ -347,6 +347,8 @@ impl<'a> App<'a> {
         let mut launcher = Launcher::new(settings, store.profiles(), store.shortcuts(), display);
         // Settings leaves out what only the desktop app does with a stream.
         launcher.tv = true;
+        // Interface scale's Auto, which Reset all settings goes back to, is the size of a first start.
+        launcher.auto_zoom = Some(crate::settings::tv_zoom_percent());
         // Favourite and hidden games, as the desktop keeps them (favourites.json, hidden_games.json).
         launcher.favourites = store.favourites();
         launcher.hidden_games = store.hidden_games();
