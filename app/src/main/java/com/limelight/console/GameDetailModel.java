@@ -46,11 +46,13 @@ public final class GameDetailModel {
     public final boolean playingElsewhere;
     /** The host has a session to tell of and it could not be read: nobody knows yet whose game runs there. */
     public final boolean sessionUnread;
+    /** The game runs on the host for another device: Play and Quit game act on it, but there is nothing to resume here. */
+    final boolean runsForOtherDevice;
 
     private GameDetailModel(String hostUuid, String hostName, String title, int appId, ConsoleSnapshot.Source source,
                             State state, boolean hostOnline, EndAction endAction, String otherRunningTitle,
                             int otherRunningAppId, ConsoleSnapshot.Source otherRunningSource, boolean libraryRead,
-                            boolean playingElsewhere, boolean sessionUnread) {
+                            boolean playingElsewhere, boolean sessionUnread, boolean runsForOtherDevice) {
         this.hostUuid = hostUuid;
         this.hostName = hostName;
         this.title = title;
@@ -65,6 +67,7 @@ public final class GameDetailModel {
         this.libraryRead = libraryRead;
         this.playingElsewhere = playingElsewhere;
         this.sessionUnread = sessionUnread;
+        this.runsForOtherDevice = runsForOtherDevice;
     }
 
     /** Resume when the game runs or is suspended on this host, Play otherwise. */
@@ -76,9 +79,12 @@ public final class GameDetailModel {
         return CoverLoaders.appOf(title, appId, source);
     }
 
-    /** A suspended native session can be absent from serverinfo. A different reported game always wins. */
+    /**
+     * A suspended native session can be absent from serverinfo, and another device's game always is. A different reported
+     * game always wins.
+     */
     boolean stillRunning(NvApp expected, ComputerDetails pc) {
-        return resumes() && GameAction.sameApp(expected, app())
+        return (resumes() || runsForOtherDevice) && GameAction.sameApp(expected, app())
                 && (!pc.hasRunningGame() || expected.matchesRunningApp(pc.runningGameId, pc.runningGameUuid));
     }
 
@@ -204,6 +210,7 @@ public final class GameDetailModel {
                 otherRunning == null ? 0 : otherRunningId, otherRunning == null ? null : otherRunningSource,
                 host != null && (host.status == ConsoleSnapshot.Status.LIVE || host.status == ConsoleSnapshot.Status.CLASSIC),
                 hostOnline && session != null && session.heldByOtherDevice(),
-                hostOnline && nativeHost && session == null && (host == null || host.status != ConsoleSnapshot.Status.CLASSIC));
+                hostOnline && nativeHost && session == null && (host == null || host.status != ConsoleSnapshot.Status.CLASSIC),
+                runsForOtherDevice);
     }
 }
