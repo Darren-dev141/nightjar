@@ -501,7 +501,7 @@ class WorkflowPhase2Tests(unittest.TestCase):
         self._assert_four_shards_and_pr_scoping(
             data,
             ".github/workflows/nightjar-android.yml",
-            full_expr="${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}",
+            full_expr="${{ github.event_name != 'pull_request' }}",
         )
 
 
