@@ -1017,6 +1017,10 @@ impl App {
                             )
                         })
                     }
+                    handheld::HdrRefusal::ReopenHere => tr(
+                        "HDR is on for this display, but Nightjar only sees that when it opens there. Close Nightjar here, open it again, then start the stream.",
+                    )
+                    .to_owned(),
                     handheld::HdrRefusal::MoveWindow => tr(
                         "Move this window to the display with HDR on, then start the stream again.",
                     )

@@ -486,6 +486,7 @@
 ["Turn HDR on for this display, then start the stream again.", "Включите HDR на этом экране и запустите трансляцию снова."]
 ["This display has HDR on, but the renderer cannot present HDR: {}.", "На этом дисплее включён HDR, но рендерер не может выводить HDR: {}."]
 ["Move this window to the display with HDR on, then start the stream again.", "Переместите это окно на дисплей с включённым HDR и запустите трансляцию снова."]
+["HDR is on for this display, but Nightjar only sees that when it opens there. Close Nightjar here, open it again, then start the stream.", "HDR на этом дисплее включён, но Nightjar видит это, только когда открывается на нём. Закройте Nightjar здесь, откройте снова и запустите трансляцию."]
 ["This display stopped showing HDR. The stream is drawn in SDR.", "Этот дисплей перестал показывать HDR. Трансляция отображается в SDR."]
 ["HDR is back on this display.", "HDR снова работает на этом дисплее."]
 ["PyroWave output unavailable", "Вывод PyroWave недоступен"]

@@ -486,6 +486,7 @@
 ["Turn HDR on for this display, then start the stream again.", "このディスプレイでHDRを有効にしてから、ストリームをもう一度開始してください。"]
 ["This display has HDR on, but the renderer cannot present HDR: {}.", "このディスプレイはHDRが有効ですが、レンダラーはHDRを出力できません: {}。"]
 ["Move this window to the display with HDR on, then start the stream again.", "このウィンドウをHDRが有効なディスプレイへ移動してから、ストリームをもう一度開始してください。"]
+["HDR is on for this display, but Nightjar only sees that when it opens there. Close Nightjar here, open it again, then start the stream.", "このディスプレイのHDRは有効ですが、Nightjarがそれを認識するのは、ここで起動したときだけです。Nightjarをここで閉じて開き直してから、ストリームを開始してください。"]
 ["This display stopped showing HDR. The stream is drawn in SDR.", "このディスプレイはHDR表示を停止しました。ストリームはSDRで表示されます。"]
 ["HDR is back on this display.", "このディスプレイでHDRが再び有効になりました。"]
 ["PyroWave output unavailable", "PyroWave出力を利用できません"]

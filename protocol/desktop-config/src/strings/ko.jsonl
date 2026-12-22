@@ -486,6 +486,7 @@
 ["Turn HDR on for this display, then start the stream again.", "이 디스플레이에서 HDR을 켠 다음 스트림을 다시 시작하세요."]
 ["This display has HDR on, but the renderer cannot present HDR: {}.", "이 디스플레이는 HDR이 켜져 있지만 렌더러가 HDR을 출력할 수 없습니다: {}."]
 ["Move this window to the display with HDR on, then start the stream again.", "이 창을 HDR이 켜진 디스플레이로 옮긴 다음 스트림을 다시 시작하세요."]
+["HDR is on for this display, but Nightjar only sees that when it opens there. Close Nightjar here, open it again, then start the stream.", "이 디스플레이의 HDR은 켜져 있지만, Nightjar는 여기에서 열릴 때만 이를 인식합니다. 여기에서 Nightjar를 닫았다가 다시 연 다음 스트림을 시작하세요."]
 ["This display stopped showing HDR. The stream is drawn in SDR.", "이 디스플레이의 HDR 표시가 중단되었습니다. 스트림은 SDR로 표시됩니다."]
 ["HDR is back on this display.", "이 디스플레이에서 HDR이 다시 켜졌습니다."]
 ["PyroWave output unavailable", "PyroWave 출력을 사용할 수 없습니다"]

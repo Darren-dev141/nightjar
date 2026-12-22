@@ -486,6 +486,7 @@
 ["Turn HDR on for this display, then start the stream again.", "Bật HDR trên màn hình này rồi bắt đầu lại luồng."]
 ["This display has HDR on, but the renderer cannot present HDR: {}.", "Màn hình này đang bật HDR, nhưng trình kết xuất không thể hiển thị HDR: {}."]
 ["Move this window to the display with HDR on, then start the stream again.", "Di chuyển cửa sổ này sang màn hình đang bật HDR rồi bắt đầu lại luồng."]
+["HDR is on for this display, but Nightjar only sees that when it opens there. Close Nightjar here, open it again, then start the stream.", "HDR đang bật trên màn hình này, nhưng Nightjar chỉ nhận ra khi được mở tại đây. Hãy đóng Nightjar ở đây, mở lại rồi bắt đầu luồng."]
 ["This display stopped showing HDR. The stream is drawn in SDR.", "Màn hình này đã ngừng hiển thị HDR. Luồng được hiển thị ở SDR."]
 ["HDR is back on this display.", "HDR đã hoạt động lại trên màn hình này."]
 ["PyroWave output unavailable", "Đầu ra PyroWave không khả dụng"]

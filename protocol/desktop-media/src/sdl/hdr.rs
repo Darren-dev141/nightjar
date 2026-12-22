@@ -509,7 +509,13 @@ pub fn window_hdr_may_come(renderer: *mut SDL_Renderer) -> bool {
 
 /// What an HDR stream refused here can do about it.
 pub fn hdr_refusal(renderer: *mut SDL_Renderer) -> crate::handheld::HdrRefusal {
-    crate::handheld::hdr_refusal(swapchain_takes_hdr(renderer), display_hdr_for(render_window(renderer)))
+    let window = render_window(renderer);
+    #[cfg(windows)]
+    let unseen_here = !compositor_window_hdr(window) && window_monitor_hdr(window);
+    // Windows' stock SDL alone leaves the flag behind when the window moves.
+    #[cfg(not(windows))]
+    let unseen_here = false;
+    crate::handheld::hdr_refusal(swapchain_takes_hdr(renderer), display_hdr_for(window), unseen_here)
 }
 
 /// What the log adds to a window's HDR report (`handheld::describe_levels`): the compositor's SDR

@@ -486,6 +486,7 @@
 ["Turn HDR on for this display, then start the stream again.", "在此显示器上启用 HDR，然后重新开始串流。"]
 ["This display has HDR on, but the renderer cannot present HDR: {}.", "此显示器已开启 HDR，但渲染器无法输出 HDR：{}。"]
 ["Move this window to the display with HDR on, then start the stream again.", "将此窗口移到已开启 HDR 的显示器上，然后重新开始串流。"]
+["HDR is on for this display, but Nightjar only sees that when it opens there. Close Nightjar here, open it again, then start the stream.", "此显示器已开启 HDR，但 Nightjar 只有在此处打开时才能识别。请在此处关闭 Nightjar，重新打开，然后开始串流。"]
 ["This display stopped showing HDR. The stream is drawn in SDR.", "此显示器已停止显示 HDR。串流以 SDR 显示。"]
 ["HDR is back on this display.", "此显示器已恢复 HDR。"]
 ["PyroWave output unavailable", "PyroWave 输出不可用"]
