@@ -389,6 +389,18 @@ fn offered_formats(codec: Codec, hdr: bool) -> u32 {
     }
 }
 
+/// Asks the PC for something that changes it, unless the start was cancelled meanwhile: a slow PC
+/// can answer the request before it long after the player pressed Cancel or left the app.
+fn unless_cancelled<T>(
+    interrupt: &Interrupt,
+    ask: impl FnOnce() -> Result<T, String>,
+) -> Result<T, ConnectError> {
+    if interrupt.is_interrupted() {
+        return Err("Cancelled.".to_owned().into());
+    }
+    Ok(ask()?)
+}
+
 /// Starts `request` on a worker thread; the result arrives as `Event::StreamStarted`,
 /// `Event::ConfirmReplace`, or `Event::StreamFailed`.
 pub fn start(
@@ -495,7 +507,9 @@ fn connect(
                 stage: "Moving the stream here…".into(),
             },
         );
-        client.continue_here().map_err(|e| request_text(&e))?;
+        unless_cancelled(interrupt, || {
+            client.continue_here().map_err(|e| request_text(&e))
+        })?;
         if interrupt.is_interrupted() {
             return Err("Cancelled.".to_owned().into());
         }
@@ -570,9 +584,10 @@ fn connect(
         request: launch,
         info: &info,
     };
-    let launched = match execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
-        .map_err(flow_error_text)?
-    {
+    let launched = match unless_cancelled(interrupt, || {
+        execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
+            .map_err(flow_error_text)
+    })? {
         LaunchOutcome::Started { launched, .. } => launched,
         LaunchOutcome::ActionCompleted(message) => {
             return Err(if message.is_empty() {
@@ -809,6 +824,20 @@ mod tests {
             VIDEO_FORMAT_H264 | VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10
         );
         assert_eq!(offered_formats(Codec::H264, true), VIDEO_FORMAT_H264);
+    }
+
+    #[test]
+    fn a_cancelled_start_asks_the_pc_for_nothing_more() {
+        let interrupt = Interrupt::default();
+        assert!(matches!(unless_cancelled(&interrupt, || Ok(7)), Ok(7)));
+        interrupt.interrupt();
+        let mut asked = false;
+        let result = unless_cancelled(&interrupt, || {
+            asked = true;
+            Ok(())
+        });
+        assert!(matches!(result, Err(ConnectError::Message(text)) if text == "Cancelled."));
+        assert!(!asked, "the game must not start after Cancel");
     }
 
     #[test]
