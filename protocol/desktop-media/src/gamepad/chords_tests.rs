@@ -23,23 +23,74 @@ unsafe extern "C" fn record_triggers(_: *mut std::ffi::c_void, left: u16, right:
     true
 }
 
+/// A standard SDL virtual gamepad.
+fn pad_desc() -> SDL_VirtualJoystickDesc {
+    // SAFETY: all zero is SDL's empty descriptor.
+    let mut desc: SDL_VirtualJoystickDesc = unsafe { std::mem::zeroed() };
+    desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
+    desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
+    desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
+    desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
+    desc.name = c"Nightjar test pad".as_ptr();
+    desc
+}
+
+fn input_queue() -> InputQueue {
+    InputQueue::new(&nightjar_core::control::HostCapabilities {
+        app_version: [7, 1, 431, -1],
+        feature_flags: 0x03,
+        ..Default::default()
+    })
+}
+
+fn press_button(
+    pads: &mut Gamepads,
+    queue: &mut InputQueue,
+    id: SDL_JoystickID,
+    button: i32,
+    down: bool,
+) -> Option<Action> {
+    let event = SDL_Event {
+        gbutton: SDL_GamepadButtonEvent {
+            r#type: if down {
+                SDL_EVENT_GAMEPAD_BUTTON_DOWN
+            } else {
+                SDL_EVENT_GAMEPAD_BUTTON_UP
+            },
+            which: id,
+            button: button as u8,
+            down,
+            ..Default::default()
+        },
+    };
+    pads.handle(&event, queue)
+}
+
+/// The buttons of `mask`, shoulders first so Start+Select alone (the built-in menu chord) is never
+/// all that is held.
+fn shoulders_first(mask: u32) -> Vec<i32> {
+    let mut buttons: Vec<i32> = (0..32).filter(|b| mask & 1 << b != 0).collect();
+    buttons.sort_by_key(|b| {
+        ![
+            SDL_GAMEPAD_BUTTON_LEFT_SHOULDER.0,
+            SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER.0,
+        ]
+        .contains(b)
+    });
+    buttons
+}
+
 /// An SDL virtual gamepad: arrival, a button press and stick motion reach the host's
 /// input queue, and the host's rumble reaches the device.
 #[test]
 fn virtual_gamepad_round_trip() {
     let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
-    use nightjar_core::control::HostCapabilities;
     // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
     unsafe {
         assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
-        let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
-        desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
-        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
-        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
-        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
-        desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
-        desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
-        desc.name = c"Nightjar test pad".as_ptr();
+        let mut desc = pad_desc();
         desc.Rumble = Some(record_rumble);
         desc.RumbleTriggers = Some(record_triggers);
         let id = SDL_AttachVirtualJoystick(&desc);
@@ -48,11 +99,7 @@ fn virtual_gamepad_round_trip() {
         let mut pads = Gamepads::default();
         pads.added(id).unwrap();
         assert_eq!(pads.pads.len(), 1, "{}", crate::sdl::error());
-        let mut queue = InputQueue::new(&HostCapabilities {
-            app_version: [7, 1, 431, -1],
-            feature_flags: 0x03,
-            ..Default::default()
-        });
+        let mut queue = input_queue();
         let before = queue.len();
         pads.announce_all(&mut queue);
         assert!(queue.len() > before, "arrival queued");
@@ -197,27 +244,15 @@ fn virtual_gamepad_round_trip() {
 #[test]
 fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
     let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
-    use nightjar_core::control::HostCapabilities;
     // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
     unsafe {
         assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
-        let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
-        desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
-        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
-        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
-        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
-        desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
-        desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
-        desc.name = c"Nightjar test pad".as_ptr();
+        let desc = pad_desc();
         let id = SDL_AttachVirtualJoystick(&desc);
         assert!(id.0 != 0, "{}", crate::sdl::error());
         let mut pads = Gamepads::default();
         pads.added(id).unwrap();
-        let mut queue = InputQueue::new(&HostCapabilities {
-            app_version: [7, 1, 431, -1],
-            feature_flags: 0x03,
-            ..Default::default()
-        });
+        let mut queue = input_queue();
         pads.announce_all(&mut queue);
         let joystick = SDL_GetGamepadJoystick(pads.pads[0].handle);
         let mut event: SDL_Event = std::mem::zeroed();
@@ -262,60 +297,23 @@ fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
 fn the_chosen_quit_combo_leaves_the_stream() {
     use crate::config::{GamepadMenuCombo, GamepadQuitCombo};
     let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
-    use nightjar_core::control::HostCapabilities;
     // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
     unsafe {
         assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
-        let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
-        desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
-        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
-        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
-        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
-        desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
-        desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
-        desc.name = c"Nightjar test pad".as_ptr();
+        let desc = pad_desc();
         let id = SDL_AttachVirtualJoystick(&desc);
         assert!(id.0 != 0, "{}", crate::sdl::error());
         let mut pads = Gamepads::default();
         pads.added(id).unwrap();
-        let mut queue = InputQueue::new(&HostCapabilities {
-            app_version: [7, 1, 431, -1],
-            feature_flags: 0x03,
-            ..Default::default()
-        });
+        let mut queue = input_queue();
         pads.announce_all(&mut queue);
         let press = |pads: &mut Gamepads, queue: &mut InputQueue, button: i32, down: bool| {
-            let event = SDL_Event {
-                gbutton: SDL_GamepadButtonEvent {
-                    r#type: if down {
-                        SDL_EVENT_GAMEPAD_BUTTON_DOWN
-                    } else {
-                        SDL_EVENT_GAMEPAD_BUTTON_UP
-                    },
-                    which: id,
-                    button: button as u8,
-                    down,
-                    ..Default::default()
-                },
-            };
-            pads.handle(&event, queue)
-        };
-        // Shoulders first so Start+Select alone (the menu chord) is never all that is held.
-        let order = |mask: u32| {
-            let mut buttons: Vec<i32> = (0..32).filter(|b| mask & 1 << b != 0).collect();
-            buttons.sort_by_key(|b| {
-                ![
-                    SDL_GAMEPAD_BUTTON_LEFT_SHOULDER.0,
-                    SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER.0,
-                ]
-                .contains(b)
-            });
-            buttons
+            press_button(pads, queue, id, button, down)
         };
         for chosen in GamepadQuitCombo::ALL {
             pads.quit_combo = chosen;
             for combo in GamepadQuitCombo::ALL {
-                let buttons = order(quit_mask(combo));
+                let buttons = shoulders_first(quit_mask(combo));
                 let mut actions = Vec::new();
                 for button in &buttons {
                     actions.push(press(&mut pads, &mut queue, *button, true));
@@ -358,7 +356,7 @@ fn the_chosen_quit_combo_leaves_the_stream() {
         ] {
             pads.quit_combo = chosen;
             for reversed in [false, true] {
-                let mut buttons = order(quit_mask(chosen));
+                let mut buttons = shoulders_first(quit_mask(chosen));
                 if reversed {
                     buttons[2..].reverse();
                 }
@@ -494,58 +492,21 @@ fn the_chosen_quit_combo_leaves_the_stream() {
 fn the_chosen_menu_combo_shows_and_hides_the_menu() {
     use crate::config::{GamepadMenuCombo, GamepadQuitCombo};
     let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
-    use nightjar_core::control::HostCapabilities;
     // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
     unsafe {
         assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
-        let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
-        desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
-        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
-        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
-        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
-        desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
-        desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
-        desc.name = c"Nightjar test pad".as_ptr();
+        let desc = pad_desc();
         let id = SDL_AttachVirtualJoystick(&desc);
         assert!(id.0 != 0, "{}", crate::sdl::error());
         let mut pads = Gamepads::default();
         pads.added(id).unwrap();
-        let mut queue = InputQueue::new(&HostCapabilities {
-            app_version: [7, 1, 431, -1],
-            feature_flags: 0x03,
-            ..Default::default()
-        });
+        let mut queue = input_queue();
         pads.announce_all(&mut queue);
         let press = |pads: &mut Gamepads, queue: &mut InputQueue, button: i32, down: bool| {
-            let event = SDL_Event {
-                gbutton: SDL_GamepadButtonEvent {
-                    r#type: if down {
-                        SDL_EVENT_GAMEPAD_BUTTON_DOWN
-                    } else {
-                        SDL_EVENT_GAMEPAD_BUTTON_UP
-                    },
-                    which: id,
-                    button: button as u8,
-                    down,
-                    ..Default::default()
-                },
-            };
-            pads.handle(&event, queue)
-        };
-        // Shoulders first so Start+Select alone (the built-in menu chord) is never all that is held.
-        let order = |mask: u32| {
-            let mut buttons: Vec<i32> = (0..32).filter(|b| mask & 1 << b != 0).collect();
-            buttons.sort_by_key(|b| {
-                ![
-                    SDL_GAMEPAD_BUTTON_LEFT_SHOULDER.0,
-                    SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER.0,
-                ]
-                .contains(b)
-            });
-            buttons
+            press_button(pads, queue, id, button, down)
         };
         let hold = |pads: &mut Gamepads, queue: &mut InputQueue, combo: GamepadQuitCombo| {
-            let buttons = order(quit_mask(combo));
+            let buttons = shoulders_first(quit_mask(combo));
             let actions: Vec<_> = buttons
                 .iter()
                 .map(|b| press(pads, queue, *b, true))
@@ -718,7 +679,7 @@ fn the_chosen_menu_combo_shows_and_hides_the_menu() {
         pads.menu_combo = GamepadMenuCombo::SelectLbRbY;
         pads.back_opens_menu = true;
         for reversed in [false, true] {
-            let mut buttons = order(quit_mask(GamepadQuitCombo::SelectLbRbY));
+            let mut buttons = shoulders_first(quit_mask(GamepadQuitCombo::SelectLbRbY));
             if reversed {
                 buttons[2..].reverse();
             }
@@ -757,43 +718,18 @@ fn holding_guide_opens_the_menu_and_a_short_press_reaches_the_pc() {
     use crate::config::GamepadQuitCombo;
     use std::time::{Duration, Instant};
     let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
-    use nightjar_core::control::HostCapabilities;
     // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
     unsafe {
         assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
-        let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
-        desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
-        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
-        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
-        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
-        desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
-        desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
-        desc.name = c"Nightjar test pad".as_ptr();
+        let desc = pad_desc();
         let id = SDL_AttachVirtualJoystick(&desc);
         assert!(id.0 != 0, "{}", crate::sdl::error());
         let mut pads = Gamepads::default();
         pads.added(id).unwrap();
-        let mut queue = InputQueue::new(&HostCapabilities {
-            app_version: [7, 1, 431, -1],
-            feature_flags: 0x03,
-            ..Default::default()
-        });
+        let mut queue = input_queue();
         pads.announce_all(&mut queue);
         let press = |pads: &mut Gamepads, queue: &mut InputQueue, button: i32, down: bool| {
-            let event = SDL_Event {
-                gbutton: SDL_GamepadButtonEvent {
-                    r#type: if down {
-                        SDL_EVENT_GAMEPAD_BUTTON_DOWN
-                    } else {
-                        SDL_EVENT_GAMEPAD_BUTTON_UP
-                    },
-                    which: id,
-                    button: button as u8,
-                    down,
-                    ..Default::default()
-                },
-            };
-            pads.handle(&event, queue)
+            press_button(pads, queue, id, button, down)
         };
         let guide = SDL_GAMEPAD_BUTTON_GUIDE.0;
 
@@ -929,18 +865,10 @@ fn back_as_guide_holds_for_the_menu_and_keeps_the_quit_combo() {
     use crate::config::{GamepadQuitCombo, Settings};
     use std::time::{Duration, Instant};
     let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
-    use nightjar_core::control::HostCapabilities;
     // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
     unsafe {
         assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
-        let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
-        desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
-        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
-        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
-        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
-        desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
-        desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
-        desc.name = c"Nightjar test pad".as_ptr();
+        let desc = pad_desc();
         let id = SDL_AttachVirtualJoystick(&desc);
         assert!(id.0 != 0, "{}", crate::sdl::error());
         let mut pads = Gamepads::default();
@@ -951,27 +879,10 @@ fn back_as_guide_holds_for_the_menu_and_keeps_the_quit_combo() {
             ..Default::default()
         });
         pads.added(id).unwrap();
-        let mut queue = InputQueue::new(&HostCapabilities {
-            app_version: [7, 1, 431, -1],
-            feature_flags: 0x03,
-            ..Default::default()
-        });
+        let mut queue = input_queue();
         pads.announce_all(&mut queue);
         let press = |pads: &mut Gamepads, queue: &mut InputQueue, button: i32, down: bool| {
-            let event = SDL_Event {
-                gbutton: SDL_GamepadButtonEvent {
-                    r#type: if down {
-                        SDL_EVENT_GAMEPAD_BUTTON_DOWN
-                    } else {
-                        SDL_EVENT_GAMEPAD_BUTTON_UP
-                    },
-                    which: id,
-                    button: button as u8,
-                    down,
-                    ..Default::default()
-                },
-            };
-            pads.handle(&event, queue)
+            press_button(pads, queue, id, button, down)
         };
         let back = SDL_GAMEPAD_BUTTON_BACK.0;
 
@@ -1143,27 +1054,15 @@ fn back_as_guide_holds_for_the_menu_and_keeps_the_quit_combo() {
 fn a_steam_overlay_lets_go_of_what_is_held_and_keeps_its_own_presses() {
     let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
     use crate::handheld::overlay;
-    use nightjar_core::control::HostCapabilities;
     // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
     unsafe {
         assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
-        let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
-        desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
-        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
-        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
-        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
-        desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
-        desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
-        desc.name = c"Nightjar test pad".as_ptr();
+        let desc = pad_desc();
         let id = SDL_AttachVirtualJoystick(&desc);
         assert!(id.0 != 0, "{}", crate::sdl::error());
         let mut pads = Gamepads::default();
         pads.added(id).unwrap();
-        let mut queue = InputQueue::new(&HostCapabilities {
-            app_version: [7, 1, 431, -1],
-            feature_flags: 0x03,
-            ..Default::default()
-        });
+        let mut queue = input_queue();
         pads.announce_all(&mut queue);
         let joystick = SDL_GetGamepadJoystick(pads.pads[0].handle);
         let press = |button: SDL_GamepadButton, down| {
