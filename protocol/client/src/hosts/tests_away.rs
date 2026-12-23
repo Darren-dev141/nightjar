@@ -20,11 +20,19 @@ fn closed_port() -> u16 {
     taken.local_addr().unwrap().port()
 }
 
+/// UDP ports nothing holds. A Rubylight that runs on this PC holds the usual ones, and Windows then
+/// refuses them on every address.
+fn free_media_ports() -> [u16; 4] {
+    let taken = [(); 4].map(|()| UdpSocket::bind("127.0.0.1:0").unwrap());
+    taken.map(|socket| socket.local_addr().unwrap().port())
+}
+
 /// A PC's reply for this device, whose rendezvous socket is at `endpoint`.
 fn reply(endpoint: std::net::SocketAddr, session: [u8; 16], http: u16) -> String {
     let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+    let [video, audio, control, mic] = free_media_ports();
     format!(
-        r#"{{"version":1,"enabled":true,"secret":"{}","session":"{}","endpoints":["{endpoint}"],"ports":{{"http":{http},"https":{},"rtsp":{},"video":47998,"audio":48000,"control":47999,"mic":48002}}}}"#,
+        r#"{{"version":1,"enabled":true,"secret":"{}","session":"{}","endpoints":["{endpoint}"],"ports":{{"http":{http},"https":{},"rtsp":{},"video":{video},"audio":{audio},"control":{control},"mic":{mic}}}}}"#,
         hex(&[7; 32]),
         hex(&session),
         closed_port(),

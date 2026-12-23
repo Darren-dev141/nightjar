@@ -30,11 +30,19 @@ fn closed_port() -> u16 {
     taken.local_addr().unwrap().port()
 }
 
+/// UDP ports nothing holds. A Rubylight that runs on this PC holds the usual ones, and Windows then
+/// refuses them on every address.
+fn free_media_ports() -> [u16; 4] {
+    let taken = [(); 4].map(|()| UdpSocket::bind("127.0.0.1:0").unwrap());
+    taken.map(|socket| socket.local_addr().unwrap().port())
+}
+
 /// What a PC tells a paired device about its end of the path, which leads to its port `http`.
 fn details(rendezvous: SocketAddr, session: [u8; 16], http: u16) -> String {
     let session: String = session.iter().map(|b| format!("{b:02x}")).collect();
+    let [video, audio, control, mic] = free_media_ports();
     format!(
-        r#"{{"version":1,"enabled":true,"secret":"{}","session":"{session}","endpoints":["{rendezvous}"],"ports":{{"http":{http},"https":{},"rtsp":{},"video":47998,"audio":48000,"control":47999,"mic":48002}}}}"#,
+        r#"{{"version":1,"enabled":true,"secret":"{}","session":"{session}","endpoints":["{rendezvous}"],"ports":{{"http":{http},"https":{},"rtsp":{},"video":{video},"audio":{audio},"control":{control},"mic":{mic}}}}}"#,
         "07".repeat(32),
         closed_port(),
         closed_port(),

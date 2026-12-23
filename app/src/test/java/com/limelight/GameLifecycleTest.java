@@ -883,6 +883,9 @@ public class GameLifecycleTest {
     @Test
     @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void theDecoderBenchmarkWaitsForTheLastStream() {
+        // Another test's stream screen counts until the garbage collector takes it.
+        ReflectionHelpers.<java.util.Set<?>>getStaticField(
+                com.limelight.binding.video.DecoderBenchmark.class, "streams").clear();
         ActivityController<Game> replaced = openedStream(false);
         ActivityController<Game> successor = openedStream(false);
         assertTrue(com.limelight.binding.video.DecoderBenchmark.isStreamActive());
