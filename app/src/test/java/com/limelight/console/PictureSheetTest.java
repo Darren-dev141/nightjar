@@ -29,6 +29,7 @@ import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.MemoryAssetLoader;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
+import com.limelight.ui.PageMetrics;
 import com.limelight.ui.PictureCard;
 import com.limelight.ui.ToolbarIconTintTest;
 
@@ -519,6 +520,32 @@ public class PictureSheetTest {
             assertNotNull(find(R.string.picture_change_key));
             assertNotNull("this device's pictures need no key", card(R.string.picture_from_device));
         });
+    }
+
+    /** Seen on a handheld with a controller: the covers, or the words that there are none, lay on the ring around the row above them. */
+    @Test public void theRingAroundTheGamesRowHasRoom() throws Exception {
+        onPage(controller -> {
+            open(controller.get());
+            until("the covers", () -> find("Cover 1 by Alex") != null);
+            assertClearOfTheRing(find("Cover 1 by Alex"));
+        });
+        answers = url -> url.contains("/grids/")
+                ? new GameInfoModel.Reply(200, "{\"success\":true,\"page\":0,\"total\":0,\"limit\":50,\"data\":[]}", null) : answer(url);
+        onPage(controller -> {
+            open(controller.get());
+            until("no covers", () -> find(R.string.picture_no_covers) != null);
+            assertClearOfTheRing(find(R.string.picture_no_covers));
+        });
+    }
+
+    private static void assertClearOfTheRing(View below) {
+        View row = find("Hades (2020)");
+        assertTrue("laid out", row.getHeight() > 0 && below.getHeight() > 0);
+        int[] at = new int[2];
+        row.getLocationInWindow(at);
+        int end = at[1] + row.getHeight() + PageMetrics.ringReach(row.getContext());
+        below.getLocationInWindow(at);
+        assertTrue("the ring ends at " + end + ", what comes next begins at " + (at[1] + below.getPaddingTop()), at[1] + below.getPaddingTop() >= end);
     }
 
     @Test public void aNameWithoutAGameCanBeSearchedAgain() throws Exception {

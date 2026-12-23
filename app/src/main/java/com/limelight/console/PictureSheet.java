@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -37,6 +38,7 @@ import com.limelight.preferences.StreamSettings;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.FieldLook;
 import com.limelight.ui.GlassForm;
+import com.limelight.ui.PageMetrics;
 import com.limelight.ui.PictureCard;
 import com.limelight.ui.TileGrid;
 import com.limelight.utils.FrontendSync;
@@ -196,6 +198,8 @@ public final class PictureSheet {
             gameRow = sheet.addPageAction(R.drawable.ic_glass_search, "");
             gameRow.setOnClickListener(v -> sheet.showActionPage(gameRow,
                     activity.getString(game == null ? R.string.picture_search_first : R.string.picture_search), this::fillSearch));
+            // The focus ring around the row ends above the covers and words that come next.
+            ((ViewGroup.MarginLayoutParams) ((View) gameRow.getParent()).getLayoutParams()).bottomMargin = PageMetrics.actionGap(activity);
             covers = sheet.addGroup();
             sheet.setOnScrolled(this::look);
             sheet.setOnClosed(this::closed);
