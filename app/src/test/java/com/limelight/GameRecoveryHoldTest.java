@@ -114,7 +114,12 @@ public class GameRecoveryHoldTest {
         reasons.put("no surface", game -> game.videoSurface = null);
         reasons.put("a released surface", game -> game.videoSurface.release());
         reasons.put("no layout yet", game -> game.streamView.layout(0, 0, 0, 0));
-        reasons.put("the video is on another display", game -> game.externalPresentation = onAnotherDisplay(game));
+        reasons.put("the video is on another display", game -> {
+            game.externalPresentation = onAnotherDisplay(game);
+            game.streamRecovery.holdCopier = (surface, copy, listener, handler) -> {
+                throw new AssertionError("at once, not after a copy nobody will see");
+            };
+        });
         reasons.put("no video yet", game -> ReflectionHelpers.setField(game.decoderRenderer, "lastVideoFrameTimeMs", 0L));
         for (java.util.Map.Entry<String, Consumer<Game>> reason : reasons.entrySet()) {
             Game game = streamOfASilentPc();
