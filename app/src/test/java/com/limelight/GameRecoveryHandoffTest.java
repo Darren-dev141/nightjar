@@ -257,6 +257,8 @@ public class GameRecoveryHandoffTest {
         Game game = establishedGame();
         android.widget.TextView overlay = new android.widget.TextView(game);
         ReflectionHelpers.setField(game, "notificationOverlayView", overlay);
+        // The longest silence a stream may have before it counts as lost: not how long its picture may stand still.
+        game.prefConfig.networkGraceSeconds = 60;
         try {
             assertTrue(game.streamRecovery.tryAutomaticRecovery());
             assertNotNull(game.pendingRecovery);
@@ -264,7 +266,6 @@ public class GameRecoveryHandoffTest {
             assertTrue(RecoveryHold.active());
             assertEquals(game.getString(R.string.stream_recovery_hold), overlay.getText().toString());
             assertEquals(android.view.View.VISIBLE, overlay.getVisibility());
-            // The hold lasts the Network dropout timeout, 10 s when it is Off.
             assertTrue(RecoveryHold.remainingMs() > 9000 && RecoveryHold.remainingMs() <= 10000);
             // A recovery that gives up ends it.
             game.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, "gave up");

@@ -564,13 +564,13 @@ final class GameRecovery {
     private final Runnable holdPoll = this::pollHeldFirstFrame;
 
     /**
-     * A stream that showed video dropped: hold its last frame (RecoveryHold) for the "Network
-     * dropout timeout", captured from the video surface before the connection stops.
+     * A stream that showed video dropped: hold its last frame (RecoveryHold), captured from the
+     * video surface before the connection stops.
      */
     private void beginHoldIfVideo() {
         MediaCodecDecoderRenderer renderer = game.decoderRenderer;
-        if (RecoveryHold.active() || renderer == null || !renderer.hasReceivedVideo() || game.prefConfig == null) return;
-        RecoveryHold.begin(RecoveryHold.holdMs(game.prefConfig.networkGraceSeconds));
+        if (RecoveryHold.active() || renderer == null || !renderer.hasReceivedVideo()) return;
+        RecoveryHold.begin();
         android.view.SurfaceView surface = game.renderView == null ? null : game.renderView.getSurfaceView();
         if (surface == null || !surface.getHolder().getSurface().isValid()
                 || surface.getWidth() <= 0 || surface.getHeight() <= 0) return;
