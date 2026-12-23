@@ -8,6 +8,7 @@ import android.content.Context;
 
 import com.limelight.computers.ComputerDatabaseManager;
 import com.limelight.computers.HostCapabilityCache;
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.PlaceholderArt;
 import com.limelight.nativeapi.ConsoleRepository;
@@ -68,7 +69,8 @@ public final class KnownGames {
         /** The key of the game's cover on this device, or the one it would have. */
         public String artKey(Context context) {
             DiskAssetLoader disk = new DiskAssetLoader(context);
-            String key = app.getAssetCacheKey();
+            String key = ChosenPictures.artKey(context, pc.uuid, app);
+            if (ChosenPictures.isChosen(key)) return key;
             // A native host that says the game has no cover sends a grey stand-in for one.
             if (PlaceholderArt.isCover(disk.getFile(pc.uuid, key))
                     || source != null && source.installId != null && source.coverPath == null) {

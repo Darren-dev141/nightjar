@@ -76,8 +76,8 @@ public class CachedAppAssetLoader {
     private final Bitmap noAppImageBitmap;
     private volatile java.util.function.Consumer<NvApp> artListener;
     private volatile boolean shutdown;
-    /** Games whose art was looked for on disk and on the host and is not there (the host has none to send). */
-    private final java.util.Set<Integer> withoutArt = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** The keys of art that was looked for on disk and on the host and is not there (the host has none to send). */
+    private final java.util.Set<String> withoutArt = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public CachedAppAssetLoader(ComputerDetails computer, double scalingDivider,
                                 NetworkAssetLoader networkLoader, MemoryAssetLoader memoryLoader,
@@ -101,13 +101,19 @@ public class CachedAppAssetLoader {
 
     /** The decoded cover when it is in memory already; nothing is loaded for it. */
     public Bitmap peekCover(NvApp app) {
-        ScaledBitmap art = memoryLoader.loadBitmapFromCache(new LoaderTuple(computer, app));
+        ScaledBitmap art = memoryLoader.loadBitmapFromCache(tuple(app));
         return art == null ? null : art.bitmap;
+    }
+
+    private LoaderTuple tuple(NvApp app) {
+        return new LoaderTuple(computer, app, diskLoader.artKey(computer.uuid, app));
     }
 
     /** True once the art of this game has been looked for everywhere and is not to be had; false while it may still arrive. */
     public boolean hasNoArt(NvApp app) {
-        return withoutArt.contains(app.getAppId());
+        String key = tuple(app).cacheKey;
+        // Nightjar's own tile was chosen: there is nothing to look for.
+        return ChosenPictures.isOwnTile(key) || withoutArt.contains(key);
     }
 
     public void cancelBackgroundLoads() {
@@ -234,6 +240,11 @@ public class CachedAppAssetLoader {
             }
 
             ScaledBitmap bmp = diskLoader.loadBitmapFromCache(tuple, (int) scalingDivider);
+            if (bmp == null && ChosenPictures.isChosen(tuple.cacheKey)) {
+                // Nightjar's own tile was chosen: neither the PC nor the lookup is asked for a picture.
+                placeholder = true;
+                return null;
+            }
             if (bmp == null) {
                 if (!diskOnly) {
                     // Try to load the asset from the network
@@ -290,9 +301,9 @@ public class CachedAppAssetLoader {
 
             boolean settled = bitmap != null || !diskOnly || placeholder;
             if (bitmap != null) {
-                withoutArt.remove(tuple.app.getAppId());
+                withoutArt.remove(tuple.cacheKey);
             } else if (settled) {
-                withoutArt.add(tuple.app.getAppId());
+                withoutArt.add(tuple.cacheKey);
             }
             // Art that has arrived, or is known not to exist, settles what the library's backdrop shows.
             if (settled && artListener != null) artListener.accept(tuple.app);
@@ -361,6 +372,7 @@ public class CachedAppAssetLoader {
      * sends later still wins. Silent when it finds nothing.
      */
     private void requestCoverFallback(LoaderTuple tuple, ImageView imageView, TextView textView) {
+        if (ChosenPictures.isChosen(tuple.cacheKey)) return;
         android.content.Context context = imageView.getContext().getApplicationContext();
         if (!com.limelight.console.GameInfo.coverWanted(context)) return;
         if (!coverFallbackAsked.add(tuple.app.getAppId())) return;
@@ -374,7 +386,7 @@ public class CachedAppAssetLoader {
                 coverFallbackAsked.remove(tuple.app.getAppId());
                 if (shutdown || art == null) return;
                 memoryLoader.populateCache(tuple, art);
-                withoutArt.remove(tuple.app.getAppId());
+                withoutArt.remove(tuple.cacheKey);
                 ImageView view = imageRef.get();
                 TextView text = textRef.get();
                 LoaderTask current = getLoaderTask(view);
@@ -452,9 +464,9 @@ public class CachedAppAssetLoader {
         if (shutdown || cacheExecutor.isShutdown()) {
             return;
         }
-        final LoaderTuple tuple = new LoaderTuple(computer, app);
+        final LoaderTuple tuple = tuple(app);
 
-        if (memoryLoader.loadBitmapFromCache(tuple) != null) {
+        if (ChosenPictures.isChosen(tuple.cacheKey) || memoryLoader.loadBitmapFromCache(tuple) != null) {
             // It's in memory which means it must also be on disk
             return;
         }
@@ -492,7 +504,7 @@ public class CachedAppAssetLoader {
         if (shutdown || foregroundExecutor.isShutdown()) {
             return false;
         }
-        LoaderTuple tuple = new LoaderTuple(computer, app);
+        LoaderTuple tuple = tuple(app);
         imgView.setTag(R.id.cover_bound_tuple, tuple);
 
         // Names can change while the same artwork is still loading. Bind the label even
@@ -542,10 +554,15 @@ public class CachedAppAssetLoader {
         /** Set by the last network load: the host answered 404, it has no cover for the game. */
         public volatile boolean hostHasNoCover;
 
+        /** The PC's own cover of {@code app}. */
         public LoaderTuple(ComputerDetails computer, NvApp app) {
+            this(computer, app, app.getAssetCacheKey());
+        }
+
+        LoaderTuple(ComputerDetails computer, NvApp app, String cacheKey) {
             this.computer = computer;
             this.app = app;
-            this.cacheKey = app.getAssetCacheKey();
+            this.cacheKey = cacheKey;
         }
 
         @Override

@@ -249,6 +249,50 @@ public class CachedAppAssetLoaderTest {
         }
     }
 
+    /** What somebody chose shows at once, from this device: the PC is not asked, whatever it would send. */
+    /** On Android 8.1, whose way to read a picture also runs on the JVM. */
+    @Config(sdk = 27)
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test public void aChosenPictureShowsWithoutThePc() throws Exception {
+        Application context = RuntimeEnvironment.getApplication();
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        NvApp app = new NvApp("Desktop", 52, false);
+        java.io.ByteArrayOutputStream art = new java.io.ByteArrayOutputStream();
+        Bitmap.createBitmap(60, 90, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, art);
+        for (byte[] picture : new byte[][] {art.toByteArray(), null}) {
+            assertTrue(ChosenPictures.choose(context, "chosen-host", app, picture));
+            CachedAppAssetLoader loader = placeholderLoader("chosen-host", () -> {
+                asked.incrementAndGet();
+                return null;
+            });
+            try {
+                ImageView image = new ImageView(context);
+                TextView name = new TextView(context);
+                loader.populateImageView(app, image, name);
+                drain(loader);
+                assertEquals("its picture, or Nightjar's tile", picture != null, CachedAppAssetLoader.hasArtwork(image));
+                assertEquals(picture == null, name.getVisibility() == android.view.View.VISIBLE);
+                assertEquals(picture == null, loader.hasNoArt(app));
+                assertEquals(picture != null, loader.peekCover(app) != null);
+                assertEquals(0, asked.get());
+            } finally {
+                close(loader);
+            }
+        }
+        assertTrue(ChosenPictures.automatic(context, "chosen-host", app));
+        CachedAppAssetLoader loader = placeholderLoader("chosen-host", () -> {
+            asked.incrementAndGet();
+            return null;
+        });
+        try {
+            loader.populateImageView(app, new ImageView(context), new TextView(context));
+            drain(loader);
+            assertTrue("Automatic asks the PC again", asked.get() > 0);
+        } finally {
+            close(loader);
+        }
+    }
+
     @Test public void onlyTheHostsOwnPlaceholderIsTakenForOne() throws Exception {
         byte[] placeholder = hostPlaceholder();
         assertEquals("d9164ebd069b5f735eb8efc557801778498da37f572ef70e3d35604739e6c613", PlaceholderArt.sha256(placeholder));

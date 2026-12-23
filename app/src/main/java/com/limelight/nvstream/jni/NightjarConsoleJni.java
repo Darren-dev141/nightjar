@@ -84,6 +84,32 @@ public final class NightjarConsoleJni {
             int appId,
             String installId);
 
+    // Pictures chosen for the PCs' apps (com.limelight.grid.assets.ChosenPictures)
+    /** The chosen picture's name, empty for Nightjar's own tile, null when nothing was chosen. */
+    public static native String pictureOf(
+            String baseDir,
+            String hostId,
+            String installId,
+            String appUuid,
+            int appId,
+            String title);
+    /** Keeps an image's bytes, or Nightjar's own tile for null; the name as above, null when it could not be kept. */
+    public static native String pictureChoose(
+            String baseDir,
+            String hostId,
+            String installId,
+            String appUuid,
+            int appId,
+            String title,
+            byte[] picture);
+    public static native boolean pictureAutomatic(
+            String baseDir,
+            String hostId,
+            String installId,
+            String appUuid,
+            int appId,
+            String title);
+
     // Pure JSON / policy helpers
     public static native String parseAdded(String rawJson, String gameId);
     public static native String parseCapabilitiesLenient(String rawJson);

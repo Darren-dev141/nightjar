@@ -10,6 +10,7 @@ import android.widget.TextView;
 import com.limelight.grid.assets.ArtCache;
 import com.limelight.grid.assets.ArtMemory;
 import com.limelight.grid.assets.CachedAppAssetLoader;
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.MemoryAssetLoader;
 import com.limelight.grid.assets.NetworkAssetLoader;
@@ -78,11 +79,18 @@ final class CoverLoaders {
 
     /**
      * The host to load {@code source}'s cover from, or null when a native host says the game has no cover of its own:
-     * {@code /appasset} would send the host's grey placeholder, so the title stands in, as with no host.
+     * {@code /appasset} would send the host's grey placeholder, so the title stands in, as with no host. A picture
+     * somebody chose for the game is loaded in the host's place either way.
      */
-    static ComputerDetails coverHost(ComputerDetails host, ConsoleSnapshot.Source source) {
+    ComputerDetails coverHost(ComputerDetails host, NvApp app, ConsoleSnapshot.Source source) {
         // A classic host's source has no install id and no cover path, and its covers load as before.
-        return source != null && source.installId != null && source.coverPath == null ? null : host;
+        boolean none = source != null && source.installId != null && source.coverPath == null;
+        return host == null || !none || ChosenPictures.isChosen(artKey(host, app)) ? host : null;
+    }
+
+    /** The key of the cover {@code app} shows, which changes with the cover; null without a host. */
+    String artKey(ComputerDetails host, NvApp app) {
+        return host == null ? null : ChosenPictures.artKey(context, host.uuid, app);
     }
 
     /** Shows the cover in {@code image}, or the title in {@code text} until there is one. */

@@ -26,6 +26,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /**
  * Keeps each launcher export in sync with its PC: when the PC's games or the hidden ones change,
@@ -87,7 +88,7 @@ public final class FrontendSync {
                 apps = exporter.loadApps();
                 // No cached list (or every game hidden) is no reason to empty the launcher.
                 if (apps.isEmpty()) return failed;
-                fingerprint = fingerprint(computer.name, apps);
+                fingerprint = fingerprint(computer.name, apps, exporter::artKey);
             }
             Uri roms = null;
             Uri esde = null;
@@ -117,10 +118,10 @@ public final class FrontendSync {
     }
 
     /** What an export writes: the PC's name and each shown game's identity, name and art. */
-    public static String fingerprint(String hostName, List<NvApp> apps) {
+    public static String fingerprint(String hostName, List<NvApp> apps, Function<NvApp, String> artKey) {
         List<String> lines = new ArrayList<>();
         for (NvApp app : apps) {
-            lines.add(app.getAppId() + "\t" + app.getAppUuid() + "\t" + app.getAppName() + "\t" + app.getAssetCacheKey());
+            lines.add(app.getAppId() + "\t" + app.getAppUuid() + "\t" + app.getAppName() + "\t" + artKey.apply(app));
         }
         Collections.sort(lines);
         StringBuilder all = new StringBuilder(String.valueOf(hostName));

@@ -58,7 +58,7 @@ public class PcCoverSettleTest {
         ImageView view = new ImageView(app);
         NvApp nvApp = new NvApp("MissingGame", 777, false);
         String uuid = "host-missing-art";
-        String key = TileBackdrops.key(uuid, nvApp);
+        String key = TileBackdrops.key(app, uuid, nvApp);
 
         // First lookup sees missing cover -> records initial Miss.
         backdrops.show(view, uuid, nvApp, PcGridAdapter.RowState.RUNNING);
@@ -99,7 +99,7 @@ public class PcCoverSettleTest {
         TileBackdrops backdrops = new TileBackdrops(app);
         ImageView view = new ImageView(app);
         NvApp nvApp = new NvApp("PlaceholderGame", 888, false);
-        String key = TileBackdrops.key("host-placeholder", nvApp);
+        String key = TileBackdrops.key(app, "host-placeholder", nvApp);
 
         backdrops.show(view, "host-placeholder", nvApp, PcGridAdapter.RowState.RUNNING);
         Shadows.shadowOf(Looper.getMainLooper()).idle();

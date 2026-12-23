@@ -2,6 +2,7 @@
 //! `HiddenStore`) and `ConsoleRepository` with `std::thread::scope` host refreshes and
 //! 5-minute capability cooldown tracking.
 
+pub mod pictures;
 pub mod repo;
 pub mod store;
 mod transport;

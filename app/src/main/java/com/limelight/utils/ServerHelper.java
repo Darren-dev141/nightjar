@@ -16,6 +16,7 @@ import com.limelight.ShortcutTrampoline;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.computers.GameAction;
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.nativeapi.ConsoleRepository;
 import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.JniNativeApiTransport;
@@ -112,8 +113,9 @@ public class ServerHelper {
         i.putExtra(Game.EXTRA_APP_HDR, app.isHdrSupported());
         i.putExtra(Game.EXTRA_APP_UUID, app.getAppUuid());
         i.putExtra(Game.EXTRA_MONITOR_RESUME, app.getRole() == NvApp.Role.REMOTE_MONITOR);
+        String shown = ChosenPictures.artKey(parent, computer.uuid, app);
         String resolvedArtKey = com.limelight.grid.assets.DiskAssetLoader.isValidCacheKey(artKey) ? artKey
-                : (!app.getArtVersion().isEmpty() ? app.getAssetCacheKey() : null);
+                : (ChosenPictures.isChosen(shown) || !app.getArtVersion().isEmpty() ? shown : null);
         if (resolvedArtKey != null) {
             i.putExtra(Game.EXTRA_APP_ART_KEY, resolvedArtKey);
         }
@@ -173,7 +175,7 @@ public class ServerHelper {
         intent.putExtra(Game.EXTRA_PORT, computer.activeAddress.port);
         intent.putExtra(Game.EXTRA_HTTPS_PORT, computer.httpsPort);
         intent.putExtra(Game.EXTRA_APP_NAME, app.getAppName());
-        intent.putExtra(Game.EXTRA_APP_ART_KEY, app.getAssetCacheKey());
+        intent.putExtra(Game.EXTRA_APP_ART_KEY, ChosenPictures.artKey(parent, computer.uuid, app));
         intent.putExtra(Game.EXTRA_APP_ID, app.getAppId());
         intent.putExtra(Game.EXTRA_APP_HDR, app.isHdrSupported());
         intent.putExtra(Game.EXTRA_APP_UUID, app.getAppUuid());

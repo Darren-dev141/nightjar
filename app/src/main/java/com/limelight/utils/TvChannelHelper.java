@@ -22,6 +22,7 @@ import com.limelight.LimeLog;
 import com.limelight.PosterContentProvider;
 import com.limelight.R;
 import com.limelight.computers.HostCapabilityCache;
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.PlaceholderArt;
 import com.limelight.nativeapi.ConsoleRepository;
@@ -236,7 +237,11 @@ public class TvChannelHelper {
      */
     public static String resolveShortcutArtKey(Context context, String computerUuid, NvApp app,
                                                int fallbackAppId, String incomingArtKey) {
-        String validIncoming = DiskAssetLoader.isValidCacheKey(incomingArtKey) ? incomingArtKey : null;
+        String chosen = context == null ? null : ChosenPictures.artKey(context, computerUuid, app);
+        if (ChosenPictures.isChosen(chosen)) return chosen;
+        // A shortcut keeps the key of a picture that was chosen when it was made, and not any more.
+        String validIncoming = DiskAssetLoader.isValidCacheKey(incomingArtKey) && !ChosenPictures.isChosen(incomingArtKey)
+                ? incomingArtKey : null;
         String appKey = app.getAssetCacheKey();
         if (context == null || computerUuid == null || computerUuid.isEmpty()) {
             return validIncoming != null ? validIncoming : appKey;
@@ -275,8 +280,12 @@ public class TvChannelHelper {
      */
     static String resolveChannelArtKey(Context context, String computerUuid, NvApp app,
                                        String launchArtKey, String existingPosterArtKey) {
-        String validLaunch = DiskAssetLoader.isValidCacheKey(launchArtKey) ? launchArtKey : null;
-        String validExisting = DiskAssetLoader.isValidCacheKey(existingPosterArtKey) ? existingPosterArtKey : null;
+        String chosen = ChosenPictures.artKey(context, computerUuid, app);
+        if (ChosenPictures.isChosen(chosen)) return chosen;
+        String validLaunch = DiskAssetLoader.isValidCacheKey(launchArtKey) && !ChosenPictures.isChosen(launchArtKey)
+                ? launchArtKey : null;
+        String validExisting = DiskAssetLoader.isValidCacheKey(existingPosterArtKey)
+                && !ChosenPictures.isChosen(existingPosterArtKey) ? existingPosterArtKey : null;
         String appKey = app.getAssetCacheKey();
         DiskAssetLoader disk = new DiskAssetLoader(context);
 
@@ -379,6 +388,24 @@ public class TvChannelHelper {
             return artKey;
         }
         return null;
+    }
+
+    /** Another picture shows for the game: its card, if it has one, follows now and not only when it is started again. */
+    public void pictureChanged(ComputerDetails computer, NvApp app) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isAndroidTV()) return;
+        Long channelId = getChannelId(computer.uuid);
+        ExistingProgram card = channelId == null ? null : getExistingProgram(channelId, app);
+        if (card == null) return;
+        String artKey = resolveChannelArtKey(context, computer.uuid, app, null, posterArtKeyFromUri(card.posterArtUri, computer.uuid));
+        ContentValues picture = new PreviewProgramBuilder()
+                .setPosterArtUri(posterUri(context, computer.uuid, artKey, app.getAppName()))
+                .setIntent(ServerHelper.createAppShortcutIntent(context, computer, app, artKey))
+                .toContentValues();
+        try {
+            context.getContentResolver().update(TvContract.buildPreviewProgramUri(card.id), picture, null, null);
+        } catch (RuntimeException e) {
+            LimeLog.warning("TV program update failed: " + e.getMessage());
+        }
     }
 
     void deleteChannel(ComputerDetails computer) {

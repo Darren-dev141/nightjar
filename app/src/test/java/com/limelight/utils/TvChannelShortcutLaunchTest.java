@@ -27,6 +27,7 @@ import com.limelight.ShortcutTrampoline;
 import com.limelight.computers.ComputerDatabaseManager;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.nativeapi.ConsoleRepository;
 import com.limelight.nativeapi.HiddenStore;
@@ -675,6 +676,36 @@ public class TvChannelShortcutLaunchTest {
         ContentValues card = singleProgram();
         assertEquals(PosterContentProvider.createBoxArtUri(PC_UUID, coverKey).toString(),
                 card.getAsString(TvContract.PreviewPrograms.COLUMN_POSTER_ART_URI));
+    }
+
+    @Test
+    public void aCardFollowsThePictureChosenForItsGameWithoutAnotherStart() throws Exception {
+        Activity hostActivity = Robolectric.buildActivity(Activity.class).setup().get();
+        ComputerDetails computer = onlineComputer();
+        NvApp game = new NvApp(APP_NAME, APP_ID, false);
+        writeRealCover(game.getAssetCacheKey(), 60, 90);
+        TvChannelHelper helper = new TvChannelHelper(hostActivity);
+        helper.createTvChannel(computer);
+        helper.pictureChanged(computer, game);
+        assertTrue("a game that was never started gets no card by it", tvProvider.programs.isEmpty());
+        helper.addGameToChannel(computer, game, null);
+        String before = singleProgram().getAsString(TvContract.PreviewPrograms.COLUMN_POSTER_ART_URI);
+        Integer weight = singleProgram().getAsInteger(TvContract.PreviewPrograms.COLUMN_WEIGHT);
+
+        assertTrue(ChosenPictures.choose(application, PC_UUID, game, null));
+        helper.pictureChanged(computer, game);
+        String chosen = ChosenPictures.artKey(application, PC_UUID, game);
+        String poster = singleProgram().getAsString(TvContract.PreviewPrograms.COLUMN_POSTER_ART_URI);
+        assertEquals(PosterContentProvider.createBoxArtUri(PC_UUID, chosen).toString(), poster);
+        assertEquals("the game's title, for the TV has no tile", PosterContentProvider.titlePosterFile(application, PC_UUID, chosen).length(),
+                openPosterSize(poster));
+        assertEquals(chosen, Intent.parseUri(singleProgram().getAsString(TvContract.PreviewPrograms.COLUMN_INTENT_URI),
+                Intent.URI_INTENT_SCHEME).getStringExtra(Game.EXTRA_APP_ART_KEY));
+        assertEquals("it was not played", weight, singleProgram().getAsInteger(TvContract.PreviewPrograms.COLUMN_WEIGHT));
+
+        assertTrue(ChosenPictures.automatic(application, PC_UUID, game));
+        helper.pictureChanged(computer, game);
+        assertEquals(before, singleProgram().getAsString(TvContract.PreviewPrograms.COLUMN_POSTER_ART_URI));
     }
 
     @Test

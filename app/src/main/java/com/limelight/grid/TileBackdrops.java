@@ -12,6 +12,7 @@ import android.widget.ImageView;
 import com.limelight.R;
 import com.limelight.grid.assets.ArtCache;
 import com.limelight.grid.assets.ArtMemory;
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.PlaceholderArt;
 import com.limelight.nvstream.http.NvApp;
@@ -70,13 +71,13 @@ final class TileBackdrops {
         CACHE.clear();
     }
 
-    static String key(String hostUuid, NvApp running) {
-        return running == null ? null : hostUuid + ":" + running.getAssetCacheKey();
+    static String key(Context context, String hostUuid, NvApp running) {
+        return running == null ? null : hostUuid + ":" + ChosenPictures.artKey(context, hostUuid, running);
     }
 
     /** Puts the running game's cover on {@code view}, or nothing while there is none, so what lies under it shows. */
     void show(ImageView view, String hostUuid, NvApp running, PcGridAdapter.RowState state) {
-        String key = state == PcGridAdapter.RowState.RUNNING ? key(hostUuid, running) : null;
+        String key = state == PcGridAdapter.RowState.RUNNING ? key(context, hostUuid, running) : null;
         Object shown = view.getTag(R.id.grid_backdrop);
         if (key == null) {
             cover(view, null, null);
@@ -103,7 +104,7 @@ final class TileBackdrops {
         final boolean wasRetry = retry;
         missing.remove(key);
         cover(view, key, null);
-        File file = new DiskAssetLoader(context).getFile(hostUuid, running.getAssetCacheKey());
+        File file = new DiskAssetLoader(context).getFile(hostUuid, ChosenPictures.artKey(context, hostUuid, running));
         executor.execute(() -> {
             Bitmap wide = decodeWide(hostUuid, running.getAssetCacheKey());
             boolean isPlaceholder = wide == null && file.isFile() && PlaceholderArt.matches(file);
@@ -129,7 +130,7 @@ final class TileBackdrops {
     /** True when a running game's missing cover is due for its delayed disk check. */
     boolean missed(String hostUuid, NvApp running) {
         long now = SystemClock.uptimeMillis();
-        return retryDue(key(hostUuid, running), now);
+        return retryDue(key(context, hostUuid, running), now);
     }
 
     private boolean retryDue(String key, long now) {

@@ -8,6 +8,7 @@ import com.limelight.nativeapi.ConsoleSnapshot;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -50,6 +51,8 @@ final class StagePicture {
     };
     private Subject now;
     private CoverLoaders boundWith;
+    /** The cover the stage was bound to; another one may be chosen while the game stays. */
+    private String boundKey;
     private boolean artwork = true;
     private boolean wideMayCome;
 
@@ -97,10 +100,12 @@ final class StagePicture {
         CoverLoaders loaders = covers.get();
         if (game == null) return;
         ComputerDetails pc = hosts.apply(game.hostUuid);
-        ComputerDetails host = game.appId == 0 ? null : CoverLoaders.coverHost(pc, game.source);
         NvApp app = CoverLoaders.appOf(game.title, game.appId, game.source);
-        if (boundWith != loaders || loaders == null) {
+        ComputerDetails host = game.appId == 0 || loaders == null ? null : loaders.coverHost(pc, app, game.source);
+        String artKey = loaders == null ? null : loaders.artKey(host, app);
+        if (boundWith != loaders || loaders == null || !Objects.equals(boundKey, artKey)) {
             boundWith = loaders;
+            boundKey = artKey;
             if (loaders == null || game.appId == 0) {
                 stage.coverImage().setImageDrawable(null);
                 stage.coverText().setText(game.title);
@@ -121,7 +126,7 @@ final class StagePicture {
             return;
         }
         Bitmap cover = loaders == null ? null : loaders.peek(host, app);
-        if (cover != null) stage.art().show(game.key + ":cover", null, cover, game.title, animate);
+        if (cover != null) stage.art().show(game.key + ":" + artKey + ":cover", null, cover, game.title, animate);
         else if (loaders == null || loaders.lacksArt(host, app)) stage.art().show("tile:" + game.title, null, null, game.title, animate);
         // Still loading: another game's picture does not stay behind this one's name.
         else stage.art().clear(animate);

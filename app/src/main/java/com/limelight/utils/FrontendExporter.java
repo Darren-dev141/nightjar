@@ -10,6 +10,7 @@ import android.provider.DocumentsContract.Document;
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
 import com.limelight.grid.assets.CachedAppAssetLoader;
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.NetworkAssetLoader;
 import com.limelight.nativeapi.HiddenStore;
@@ -99,7 +100,7 @@ public final class FrontendExporter {
             @Override
             public File cover(NvApp app) {
                 File cached = cachedCover(app);
-                if (cached.isFile()) return cached;
+                if (cached.isFile() || ChosenPictures.isChosen(artKey(app))) return cached;
                 CachedAppAssetLoader.LoaderTuple tuple = new CachedAppAssetLoader.LoaderTuple(computer, app);
                 try (InputStream in = networkLoader.getBitmapStream(tuple)) {
                     if (in != null) diskLoader.populateCacheWithStream(tuple, in);
@@ -112,9 +113,13 @@ public final class FrontendExporter {
         };
     }
 
+    /** The key of the cover the app shows here, which is the one its entry gets. */
+    public String artKey(NvApp app) {
+        return ChosenPictures.artKey(context, computer.uuid, app);
+    }
+
     private File cachedCover(NvApp app) {
-        return CacheHelper.openPath(false, context.getCacheDir(), "boxart",
-                computer.uuid, app.getAssetCacheKey() + ".png");
+        return new DiskAssetLoader(context).getFile(computer.uuid, artKey(app));
     }
 
     /** Returns the number of entries written. Either tree may be null except the ROMs one. */
@@ -201,10 +206,14 @@ public final class FrontendExporter {
 
             if (coversDir != null) {
                 String name = base + ".png";
-                String key = app.getAssetCacheKey();
+                String key = artKey(app);
                 CoverFile current = existingCovers.get(name);
                 String record = ownCovers.get(name);
-                if (current == null || (record != null && !key.equals(record.split("\t", -1)[0]))) {
+                if (record != null && ChosenPictures.isOwnTile(key)) {
+                    // Nightjar's tile was chosen over the cover written before. The other launcher has a tile of its own.
+                    delete(existingCovers.remove(name).uri);
+                    ownCovers.remove(name);
+                } else if (current == null || (record != null && !key.equals(record.split("\t", -1)[0]))) {
                     Uri cover = copyCover(app, coversDir, name, current == null ? null : current.uri);
                     if (cover != null) {
                         CoverFile copied = stat(cover);
@@ -405,7 +414,7 @@ public final class FrontendExporter {
     /** True when every game with an app id has a cached cover or placeholder on disk. */
     boolean hasAllCachedCovers(List<NvApp> apps) {
         for (NvApp app : apps) {
-            if (app.getAppId() > 0 && !cachedCover(app).isFile()) {
+            if (app.getAppId() > 0 && !cachedCover(app).isFile() && !ChosenPictures.isOwnTile(artKey(app))) {
                 return false;
             }
         }

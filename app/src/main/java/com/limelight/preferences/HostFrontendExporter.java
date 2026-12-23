@@ -271,7 +271,7 @@ final class HostFrontendExporter {
                     synchronized (FrontendSync.EXPORT_LOCK) {
                         Map<String, String> covers = store.covers(esdeTree);
                         count = exporter.export(apps, romsTree, esdeTree, covers);
-                        store.save(romsTree, esdeTree, FrontendSync.fingerprint(target.name, apps), covers);
+                        store.save(romsTree, esdeTree, FrontendSync.fingerprint(target.name, apps, exporter::artKey), covers);
                         if (!lasting) store.markFailed(romsTree, esdeTree);
                     }
                     succeeded = true;

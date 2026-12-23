@@ -36,6 +36,7 @@ public class NvApp {
     private boolean apolloApps = true;
     private boolean smallStreamInputOnly;
     private boolean micOnly;
+    private boolean automaticPicture;
     
     public NvApp() {}
     
@@ -221,6 +222,19 @@ public class NvApp {
         return artVersion;
     }
 
+    /** Shows what this app has without a choice, for the preview beside the choices. */
+    public void setAutomaticPicture() {
+        automaticPicture = true;
+    }
+
+    public boolean showsAutomaticPicture() {
+        return automaticPicture;
+    }
+
+    /**
+     * The key of the PC's own cover of this app. What a screen shows is
+     * {@link com.limelight.grid.assets.ChosenPictures#artKey}, which also knows what the person chose.
+     */
     public String getAssetCacheKey() {
         if (appUuid.isEmpty() && artVersion.isEmpty()) {
             return Integer.toString(appId);

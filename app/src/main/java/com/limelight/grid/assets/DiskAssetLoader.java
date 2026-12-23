@@ -46,15 +46,27 @@ public class DiskAssetLoader {
 
     private final boolean isLowRamDevice;
     private final File cacheDir;
+    /** Where the chosen pictures lie, or null without them. */
+    private final File filesDir;
 
     public DiskAssetLoader(Context context) {
-        this(context.getCacheDir(),
+        this(context.getCacheDir(), context.getFilesDir(),
                 ((ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE)).isLowRamDevice());
     }
 
     DiskAssetLoader(File cacheDir, boolean isLowRamDevice) {
+        this(cacheDir, null, isLowRamDevice);
+    }
+
+    private DiskAssetLoader(File cacheDir, File filesDir, boolean isLowRamDevice) {
         this.cacheDir = cacheDir;
+        this.filesDir = filesDir;
         this.isLowRamDevice = isLowRamDevice;
+    }
+
+    /** The key of the picture {@code app} shows ({@link ChosenPictures}). */
+    String artKey(String computerUuid, com.limelight.nvstream.http.NvApp app) {
+        return ChosenPictures.artKey(filesDir, computerUuid, app);
     }
 
     public boolean checkCacheExists(CachedAppAssetLoader.LoaderTuple tuple) {
@@ -218,7 +230,9 @@ public class DiskAssetLoader {
         return null;
     }
 
+    /** The file of a picture by its key, chosen or the PC's; whether it is there is another question. */
     public File getFile(String computerUuid, String cacheKey) {
+        if (filesDir != null && ChosenPictures.isChosen(cacheKey)) return ChosenPictures.file(filesDir, cacheKey);
         return CacheHelper.openPath(false, cacheDir, "boxart", computerUuid, cacheKey + ".png");
     }
 

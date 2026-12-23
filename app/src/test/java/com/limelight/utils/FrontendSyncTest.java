@@ -117,7 +117,7 @@ public class FrontendSyncTest {
         java.util.List<NvApp> apps = exporter.loadApps();
         java.util.Map<String, String> covers = store.covers(esdeTree);
         exporter.export(apps, romsTree, esdeTree, covers);
-        store.save(romsTree, esdeTree, FrontendSync.fingerprint(computer.name, apps), covers);
+        store.save(romsTree, esdeTree, FrontendSync.fingerprint(computer.name, apps, exporter::artKey), covers);
     }
 
     private String[] entries() {
@@ -255,13 +255,13 @@ public class FrontendSyncTest {
     public void fingerprintFollowsTheGamesNotTheirOrder() {
         NvApp game = new NvApp("Game", 1, false);
         NvApp racing = new NvApp("Racing", 2, false);
-        assertEquals(FrontendSync.fingerprint("PC", Arrays.asList(game, racing)),
-                FrontendSync.fingerprint("PC", Arrays.asList(racing, game)));
-        assertNotEquals(FrontendSync.fingerprint("PC", Arrays.asList(game, racing)),
-                FrontendSync.fingerprint("PC", Collections.singletonList(game)));
-        assertNotEquals(FrontendSync.fingerprint("PC", Collections.singletonList(game)),
-                FrontendSync.fingerprint("PC", Collections.singletonList(new NvApp("Game 2", 1, false))));
-        assertNotEquals(FrontendSync.fingerprint("PC", Collections.singletonList(game)),
-                FrontendSync.fingerprint("Other PC", Collections.singletonList(game)));
+        assertEquals(FrontendSync.fingerprint("PC", Arrays.asList(game, racing), NvApp::getAssetCacheKey),
+                FrontendSync.fingerprint("PC", Arrays.asList(racing, game), NvApp::getAssetCacheKey));
+        assertNotEquals(FrontendSync.fingerprint("PC", Arrays.asList(game, racing), NvApp::getAssetCacheKey),
+                FrontendSync.fingerprint("PC", Collections.singletonList(game), NvApp::getAssetCacheKey));
+        assertNotEquals(FrontendSync.fingerprint("PC", Collections.singletonList(game), NvApp::getAssetCacheKey),
+                FrontendSync.fingerprint("PC", Collections.singletonList(new NvApp("Game 2", 1, false)), NvApp::getAssetCacheKey));
+        assertNotEquals(FrontendSync.fingerprint("PC", Collections.singletonList(game), NvApp::getAssetCacheKey),
+                FrontendSync.fingerprint("Other PC", Collections.singletonList(game), NvApp::getAssetCacheKey));
     }
 }

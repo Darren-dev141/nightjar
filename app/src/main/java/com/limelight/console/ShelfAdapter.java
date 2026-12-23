@@ -20,6 +20,7 @@ import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 import com.limelight.nativeapi.GameUpdate;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.NvApp;
 import com.limelight.ui.ArtFit;
 import com.limelight.ui.FastTravel;
 import com.limelight.ui.GlassForm;
@@ -334,8 +335,8 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
                 imageText.setText(card.title);
                 imageText.setVisibility(View.VISIBLE);
             } else if (env.covers != null) {
-                env.covers.bind(CoverLoaders.coverHost(env.hosts.apply(card.hostUuid), card.source), CoverLoaders.appOf(card.title, card.appId, card.source), image,
-                        imageText);
+                NvApp app = CoverLoaders.appOf(card.title, card.appId, card.source);
+                env.covers.bind(env.covers.coverHost(env.hosts.apply(card.hostUuid), app, card.source), app, image, imageText);
             }
             String where = whereOf(context, card);
             title.setText(card.title);

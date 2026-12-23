@@ -11,7 +11,9 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.grid.assets.DiskAssetLoader;
+import com.limelight.nvstream.http.NvApp;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -87,6 +89,38 @@ public class PosterContentProviderTest {
         assertNotEquals(cached("41").length(), written);
         try (ParcelFileDescriptor poster = provider.openBoxArtFile(desktop, "r")) {
             assertEquals(written, poster.getStatSize());
+        }
+    }
+
+    // The poster lies in the cache, which Android may clear; the cover is what the person turned off.
+    @Test
+    public void nightjarsTileNeverTurnsBackIntoTheCoverItWasChosenOver() throws Exception {
+        android.content.Context context = RuntimeEnvironment.getApplication();
+        PosterContentProvider provider = Robolectric.buildContentProvider(PosterContentProvider.class).create().get();
+        NvApp game = new NvApp("Hades", 51, false);
+        Bitmap cover = Bitmap.createBitmap(60, 90, Bitmap.Config.ARGB_8888);
+        try (FileOutputStream out = new FileOutputStream(cached("51"))) {
+            cover.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+        assertTrue(ChosenPictures.choose(context, PC, game, null));
+        String tile = ChosenPictures.artKey(context, PC, game);
+        assertThrows(FileNotFoundException.class,
+                () -> provider.openBoxArtFile(PosterContentProvider.createBoxArtUri(PC, tile), "r"));
+        PosterContentProvider.writeTitlePoster(context, PC, tile, "Hades");
+        try (ParcelFileDescriptor poster = provider.openBoxArtFile(PosterContentProvider.createBoxArtUri(PC, tile), "r")) {
+            assertEquals(PosterContentProvider.titlePosterFile(context, PC, tile).length(), poster.getStatSize());
+        }
+
+        // A chosen picture is handed out itself; once it is gone, the game's own cover stands in.
+        assertTrue(ChosenPictures.choose(context, PC, game, Files.readAllBytes(new File("../protocol/client/tests/fixtures/desktop-placeholder.png").toPath())));
+        String chosen = ChosenPictures.artKey(context, PC, game);
+        File picture = new DiskAssetLoader(context).getFile(PC, chosen);
+        try (ParcelFileDescriptor poster = provider.openBoxArtFile(PosterContentProvider.createBoxArtUri(PC, chosen), "r")) {
+            assertEquals(picture.length(), poster.getStatSize());
+        }
+        assertTrue(ChosenPictures.automatic(context, PC, game));
+        try (ParcelFileDescriptor poster = provider.openBoxArtFile(PosterContentProvider.createBoxArtUri(PC, chosen), "r")) {
+            assertEquals(cached("51").length(), poster.getStatSize());
         }
     }
 

@@ -12,6 +12,7 @@ import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.DocumentsProvider;
 
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 
@@ -293,6 +294,34 @@ public class FrontendExporterTest {
         Files.writeString(cover.toPath(), "Custom cover");
         app.setArtVersion("3");
         cacheCover();
+        exporter.export(Collections.singletonList(app), romsTree, esdeTree, ownCovers);
+        assertEquals("Custom cover", Files.readString(cover.toPath()));
+    }
+
+    @Test
+    public void aChosenPictureIsTheExportedCoverAndNightjarsTileIsNone() throws Exception {
+        cacheCover();
+        java.util.Map<String, String> ownCovers = new java.util.HashMap<>();
+        exporter.export(Collections.singletonList(app), romsTree, esdeTree, ownCovers);
+        File cover = file("esde/downloaded_media/butterpollo/covers/Game.png");
+        assertArrayEquals(new byte[] {1, 2, 3}, Files.readAllBytes(cover.toPath()));
+
+        assertTrue(ChosenPictures.choose(context, computer.uuid, app, new byte[] {7, 8}));
+        exporter.export(Collections.singletonList(app), romsTree, esdeTree, ownCovers);
+        assertArrayEquals("not the PC's, which is still here", new byte[] {7, 8}, Files.readAllBytes(cover.toPath()));
+
+        assertTrue(ChosenPictures.choose(context, computer.uuid, app, null));
+        exporter.export(Collections.singletonList(app), romsTree, esdeTree, ownCovers);
+        assertFalse("the launcher shows its own tile", cover.exists());
+        assertTrue("there is nothing left to fetch", exporter.hasAllCachedCovers(Collections.singletonList(app)));
+
+        assertTrue(ChosenPictures.automatic(context, computer.uuid, app));
+        exporter.export(Collections.singletonList(app), romsTree, esdeTree, ownCovers);
+        assertArrayEquals(new byte[] {1, 2, 3}, Files.readAllBytes(cover.toPath()));
+
+        // A cover somebody put there stays, whatever is chosen here.
+        Files.writeString(cover.toPath(), "Custom cover");
+        assertTrue(ChosenPictures.choose(context, computer.uuid, app, null));
         exporter.export(Collections.singletonList(app), romsTree, esdeTree, ownCovers);
         assertEquals("Custom cover", Files.readString(cover.toPath()));
     }
