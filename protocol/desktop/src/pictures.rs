@@ -34,11 +34,15 @@ const MOST_MEMORY: u64 = 1 << 30;
 /// The small copies a dialog keeps so that scrolling back loads nothing again.
 const MOST_SMALL: usize = 32 << 20;
 
+/// A question for a picture of this device: its dialog's number, the game's copies, and the file as far as
+/// it is known.
+type Asked<F> = (u64, Vec<PcApp>, F);
+
 /// What the app has under way for "Choose picture".
 pub(crate) struct Choosing {
     http: Arc<dyn Http>,
-    /// The file dialog, the question it answers and the game's copies.
-    file: Option<(u64, Vec<PcApp>, sdl::FileChoice)>,
+    /// The file dialog and the question it answers.
+    file: Option<Asked<sdl::FileChoice>>,
     loading: Option<Loading>,
 }
 
@@ -71,7 +75,7 @@ impl Choosing {
     }
 
     /// The file dialog's answer and the question it belongs to. One that ends without a word chose nothing.
-    fn file_answer(&mut self) -> Option<(u64, Vec<PcApp>, Result<Option<PathBuf>, String>)> {
+    fn file_answer(&mut self) -> Option<Asked<Result<Option<PathBuf>, String>>> {
         let (.., file) = self.file.as_ref()?;
         let answer = match file.try_recv() {
             Err(TryRecvError::Empty) => return None,
