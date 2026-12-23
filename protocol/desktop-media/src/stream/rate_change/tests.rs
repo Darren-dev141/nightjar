@@ -577,6 +577,31 @@ fn a_result_that_comes_after_a_later_requests_keeps_that_ones_bitrate() {
     );
 }
 
+/// A frame rate's answer waits for the switch and names the bitrate from before it: one the Stream
+/// Doctor set meanwhile stays. Later answers, and those to a bitrate set by hand, count.
+#[test]
+fn a_frame_rates_late_answer_leaves_the_bitrate_set_meanwhile() {
+    let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
+    let (kept, applied) = (Outcome::UNCHANGED, Outcome::APPLIED);
+    rates.menu_fps = 120.0;
+    let rate = rates.menu_request(0).unwrap();
+    rates.bitrate_set(15_000, 100);
+    let late = rates.result(&result(&rate, 20_000, 120_000, kept, applied), 900);
+    assert_eq!((late.bitrate_kbps, late.fps_millihz), (None, Some(120_000)));
+    assert!(rates.menu_request(910).is_err(), "the menu shows both");
+
+    rates.menu_fps = 60.0;
+    let rate = rates.menu_request(1_000).unwrap();
+    let later = rates.result(&result(&rate, 14_999, 60_000, kept, applied), 1_900);
+    assert_eq!(later.bitrate_kbps, Some(14_999));
+
+    rates.menu_kbps = 30_000;
+    let own = rates.menu_request(2_000).unwrap();
+    rates.bitrate_set(12_000, 2_010);
+    let own = rates.result(&result(&own, 30_000, 60_000, applied, kept), 2_020);
+    assert_eq!(own.bitrate_kbps, Some(30_000));
+}
+
 #[test]
 fn never_keep_my_bitrate_sends_the_streams_bitrate_once_and_only_when_chosen() {
     let mut plain = RateChange::new(25_000, 60_000, false, 0, 0);

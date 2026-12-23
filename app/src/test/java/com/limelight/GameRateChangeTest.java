@@ -369,6 +369,24 @@ public class GameRateChangeTest {
                 (int) ReflectionHelpers.getField(h.game, "currentBitrate"));
     }
 
+    /** The host answers a frame rate once its switch ran, with the bitrate from before it. */
+    @Test
+    public void aFrameRatesLateAnswerLeavesTheStreamDoctorsBitrate() {
+        h.startStream(h.recording());
+        AlertDialog dialog = h.openDialog();
+        Harness.fields(dialog).get(1).setText("120");
+        Harness.send(dialog);
+        GameStreamDoctor doctor = ReflectionHelpers.getField(h.game.menuActions, "doctor");
+        doctor.hostBitrateApplied(35_000);
+        h.game.rateChange(new RateChangeResult(h.sent.get(0)[0], 50_000, 120_000, STATUS_UNCHANGED, REASON_NONE,
+                STATUS_APPLIED, REASON_NONE));
+        ShadowLooper.idleMainLooper();
+        assertEquals(35_000, (int) ReflectionHelpers.getField(h.game, "currentBitrate"));
+        assertEquals("nor does a reconnect ask for the old one", 0,
+                (int) ReflectionHelpers.getField(h.game, "sessionManualBitrate"));
+        assertEquals("the frame rate counts", 120, (int) ReflectionHelpers.getField(h.game, "streamFps"));
+    }
+
     @Test
     public void aChangeTheHostNeverAnswersIsGivenUpOnLoudly() {
         h.startStream(h.recording());

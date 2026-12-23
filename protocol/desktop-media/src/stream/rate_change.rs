@@ -84,6 +84,8 @@ pub struct RateChange {
     pending: Vec<(u32, Origin, u64, u32)>,
     /// The serial of the newest request whose result set the bitrate; 0 for none yet.
     bitrate_serial: u32,
+    /// The next request's serial when the bitrate was last set another way ([`Self::bitrate_set`]).
+    set_before: u32,
     hint: Option<client_hint::Bitrate>,
     last_tick_ms: Option<u64>,
     /// "Never: keep my bitrate" is chosen and the takeover has not been sent yet.
@@ -135,6 +137,7 @@ impl RateChange {
             next_serial: 1,
             pending: Vec::new(),
             bitrate_serial: 0,
+            set_before: 0,
             hint: hint.then(|| client_hint::Bitrate::new(bitrate_kbps, limit_kbps, now_ms)),
             last_tick_ms: None,
             keep_pending: false,
@@ -517,6 +520,14 @@ impl RateChange {
         Some(self.pending.remove(at).1)
     }
 
+    /// Whether the bitrate was set another way since the menu's request that `result` answers. One
+    /// for a frame rate alone is answered once the switch ran, with the bitrate from before it.
+    fn overtaken(&self, origin: Origin, result: &RateChangeResult) -> bool {
+        origin == Origin::Menu
+            && !matches!(result.bitrate.status, Status::Applied | Status::Clamped)
+            && (self.set_before.wrapping_sub(result.serial) as i32) > 0
+    }
+
     /// The host's answer to one request.
     pub fn result(&mut self, result: &RateChangeResult, now_ms: u64) -> Answer {
         let Some(origin) = self.take(result.serial) else {
@@ -548,7 +559,8 @@ impl RateChange {
         // The host answers a request with a rate once its switch ran, with the bitrate it set
         // then, so a bitrate-only request sent after it is answered first: an older result keeps
         // the newer bitrate.
-        if result.bitrate_kbps > 0 && self.newest(result.serial) {
+        if result.bitrate_kbps > 0 && self.newest(result.serial) && !self.overtaken(origin, result)
+        {
             self.bitrate_serial = result.serial;
             self.bitrate_kbps = result.bitrate_kbps;
             let (serial, asked_kbps, _) = self.asked;
@@ -659,6 +671,7 @@ impl RateChange {
     /// The bitrate changed another way (by hand over HTTP): the controller's range follows, and the
     /// slider unless the PC still owes the menu an answer.
     pub fn bitrate_set(&mut self, kbps: u32, now_ms: u64) {
+        self.set_before = self.next_serial;
         self.bitrate_kbps = kbps;
         if self.unanswered_kbps().is_none() {
             self.menu_kbps = kbps;

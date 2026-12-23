@@ -112,6 +112,8 @@ final class StreamRateChanges {
     private long lastOrder;
     // The order of the newest request whose answer set the bitrate; 0 for none yet.
     private long bitrateOrder;
+    // The order of the newest request sent when the bitrate was last set another way (bitrateSet).
+    private long setAfterOrder;
     private int manualOutstanding;
     private int automaticSerial;
     private ClientHintBitrateController automatic;
@@ -215,10 +217,17 @@ final class StreamRateChanges {
         return true;
     }
 
+    // The Stream Doctor's bitrate, which the PC set without a request of this class.
+    void bitrateSet() {
+        setAfterOrder = lastOrder;
+    }
+
     Outcome onResult(RateChangeResult result, long nowMs) {
         Request request = outstanding.remove(result.serial);
         if (request == null) return new Outcome(Answer.UNKNOWN, false);
-        boolean takesBitrate = result.bitrateKbps > 0 && request.order > bitrateOrder;
+        // A frame rate alone is answered once the switch ran, with the bitrate from before it: one set since stays.
+        boolean overtaken = request.manual && !result.bitrateChanged() && request.order <= setAfterOrder;
+        boolean takesBitrate = result.bitrateKbps > 0 && request.order > bitrateOrder && !overtaken;
         if (takesBitrate) bitrateOrder = request.order;
         if (request.query) return new Outcome(Answer.QUERY, takesBitrate);
         if (request.takeover) return new Outcome(Answer.TAKEOVER, takesBitrate);

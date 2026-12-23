@@ -253,6 +253,12 @@ final class GameAdaptation {
         }
     }
 
+    /** The PC runs at the Stream Doctor's {@code kbps}: a late answer to an earlier request doesn't change what is shown. */
+    void doctorsBitrate(int kbps) {
+        game.currentBitrate = kbps;
+        if (game.rateChanges != null) game.rateChanges.bitrateSet();
+    }
+
     void applyHealthBitrate(boolean undo) {
         if (!game.foreground || !game.connected || game.hostActionInProgress || !supportsAdaptiveBitrate() ||
                 !Game.healthTrialAllowed(isAdaptiveBitrateEnabled(), isRateChangeBitrateOn(), game.adaptiveQuality != null)) return;
@@ -271,7 +277,7 @@ final class GameAdaptation {
                 if ((undo && previous != expectedTrial) || (!undo && previous <= 500)) {
                     game.runOnUiThread(() -> {
                         if (!game.connected || game.conn != connection || game.isFinishing() || isAdaptiveBitrateEnabled() || game.adaptiveQuality != null) return;
-                        game.currentBitrate = previous;
+                        doctorsBitrate(previous);
                         game.healthOriginalBitrate = game.healthTrialBitrate = 0;
                         if (game.foreground && generation == game.foregroundGeneration) {
                             game.messages.alert(undo ? R.string.health_trial_replaced : R.string.health_bitrate_minimum, Toast.LENGTH_LONG);
@@ -286,7 +292,7 @@ final class GameAdaptation {
                     if (!game.connected || game.conn != connection || game.isFinishing()) return;
                     clientTookBitrate = true;
                     if (isAdaptiveBitrateEnabled() || game.adaptiveQuality != null) return;
-                    game.currentBitrate = applied;
+                    doctorsBitrate(applied);
                     game.healthOriginalBitrate = undo ? 0 : previous;
                     game.healthTrialBitrate = undo ? 0 : applied;
                     if (game.foreground && generation == game.foregroundGeneration) {

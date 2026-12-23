@@ -5,6 +5,7 @@ import android.app.Application;
 import com.limelight.nvstream.AdaptiveBitrateController;
 import com.limelight.nvstream.AdaptiveQualityController;
 import com.limelight.nvstream.NvConnection;
+import com.limelight.nvstream.RateChangeResult;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
@@ -18,6 +19,7 @@ import org.robolectric.util.ReflectionHelpers;
 
 import java.io.IOException;
 
+import static com.limelight.nvstream.RateChangeResult.*;
 import static org.junit.Assert.*;
 
 @RunWith(org.robolectric.RobolectricTestRunner.class)
@@ -40,6 +42,20 @@ public class GameHealthTest {
         assertEquals(38988, connection.lastWrite);
         assertEquals(38988, (int) ReflectionHelpers.getField(game, "currentBitrate"));
         assertNoTrial(game);
+    }
+
+    /** The answer to a frame rate asked for before the trial names the bitrate from before it. */
+    @Test public void aFrameRatesLateAnswerLeavesTheTrialsBitrate() throws Exception {
+        Game game = game(new FakeConnection(38988));
+        int[] asked = new int[1];
+        game.rateChanges = new StreamRateChanges((serial, kbps, mhz) -> {
+            asked[0] = serial;
+            return true;
+        });
+        assertTrue(game.rateChanges.sendManual(0, 120_000, 0));
+        apply(game, false);
+        assertFalse(game.rateChanges.onResult(new RateChangeResult(asked[0], 38988, 120_000, STATUS_UNCHANGED, REASON_NONE,
+                STATUS_APPLIED, REASON_NONE), 900).takesBitrate);
     }
 
     @Test public void undoPreservesAnInterveningHostChangeEvenWhenLocalDisplayStillShowsTheTrial() throws Exception {

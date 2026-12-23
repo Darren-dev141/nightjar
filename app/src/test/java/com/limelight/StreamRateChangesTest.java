@@ -275,6 +275,24 @@ public class StreamRateChangesTest {
     }
 
     @Test
+    public void aFrameRatesLateAnswerLeavesTheBitrateSetMeanwhile() {
+        assertTrue(changes.sendManual(0, 120_000, 0));
+        changes.bitrateSet();
+        StreamRateChanges.Outcome late = changes.onResult(new RateChangeResult(sent.get(0)[0], 20_000, 120_000,
+                STATUS_UNCHANGED, REASON_NONE, STATUS_APPLIED, REASON_NONE), 900);
+        assertEquals("still said, as the menu asked", StreamRateChanges.Answer.MANUAL, late.answer);
+        assertFalse("its bitrate is from before the switch", late.takesBitrate);
+
+        // One asked for afterwards counts, and so does the player's own bitrate that was on its way.
+        assertTrue(changes.sendManual(0, 60_000, 1000));
+        assertTrue(changes.onResult(new RateChangeResult(sent.get(1)[0], 14_999, 60_000,
+                STATUS_UNCHANGED, REASON_NONE, STATUS_APPLIED, REASON_NONE), 1900).takesBitrate);
+        assertTrue(changes.sendManual(30_000, 0, 2000));
+        changes.bitrateSet();
+        assertTrue(changes.onResult(bitrate(sent.get(2)[0], 30_000, STATUS_APPLIED, REASON_NONE), 2020).takesBitrate);
+    }
+
+    @Test
     public void aMenuRequestTheHostNeverAnswersIsGivenUpOnLoudly() {
         assertEquals(0, changes.nextExpiryMs());
         assertTrue(changes.sendManual(30_000, 0, 1000));
