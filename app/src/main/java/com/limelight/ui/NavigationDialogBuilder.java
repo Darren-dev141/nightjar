@@ -58,6 +58,11 @@ public final class NavigationDialogBuilder extends MaterialAlertDialogBuilder {
         ListView list = dialog.getListView();
         if (list != null) {
             list.setSelector(R.drawable.dialog_row_focus);
+            // The ring stands around a row: the first and the last one's was cut off at the list's edge (nightjar#445).
+            int ring = PageMetrics.ringReach(getContext());
+            list.setPadding(list.getPaddingLeft(), Math.max(list.getPaddingTop(), ring),
+                    list.getPaddingRight(), Math.max(list.getPaddingBottom(), ring));
+            list.setClipToPadding(false);
             if (list.getParent() instanceof ViewGroup) {
                 ViewGroup contentPanel = (ViewGroup) list.getParent();
                 contentPanel.setClipChildren(true);

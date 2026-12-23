@@ -267,6 +267,43 @@ public class NavigationDialogBuilderTest {
      * Nightjar #211: a long single-choice picker (like Resolution) with three pill buttons stacks its bar vertically;
      * buttonPanel must clip its scroller and raise its minimumHeight so stacked buttons never collide with the list rows.
      */
+    /** nightjar#445: the ring around a choice's first entry had no top edge, and the last one's no bottom edge. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void aListsFirstAndLastRowHaveRoomForTheirWholeRing() {
+        ActivityController<UiNavigationTest.Screen> activity = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup();
+        try {
+            for (int entries : new int[] {3, 40}) {
+                String[] labels = new String[entries];
+                java.util.Arrays.setAll(labels, i -> "Entry " + i);
+                AlertDialog dialog = new NavigationDialogBuilder(activity.get()).setTitle("Audio channels")
+                        .setSingleChoiceItems(labels, 0, null).setNegativeButton(android.R.string.cancel, null).show();
+                android.widget.ListView list = dialog.getListView();
+                int ring = PageMetrics.ringReach(dialog.getContext());
+                assertTrue(ring > 0);
+                for (int row : new int[] {0, entries - 1}) {
+                    list.setSelection(row);
+                    layOut(dialog);
+                    android.view.View shown = list.getChildAt(row - list.getFirstVisiblePosition());
+                    assertTrue(entries + " entries, above row " + row + ": " + shown.getTop(), shown.getTop() >= ring);
+                    assertTrue(entries + " entries, below row " + row + ": " + shown.getBottom() + " of " + list.getHeight(),
+                            shown.getBottom() + ring <= list.getHeight());
+                }
+                assertFalse("the ring is drawn into that room", list.getClipToPadding());
+                dialog.dismiss();
+            }
+        } finally { activity.destroy(); }
+    }
+
+    private static void layOut(AlertDialog dialog) {
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        android.view.View root = dialog.getWindow().getDecorView();
+        root.measure(android.view.View.MeasureSpec.makeMeasureSpec(960, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(900, android.view.View.MeasureSpec.AT_MOST));
+        root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
+
     @Test public void stackedButtonsInListDialogNeverOverlapTheListOrClipOffThePanel() {
         ActivityController<UiNavigationTest.Screen> activity = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup();
         String[] choices = {"Match Display", "360p", "480p", "720p", "1080p", "1440p", "4K", "1600p", "2560x1080", "3440x1440"};
