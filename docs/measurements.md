@@ -137,9 +137,10 @@ about one frame in 50 came too late there, so the reserve stayed for all of them
 three rows cost 2.5 to 3.1 ms, one pair of five 0.1 ms more than the 3 ms set as the limit before the
 runs. The half millisecond alone took the first row's game from 19 and 21 repeats a minute to 9 and 7.
 
-On a screen of 120 Hz or more both modes do all of this, on a slower one only **Smoothest video** keeps
-the reserve. It was measured there in the same way, on the same handheld at 60 Hz with a game at the
-stream's rate of 60 fps and the even connection, the first two rows without a PC:
+On a screen of 120 Hz or more both modes do all of this, on a slower one **Smoothest video** too and
+**Balanced** within a limit. **Smoothest video** was measured there in the same way, on the same
+handheld at 60 Hz with a game at the stream's rate of 60 fps and the even connection, the first two rows
+without a PC:
 
 | **Smoothest video** at 60 Hz, frames ready | Shown twice a minute, 8.1.0 | Now | Decoder to screen, 8.1.0 | Now |
 | --- | --- | --- | --- | --- |
@@ -158,12 +159,17 @@ is for. The last two rows were measured without the half millisecond. The last o
 8.1.0 so many frames were late there that the reserve was mostly in use as well. With fewer late ones it
 costs up to one refresh, 16.7 ms at 60 Hz.
 
-On a slower screen **Balanced** still gives the reserve back after 0.3 seconds, because a refresh of it
-costs more there. It doesn't count the half millisecond there either: at the stream's rate that took 133
-and 101 repeats a minute to 40 and 36 for 2 ms more, over the limit of 1 ms set for it before the run.
-Asking the PC 2 ms earlier helps it all the same, in games faster than the stream. The same handheld at
-60 Hz, 42 s per run; the first two pairs of runs in the first row had a PC, in all others the app played
-the frames from a file:
+A refresh of reserve costs more on a slower screen. There **Balanced** keeps it while frames need it
+until it has added 2 ms to each frame on average, 10 seconds of it ahead, and then gives it back after
+0.3 seconds until half of that is made up for. In one whole pass through the refresh at 60 Hz, two
+minutes with a game at the stream's rate, 29 frames a minute were shown twice without the reserve and 6
+with it, for 0.9 ms more. Frames that keep arriving just before the latest moment use the limit up: by a
+model of the rule, at 1.5 ms before it, still 269 a minute are shown twice instead of 319, for 2 ms
+more. **Balanced** doesn't count the half millisecond there: at the stream's rate, without the reserve,
+that took 133 and 101 repeats a minute to 40 and 36 for 2 ms more, over the limit of 1 ms set for it
+before the run. Asking the PC 2 ms earlier helps it all the same, in games faster than the stream. The
+same handheld at 60 Hz, 42 s per run; the first two pairs of runs in the first row had a PC, in all
+others the app played the frames from a file. They were measured without the reserve:
 
 | **Balanced** at 60 Hz: game, connection | Shown twice a minute, 8.1.0 | Now | Decoder to screen, 8.1.0 | Now |
 | --- | --- | --- | --- | --- |

@@ -70,6 +70,11 @@ final class RefreshSlots implements AutoCloseable {
         }
     }
 
+    /** Whether the reserve may still stay while outputs need it, without more delay on average than a slower screen allows. */
+    boolean affordsReserve() {
+        return NightjarPolicyJni.refreshSlotsOp(7, handle, 0, 0) != 0;
+    }
+
     boolean earliestClaimed(long releaseNs, long vsyncNs, long intervalNs, long leadNs) {
         return NightjarPolicyJni.refreshSlotsEarliestClaimed(handle, releaseNs, vsyncNs, intervalNs, leadNs);
     }

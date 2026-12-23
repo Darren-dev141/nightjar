@@ -239,6 +239,11 @@ pub struct RefreshSlots {
     interval_ns: i64,
     /// Since when no picture has needed the reserve; `None` without one.
     unused_since_ns: Option<i64>,
+    /// Since when it stands; only with one.
+    held_since_ns: i64,
+    /// The delay it added beyond [`Self::SUSTAINED_HOLD_NS`], less what each picture may cost.
+    extra_ns: i64,
+    dear: bool,
     /// The first refresh each of the last two pictures could make.
     earliest_ns: [i64; 2],
     /// When the last two pictures came that used the reserve, or would have.
@@ -272,6 +277,14 @@ impl RefreshSlots {
     /// up, so a connection that is as often early as late repeated a picture soon after.
     /// The third picture that could make the same refresh is a burst and catches up as ever.
     pub const EARLY_NS: i64 = 3_000_000;
+    /// What a reserve that stays while pictures need it may add to a picture's delay on average where
+    /// the caller asks [`Self::affords_reserve`]. Below 120 Hz a game that keeps coming just before the
+    /// latch would otherwise wait up to 11 ms more for all of its pictures.
+    pub const EXTRA_PER_PICTURE_NS: i64 = 2_000_000;
+    /// How far that may run ahead, summed over the pictures: 11 seconds in reserve at 60 Hz. A game
+    /// that drifts past the latch has mostly passed it by then, and two minutes cost about 3 ms a
+    /// picture at most.
+    pub const MOST_EXTRA_NS: i64 = 10_000_000_000;
     /// A longer wait for the next picture is a pause of the stream and no late picture.
     const PAUSE_NS: i64 = 100_000_000;
 
@@ -285,7 +298,9 @@ impl RefreshSlots {
         (Self::NEEDED_WITHIN_NS * REFRESH_120_HZ_NS / iv).min(Self::NEEDED_WITHIN_NS)
     }
 
-    /// Forgets the grid on a new mode or stream; keeps the counts of the whole stream.
+    /// Forgets the grid on a new mode or after a picture dropped for the display's queue. Keeps the
+    /// counts of the whole stream and what the reserve has cost: each reset would allow it another
+    /// [`Self::MOST_EXTRA_NS`] otherwise.
     pub fn reset(&mut self) {
         self.last_vsync_ns = 0;
         self.interval_ns = 0;
@@ -325,8 +340,7 @@ impl RefreshSlots {
     /// it has. Where that is two refreshes past the first it could make, it replaces the picture
     /// before it instead: pictures that come all at once after a stall catch up that way.
     /// `keep_needed`: pictures are released as they come, by a mode that puts even motion first, so
-    /// the reserve stays while they need it (the Android app asks for it with Smoothest, and with
-    /// Balanced from 120 Hz on). Without it the reserve goes by the clock.
+    /// the reserve stays while they need it. Without it the reserve goes by the clock.
     pub fn plan(
         &mut self,
         release: i64,
@@ -358,6 +372,7 @@ impl RefreshSlots {
             i128::from(vsync) - refreshes * i128::from(iv) - i128::from(lead) - i128::from(release)
         };
         let waits = keep_needed && !burst && ahead(2) < i128::from(Self::EARLY_NS);
+        self.count_extra(earliest, iv, hold_ns > 0);
         if hold_ns / iv >= 2 && !waits {
             let hold_ns = claimed.saturating_sub(earliest).max(0);
             self.unused_since_ns = Some(self.unused_since_ns.unwrap_or(earliest));
@@ -394,6 +409,31 @@ impl RefreshSlots {
             shared: false,
             hold_ns,
         }
+    }
+
+    /// Books the refresh of delay of a picture that is held longer than by the clock. Never more than
+    /// [`Self::MOST_EXTRA_NS`], also where nobody asks for the limit: the next slower mode then has
+    /// made up for it within a minute.
+    fn count_extra(&mut self, earliest: i64, iv: i64, held: bool) {
+        self.extra_ns = (self.extra_ns - Self::EXTRA_PER_PICTURE_NS).max(0);
+        if held {
+            let since = self
+                .unused_since_ns
+                .map_or(earliest, |_| self.held_since_ns);
+            self.held_since_ns = since.min(earliest);
+            if earliest - self.held_since_ns >= Self::SUSTAINED_HOLD_NS {
+                self.extra_ns = (self.extra_ns + iv).min(Self::MOST_EXTRA_NS);
+            }
+        }
+        self.dear = self.extra_ns >= Self::MOST_EXTRA_NS
+            || self.dear && self.extra_ns > Self::MOST_EXTRA_NS / 2;
+    }
+
+    /// Whether the reserve may stay while pictures need it without adding more than
+    /// [`Self::EXTRA_PER_PICTURE_NS`] in the long run. Once that is used up it goes by the clock
+    /// until half of it is back.
+    pub fn affords_reserve(&self) -> bool {
+        !self.dear
     }
 
     /// The picture takes the refresh of the one before it, which nobody sees.
@@ -1081,6 +1121,106 @@ mod tests {
                 (2, if kept { 1 } else { 2 }),
                 "{ahead_us} us ahead at {hz} Hz"
             );
+        }
+    }
+
+    /// A game at the stream's own speed at 60 Hz, `ahead` before the latch and moving by `ppm`, every
+    /// 40th picture 2 ms later than the others. `keep` decides for each picture as the app does, and
+    /// may reset the slots before it. Returns the slots, the delay the reserve added in all and the
+    /// pictures planned.
+    fn own_speed(
+        secs: i64,
+        ahead: i64,
+        ppm: i64,
+        keep: impl Fn(&mut RefreshSlots, i64) -> bool,
+    ) -> (RefreshSlots, i64, Vec<i64>) {
+        let (iv, lead) = (16_666_667_i64, 15_700_000_i64);
+        let (mut slots, mut held, mut planned) = (RefreshSlots::new(), 0, Vec::new());
+        for i in 0..secs * 60 {
+            let late = if i % 40 == 20 { 2_000_000 } else { 0 };
+            let ready =
+                1_000_000_000 + (i + 10) * iv - lead - ahead + late + i * iv / 1_000_000 * ppm;
+            let vsync = 1_000_000_000 + (ready - 1_000_000_000).div_euclid(iv) * iv;
+            let keeps = keep(&mut slots, i);
+            let slot = slots.plan(ready, vsync, iv, lead, keeps);
+            held += slot.hold_ns;
+            planned.push(slot.vsync_ns);
+        }
+        (slots, held, planned)
+    }
+
+    /// What the reserve with its limit adds to each of ten minutes of pictures, in microseconds, 1 ms
+    /// ahead of the latch where a late one comes every 0.7 s; how often the limit changed its mind,
+    /// and the slots. Both ways have their slots reset every `reset` pictures.
+    fn limited(reset: i64) -> (i64, i32, RefreshSlots) {
+        let resets = |slots: &mut RefreshSlots, i: i64| {
+            if i % reset == reset - 1 {
+                slots.reset();
+            }
+        };
+        let (_, by_clock, _) = own_speed(600, 1_000_000, 0, |slots, i| {
+            resets(slots, i);
+            false
+        });
+        let (before, changes) = (std::cell::Cell::new(true), std::cell::Cell::new(0));
+        let (slots, held, _) = own_speed(600, 1_000_000, 0, |slots, i| {
+            resets(slots, i);
+            let affords = slots.affords_reserve();
+            changes.set(changes.get() + i32::from(before.replace(affords) != affords));
+            affords
+        });
+        ((held - by_clock) / 36_000 / 1_000, changes.get(), slots)
+    }
+
+    #[test]
+    fn a_reserve_with_a_limit_adds_no_more_than_that_to_a_picture_however_long_it_is_needed() {
+        let (clock, by_clock, _) = own_speed(600, 1_000_000, 0, |_, _| false);
+        let (free, held, _) = own_speed(600, 1_000_000, 0, |_, _| true);
+        assert_eq!((clock.repeated(), free.repeated()), (900, 2));
+        assert!(held - by_clock > 8_000_000 * 36_000);
+        let (extra_us, changes, slots) = limited(i64::MAX);
+        assert!((1_700..2_280).contains(&extra_us), "{extra_us} us");
+        assert!((600..800).contains(&slots.repeated()), "{slots:?}");
+        // It stays by the clock until half is made up for, no to and fro at the limit.
+        assert!((10..=25).contains(&changes), "{changes} changes");
+    }
+
+    #[test]
+    fn a_reset_allows_the_reserve_no_more_delay() {
+        // The app resets the slots after a picture it drops for the display's queue.
+        let (extra_us, _, _) = limited(20 * 60);
+        assert!((1_500..2_280).contains(&extra_us), "{extra_us} us");
+    }
+
+    #[test]
+    fn a_slower_mode_has_made_up_for_the_reserve_of_a_faster_one_within_a_minute() {
+        // Ten minutes without the limit, as on a 120 Hz screen, then calm pictures at 90 Hz.
+        let (mut slots, _, _) = own_speed(600, 1_000_000, 0, |_, _| true);
+        assert!(!slots.affords_reserve());
+        let (iv, lead) = (11_111_111_i64, 10_000_000_i64);
+        let calm = (1..10_000).find(|i| {
+            let vsync = 2_000_000_000_000 + i * iv;
+            slots.plan(vsync - 8_000_000, vsync, iv, lead, false);
+            slots.affords_reserve()
+        });
+        // The last late picture of the ten minutes was 19 pictures before their end, and a held one
+        // counts from 0.3 seconds on: a little of the 10 seconds was paid back by then.
+        assert!(
+            calm.is_some_and(|n| (2_450..=2_500).contains(&n)),
+            "{calm:?}"
+        );
+    }
+
+    #[test]
+    fn a_game_that_drifts_past_the_latch_has_its_reserve_all_the_way() {
+        // From 4 ms ahead of the latch to 4 ms behind it, or the other way round.
+        for (secs, ppm) in [(80, 100_i64), (80, -100), (16, 500)] {
+            let ahead = 4_000_000 * ppm.signum();
+            let (_, held, planned) = own_speed(secs, ahead, ppm, |_, _| true);
+            let (_, limited, same) =
+                own_speed(secs, ahead, ppm, |slots, _| slots.affords_reserve());
+            assert!(held > 0);
+            assert_eq!((limited, same), (held, planned), "{ppm} ppm");
         }
     }
 

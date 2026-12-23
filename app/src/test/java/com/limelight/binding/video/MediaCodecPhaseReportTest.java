@@ -576,13 +576,15 @@ public class MediaCodecPhaseReportTest {
     }
 
     /**
-     * The reserve stays while outputs need it in Smoothest on every screen and in Balanced from 120 Hz on. On a slower
-     * one Balanced hands every output over with the very time the rule by the clock gives it. The PC is told
-     * the earlier deadline on all of them. The screen's own mode decides, also when it changes under a running stream.
+     * The reserve stays while outputs need it: without a limit in Smoothest on every screen and in Balanced from 120 Hz
+     * on. On a slower one Balanced has used up what it may add after about 17 seconds here and goes by the clock until
+     * half of that is made up for. What the reserve cost on a faster screen counts too: from 120 to 90 Hz under a running
+     * stream, Balanced goes by the clock for about 2,500 outputs first. The PC is told the earlier deadline on all of them.
      */
-    @Test public void smoothestKeepsTheReserveOnEveryScreenAndBalancedOnlyFrom120HzOn() throws Exception {
+    @Test public void onlyBalancedBelow120HzLimitsTheDelayOfTheReserveItKeeps() throws Exception {
         for (int pacing : new int[] {PreferenceConfiguration.FRAME_PACING_BALANCED, PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS}) {
-            try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create();
+                 RefreshSlots expected = new RefreshSlots()) {
                 MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);
                 renderer.prefs.framePacing = pacing;
                 renderer.prefs.fractionalVsync = false;
@@ -591,34 +593,42 @@ public class MediaCodecPhaseReportTest {
                 renderer.videoDecoder = MediaCodec.createDecoderByType("video/avc");
                 int index = 0;
                 long tick = VSYNC_NS;
-                for (float hz : new float[] {120f, 90f, 119.88f, 60f, 120.00001f}) {
+                for (float hz : new float[] {60f, 120f, 90f, 119.88f, 120.00001f}) {
                     String what = "pacing " + pacing + " at " + hz + " Hz, output ";
-                    boolean keeps = pacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS || hz > 119;
+                    boolean limited = pacing == PreferenceConfiguration.FRAME_PACING_BALANCED && hz < 119;
+                    int outputs = hz <= 90 || hz == 120f ? 3_000 : 640, reserved = 0;
+                    List<Integer> changes = new ArrayList<>();
                     showAt(renderer, hz);
-                    long period = renderer.vsyncIntervalNs, before = renderer.refreshSlots.givenBack();
+                    long period = renderer.vsyncIntervalNs;
                     assertEquals(1e9 / hz, period, 1);
                     SlackBridge.slacks.clear();
                     try (RefreshSlots clock = new RefreshSlots()) {
-                        RefreshSlots.Slot slot = new RefreshSlots.Slot();
-                        int moved = 0;
-                        for (int i = 0; i < 240; i++) {
+                        RefreshSlots.Slot slot = new RefreshSlots.Slot(), byClock = new RefreshSlots.Slot();
+                        boolean keeps = !limited || expected.affordsReserve();
+                        for (int i = 0; i < outputs; i++) {
                             tick += period;
                             renderer.onFrameTimeline(tick, tick + period, tick + period - DEADLINE_NS);
-                            // A millisecond before the latch, and two that miss it by one, less than 3 s apart.
-                            long ahead = i == 20 || i == 80 ? -1_000_000L : 1_000_000L;
+                            // A millisecond before the latch, but one every 2.5 s that misses it by one.
+                            long ahead = i % Math.round(hz * 2.5f) == 20 ? -1_000_000L : 1_000_000L;
                             long ready = tick + period - DEADLINE_NS - ahead;
                             long stamp = releaseOutput(renderer, index++, ready);
-                            long handoff = keeps ? MediaCodecVsyncPacer.TURN_HANDOFF_NS : 0;
+                            long handoff = limited ? 0 : MediaCodecVsyncPacer.TURN_HANDOFF_NS;
                             long deadline = renderer.vsyncPresentationDeadlineNs + handoff;
-                            clock.plan(ready, renderer.vsyncTimeNs, period, deadline, false, slot);
-                            if (!keeps) assertEquals(what + i, slot.targetNs, stamp);
-                            else if (stamp != slot.targetNs) moved++;
+                            if (keeps != (!limited || expected.affordsReserve())) {
+                                keeps = !keeps;
+                                changes.add(i);
+                            }
+                            expected.plan(ready, renderer.vsyncTimeNs, period, deadline, keeps, slot);
+                            clock.plan(ready, renderer.vsyncTimeNs, period, deadline, false, byClock);
+                            assertEquals(what + i, slot.targetNs, stamp);
+                            if (stamp != byClock.targetNs) reserved++;
                             assertEquals(what + i, Math.floorMod(ahead - MediaCodecVsyncPacer.TURN_ROOM_NS - handoff, period),
                                     SlackBridge.slacks.get(i), 2);
                         }
-                        assertEquals(what + "reserves given back", keeps ? 1 : 2, renderer.refreshSlots.givenBack() - before);
-                        assertEquals(what + "still in reserve", keeps, moved > 100);
                     }
+                    assertTrue(what + "reserved " + reserved, reserved > 150);
+                    assertEquals(what + changes, limited ? 1 : 0, changes.size());
+                    if (limited) assertEquals(what + "changes the rule", hz == 60f ? 17 * 60 : 2_570, changes.get(0), 120);
                 }
                 renderer.videoDecoder.release();
             }

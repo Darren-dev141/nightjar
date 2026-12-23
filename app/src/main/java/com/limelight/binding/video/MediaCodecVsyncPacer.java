@@ -1218,14 +1218,22 @@ final class MediaCodecVsyncPacer {
 
     /**
      * They also keep a refresh of reserve while outputs need it. Smoothest does on every screen: who picks it takes
-     * delay for even motion. Balanced does from 120 Hz on (119.88 Hz too). On a slower screen a refresh is longer, up
-     * to 16.7 ms for every output of a game that keeps arriving just before the latch: there it goes by the clock.
-     * The interval is the one the output is planned with, so a new screen mode counts at once.
+     * delay for even motion. So does Balanced from 120 Hz on (119.88 Hz too). The interval is the one the output is
+     * planned with, so a new screen mode counts at once.
      */
     private boolean keepsReserve(long intervalNs) {
         return r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
                 r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED &&
                         intervalNs <= VsyncTimeline.MAX_SHORT_TURN_NS;
+    }
+
+    /**
+     * On a slower screen a refresh is longer, up to 16.7 ms for every output of a game that keeps arriving just before
+     * the latch. There Balanced keeps it until it has cost 2 ms on average, and goes by the clock until that is made up
+     * for.
+     */
+    private boolean keepsReserveWithinLimit() {
+        return r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED && r.refreshSlots.affordsReserve();
     }
 
     /**
@@ -1242,7 +1250,7 @@ final class MediaCodecVsyncPacer {
         refreshSlotsActive = true;
         // The vsync queue has a slot of its own. It releases on the display's own beat, always as far
         // ahead of the latch, so that distance says nothing about the reserve: it goes by the clock.
-        boolean keepNeeded = slot == refreshSlot && keepsReserve(intervalNs);
+        boolean keepNeeded = slot == refreshSlot && (keepsReserve(intervalNs) || keepsReserveWithinLimit());
         r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, deadlineNs, keepNeeded, slot);
         if (!slotPlateauLogged) {
             slotPlateauLogged = true;

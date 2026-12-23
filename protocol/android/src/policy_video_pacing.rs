@@ -292,7 +292,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_refresh
                 3 => s.shared(),
                 4 => s.given_back(),
                 5 => s.late(),
-                _ => s.repeated(),
+                6 => s.repeated(),
+                _ => jlong::from(s.affords_reserve()),
             })
             .unwrap_or(0),
     }
