@@ -50,7 +50,6 @@ pub struct SurfaceWindowDescriptor {
     pub bounds: Rect,
     pub scale_pct: u16,
     pub view_size: ViewSize,
-    pub layout: Option<ViewLayout>,
     pub visible: bool,
     pub minimized: bool,
     pub focused: bool,
@@ -77,26 +76,20 @@ pub trait NativeWindowBackend {
     }
     fn focus_window(&mut self, handle: NativeWindowId);
     fn set_title(&mut self, _handle: NativeWindowId, _title: &str) {}
-    fn present_window_frame(
-        &mut self,
-        _handle: NativeWindowId,
-        _frame: &DecodedWorkFrame,
-        _view_size: ViewSize,
-        _layout: Option<ViewLayout>,
-    ) -> bool {
+    fn present_window_frame(&mut self, _handle: NativeWindowId, _frame: &DecodedWorkFrame) -> bool {
         true
     }
     /// Uploads decoded pixels to the window texture without clearing or presenting,
     /// so an overlay pass can composite video and toolbar in a single `SDL_RenderPresent`.
-    fn upload_window_frame(
-        &mut self,
-        handle: NativeWindowId,
-        frame: &DecodedWorkFrame,
-        view_size: ViewSize,
-        layout: Option<ViewLayout>,
-    ) -> bool {
-        self.present_window_frame(handle, frame, view_size, layout)
+    fn upload_window_frame(&mut self, handle: NativeWindowId, frame: &DecodedWorkFrame) -> bool {
+        self.present_window_frame(handle, frame)
     }
+    /// How large the window is now in the pointer's coordinates, if it is a real one.
+    fn view_size(&self, _handle: NativeWindowId) -> Option<ViewSize> {
+        None
+    }
+    /// Draws the last picture again, without the toolbar.
+    fn redraw(&mut self, _handle: NativeWindowId) {}
     fn clear_window_frame(&mut self, handle: NativeWindowId);
     fn destroy_window(&mut self, handle: NativeWindowId);
 }
@@ -105,6 +98,8 @@ struct SdlWindowTexture {
     raw: *mut SDL_Texture,
     width: u32,
     height: u32,
+    /// The size on the PC of the window that the picture in it shows.
+    window: ViewSize,
     pixel_format: SDL_PixelFormat,
     colorspace: SDL_Colorspace,
 }
@@ -113,13 +108,85 @@ struct SdlManagedWindow {
     window: *mut SDL_Window,
     renderer: *mut SDL_Renderer,
     texture: Option<SdlWindowTexture>,
-    last_dst: Option<SDL_FRect>,
     parent: Option<NativeWindowId>,
     last_remote_bounds: Rect,
     /// Previous SDL logical window size `(w, h)` applied for `last_remote_bounds`,
     /// used to distinguish ordinary remote resizes from genuine local user resizes.
     last_remote_logical: (i32, i32),
     last_modal: bool,
+}
+
+impl SdlManagedWindow {
+    fn view_size(&self) -> Option<ViewSize> {
+        let (mut w, mut h) = (0, 0);
+        // SAFETY: a live main-thread `SDL_Window` owned by the backend.
+        let known = unsafe { SDL_GetWindowSize(self.window, &mut w, &mut h) };
+        (known && w > 0 && h > 0).then_some(ViewSize {
+            width: w as u32,
+            height: h as u32,
+        })
+    }
+
+    /// Draws the last picture over black, just where `map_pointer` looks for it. The window may have
+    /// another size than when the picture came.
+    fn draw_picture(&self) -> bool {
+        // SAFETY: live main-thread SDL3 handles owned by the backend; the texture is the renderer's.
+        unsafe {
+            let _ = SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
+            let _ = SDL_RenderClear(self.renderer);
+            let Some(tex) = self.texture.as_ref() else {
+                return true;
+            };
+            let frame = ViewSize {
+                width: tex.width,
+                height: tex.height,
+            };
+            let (mut w, mut h) = (0, 0);
+            let output = SDL_GetCurrentRenderOutputSize(self.renderer, &mut w, &mut h);
+            let Some((part, place)) = self
+                .view_size()
+                .filter(|_| output && w > 0 && h > 0)
+                .and_then(|view| picture_rects(tex.window, frame, view, (w, h)))
+            else {
+                // Minimized, it has no area. The picture counts all the same.
+                return SDL_RenderTexture(
+                    self.renderer,
+                    tex.raw,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                );
+            };
+            let part = part
+                .as_ref()
+                .map_or(std::ptr::null(), |part| part as *const SDL_FRect);
+            SDL_RenderTexture(self.renderer, tex.raw, part, &place)
+        }
+    }
+}
+
+/// What to draw of a frame, `None` for all of it, and where in a window of `view` points that is
+/// drawn with `output` pixels.
+fn picture_rects(
+    window: ViewSize,
+    frame: ViewSize,
+    view: ViewSize,
+    output: (i32, i32),
+) -> Option<(Option<SDL_FRect>, SDL_FRect)> {
+    let rect = |layout: ViewLayout, sx: f32, sy: f32| SDL_FRect {
+        x: layout.content_x * sx,
+        y: layout.content_y * sy,
+        w: layout.content_width * sx,
+        h: layout.content_height * sy,
+    };
+    let place = view.place(window)?;
+    Some((
+        frame.part(window).map(|part| rect(part, 1.0, 1.0)),
+        rect(
+            place,
+            output.0 as f32 / view.width as f32,
+            output.1 as f32 / view.height as f32,
+        ),
+    ))
 }
 
 /// Converts remote physical pixel bounds to SDL logical window points using pixel density.
@@ -213,20 +280,10 @@ impl SdlWindowBackend {
         if managed.renderer.is_null() {
             return false;
         }
-        // SAFETY: `managed.window` and `managed.renderer` are live main-thread SDL3 handles.
-        unsafe {
-            let _ = SDL_SetRenderDrawColor(managed.renderer, 0, 0, 0, 255);
-            let _ = SDL_RenderClear(managed.renderer);
-            if let Some(tex) = managed.texture.as_ref() {
-                let dst_ptr = managed
-                    .last_dst
-                    .as_ref()
-                    .map_or(std::ptr::null(), |r| r as *const SDL_FRect);
-                let _ = SDL_RenderTexture(managed.renderer, tex.raw, std::ptr::null(), dst_ptr);
-            }
-            draw_overlay(managed.window, managed.renderer);
-            SDL_RenderPresent(managed.renderer)
-        }
+        let _ = managed.draw_picture();
+        draw_overlay(managed.window, managed.renderer);
+        // SAFETY: `managed.renderer` is a live main-thread SDL3 handle.
+        unsafe { SDL_RenderPresent(managed.renderer) }
     }
 
     pub fn open_count(&self) -> usize {
@@ -322,8 +379,6 @@ impl SdlWindowBackend {
         &mut self,
         handle: NativeWindowId,
         frame: &DecodedWorkFrame,
-        view_size: ViewSize,
-        layout: Option<ViewLayout>,
         present: bool,
     ) -> bool {
         let Some(managed) = self.windows.get_mut(&handle) else {
@@ -377,12 +432,13 @@ impl SdlWindowBackend {
                 raw,
                 width: frame.width,
                 height: frame.height,
+                window: frame.window,
                 pixel_format,
                 colorspace,
             });
         }
 
-        let Some(tex) = managed.texture.as_ref() else {
+        let Some(tex) = managed.texture.as_mut() else {
             return false;
         };
 
@@ -432,41 +488,9 @@ impl SdlWindowBackend {
             return false;
         }
 
-        // SAFETY: compute fitted layout rect for this renderer; only clear/draw/present when requested.
-        unsafe {
-            let mut out_w: i32 = 0;
-            let mut out_h: i32 = 0;
-            let has_out = SDL_GetCurrentRenderOutputSize(managed.renderer, &mut out_w, &mut out_h)
-                && out_w > 0
-                && out_h > 0;
-            let dst = if let (Some(lay), true) = (
-                layout,
-                has_out && view_size.width > 0 && view_size.height > 0,
-            ) {
-                let sx = out_w as f32 / view_size.width as f32;
-                let sy = out_h as f32 / view_size.height as f32;
-                Some(SDL_FRect {
-                    x: lay.content_x * sx,
-                    y: lay.content_y * sy,
-                    w: lay.content_width * sx,
-                    h: lay.content_height * sy,
-                })
-            } else {
-                None
-            };
-            managed.last_dst = dst;
-            if !present {
-                return true;
-            }
-            let _ = SDL_SetRenderDrawColor(managed.renderer, 0, 0, 0, 255);
-            let _ = SDL_RenderClear(managed.renderer);
-            let dst_ptr = managed
-                .last_dst
-                .as_ref()
-                .map_or(std::ptr::null(), |r| r as *const SDL_FRect);
-            SDL_RenderTexture(managed.renderer, tex.raw, std::ptr::null(), dst_ptr)
-                && SDL_RenderPresent(managed.renderer)
-        }
+        tex.window = frame.window;
+        // SAFETY: `managed.renderer` is a live main-thread SDL3 handle.
+        !present || managed.draw_picture() && unsafe { SDL_RenderPresent(managed.renderer) }
     }
 }
 
@@ -550,7 +574,6 @@ impl NativeWindowBackend for SdlWindowBackend {
                 window: win,
                 renderer,
                 texture: None,
-                last_dst: None,
                 parent: actual_parent,
                 last_remote_bounds: desc.bounds,
                 last_remote_logical: initial_logical,
@@ -692,24 +715,20 @@ impl NativeWindowBackend for SdlWindowBackend {
         }
     }
 
-    fn present_window_frame(
-        &mut self,
-        handle: NativeWindowId,
-        frame: &DecodedWorkFrame,
-        view_size: ViewSize,
-        layout: Option<ViewLayout>,
-    ) -> bool {
-        self.update_window_frame(handle, frame, view_size, layout, true)
+    fn present_window_frame(&mut self, handle: NativeWindowId, frame: &DecodedWorkFrame) -> bool {
+        self.update_window_frame(handle, frame, true)
     }
 
-    fn upload_window_frame(
-        &mut self,
-        handle: NativeWindowId,
-        frame: &DecodedWorkFrame,
-        view_size: ViewSize,
-        layout: Option<ViewLayout>,
-    ) -> bool {
-        self.update_window_frame(handle, frame, view_size, layout, false)
+    fn upload_window_frame(&mut self, handle: NativeWindowId, frame: &DecodedWorkFrame) -> bool {
+        self.update_window_frame(handle, frame, false)
+    }
+
+    fn view_size(&self, handle: NativeWindowId) -> Option<ViewSize> {
+        self.windows.get(&handle)?.view_size()
+    }
+
+    fn redraw(&mut self, handle: NativeWindowId) {
+        let _ = self.render_overlay_pass(handle, |_, _| {});
     }
 
     fn clear_window_frame(&mut self, handle: NativeWindowId) {
@@ -717,7 +736,6 @@ impl NativeWindowBackend for SdlWindowBackend {
             return;
         };
         // Immediately drop GPU texture so zero stale pixels can remain in VRAM.
-        managed.last_dst = None;
         if let Some(old) = managed.texture.take() {
             // SAFETY: `old.raw` was created on `managed.renderer`.
             unsafe { SDL_DestroyTexture(old.raw) };
@@ -948,7 +966,6 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             bounds: surface.bounds,
             scale_pct: surface.scale_pct,
             view_size,
-            layout: surface.fit_in(view_size).ok(),
             visible: true,
             minimized: false,
             focused,
@@ -1073,7 +1090,6 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                 width: surface.bounds.width,
                 height: surface.bounds.height,
             };
-            let layout = surface.fit_in(view_size).ok();
 
             if let Some(existing) = self.surfaces.get_mut(&surface.key) {
                 let parent_changed = existing.desc.parent != surface.parent;
@@ -1098,12 +1114,14 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                     // previous remote logical size (not the newly arriving remote bounds).
                     self.backend.update_window(existing.handle, &existing.desc);
                 }
-                // Preserve a locally resized viewport across remote updates; advance
-                // `view_size` automatically only when it still matched the previous remote bounds.
-                if view_was_remote_default {
+                // The real window knows its size, also on a scaled screen and when the desktop here
+                // didn't give it the size asked for. Without one, preserve a locally resized
+                // viewport and advance it only when it still matched the previous remote bounds.
+                if let Some(view) = self.backend.view_size(existing.handle) {
+                    existing.desc.view_size = view;
+                } else if view_was_remote_default {
                     existing.desc.view_size = view_size;
                 }
-                existing.desc.layout = surface.fit_in(existing.desc.view_size).ok();
                 if parent_changed {
                     self.backend.set_parent(existing.handle, parent_handle);
                 }
@@ -1123,7 +1141,6 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                     bounds: surface.bounds,
                     scale_pct: surface.scale_pct,
                     view_size,
-                    layout,
                     visible,
                     minimized: false,
                     focused: is_focused,
@@ -1142,9 +1159,10 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                 match self.backend.create_window(&shown, parent_handle) {
                     Ok(handle) => {
                         self.handle_to_surface.insert(handle, surface.key);
+                        let view_size = self.backend.view_size(handle).unwrap_or(view_size);
                         let managed = ManagedSurface {
                             handle,
-                            desc,
+                            desc: SurfaceWindowDescriptor { view_size, ..desc },
                             opening: waits.then(Opening::default),
                         };
                         self.surfaces.insert(surface.key, managed);
@@ -1245,23 +1263,19 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         Ok(change)
     }
 
-    /// Updates local cached viewport size and letterbox layout WITHOUT queuing a wire
-    /// `WindowAction::Resize` (which `work_input` rejects, H8).
+    /// Updates the local viewport size WITHOUT queuing a wire `WindowAction::Resize` (which
+    /// `work_input` rejects, H8).
     pub fn update_local_viewport(&mut self, key: SurfaceKey, width: u32, height: u32) {
+        // This one is drawn anyway, with its toolbar.
+        let with_toolbar = self.focused_visible_surface() == Some(key);
         if let Some(managed) = self.surfaces.get_mut(&key) {
             managed.desc.view_size = ViewSize {
                 width: width.max(1),
                 height: height.max(1),
             };
-            let synthetic = Surface {
-                key: managed.desc.key,
-                kind: managed.desc.kind,
-                parent: managed.desc.parent,
-                modal: managed.desc.modal,
-                bounds: managed.desc.bounds,
-                scale_pct: managed.desc.scale_pct,
-            };
-            managed.desc.layout = synthetic.fit_in(managed.desc.view_size).ok();
+            if managed.is_open() && !with_toolbar {
+                self.backend.redraw(managed.handle);
+            }
         }
     }
 
@@ -1284,15 +1298,6 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         let id = controller.queue_action(key, WindowAction::Resize { width, height })?;
         if let Some(managed) = self.surfaces.get_mut(&key) {
             managed.desc.view_size = ViewSize { width, height };
-            let synthetic = Surface {
-                key: managed.desc.key,
-                kind: managed.desc.kind,
-                parent: managed.desc.parent,
-                modal: managed.desc.modal,
-                bounds: managed.desc.bounds,
-                scale_pct: managed.desc.scale_pct,
-            };
-            managed.desc.layout = synthetic.fit_in(managed.desc.view_size).ok();
         }
         Ok(id)
     }
@@ -1402,12 +1407,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         if !managed.desc.visible {
             return false;
         }
-        let uploaded = self.backend.upload_window_frame(
-            managed.handle,
-            frame,
-            managed.desc.view_size,
-            managed.desc.layout,
-        );
+        let uploaded = self.backend.upload_window_frame(managed.handle, frame);
         if uploaded {
             managed.desc.frame_cleared = false;
             managed.drew_picture();
@@ -1428,12 +1428,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         if !managed.desc.visible {
             return false;
         }
-        let presented = self.backend.present_window_frame(
-            managed.handle,
-            frame,
-            managed.desc.view_size,
-            managed.desc.layout,
-        );
+        let presented = self.backend.present_window_frame(managed.handle, frame);
         if presented {
             managed.desc.frame_cleared = false;
         }
@@ -1600,12 +1595,18 @@ pub(crate) mod test_backend {
         pub opened: Vec<(NativeWindowId, usize)>,
         /// Those of them that must leave the keyboard to another program.
         pub opened_in_a_pause: Vec<NativeWindowId>,
+        /// The windows whose last picture was drawn again.
+        pub redrawn: Vec<NativeWindowId>,
     }
 
     /// A grey picture of a window, as its decoder gives it.
     pub fn picture(surface: SurfaceKey) -> DecodedWorkFrame {
         DecodedWorkFrame {
             surface,
+            window: ViewSize {
+                width: 640,
+                height: 400,
+            },
             width: 640,
             height: 400,
             format: 0,
@@ -1686,8 +1687,6 @@ pub(crate) mod test_backend {
             &mut self,
             handle: NativeWindowId,
             frame: &DecodedWorkFrame,
-            _view_size: ViewSize,
-            _layout: Option<ViewLayout>,
         ) -> bool {
             let Some(win) = self.windows.get_mut(&handle) else {
                 return false;
@@ -1695,6 +1694,10 @@ pub(crate) mod test_backend {
             win.presented_frames
                 .push((frame.width, frame.height, frame.frame_number));
             true
+        }
+
+        fn redraw(&mut self, handle: NativeWindowId) {
+            self.redrawn.push(handle);
         }
 
         fn clear_window_frame(&mut self, handle: NativeWindowId) {
@@ -2354,7 +2357,6 @@ mod tests {
         let desc = manager.descriptor(initial.key).unwrap();
         assert_eq!(desc.view_size, local_size);
         assert_eq!(desc.bounds, resized_remote.bounds);
-        assert_eq!(desc.layout, resized_remote.fit_in(local_size).ok());
     }
 
     /// An app's window with these bounds on the PC, shown in its own size.
@@ -2370,7 +2372,6 @@ mod tests {
                 width: bounds.width,
                 height: bounds.height,
             },
-            layout: None,
             visible: true,
             minimized: false,
             focused: false,
@@ -2615,6 +2616,304 @@ mod tests {
             let own = (120, 90, DIALOG.width as i32, DIALOG.height as i32);
             assert_eq!(place(manager.backend(), dialog), own);
         });
+    }
+
+    const fn size(width: u32, height: u32) -> ViewSize {
+        ViewSize { width, height }
+    }
+
+    /// Red, green, blue and white: a window's quarters from its top left to its bottom right.
+    const QUARTERS: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
+
+    fn quarter(x: f32, y: f32, window: ViewSize) -> [u8; 3] {
+        let right = usize::from(x >= window.width as f32 / 2.0);
+        let low = usize::from(y >= window.height as f32 / 2.0);
+        QUARTERS[low * 2 + right]
+    }
+
+    /// A 1280x720 frame as the PC's shader fills it (`content` in color.hlsl): the window in its own
+    /// shape and in the middle, black around it.
+    fn from_the_pc(surface: SurfaceKey, window: ViewSize) -> DecodedWorkFrame {
+        let (width, height) = (1280, 720);
+        let (w, h) = (window.width as f32, window.height as f32);
+        let scale = (width as f32 / w).min(height as f32 / h);
+        let bars = (
+            (width as f32 - w * scale) / 2.0,
+            (height as f32 - h * scale) / 2.0,
+        );
+        let mut bytes = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            for x in 0..width {
+                let (x, y) = (x as f32 + 0.5 - bars.0, y as f32 + 0.5 - bars.1);
+                let inside = x >= 0.0 && y >= 0.0 && x < w * scale && y < h * scale;
+                let [r, g, b] = if inside {
+                    quarter(x / scale, y / scale, window)
+                } else {
+                    [0; 3]
+                };
+                bytes.extend([r, g, b, 255]);
+            }
+        }
+        DecodedWorkFrame {
+            window,
+            width: width as u32,
+            height: height as u32,
+            pixels: DecodedWorkPixels::Rgba32 {
+                bytes,
+                pitch: width * 4,
+            },
+            ..picture(surface)
+        }
+    }
+
+    /// Draws the window again and compares each spot with what a click there would hit.
+    #[cfg(not(target_vendor = "apple"))]
+    fn what_shows_is_what_a_click_hits(
+        manager: &mut MultiWindowManager<SdlWindowBackend>,
+        controller: &WindowController,
+        surface: SurfaceKey,
+        window: ViewSize,
+    ) {
+        let handle = manager.handle_for(surface).unwrap();
+        let (_, _, w, h) = place(manager.backend(), handle);
+        let mut shown = Vec::new();
+        assert!(
+            manager
+                .backend_mut()
+                .render_overlay_pass(handle, |_, renderer| {
+                    // SAFETY: the live renderer of this window, on this test's thread.
+                    unsafe {
+                        let pixels = SDL_RenderReadPixels(renderer, std::ptr::null());
+                        assert!(!pixels.is_null());
+                        assert_eq!(((*pixels).w, (*pixels).h), (w, h));
+                        for y in 0..h {
+                            for x in 0..w {
+                                let (mut r, mut g, mut b, mut a) = (0, 0, 0, 0);
+                                assert!(SDL_ReadSurfacePixel(
+                                    pixels, x, y, &mut r, &mut g, &mut b, &mut a
+                                ));
+                                shown.push([r, g, b]);
+                            }
+                        }
+                        SDL_DestroySurface(pixels);
+                    }
+                })
+        );
+        let hits = |x: i32, y: i32| {
+            let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+            match manager.map_pointer(controller, surface, x, y).unwrap() {
+                Some(at) => quarter(at.physical_x as f32, at.physical_y as f32, window),
+                None => [0; 3],
+            }
+        };
+        let mut seen = BTreeSet::new();
+        for (x, y) in (0..h)
+            .step_by(5)
+            .flat_map(|y| (0..w).step_by(5).map(move |x| (x, y)))
+        {
+            let hit = hits(x, y);
+            // Two pixels from a border a smooth picture has mixed colors.
+            let near = [(-2, 0), (2, 0), (0, -2), (0, 2)];
+            if near.iter().any(|(dx, dy)| {
+                let (x, y) = (x + dx, y + dy);
+                x >= 0 && y >= 0 && x < w && y < h && hits(x, y) != hit
+            }) {
+                continue;
+            }
+            seen.insert(hit);
+            let drawn = shown[(y * w + x) as usize];
+            assert!(
+                drawn.iter().zip(hit).all(|(a, b)| a.abs_diff(b) < 32),
+                "{window:?} in {w}x{h}: {drawn:?} shows at {x}, {y}, and a click hits {hit:?}"
+            );
+        }
+        assert!(QUARTERS.iter().all(|color| seen.contains(color)));
+        // Only a window of another shape than the picture may have bars.
+        let same = size(w as u32, h as u32) == window;
+        assert_eq!(seen.contains(&[0; 3]), !same, "{window:?} in {w}x{h}");
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    #[test]
+    fn a_window_shows_its_content_alone_and_undistorted_at_every_size() {
+        on_a_dummy_screen(|_| {
+            for (window, kind) in [
+                (size(640, 480), SurfaceKind::Application),
+                (size(624, 441), SurfaceKind::Application),
+                (size(900, 150), SurfaceKind::Application),
+                (size(200, 700), SurfaceKind::Application),
+                (size(640, 360), SurfaceKind::Application),
+                // The full desktop in another shape than the stream.
+                (size(800, 500), SurfaceKind::Monitor),
+            ] {
+                let (mut controller, stamp) = attached_controller();
+                let mut manager = MultiWindowManager::new(SdlWindowBackend::new());
+                if kind == SurfaceKind::Application {
+                    manager.set_presentation_mode(PresentationMode::AppWindows);
+                }
+                let list = |revision, window: ViewSize| SurfaceSnapshot {
+                    stamp,
+                    revision,
+                    surfaces: vec![Surface {
+                        key: key(10, revision),
+                        kind,
+                        parent: None,
+                        modal: false,
+                        bounds: Rect {
+                            x: 40,
+                            y: 30,
+                            width: window.width,
+                            height: window.height,
+                        },
+                        scale_pct: 100,
+                    }],
+                    focused: Some(key(10, revision)),
+                };
+                manager
+                    .reconcile_snapshot(&mut controller, list(1, window))
+                    .unwrap();
+                let first = key(10, 1);
+                assert!(manager.present_decoded_frame(first, &from_the_pc(first, window)));
+                what_shows_is_what_a_click_hits(&mut manager, &controller, first, window);
+
+                // Somebody drags its edge, and no new picture comes.
+                let handle = manager.handle_for(first).unwrap();
+                for (w, h) in [(700, 300), (300, 700), (555, 555)] {
+                    put(manager.backend(), handle, (40, 30, w, h));
+                    manager.update_local_viewport(first, w as u32, h as u32);
+                    what_shows_is_what_a_click_hits(&mut manager, &controller, first, window);
+                }
+            }
+        });
+    }
+
+    /// The old picture stays until the new one is there, and has to keep its shape so long.
+    #[cfg(not(target_vendor = "apple"))]
+    #[test]
+    fn a_window_that_changes_its_shape_on_the_pc_distorts_neither_picture() {
+        on_a_dummy_screen(|_| {
+            let (mut controller, stamp) = attached_controller();
+            let mut manager = MultiWindowManager::new(SdlWindowBackend::new());
+            manager.set_presentation_mode(PresentationMode::AppWindows);
+            let (before, after) = (size(640, 480), size(400, 600));
+            let bounds = |window: ViewSize| Rect {
+                x: 40,
+                y: 30,
+                width: window.width,
+                height: window.height,
+            };
+            next_list(
+                &mut manager,
+                &mut controller,
+                stamp,
+                1,
+                &[(10, bounds(before))],
+            );
+            let (old, new) = (key(10, 1), key(10, 2));
+            assert!(manager.present_decoded_frame(old, &from_the_pc(old, before)));
+            next_list(
+                &mut manager,
+                &mut controller,
+                stamp,
+                2,
+                &[(10, bounds(after))],
+            );
+            let handle = manager.handle_for(new).unwrap();
+            assert_eq!(place(manager.backend(), handle), (40, 30, 400, 600));
+            assert_eq!(manager.descriptor(new).unwrap().view_size, after);
+
+            // 400 by 300 in the middle.
+            let mut colors = Vec::new();
+            assert!(
+                manager
+                    .backend_mut()
+                    .render_overlay_pass(handle, |_, renderer| {
+                        // SAFETY: the live renderer of this window, on this test's thread.
+                        unsafe {
+                            let pixels = SDL_RenderReadPixels(renderer, std::ptr::null());
+                            for (x, y) in [
+                                (5, 140),
+                                (5, 160),
+                                (395, 160),
+                                (5, 440),
+                                (395, 440),
+                                (395, 460),
+                            ] {
+                                let (mut r, mut g, mut b, mut a) = (0, 0, 0, 0);
+                                assert!(SDL_ReadSurfacePixel(
+                                    pixels, x, y, &mut r, &mut g, &mut b, &mut a
+                                ));
+                                colors.push([r, g, b]);
+                            }
+                            SDL_DestroySurface(pixels);
+                        }
+                    })
+            );
+            let [red, green, blue, white] = QUARTERS;
+            assert_eq!(colors, [[0; 3], red, green, blue, white, [0; 3]]);
+
+            assert!(manager.present_decoded_frame(new, &from_the_pc(new, after)));
+            what_shows_is_what_a_click_hits(&mut manager, &controller, new, after);
+        });
+    }
+
+    /// 800x600 on the PC, in a frame of 1280x720.
+    #[test]
+    fn a_picture_fills_its_window_on_a_scaled_screen_too() {
+        let (window, frame) = (size(800, 600), size(1280, 720));
+        for (view, output) in [
+            (size(800, 600), (800, 600)),
+            (size(640, 480), (800, 600)),
+            (size(400, 300), (800, 600)),
+        ] {
+            let (part, place) = picture_rects(window, frame, view, output).unwrap();
+            let part = part.expect("the frame has bars");
+            assert_eq!((part.x, part.y, part.w, part.h), (160.5, 0.0, 959.0, 720.0));
+            assert_eq!(
+                (place.x, place.y, place.w, place.h),
+                (0.0, 0.0, 800.0, 600.0)
+            );
+        }
+        // 125 %, and wider than the window on the PC.
+        let (_, place) = picture_rects(window, frame, size(800, 480), (1000, 600)).unwrap();
+        assert_eq!(
+            (place.x, place.y, place.w, place.h),
+            (100.0, 0.0, 800.0, 600.0)
+        );
+        assert!(
+            picture_rects(size(1920, 1080), frame, frame, (1280, 720))
+                .unwrap()
+                .0
+                .is_none()
+        );
+    }
+
+    /// The desktop here may resize one that nobody uses, and its picture may stand still.
+    #[test]
+    fn a_window_beside_the_one_in_use_is_drawn_again_when_its_size_changes() {
+        let (mut controller, stamp) = attached_controller();
+        let mut manager = MultiWindowManager::new(FakeWindowBackend::default());
+        manager.set_presentation_mode(PresentationMode::AppWindows);
+        let two = [(10, EDITOR), (20, BROWSER)];
+        next_list(&mut manager, &mut controller, stamp, 1, &two);
+        let now = Instant::now();
+        manager.open_new_windows(now, false);
+        manager.open_new_windows(now + FIRST_PICTURE_WAIT, false);
+        let used = manager.focused_visible_surface().unwrap();
+        let other = [key(10, 1), key(20, 1)]
+            .into_iter()
+            .find(|k| *k != used)
+            .unwrap();
+        manager.update_local_viewport(used, 500, 300);
+        assert!(
+            manager.backend().redrawn.is_empty(),
+            "its toolbar would flicker"
+        );
+        manager.update_local_viewport(other, 500, 300);
+        assert_eq!(
+            manager.backend().redrawn,
+            [manager.handle_for(other).unwrap()]
+        );
     }
 
     #[test]

@@ -22,7 +22,7 @@ use nightjar_core::video::{
     VIDEO_FORMAT_MASK_H264, VIDEO_FORMAT_MASK_H265,
 };
 use nightjar_core::work_video::{Error as VideoError, Picture, Track, Video};
-use nightjar_policy::workstation::windows::{SurfaceKey, WindowController};
+use nightjar_policy::workstation::windows::{SurfaceKey, ViewSize, WindowController};
 
 use super::volatile_zero_bytes;
 use crate::media::ffi::{
@@ -135,6 +135,8 @@ impl Drop for DecodedWorkPixels {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedWorkFrame {
     pub surface: SurfaceKey,
+    /// The window's own size on the PC. In another shape than the frame it has black bars there.
+    pub window: ViewSize,
     pub width: u32,
     pub height: u32,
     pub format: u32,
@@ -460,6 +462,10 @@ impl Drop for WorkDecodeWorker {
 fn empty_work_frame(surface: SurfaceKey) -> DecodedWorkFrame {
     DecodedWorkFrame {
         surface,
+        window: ViewSize {
+            width: 0,
+            height: 0,
+        },
         width: 0,
         height: 0,
         format: 0,
@@ -1884,6 +1890,10 @@ fn extract_decoded_frame_into(
 
     *target = Some(DecodedWorkFrame {
         surface,
+        window: ViewSize {
+            width: track.width,
+            height: track.height,
+        },
         width: width as u32,
         height: height as u32,
         format: track.format,

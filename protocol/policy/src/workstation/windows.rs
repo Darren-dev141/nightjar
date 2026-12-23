@@ -10,6 +10,7 @@
 mod gap;
 mod input;
 mod layout;
+mod picture;
 mod video;
 pub use gap::{InputGap, LocalInput, LostInput};
 pub use input::{BoundSurface, DispatchError, InputBinding, InputBindingError};
@@ -222,7 +223,7 @@ impl From<SurfaceError> for Error {
     }
 }
 
-/// Client viewport dimensions in logical points.
+/// The size of a client viewport in logical points, or of a frame or a window on the PC in pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewSize {
     pub width: u32,
@@ -441,7 +442,7 @@ impl Surface {
             || !(MIN_SCALE_PCT..=MAX_SCALE_PCT).contains(&self.scale_pct)
     }
 
-    /// Fit the surface into a client view preserving aspect ratio; bars are black bars.
+    /// Fit the surface into a client view preserving aspect ratio ([`ViewSize::place`]).
     pub fn fit_in(&self, view: ViewSize) -> Result<ViewLayout, Error> {
         if view.width == 0 || view.height == 0 {
             return Err(Error::InvalidView);
@@ -449,19 +450,11 @@ impl Surface {
         if self.invalid_geometry() {
             return Err(Error::InvalidSnapshot(SurfaceError::InvalidGeometry));
         }
-        let vw = view.width as f32;
-        let vh = view.height as f32;
-        let sw = self.bounds.width as f32;
-        let sh = self.bounds.height as f32;
-        let scale = (vw / sw).min(vh / sh);
-        let content_width = sw * scale;
-        let content_height = sh * scale;
-        Ok(ViewLayout {
-            content_x: (vw - content_width) / 2.0,
-            content_y: (vh - content_height) / 2.0,
-            content_width,
-            content_height,
-        })
+        let size = ViewSize {
+            width: self.bounds.width,
+            height: self.bounds.height,
+        };
+        view.place(size).ok_or(Error::InvalidView)
     }
 
     /// Map a client view point to host surface-local coordinates, returning `Ok(None)` in bars.
