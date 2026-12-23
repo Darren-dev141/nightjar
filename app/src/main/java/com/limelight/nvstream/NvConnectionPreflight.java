@@ -768,7 +768,6 @@ final class NvConnectionPreflight {
                     }
                     conn.roamingWatch = RoamingNetworkWatch.start(appContext, streamNetwork, context.connListener,
                             () -> conn.networkMoved = true);
-                    conn.startInputPolling(true);
                     NvConnectionAudio.startMicrophone(conn, false);
                 }
             }

@@ -535,7 +535,6 @@ final class GameStreamUiSetup {
             @Override public void sendPadShortcut(int[] keys) { game.keyboardInput.sendPadShortcut(keys); }
         });
         game.conn.setControllerPreparation(game.controllerHandler::prepareControllersForLaunch);
-        game.videoOutput.updateInputPollingRate();
         ((android.hardware.display.DisplayManager) game.getSystemService(Context.DISPLAY_SERVICE))
                 .registerDisplayListener(game.inputDisplayListener, game.bitrateHandler);
         game.videoOutput.registerExternalDisplayListener();

@@ -180,11 +180,6 @@ final class GameVideoOutput {
         return game.getWindowManager().getDefaultDisplay();
     }
 
-    void updateInputPollingRate() {
-        Display display = getVideoDisplay();
-        game.conn.setInputPollingRate(display.getMode().getRefreshRate());
-    }
-
     Display getVideoDisplay() {
         // The intent describes the next output while a reconnect is in progress. Keep
         // reporting capabilities for the surface that this activity actually renders.

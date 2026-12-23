@@ -15,7 +15,6 @@ import com.limelight.binding.audio.MicProcessing;
 import com.limelight.binding.audio.MicRoute;
 import com.limelight.binding.audio.MicrophoneCapture;
 import com.limelight.binding.audio.MicrophoneStatus;
-import com.limelight.binding.input.InputBatcher;
 import com.limelight.binding.input.MouseButtonOwnership;
 import com.limelight.binding.video.SharpColor;
 import com.limelight.computers.HostNotices;
@@ -58,7 +57,6 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -109,13 +107,10 @@ public class NvConnection {
     String packedHdrDropAtLaunch;
     long lastServerCommandTime;
 
-    volatile ScheduledExecutorService inputPoller;
-    private ScheduledFuture<?> inputPoll;
     private ScheduledExecutorService hardwareMetricsPoller;
     private NvHTTP hardwareMetricsHttp;
     private boolean hardwareMetricsUnavailable;
     private long hardwareMetricsPollerHandle;
-    private long inputIntervalNs = InputBatcher.intervalNs(60);
 
     volatile boolean micEnabled, micPermitted, micMuted;
     // A controller left while the PC held its microphone muted, and nobody unmuted since. Guarded by this.
@@ -146,12 +141,8 @@ public class NvConnection {
     boolean microphoneAccess;
     Supplier<String> controllerPreparation;
 
-    final InputBatcher inputBatcher = new InputBatcher(motion -> {
-        if (!canSendInput()) return;
-        if (motion.kind == 0) MoonBridge.sendMouseMove((short) motion.x, (short) motion.y);
-        else if (motion.kind == 1) MoonBridge.sendMousePosition((short) motion.x, (short) motion.y, motion.width, motion.height);
-        else MoonBridge.sendMouseMoveAsMousePosition((short) motion.x, (short) motion.y, motion.width, motion.height);
-    });
+    /** Buttons, keys, wheel and text go to the PC one after another. */
+    final Object inputLock = new Object();
 
     final MouseButtonOwnership mouseButtonOwnership = new MouseButtonOwnership();
 
@@ -280,11 +271,6 @@ public class NvConnection {
             stopHardwareMetricsPolling();
             metricsHandle = hardwareMetricsPollerHandle;
             hardwareMetricsPollerHandle = 0;
-            if (inputPoller != null) {
-                inputPoller.shutdownNow();
-                inputPoller = null;
-            }
-            inputBatcher.clear();
             if (connectionThread != null && !nativeStarted) connectionThread.interrupt();
             if (http != null) http.cancelPendingRequests();
             if (nativeStarted) MoonBridge.interruptConnection();
@@ -742,25 +728,7 @@ public class NvConnection {
     /** A controller the PC had muted left: the session took its mute over until someone unmutes. */
     public synchronized boolean controllerLeftMuted() { return controllerLeftMuted; }
 
-    // --- Input Polling & Permissions ---
-
-    public synchronized void setInputPollingRate(float panelHz) {
-        long interval = InputBatcher.intervalNs(panelHz);
-        if (interval == inputIntervalNs) return;
-        inputIntervalNs = interval;
-        if (inputPoller != null) {
-            inputPoll.cancel(false);
-            inputPoll = inputPoller.scheduleWithFixedDelay(
-                    inputBatcher::flush, 0, inputIntervalNs, TimeUnit.NANOSECONDS);
-        }
-    }
-
-    synchronized void startInputPolling(boolean unbatched) {
-        if (stopRequested || unbatched) return;
-        inputPoller = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "Input - Poll"));
-        inputPoll = inputPoller.scheduleWithFixedDelay(
-                inputBatcher::flush, 0, inputIntervalNs, TimeUnit.NANOSECONDS);
-    }
+    // --- Permissions ---
 
     private static final class PermissionCache {
         final ComputerDetails details;

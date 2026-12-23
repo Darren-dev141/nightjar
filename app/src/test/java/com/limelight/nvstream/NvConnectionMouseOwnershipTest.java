@@ -46,11 +46,11 @@ public class NvConnectionMouseOwnershipTest {
     }
 
     @Test
-    public void permissionLostWhileWaitingForBatchDoesNotReserveAButton() throws Exception {
+    public void permissionLostWhileWaitingForItsTurnDoesNotReserveAButton() throws Exception {
         for (int source = MouseButtonOwnership.ORDINARY; source <= MouseButtonOwnership.DESKTOP_CONTROLS; source++) {
             Connection connection = new Connection();
             MouseButtonOwnership ownership = field(connection, "mouseButtonOwnership");
-            Object batcher = field(connection, "inputBatcher");
+            Object lock = field(connection, "inputLock");
             AtomicReference<Throwable> failure = new AtomicReference<>();
             final int owner = source;
             Thread input = new Thread(() -> {
@@ -58,7 +58,7 @@ public class NvConnectionMouseOwnershipTest {
                 catch (Throwable error) { failure.set(error); }
             });
             Thread.State waitingState;
-            synchronized (batcher) {
+            synchronized (lock) {
                 input.start();
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
                 while (input.isAlive() && input.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {

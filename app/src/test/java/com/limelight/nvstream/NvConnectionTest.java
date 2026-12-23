@@ -65,7 +65,7 @@ public class NvConnectionTest {
     }
 
     @Test
-    public void inputWaitingForABatchCannotSendAfterStop() throws Exception {
+    public void inputWaitingForItsTurnCannotSendAfterStop() throws Exception {
         java.util.List<java.util.function.Consumer<NvConnection>> events = java.util.List.of(
                 c -> c.sendMouseButtonDown((byte) 1),
                 c -> c.sendMouseButtonUp((byte) 1),
@@ -76,9 +76,9 @@ public class NvConnectionTest {
                 c -> c.sendMouseHighResHScroll((short) 120));
         for (java.util.function.Consumer<NvConnection> event : events) {
             NvConnection connection = connection();
-            java.lang.reflect.Field field = NvConnection.class.getDeclaredField("inputBatcher");
+            java.lang.reflect.Field field = NvConnection.class.getDeclaredField("inputLock");
             field.setAccessible(true);
-            Object batcher = field.get(connection);
+            Object lock = field.get(connection);
             java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
             Thread input = new Thread(() -> {
                 try {
@@ -87,7 +87,7 @@ public class NvConnectionTest {
                     failure.set(e);
                 }
             });
-            synchronized (batcher) {
+            synchronized (lock) {
                 input.start();
                 long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
                 while (input.getState() != Thread.State.BLOCKED && input.isAlive() && System.nanoTime() < deadline) {

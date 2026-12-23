@@ -287,7 +287,7 @@ public final class RedactedLog {
 
     // The app's and the runtime's own fixed thread names; ANR traces show which of them held the main thread.
     private static final Set<String> FIXED_THREADS = Set.of("Crash history", "Stop stream", "Vulkan stop",
-            "Microphone", "Microphone only stop", "Microphone only busy", "Input - Poll", "ControllerHandler",
+            "Microphone", "Microphone only stop", "Microphone only busy", "ControllerHandler",
             "Stream health", "Host metrics", "Video - clock sync", "Video - Renderer (MediaCodec)", "RenderThread",
             "Signal Catcher", "HeapTaskDaemon", "Jit thread pool");
 
