@@ -57,6 +57,16 @@ pub enum Pick {
     Without(Why),
 }
 
+impl Pick {
+    /// Why a stream that asked for 4:4:4 starts without it, in a problem report's words.
+    pub fn without_444(&self) -> Option<&str> {
+        match self {
+            Pick::Without(why) => why.words(),
+            Pick::Native { .. } | Pick::Packed { .. } => None,
+        }
+    }
+}
+
 /// Why a stream goes without sharper colored text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
@@ -95,6 +105,20 @@ impl Why {
             Why::Device => "device",
             Why::NoCommonMode => "no_common_mode",
         }
+    }
+
+    /// The reason in a problem report's words. None for what the player chose: Off, and PyroWave,
+    /// whose 4:4:4 is a codec choice of its own.
+    pub fn words(&self) -> Option<&str> {
+        Some(match self {
+            Why::Off | Why::PyroWave => return None,
+            Why::Hdr => "HDR goes first, and the PC and this device share no 10-bit packed mode",
+            Why::Decoder(reason) if !reason.is_empty() => reason,
+            Why::Decoder(_) => "this device decodes none",
+            Why::Host => "the PC offers none or refused it before",
+            Why::Device => "no packed mode passed this device's check",
+            Why::NoCommonMode => "the PC and this device share no packed mode",
+        })
     }
 }
 
@@ -456,6 +480,17 @@ mod tests {
         for (name, input, device, pick, checked) in cases {
             assert_eq!(decided(&input, device), (pick, checked), "{name}");
         }
+    }
+
+    #[test]
+    fn a_report_names_every_reason_but_the_players_own_choice() {
+        for why in [Why::Off, Why::PyroWave] {
+            assert_eq!(why.words(), None);
+        }
+        assert_eq!(Why::Decoder("no 4:4:4 profile".into()).words(), Some("no 4:4:4 profile"));
+        let others = [Why::Hdr, Why::Decoder(String::new()), Why::Host, Why::Device, Why::NoCommonMode];
+        let said: std::collections::BTreeSet<_> = others.iter().filter_map(Why::words).collect();
+        assert_eq!(said.len(), others.len(), "each in words of its own: {said:?}");
     }
 
     #[test]

@@ -509,6 +509,8 @@ public final class NightjarPolicyJni {
     public static native String videoHostTenBitDrop(
             boolean tenBitOffered, String dropAtLaunch, int negotiatedFormat, int hostModes);
     public static native String videoTenBitOutputIssue(boolean displayHdr10, boolean gpuTenBitOutput);
+    public static native String videoPictureReport(
+            int format, boolean packed, boolean offered444, String without444, String hdr);
     public static native int videoCapabilitiesFor(
             int format, boolean sdr10, boolean hasRunner, byte runnerSlices, boolean runnerDirectSubmit,
             byte slices8, byte slices10, boolean directSubmit8, boolean rfiAvc, boolean rfiHevc,

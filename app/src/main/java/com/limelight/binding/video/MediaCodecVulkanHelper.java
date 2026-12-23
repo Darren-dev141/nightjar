@@ -67,6 +67,8 @@ final class MediaCodecVulkanHelper {
     private long lastVulkanDiagnosticsNs;
     // The Vulkan renderer's last diagnostics line, for this stream's row in the problem report
     volatile String vulkanDiagnostics;
+    // Whether HDR10+ reached the Vulkan renderer's window by its stop, for the same row
+    volatile boolean vulkanPassedHdr10Plus;
     private volatile boolean vulkanHandoverPending;
     // The renderer such a stream was handed back from: stopped, freed with the decoder
     volatile VulkanRendererBridge handedBackVulkan;
@@ -517,6 +519,7 @@ final class MediaCodecVulkanHelper {
                 r.getStreamTransfer());
         r.vulkanHdr10Plus = supported && r.prefs.hdrFormat != HdrFormatChoice.HDR10;
         r.vulkanHdr10PlusNoted = null;
+        vulkanPassedHdr10Plus = false;
     }
 
     VulkanRendererBridge createVulkanRenderer() {
@@ -631,7 +634,7 @@ final class MediaCodecVulkanHelper {
                 hdr ? packedHdr10PlusText() : "SDR (the PC reports SDR)");
     }
 
-    private String packedHdr10PlusText() {
+    String packedHdr10PlusText() {
         GlesUpscaler presenter = r.upscaler;
         PackedHdr10Plus hdr10Plus = presenter == null ? null : presenter.hdr10Plus();
         return PackedHdr10Plus.describe(r.prefs.hdrFormat == HdrFormatChoice.HDR10, screenHasHdr10Plus(),
@@ -639,7 +642,7 @@ final class MediaCodecVulkanHelper {
                 hdr10Plus == null ? null : hdr10Plus.state());
     }
 
-    private boolean screenHasHdr10Plus() {
+    boolean screenHasHdr10Plus() {
         return HdrFormatPolicy.passesHdr10Plus(HdrPolicy.displayHdrTypes(r.outputDisplay),
                 MediaFormat.COLOR_TRANSFER_ST2084);
     }

@@ -876,6 +876,7 @@ final class MediaCodecSession {
             // The problem report's row is written after the stop, which the renderer no longer answers
             String diagnostics = vulkan.getDiagnosticsText();
             if (diagnostics != null) r.vulkanHelper.vulkanDiagnostics = diagnostics;
+            if (r.vulkanHelper.vulkanPassesHdr10Plus()) r.vulkanHelper.vulkanPassedHdr10Plus = true;
             vulkan.stop();
         }
         // Volatile read, never the recovery monitor: a publish racing this stop is either seen

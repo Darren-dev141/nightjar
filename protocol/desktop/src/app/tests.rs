@@ -1408,6 +1408,7 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
         gpu_renderer: false,
         gpu_decoder: None,
         packed_modes: 0,
+        without_444: None,
         color_decodable: (0, String::new()),
         base_decodable: stream::color_probe::Base::software(),
         pacing,

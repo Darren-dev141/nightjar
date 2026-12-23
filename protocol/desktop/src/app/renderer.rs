@@ -1889,6 +1889,7 @@ mod device_loss_tests {
             gpu_renderer: false,
             gpu_decoder: None,
             packed_modes: 0,
+            without_444: None,
             color_decodable: (0, String::new()),
             base_decodable: stream::color_probe::Base::software(),
             pacing,

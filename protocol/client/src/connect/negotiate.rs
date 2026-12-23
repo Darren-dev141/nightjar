@@ -206,6 +206,21 @@ pub struct TwoStepOutcome {
     pub notices: Vec<NegotiationNotice>,
 }
 
+impl TwoStepOutcome {
+    /// Why a stream that asked for 4:4:4 starts without it, in a problem report's words.
+    pub fn without_444(&self) -> Option<&str> {
+        let why = self.sharp_pick.as_ref()?.without_444()?;
+        // The app leaves the packed step out only for the rest of a session in which it failed:
+        // the PC refused it, or this device could not go on with it.
+        let failed = self.sharp_input.as_ref().is_some_and(|i| !i.packed_engine);
+        Some(if failed {
+            "packed 4:4:4 failed earlier in this session"
+        } else {
+            why
+        })
+    }
+}
+
 /// Executes the two-step codec/color/HDR negotiation matching `NvConnection.startApp`:
 /// 1) SharpColor (`prepare_packed_modes` lazily if needed)
 /// 2) 10-bit SDR vs native 4:4:4 tie-break
@@ -392,6 +407,50 @@ mod tests {
         assert!(out.native_444);
         assert!(!out.packed_444);
         assert_eq!(out.video_capabilities, 0x42);
+    }
+
+    /// nightjar#360: a problem report names the reason, not only that there is no 4:4:4.
+    #[test]
+    fn a_start_without_444_says_why() {
+        let start = |cfg: fn(&mut TwoStepConfig)| {
+            let mut config = TwoStepConfig {
+                initial_formats: VIDEO_FORMAT_H264 | VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10,
+                host_scm: SCM_H264 | SCM_HEVC | SCM_HEVC_MAIN10,
+                host_hdr_formats: 0,
+                frame_warp: false,
+                sharp_color: true,
+                sdr10: false,
+                pyrowave: false,
+                packed_engine: true,
+                host_packed: Some(1),
+                packed_refused_before: false,
+            };
+            cfg(&mut config);
+            negotiate_two_step(config, &mut StubPlatform)
+        };
+        let says = |cfg: fn(&mut TwoStepConfig)| start(cfg).without_444().map(str::to_owned);
+        assert_eq!(
+            says(|_| ()).as_deref(),
+            Some("no packed mode passed this device's check")
+        );
+        assert_eq!(
+            says(|c| c.host_packed = Some(0)).as_deref(),
+            Some("the PC offers none or refused it before")
+        );
+        assert_eq!(
+            says(|c| c.packed_engine = false).as_deref(),
+            Some("packed 4:4:4 failed earlier in this session")
+        );
+        // What nobody asked for, and a 4:4:4 stream, need no reason.
+        assert_eq!(says(|c| c.sharp_color = false), None);
+        assert_eq!(says(|c| c.pyrowave = true), None);
+        assert_eq!(
+            says(|c| {
+                c.initial_formats = VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_REXT8_444;
+                c.host_scm |= SCM_HEVC_REXT8_444;
+            }),
+            None
+        );
     }
 
     struct PackedStubPlatform;

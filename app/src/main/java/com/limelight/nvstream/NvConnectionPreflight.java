@@ -350,6 +350,7 @@ final class NvConnectionPreflight {
                         + ", decodable=0x" + Integer.toHexString(out.optInt("sharp_decodable", 0)) + ")");
                 renderer.setPacked444(packed444);
                 renderer.setNative444(native444);
+                renderer.setWithout444(out.isNull("without_444") ? null : out.getString("without_444"));
                 context.streamConfig.applySharpColor(packed444, offeredFormats, keepSdr10);
             }
             String packedHdrDrop = renderer.packedHdrDropReason();

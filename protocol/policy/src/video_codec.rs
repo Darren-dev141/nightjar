@@ -4,8 +4,10 @@
 //! Submodules:
 //! - [`renderer`]: `FullRangePolicy` (`#153`) and `VideoRendererChoice`.
 //! - [`hdr`]: `Sdr10Policy`, `HdrPolicy`, and `HdrFormatPolicy`.
+//! - [`picture`]: what a problem report says about a stream's picture.
 
 pub mod hdr;
+pub mod picture;
 pub mod renderer;
 
 #[cfg(test)]

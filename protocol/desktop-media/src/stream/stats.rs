@@ -1,6 +1,32 @@
 //! The overlay's statistics: the once-a-second window of measurements and its lines.
 
+use super::packed444::tone::Hdr10Plus;
 use super::*;
+use nightjar_policy::color_lut::StreamTransfer;
+use nightjar_policy::video_codec::picture::{self, Picture};
+
+/// The HDR format of the pictures shown, for Debug's "Picture" line; None for SDR. `packed`: a
+/// packed 4:4:4 stream's own words. `static_only`: the "HDR format" setting is "HDR10 only".
+/// `peak`: the last picture's HDR10+ peak, which not every way to the screen reads. So without
+/// one it is HDR10, and not a claim that the stream has no HDR10+.
+fn hdr_words(
+    transfer: StreamTransfer,
+    packed: Option<&str>,
+    static_only: bool,
+    peak: Option<f32>,
+) -> Option<String> {
+    match transfer {
+        StreamTransfer::Sdr => None,
+        StreamTransfer::DolbyVision => Some("Dolby Vision".to_owned()),
+        StreamTransfer::Hlg => Some("HLG".to_owned()),
+        StreamTransfer::Pq => match (packed, peak) {
+            (Some(packed), _) => Some(packed.to_owned()),
+            (None, Some(_)) => Hdr10Plus::Asked.line(peak),
+            (None, None) if static_only => Hdr10Plus::TurnedOff.line(None),
+            (None, None) => Some("HDR10".to_owned()),
+        },
+    }
+}
 
 /// The overlay's early decode line: frames per second decoded ahead, and the fallbacks of the
 /// last interval and in all (`now` and `last` are the early frame and fallback totals).
@@ -398,6 +424,29 @@ impl Streaming {
                 codec_name(f.format)
             ),
         ));
+        // Packed 4:4:4 in HDR: whether the picture follows each scene (HDR10+), or why not.
+        let packed_hdr_line = self
+            .texture
+            .is_hdr()
+            .then(|| f.packed_hdr10_plus.line(self.texture.packed_peak()))
+            .flatten();
+        let packed = self.plan.packed_modes != 0;
+        lines.push((
+            "Picture".into(),
+            picture::report(Picture {
+                format: f.format,
+                packed,
+                offered_444: self.plan.settings.prefer_yuv444,
+                without_444: self.plan.without_444.as_deref(),
+                hdr: hdr_words(
+                    self.texture.stream_transfer(),
+                    packed_hdr_line.as_deref(),
+                    self.plan.settings.hdr_format.static_metadata_only(),
+                    self.texture.hdr10_plus_peak(),
+                )
+                .as_deref(),
+            }),
+        ));
         lines.push(("Decoder".into(), lock(&self.shared.decoder_name).clone()));
         if self.settings.upscaling != config::Upscaling::Bilinear {
             lines.push(("Upscaling".into(), self.upscaling_line()));
@@ -550,19 +599,6 @@ impl Streaming {
         if let Some(line) = &cover_line {
             lines.push(("Lost frames".into(), line.clone()));
         }
-        // Packed 4:4:4 in HDR: whether the picture follows each scene (HDR10+), or why not.
-        let packed_hdr_line = self
-            .texture
-            .is_hdr()
-            .then(|| {
-                self.facts
-                    .packed_hdr10_plus
-                    .line(self.texture.packed_peak())
-            })
-            .flatten();
-        if let Some(line) = &packed_hdr_line {
-            lines.push(("HDR".into(), line.clone()));
-        }
         // With the Automatic mouse mode setting: the mode it is in, locked, or why it is not.
         let mouse_line = self.mouse_overlay_line();
         if let Some(line) = mouse_line {
@@ -626,9 +662,14 @@ impl Streaming {
         let decoder_sw = (!decoder_name.is_empty()).then(|| {
             self.decoder_fallback_notice().is_some() || is_software_decoder_name(&decoder_name)
         });
-        let chroma = (f.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_YUV444 != 0)
-            .then_some("4:4:4")
-            .or(Some("4:2:0"));
+        // Packed full chroma travels as 4:2:0, but the picture shown is 4:4:4.
+        let chroma = Some(if packed {
+            "4:4:4 (packed)"
+        } else if f.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_YUV444 != 0 {
+            "4:4:4"
+        } else {
+            "4:2:0"
+        });
         let bit_depth = Some(
             if f.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_10BIT != 0 {
                 10
@@ -1230,6 +1271,37 @@ mod host_line_tests {
             host_lines(&reports)
                 .iter()
                 .all(|(label, _)| label != "Host processing")
+        );
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    /// nightjar#360: a report names the HDR format, not only that HDR is on.
+    #[test]
+    fn a_report_names_the_hdr_format() {
+        let says = |transfer, packed, static_only, peak| {
+            hdr_words(transfer, packed, static_only, peak).unwrap_or_default()
+        };
+        let pq = StreamTransfer::Pq;
+        assert_eq!(says(StreamTransfer::Sdr, None, false, None), "");
+        assert_eq!(says(StreamTransfer::Hlg, None, false, None), "HLG");
+        assert_eq!(
+            says(StreamTransfer::DolbyVision, None, false, None),
+            "Dolby Vision"
+        );
+        assert_eq!(
+            says(pq, None, false, Some(620.0)),
+            "HDR10+, scene peak 620 nits"
+        );
+        assert_eq!(says(pq, None, false, None), "HDR10");
+        assert_eq!(says(pq, None, true, None), "HDR10 (HDR10 only is chosen)");
+        let packed = Hdr10Plus::NotOffered.line(None);
+        assert_eq!(
+            says(pq, packed.as_deref(), false, None),
+            "HDR10, this PC sends no HDR10+ with packed 4:4:4"
         );
     }
 }

@@ -10,6 +10,7 @@ use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{JNI_FALSE, jboolean, jbyte, jint, jintArray, jlong, jstring};
 use nightjar_policy::video_codec::{
     self,
+    picture::{self, Picture},
     renderer::{self, ColorRange},
 };
 
@@ -342,6 +343,28 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_videoTe
         )
         .map(str::to_owned),
     )
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_videoPictureReport(
+    mut env: JNIEnv,
+    _: JClass,
+    format: jint,
+    packed: jboolean,
+    offered_444: jboolean,
+    without_444: JString,
+    hdr: JString,
+) -> jstring {
+    let without_444 = string(&mut env, &without_444);
+    let hdr = string(&mut env, &hdr);
+    let report = picture::report(Picture {
+        format: format as u32,
+        packed: packed != JNI_FALSE,
+        offered_444: offered_444 != JNI_FALSE,
+        without_444: without_444.as_deref(),
+        hdr: hdr.as_deref(),
+    });
+    opt_jstring(&env, Some(report))
 }
 
 #[unsafe(no_mangle)]

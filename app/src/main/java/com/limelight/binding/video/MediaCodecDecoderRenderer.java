@@ -412,6 +412,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     @Override public void setHostPacked444Modes(int modes) { codecSelector.hostPacked444Modes = modes; }
     @Override public void setPacked444(boolean packed) { prefs.packed444 = packed; }
     @Override public void setNative444(boolean native444) { codecSelector.native444Picked = native444; }
+    @Override public void setWithout444(String why) { codecSelector.without444 = why; }
     @Override public String packedHdrDropReason() { return codecSelector.packedHdrDrop; }
     @Override public int preparePacked444Modes(int formats, int width, int height, int fps) { return codecSelector.preparePacked444Modes(formats, width, height, fps); }
     static String tenBitOutputIssue(boolean displayHdr10, boolean gpuTenBitOutput) { return NightjarPolicyJni.videoTenBitOutputIssue(displayHdr10, gpuTenBitOutput); }

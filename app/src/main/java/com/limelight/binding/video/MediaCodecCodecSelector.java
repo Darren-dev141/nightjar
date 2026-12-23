@@ -48,6 +48,8 @@ final class MediaCodecCodecSelector {
     // False once Sharper colored text started without native 4:4:4: it said why, once per PC, so the
     // stream does not say it again.
     volatile boolean native444Picked = true;
+    // Why it started without any 4:4:4, for the problem report; null with it, or when nobody asked.
+    volatile String without444;
 
     // Why the last prepareVideoFormats left out PyroWave chosen in the settings, or 0
     volatile int pyroWaveDropReason;

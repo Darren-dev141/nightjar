@@ -43,6 +43,8 @@ public class NvConnectionHostNoticeTest {
     private static boolean sessionSharpColor;
     // What the launch told the renderer about the PC's packed modes, null when it said nothing.
     private static Integer hostPackedModesSeen;
+    // Why the launch told the renderer there is no 4:4:4, null when there is or nobody asked.
+    private static String without444Seen;
     // The HDR format the renderer picks, and the formats its capabilities were asked for.
     private static int pickedHdrFormat;
     private static final List<Integer> capabilityFormats = Collections.synchronizedList(new ArrayList<>());
@@ -94,8 +96,10 @@ public class NvConnectionHostNoticeTest {
         hostPackedModesSeen = null;
         capabilityFormats.clear();
         capabilityHdrFormats.clear();
+        without444Seen = "not said";
         connection.start(null, new VideoDecoderRenderer() {
             @Override public void setHostPacked444Modes(int modes) { hostPackedModesSeen = modes; }
+            @Override public void setWithout444(String why) { without444Seen = why; }
             @Override public int preparePacked444Modes(int formats, int width, int height, int fps) {
                 return devicePackedModes;
             }
@@ -450,6 +454,8 @@ public class NvConnectionHostNoticeTest {
             assertTrue(failedStages.isEmpty());
             assertFalse(lastContext().streamConfig.isPacked444());
             assertTrue(messages.contains(pcNotice));
+            // The problem report gets the reason every time (#360).
+            assertEquals("the PC offers none or refused it before", without444Seen);
             // Once per PC.
             assertFalse(stream(none, false, offered, false).contains(pcNotice));
             lastConnection.stop();
@@ -460,6 +466,7 @@ public class NvConnectionHostNoticeTest {
             stream(SUNSHINE, false, offered, false);
             assertTrue(launchedOrResumed());
             assertTrue(lastContext().streamConfig.isPacked444());
+            assertNull(without444Seen);
             assertTrue(com.limelight.computers.HostPackedModes.refused(app, uuid));
             // ...so the next start does not ask for it only to be refused again.
             NvConnectionHapticsFlagTest.CapturingBridge.startResult = 0;

@@ -1333,6 +1333,7 @@ impl App {
             self.packed_note = chroma.note;
         }
         let packed_modes = chroma.modes;
+        let without_444 = chroma.pick.without_444().map(str::to_owned);
         // If `full_chroma::decide` turned off packed 4:4:4 (for example, 1440p240 exceeding
         // decoder budget), re-evaluate renderer selection so macOS switches back from `"gpu"`
         // to `"metal"` and keeps zero-copy VideoToolbox (`macos_vt_direct`).
@@ -1428,6 +1429,7 @@ impl App {
             gpu_renderer: sdl::renderer_is(self.renderer, "gpu"),
             gpu_decoder,
             packed_modes,
+            without_444,
             color_decodable,
             base_decodable,
             pacing,

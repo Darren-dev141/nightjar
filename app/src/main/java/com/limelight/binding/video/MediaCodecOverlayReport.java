@@ -15,6 +15,7 @@ import com.limelight.R;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
 import com.limelight.nvstream.jni.StreamEngine;
+import com.limelight.preferences.HdrFormatChoice;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.utils.RecentStreams;
 
@@ -54,6 +55,7 @@ final class MediaCodecOverlayReport {
                 " | " + r.initialWidth + "x" + r.initialHeight + " " + r.refreshRate + " fps" +
                 " HDR " + onOff(Boolean.TRUE.equals(r.currentHdrMode)) +
                 (r.getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL ? " full range" : "") +
+                " | picture " + describePicture(r) +
                 " | engine " + StreamEngine.label() +
                 " | low latency " + onOff(lowLatency) + ", vendor " + describeVendor(r) +
                 ", hints " + onOff(r.prefs.phonePerformanceHints) + ", RFI " + onOff(rfi) +
@@ -92,6 +94,38 @@ final class MediaCodecOverlayReport {
             line.append(line.length() > 0 ? " | " : "").append(parts[i]);
         }
         LimeLog.info("Stream summary: " + (continued ? "| " : "") + line);
+    }
+
+    /** The row's words for the picture, the same as on a computer: chroma, depth and HDR format, and why it is less than was asked for. */
+    private static String describePicture(MediaCodecDecoderRenderer r) {
+        return NightjarPolicyJni.videoPictureReport(r.videoFormat, r.packing != null,
+                r.prefs.enableYuv444 && r.codecSelector.native444Picked, r.codecSelector.without444, describeHdr(r));
+    }
+
+    /** The HDR format as the overlay names it, or why the stream has less than was asked for; null for plain SDR. */
+    private static String describeHdr(MediaCodecDecoderRenderer r) {
+        String packedDrop = r.packing == null ? null : r.codecSelector.packedHdrDrop;
+        if (packedDrop != null) return "SDR, HDR off: " + packedDrop;
+        if (!Boolean.TRUE.equals(r.currentHdrMode)) {
+            boolean asked = (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0 && !r.codecSelector.sdr10;
+            return !asked ? null : r.currentHdrMode == null ? "no HDR report from the PC" : "SDR (the PC reports SDR)";
+        }
+        if (r.packing != null) return r.vulkanHelper.packedHdr10PlusText();
+        int format = r.announcedHdrFormat;
+        boolean hdr10Plus = MediaCodecHdrControl.directPassesHdr10Plus(r) || r.vulkanHelper.vulkanPassedHdr10Plus;
+        if (hdr10Plus || HdrFormatPolicy.dolbyVision(format) ||
+                HdrFormatPolicy.transfer(format) == MediaFormat.COLOR_TRANSFER_HLG) {
+            return HdrFormatPolicy.overlayWord(format, r.dolbyVisionActive, hdr10Plus);
+        }
+        // PyroWave carries no HDR10+.
+        if ((r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0) return "HDR10";
+        boolean hdr10Only = r.prefs.hdrFormat == HdrFormatChoice.HDR10;
+        boolean screen = r.vulkanHelper.screenHasHdr10Plus();
+        boolean vulkan = r.vulkanRenderer != null;
+        boolean none = (vulkan ? r.vulkanHdr10Plus : r.directHdr10Plus) &&
+                (vulkan ? r.vulkanHdr10PlusNoted : r.directHdr10PlusNoted) == null;
+        // With metadata that reached no screen, the row's direct or Vulkan part says why.
+        return hdr10Only || !screen || none ? PackedHdr10Plus.describe(hdr10Only, screen, true, false, null) : "HDR10";
     }
 
     private static String describePacing(MediaCodecDecoderRenderer r) {

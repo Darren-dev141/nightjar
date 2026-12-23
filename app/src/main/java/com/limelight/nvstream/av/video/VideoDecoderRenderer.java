@@ -39,6 +39,9 @@ public abstract class VideoDecoderRenderer {
     /** Sharper colored text's pick before the launch: whether this stream offers native 4:4:4. */
     public void setNative444(boolean native444) {}
 
+    /** Why Sharper colored text starts this stream without 4:4:4, in the problem report's words; null with it. */
+    public void setWithout444(String why) {}
+
     /**
      * The one HdrFormatPolicy bit an HDR stream asks for among the PC's HdrFormats (0 when it
      * lists none), or 0 for stock HDR10. Called after prepareVideoFormats with the negotiated

@@ -76,6 +76,8 @@ pub struct LaunchPlan {
     /// The renderer's Direct3D 11 device when PyroWave decodes on the GPU (`pyrowave_decoder`).
     pub gpu_decoder: Option<pipeline::GpuDevice>,
     pub packed_modes: u8,
+    /// Why the stream starts without 4:4:4 that was asked for (`sharp_color::Pick::without_444`).
+    pub without_444: Option<String>,
     /// The 4:4:4 and 10-bit formats this device decodes and draws, and why the others are not
     /// (`color_probe::probe`); `(0, "")` when neither setting asks for them.
     pub color_decodable: (u32, String),

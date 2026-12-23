@@ -485,6 +485,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarSessionJni_negoti
         "keep_sdr10": outcome.keep_sdr10,
         "sharp_pick_text": pick_text,
         "sharp_decodable": decodable,
+        "without_444": outcome.without_444(),
         "notices": notices,
     });
     let env = bridge.env.into_inner();

@@ -532,6 +532,15 @@ impl VideoTexture {
         self.packed_peak
     }
 
+    /// The HDR10+ peak in nits of the last picture that was not packed.
+    pub fn hdr10_plus_peak(&self) -> Option<f32> {
+        #[cfg(windows)]
+        return self.hdr10_plus.filter(|_| self.d3d11_picture);
+        // Linux and macOS (unix): SDL's tone map follows it there; Windows has its own draw pass.
+        #[cfg(unix)]
+        return self.followed.peaks.hdr10_plus;
+    }
+
     /// Records why a picture cannot be shown: `short` for the caller's message, `detail` once in
     /// the log (a failing stream retries every picture).
     fn fail(&mut self, detail: String, short: String) {

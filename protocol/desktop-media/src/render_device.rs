@@ -315,6 +315,7 @@ mod tests {
             color_decodable: (0, String::new()),
             base_decodable: color_probe::Base::software(),
             packed_modes: 0,
+            without_444: None,
             gamepad_mask: 0,
             playstation_mask: 0,
             prepared_controllers: String::new(),
