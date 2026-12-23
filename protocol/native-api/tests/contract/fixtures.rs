@@ -698,6 +698,14 @@ fn monitor_switch_round_trips_and_request_stays_strict() {
 }
 
 #[test]
+fn frame_generation_round_trips() {
+    use rubylight_native_api::frame_generation::{FrameGenerationState, FrameGenerationStatus};
+    let status: FrameGenerationStatus = round_trip("frame_generation");
+    assert_eq!(status.state, FrameGenerationState::On);
+    assert_eq!(feature::FRAME_GENERATION, "session.frame_generation");
+}
+
+#[test]
 fn workstation_agent_round_trips_and_action_request_stays_strict() {
     use rubylight_native_api::workstation_agent::{
         WorkstationAgentAction, WorkstationAgentActionRequest, WorkstationAgentState,

@@ -17,6 +17,7 @@ pub mod dvr;
 pub mod error;
 pub mod files;
 pub mod folders;
+pub mod frame_generation;
 pub mod guests;
 pub mod hub;
 pub mod library;
@@ -150,6 +151,9 @@ pub mod feature {
     /// [`crate::privacy_curtain`]: `GET` and `POST /session/privacy-curtain` read and toggle
     /// the host's physical monitor privacy curtain (`off` / `blank` / `poster`).
     pub const PRIVACY_CURTAIN: &str = "session.privacy_curtain";
+    /// [`crate::frame_generation`]: `GET` and `POST /session/frame-generation` read and switch
+    /// the frames Lossless Scaling generates for the caller's game. Only where it is installed.
+    pub const FRAME_GENERATION: &str = "session.frame_generation";
     /// [`crate::monitor_switch`]: `GET /session/displays` lists active displays for live
     /// mid-stream monitor switching and `POST /session/displays/switch` moves the caller's
     /// eligible stream to a chosen display.

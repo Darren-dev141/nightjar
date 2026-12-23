@@ -1,0 +1,9 @@
+{
+  "state": "on",
+  "enabled": true,
+  "base_fps": 60,
+  "target_fps": 165,
+  "holds_base": true,
+  "can_change": true,
+  "app": "Elden Ring"
+}
