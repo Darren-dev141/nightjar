@@ -8,7 +8,8 @@
 //! chosen pictures and the PC's apart without knowing of them.
 
 use crate::hosts::io::{GuardedJsonFile, back_up, write_atomic};
-use serde::{Deserialize, Serialize};
+pub use nightjar_policy::console::pictures::PcApp;
+use nightjar_policy::console::pictures::{Chosen, chosen, is_chosen};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,56 +17,6 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 /// The largest picture kept. Both apps save a chosen one at a cover's size, far below this.
 const MOST_BYTES: usize = 5 * 1024 * 1024;
-
-/// An app of a PC by all it is known by. Which of the names a list has depends on the PC and on the
-/// screen: the library's own id, the UUID of `/applist`, or the number alone.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct PcApp {
-    pub host: String,
-    pub install_id: String,
-    pub app_uuid: String,
-    pub app_id: u32,
-    pub title: String,
-}
-
-/// How surely two entries are one app, the surest last.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Same {
-    /// The PC gave the app a new number and one side has no lasting name for it: Sunshine numbers an
-    /// app by its name and picture, so a new cover there makes a new number.
-    Title,
-    Number,
-    Name,
-}
-
-impl PcApp {
-    fn names(&self) -> impl Iterator<Item = &str> {
-        [self.install_id.as_str(), self.app_uuid.as_str()]
-            .into_iter()
-            .filter(|name| !name.is_empty())
-    }
-
-    fn same(&self, other: &PcApp) -> Option<Same> {
-        if self.host.is_empty() || self.host != other.host {
-            return None;
-        }
-        // A list may hand on the library's id as the UUID, so any name both have counts.
-        if self
-            .names()
-            .any(|a| other.names().any(|b| a.eq_ignore_ascii_case(b)))
-        {
-            return Some(Same::Name);
-        }
-        if self.app_id != 0 && self.app_id == other.app_id {
-            return Some(Same::Number);
-        }
-        let nameless = self.names().next().is_none() || other.names().next().is_none();
-        let title = self.title.trim();
-        (nameless && !title.is_empty() && title.to_lowercase() == other.title.trim().to_lowercase())
-            .then_some(Same::Title)
-    }
-}
 
 /// What somebody chose for an app.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,22 +27,13 @@ pub enum Choice {
     Picture(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Entry {
-    #[serde(flatten)]
-    app: PcApp,
-    /// The picture's name; none for Nightjar's own tile.
-    #[serde(default)]
-    picture: Option<String>,
-}
-
 /// The store. One per folder and process ([`ChosenPictures::open`]): every cover on screen asks it, so
 /// it keeps the list in memory.
 pub struct ChosenPictures {
     file: GuardedJsonFile,
     dir: PathBuf,
     /// The list, once read.
-    entries: RwLock<Option<Arc<Vec<Entry>>>>,
+    entries: RwLock<Option<Arc<Vec<Chosen>>>>,
 }
 
 static OPEN: OnceLock<Mutex<BTreeMap<PathBuf, Arc<ChosenPictures>>>> = OnceLock::new();
@@ -116,7 +58,19 @@ impl ChosenPictures {
         self.dir.join(name)
     }
 
-    fn entries(&self) -> Arc<Vec<Entry>> {
+    /// Every choice, for the pages that look for their covers' themselves (`chosen`).
+    pub fn list(&self) -> Arc<Vec<Chosen>> {
+        self.entries()
+    }
+
+    /// Reads the list again before it is asked or changed next: on a computer another window of the
+    /// app may have changed the file. Between this and the change the caller keeps the windows apart.
+    pub fn read_again(&self) {
+        let _guard = self.file.lock();
+        *self.entries.write().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    fn entries(&self) -> Arc<Vec<Chosen>> {
         if let Some(known) = &*self.entries.read().unwrap_or_else(|e| e.into_inner()) {
             return Arc::clone(known);
         }
@@ -125,12 +79,12 @@ impl ChosenPictures {
     }
 
     /// The list as known, or read once. The file's lock is held.
-    fn read_locked(&self) -> Arc<Vec<Entry>> {
+    fn read_locked(&self) -> Arc<Vec<Chosen>> {
         let mut known = self.entries.write().unwrap_or_else(|e| e.into_inner());
         if let Some(known) = &*known {
             return Arc::clone(known);
         }
-        let mut list: Vec<Entry> = match self.file.read_text().map(|t| serde_json::from_str(&t)) {
+        let mut list: Vec<Chosen> = match self.file.read_text().map(|t| serde_json::from_str(&t)) {
             None => Vec::new(),
             Some(Ok(list)) => list,
             Some(Err(error)) => {
@@ -146,14 +100,14 @@ impl ChosenPictures {
         // A choice whose picture is gone would show nothing for good: the PC and the lookup have it again.
         list.retain(|entry| {
             let picture = entry.picture.as_deref();
-            picture.is_none_or(|name| is_name(name) && self.path(name).is_file())
+            picture.is_none_or(|name| is_chosen(name) && self.path(name).is_file())
         });
         let list = Arc::new(list);
         *known = Some(Arc::clone(&list));
         list
     }
 
-    fn write_locked(&self, list: Vec<Entry>) -> Result<(), String> {
+    fn write_locked(&self, list: Vec<Chosen>) -> Result<(), String> {
         let json = serde_json::to_vec(&list).map_err(|e| e.to_string())?;
         self.file.write_bytes(&json).map_err(|e| e.to_string())?;
         let list = Arc::new(list);
@@ -175,11 +129,7 @@ impl ChosenPictures {
     /// What was chosen for `app`; None leaves it to the PC and the lookup.
     pub fn of(&self, app: &PcApp) -> Option<Choice> {
         let entries = self.entries();
-        let (_, entry) = entries
-            .iter()
-            .filter_map(|entry| Some((entry.app.same(app)?, entry)))
-            .max_by_key(|(same, _)| *same)?;
-        Some(match &entry.picture {
+        Some(match &chosen(&entries, app)?.picture {
             Some(name) => Choice::Picture(name.clone()),
             None => Choice::OwnTile,
         })
@@ -187,7 +137,7 @@ impl ChosenPictures {
 
     /// Shows `picture`, the bytes of an image, for `app` from now on, or Nightjar's own tile without.
     pub fn choose(&self, app: PcApp, picture: Option<&[u8]>) -> Result<Choice, String> {
-        if app.host.is_empty() || (app.app_id == 0 && app.names().next().is_none()) {
+        if !app.is_known() {
             return Err("the app has no name to keep a picture by".into());
         }
         let _guard = self.file.try_lock()?;
@@ -204,7 +154,7 @@ impl ChosenPictures {
         };
         let choice = picture.clone().map_or(Choice::OwnTile, Choice::Picture);
         let mut list = self.without(&app);
-        list.push(Entry { app, picture });
+        list.push(Chosen { app, picture });
         self.write_locked(list)?;
         Ok(choice)
     }
@@ -215,12 +165,37 @@ impl ChosenPictures {
         self.write_locked(self.without(app))
     }
 
-    fn without(&self, app: &PcApp) -> Vec<Entry> {
+    fn without(&self, app: &PcApp) -> Vec<Chosen> {
         self.read_locked()
             .iter()
             .filter(|entry| entry.app.same(app).is_none())
             .cloned()
             .collect()
+    }
+
+    /// What was chosen for PC `from` goes on for `to`: the same PC, set up again. A choice made there
+    /// since is the newer one and stays.
+    pub fn move_host(&self, from: &str, to: &str) -> Result<(), String> {
+        let _guard = self.file.try_lock()?;
+        let (old, mut list): (Vec<Chosen>, Vec<Chosen>) = self
+            .read_locked()
+            .iter()
+            .cloned()
+            .partition(|e| e.app.host == from);
+        if old.is_empty() || from.is_empty() || to.is_empty() {
+            return Ok(());
+        }
+        let there = list.len();
+        for mut entry in old {
+            entry.app.host = to.to_owned();
+            if list[..there]
+                .iter()
+                .all(|e| e.app.same(&entry.app).is_none())
+            {
+                list.push(entry);
+            }
+        }
+        self.write_locked(list)
     }
 
     /// Drops everything chosen for a PC that was removed.
@@ -255,11 +230,6 @@ fn name_of(bytes: &[u8]) -> String {
         &hex[16..20],
         &hex[20..]
     )
-}
-
-/// A name [`name_of`] makes, so nothing in the list reaches beyond the pictures' folder.
-fn is_name(name: &str) -> bool {
-    name.len() == 36 && name.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit())
 }
 
 #[cfg(test)]
@@ -409,6 +379,63 @@ mod tests {
         // The way an app takes when somebody removes a PC.
         super::super::ConsoleRepository::new(&base).forget_host("away");
         assert_eq!((store.of(&away), files(&store)), (None, 0));
+    }
+
+    /// Two windows of the computer's app: each knows the list as it read it.
+    #[test]
+    fn a_choice_made_in_another_window_stays() {
+        let base = folder("windows");
+        let first = ChosenPictures::open(&base);
+        let (one, two, three) = (
+            app("pc", "", "", 1, "One"),
+            app("pc", "", "", 2, "Two"),
+            app("pc", "", "", 3, "Three"),
+        );
+        first.choose(one.clone(), Some(b"1")).unwrap();
+        let second = restarted(&base);
+        second.choose(two.clone(), Some(b"2")).unwrap();
+        assert_eq!(first.of(&two), None);
+        first.read_again();
+        first.choose(three.clone(), None).unwrap();
+        for app in [&one, &two, &three] {
+            assert!(first.of(app).is_some(), "{}", app.title);
+        }
+        assert_eq!((first.list().len(), files(&first)), (3, 2));
+    }
+
+    #[test]
+    fn a_pc_set_up_again_keeps_its_pictures() {
+        let base = folder("moved");
+        let store = ChosenPictures::open(&base);
+        store
+            .choose(app("old", "", "u", 1, "One"), Some(b"1"))
+            .unwrap();
+        store.choose(app("away", "", "", 1, "One"), None).unwrap();
+        store.move_host("old", "new").unwrap();
+        store.forget_host("old").unwrap();
+        let store = restarted(&base);
+        assert!(matches!(
+            store.of(&app("new", "", "u", 9, "")),
+            Some(Choice::Picture(name)) if store.path(&name).is_file()
+        ));
+        assert_eq!(store.of(&app("old", "", "u", 1, "One")), None);
+        assert!(store.of(&app("away", "", "", 1, "One")).is_some());
+        store.move_host("away", "").unwrap();
+        assert!(store.of(&app("away", "", "", 1, "One")).is_some());
+
+        // Somebody has chosen for the new card before the old one went.
+        store
+            .choose(app("back", "", "u", 4, "One"), Some(b"newer"))
+            .unwrap();
+        store
+            .choose(app("new", "", "w", 5, "Two"), Some(b"2"))
+            .unwrap();
+        store.move_host("new", "back").unwrap();
+        let of = |uuid: &str| store.of(&app("back", "", uuid, 0, ""));
+        let picture = |bytes| Some(Choice::Picture(name_of(bytes)));
+        assert_eq!((of("u"), of("w")), (picture(b"newer"), picture(b"2")));
+        // The older picture went with its choice.
+        assert_eq!((store.list().len(), files(&store)), (3, 2));
     }
 
     #[test]

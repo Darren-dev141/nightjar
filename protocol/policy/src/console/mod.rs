@@ -5,6 +5,7 @@
 pub mod filters;
 pub mod hidden;
 pub mod merge;
+pub mod pictures;
 pub mod projections;
 pub mod update;
 
