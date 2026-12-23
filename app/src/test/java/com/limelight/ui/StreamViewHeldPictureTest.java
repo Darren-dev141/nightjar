@@ -71,6 +71,7 @@ public class StreamViewHeldPictureTest {
 
         // Fill: the video is as wide as the window and cut at the top and bottom.
         StreamView fill = inWindow(VideoScaling.FILL, 100, 100);
+        int video = drawn(fill).getPixel(20, 50);
         fill.holdPicture(fill.heldPicture(picture(50, 50, 0)));
         shown = drawn(fill);
         assertEquals(Color.RED, shown.getPixel(20, 50));
@@ -78,7 +79,7 @@ public class StreamViewHeldPictureTest {
 
         fill.holdPicture(null);
         assertFalse(fill.holdsPicture());
-        assertEquals("gone", 0, drawn(fill).getPixel(20, 50));
+        assertEquals("gone: the video's own look again", video, drawn(fill).getPixel(20, 50));
     }
 
     /** AV1 from AMD encoders: the copy holds the padding too, which the next stream's view knows nothing of yet. */
