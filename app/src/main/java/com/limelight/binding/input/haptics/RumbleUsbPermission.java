@@ -78,7 +78,7 @@ public final class RumbleUsbPermission {
         try {
             for (UsbDevice device : usb.getDeviceList().values()) {
                 WiredXboxReturn.lookAfter(app, device);
-                if (!GameSirRumbleChoice.supports(app, device) && !runsWiredXbox(device)) continue;
+                if (!GameSirRumbleChoice.supports(app, device) && !runsWiredXbox(device) && !takesKishiFrames(device)) continue;
                 present.add(device.getDeviceName());
                 if (!usb.hasPermission(device)) waiting.put(device.getDeviceName(), device);
             }
@@ -90,6 +90,12 @@ public final class RumbleUsbPermission {
         waiting.keySet().removeAll(asked);
         if (waiting.isEmpty() || PreferenceConfiguration.readPreferences(app).disableRumble) return;
         for (UsbDevice device : waiting.values()) ask(app, usb, device);
+    }
+
+    /** A Razer Kishi whose motors are on USB interface 4 ({@link UsbWaveformCompanion} hears the answer at the stream). */
+    private static boolean takesKishiFrames(UsbDevice device) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && WaveformBackendRegistry.KishiFrameHapticProfile.matches(device);
     }
 
     /** Asks for access to {@code device} on one of Nightjar's pages, which don't ask again until it is plugged in anew. */

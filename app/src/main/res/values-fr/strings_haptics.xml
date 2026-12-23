@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">Convertit le retour haptique par forme d’onde de la DualSense en vibrations standard fluides sur les manettes sans prise en charge matérielle. Joue aussi la conversion du son en vibrations de l’hôte, qui passe avant celle de cet appareil sur la manette.</string>
     <string name="stream_waveform_haptics_menu">Retour haptique par forme d’onde</string>
     <string name="waveform_haptics_sheet_routes">Manettes USB à forme d\'onde</string>
-    <string name="waveform_haptics_sheet_none">Aucune manette USB DualSense détectée. Connectez-la en USB pour l\'haptique à forme d\'onde matérielle.</string>
+    <string name="waveform_haptics_sheet_none">Aucune manette USB DualSense ou Razer Kishi détectée. Connectez-la en USB pour l\'haptique à forme d\'onde matérielle.</string>
     <string name="waveform_haptics_status_ready">Prêt</string>
     <string name="waveform_haptics_status_active">Lecture de la forme d’onde</string>
     <string name="waveform_haptics_status_initializing">Initialisation</string>

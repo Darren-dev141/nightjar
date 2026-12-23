@@ -52,7 +52,7 @@
     <string name="summary_waveform_rumble_fallback">Convert incoming DualSense waveform haptics into smooth standard rumble on controllers without hardware waveform support. Also plays the host’s audio-to-haptics and outranks this device’s audio-to-haptics on the controller.</string>
     <string name="stream_waveform_haptics_menu">Waveform haptics</string>
     <string name="waveform_haptics_sheet_routes">USB waveform controllers</string>
-    <string name="waveform_haptics_sheet_none">No USB DualSense controller detected. Connect over USB to use hardware waveform haptics.</string>
+    <string name="waveform_haptics_sheet_none">No USB DualSense or Razer Kishi controller detected. Connect over USB to use hardware waveform haptics.</string>
     <string name="waveform_haptics_status_ready">Ready</string>
     <string name="waveform_haptics_status_active">Playing waveform</string>
     <string name="waveform_haptics_status_initializing">Initializing</string>

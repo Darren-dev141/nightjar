@@ -14,13 +14,15 @@ Ordinary vibration needs none, as long as **Settings → Controller → Vibratio
 | --- | --- | --- |
 | DualSense or DualSense Edge, by USB | **USB DualSense driver** and **USB DualSense audio and haptics** | **USB DualSense audio and haptics** |
 | DualSense or DualSense Edge, by Bluetooth | **Waveform-to-rumble fallback**, felt as ordinary vibration | **USB DualSense audio and haptics** |
-| Razer Kishi Ultra, in Xbox mode | **Always use the USB driver**, **Emulated controller → PlayStation** and **Waveform-to-rumble fallback**, felt as ordinary vibration. In HID mode it doesn't vibrate | Ordinary vibration only |
+| Razer Kishi Ultra, in HID mode | **Emulated controller → PlayStation**. Allow Nightjar's USB access when it asks, before the stream | Ordinary vibration only |
+| Razer Kishi Ultra, in Xbox mode | **Always use the USB driver**, **Emulated controller → PlayStation** and **Waveform-to-rumble fallback**, felt as ordinary vibration | Ordinary vibration only |
 | GameSir G8+ MFi and other controllers with ordinary vibration | **Emulated controller → PlayStation** and **Waveform-to-rumble fallback**, felt as ordinary vibration | Ordinary vibration only |
 
 - **Where they are:** **Waveform-to-rumble fallback** is under **Settings → Audio**, the others under **Settings → Controller**. Open **More settings** at the end of the page (**More … settings** on Windows, Linux and macOS).
 - **On the PC:** Rubylight needs **Steam Deck and DualSense USB audio and haptics** from its installer. **Virtual controller type** can stay on **Automatic**.
 - **Why PlayStation:** a game sends these haptics only to a DualSense. On **Automatic**, the PC gives you one if yours is a PlayStation controller or has motion sensors or a touchpad. Most others become an Xbox controller. With **PlayStation**, games may show PlayStation buttons.
-- **Does it work?** On Android, **Waveform haptics** in the Control Center shows whether a DualSense connected by USB is ready, and plays a test pulse. No game is needed.
+- **Does it work?** On Android, **Waveform haptics** in the Control Center shows whether a DualSense or a Razer Kishi connected by USB is ready, and plays a test pulse. No game is needed.
+- **Razer Kishi Ultra in HID mode:** ordinary game vibration needs only that USB access.
 - Start a new stream after changing any of these settings.
 - iPhone, iPad and Apple TV get ordinary vibration only.
 

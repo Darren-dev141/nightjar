@@ -3618,7 +3618,7 @@ tier = "more"
 kind = "bool"
 xml_default = "false"
 scope = "global"
-advice = "Off by default. Converts incoming authored DualSense waveform haptics into smooth low- and high-frequency standard gamepad rumble on controllers without a hardware waveform sink (DualSense USB). This also plays the host's own audio-to-haptics, which the host sends as waveform frames; while this is on, it outranks Nightjar's own audio-to-haptics on the controller."
+advice = "Off by default. Converts incoming authored DualSense waveform haptics into smooth low- and high-frequency standard gamepad rumble on controllers without a hardware waveform sink (DualSense USB or a Razer Kishi). This also plays the host's own audio-to-haptics, which the host sends as waveform frames; while this is on, it outranks Nightjar's own audio-to-haptics on the controller."
 
 [[android_setting]]
 key = "checkbox_usb_switch_pro"

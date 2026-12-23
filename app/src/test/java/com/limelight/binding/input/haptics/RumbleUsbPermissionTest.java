@@ -108,6 +108,15 @@ public class RumbleUsbPermissionTest {
         assertEquals(Arrays.asList("/dev/bus/usb/001/002", "/dev/bus/usb/001/003"), AskedUsb.asked);
     }
 
+    /** A Kishi's motors are on USB only: its question comes on Nightjar's pages too, not over a stream. */
+    @Test
+    public void aKishiWithVibrationFramesIsAskedAboutHereToo() {
+        UsbDevice kishi = KishiFrameHapticsTest.kishi(WaveformBackendRegistry.PID_KISHI_ULTRA);
+        shadowOf(usb).addOrUpdateUsbDevice(kishi, false);
+        new RumbleUsbPermission(app).resume();
+        assertEquals(Collections.singletonList(kishi.getDeviceName()), AskedUsb.asked);
+    }
+
     @Test
     public void aControllerWithAccessIsNotAskedAbout() {
         plugIn("/dev/bus/usb/001/002", true);

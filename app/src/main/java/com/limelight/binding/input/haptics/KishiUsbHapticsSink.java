@@ -34,7 +34,7 @@ import java.util.function.Consumer;
  * ({@code KishiUsbHapticsSink.kt}, GPL-3.0).
  */
 @TargetApi(26)
-public final class KishiUsbHapticsSink implements WaveformHapticsSink {
+public final class KishiUsbHapticsSink implements UsbWaveformSink {
     private static final int MAX_QUEUED_PACKETS = 10; // ~30 ms at 3 ms/packet
     private static final int MAX_QUEUED_CHUNKS = 10;
     private static final int MAX_PCM_BYTES = 960;
@@ -186,11 +186,13 @@ public final class KishiUsbHapticsSink implements WaveformHapticsSink {
     }
 
     /** Registers a callback invoked when the local L -> R test pulse starts or finishes. */
+    @Override
     public void setOnTestStateChanged(Consumer<Boolean> listener) {
         this.testStateListener = listener;
     }
 
     /** Registers a callback invoked if USB output fails unexpectedly while running. */
+    @Override
     public void setOnFailure(Runnable listener) {
         this.failureListener = listener;
         if (!operational && !stopped && listener != null) {
@@ -646,6 +648,7 @@ public final class KishiUsbHapticsSink implements WaveformHapticsSink {
     }
 
     /** Signals the output worker to shut down and release interface 3 without blocking the caller. */
+    @Override
     public void stopAsync() {
         cancelTestAsync();
         synchronized (queueLock) {
@@ -663,6 +666,7 @@ public final class KishiUsbHapticsSink implements WaveformHapticsSink {
     }
 
     /** Waits boundedly off the worker thread for interface 3 release and connection close. */
+    @Override
     public boolean awaitShutdown(long timeoutMs) {
         if (Thread.currentThread() == worker) {
             return shutdownLatch.getCount() == 0;

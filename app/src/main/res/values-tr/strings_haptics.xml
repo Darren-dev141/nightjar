@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">Dalga biçimini desteklemeyen kumandalarda gelen DualSense dalga biçimli dokunsal geri bildirimini yumuşak standart titreşime dönüştürür. Bilgisayarın sesten titreşimini de çalar ve kumandada bu cihazın sesten titreşiminden önceliklidir.</string>
     <string name="stream_waveform_haptics_menu">Dalga biçimli dokunsal geri bildirim</string>
     <string name="waveform_haptics_sheet_routes">USB dalga biçimi kumandaları</string>
-    <string name="waveform_haptics_sheet_none">USB ile bağlı DualSense kumanda algılanmadı. Donanımın dalga biçimli dokunsal geri bildirimi için USB ile bağlayın.</string>
+    <string name="waveform_haptics_sheet_none">USB ile bağlı DualSense veya Razer Kishi kumanda algılanmadı. Donanımın dalga biçimli dokunsal geri bildirimi için USB ile bağlayın.</string>
     <string name="waveform_haptics_status_ready">Hazır</string>
     <string name="waveform_haptics_status_active">Dalga biçimi oynatılıyor</string>
     <string name="waveform_haptics_status_initializing">Başlatılıyor</string>

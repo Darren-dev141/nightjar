@@ -60,7 +60,7 @@ public class WaveformHapticsTest {
     @Test
     public void registryMatchesAllFourKishiPidsAndRejectsSharedPidNameOnlyAndBluetooth() {
         WaveformBackendRegistry reg = new WaveformBackendRegistry();
-        int[] validPids = {PID_KISHI_V2_USB_C, PID_KISHI_ULTRA, PID_KISHI_V2_PRO, PID_KISHI_V2_PRO_ALT};
+        int[] validPids = {PID_KISHI_V2_USB_C, PID_KISHI_ULTRA, PID_KISHI_V3, PID_KISHI_V3_PRO};
         for (int pid : validPids) {
             Candidate c = reg.match(kishiHidPcmDevice(pid, Transport.USB, "Razer Kishi"));
             assertNotNull("expected Kishi match for pid 0x" + Integer.toHexString(pid), c);

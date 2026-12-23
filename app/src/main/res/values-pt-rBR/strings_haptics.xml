@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">Converte a háptica de forma de onda do DualSense em vibração padrão suave nos controles sem suporte por hardware. Também reproduz o áudio para háptica do host e, no controle, tem prioridade sobre o áudio para háptica deste dispositivo.</string>
     <string name="stream_waveform_haptics_menu">Háptica de onda</string>
     <string name="waveform_haptics_sheet_routes">Controles USB com háptica de onda</string>
-    <string name="waveform_haptics_sheet_none">Nenhum controle USB DualSense detectado. Conecte por USB para usar háptica de onda por hardware.</string>
+    <string name="waveform_haptics_sheet_none">Nenhum controle USB DualSense ou Razer Kishi detectado. Conecte por USB para usar háptica de onda por hardware.</string>
     <string name="waveform_haptics_status_ready">Pronto</string>
     <string name="waveform_haptics_status_active">Reproduzindo onda</string>
     <string name="waveform_haptics_status_initializing">Inicializando</string>

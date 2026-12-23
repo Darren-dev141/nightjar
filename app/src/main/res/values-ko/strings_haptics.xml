@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">하드웨어 파형 햅틱을 지원하지 않는 컨트롤러에서 수신한 DualSense 파형 햅틱을 부드러운 일반 진동으로 변환합니다. 호스트의 오디오 연동 햅틱도 재생하며, 컨트롤러에서는 이 기기의 오디오 연동 햅틱보다 우선합니다.</string>
     <string name="stream_waveform_haptics_menu">파형 햅틱</string>
     <string name="waveform_haptics_sheet_routes">USB 파형 햅틱 컨트롤러</string>
-    <string name="waveform_haptics_sheet_none">USB로 연결된 DualSense 컨트롤러가 감지되지 않았습니다. 하드웨어 파형 햅틱을 사용하려면 USB로 연결하세요.</string>
+    <string name="waveform_haptics_sheet_none">USB로 연결된 DualSense 또는 Razer Kishi 컨트롤러가 감지되지 않았습니다. 하드웨어 파형 햅틱을 사용하려면 USB로 연결하세요.</string>
     <string name="waveform_haptics_status_ready">준비됨</string>
     <string name="waveform_haptics_status_active">파형 재생 중</string>
     <string name="waveform_haptics_status_initializing">초기화 중</string>

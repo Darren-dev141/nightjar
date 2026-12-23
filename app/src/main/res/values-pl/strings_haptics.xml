@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">Przekształca haptykę falową DualSense w płynne standardowe wibracje na kontrolerach, które jej nie obsługują. Odtwarza też haptykę z dźwięku z komputera; na kontrolerze ma ona pierwszeństwo przed haptyką z dźwięku tego urządzenia.</string>
     <string name="stream_waveform_haptics_menu">Haptyka falowa</string>
     <string name="waveform_haptics_sheet_routes">Kontrolery USB z haptyką falową</string>
-    <string name="waveform_haptics_sheet_none">Nie wykryto kontrolera USB DualSense. Podłącz przez USB, aby używać sprzętowej haptyki falowej.</string>
+    <string name="waveform_haptics_sheet_none">Nie wykryto kontrolera USB DualSense ani Razer Kishi. Podłącz przez USB, aby używać sprzętowej haptyki falowej.</string>
     <string name="waveform_haptics_status_ready">Gotowy</string>
     <string name="waveform_haptics_status_active">Odtwarzanie fali</string>
     <string name="waveform_haptics_status_initializing">Inicjalizacja</string>

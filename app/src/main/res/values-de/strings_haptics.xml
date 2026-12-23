@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">Wandelt eingehende DualSense-Wellenform-Haptik auf Controllern ohne Hardware-Wellenform in sanfte Standardvibration um. Gibt auch Audio-zu-Haptik des Hosts wieder; das hat auf dem Controller Vorrang vor dem dieses Geräts.</string>
     <string name="stream_waveform_haptics_menu">Wellenform-Haptik</string>
     <string name="waveform_haptics_sheet_routes">USB-Wellenform-Controller</string>
-    <string name="waveform_haptics_sheet_none">Kein DualSense-USB-Controller erkannt. Für Hardware-Wellenform-Haptik per USB verbinden.</string>
+    <string name="waveform_haptics_sheet_none">Kein DualSense- oder Razer-Kishi-USB-Controller erkannt. Für Hardware-Wellenform-Haptik per USB verbinden.</string>
     <string name="waveform_haptics_status_ready">Bereit</string>
     <string name="waveform_haptics_status_active">Wellenform aktiv</string>
     <string name="waveform_haptics_status_initializing">Wird initialisiert</string>

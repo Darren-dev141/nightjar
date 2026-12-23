@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">Chuyển rung dạng sóng DualSense thành rung thường mượt mà trên tay cầm không hỗ trợ rung dạng sóng. Cũng phát rung theo âm thanh của PC và được ưu tiên hơn rung theo âm thanh của thiết bị này trên tay cầm.</string>
     <string name="stream_waveform_haptics_menu">Rung dạng sóng</string>
     <string name="waveform_haptics_sheet_routes">Tay cầm USB rung dạng sóng</string>
-    <string name="waveform_haptics_sheet_none">Không phát hiện tay cầm USB DualSense. Kết nối qua USB để dùng rung dạng sóng phần cứng.</string>
+    <string name="waveform_haptics_sheet_none">Không phát hiện tay cầm USB DualSense hoặc Razer Kishi. Kết nối qua USB để dùng rung dạng sóng phần cứng.</string>
     <string name="waveform_haptics_status_ready">Sẵn sàng</string>
     <string name="waveform_haptics_status_active">Đang phát dạng sóng</string>
     <string name="waveform_haptics_status_initializing">Đang khởi tạo</string>

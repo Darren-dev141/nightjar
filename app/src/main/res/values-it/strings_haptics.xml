@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">Converte il feedback aptico a forma d’onda del DualSense in vibrazione standard fluida sui controller che non lo supportano. Riproduce anche la vibrazione dall’audio dell’host, che sul controller ha la precedenza su quella di questo dispositivo.</string>
     <string name="stream_waveform_haptics_menu">Aptica a forma d\'onda</string>
     <string name="waveform_haptics_sheet_routes">Controller USB a forma d\'onda</string>
-    <string name="waveform_haptics_sheet_none">Nessun controller USB DualSense rilevato. Collegalo via USB per l\'aptica hardware a forma d\'onda.</string>
+    <string name="waveform_haptics_sheet_none">Nessun controller USB DualSense o Razer Kishi rilevato. Collegalo via USB per l\'aptica hardware a forma d\'onda.</string>
     <string name="waveform_haptics_status_ready">Pronto</string>
     <string name="waveform_haptics_status_active">Forma d\'onda attiva</string>
     <string name="waveform_haptics_status_initializing">Inizializzazione</string>

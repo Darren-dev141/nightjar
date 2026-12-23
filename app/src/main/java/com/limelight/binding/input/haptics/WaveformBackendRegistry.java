@@ -33,23 +33,36 @@ public final class WaveformBackendRegistry {
     public static final int VID_RAZER = 0x1532;
     public static final int PID_KISHI_V2_USB_C = 0x0719;
     public static final int PID_KISHI_ULTRA = 0x071A;
-    public static final int PID_KISHI_V2_PRO = 0x0721;
-    public static final int PID_KISHI_V2_PRO_ALT = 0x0724;
+    public static final int PID_KISHI_V3 = 0x0721;
+    public static final int PID_KISHI_V3_PRO = 0x0724;
+    /** In HID mode. */
+    public static final int PID_KISHI_V3_PRO_XL_HID = 0x0727;
+    public static final int PID_KISHI_V3_PRO_XL = 0x0729;
     /** Shared Razer product ID explicitly excluded from automatic Kishi matching. */
     public static final int PID_RAZER_SHARED_EXCLUDED = 0x0037;
 
     public static final String PROFILE_DUALSENSE_USB = "dualsense-usb-uac";
     public static final String PROFILE_RAZER_KISHI_USB = "razer-kishi-usb-pcm";
+    /** Vibration frames on interface 4 ({@link KishiFrames}). */
+    public static final String PROFILE_RAZER_KISHI_FRAMES = "razer-kishi-usb-frames";
 
     public static final String TRANSPORT_KISHI_HID_PCM = "HID-PCM (4 kHz)";
+    public static final String TRANSPORT_KISHI_FRAMES = "HD Haptics";
     public static final String TRANSPORT_KISHI_UAC = "USB Audio (UAC)";
     public static final String TRANSPORT_DUALSENSE_UAC = "USB Audio (48 kHz)";
 
     private static final Set<Integer> KISHI_PIDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             PID_KISHI_V2_USB_C,
             PID_KISHI_ULTRA,
-            PID_KISHI_V2_PRO,
-            PID_KISHI_V2_PRO_ALT)));
+            PID_KISHI_V3,
+            PID_KISHI_V3_PRO)));
+
+    /** The models with vibration frames on interface 4. */
+    private static final Set<Integer> KISHI_FRAME_PIDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            PID_KISHI_ULTRA,
+            PID_KISHI_V3_PRO,
+            PID_KISHI_V3_PRO_XL_HID,
+            PID_KISHI_V3_PRO_XL)));
 
     private static final Set<Integer> DUALSENSE_PIDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             PID_DUALSENSE,
@@ -57,6 +70,7 @@ public final class WaveformBackendRegistry {
 
     private static final List<ProtocolProfile> DEFAULT_PROFILES = Collections.unmodifiableList(Arrays.asList(
             new DualSenseUsbHapticProfile(),
+            new KishiFrameHapticProfile(),
             new KishiUsbHapticProfile()));
 
     public enum Transport {
@@ -379,13 +393,76 @@ public final class WaveformBackendRegistry {
             switch (productId) {
                 case PID_KISHI_ULTRA:
                     return "Razer Kishi Ultra";
-                case PID_KISHI_V2_PRO:
-                case PID_KISHI_V2_PRO_ALT:
-                    return "Razer Kishi V2 Pro";
+                case PID_KISHI_V3:
+                    return "Razer Kishi V3";
+                case PID_KISHI_V3_PRO:
+                    return "Razer Kishi V3 Pro";
+                case PID_KISHI_V3_PRO_XL_HID:
+                case PID_KISHI_V3_PRO_XL:
+                    return "Razer Kishi V3 Pro XL";
                 case PID_KISHI_V2_USB_C:
                 default:
                     return "Razer Kishi V2";
             }
+        }
+    }
+
+    /**
+     * The vibration interface of the Kishi Ultra and the V3 Pro models: number 4, HID, with an interrupt endpoint in each
+     * direction. Their interface 3 takes settings, so {@link KishiUsbHapticProfile} never fits them.
+     */
+    public static final class KishiFrameHapticProfile implements ProtocolProfile {
+        public static final int INTERFACE_ID = 4;
+
+        /** Whether {@code device} is one of them, with that interface. */
+        public static boolean matches(UsbDevice device) {
+            return device != null && new KishiFrameHapticProfile().match(DeviceIdentity.fromUsbDevice(device)) != null;
+        }
+
+        @Override
+        public String id() {
+            return PROFILE_RAZER_KISHI_FRAMES;
+        }
+
+        @Override
+        public Capability match(DeviceIdentity device) {
+            if (device.transport != Transport.USB
+                    || device.vendorId != VID_RAZER
+                    || !KISHI_FRAME_PIDS.contains(device.productId)) {
+                return null;
+            }
+            for (UsbInterfaceDesc iface : device.interfaces) {
+                if (takesFrames(iface)) {
+                    return new Capability(
+                            PROFILE_RAZER_KISHI_FRAMES,
+                            KishiUsbHapticProfile.kishiDisplayName(device.productId, device.productName),
+                            Ownership.OUTPUT_COMPANION,
+                            Evidence.PROVISIONAL,
+                            26,
+                            null,
+                            iface.id,
+                            TRANSPORT_KISHI_FRAMES,
+                            true);
+                }
+            }
+            return null;
+        }
+
+        private static boolean takesFrames(UsbInterfaceDesc iface) {
+            if (iface.id != INTERFACE_ID
+                    || iface.alternateSetting != 0
+                    || iface.interfaceClass != UsbConstants.USB_CLASS_HID) {
+                return false;
+            }
+            boolean out = false;
+            boolean in = false;
+            for (UsbEndpointDesc ep : iface.endpoints) {
+                if (ep.isInterrupt()) {
+                    out |= ep.isOut() && ep.maxPacketSize >= KishiFrames.REPORT_BYTES;
+                    in |= !ep.isOut();
+                }
+            }
+            return out && in;
         }
     }
 

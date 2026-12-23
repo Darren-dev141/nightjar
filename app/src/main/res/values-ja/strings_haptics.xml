@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">波形ハプティクスにハードウェアで対応していないコントローラーで、受信した DualSense の波形ハプティクスを滑らかな通常の振動に変換します。ホストの音声連動ハプティクスも再生し、コントローラーではこのデバイスの音声連動ハプティクスより優先されます。</string>
     <string name="stream_waveform_haptics_menu">波形ハプティクス</string>
     <string name="waveform_haptics_sheet_routes">USB波形ハプティクス対応コントローラー</string>
-    <string name="waveform_haptics_sheet_none">USB接続のDualSenseコントローラーが見つかりません。ハードウェア波形ハプティクスを使うにはUSBで接続してください。</string>
+    <string name="waveform_haptics_sheet_none">USB接続のDualSenseまたはRazer Kishiコントローラーが見つかりません。ハードウェア波形ハプティクスを使うにはUSBで接続してください。</string>
     <string name="waveform_haptics_status_ready">準備完了</string>
     <string name="waveform_haptics_status_active">波形再生中</string>
     <string name="waveform_haptics_status_initializing">初期化中</string>

@@ -38,7 +38,7 @@ import java.util.function.Predicate;
  * Passive USB waveform haptics discovery and output-only Razer Kishi companion coordinator.
  *
  * <p>Discovers both Sony DualSense USB UAC routes (owned by {@link DualSenseController}) and
- * Razer Kishi V2 / Ultra Sensa HD routes (owned as output-only {@link KishiUsbHapticsSink}
+ * Razer Kishi routes (owned as output-only {@link KishiUsbHapticsSink} or {@link KishiFrameHapticsSink}
  * companions without claiming input interfaces or allocating a second gamepad slot). Never
  * opens a USB device until permission is granted, never prompts unsolicited permission dialogs,
  * and yields immediately whenever a device is held by USB forwarding. All blocking USB opens,
@@ -70,7 +70,7 @@ public final class UsbWaveformCompanion {
 
     private final Map<String, UsbDevice> discoveredDevices = new HashMap<>();
     private final Map<String, CompanionBinding> activeCompanions = new HashMap<>();
-    private final Map<String, KishiUsbHapticsSink> stoppingCompanions = new ConcurrentHashMap<>();
+    private final Map<String, UsbWaveformSink> stoppingCompanions = new ConcurrentHashMap<>();
     private final Map<String, CountDownLatch> inFlightOpens = new ConcurrentHashMap<>();
     private final Set<String> forwardedDeviceKeys = new HashSet<>();
     private final Map<String, Long> routeTokens = new HashMap<>();
@@ -83,9 +83,9 @@ public final class UsbWaveformCompanion {
     private static final class CompanionBinding {
         final long token;
         final short playerSlot;
-        final KishiUsbHapticsSink sink;
+        final UsbWaveformSink sink;
 
-        CompanionBinding(long token, short playerSlot, KishiUsbHapticsSink sink) {
+        CompanionBinding(long token, short playerSlot, UsbWaveformSink sink) {
             this.token = token;
             this.playerSlot = playerSlot;
             this.sink = sink;
@@ -166,7 +166,7 @@ public final class UsbWaveformCompanion {
             WaveformBackendRegistry.Candidate candidate =
                     reg.match(WaveformBackendRegistry.DeviceIdentity.fromUsbDevice(dev));
             if (candidate != null
-                    && WaveformBackendRegistry.PROFILE_RAZER_KISHI_USB.equals(candidate.capability.profileId)
+                    && !WaveformBackendRegistry.PROFILE_DUALSENSE_USB.equals(candidate.capability.profileId)
                     && candidate.capability.sinkSupported) {
                 return true;
             }
@@ -260,8 +260,7 @@ public final class UsbWaveformCompanion {
             binding.sink.setOnTestStateChanged(null);
             binding.sink.setOnPlaybackChanged(null);
             if (controllerHandler != null) {
-                controllerHandler.unregisterCompanionWaveformSink(binding.playerSlot, binding.sink);
-                controllerHandler.setHardwareWaveformActive(binding.playerSlot, false);
+                unregister(binding.playerSlot, binding.sink);
             }
             binding.sink.stopAsync();
         }
@@ -278,7 +277,7 @@ public final class UsbWaveformCompanion {
                 for (CompanionBinding binding : toStop) {
                     binding.sink.awaitShutdown(300L);
                 }
-                for (KishiUsbHapticsSink stopping : stoppingCompanions.values()) {
+                for (UsbWaveformSink stopping : stoppingCompanions.values()) {
                     stopping.awaitShutdown(300L);
                 }
                 stoppingCompanions.clear();
@@ -290,7 +289,7 @@ public final class UsbWaveformCompanion {
     }
 
     /**
-     * Releases any active Kishi interface-3 companion for {@code device} across all active
+     * Releases any active Kishi companion for {@code device} across all active
      * in-process instances and holds it unclaimed while USB forwarding owns the device.
      */
     public static void releaseActiveDevice(UsbDevice device) {
@@ -303,7 +302,7 @@ public final class UsbWaveformCompanion {
     }
 
     /**
-     * Waits boundedly off the main thread for any tearing-down Kishi interface-3 companion on
+     * Waits boundedly off the main thread for any tearing-down Kishi companion on
      * {@code device} to finish {@code releaseInterface} and {@code close} before usbfs attach.
      */
     public static boolean awaitDeviceRelease(UsbDevice device, long timeoutMs) {
@@ -372,8 +371,7 @@ public final class UsbWaveformCompanion {
             binding.sink.setOnTestStateChanged(null);
             binding.sink.setOnPlaybackChanged(null);
             if (controllerHandler != null) {
-                controllerHandler.unregisterCompanionWaveformSink(binding.playerSlot, binding.sink);
-                controllerHandler.setHardwareWaveformActive(binding.playerSlot, false);
+                unregister(binding.playerSlot, binding.sink);
             }
             binding.sink.stopAsync();
             catalog.updateAvailability(
@@ -402,7 +400,7 @@ public final class UsbWaveformCompanion {
                 return false;
             }
         }
-        KishiUsbHapticsSink stopping = stoppingCompanions.get(key);
+        UsbWaveformSink stopping = stoppingCompanions.get(key);
         if (stopping == null) {
             return true;
         }
@@ -477,7 +475,7 @@ public final class UsbWaveformCompanion {
             boolean forwarded = forwardedByKey || isForwarded.test(dev);
             if (WaveformBackendRegistry.PROFILE_DUALSENSE_USB.equals(candidate.capability.profileId)) {
                 updateDualSenseRoute(dev, candidate, forwarded, activeDualSenses.get(key), dualSenseSlots.get(key));
-            } else if (WaveformBackendRegistry.PROFILE_RAZER_KISHI_USB.equals(candidate.capability.profileId)) {
+            } else {
                 updateKishiRoute(dev, candidate, forwarded);
             }
         }
@@ -664,9 +662,7 @@ public final class UsbWaveformCompanion {
         }
 
         try {
-            KishiUsbHapticsSink sink = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                    ? KishiUsbHapticsSink.open(usbManager, dev)
-                    : null;
+            UsbWaveformSink sink = openKishi(dev, candidate.capability);
             if (sink == null) {
                 boolean shouldMarkFailed;
                 synchronized (stateLock) {
@@ -707,7 +703,7 @@ public final class UsbWaveformCompanion {
                 return;
             }
             if (controllerHandler != null) {
-                controllerHandler.registerCompanionWaveformSink(slot, sink);
+                register(slot, sink);
             }
             boolean stillActive;
             synchronized (stateLock) {
@@ -715,7 +711,7 @@ public final class UsbWaveformCompanion {
             }
             if (!stillActive) {
                 if (controllerHandler != null) {
-                    controllerHandler.unregisterCompanionWaveformSink(slot, sink);
+                    unregister(slot, sink);
                 }
                 return;
             }
@@ -727,8 +723,33 @@ public final class UsbWaveformCompanion {
         }
     }
 
+    private UsbWaveformSink openKishi(UsbDevice dev, WaveformBackendRegistry.Capability capability) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return null;
+        }
+        return WaveformBackendRegistry.PROFILE_RAZER_KISHI_FRAMES.equals(capability.profileId)
+                ? KishiFrameHapticsSink.open(usbManager, dev, capability.matchedInterfaceId)
+                : KishiUsbHapticsSink.open(usbManager, dev);
+    }
+
+    /** The stream's haptics go to the sink, and a game's ordinary vibration too where the sink plays that as well. */
+    private void register(short slot, UsbWaveformSink sink) {
+        controllerHandler.registerCompanionWaveformSink(slot, sink);
+        if (sink instanceof UsbRumbleSink) {
+            controllerHandler.registerCompanionRumbleSink(slot, (UsbRumbleSink) sink);
+        }
+    }
+
+    private void unregister(short slot, UsbWaveformSink sink) {
+        controllerHandler.unregisterCompanionWaveformSink(slot, sink);
+        controllerHandler.setHardwareWaveformActive(slot, false);
+        if (sink instanceof UsbRumbleSink) {
+            controllerHandler.unregisterCompanionRumbleSink(slot, (UsbRumbleSink) sink);
+        }
+    }
+
     private void scheduleFailureHandling(
-            String key, long token, short slot, KishiUsbHapticsSink failedSink) {
+            String key, long token, short slot, UsbWaveformSink failedSink) {
         if (stopped) {
             return;
         }
@@ -739,7 +760,7 @@ public final class UsbWaveformCompanion {
     }
 
     private void handleCompanionFailure(
-            String key, long token, short slot, KishiUsbHapticsSink failedSink) {
+            String key, long token, short slot, UsbWaveformSink failedSink) {
         if (stopped) {
             return;
         }
@@ -756,8 +777,7 @@ public final class UsbWaveformCompanion {
         }
         if (removed) {
             if (controllerHandler != null) {
-                controllerHandler.unregisterCompanionWaveformSink(slot, failedSink);
-                controllerHandler.setHardwareWaveformActive(slot, false);
+                unregister(slot, failedSink);
             }
             catalog.updateAvailability(
                     key, token, WaveformBackendRegistry.Availability.FAILED, slot, false, false);
@@ -825,7 +845,7 @@ public final class UsbWaveformCompanion {
     }
 
     private void teardownCompanion(String deviceKey) {
-        KishiUsbHapticsSink stopping = stoppingCompanions.get(deviceKey);
+        UsbWaveformSink stopping = stoppingCompanions.get(deviceKey);
         if (stopping != null) {
             if (stopping.awaitShutdown(300L)) {
                 stoppingCompanions.remove(deviceKey, stopping);
@@ -843,8 +863,7 @@ public final class UsbWaveformCompanion {
             binding.sink.setOnTestStateChanged(null);
             binding.sink.setOnPlaybackChanged(null);
             if (controllerHandler != null) {
-                controllerHandler.unregisterCompanionWaveformSink(binding.playerSlot, binding.sink);
-                controllerHandler.setHardwareWaveformActive(binding.playerSlot, false);
+                unregister(binding.playerSlot, binding.sink);
             }
             binding.sink.stop();
             stoppingCompanions.remove(deviceKey, binding.sink);

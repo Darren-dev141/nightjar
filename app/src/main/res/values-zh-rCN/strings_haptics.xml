@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">在不支持硬件波形触觉的手柄上，将收到的 DualSense 波形触觉转换为平滑的常规振动。主机的音频转触觉也会由此播放，并在手柄上优先于此设备的音频转触觉。</string>
     <string name="stream_waveform_haptics_menu">波形触觉</string>
     <string name="waveform_haptics_sheet_routes">USB 波形触觉手柄</string>
-    <string name="waveform_haptics_sheet_none">未检测到 USB 连接的 DualSense 手柄。请通过 USB 连接以使用硬件波形触觉。</string>
+    <string name="waveform_haptics_sheet_none">未检测到 USB 连接的 DualSense 或 Razer Kishi 手柄。请通过 USB 连接以使用硬件波形触觉。</string>
     <string name="waveform_haptics_status_ready">就绪</string>
     <string name="waveform_haptics_status_active">正在输出波形</string>
     <string name="waveform_haptics_status_initializing">正在初始化</string>

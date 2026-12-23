@@ -29,7 +29,7 @@
     <string name="summary_waveform_rumble_fallback">Преобразует входящую волновую отдачу DualSense в плавную обычную вибрацию на контроллерах без аппаратной поддержки. Также воспроизводит аудио-вибрацию хоста и на контроллере имеет приоритет над аудио-вибрацией этого устройства.</string>
     <string name="stream_waveform_haptics_menu">Волновая отдача</string>
     <string name="waveform_haptics_sheet_routes">USB-контроллеры с волновой отдачей</string>
-    <string name="waveform_haptics_sheet_none">USB-контроллер DualSense не обнаружен. Подключите по USB для аппаратной волновой отдачи.</string>
+    <string name="waveform_haptics_sheet_none">USB-контроллеры DualSense и Razer Kishi не обнаружены. Подключите по USB для аппаратной волновой отдачи.</string>
     <string name="waveform_haptics_status_ready">Готово</string>
     <string name="waveform_haptics_status_active">Воспроизведение волны</string>
     <string name="waveform_haptics_status_initializing">Инициализация</string>
