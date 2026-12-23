@@ -2643,8 +2643,10 @@ mod tests {
     }
 
     /// Red, green, blue and white: a window's quarters from its top left to its bottom right.
+    #[cfg(not(target_vendor = "apple"))]
     const QUARTERS: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
 
+    #[cfg(not(target_vendor = "apple"))]
     fn quarter(x: f32, y: f32, window: ViewSize) -> [u8; 3] {
         let right = usize::from(x >= window.width as f32 / 2.0);
         let low = usize::from(y >= window.height as f32 / 2.0);
@@ -2653,6 +2655,7 @@ mod tests {
 
     /// A 1280x720 frame as the PC's shader fills it (`content` in color.hlsl): the window in its own
     /// shape and in the middle, black around it.
+    #[cfg(not(target_vendor = "apple"))]
     fn from_the_pc(surface: SurfaceKey, window: ViewSize) -> DecodedWorkFrame {
         let (width, height) = (1280, 720);
         let (w, h) = (window.width as f32, window.height as f32);
