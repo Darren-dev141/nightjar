@@ -149,8 +149,12 @@ final class GameMenuActions {
                 }
             }
         });
-        ActionSheet.keepSystemBarsHidden(dialog, game);
-        com.limelight.ui.StreamGlass.show(dialog);
+        Runnable show = () -> {
+            ActionSheet.keepSystemBarsHidden(dialog, game);
+            com.limelight.ui.StreamGlass.show(dialog);
+        };
+        if (terminal && splitSide() != null) splitSide().splitStage.inHalf(show);
+        else show.run();
         if (splitSide() != null) splitSide().split.watch(dialog);
     }
 

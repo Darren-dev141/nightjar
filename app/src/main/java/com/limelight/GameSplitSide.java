@@ -103,8 +103,7 @@ public abstract class GameSplitSide extends Game {
 
     @Override
     public android.view.Window dialogWindow() {
-        // How the stream ended is said in this half: the other player plays on beside it.
-        return splitStage == null || menuActions.isTerminalDialog() ? null : splitStage.window();
+        return splitStage == null ? null : splitStage.window();
     }
 
     /** Made again in place: the stops on the way must not finish it (a root's finish ends the whole task). */

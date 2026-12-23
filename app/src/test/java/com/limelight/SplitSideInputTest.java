@@ -12,6 +12,7 @@ import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Window;
 import android.widget.Button;
 
 import org.junit.Test;
@@ -41,25 +42,22 @@ import static org.robolectric.Shadows.shadowOf;
 public class SplitSideInputTest {
     /** What the side handed on to the other one. */
     private final List<KeyEvent> toOther = new ArrayList<>();
+    private final Messenger other = new Messenger(new Handler(Looper.getMainLooper(), message -> {
+        if (message.what == SplitScreenService.MSG_INPUT) {
+            toOther.add((KeyEvent) message.getData().getParcelable(SplitScreenService.KEY_EVENT));
+        }
+        return true;
+    }));
 
     /** Has {@code side} play beside another one; what comes from there is sent to the messenger returned. */
     private Messenger besideAnother(GameSplitFirst side) throws Exception {
-        Messenger other = new Messenger(new Handler(Looper.getMainLooper(), message -> {
-            if (message.what == SplitScreenService.MSG_INPUT) {
-                toOther.add((KeyEvent) message.getData().getParcelable(SplitScreenService.KEY_EVENT));
-            }
-            return true;
-        }));
         Messenger[] mine = new Messenger[1];
         side.split.onServiceConnected(null, new Messenger(new Handler(Looper.getMainLooper(), message -> {
             if (message.what == SplitScreenService.MSG_HELLO) mine[0] = message.replyTo;
             return true;
         })).getBinder());
         ShadowLooper.idleMainLooper();
-        Bundle state = new Bundle();
-        state.putParcelable(SplitScreenService.KEY_PEER, other);
-        state.putString(SplitScreenService.KEY_PLACED, side.getIntent().getStringExtra(SplitScreen.EXTRA_PLACED));
-        send(mine[0], SplitScreenService.MSG_STATE, state);
+        state(mine[0], side, SplitScreenService.NO_SIDE, SplitScreenService.NO_SIDE, false);
         return mine[0];
     }
 
@@ -112,12 +110,14 @@ public class SplitSideInputTest {
         return screen;
     }
 
-    /** As the service says it: the Control Center shows this side, and {@code driver}'s player has it. */
-    private static void panelIsHere(Messenger to, GameSplitFirst side, int driver) throws Exception {
+    /** As the service says it: the side the Control Center shows, the one whose player has it, and "Who plays where" open or not. */
+    private void state(Messenger to, GameSplitFirst side, int panel, int driver, boolean selector) throws Exception {
         Bundle state = new Bundle();
+        state.putParcelable(SplitScreenService.KEY_PEER, other);
         state.putString(SplitScreenService.KEY_PLACED, side.getIntent().getStringExtra(SplitScreen.EXTRA_PLACED));
-        state.putInt(SplitScreenService.KEY_PANEL, 0);
+        state.putInt(SplitScreenService.KEY_PANEL, panel);
         state.putInt(SplitScreenService.KEY_DRIVER, driver);
+        state.putBoolean(SplitScreenService.KEY_SELECTOR, selector);
         send(to, SplitScreenService.MSG_STATE, state);
     }
 
@@ -249,13 +249,43 @@ public class SplitSideInputTest {
         try {
             SplitOverlayFirst screen = openMenu(side, new ArrayList<>());
             side.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, "Lost connection");
-            assertNull(side.dialogWindow());
             ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
-            assertTrue(screen.isFinishing());
             assertTrue(side.streamMenu.isShowing());
+            assertNotSame(standsOn(screen.getWindow()), standsOn(side.streamMenu.getWindow()));
+            assertTrue(screen.isFinishing());
         } finally {
             cleanupRecovery(side);
         }
+    }
+
+    /** With that page up, "Who plays where" stands over both sides as ever, and leaves the page where it is. */
+    @Test public void whoPlaysWhereOpensOverBothSidesBesideThatPage() throws Exception {
+        GameSplitFirst side = streamingSide();
+        try {
+            Messenger mine = besideAnother(side);
+            side.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, "Lost connection");
+            ShadowLooper.idleMainLooper();
+            Dialog page = side.streamMenu;
+            state(mine, side, SplitScreenService.NO_SIDE, SplitScreenService.NO_SIDE, true);
+            SplitOverlayFirst screen = Robolectric.buildActivity(SplitOverlayFirst.class).setup().get();
+            ShadowLooper.idleMainLooper();
+            Dialog selector = ReflectionHelpers.getField(side.splitSelector, "selector");
+            assertNotNull(selector);
+            assertSame(standsOn(screen.getWindow()), standsOn(selector.getWindow()));
+            state(mine, side, SplitScreenService.NO_SIDE, SplitScreenService.NO_SIDE, false);
+            ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+            assertTrue(screen.isFinishing());
+            assertTrue(page.isShowing());
+        } finally {
+            cleanupRecovery(side);
+        }
+    }
+
+    /** The activity a window belongs to. */
+    private static IBinder standsOn(Window window) {
+        IBinder token = window.getAttributes().token;
+        assertNotNull(token);
+        return token;
     }
 
     /** It ends while the other player has this side's Control Center: that is over, and this side's own player answers. */
@@ -264,7 +294,7 @@ public class SplitSideInputTest {
         GameSplitFirst side = streamingSide();
         try {
             Messenger mine = besideAnother(side);
-            panelIsHere(mine, side, 1);
+            state(mine, side, 0, 1, false);
             side.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, "Lost connection");
             ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
             handOver(mine, own, KeyEvent.KEYCODE_BUTTON_B);

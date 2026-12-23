@@ -22,9 +22,9 @@ final class SplitStage {
     private final GameSplitSide game;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ArrayDeque<Runnable> waiting = new ArrayDeque<>();
-    private final Runnable giveUp = this::openInHalf;
+    private final Runnable giveUp = () -> inHalf(this::runWaiting);
     private SplitOverlay screen;
-    /** The screen did not come in time: what waited for it opens in the side's half. */
+    /** What opens now opens in the side's half: {@link #inHalf(Runnable)}. */
     private boolean inHalf;
 
     SplitStage(GameSplitSide game) {
@@ -52,7 +52,7 @@ final class SplitStage {
 
     /** The window a dialog of this side's stands on, or null for its own half. */
     Window window() {
-        return screen == null ? null : screen.getWindow();
+        return screen == null || inHalf ? null : screen.getWindow();
     }
 
     /** Runs {@code show} once dialogs stand over the whole screen: now, if they do. */
@@ -82,10 +82,14 @@ final class SplitStage {
         });
     }
 
-    private void openInHalf() {
+    /** Runs {@code show} with dialogs standing in the side's half: what says how its stream ended, or when the screen did not come. */
+    void inHalf(Runnable show) {
         inHalf = true;
-        runWaiting();
-        inHalf = false;
+        try {
+            show.run();
+        } finally {
+            inHalf = false;
+        }
     }
 
     private void runWaiting() {
