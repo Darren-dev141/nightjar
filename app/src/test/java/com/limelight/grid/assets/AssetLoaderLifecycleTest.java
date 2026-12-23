@@ -13,7 +13,6 @@ import android.graphics.Bitmap;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.grid.AppGridAdapter;
-import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.ToolbarIconTintTest;
 
 import org.junit.After;
@@ -91,8 +90,7 @@ public class AssetLoaderLifecycleTest {
         sb.bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
         globalMem.populateCache(tuple, sb);
 
-        PreferenceConfiguration prefs = PreferenceConfiguration.readPreferences(app);
-        AppGridAdapter adapter = new AppGridAdapter(app, prefs, computer, "u", false);
+        AppGridAdapter adapter = new AppGridAdapter(app, computer, "u", false);
         adapter.cancelQueuedOperations();
 
         assertNotNull("onPause cancellation must not wipe shared MemoryAssetLoader",

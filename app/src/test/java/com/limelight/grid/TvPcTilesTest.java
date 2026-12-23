@@ -380,7 +380,7 @@ public class TvPcTilesTest {
             adapter.addComputer(pc("pc" + i, ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED, null));
         }
         grid.setAdapter(adapter);
-        grid.setColumnPolicy(true, false);
+        grid.setColumnPolicy(true, com.limelight.console.HomeView.Size.MEDIUM);
         return grid;
     }
 

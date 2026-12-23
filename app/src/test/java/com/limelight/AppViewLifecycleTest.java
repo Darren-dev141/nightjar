@@ -11,7 +11,6 @@ import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
-import com.limelight.preferences.PreferenceConfiguration;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -130,7 +129,7 @@ public class AppViewLifecycleTest {
             computer.uuid = uuid;
             computer.name = "PC";
             ReflectionHelpers.setField(screen, "computer", computer);
-            AppGridAdapter adapter = new AppGridAdapter(screen, new PreferenceConfiguration(), computer, "test", false);
+            AppGridAdapter adapter = new AppGridAdapter(screen, computer, "test", false);
             ReflectionHelpers.setField(screen, "appGridAdapter", adapter);
             ReflectionHelpers.setField(screen, "managerServiceBound", true);
 
@@ -165,7 +164,7 @@ public class AppViewLifecycleTest {
             computer.name = "PC";
             ReflectionHelpers.setField(screen, "computer", computer);
             ReflectionHelpers.setField(screen, "appGridAdapter",
-                    new AppGridAdapter(screen, new PreferenceConfiguration(), computer, "test", false));
+                    new AppGridAdapter(screen, computer, "test", false));
             ReflectionHelpers.callInstanceMethod(screen, "loadAppsBlocking");
             ReflectionHelpers.callInstanceMethod(screen, "updateUiWithAppList",
                     ReflectionHelpers.ClassParameter.from(List.class, Collections.emptyList()));
@@ -266,7 +265,7 @@ public class AppViewLifecycleTest {
         computer.state = ComputerDetails.State.OFFLINE;
         ReflectionHelpers.setField(screen, "computer", computer);
         ReflectionHelpers.setField(screen, "appGridAdapter",
-                new AppGridAdapter(screen, new PreferenceConfiguration(), computer, "test", false));
+                new AppGridAdapter(screen, computer, "test", false));
         NvApp[] list = new NvApp[apps];
         for (int i = 0; i < apps; i++) list[i] = new NvApp("Game " + i, i + 1, false);
         ReflectionHelpers.callInstanceMethod(screen, "updateUiWithAppList",
@@ -441,7 +440,7 @@ public class AppViewLifecycleTest {
         computer.rawAppList = LIBRARY;
         ReflectionHelpers.setField(screen, "computer", computer);
         ReflectionHelpers.setField(screen, "appGridAdapter",
-                new AppGridAdapter(screen, new PreferenceConfiguration(), computer, "test", false));
+                new AppGridAdapter(screen, computer, "test", false));
         ComputerManagerListener[] listener = new ComputerManagerListener[1];
         ComputerManagerService manager = new ComputerManagerService();
         ReflectionHelpers.setField(screen, "managerBinder", manager.new ComputerManagerBinder() {
@@ -539,7 +538,7 @@ public class AppViewLifecycleTest {
             offline.name = "PC";
             offline.state = ComputerDetails.State.OFFLINE;
             ReflectionHelpers.setField(screen, "computer", offline);
-            AppGridAdapter adapter = new AppGridAdapter(screen, new PreferenceConfiguration(), offline, "test", false);
+            AppGridAdapter adapter = new AppGridAdapter(screen, offline, "test", false);
             ReflectionHelpers.setField(screen, "appGridAdapter", adapter);
 
             ComputerManagerListener[] listener = new ComputerManagerListener[1];
@@ -624,7 +623,7 @@ public class AppViewLifecycleTest {
             ReflectionHelpers.setField(screen, "computer", computer);
             ReflectionHelpers.setField(screen, "lastRawApplist", LIBRARY);
             ReflectionHelpers.setField(screen, "appGridAdapter",
-                    new AppGridAdapter(screen, new PreferenceConfiguration(), computer, "test", false));
+                    new AppGridAdapter(screen, computer, "test", false));
 
             ComputerManagerListener[] listener = new ComputerManagerListener[1];
             int[] polls = {0};
@@ -685,7 +684,7 @@ public class AppViewLifecycleTest {
             computer.httpsPort = 47984;
             ReflectionHelpers.setField(screen, "computer", computer);
 
-            AppGridAdapter adapter = new AppGridAdapter(screen, new PreferenceConfiguration(), computer, "test", false);
+            AppGridAdapter adapter = new AppGridAdapter(screen, computer, "test", false);
             int[] notified = {0};
             adapter.registerDataSetObserver(new android.database.DataSetObserver() {
                 @Override public void onChanged() { notified[0]++; }

@@ -23,10 +23,10 @@ public class AdaptiveGridViewTest {
     @Test
     public void aLibraryClipsEveryRowButTheSelectedCard() {
         AdaptiveGridView grid = new AdaptiveGridView(org.robolectric.RuntimeEnvironment.getApplication());
-        grid.setColumnPolicy(false, false);
+        grid.setColumnPolicy(false, com.limelight.console.HomeView.Size.MEDIUM);
         assertTrue(grid.clipsAtTop(new android.view.View(grid.getContext())));
         assertFalse("nothing selected, and the selected view is null", grid.clipsAtTop(null));
-        grid.setColumnPolicy(true, false);
+        grid.setColumnPolicy(true, com.limelight.console.HomeView.Size.MEDIUM);
         assertFalse("PC cards have no such edge", grid.clipsAtTop(new android.view.View(grid.getContext())));
     }
 
@@ -43,7 +43,7 @@ public class AdaptiveGridViewTest {
             FrameLayout container = new FrameLayout(screen);
             screen.getLayoutInflater().inflate(R.layout.app_grid_view, container);
             AdaptiveGridView grid = container.findViewById(R.id.fragmentView);
-            grid.setColumnPolicy(false, false);
+            grid.setColumnPolicy(false, com.limelight.console.HomeView.Size.MEDIUM);
             String[] apps = new String[12];
             for (int i = 0; i < apps.length; i++) apps[i] = "App " + i;
             grid.setAdapter(new ArrayAdapter<>(screen, android.R.layout.simple_list_item_1, apps));
@@ -72,7 +72,7 @@ public class AdaptiveGridViewTest {
             FrameLayout container = new FrameLayout(screen);
             screen.getLayoutInflater().inflate(R.layout.app_grid_view, container);
             AdaptiveGridView grid = container.findViewById(R.id.fragmentView);
-            grid.setColumnPolicy(false, false);
+            grid.setColumnPolicy(false, com.limelight.console.HomeView.Size.MEDIUM);
             String[] apps = new String[80];
             for (int i = 0; i < apps.length; i++) apps[i] = "App " + i;
             grid.setAdapter(new ArrayAdapter<>(screen, android.R.layout.simple_list_item_1, apps));
@@ -92,7 +92,7 @@ public class AdaptiveGridViewTest {
     public void computerCardsStayInOneColumnOnPortraitPhones() {
         try (var controller = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup()) {
             AdaptiveGridView grid = new AdaptiveGridView(controller.get());
-            grid.setColumnPolicy(true, false);
+            grid.setColumnPolicy(true, com.limelight.console.HomeView.Size.MEDIUM);
             measure(grid, 786, 1704);
             assertEquals(1, grid.getNumColumns());
             // The form decides, not the size of this measure: a phone's rows stay one list.
@@ -112,7 +112,7 @@ public class AdaptiveGridViewTest {
             container.addView(grid, new android.widget.LinearLayout.LayoutParams(1000, 600));
             container.addView(add);
             screen.setContentView(container);
-            grid.setColumnPolicy(true, false);
+            grid.setColumnPolicy(true, com.limelight.console.HomeView.Size.MEDIUM);
             grid.setEndFocusTarget(add);
             grid.setAdapter(new ArrayAdapter<>(screen, android.R.layout.simple_list_item_1, new String[] {"A", "B", "C"}));
             measure(container, 1000, 800);
@@ -132,7 +132,7 @@ public class AdaptiveGridViewTest {
         AdaptiveGridView grid = new AdaptiveGridView(screen);
         container.addView(grid, new FrameLayout.LayoutParams(1000, viewportHeight));
         screen.setContentView(container);
-        grid.setColumnPolicy(true, false);
+        grid.setColumnPolicy(true, com.limelight.console.HomeView.Size.MEDIUM);
         grid.setAdapter(new android.widget.BaseAdapter() {
             @Override public int getCount() { return cardHeights.length; }
             @Override public Object getItem(int position) { return position; }

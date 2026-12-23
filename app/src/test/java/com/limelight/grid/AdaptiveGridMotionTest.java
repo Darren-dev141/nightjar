@@ -57,7 +57,7 @@ public class AdaptiveGridMotionTest {
         controller = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup().visible();
         UiNavigationTest.Screen screen = controller.get();
         grid = new AdaptiveGridView(screen);
-        grid.setColumnPolicy(false, false);
+        grid.setColumnPolicy(false, com.limelight.console.HomeView.Size.MEDIUM);
         grid.setPadding(0, 32, 0, 64);
         grid.setClipToPadding(false);
         GenericGridAdapter<String> adapter = new GenericGridAdapter<>(screen, R.layout.app_grid_item) {

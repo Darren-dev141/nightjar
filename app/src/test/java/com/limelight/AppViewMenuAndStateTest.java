@@ -14,7 +14,6 @@ import android.view.View;
 import com.limelight.grid.AppGridAdapter;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
-import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.ActionSheet;
 
 import org.junit.Test;
@@ -58,7 +57,7 @@ public class AppViewMenuAndStateTest {
             computer.state = ComputerDetails.State.ONLINE;
             ReflectionHelpers.setField(activity, "computer", computer);
             AppGridAdapter adapter = new AppGridAdapter(
-                    activity, PreferenceConfiguration.readPreferences(activity), computer, "u", false);
+                    activity, computer, "u", false);
             ReflectionHelpers.setField(activity, "appGridAdapter", adapter);
 
             AppViewMenu menu = ReflectionHelpers.getField(activity, "viewMenu");

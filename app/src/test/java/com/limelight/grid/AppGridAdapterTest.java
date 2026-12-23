@@ -18,7 +18,7 @@ public class AppGridAdapterTest {
         try (var controller = Robolectric.buildActivity(com.limelight.ui.UiNavigationTest.Screen.class).setup()) {
             for (boolean small : new boolean[] {false, true}) {
                 com.limelight.ui.AdaptiveGridView grid = new com.limelight.ui.AdaptiveGridView(controller.get());
-                grid.setColumnPolicy(false, small);
+                grid.setColumnPolicy(false, small ? com.limelight.console.HomeView.Size.SMALL : com.limelight.console.HomeView.Size.MEDIUM);
                 GenericGridAdapter<String> adapter = new GenericGridAdapter<>(controller.get(),
                         small ? R.layout.app_grid_item_small : R.layout.app_grid_item) {
                     @Override public void populateView(android.view.View parent, android.widget.ImageView image,
@@ -53,7 +53,7 @@ public class AppGridAdapterTest {
             int[] columns = new int[2];
             for (boolean small : new boolean[] {false, true}) {
                 com.limelight.ui.AdaptiveGridView grid = new com.limelight.ui.AdaptiveGridView(controller.get());
-                grid.setColumnPolicy(false, small);
+                grid.setColumnPolicy(false, small ? com.limelight.console.HomeView.Size.SMALL : com.limelight.console.HomeView.Size.MEDIUM);
                 GenericGridAdapter<String> adapter = new GenericGridAdapter<>(controller.get(),
                         small ? R.layout.app_grid_item_small : R.layout.app_grid_item) {
                     @Override public void populateView(android.view.View parent, android.widget.ImageView image,
@@ -129,7 +129,7 @@ public class AppGridAdapterTest {
     /** A TV library of {@code count} large posters in an 864 dp wide grid that has the focus. */
     private static com.limelight.ui.AdaptiveGridView posterGrid(android.app.Activity screen, int count, int heightPx) {
         com.limelight.ui.AdaptiveGridView grid = new com.limelight.ui.AdaptiveGridView(screen);
-        grid.setColumnPolicy(false, false);
+        grid.setColumnPolicy(false, com.limelight.console.HomeView.Size.MEDIUM);
         // The TV library's own padding at xhdpi; the last row ends above it.
         grid.setPadding(0, 32, 0, 64);
         grid.setClipToPadding(false);
@@ -360,7 +360,7 @@ public class AppGridAdapterTest {
             computer.uuid = "adapter-host";
             computer.name = "PC";
             AppGridAdapter adapter = new AppGridAdapter(controller.get(),
-                    new com.limelight.preferences.PreferenceConfiguration(), computer, "test", false);
+                    computer, "test", false);
             org.robolectric.util.ReflectionHelpers.setField(adapter, "loader",
                     new com.limelight.grid.assets.CachedAppAssetLoader(computer, 1, null,
                             new com.limelight.grid.assets.MemoryAssetLoader(), null, null) {
@@ -406,7 +406,7 @@ public class AppGridAdapterTest {
             computer.uuid = "batch-host";
             computer.name = "PC";
             AppGridAdapter adapter = new AppGridAdapter(controller.get(),
-                    new com.limelight.preferences.PreferenceConfiguration(), computer, "test", false);
+                    computer, "test", false);
             org.robolectric.util.ReflectionHelpers.setField(adapter, "loader",
                     new com.limelight.grid.assets.CachedAppAssetLoader(computer, 1, null,
                             new com.limelight.grid.assets.MemoryAssetLoader(), null, null) {

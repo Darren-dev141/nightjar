@@ -19,7 +19,6 @@ import com.limelight.grid.assets.CachedAppAssetLoader;
 import com.limelight.grid.assets.MemoryAssetLoader;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
-import com.limelight.preferences.PreferenceConfiguration;
 
 import org.junit.After;
 import org.junit.Before;
@@ -75,7 +74,7 @@ public class LibraryAmbienceTest {
         ComputerDetails computer = new ComputerDetails();
         computer.uuid = "library-host";
         computer.name = "PC";
-        adapter = new AppGridAdapter(screen, new PreferenceConfiguration(), computer, "test", false);
+        adapter = new AppGridAdapter(screen, computer, "test", false);
         ReflectionHelpers.setField(adapter, "loader",
                 new CachedAppAssetLoader(computer, 1, null, new MemoryAssetLoader(), null, null) {
                     @Override public void queueCacheLoad(NvApp app) { }
@@ -86,7 +85,7 @@ public class LibraryAmbienceTest {
         for (int i = 0; i < 90; i++) adapter.addApp(new AppView.AppObject(new NvApp("Game " + i, 100 + i, false)));
 
         grid = new AdaptiveGridView(screen);
-        grid.setColumnPolicy(false, false);
+        grid.setColumnPolicy(false, com.limelight.console.HomeView.Size.MEDIUM);
         grid.setPadding(0, 32, 0, 64);
         grid.setClipToPadding(false);
         grid.setAdapter(adapter);
@@ -134,7 +133,7 @@ public class LibraryAmbienceTest {
     public void theFocusLineShowsTheFirstGameBeforeTheGridHasSelectedAnything() {
         UiNavigationTest.Screen screen = controller.get();
         AdaptiveGridView fresh = new AdaptiveGridView(screen);
-        fresh.setColumnPolicy(false, false);
+        fresh.setColumnPolicy(false, com.limelight.console.HomeView.Size.MEDIUM);
         fresh.setAdapter(adapter);
         CountingText line = new CountingText(screen);
         LibraryAmbience first = new LibraryAmbience(line, null);

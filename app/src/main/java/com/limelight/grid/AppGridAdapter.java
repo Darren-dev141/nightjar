@@ -25,7 +25,6 @@ import com.limelight.grid.assets.MemoryAssetLoader;
 import com.limelight.grid.assets.NetworkAssetLoader;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
-import com.limelight.preferences.PreferenceConfiguration;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -59,7 +58,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
     private ComputerDetails computer;
     private final String uniqueId;
     private boolean showHiddenApps;
-    private boolean smallCards;
+    private LibraryView view;
     private String searchQuery = "";
     private double scalingDivisor = 1.0;
 
@@ -75,14 +74,15 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
     private java.util.Map<Integer, Long> lastPlayed = Collections.emptyMap();
     private java.util.Map<Integer, Long> playtimeMinutes = Collections.emptyMap();
 
-    public AppGridAdapter(Context context, PreferenceConfiguration prefs, ComputerDetails computer, String uniqueId, boolean showHiddenApps) {
-        super(context, getLayoutIdForPreferences(prefs));
+    public AppGridAdapter(Context context, ComputerDetails computer, String uniqueId, boolean showHiddenApps) {
+        super(context, layoutOf(LibraryView.read(context)));
 
         this.computer = computer;
         this.uniqueId = uniqueId;
         this.showHiddenApps = showHiddenApps;
 
-        updateLayoutWithPreferences(context, prefs);
+        view = LibraryView.read(context);
+        updateLayout(context);
     }
 
     public void updateHiddenApps(Set<Integer> newHiddenAppIds, boolean hideImmediately) {
@@ -136,26 +136,27 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
                 (searchQuery.isEmpty() || normalizedTitle(app.app.getAppName()).contains(searchQuery));
     }
 
-    private static int getLayoutIdForPreferences(PreferenceConfiguration prefs) {
-        if (prefs.smallIconMode) {
-            return R.layout.app_grid_item_small;
-        }
-        else {
-            return R.layout.app_grid_item;
-        }
+    private static int layoutOf(LibraryView view) {
+        return view.size == HomeView.Size.SMALL ? R.layout.app_grid_item_small : R.layout.app_grid_item;
     }
 
-    public void updateLayoutWithPreferences(Context context, PreferenceConfiguration prefs) {
-        int dpi = context.getResources().getDisplayMetrics().densityDpi;
-        int dp;
+    /** The layout and size chosen for every PC's list ({@link LibraryView}); the list shows them at once. */
+    public void setView(LibraryView next) {
+        boolean lines = showsRows();
+        boolean resized = next.size != view.size;
+        view = next;
+        if (resized) updateLayout(context);
+        // A cover's height is set as it is bound: a card kept from the other size would keep that one's.
+        if (resized || showsRows() != lines) notifyDataSetChanged();
+    }
 
-        if (prefs.smallIconMode) {
-            dp = SMALL_WIDTH_DP;
-        }
-        else {
-            dp = LARGE_WIDTH_DP;
-        }
-        smallCards = prefs.smallIconMode;
+    public LibraryView view() {
+        return view;
+    }
+
+    public void updateLayout(Context context) {
+        int dpi = context.getResources().getDisplayMetrics().densityDpi;
+        int dp = view.size == HomeView.Size.SMALL ? SMALL_WIDTH_DP : LARGE_WIDTH_DP;
 
         double scalingDivisor = ART_WIDTH_PX / (dp * (dpi / 160.0));
         if (scalingDivisor < 1.0) {
@@ -168,7 +169,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         rebuildLoader();
 
         // This will trigger the view to reload with the new layout
-        setLayoutId(getLayoutIdForPreferences(prefs));
+        setLayoutId(layoutOf(view));
     }
 
     /** Refreshes the bound PC details and recreates the asset loader when its reachability endpoint changes. */
@@ -381,16 +382,13 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         hostSorted = true;
     }
 
-    /** A search must not turn a poster wall into a list under the pointer. Use the original
-     * library size, and give large text a full row regardless of the number of games. */
+    /** Whether the games stand as lines ({@link LibraryView#lines}). A search must not turn a poster wall into a list under the
+     * pointer: the whole library counts, not what was found in it. */
     public boolean showsRows() {
-        if (context.getResources().getConfiguration().fontScale > 1.3f) return true;
-        if (searchQuery.isEmpty()) return getCount() <= 6;
-        // Avoid walking a whole catalogue while binding each search result.
-        if (showHiddenApps || hiddenAppIds.isEmpty()) return allApps.size() <= 6;
-        int visible = 0;
-        for (AppView.AppObject app : allApps) if (!app.isHidden && ++visible > 6) return false;
-        return true;
+        // Asked for every card: the whole catalogue is not walked for each search result while nothing is hidden.
+        int games = searchQuery.isEmpty() ? getCount()
+                : showHiddenApps || hiddenAppIds.isEmpty() ? allApps.size() : getLibraryCount();
+        return view.lines(games, context.getResources().getConfiguration().fontScale);
     }
 
     public int rowColumns(float widthDp) {
@@ -404,16 +402,18 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         return showsRows() ? R.layout.app_grid_item_row : super.itemLayout();
     }
 
-    // GridView holds on to scrap when a poll crosses the row/poster threshold.
-    @Override public int getViewTypeCount() { return 2; }
-    @Override public int getItemViewType(int position) { return showsRows() ? 1 : 0; }
+    // GridView holds on to scrap when a poll crosses the row/poster threshold, or a choice changes the cards.
+    @Override public int getViewTypeCount() { return 3; }
+    @Override public int getItemViewType(int position) {
+        return showsRows() ? 1 : view.size == HomeView.Size.SMALL ? 2 : 0;
+    }
 
     private void bindRow(View card, TextView title, AppView.AppObject obj, int roleLabel) {
         title.setText(obj.app.getAppName());
         boolean tv = GlassForm.of(context) == GlassForm.TELEVISION;
         float dp = context.getResources().getDisplayMetrics().density;
         boolean largeType = context.getResources().getConfiguration().fontScale > 1.3f;
-        int art = tv ? 96 : largeType ? 56 : smallCards ? 72 : 88;
+        int art = tv ? 96 : largeType ? 56 : view.size == HomeView.Size.SMALL ? 72 : 88;
         View thumbnail = card.findViewById(R.id.library_thumbnail);
         ViewGroup.LayoutParams media = thumbnail.getLayoutParams();
         media.width = Math.round(art * dp);
@@ -478,7 +478,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         if (roleLabel != 0) {
             roleView.setText(roleLabel);
             setIcon(roleView, role == NvApp.Role.REMOTE_MONITOR ? R.drawable.ic_remote_monitor : R.drawable.ic_input_only,
-                    title != null ? 16 : smallCards ? 10 : 12);
+                    title != null ? 16 : view.size == HomeView.Size.SMALL ? 10 : 12);
         }
 
         parentView.setActivated(obj.isRunning);

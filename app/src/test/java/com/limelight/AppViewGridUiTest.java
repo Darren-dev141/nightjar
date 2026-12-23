@@ -350,6 +350,82 @@ public class AppViewGridUiTest {
     }
 
     /**
+     * nightjar#445, reported from a Shield TV: a PC with five games got large wide cards, one with seven got covers, and nothing
+     * could be chosen. The list's options offer the layout and the covers' size, for every PC and at once.
+     */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void aPcWithAFewGamesOffersCoversAndTheirSize() throws Exception {
+        for (String host : new String[] {"sunshine-serverinfo.xml", "rubylight-30-serverinfo.xml"}) {
+            android.preference.PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
+            ActivityController<Library> controller = runningLibrary();
+            try {
+                Library screen = controller.get();
+                android.widget.GridView grid = libraryWithRunningGame(screen, host);
+                settle(screen);
+                assertNotNull(host + ": a handful stands as lines until something is chosen", grid.getChildAt(0).findViewById(R.id.library_item_title));
+
+                android.app.Dialog sheet = openOptions(screen);
+                com.google.android.material.button.MaterialButton covers = sheetRow(sheet, screen.getString(R.string.home_view_layout_grid));
+                assertTrue(host, sheetRow(sheet, screen.getString(R.string.home_view_layout_list)).isChecked());
+                assertFalse(host + ": lines have one size", sheetRow(sheet, screen.getString(R.string.home_view_size_large)).isShown());
+                covers.performClick();
+                settle(screen);
+                assertNull(host, grid.getChildAt(0).findViewById(R.id.library_item_title));
+                assertEquals(host, 7, grid.getNumColumns());
+                assertPosters(grid);
+                assertTrue(host, sheetRow(sheet, screen.getString(R.string.home_view_size_medium)).isChecked());
+
+                int medium = grid.getChildAt(0).getHeight();
+                sheetRow(sheet, screen.getString(R.string.home_view_size_large)).performClick();
+                settle(screen);
+                assertEquals(host, 5, grid.getNumColumns());
+                assertPosters(grid);
+                int large = grid.getChildAt(0).getHeight();
+                sheetRow(sheet, screen.getString(R.string.home_view_size_small)).performClick();
+                settle(screen);
+                assertEquals(host, 9, grid.getNumColumns());
+                assertPosters(grid);
+                assertTrue(host, grid.getChildAt(0).getHeight() < medium && medium < large);
+                assertTrue("Settings' Compact game grid says the same",
+                        com.limelight.preferences.PreferenceConfiguration.readPreferences(screen).smallIconMode);
+                sheet.dismiss();
+            } finally {
+                controller.pause().stop().destroy();
+            }
+            // Kept, for the next PC too.
+            ActivityController<Library> again = runningLibrary();
+            try {
+                android.widget.GridView grid = libraryWithRunningGame(again.get(), "sunshine-serverinfo.xml");
+                settle(again.get());
+                assertNull(grid.getChildAt(0).findViewById(R.id.library_item_title));
+                assertEquals(9, grid.getNumColumns());
+            } finally {
+                again.pause().stop().destroy();
+            }
+        }
+    }
+
+    private static android.app.Dialog openOptions(Library screen) {
+        screen.findViewById(R.id.library_options).performClick();
+        idle();
+        return org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    }
+
+    private static void settle(Library screen) {
+        com.limelight.ui.TvScreensPreviewTest.settle(screen);
+    }
+
+    /** Every cover is 2:3 of the column it stands in, not of the one it had before. */
+    private static void assertPosters(android.widget.GridView grid) {
+        for (int i = 0; i < grid.getChildCount(); i++) {
+            View cover = grid.getChildAt(i).findViewById(R.id.grid_image);
+            assertEquals(Math.round(grid.getColumnWidth() * 3f / 2), cover.getHeight());
+        }
+    }
+
+    /**
      * On the real TV a focused poster on the bottom row ran into the screen's edge, ring and all: the grid kept only 12 dp
      * under its last row, too little to scroll by. It keeps the overscan plus room for the focus growth and ring, so the
      * focused card can scroll that far clear of the edge.

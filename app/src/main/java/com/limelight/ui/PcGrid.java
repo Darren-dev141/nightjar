@@ -15,7 +15,7 @@ public final class PcGrid extends AdaptiveGridView {
 
     public PcGrid(Context context, AttributeSet attrs) {
         super(context, attrs);
-        setColumnPolicy(true, false);
+        setColumnPolicy(true, com.limelight.console.HomeView.Size.MEDIUM);
     }
 
     /** How many cards of at least {@code least} stand in {@code room} with {@code gap} between them; never none. */

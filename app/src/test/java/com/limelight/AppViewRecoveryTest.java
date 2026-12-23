@@ -100,7 +100,7 @@ public class AppViewRecoveryTest {
         Feed(Library screen) {
             this.screen = screen;
             screen.computer = new ComputerDetails(pc);
-            screen.appGridAdapter = new AppGridAdapter(screen, new PreferenceConfiguration(), pc, "test", false);
+            screen.appGridAdapter = new AppGridAdapter(screen, pc, "test", false);
             // Explicitly model missing artwork. Never queue a download from the fixture address.
             ReflectionHelpers.setField(screen.appGridAdapter, "loader",
                     new CachedAppAssetLoader(pc, 1, null, new MemoryAssetLoader(), null, null) {

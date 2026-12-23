@@ -906,7 +906,7 @@ value = "list_languages"
 
 [[android_const]]
 name = "SMALL_ICONS_PREF_STRING"
-vis = "package"
+vis = "public"
 type = "String"
 value = "checkbox_small_icon_mode"
 

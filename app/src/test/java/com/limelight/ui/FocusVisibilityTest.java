@@ -359,7 +359,7 @@ public class FocusVisibilityTest {
             View elsewhere = new View(screen.get());
             elsewhere.setFocusable(true);
             content.addView(elsewhere, new ViewGroup.LayoutParams(10, 10));
-            grid.setColumnPolicy(true, false);
+            grid.setColumnPolicy(true, com.limelight.console.HomeView.Size.MEDIUM);
             grid.setAdapter(adapter);
             TvScreensPreviewTest.leaveTouchMode(screen.get());
             org.robolectric.shadows.ShadowLooper.idleMainLooper();

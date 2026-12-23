@@ -60,7 +60,7 @@ public class SettingsCatalogGen {
     public static final int MAX_TRIGGER_DEADZONE = 30;
     static final String OSC_OPACITY_PREF_STRING = "seekbar_osc_opacity";
     static final String LANGUAGE_PREF_STRING = "list_languages";
-    static final String SMALL_ICONS_PREF_STRING = "checkbox_small_icon_mode";
+    public static final String SMALL_ICONS_PREF_STRING = "checkbox_small_icon_mode";
     static final String MULTI_CONTROLLER_PREF_STRING = "checkbox_multi_controller";
     static final String SEND_CONTROLLERS_PREF_STRING = "checkbox_send_controllers";
     static final String AUDIO_CONFIG_PREF_STRING = "list_audio_config";

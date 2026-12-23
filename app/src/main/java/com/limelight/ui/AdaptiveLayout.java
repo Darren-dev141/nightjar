@@ -24,6 +24,7 @@ import androidx.window.layout.WindowInfoTracker;
 import androidx.window.layout.WindowLayoutInfo;
 
 import com.limelight.R;
+import com.limelight.console.HomeView;
 
 /**
  * Manages system-bar/cutout/rounded-corner safe insets, foldable hinge pane placement, and
@@ -337,21 +338,23 @@ public final class AdaptiveLayout {
 
     /**
      * A PC's games: 3 columns on a phone and 7 on a TV, whatever their size, so a slot's place never depends on the screen. A wider
-     * phone (a fold, landscape) and a handheld keep the cover's size and take more. Small icons add to each.
+     * phone (a fold, landscape) and a handheld keep the cover's size and take more. Small covers add to each, large ones are
+     * about a third wider.
      */
-    public static int appColumns(GlassForm form, float widthDp, boolean smallIcons) {
+    public static int appColumns(GlassForm form, float widthDp, HomeView.Size size) {
+        boolean large = size == HomeView.Size.LARGE;
         int columns;
         switch (form) {
             case TELEVISION:
-                columns = 7;
+                columns = large ? 5 : 7;
                 break;
             case HANDHELD:
-                columns = Math.max(5, (int) (widthDp / 150));
+                columns = large ? Math.max(4, (int) (widthDp / 190)) : Math.max(5, (int) (widthDp / 150));
                 break;
             default:
-                columns = Math.max(3, (int) (widthDp / 130));
+                columns = large ? Math.max(2, (int) (widthDp / 175)) : Math.max(3, (int) (widthDp / 130));
                 break;
         }
-        return smallIcons ? columns + (form == GlassForm.PHONE ? 1 : 2) : columns;
+        return size == HomeView.Size.SMALL ? columns + (form == GlassForm.PHONE ? 1 : 2) : columns;
     }
 }

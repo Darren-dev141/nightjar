@@ -83,10 +83,7 @@ public final class HomeViewSheet {
         addSection(sheet, right, R.string.home_view_sort);
         addSortChoices(activity, sheet, right, current, persist, model.hasPlaytime());
         sizeSection[0] = addSection(sheet, right, R.string.home_view_size);
-        sizeSection[1] = addChoices(sheet, right,
-                new int[] {R.drawable.ic_view_size_small, R.drawable.ic_view_size_medium, R.drawable.ic_view_size_large},
-                new int[] {R.string.home_view_size_small, R.string.home_view_size_medium, R.string.home_view_size_large},
-                current.get().size.ordinal(), at -> persist.accept(current.get().with(HomeView.Size.values()[at])));
+        sizeSection[1] = addSizes(sheet, right, current.get().size, size -> persist.accept(current.get().with(size)));
         for (View part : sizeSection) {
             part.setVisibility(current.get().layout == HomeView.Layout.LIST ? View.GONE : View.VISIBLE);
         }
@@ -109,6 +106,32 @@ public final class HomeViewSheet {
             sheet.setOnClosed(null);
             if (sheet.isShowing()) sheet.dismiss();
         }
+    }
+
+    /**
+     * Layout and Card size for a PC's own list, in the sheet itself: the same words and pictures as Home's, without Rows,
+     * which are Home's shelves. {@code lines} says whether the list stands as lines now; {@code choose} saves and shows a choice.
+     */
+    public static void addLibraryChoices(ActionSheet sheet, boolean lines, HomeView.Size size,
+                                         Consumer<HomeView.Layout> chooseLayout, Consumer<HomeView.Size> chooseSize) {
+        sheet.addSection(R.string.home_view_layout);
+        View[] sizeSection = new View[2];
+        addChoices(sheet, null, new int[] {R.drawable.ic_library, R.drawable.ic_view_list},
+                new int[] {R.string.home_view_layout_grid, R.string.home_view_layout_list}, lines ? 1 : 0, at -> {
+                    chooseLayout.accept(at == 0 ? HomeView.Layout.GRID : HomeView.Layout.LIST);
+                    for (View part : sizeSection) part.setVisibility(at == 0 ? View.VISIBLE : View.GONE);
+                });
+        // As on Home: a list's lines have one size.
+        sizeSection[0] = sheet.addSection(R.string.home_view_size);
+        sizeSection[1] = addSizes(sheet, null, size, chooseSize);
+        for (View part : sizeSection) part.setVisibility(lines ? View.GONE : View.VISIBLE);
+    }
+
+    private static LinearLayout addSizes(ActionSheet sheet, ViewGroup column, HomeView.Size size, Consumer<HomeView.Size> choose) {
+        return addChoices(sheet, column,
+                new int[] {R.drawable.ic_view_size_small, R.drawable.ic_view_size_medium, R.drawable.ic_view_size_large},
+                new int[] {R.string.home_view_size_small, R.string.home_view_size_medium, R.string.home_view_size_large},
+                size.ordinal(), at -> choose.accept(HomeView.Size.values()[at]));
     }
 
     private static int groupIcon(HomeView.Group group) {

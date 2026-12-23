@@ -8,7 +8,6 @@ import com.limelight.grid.assets.CachedAppAssetLoader;
 import com.limelight.grid.assets.MemoryAssetLoader;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
-import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.utils.ShortcutHelper;
 
 import org.junit.After;
@@ -65,7 +64,7 @@ public class AppLibraryReconciliationTest {
         ComputerDetails computer = new ComputerDetails();
         computer.uuid = "library-host";
         computer.name = "PC";
-        adapter = new AppGridAdapter(screen, new PreferenceConfiguration(), computer, "test", false);
+        adapter = new AppGridAdapter(screen, computer, "test", false);
         ReflectionHelpers.setField(adapter, "loader",
                 new CachedAppAssetLoader(computer, 1, null, new MemoryAssetLoader(), null, null) {
                     @Override public void queueCacheLoad(NvApp app) { }

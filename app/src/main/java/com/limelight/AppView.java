@@ -189,7 +189,6 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
                     final AppGridAdapter adapter;
                     try {
                         adapter = new AppGridAdapter(AppView.this,
-                                PreferenceConfiguration.readPreferences(AppView.this),
                                 pc, localBinder.getUniqueId(),
                                 showHiddenApps);
                     } catch (Exception e) {
@@ -267,7 +266,7 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
         // If not, it will pick it up when it initializes.
         if (appGridAdapter != null) {
             // Update the app grid adapter to create grid items with the correct layout
-            appGridAdapter.updateLayoutWithPreferences(this, PreferenceConfiguration.readPreferences(this));
+            appGridAdapter.updateLayout(this);
 
             UiHelper.notifyNewRootView(this);
         }
@@ -733,6 +732,7 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
         if (appGridAdapter != null) appGridAdapter.notifyDataSetChanged();
         // Home may have changed the sort, and read the PC's play times again, while this list was away.
         applyLibrarySort();
+        applyLibraryView(com.limelight.grid.LibraryView.read(this));
         updateLibraryState();
     }
 
@@ -746,6 +746,16 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
     void setLibrarySort(HomeView chosen) {
         chosen.save(android.preference.PreferenceManager.getDefaultSharedPreferences(this));
         if (appGridAdapter != null) appGridAdapter.setSort(chosen.sort, chosen.order);
+    }
+
+    /** Shows the list in the layout and size chosen in its options or in Settings. */
+    void applyLibraryView(com.limelight.grid.LibraryView chosen) {
+        if (appGridAdapter == null) return;
+        appGridAdapter.setView(chosen);
+        View grid = findViewById(R.id.fragmentView);
+        if (grid instanceof com.limelight.ui.AdaptiveGridView) {
+            ((com.limelight.ui.AdaptiveGridView) grid).setColumnPolicy(false, chosen.size);
+        }
     }
 
     /** Puts the list in the chosen sort and reads what the PC says of when and how long its apps were played. */

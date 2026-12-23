@@ -471,6 +471,11 @@ final class AppViewChrome {
             sheet.dismiss();
             view.setShowHiddenApps(!view.showHiddenApps);
         });
+        if (view.appGridAdapter != null) {
+            HomeViewSheet.addLibraryChoices(sheet, view.appGridAdapter.showsRows(), view.appGridAdapter.view().size,
+                    layout -> setLibraryView(view.appGridAdapter.view().with(layout)),
+                    size -> setLibraryView(view.appGridAdapter.view().with(size)));
+        }
         // The sort chosen for Home orders this list too, and can be changed from here.
         sheet.addSection(R.string.home_view_sort);
         HomeView[] chosen = {view.librarySort()};
@@ -480,6 +485,11 @@ final class AppViewChrome {
         }, view.appGridAdapter != null && view.appGridAdapter.hasPlaytime());
         sheet.setOnDismissListener(dialog -> libraryMenu = null);
         sheet.show();
+    }
+
+    private void setLibraryView(com.limelight.grid.LibraryView chosen) {
+        chosen.save(view);
+        view.applyLibraryView(chosen);
     }
 
     void navigateBack() {

@@ -506,7 +506,7 @@ public class UiNavigationTest {
         AdaptiveGridView grid = (AdaptiveGridView) screen.getLayoutInflater().inflate(R.layout.pc_grid_view,
                 (ViewGroup) screen.findViewById(R.id.pcFragmentContainer), false);
         ((ViewGroup) screen.findViewById(R.id.pcFragmentContainer)).addView(grid);
-        grid.setColumnPolicy(true, false);
+        grid.setColumnPolicy(true, com.limelight.console.HomeView.Size.MEDIUM);
         grid.setAdapter(adapter);
         grid.setOnItemLongClickListener((parent, view, position, id) -> {
             menus.incrementAndGet();
