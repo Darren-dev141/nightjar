@@ -274,9 +274,7 @@ final class MediaCodecCodecSelector {
 
     // Automatic: leave out codecs this phone measurably decodes slower than another (DecoderBenchmark).
     private void skipMeasuredSlowerCodecs(PreferenceConfiguration prefs, boolean requestedHdr) {
-        long[] us = {DecoderBenchmark.result(r.context, r.avcDecoder, "video/avc"),
-                DecoderBenchmark.result(r.context, r.hevcDecoder, "video/hevc"),
-                DecoderBenchmark.result(r.context, r.av1Decoder, "video/av01")};
+        long[] us = DecoderBenchmark.times(r.context, r.avcDecoder, r.hevcDecoder, r.av1Decoder);
         boolean[] skip = DecoderBenchmark.slower(us, requestedHdr);
         // 4:4:4 and over-4K streams need HEVC whatever its speed.
         boolean needsHevc = prefs.enableYuv444 || prefs.width > 4096 || prefs.height > 4096;

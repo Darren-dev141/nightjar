@@ -60,6 +60,61 @@ public class DecoderBenchmarkCompatibilityTest {
         assertEquals(0, stale.decoders.size());
     }
 
+    /** HEVC gives its pictures out first and has them written last: Automatic goes by the second. */
+    @Test
+    @Config(shadows = com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class,
+            instrumentedPackages = "com.limelight.nvstream.jni")
+    public void automaticGoesByTheTimeUntilAPictureIsWritten() {
+        ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
+        MediaCodecHelper.forgetCodecList();
+        android.media.MediaCodecInfo avc = decoder("c2.acme.avc.decoder", "video/avc");
+        android.media.MediaCodecInfo hevc = decoder("c2.acme.hevc.decoder", "video/hevc");
+        org.robolectric.shadows.ShadowMediaCodecList.addCodec(avc);
+        org.robolectric.shadows.ShadowMediaCodecList.addCodec(hevc);
+        Application app = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences stored = app.getSharedPreferences("decoder_benchmark", Context.MODE_PRIVATE);
+        stored.edit().clear().putString("key", key(PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO))
+                .putLong("c2.acme.avc.decoder|video/avc", 2500L)
+                .putLong("c2.acme.hevc.decoder|video/hevc", 2000L)
+                .putLong(DecoderBenchmark.WRITTEN_PREFIX + "video/avc|c2.acme.avc.decoder", 2800L)
+                .putLong(DecoderBenchmark.WRITTEN_PREFIX + "video/hevc|c2.acme.hevc.decoder", 6000L).commit();
+        try (org.robolectric.android.controller.ActivityController<android.app.Activity> activity =
+                     org.robolectric.Robolectric.buildActivity(android.app.Activity.class).create()) {
+            assertNull("HEVC is left out", stream(activity.get()).hevcDecoder);
+            assertEquals(4000L, DecoderBenchmark.writtenLagUs(app, "c2.acme.hevc.decoder", "video/hevc"));
+            assertEquals("the settings and the export say what they always said", "H.264 2.5 ms \u00b7 HEVC 2.0 ms",
+                    DecoderBenchmark.summary(app));
+
+            // Not known of one of them: the two kinds of time don't compare.
+            stored.edit().remove(DecoderBenchmark.WRITTEN_PREFIX + "video/avc|c2.acme.avc.decoder").commit();
+            assertNotNull(stream(activity.get()).hevcDecoder);
+            assertEquals(0L, DecoderBenchmark.writtenLagUs(app, "c2.acme.avc.decoder", "video/avc"));
+
+            stored.edit().putString("key", "stale-key").commit();
+            assertEquals(0L, DecoderBenchmark.writtenLagUs(app, "c2.acme.hevc.decoder", "video/hevc"));
+        } finally {
+            MediaCodecHelper.forgetCodecList();
+        }
+    }
+
+    private static MediaCodecDecoderRenderer stream(android.app.Activity activity) {
+        PreferenceConfiguration prefs = new PreferenceConfiguration();
+        prefs.videoFormat = PreferenceConfiguration.FormatOption.AUTO;
+        return new MediaCodecDecoderRenderer(activity, prefs, null, 0, false, false, "", null);
+    }
+
+    private static android.media.MediaCodecInfo decoder(String name, String mime) {
+        java.util.Map<String, java.util.List<String>> parameters =
+                ReflectionHelpers.getStaticField(MediaCodecHelper.class, "vendorParameterCache");
+        parameters.put(name, new java.util.ArrayList<>());
+        return MediaCodecInfoBuilder.newBuilder().setName(name).setIsHardwareAccelerated(true).setCapabilities(
+                MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
+                        .setMediaFormat(android.media.MediaFormat.createVideoFormat(mime, 1920, 1080))
+                        .setProfileLevels(new android.media.MediaCodecInfo.CodecProfileLevel[0])
+                        .setColorFormats(new int[] {
+                                android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible}).build()).build();
+    }
+
     @Test
     public void autoKeyKeepsExistingFormat() {
         assertTrue(key(PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO).endsWith("|hevc-low-latency-off=false"));

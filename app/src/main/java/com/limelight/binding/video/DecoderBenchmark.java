@@ -4,7 +4,11 @@ import android.annotation.TargetApi;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.AssetFileDescriptor;
+import android.graphics.ImageFormat;
 import android.graphics.SurfaceTexture;
+import android.hardware.HardwareBuffer;
+import android.media.Image;
+import android.media.ImageReader;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaExtractor;
@@ -28,11 +32,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * Times each hardware decoder on a short 1080p60 game-like clip with the same low-latency
  * settings a stream uses, once per phone and app version, so Automatic can skip codecs that
- * decode measurably slower here than another.
+ * decode measurably slower here than another. Two times each: until the decoder gave the picture
+ * out, which the settings and the export show, and until it was written ({@link WrittenTimes}),
+ * which Automatic goes by.
  */
 public final class DecoderBenchmark {
     static final String[] MIMES = {"video/avc", "video/hevc", "video/av01"};
@@ -44,6 +51,7 @@ public final class DecoderBenchmark {
     // Recorded beside each result so shared results show which low-latency switches the decoder offers.
     static final String FEATURE_PREFIX = "lowlatency|";
     static final String VENDOR_KEYS_PREFIX = "vendorkeys|";
+    static final String WRITTEN_PREFIX = "written|";
     private static final String PREFS = "decoder_benchmark";
     private static final int ROUNDS = 3;
     private static final long TIMEOUT_US = 200_000;
@@ -125,15 +133,24 @@ public final class DecoderBenchmark {
                             VendorKeyHangs.recorded(app, VendorKeyHangs.key(decoder.getName(), MIMES[i]));
                     boolean quarantined = hung != null;
                     boolean androidFlag = !av1Off && (hung == null || !hung.contains(VendorKeyHangs.ANDROID_FLAG));
-                    long us = measure(app, decoder, MIMES[i], CLIPS[i], hevcLowLatencyMode, mtkLowLatencyMode,
-                            androidFlag, !quarantined && !av1Off);
+                    long[] times = measure(app, decoder, MIMES[i], CLIPS[i], hevcLowLatencyMode, mtkLowLatencyMode,
+                            androidFlag, !quarantined && !av1Off, true);
+                    if (times[0] == 0) {
+                        // The pictures didn't come through an image reader: only when they are given out, as before.
+                        times = measure(app, decoder, MIMES[i], CLIPS[i], hevcLowLatencyMode, mtkLowLatencyMode,
+                                androidFlag, !quarantined && !av1Off, false);
+                    }
+                    long us = times[0];
                     LimeLog.info("Decoder benchmark " + decoder.getName() +
                             (av1Off ? " (AV1 low-latency flags off)" : quarantined ? " (vendor keys quarantined)" : "") +
-                            ": " + (us > 0 ? us + " us/frame" : "failed"));
+                            ": " + (us > 0 ? us + " us/frame, " + (times[1] > 0 ? "written after " + times[1] + " us" :
+                                    "not known when written") : "failed"));
                     if (us > 0) {
                         measuredAny = true;
                         editor.putLong(entry, us);
                         String suffix = MIMES[i] + "|" + decoder.getName();
+                        if (times[1] > 0) editor.putLong(WRITTEN_PREFIX + suffix, times[1]);
+                        else editor.remove(WRITTEN_PREFIX + suffix);
                         editor.putBoolean(FEATURE_PREFIX + suffix,
                                 MediaCodecHelper.decoderSupportsAndroidRLowLatency(decoder, MIMES[i]));
                         if (quarantined) {
@@ -150,6 +167,7 @@ public final class DecoderBenchmark {
                         // No stale entry from an older generation may read as measured once
                         // the new key is written below.
                         editor.remove(entry);
+                        editor.remove(WRITTEN_PREFIX + MIMES[i] + "|" + decoder.getName());
                         editor.remove(FEATURE_PREFIX + MIMES[i] + "|" + decoder.getName());
                         editor.remove(VENDOR_KEYS_PREFIX + MIMES[i] + "|" + decoder.getName());
                     }
@@ -187,10 +205,34 @@ public final class DecoderBenchmark {
 
     /** Median decode time per frame in microseconds, or 0 when unmeasured. */
     public static long result(Context context, MediaCodecInfo decoder, String mime) {
-        if (decoder == null) return 0;
+        return decoder == null ? 0 : stored(context, decoder.getName() + "|" + mime);
+    }
+
+    private static long stored(Context context, String entry) {
         SharedPreferences prefs = prefs(context);
-        if (!prefs.getString("key", "").equals(key(context))) return 0;
-        return prefs.getLong(decoder.getName() + "|" + mime, 0);
+        return prefs.getString("key", "").equals(key(context)) ? prefs.getLong(entry, 0) : 0;
+    }
+
+    /**
+     * What Automatic compares, for these decoders in the order of MIMES, 0 for unmeasured ones: the median time until
+     * a picture was written where that is known of every measured one, else until the decoder gave it out.
+     */
+    static long[] times(Context context, MediaCodecInfo... decoders) {
+        long[] givenOut = new long[decoders.length], written = new long[decoders.length];
+        boolean allWritten = true;
+        for (int i = 0; i < decoders.length; i++) {
+            givenOut[i] = result(context, decoders[i], MIMES[i]);
+            if (givenOut[i] == 0) continue;
+            written[i] = stored(context, WRITTEN_PREFIX + MIMES[i] + "|" + decoders[i].getName());
+            allWritten &= written[i] > 0;
+        }
+        return allWritten ? written : givenOut;
+    }
+
+    /** How long after this decoder gave a picture out it was written; 0 when that is not known. */
+    static long writtenLagUs(Context context, String decoder, String mime) {
+        long written = stored(context, WRITTEN_PREFIX + mime + "|" + decoder);
+        return written == 0 ? 0 : Math.max(0, written - stored(context, decoder + "|" + mime));
     }
 
     /**
@@ -321,14 +363,16 @@ public final class DecoderBenchmark {
         return base;
     }
 
-    // Feeds one frame at a time and waits for it, as a low-latency stream does.
+    // Feeds one frame at a time and waits for it, as a low-latency stream does. The median until the decoder gave
+    // it out and, with writtenTimes, until it was written: an image reader hands over only a finished picture.
     @TargetApi(Build.VERSION_CODES.Q)
-    private static long measure(Context context, MediaCodecInfo decoder, String mime, String clip,
+    private static long[] measure(Context context, MediaCodecInfo decoder, String mime, String clip,
                                 int hevcLowLatencyMode, int mtkLowLatencyMode, boolean androidLowLatency,
-                                boolean vendorLowLatency) {
+                                boolean vendorLowLatency, boolean writtenTimes) {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         SurfaceTexture texture = null;
+        ImageReader reader = null;
         Surface surface = null;
         try (AssetFileDescriptor fd = context.getAssets().openFd(clip)) {
             extractor.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
@@ -345,11 +389,17 @@ public final class DecoderBenchmark {
                 sample.clear();
                 extractor.advance();
             }
-            if (frames.isEmpty()) return 0;
+            if (frames.isEmpty()) return new long[2];
 
-            texture = new SurfaceTexture(false);
-            texture.setDefaultBufferSize(baseFormat.getInteger(MediaFormat.KEY_WIDTH), baseFormat.getInteger(MediaFormat.KEY_HEIGHT));
-            surface = new Surface(texture);
+            int width = baseFormat.getInteger(MediaFormat.KEY_WIDTH), height = baseFormat.getInteger(MediaFormat.KEY_HEIGHT);
+            if (writtenTimes) {
+                reader = ImageReader.newInstance(width, height, ImageFormat.PRIVATE, 3, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+                surface = reader.getSurface();
+            } else {
+                texture = new SurfaceTexture(false);
+                texture.setDefaultBufferSize(width, height);
+                surface = new Surface(texture);
+            }
             for (int tryNumber = 0;; tryNumber++) {
                 MediaFormat format = new MediaFormat(baseFormat);
                 boolean newFormat = MediaCodecHelper.setDecoderLowLatencyOptions(format, decoder, tryNumber, androidLowLatency,
@@ -369,7 +419,7 @@ public final class DecoderBenchmark {
             }
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            List<Long> samples = new ArrayList<>();
+            List<Long> samples = new ArrayList<>(), written = new ArrayList<>();
             long pts = 0;
             for (int round = 0; round < ROUNDS; round++) {
                 // The clip starts with its only keyframe; flush so each round decodes it again.
@@ -377,7 +427,7 @@ public final class DecoderBenchmark {
                 for (int i = 0; i < frames.size(); i++) {
                     ByteBuffer frame = frames.get(i);
                     int input = codec.dequeueInputBuffer(TIMEOUT_US);
-                    if (input < 0) return 0;
+                    if (input < 0) return new long[2];
                     ByteBuffer buffer = codec.getInputBuffer(input);
                     buffer.clear();
                     buffer.put(frame.duplicate());
@@ -388,27 +438,34 @@ public final class DecoderBenchmark {
                     do {
                         output = codec.dequeueOutputBuffer(info, TIMEOUT_US);
                     } while (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || output == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED);
-                    if (output < 0) return 0;
+                    if (output < 0) return new long[2];
                     long elapsed = (System.nanoTime() - start) / 1000;
                     codec.releaseOutputBuffer(output, true);
-                    // Consume the rendered frame so the SurfaceTexture queue never backs up
-                    // and throttles the decode being timed.
-                    try {
-                        texture.updateTexImage();
-                    } catch (RuntimeException ignored) {
-                        // No frame was queued for this output; nothing to discard.
+                    // Consume the rendered frame so the queue never backs up and throttles the
+                    // decode being timed.
+                    long writtenNs = 0;
+                    if (reader != null) {
+                        writtenNs = takeWritten(reader);
+                        if (writtenNs == 0) return new long[2];
+                    } else {
+                        try {
+                            texture.updateTexImage();
+                        } catch (RuntimeException ignored) {
+                            // No frame was queued for this output; nothing to discard.
+                        }
                     }
                     // Round one warms up clocks and caches, and keyframes are rare in a stream.
-                    if (round > 0 && i > 0) samples.add(elapsed);
+                    if (round > 0 && i > 0) {
+                        samples.add(elapsed);
+                        if (writtenNs != 0) written.add((writtenNs - start) / 1000);
+                    }
                 }
             }
-            if (samples.isEmpty()) return 0;
-            Long[] sorted = samples.toArray(new Long[0]);
-            Arrays.sort(sorted);
-            return sorted[sorted.length / 2];
+            return new long[] {median(samples), median(written)};
         } catch (Exception e) {
-            LimeLog.warning("Decoder benchmark " + decoder.getName() + " failed: " + e);
-            return 0;
+            LimeLog.warning("Decoder benchmark " + decoder.getName() +
+                    (writtenTimes ? " with an image reader" : "") + " failed: " + e);
+            return new long[2];
         } finally {
             if (codec != null) {
                 try {
@@ -419,7 +476,31 @@ public final class DecoderBenchmark {
             }
             if (surface != null) surface.release();
             if (texture != null) texture.release();
+            if (reader != null) reader.close();
             extractor.release();
         }
+    }
+
+    /** Waits for the next picture and gives it back at once: when it was written, or 0 when none came. */
+    private static long takeWritten(ImageReader reader) {
+        long endNs = System.nanoTime() + TIMEOUT_US * 1000;
+        do {
+            // Returns the picture only once its fence has opened (BufferItemConsumer's waitForFence).
+            Image image = reader.acquireNextImage();
+            if (image != null) {
+                long nowNs = System.nanoTime();
+                image.close();
+                return nowNs;
+            }
+            LockSupport.parkNanos(50_000);
+        } while (System.nanoTime() < endNs);
+        return 0;
+    }
+
+    private static long median(List<Long> values) {
+        if (values.isEmpty()) return 0;
+        Long[] sorted = values.toArray(new Long[0]);
+        Arrays.sort(sorted);
+        return sorted[sorted.length / 2];
     }
 }
