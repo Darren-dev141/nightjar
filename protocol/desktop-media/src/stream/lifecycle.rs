@@ -594,6 +594,7 @@ impl Streaming {
             first_frame: false,
             unshown: render::Unshown::default(),
             unseen: render::Unseen::default(),
+            surface_line: render::SurfaceLine::default(),
             capture_wanted: false,
             needs_redraw: true,
             overlay_redraw_at: None,

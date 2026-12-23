@@ -695,3 +695,77 @@ fn macos_skips_display_mode_switches_on_scaled_or_matching_modes_and_checks_boun
     assert!(!fullscreen_covers_display((0, 0), (0, 0), (0, 0, 2240, 1260)));
     assert!(!fullscreen_covers_display((0, 0), (2240, 1260), (0, 0, 0, 0)));
 }
+
+/// What SDL lists on a Wayland desktop for a 3840x2160 screen at `scale` (read with SDL 3.4.22 under
+/// KWin 6.8): the screen's pixels, the scaled desktop's points with their density, and the sizes it
+/// can have the compositor enlarge. The desktop's own mode comes first here.
+fn wayland_modes(scale: f32) -> (FullscreenModeCandidate, Vec<FullscreenModeCandidate>) {
+    let mode = |w, h, pixel_density| FullscreenModeCandidate { w, h, pixel_density, refresh_rate: 120.0 };
+    let desktop = match scale {
+        2.0 => mode(1920, 1080, 2.0),
+        1.75 => mode(2194, 1234, 3840.0 / 2194.0),
+        1.5 => mode(2560, 1440, 1.5),
+        _ => mode(3840, 2160, 1.0),
+    };
+    let mut modes = vec![mode(3840, 2160, 1.0)];
+    if scale != 1.0 {
+        modes.push(desktop);
+    }
+    modes.extend([(3200, 1800), (2880, 1620), (2560, 1600), (2560, 1440), (1920, 1080), (1280, 720)].map(|(w, h)| mode(w, h, 1.0)));
+    (desktop, modes)
+}
+
+/// The surface a stream gets: SDL makes a fullscreen window with a mode exactly its `w` x `h`
+/// pixels, and one without a mode the whole screen.
+fn wayland_surface(scale: f32, stream: (i32, i32)) -> ((i32, i32), bool) {
+    let (desktop, modes) = wayland_modes(scale);
+    let picked = exclusive_mode(FullscreenModes::Surface, Some(desktop), &modes, (stream.0, stream.1, 120.0));
+    (picked.map_or(desktop.backing_pixels(), |i| (modes[i].w, modes[i].h)), picked.is_none())
+}
+
+#[test]
+fn a_scaled_wayland_desktop_shows_a_fullscreen_stream_in_all_its_pixels() {
+    // At 200 % the stream got 1920x1080 pixels, at 175 % 2194x1234 and at 150 % 2560x1440.
+    for scale in [2.0, 1.75, 1.5] {
+        let (surface, borderless) = wayland_surface(scale, (3840, 2160));
+        assert_eq!(surface, (3840, 2160), "scale {scale}");
+        // Borderless keeps the desktop's density: menus and pointer keep their size.
+        assert!(borderless, "scale {scale}");
+        // An ultrawide stream takes the screen's width too.
+        assert_eq!(wayland_surface(scale, (3440, 1440)).0, (3840, 2160), "scale {scale}");
+        // Larger than the screen: borderless, as before.
+        assert_eq!(wayland_surface(scale, (5120, 2880)), ((3840, 2160), true), "scale {scale}");
+    }
+    // Unscaled, the mode was always the screen's.
+    assert_eq!(wayland_surface(1.0, (3840, 2160)), ((3840, 2160), false));
+}
+
+#[test]
+fn a_smaller_wayland_stream_keeps_a_surface_of_its_own_size() {
+    for scale in [2.0, 1.75, 1.5, 1.0] {
+        for stream in [(2560, 1440), (1920, 1080), (1280, 720)] {
+            assert_eq!(wayland_surface(scale, stream), (stream, false), "scale {scale}");
+        }
+    }
+    // A screen SDL has no list for (2880x1800 at 200 %) has all its pixels as well.
+    let mode = |w, h, pixel_density| FullscreenModeCandidate { w, h, pixel_density, refresh_rate: 120.0 };
+    let desktop = mode(1440, 900, 2.0);
+    let modes = [mode(2880, 1800, 1.0), desktop, mode(2560, 1600, 1.0), mode(1920, 1200, 1.0)];
+    let picked = |w, h| exclusive_mode(FullscreenModes::Surface, Some(desktop), &modes, (w, h, 120.0));
+    assert_eq!(picked(2880, 1800), None);
+    assert_eq!(picked(1920, 1200), Some(3));
+}
+
+#[test]
+fn displays_that_switch_keep_their_choice_of_modes() {
+    let mode = |w, h, pixel_density| FullscreenModeCandidate { w, h, pixel_density, refresh_rate: 120.0 };
+    // Windows and X11: pixels at density 1 whatever the scaling, and always the chosen mode.
+    let modes = [mode(1920, 1080, 1.0), mode(3840, 2160, 1.0)];
+    let picked = exclusive_mode(FullscreenModes::Switch, Some(modes[1]), &modes, (3840, 2160, 120.0));
+    assert_eq!(picked, Some(1));
+    // A Mac stays on a scaled desktop, and on one that shows all of the stream.
+    let scaled = mode(1920, 1080, 2.0);
+    assert_eq!(exclusive_mode(FullscreenModes::MacSwitch, Some(scaled), &modes, (3840, 2160, 120.0)), None);
+    assert_eq!(exclusive_mode(FullscreenModes::MacSwitch, Some(modes[1]), &modes, (3840, 2160, 120.0)), None);
+    assert_eq!(exclusive_mode(FullscreenModes::MacSwitch, Some(modes[0]), &modes, (3840, 2160, 120.0)), Some(1));
+}

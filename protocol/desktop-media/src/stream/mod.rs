@@ -758,6 +758,8 @@ pub struct Streaming {
     unshown: render::Unshown,
     /// Nobody sees the window: nothing is drawn.
     unseen: render::Unseen,
+    /// The log's line about the surface's size.
+    surface_line: render::SurfaceLine,
     /// This pass's picture is read back (a screenshot, the MCP agent): it is drawn in any case.
     pub capture_wanted: bool,
     /// Pictures shown at least once since the last overlay redraw.

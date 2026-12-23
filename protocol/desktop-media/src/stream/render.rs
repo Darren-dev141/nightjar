@@ -8,6 +8,7 @@ mod lens;
 mod monitor;
 mod pacing;
 mod pump;
+mod surface;
 mod unseen;
 
 pub(super) use lens::Lens;
@@ -20,6 +21,7 @@ pub(super) use pacing::slower_games;
 use pump::{ModeApply, ai_in_effect, mode_to_apply, setup_size};
 pub(super) use pump::{StreamSizes, Unshown, display_wait_us, frame_shares};
 use pump::{UNSHOWN_BEFORE_FALLBACK, exclusive_fullscreen};
+pub(super) use surface::SurfaceLine;
 pub(super) use unseen::Unseen;
 
 /// The end of a stream whose packed 4:4:4 pictures cannot be shown.
@@ -263,6 +265,12 @@ impl Streaming {
             let output = (dst.w as i32, dst.h as i32);
             let input = self.texture.size();
             self.mobile.keep_video_rect(input, dst, (w, h));
+            let sizes = surface::Sizes {
+                surface: (w, h),
+                picture: input,
+                placed: output,
+            };
+            self.surface_line.note(sizes, window, session::now_us());
             // An OS cursor is made at the size the picture draws it, and made again when a
             // resize or scaling change moves that scale.
             self.cursor.set_picture(&dst, input, density);

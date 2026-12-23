@@ -640,6 +640,86 @@ impl FullscreenModeCandidate {
             (self.h.max(0) as f32 * density).round() as i32,
         )
     }
+
+    /// Whether the mode counts in points that are not pixels: a scaled desktop's own.
+    fn scaled(self) -> bool {
+        self.pixel_density.is_finite()
+            && self.pixel_density > 0.0
+            && (self.pixel_density - 1.0).abs() > 0.001
+    }
+}
+
+/// What SDL does with a fullscreen window's display mode here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FullscreenModes {
+    /// The display switches to it (Windows, X11).
+    Switch,
+    /// The display switches to it, at a price (`needs_display_mode_switch`).
+    MacSwitch,
+    /// Wayland: no display switches. The window only gets a surface of the mode's `w` x `h`, which
+    /// the compositor enlarges to the screen, at the refresh the desktop has. That surface has
+    /// density 1 whatever the mode says (SDL's `GetBufferSize`): a desktop at 200 % lists its 4K
+    /// screen as 3840x2160 and as 1920x1080 at density 2, and the second gives 1920x1080 pixels.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Surface,
+}
+
+impl FullscreenModes {
+    fn here() -> Self {
+        if cfg!(target_os = "macos") {
+            return Self::MacSwitch;
+        }
+        #[cfg(target_os = "linux")]
+        if video_driver_is("wayland") {
+            return Self::Surface;
+        }
+        Self::Switch
+    }
+}
+
+/// The entry of `modes` a stream of `target` (pixels, refresh) takes for exclusive fullscreen on
+/// `desktop`, or none to stay borderless.
+///
+/// On Wayland a surface as large as a scaled desktop's screen is borderless fullscreen's own, and
+/// that one keeps the desktop's density, so Nightjar's menus and the pointer keep their size.
+fn exclusive_mode(
+    system: FullscreenModes,
+    desktop: Option<FullscreenModeCandidate>,
+    modes: &[FullscreenModeCandidate],
+    target: (i32, i32, f32),
+) -> Option<usize> {
+    let macos = system == FullscreenModes::MacSwitch;
+    let geometry = |mode: FullscreenModeCandidate| (mode.w, mode.h, mode.pixel_density);
+    let (places, eligible): (Vec<usize>, Vec<FullscreenModeCandidate>) = modes
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, mode)| match system {
+            FullscreenModes::Surface => !mode.scaled(),
+            _ => compatible_fullscreen_geometry(macos, desktop.map(geometry), geometry(*mode)),
+        })
+        .unzip();
+    let density = desktop.map(|mode| mode.pixel_density);
+    let picked = pick_exclusive_fullscreen_mode(&eligible, target.0, target.1, target.2, density)?;
+    let chosen = eligible[picked];
+    let worth_it = match system {
+        FullscreenModes::Surface => !fills_scaled_desktop(desktop, chosen),
+        _ => needs_display_mode_switch(macos, desktop, chosen, target),
+    };
+    worth_it.then(|| places[picked])
+}
+
+/// Whether `chosen` has all the pixels of a scaled `desktop`. The desktop's points are rounded, so
+/// its pixels are known to within a point.
+fn fills_scaled_desktop(
+    desktop: Option<FullscreenModeCandidate>,
+    chosen: FullscreenModeCandidate,
+) -> bool {
+    desktop.filter(|mode| mode.scaled()).is_some_and(|mode| {
+        let (w, h) = mode.backing_pixels();
+        let point = mode.pixel_density.ceil() as i32;
+        chosen.w + point >= w && chosen.h + point >= h
+    })
 }
 
 /// Returns whether `candidate` `(w, h, pixel_density)` is eligible for an exclusive
@@ -850,7 +930,8 @@ fn sdl_error_text() -> String {
 
 /// Applies exclusive fullscreen with density-aware mode selection, falling back to borderless
 /// fullscreen when no compatible mode exists, the active macOS mode is scaled or already matches,
-/// or the transition fails to cover the display.
+/// a scaled Wayland desktop's whole screen is what the mode would give ([`exclusive_mode`]), or the
+/// transition fails to cover the display.
 ///
 /// # Safety
 /// Must be called on the main thread with a live `window`.
@@ -871,8 +952,6 @@ pub unsafe fn enter_exclusive_fullscreen(
                 pixel_density: m.pixel_density,
                 refresh_rate: m.refresh_rate,
             });
-        let current_geom = current.map(|m| (m.w, m.h, m.pixel_density));
-        let preferred_density = current.map(|m| m.pixel_density);
         let skip_macos_scaled = cfg!(target_os = "macos")
             && current.is_some_and(|m| m.pixel_density.is_finite() && m.pixel_density > 1.0);
         let mut applied_exclusive = false;
@@ -880,55 +959,40 @@ pub unsafe fn enter_exclusive_fullscreen(
             let mut count = 0;
             let list = SDL_GetFullscreenDisplayModes(id, &mut count);
             if !list.is_null() && count > 0 {
-                let mut mode_ptrs: Vec<*const SDL_DisplayMode> = Vec::with_capacity(count as usize);
-                let mut candidates: Vec<FullscreenModeCandidate> =
-                    Vec::with_capacity(count as usize);
-                for i in 0..count as usize {
-                    let ptr = *list.add(i);
-                    if let Some(m) = ptr.as_ref() {
-                        if !compatible_fullscreen_geometry(
-                            cfg!(target_os = "macos"),
-                            current_geom,
-                            (m.w, m.h, m.pixel_density),
-                        ) {
-                            continue;
-                        }
-                        mode_ptrs.push(ptr);
-                        candidates.push(FullscreenModeCandidate {
+                let (mode_ptrs, modes): (
+                    Vec<*const SDL_DisplayMode>,
+                    Vec<FullscreenModeCandidate>,
+                ) = (0..count as usize)
+                    .filter_map(|i| {
+                        let ptr: *const SDL_DisplayMode = *list.add(i);
+                        let m = ptr.as_ref()?;
+                        let mode = FullscreenModeCandidate {
                             w: m.w,
                             h: m.h,
                             pixel_density: m.pixel_density,
                             refresh_rate: m.refresh_rate,
-                        });
-                    }
-                }
-                if let Some(idx) = pick_exclusive_fullscreen_mode(
-                    &candidates,
-                    target_w_px,
-                    target_h_px,
-                    target_refresh_hz,
-                    preferred_density,
+                        };
+                        Some((ptr, mode))
+                    })
+                    .unzip();
+                if let Some(idx) = exclusive_mode(
+                    FullscreenModes::here(),
+                    current,
+                    &modes,
+                    (target_w_px, target_h_px, target_refresh_hz),
                 ) {
-                    let chosen_ptr = mode_ptrs[idx];
-                    let chosen = candidates[idx];
-                    if needs_display_mode_switch(
-                        cfg!(target_os = "macos"),
-                        current,
-                        chosen,
-                        (target_w_px, target_h_px, target_refresh_hz),
-                    ) {
-                        if SDL_SetWindowFullscreenMode(window, chosen_ptr) {
-                            applied_exclusive = true;
-                        } else {
-                            eprintln!(
-                                "nightjar: SDL_SetWindowFullscreenMode({}x{}@{:.2}x {:.2}Hz) failed: {}; falling back to borderless",
-                                chosen.w,
-                                chosen.h,
-                                chosen.pixel_density,
-                                chosen.refresh_rate,
-                                sdl_error_text()
-                            );
-                        }
+                    let chosen = modes[idx];
+                    if SDL_SetWindowFullscreenMode(window, mode_ptrs[idx]) {
+                        applied_exclusive = true;
+                    } else {
+                        eprintln!(
+                            "nightjar: SDL_SetWindowFullscreenMode({}x{}@{:.2}x {:.2}Hz) failed: {}; falling back to borderless",
+                            chosen.w,
+                            chosen.h,
+                            chosen.pixel_density,
+                            chosen.refresh_rate,
+                            sdl_error_text()
+                        );
                     }
                 }
                 SDL_free(list.cast());
@@ -1479,3 +1543,7 @@ mod pq_present_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "window_target_tests.rs"]
 mod window_target_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "wayland_fullscreen_tests.rs"]
+mod wayland_fullscreen_tests;
