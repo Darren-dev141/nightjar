@@ -203,6 +203,13 @@ fn connected_toward(remote: SocketAddr) -> io::Result<UdpSocket> {
     Ok(socket)
 }
 
+/// Where the media of `host`'s `port` go: over a direct path the PC's port may have another number on
+/// this device.
+pub fn media_target(host: SocketAddr, port: u16) -> SocketAddr {
+    use rubylight_traverse::tunnel::{local_end, Protocol};
+    local_end(with_port(host, port), Protocol::Udp)
+}
+
 /// `address` with another port, keeping an IPv6 scope.
 pub fn with_port(mut address: SocketAddr, port: u16) -> SocketAddr {
     address.set_port(port);

@@ -9,10 +9,14 @@
 mod dolby_ss;
 #[path = "session_loopback/dropout.rs"]
 mod dropout;
+#[path = "../../traverse/src/tunnel/held.rs"]
+mod held;
 #[path = "session_loopback/host.rs"]
 mod host;
 #[path = "session_loopback/media.rs"]
 mod media;
+#[path = "session_loopback/over_path.rs"]
+mod over_path;
 #[path = "session_loopback/recorder.rs"]
 mod recorder;
 #[path = "session_loopback/roaming.rs"]

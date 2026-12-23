@@ -13,7 +13,7 @@
 //! Over a punched path the host's TCP channels (HTTP, HTTPS, RTSP) run through a small reliable
 //! stream layer ([`stream`]) and the media datagrams go straight through, every datagram sealed
 //! with ChaCha20-Poly1305 ([`wire`]). The client sees the host at a loopback address with the
-//! host's own port numbers ([`tunnel`]), so Moonlight's protocol runs on top unchanged.
+//! host's own port numbers ([`tunnel::local_end`]), so Moonlight's protocol runs on top unchanged.
 //!
 //! The same records and punched paths carry an away wake ([`wake_relay`], [`wake_relay_node`]):
 //! a device away asks an always-on paired device on the PC's network to send it Wake-on-LAN.

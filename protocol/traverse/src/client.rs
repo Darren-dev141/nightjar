@@ -1,5 +1,5 @@
-//! The device's side: find the host's record in the DHT, publish its own, punch, and bind the
-//! host's ports on a loopback address once the path is through.
+//! The device's side: find the host's record in the DHT, publish its own, punch, and stand in for
+//! the host's ports on a loopback address ([`tunnel::local_end`]).
 
 use crate::{
     Millis,
@@ -70,7 +70,8 @@ pub enum Status {
     LookingUp,
     /// Both sides are punching.
     Punching,
-    /// Through: the client connects to `address`, the host's ports at a loopback address.
+    /// Through: the client connects to `address`, a loopback address, with the host's port
+    /// numbers ([`tunnel::local_end`]).
     Connected {
         address: IpAddr,
         peer: SocketAddr,
@@ -86,6 +87,7 @@ pub const RECORD_NOT_FOUND: &str = "the PC's record was not found: the PC may be
 pub const BOTH_SYMMETRIC: &str = "both networks give each destination another port (symmetric NAT), so no direct path opens; forward the ports on the PC's router, or use IPv6";
 pub const RECORD_NOT_STORED: &str =
     "this device's record could not be stored in the DHT, so the PC could not answer";
+pub const PORTS_TAKEN: &str = "this device could not open the ports a direct path needs: close other game streaming programs on it and try again, or use a VPN";
 pub const PC_SILENT: &str =
     "the PC did not answer: it may be off or asleep, or its network blocks the path";
 
@@ -510,7 +512,8 @@ impl ClientTunnel {
     }
 
     /// Starts punching `target`, retrying briefly on `AddrInUse` while a previous tunnel's
-    /// local TCP/UDP sockets finish closing.
+    /// local TCP/UDP sockets finish closing. Another program's ports cost no wait
+    /// ([`tunnel::local_end`]).
     fn open_path_retrying(
         &self,
         node: &Node,
@@ -562,7 +565,7 @@ impl ClientTunnel {
                     "the PC's ports are already in use on {local}. Two connections cannot share the same local address and ports. Close the other connection and try again"
                 )
             } else {
-                format!("the PC's ports could not be opened on this device ({local}): {error}")
+                format!("{PORTS_TAKEN} ({error})")
             };
             (busy, message)
         })?;
@@ -647,3 +650,6 @@ impl ClientTunnel {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,8 @@
 //! One punched path between a device and its host, and what runs over it.
 //!
 //! On the device ([`Bridge::Device`]) the tunnel binds the host's own TCP ports (HTTP, HTTPS,
-//! RTSP) and media ports (video, audio, control, microphone) on a loopback address. The client
+//! RTSP) and media ports (video, audio, control, microphone) on a loopback address, or others in
+//! their place where a program of the device is in the way ([`local_end`]). The client
 //! talks to that address as if it were the host: each TCP connection becomes a stream of the
 //! reliable layer, each media datagram goes through sealed as it came.
 //!
@@ -83,7 +84,7 @@ fn media_port(ports: &Ports, channel: u8) -> Option<u16> {
 /// What the tunnel connects to on its side.
 #[derive(Clone, Debug)]
 pub enum Bridge {
-    /// The device: bind the host's ports at `local`, a loopback address.
+    /// The device: stand in for the host's ports at `local`, a loopback address ([`local_end`]).
     Device { local: IpAddr, ports: Ports },
     /// The host: reach the host's ports at `service` from `source`, the device's loopback
     /// address on this PC. Every socket it opens is registered in [`crate::peers`] under
@@ -274,6 +275,8 @@ struct Shared {
     /// holds `Arc<Shared>`.
     media: Vec<RwLock<Option<Arc<MediaEnd>>>>,
     listeners: Mutex<Vec<SocketAddr>>,
+    /// Tells [`local_end`] of the device's ports until the path closes.
+    registration: Mutex<Option<own_ports::Registration>>,
 }
 
 struct MediaEnd {
@@ -319,37 +322,47 @@ impl Tunnel {
         };
         let now = node.now();
         let mut media_ends = Vec::with_capacity(CHANNELS);
-        for channel in 0..CHANNELS as u8 {
-            media_ends.push(match &bridge {
-                Bridge::Device { local, ports } => {
-                    match media_port(ports, channel).filter(|port| *port != 0) {
-                        Some(port) => Some(Arc::new(MediaEnd {
-                            socket: node::bind_media_udp(SocketAddr::new(*local, port))?,
-                            client: AtomicAddr::new(),
-                            _mark: None,
-                        })),
-                        None => None,
-                    }
-                }
-                Bridge::Host {
-                    source,
-                    ports,
-                    device,
-                    ..
-                } => match media_port(ports, channel).filter(|port| *port != 0) {
-                    Some(_) => {
-                        let socket = node::bind_media_udp(SocketAddr::new(*source, 0))?;
-                        // Registered before the first datagram reaches the host's media ports.
-                        let mark = peers::register(socket.local_addr()?, device);
-                        Some(Arc::new(MediaEnd {
+        // Every port is bound before a thread starts, so a port in use leaves no thread behind
+        // holding the others.
+        let mut listeners = Vec::new();
+        let mut registration = None;
+        match &bridge {
+            Bridge::Device { local, ports } => {
+                let sockets = own_ports::open(*local, ports)?;
+                listeners = sockets.listeners;
+                registration = Some(sockets.registration);
+                media_ends.extend(sockets.media.into_iter().map(|socket| {
+                    socket.map(|socket| {
+                        Arc::new(MediaEnd {
                             socket,
                             client: AtomicAddr::new(),
-                            _mark: Some(mark),
-                        }))
-                    }
-                    None => None,
-                },
-            });
+                            _mark: None,
+                        })
+                    })
+                }));
+            }
+            Bridge::Host {
+                source,
+                ports,
+                device,
+                ..
+            } => {
+                for channel in 0..CHANNELS as u8 {
+                    media_ends.push(match media_port(ports, channel).filter(|port| *port != 0) {
+                        Some(_) => {
+                            let socket = node::bind_media_udp(SocketAddr::new(*source, 0))?;
+                            // Registered before the first datagram reaches the host's media ports.
+                            let mark = peers::register(socket.local_addr()?, device);
+                            Some(Arc::new(MediaEnd {
+                                socket,
+                                client: AtomicAddr::new(),
+                                _mark: Some(mark),
+                            }))
+                        }
+                        None => None,
+                    });
+                }
+            }
         }
         for end in media_ends.iter().flatten() {
             end.socket.set_nonblocking(true)?;
@@ -390,30 +403,20 @@ impl Tunnel {
             queued: Arc::new(AtomicUsize::new(0)),
             media,
             listeners: Mutex::new(Vec::new()),
+            registration: Mutex::new(registration),
         });
         let tunnel = Self { shared };
-        if let Bridge::Device { local, ports } = &bridge {
-            // Every port is bound before an accept thread starts, so a port in use leaves no
-            // thread behind holding the others.
-            let mut listeners = Vec::new();
-            for target in [TARGET_HTTP, TARGET_HTTPS, TARGET_RTSP] {
-                let Some(port) = tcp_port(ports, target).filter(|port| *port != 0) else {
-                    continue;
-                };
-                listeners.push((TcpListener::bind((*local, port))?, target));
-            }
-            for (listener, target) in listeners {
-                tunnel
-                    .shared
-                    .listeners
-                    .lock()
-                    .unwrap()
-                    .push(listener.local_addr()?);
-                let accepting = tunnel.clone();
-                thread::Builder::new()
-                    .name("internet play accept".into())
-                    .spawn(move || accepting.accept(listener, target))?;
-            }
+        for (listener, target) in listeners {
+            tunnel
+                .shared
+                .listeners
+                .lock()
+                .unwrap()
+                .push(listener.local_addr()?);
+            let accepting = tunnel.clone();
+            thread::Builder::new()
+                .name("internet play accept".into())
+                .spawn(move || accepting.accept(listener, target))?;
         }
         for (channel, end) in media_ends.into_iter().enumerate() {
             if let Some(end) = end {
@@ -574,6 +577,7 @@ impl Tunnel {
                 .send(peer, &self.shared.sealer.seal(Kind::Close, 0, &[]));
         }
         if !self.shared.stopped.swap(true, Ordering::AcqRel) {
+            drop(self.shared.registration.lock().unwrap().take());
             // Wake the accept threads, which block in accept.
             for address in self.shared.listeners.lock().unwrap().iter() {
                 let _ = TcpStream::connect_timeout(address, Duration::from_millis(200));
@@ -838,8 +842,12 @@ impl Tunnel {
 }
 
 mod bridge;
+#[cfg(test)]
+pub(crate) mod held;
+mod own_ports;
 use bridge::connect_from;
 pub use bridge::{bindable_loopback, loopback_for};
+pub use own_ports::{Protocol, local_end};
 
 #[cfg(test)]
 mod tests;

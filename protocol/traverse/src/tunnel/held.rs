@@ -1,0 +1,72 @@
+//! For tests here and in the client: ports that a program holds on every address of this PC, as an
+//! installed Rubylight does.
+
+use socket2::{Domain, SockAddr, Socket, Type};
+use std::net::{Ipv4Addr, SocketAddr};
+
+/// The ports stay taken until this is dropped. Nothing listens on them: taken is taken, and a
+/// listener for every network would have Windows ask about its firewall.
+pub struct Held {
+    tcp: Vec<Socket>,
+    udp: Vec<Socket>,
+}
+
+impl Held {
+    /// Takes `tcp` and `udp` ports, 0 for one the system picks. None if one of them is taken already.
+    pub fn take(tcp: &[u16], udp: &[u16]) -> Option<Self> {
+        let tcp = tcp.iter().map(|&port| everywhere(port, Type::STREAM));
+        let udp = udp.iter().map(|&port| everywhere(port, Type::DGRAM));
+        Some(Self {
+            tcp: tcp.collect::<Option<_>>()?,
+            udp: udp.collect::<Option<_>>()?,
+        })
+    }
+
+    pub fn tcp_ports(&self) -> Vec<u16> {
+        ports(&self.tcp)
+    }
+
+    pub fn udp_ports(&self) -> Vec<u16> {
+        ports(&self.udp)
+    }
+}
+
+fn ports(held: &[Socket]) -> Vec<u16> {
+    let at = held.iter().map(|socket| socket.local_addr().unwrap());
+    at.map(|at| at.as_socket().unwrap().port()).collect()
+}
+
+fn everywhere(port: u16, kind: Type) -> Option<Socket> {
+    let socket = Socket::new(Domain::IPV4, kind, None).ok()?;
+    #[cfg(windows)]
+    refuse_to_share(&socket);
+    let every: SocketAddr = (Ipv4Addr::UNSPECIFIED, port).into();
+    socket.bind(&SockAddr::from(every)).ok()?;
+    Some(socket)
+}
+
+/// Windows lets programs of one user share a port between an address and every address, and refuses
+/// it to another user's: Rubylight's service runs as the system, a test's sockets all as one user.
+/// SO_EXCLUSIVEADDRUSE refuses it to all.
+#[cfg(windows)]
+fn refuse_to_share(socket: &Socket) {
+    use std::os::windows::io::AsRawSocket;
+    const SOL_SOCKET: i32 = 0xffff;
+    const SO_EXCLUSIVEADDRUSE: i32 = !4;
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn setsockopt(s: usize, level: i32, name: i32, value: *const i32, length: i32) -> i32;
+    }
+    let on = 1i32;
+    // SAFETY: `socket` is open, and `on` is the four bytes that the option takes.
+    let result = unsafe {
+        setsockopt(
+            socket.as_raw_socket() as usize,
+            SOL_SOCKET,
+            SO_EXCLUSIVEADDRUSE,
+            &on,
+            4,
+        )
+    };
+    assert_eq!(result, 0, "{}", std::io::Error::last_os_error());
+}

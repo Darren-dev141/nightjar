@@ -20,6 +20,7 @@
 //! shorter can tell a PC that lost power from it. [`after_goodbye`] decides, for the Android app
 //! and the desktop client alike.
 
+use rubylight_traverse::tunnel::{Protocol, local_end};
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::sync::mpsc;
@@ -159,6 +160,7 @@ fn is_answer(result: &io::Result<TcpStream>) -> bool {
 
 /// One round: blocks for at most [`ROUND_TIMEOUT`], a little longer if thread start is slow.
 pub fn probe_round(host: SocketAddr, gateway: Option<IpAddr>) -> Round {
+    let host = local_end(host, Protocol::Tcp);
     let (sender, answers) = mpsc::channel();
     let to_host = sender.clone();
     let spawned = std::thread::Builder::new()

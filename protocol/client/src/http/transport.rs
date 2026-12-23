@@ -14,6 +14,7 @@ pub(crate) use transfer::{Upload, download, download_optional, upload};
 
 use super::Error;
 use super::wire::{Reader, read_response_with_headers};
+use rubylight_traverse::tunnel::{Protocol, local_end};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use socket2::{SockRef, TcpKeepalive};
@@ -737,7 +738,10 @@ pub(crate) fn connect_with_cancels(
     deadline: Option<std::time::Instant>,
     cancels: &[&Cancel],
 ) -> Result<TcpStream, Error> {
-    let addresses = host.socket_addrs(port)?;
+    let mut addresses = host.socket_addrs(port)?;
+    for address in &mut addresses {
+        *address = local_end(*address, Protocol::Tcp);
+    }
     if addresses.len() > 1 {
         connect_happy_eyeballs(&addresses, timeout, deadline, cancels)
     } else {

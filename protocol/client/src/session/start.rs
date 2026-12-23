@@ -9,6 +9,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use aes::cipher::KeyInit;
+use rubylight_traverse::tunnel::{self, local_end};
 
 use super::shared::{io_code, rtsp_error_code, Microphone, Parts};
 use super::{
@@ -197,6 +198,14 @@ pub(super) fn start(
     .map_err(rtsp_fail)?;
     let mut rtsp_address = remote;
     rtsp_address.set_port(handshake.rtsp_port());
+    let here = local_end(rtsp_address, tunnel::Protocol::Tcp).port();
+    if here != rtsp_address.port() {
+        listener.log(&format!(
+            "The PC's ports have other numbers on this device, where another program holds them: \
+             {here} for its RTSP port {}",
+            rtsp_address.port()
+        ));
+    }
     let interrupted = interrupt.flag.clone();
     loop {
         let requests = handshake.next_requests().map_err(rtsp_fail)?;
@@ -219,7 +228,7 @@ pub(super) fn start(
             && let Some(port) = handshake.audio_port()
         {
             // notifyAudioPortNegotiationComplete: ping before PLAY.
-            let audio_target = net::with_port(remote, port);
+            let audio_target = net::media_target(remote, port);
             let socket = net::bind_udp(
                 local,
                 AUDIO_RECV_BUFFER,
@@ -281,7 +290,7 @@ pub(super) fn start(
             "the host's control stream generation is not supported (GFE before 3.22)".into(),
         ));
     }
-    let mut driver_config = DriverConfig::new(net::with_port(remote, outcome.control_port));
+    let mut driver_config = DriverConfig::new(net::media_target(remote, outcome.control_port));
     // Bound where the media are: a roam moves them all together (`roam::Roamer`).
     let roaming = config.roaming.enabled && outcome.host_roaming;
     driver_config.local = Some(local);
@@ -456,7 +465,7 @@ pub(super) fn start(
         stream.bitrate_kbps.max(0) as u32,
         stream.packet_size as usize,
     );
-    let video_target = net::with_port(remote, outcome.video_port);
+    let video_target = net::media_target(remote, outcome.video_port);
     if config.input_only {
         // Pings are best effort: a refused or failed send is ignored, nothing reads replies.
         match net::bind_udp(local, 0, Qos::Video, config.network_priority, |m| {
@@ -684,7 +693,7 @@ pub(super) fn start(
                 };
                 *parts.microphone.lock().unwrap_or_else(|p| p.into_inner()) = Some(Microphone {
                     socket,
-                    target: net::with_port(remote, outcome.mic_port),
+                    target: net::media_target(remote, outcome.mic_port),
                     cipher: aes::Aes128::new(&stream.remote_input_aes_key.into()),
                     key_id,
                     sequence: 0,
@@ -720,7 +729,7 @@ pub(super) fn start(
             roam::MediaPath {
                 qos: Qos::Audio,
                 buffer: AUDIO_RECV_BUFFER,
-                target: net::with_port(remote, outcome.audio_port),
+                target: net::media_target(remote, outcome.audio_port),
                 ping: parts.audio_pinger.as_ref().map(net::Pinger::handle),
                 receive: parts.audio.is_some().then(|| parts.audio_next_socket.clone()),
             },

@@ -177,6 +177,7 @@ pub(crate) struct FakeHost {
     pub(crate) audio: UdpSocket,
     /// The microphone port, offered with roaming.
     pub(crate) mic: UdpSocket,
+    pub(crate) control_port: u16,
     /// Message types the control stream received, in order.
     pub(crate) control_messages: Arc<Mutex<Vec<u16>>>,
     /// When each input packet arrived.
@@ -231,25 +232,31 @@ impl FakeHost {
 }
 
 pub(crate) fn start_host(packed_format: Option<u32>) -> FakeHost {
-    start_host_options(packed_format, false, false, false, None)
+    start_host_options(packed_format, false, false, false, None, None)
 }
 
 /// A host without Rubylight's audio codecs that offers AC3 with `a=x-ss-audio-codec-offer` and,
 /// when the ANNOUNCE accepts exactly that token, answers `X-SS-Audio-Codec: <confirm>`; else
 /// `Opus`, as such hosts do.
 pub(crate) fn start_dolby_ss_host(confirm: &'static str) -> FakeHost {
-    start_host_options(None, false, false, false, Some(confirm))
+    start_host_options(None, false, false, false, Some(confirm), None)
 }
 
 /// With `roaming`, the host advertises client roaming, answers PROBE and CONFIRM, and offers
 /// the microphone.
 pub(crate) fn start_host_with(packed_format: Option<u32>, roaming: bool) -> FakeHost {
-    start_host_options(packed_format, roaming, false, false, None)
+    start_host_options(packed_format, roaming, false, false, None, None)
+}
+
+/// A host with roaming and the microphone that a device reaches through a path: its replies name
+/// `video, audio, control, mic` in place of the ports it listens on.
+pub(crate) fn start_host_behind_a_path(named: [u16; 4]) -> FakeHost {
+    start_host_options(None, true, false, false, None, Some(named))
 }
 
 /// A host that negotiates encrypted video (`SS_ENC_VIDEO`) and per-packet transport feedback (`0x5547`).
 pub(crate) fn start_encrypted_feedback_host() -> FakeHost {
-    start_host_options(None, false, true, true, None)
+    start_host_options(None, false, true, true, None, None)
 }
 
 fn start_host_options(
@@ -258,17 +265,22 @@ fn start_host_options(
     video_encrypted: bool,
     transport_feedback: bool,
     dolby_ss: Option<&'static str>,
+    named: Option<[u16; 4]>,
 ) -> FakeHost {
     let video = UdpSocket::bind("127.0.0.1:0").unwrap();
     let audio = UdpSocket::bind("127.0.0.1:0").unwrap();
     let mic = UdpSocket::bind("127.0.0.1:0").unwrap();
     let control_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let ports = (
-        video.local_addr().unwrap().port(),
-        audio.local_addr().unwrap().port(),
-        control_socket.local_addr().unwrap().port(),
-        mic.local_addr().unwrap().port(),
-    );
+    let control_port = control_socket.local_addr().unwrap().port();
+    let ports = match named {
+        Some([video, audio, control, mic]) => (video, audio, control, mic),
+        None => (
+            video.local_addr().unwrap().port(),
+            audio.local_addr().unwrap().port(),
+            control_port,
+            mic.local_addr().unwrap().port(),
+        ),
+    };
 
     let media = Arc::new(Mutex::new(MediaState::default()));
     serve_media(video.try_clone().unwrap(), Media::Video, media.clone());
@@ -552,6 +564,7 @@ fn start_host_options(
         video,
         audio,
         mic,
+        control_port,
         control_messages,
         input_arrivals,
         control_disconnected,

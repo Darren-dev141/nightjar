@@ -3,6 +3,7 @@
 use super::RtspError;
 use crate::priority::{self, Qos};
 use ring::aead;
+use rubylight_traverse::tunnel::{self, local_end};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -227,6 +228,7 @@ fn connect_interruptible(
     if interrupted.load(Ordering::SeqCst) {
         return Err(RtspError::Interrupted);
     }
+    let address = local_end(address, tunnel::Protocol::Tcp);
     let socket = Socket::new(
         Domain::for_address(address),
         Type::STREAM,

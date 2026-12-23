@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use nightjar_policy::recovery::{ROUTE_PROBE_TIMEOUT_MS, ROUTE_RETRY_MS, RouteWait};
+use rubylight_traverse::tunnel::{Protocol, local_end};
 
 use crate::http::LONG_CONNECT_TIMEOUT;
 use crate::session::local_address_toward;
@@ -135,7 +136,7 @@ impl Network for OsNetwork {
     }
 
     fn connect(&self, remote: SocketAddr, patience: Duration) -> io::Result<()> {
-        TcpStream::connect_timeout(&remote, patience).map(drop)
+        TcpStream::connect_timeout(&local_end(remote, Protocol::Tcp), patience).map(drop)
     }
 
     fn local(&self, remote: SocketAddr) -> Option<IpAddr> {

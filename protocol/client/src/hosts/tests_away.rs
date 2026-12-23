@@ -10,9 +10,12 @@ use crate::internet;
 use nightjar_policy::away::PathFailure;
 use nightjar_policy::hosts::{HostReachState, Whereabouts};
 use std::net::{TcpListener, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+#[path = "../../../traverse/src/tunnel/held.rs"]
+mod held;
 
 /// A port nothing listens on: it refuses at once.
 fn closed_port() -> u16 {
@@ -29,14 +32,22 @@ fn free_media_ports() -> [u16; 4] {
 
 /// A PC's reply for this device, whose rendezvous socket is at `endpoint`.
 fn reply(endpoint: std::net::SocketAddr, session: [u8; 16], http: u16) -> String {
+    let tcp = [http, closed_port(), closed_port()];
+    reply_naming(endpoint, session, tcp, free_media_ports())
+}
+
+/// [`reply`] with all the PC's port numbers.
+fn reply_naming(
+    endpoint: std::net::SocketAddr,
+    session: [u8; 16],
+    [http, https, rtsp]: [u16; 3],
+    [video, audio, control, mic]: [u16; 4],
+) -> String {
     let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
-    let [video, audio, control, mic] = free_media_ports();
     format!(
-        r#"{{"version":1,"enabled":true,"secret":"{}","session":"{}","endpoints":["{endpoint}"],"ports":{{"http":{http},"https":{},"rtsp":{},"video":{video},"audio":{audio},"control":{control},"mic":{mic}}}}}"#,
+        r#"{{"version":1,"enabled":true,"secret":"{}","session":"{}","endpoints":["{endpoint}"],"ports":{{"http":{http},"https":{https},"rtsp":{rtsp},"video":{video},"audio":{audio},"control":{control},"mic":{mic}}}}}"#,
         hex(&[7; 32]),
         hex(&session),
-        closed_port(),
-        closed_port(),
     )
 }
 
@@ -287,14 +298,104 @@ fn a_path_that_came_through_beside_the_rounds_brings_the_pc_online() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// This computer runs a program that holds the other PC's port numbers on every address, as a PC with
+/// Rubylight does. The path comes through all the same: HTTP, HTTPS and the checks around a stream
+/// reach the other PC, and what is known and saved of it keeps its own numbers.
+#[test]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn a_path_reaches_the_pc_beside_a_program_that_holds_its_port_numbers() {
+    use rubylight_traverse::host::{Device, HostConfig, HostService};
+    let _enabled = internet::test_lock_enabled(true);
+    let id = "away-beside-rubylight";
+    let here = held::Held::take(&[0; 3], &[0; 4]).unwrap();
+    let (tcp, udp) = (here.tcp_ports(), here.udp_ports());
+    let tcp: [u16; 3] = tcp.try_into().unwrap();
+    let [http, https, _] = tcp;
+    let pc = pc(id, &fixture(), true, String::new(), Some(https));
+    let host = HostService::start(HostConfig {
+        ports: rubylight_traverse::record::Ports {
+            http: pc.http,
+            https: pc.https,
+            ..Default::default()
+        },
+        service: "127.0.0.1".parse().unwrap(),
+        per_device_source: false,
+        bind: "127.0.0.1:0".parse().unwrap(),
+        local_ipv6: Vec::new(),
+        stun_servers: Vec::new(),
+        bootstrap: Vec::new(),
+    })
+    .unwrap();
+    host.set_devices(vec![Device {
+        id: "a".into(),
+        name: "Laptop".into(),
+        secret: [7; 32],
+    }]);
+    let rendezvous = host.local_addr().unwrap();
+    let details = reply_naming(rendezvous, host.session(), tcp, udp.try_into().unwrap());
+    let (dir, mgr) = away(id, details);
+    let saved = {
+        let tuple = mgr.get_tuple(id).unwrap();
+        let entry = &mut tuple.lock().unwrap().snapshot.entry;
+        entry.shared.server_certificate = Some(fixture().certificate_pem().to_owned());
+        entry.slots()
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while mgr.get_snapshot(id).unwrap().state != HostReachState::Online {
+        assert!(Instant::now() < deadline, "{:?}", internet::so_far(id));
+        mgr.poll_host(id, true);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let snap = mgr.get_snapshot(id).unwrap();
+    assert_eq!(snap.internet_path.as_deref(), Some("punched"));
+    assert!(snap.paired);
+    let used = snap.active_endpoint.unwrap();
+    assert!(nightjar_policy::hosts::is_tunnel_address(&used.address));
+    assert_eq!(used.port, http);
+    assert_eq!(snap.entry.shared.https_port, https);
+    assert_eq!(snap.entry.slots(), saved);
+    let asked = pc.asked.lock().unwrap().clone();
+    assert!(
+        asked.iter().any(|line| line.contains("/serverinfo")),
+        "{asked:?}"
+    );
+
+    let before = pc.connections.load(Ordering::Acquire);
+    let at = std::net::SocketAddr::new(used.address.parse().unwrap(), http);
+    assert_eq!(crate::route::route_problem(&used.address, http), None);
+    assert_eq!(
+        crate::host_loss::probe_round(at, None),
+        crate::host_loss::Round::Answered
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while pc.connections.load(Ordering::Acquire) < before + 2 {
+        assert!(Instant::now() < deadline, "a check did not reach the PC");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    internet::stop(id);
+    host.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A PC on loopback with `identity`'s certificate that notes what it is asked over HTTPS.
 struct Pc {
     http: u16,
     https: u16,
+    /// Those that reached its HTTP port.
+    connections: Arc<AtomicUsize>,
     asked: Arc<Mutex<Vec<String>>>,
 }
 
-fn pc(id: &str, identity: &ClientIdentity, paired: bool, details: String) -> Pc {
+/// `named` is the HTTPS port in its replies, where that is not the one it listens on: a device reaches
+/// it through a path.
+fn pc(
+    id: &str,
+    identity: &ClientIdentity,
+    paired: bool,
+    details: String,
+    named: Option<u16>,
+) -> Pc {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     use std::io::{Read, Write};
     let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -322,12 +423,15 @@ fn pc(id: &str, identity: &ClientIdentity, paired: bool, details: String) -> Pc 
         format!(
             r#"<root status_code="200"><hostname>PC</hostname><uniqueid>{id}</uniqueid><state>MJ_SERVER_FREE</state><PairStatus>{}</PairStatus><HttpsPort>{}</HttpsPort><RustHostInternetPlayVersion>1</RustHostInternetPlayVersion></root>"#,
             u8::from(paired),
-            ports.1
+            named.unwrap_or(ports.1)
         )
     };
     let (plain, pinned) = (info(id, false), info(id, paired));
+    let connections = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&connections);
     std::thread::spawn(move || {
         for mut socket in http.incoming().map_while(Result::ok) {
+            counted.fetch_add(1, Ordering::AcqRel);
             let _ = read_http_head(&mut socket);
             let _ = write!(
                 socket,
@@ -369,6 +473,7 @@ fn pc(id: &str, identity: &ClientIdentity, paired: bool, details: String) -> Pc 
     Pc {
         http: ports.0,
         https: ports.1,
+        connections,
         asked,
     }
 }
@@ -401,7 +506,7 @@ fn a_paired_pc_gives_its_details_through_a_vpn_and_no_other_does() {
     ];
     for (n, (what, vpn, pinned, paired, gets)) in cases.into_iter().enumerate() {
         let id = format!("vpn-pc-{n}");
-        let pc = pc(&id, &fixture(), paired, details.clone());
+        let pc = pc(&id, &fixture(), paired, details.clone(), None);
         let dir = temp_dir(&id);
         let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
         mgr.set_stun_resolver(Arc::new(|_| None));
