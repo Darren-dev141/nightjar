@@ -1,0 +1,2 @@
+## en
+- **Bluetooth LE Audio earbuds that sound worse during a stream ([#441](https://github.com/RamazanKara/nightjar/issues/441)):** with such earbuds connected, **Settings → Audio** now has **Play sound as media**. Android then leaves their microphone closed. On Android 16 and older it can add a little delay. 8.1.0 told you to give back the microphone permission. That was wrong, and the button is gone.

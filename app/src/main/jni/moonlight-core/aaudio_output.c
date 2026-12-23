@@ -595,7 +595,7 @@ static void closeAudio(AudioOutput* output) {
 
 JNIEXPORT jlong JNICALL
 Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeOpenAudio(JNIEnv* env, jclass clazz, jint rate,
-        jint channels, jint channelMask, jlong concealer, jint preferredDeviceId, jboolean placed) {
+        jint channels, jint channelMask, jlong concealer, jint preferredDeviceId, jboolean placed, jboolean media) {
     (void)env;
     (void)clazz;
     AudioOutput* output = calloc(1, sizeof(*output));
@@ -636,7 +636,8 @@ Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeOpenAudio(JNIEnv* en
     if (channels == 2) output->AAudioStreamBuilder_setChannelCount(builder, channels);
     else setChannelMask(builder, channelMask);
     output->AAudioStreamBuilder_setSampleRate(builder, rate);
-    if (aaudioLibrary.setUsage) aaudioLibrary.setUsage(builder, AAUDIO_USAGE_GAME);
+    // Media on request: AudioOutputSupport.pcmAttributes says what for.
+    if (aaudioLibrary.setUsage) aaudioLibrary.setUsage(builder, media ? AAUDIO_USAGE_MEDIA : AAUDIO_USAGE_GAME);
     // API 32: the PC placed this stereo for headphones, and Android must not do it again.
     if (placed && aaudioLibrary.setIsContentSpatialized) aaudioLibrary.setIsContentSpatialized(builder, true);
     if (placed && aaudioLibrary.setSpatializationBehavior) {

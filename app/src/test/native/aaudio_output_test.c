@@ -1290,6 +1290,48 @@ static void mutedRecoveryAndSteadyStateSilenceQueuedAudio(void) {
     for (int ch = 0; ch < 6; ch++) assert(output.lastFrame[ch] == 0);
 }
 
+static int32_t askedUsage, askedMode;
+static int askedOpens;
+static aaudio_result_t fakeBuilder(AAudioStreamBuilder** builder) { *builder = (AAudioStreamBuilder*)&askedOpens; return AAUDIO_OK; }
+static aaudio_result_t fakeDelete(AAudioStreamBuilder* builder) { (void)builder; return AAUDIO_OK; }
+static void ignoreInt(AAudioStreamBuilder* builder, int32_t value) { (void)builder; (void)value; }
+static void ignoreData(AAudioStreamBuilder* builder, AAudioStream_dataCallback call, void* data) { (void)builder; (void)call; (void)data; }
+static void ignoreError(AAudioStreamBuilder* builder, AAudioStream_errorCallback call, void* data) { (void)builder; (void)call; (void)data; }
+static void fakeMode(AAudioStreamBuilder* builder, aaudio_performance_mode_t mode) { (void)builder; askedMode = mode; }
+static void fakeUsage(AAudioStreamBuilder* builder, aaudio_usage_t usage) { (void)builder; askedUsage = usage; }
+// No output here: what it was asked for is all this looks at.
+static aaudio_result_t fakeOpen(AAudioStreamBuilder* builder, AAudioStream** stream) {
+    (void)builder;
+    (void)stream;
+    askedOpens++;
+    return -1;
+}
+
+static void opensAsAGameOrAsMediaBothWithLowLatency(void) {
+    aaudioLibrary.AAudio_createStreamBuilder = fakeBuilder;
+    aaudioLibrary.AAudioStreamBuilder_delete = fakeDelete;
+    aaudioLibrary.AAudioStreamBuilder_setDirection = ignoreInt;
+    aaudioLibrary.AAudioStreamBuilder_setSharingMode = ignoreInt;
+    aaudioLibrary.AAudioStreamBuilder_setPerformanceMode = fakeMode;
+    aaudioLibrary.AAudioStreamBuilder_setFormat = ignoreInt;
+    aaudioLibrary.AAudioStreamBuilder_setChannelCount = ignoreInt;
+    aaudioLibrary.AAudioStreamBuilder_setSampleRate = ignoreInt;
+    aaudioLibrary.AAudioStreamBuilder_setDataCallback = ignoreData;
+    aaudioLibrary.AAudioStreamBuilder_setErrorCallback = ignoreError;
+    aaudioLibrary.AAudioStreamBuilder_openStream = fakeOpen;
+    aaudioLibrary.setUsage = fakeUsage;
+    aaudioLibrary.loaded = true;
+    for (int media = 0; media < 2; media++) {
+        askedUsage = askedMode = askedOpens = 0;
+        assert(Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeOpenAudio(NULL, NULL, 48000, 2, 3, 0, 0,
+                JNI_FALSE, (jboolean)media) == 0);
+        assert(askedOpens == 2);
+        assert(askedUsage == (media ? AAUDIO_USAGE_MEDIA : AAUDIO_USAGE_GAME));
+        assert(askedMode == AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+    }
+    memset(&aaudioLibrary, 0, sizeof(aaudioLibrary));
+}
+
 int main(void) {
     directAttenuationRoundsLikeJavaAndPreservesInput();
     AudioOutput output = {0};
@@ -1382,6 +1424,7 @@ int main(void) {
     echoOutputMsHighBitPacksUnsigned();
     mutedAndAttenuatedConcealmentRespectsLocalGain();
     mutedRecoveryAndSteadyStateSilenceQueuedAudio();
+    opensAsAGameOrAsMediaBothWithLowLatency();
     puts("AAudio output tests passed");
     return 0;
 }

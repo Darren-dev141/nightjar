@@ -74,6 +74,7 @@ public class SettingsCatalogGen {
     static final String USB_DUALSENSE_PREF_STRING = "checkbox_usb_dualsense";
     static final String USB_SWITCH_PRO_PREF_STRING = "checkbox_usb_switch_pro";
     static final String SPATIAL_SOUND_PREF_STRING = "checkbox_spatial_sound";
+    static final String SOUND_AS_MEDIA_PREF_STRING = "checkbox_sound_as_media";
     static final String USB_FORWARDING_PREF_STRING = "checkbox_usb_forwarding";
     static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
@@ -433,7 +434,7 @@ public class SettingsCatalogGen {
             {"checkbox_spatial_sound", "3d sound", "3d audio", "head tracking", "virtual surround", "airpods", "galaxy buds"},
             {"checkbox_host_audio", "no sound on pc", "mute pc", "pc speakers", "sound on both"},
             {"checkbox_enable_mic", "voice chat", "headset", "discord", "talk"},
-            {"mic_permission_hand_back", "bluetooth", "earbuds", "sound quality"},
+            {"checkbox_sound_as_media", "bluetooth", "earbuds", "sound quality", "le audio"},
             {"list_mic_echo_cancel", "hear myself", "feedback"},
             {"checkbox_mic_noise_suppression", "background noise", "fan noise", "keyboard noise"},
             {"audio_output_device", "headphones", "speakers", "wrong speaker", "bluetooth audio"},

@@ -231,7 +231,7 @@ public class AndroidAudioOutputTest {
         int writes;
 
         RecordingTrack(int channelConfig, int sampleRate, int bufferBytes, int channels) {
-            super(AudioOutputSupport.pcmAttributes(false, false),
+            super(AudioOutputSupport.pcmAttributes(false, false, false),
                     new AudioFormat.Builder()
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .setSampleRate(sampleRate)
@@ -401,10 +401,10 @@ public class AndroidAudioOutputTest {
     }
 
     @Test public void passthroughPcmUsesMediaMovieAttributesMatchingProbing() {
-        AudioAttributes passthrough = AudioOutputSupport.pcmAttributes(true, false);
+        AudioAttributes passthrough = AudioOutputSupport.pcmAttributes(true, false, false);
         assertEquals(AudioAttributes.USAGE_MEDIA, passthrough.getUsage());
         assertEquals(AudioAttributes.CONTENT_TYPE_MOVIE, passthrough.getContentType());
-        AudioAttributes normal = AudioOutputSupport.pcmAttributes(false, false);
+        AudioAttributes normal = AudioOutputSupport.pcmAttributes(false, false, false);
         assertEquals(AudioAttributes.USAGE_GAME, normal.getUsage());
 
         UnavailableOutput renderer = new UnavailableOutput(RuntimeEnvironment.getApplication());

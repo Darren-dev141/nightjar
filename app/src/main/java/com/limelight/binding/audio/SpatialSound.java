@@ -46,8 +46,9 @@ public final class SpatialSound {
     // now: the device's answer when it was last asked; followed: the one the PC's rendering was last fitted to
     private int plan, channels, now, followed;
 
-    public SpatialSound(Context context, String outputPreference) {
-        this(() -> read(context, outputPreference));
+    /** {@code asMedia}: the stream's sound plays as media, and Android is asked about that (AudioOutputSupport.pcmAttributes). */
+    public SpatialSound(Context context, String outputPreference, boolean asMedia) {
+        this(() -> read(context, outputPreference, AudioOutputSupport.pcmAttributes(false, false, asMedia)));
     }
 
     /** With a device's answers of the test's choosing. */
@@ -158,17 +159,17 @@ public final class SpatialSound {
                 + ((answer & HEAD_TRACKING) != 0 ? ", head tracking available" : ""));
     }
 
-    private static int read(Context context, String outputPreference) {
+    private static int read(Context context, String outputPreference, AudioAttributes sound) {
         AudioManager manager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         if (manager == null) return 0;
         try {
             AudioDeviceInfo chosen = AudioOutputSupport.findPreferredOutputDevice(context, outputPreference);
-            int[] routed = routedTypes(manager);
+            int[] routed = routedTypes(manager, sound);
             int type = chosen != null ? chosen.getType() : routed.length > 0 ? routed[0] : 0;
             int answer = kind(type);
             // The system answers for the output it would pick itself.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2 && (chosen == null || contains(routed, chosen.getType()))) {
-                answer |= Rendering.read(manager.getSpatializer());
+                answer |= Rendering.read(manager.getSpatializer(), sound);
             }
             return answer;
         } catch (RuntimeException e) {
@@ -182,10 +183,10 @@ public final class SpatialSound {
         return false;
     }
 
-    /** Where Android plays a game's sound now: its own answer from Android 13, else what is attached, headphones first. */
-    private static int[] routedTypes(AudioManager manager) {
+    /** Where Android plays the stream's sound now: its own answer from Android 13, else what is attached, headphones first. */
+    private static int[] routedTypes(AudioManager manager, AudioAttributes sound) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            List<AudioDeviceInfo> devices = manager.getAudioDevicesForAttributes(gameAttributes());
+            List<AudioDeviceInfo> devices = manager.getAudioDevicesForAttributes(sound);
             if (!devices.isEmpty()) return devices.stream().mapToInt(AudioDeviceInfo::getType).toArray();
         }
         AudioDeviceInfo[] outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
@@ -232,19 +233,15 @@ public final class SpatialSound {
         }
     }
 
-    private static AudioAttributes gameAttributes() {
-        return AudioOutputSupport.pcmAttributes(false, false);
-    }
-
     /** Apart from the class above, which older Android versions load too. */
     @RequiresApi(Build.VERSION_CODES.S_V2)
     static final class Rendering {
         private Rendering() {
         }
 
-        static int read(Spatializer spatializer) {
+        static int read(Spatializer spatializer, AudioAttributes sound) {
             return bits(spatializer.getImmersiveAudioLevel(), spatializer.isAvailable(), spatializer.isEnabled(),
-                    mask -> places(spatializer, mask), tracks(spatializer));
+                    mask -> places(spatializer, sound, mask), tracks(spatializer));
         }
 
         /** The decision {@link #read} makes from the system's answers, kept apart so it is testable. */
@@ -256,8 +253,8 @@ public final class SpatialSound {
             return RENDERS | (places.test(Surround714.channelMask()) ? HEIGHT : 0) | (tracks ? HEAD_TRACKING : 0);
         }
 
-        private static boolean places(Spatializer spatializer, int mask) {
-            return spatializer.canBeSpatialized(gameAttributes(), new AudioFormat.Builder()
+        private static boolean places(Spatializer spatializer, AudioAttributes sound, int mask) {
+            return spatializer.canBeSpatialized(sound, new AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(48000).setChannelMask(mask).build());
         }
 

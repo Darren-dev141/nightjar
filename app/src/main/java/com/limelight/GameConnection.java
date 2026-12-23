@@ -832,7 +832,7 @@ final class GameConnection {
             Renderers renderers = renderers(game.app.isSmallStreamInputOnly(), game.prefConfig.muteAudio,
                     game.decoderRenderer, game, game.prefConfig.enableAudioFx,
                     game.prefConfig.usbDualSenseHaptics ? game.controllerHandler.headphoneAudioSink() : null,
-                    game.prefConfig.audioOutputDevice);
+                    game.prefConfig.audioOutputDevice, game.prefConfig.soundAsMedia);
             AndroidAudioRenderer androidAudio = renderers.audio instanceof AndroidAudioRenderer
                     ? (AndroidAudioRenderer) renderers.audio : null;
             if (androidAudio != null) {
@@ -852,14 +852,15 @@ final class GameConnection {
 
     static Renderers renderers(boolean inputOnly, boolean muteAudio, VideoDecoderRenderer decoder,
             Context context, boolean audioFx, AndroidAudioRenderer.HeadphoneSink headphones) {
-        return renderers(inputOnly, muteAudio, decoder, context, audioFx, headphones, "auto");
+        return renderers(inputOnly, muteAudio, decoder, context, audioFx, headphones, "auto", false);
     }
 
     static Renderers renderers(boolean inputOnly, boolean muteAudio, VideoDecoderRenderer decoder,
-            Context context, boolean audioFx, AndroidAudioRenderer.HeadphoneSink headphones, String audioOutputDevice) {
+            Context context, boolean audioFx, AndroidAudioRenderer.HeadphoneSink headphones, String audioOutputDevice,
+            boolean soundAsMedia) {
         if (inputOnly) return new Renderers(new SilentAudioRenderer(), new DiscardingDecoderRenderer());
         if (muteAudio) return new Renderers(new SilentAudioRenderer(), decoder);
-        return new Renderers(new AndroidAudioRenderer(context, audioFx, headphones, audioOutputDevice), decoder);
+        return new Renderers(new AndroidAudioRenderer(context, audioFx, headphones, audioOutputDevice, soundAsMedia), decoder);
     }
 
     void configureVideoSurface(Surface surface) {

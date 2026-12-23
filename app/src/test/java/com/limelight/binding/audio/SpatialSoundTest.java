@@ -129,19 +129,19 @@ public class SpatialSoundTest {
     }
 
     @Test @Config(sdk = 29) public void anOlderAndroidIsAskedNothingItDoesNotKnow() {
-        SpatialSound sound = new SpatialSound(RuntimeEnvironment.getApplication(), "auto");
+        SpatialSound sound = new SpatialSound(RuntimeEnvironment.getApplication(), "auto", false);
         assertEquals(0, sound.refresh() & (RENDERS | HEIGHT | HEAD_TRACKING));
     }
 
     @Test public void thePcsStereoIsMarkedAsPlacedAndOtherSoundIsNot() {
         AudioAttributes placed = AudioOutputSupport.createPcmTrack(AudioFormat.CHANNEL_OUT_STEREO, 48000, 4096,
-                false, false, true).getAudioAttributes();
+                false, false, true, false).getAudioAttributes();
         assertTrue(placed.isContentSpatialized());
         assertEquals(AudioAttributes.SPATIALIZATION_BEHAVIOR_NEVER, placed.getSpatializationBehavior());
         assertEquals(AudioAttributes.USAGE_GAME, placed.getUsage());
         AudioAttributes plain = AudioOutputSupport.createPcmTrack(AudioFormat.CHANNEL_OUT_STEREO, 48000, 4096,
-                false, false, false).getAudioAttributes();
+                false, false, false, false).getAudioAttributes();
         assertFalse(plain.isContentSpatialized());
-        assertEquals(AudioOutputSupport.pcmAttributes(false, false), plain);
+        assertEquals(AudioOutputSupport.pcmAttributes(false, false, false), plain);
     }
 }

@@ -431,8 +431,6 @@ final class SettingRules {
             PreferenceConfiguration.MIC_NOISE_PREF_STRING, PreferenceConfiguration.MIC_AUTO_GAIN_PREF_STRING,
             "seekbar_mic_gain", PreferenceConfiguration.MIC_INPUT_DEVICE_PREF_STRING,
             PreferenceConfiguration.MIC_ALLOW_BLUETOOTH_PREF_STRING};
-    /** Shown only while it can help: LE Audio earbuds, forwarding off, the permission granted. */
-    static final String MIC_HAND_BACK = "mic_permission_hand_back";
     /** Rows hidden while client-side audio-to-haptics is off. */
     static final String[] AUDIO_HAPTICS_ROWS = {
             PreferenceConfiguration.AUDIO_HAPTICS_SCENE_PREF_STRING,
@@ -496,7 +494,8 @@ final class SettingRules {
             TRACKPAD_SPEED, LOCAL_CURSOR_SPEED, ACCELERATION_CURVE,
             MOMENTUM_GLIDE, TRACKPAD_AREA, FINGER_TAPS, FINGER_TAP_ON_CANCEL, PINCH_TO_ZOOM, TRACKPAD_SENSITIVITY_X, TRACKPAD_SENSITIVITY_Y, TRACKPAD_SWAP_AXIS, NATIVE_TOUCHPAD,
             STYLUS_BUTTON_PRIMARY, STYLUS_BUTTON_SECONDARY, STYLUS_BUTTON_TERTIARY, STYLUS_BUTTON_TAIL,
-            BACK_AS_META, OVERLAY_POSITION, OVERLAY_OPACITY, SCREEN2_RESOLUTION, IGDB_SECRET);
+            BACK_AS_META, PreferenceConfiguration.SOUND_AS_MEDIA_PREF_STRING, OVERLAY_POSITION, OVERLAY_OPACITY, SCREEN2_RESOLUTION,
+            IGDB_SECRET);
 
     /**
      * Rows always shown, because the stream menu or a PC's, game's or profile's settings can make them act: Automatic
@@ -557,6 +556,8 @@ final class SettingRules {
                 return devices.stylus();
             case BACK_AS_META:
                 return devices.keyboard();
+            case PreferenceConfiguration.SOUND_AS_MEDIA_PREF_STRING:
+                return devices.leAudioEarbuds();
             case OVERLAY_POSITION:
             case OVERLAY_OPACITY:
             case PreferenceConfiguration.COMPACT_OVERLAY_DEVICE_INFO_PREF_STRING:
@@ -614,6 +615,8 @@ final class SettingRules {
                 return context.getString(R.string.tag_unused_no_stylus);
             case BACK_AS_META:
                 return context.getString(R.string.tag_unused_no_keyboard);
+            case PreferenceConfiguration.SOUND_AS_MEDIA_PREF_STRING:
+                return context.getString(R.string.tag_unused_no_le_earbuds);
             case OVERLAY_POSITION:
             case OVERLAY_OPACITY:
             case PreferenceConfiguration.COMPACT_OVERLAY_DEVICE_INFO_PREF_STRING:

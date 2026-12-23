@@ -7,5 +7,6 @@
     <string name="tag_unused_no_mouse">Не використовується: мишу не підключено</string>
     <string name="tag_unused_no_mouse_or_touchpad">Не використовується: мишу й тачпад не під’єднано</string>
     <string name="tag_unused_no_keyboard">Не використовується: клавіатуру не підключено</string>
+    <string name="tag_unused_no_le_earbuds">Не використовується: навушники LE Audio не підключено</string>
     <string name="tag_unused_no_touchscreen">Не використовується: цей пристрій не має сенсорного екрана</string>
 </resources>

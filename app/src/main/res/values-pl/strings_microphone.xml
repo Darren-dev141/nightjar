@@ -44,6 +44,6 @@
     <string name="mic_input_sheet_bt_sco_active">Mikrofon klasycznego zestawu Bluetooth jest aktywny (dźwięk gry używa profilu mono).</string>
     <string name="mic_input_sheet_bt_blocked">Włącz poniżej opcję \"Zezwól na mikrofon zestawu Bluetooth\", aby nagrywać z klasycznego zestawu Bluetooth.</string>
     <string name="mic_input_sheet_bt_tradeoff">Włączenie pozwala używać mikrofonu klasycznego zestawu Bluetooth; gdy mikrofon jest włączony, dźwięk zestawu przełącza się ze stereo (A2DP) na mono (HFP). LE Audio pozostaje w stereo.</string>
-    <string name="title_mic_permission_hand_back">Oddaj uprawnienie do mikrofonu</string>
-    <string name="summary_mic_permission_hand_back">Dopóki Nightjar może używać mikrofonu, Android może pogarszać dźwięk słuchawek Bluetooth podczas strumieniowania. Nightjar się wtedy zamknie, a zmiana zadziała po około minucie.</string>
+    <string name="title_checkbox_sound_as_media">Odtwarzaj dźwięk jako multimedia</string>
+    <string name="summary_checkbox_sound_as_media">Dla słuchawek Bluetooth LE Audio, które podczas strumieniowania brzmią gorzej. W Androidzie 16 i starszych może nieco opóźnić dźwięk. Działa od następnego strumienia.</string>
 </resources>

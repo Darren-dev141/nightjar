@@ -8,6 +8,8 @@ import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 
 import org.junit.Test;
 
+import java.lang.reflect.Field;
+
 import static org.junit.Assert.*;
 
 public class GameConnectionRenderersTest {
@@ -23,6 +25,16 @@ public class GameConnectionRenderersTest {
         GameConnection.Renderers renderers = GameConnection.renderers(false, false, decoder, null, false, null);
         assertTrue(renderers.audio instanceof AndroidAudioRenderer);
         assertSame(decoder, renderers.video);
+    }
+
+    @Test public void theStreamsSoundPlaysAsMediaOnlyWhenAsked() throws Exception {
+        Field asMedia = AndroidAudioRenderer.class.getDeclaredField("asMedia");
+        asMedia.setAccessible(true);
+        for (boolean asked : new boolean[] {false, true}) {
+            GameConnection.Renderers renderers =
+                    GameConnection.renderers(false, false, decoder, null, false, null, "auto", asked);
+            assertEquals(asked, asMedia.getBoolean(renderers.audio));
+        }
     }
 
     @Test public void inputOnlyShowsAndPlaysNothingMutedOrNot() {

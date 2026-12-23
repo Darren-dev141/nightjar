@@ -103,11 +103,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private static final Map<WorkHostState, WeakReference<WorkSessionController>> ACTIVE_BY_STATE =
             Collections.synchronizedMap(new WeakHashMap<>());
 
-    /** Whether any Workstation session is open, also one paused under a file picker or another screen. */
-    public static boolean isAnyLive() {
-        return !ACTIVE_BY_STATE.isEmpty();
-    }
-
     /** Returns the live controller owning {@code state}, or null when none is bound. */
     @Nullable
     public static WorkSessionController forState(@Nullable WorkHostState state) {

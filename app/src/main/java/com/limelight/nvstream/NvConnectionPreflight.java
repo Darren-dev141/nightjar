@@ -438,7 +438,8 @@ final class NvConnectionPreflight {
                 Surround714.forHost(context.streamConfig.getAudioConfiguration(), details.caps));
         if (context.streamConfig.getSpatialSound() && context.streamConfig.getApp().getRole() == NvApp.Role.STREAM) {
             readAudioOffer(conn, details);
-            context.spatialSound = new SpatialSound(appContext, context.streamConfig.getAudioOutputDevice());
+            context.spatialSound = new SpatialSound(appContext, context.streamConfig.getAudioOutputDevice(),
+                    context.streamConfig.getSoundAsMedia());
             context.streamConfig.setHostAudioConfiguration(
                     context.spatialSound.plan(context.streamConfig.getAudioConfiguration(), details.caps));
         }

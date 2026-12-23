@@ -7,5 +7,6 @@
     <string name="tag_unused_no_mouse">Nie używane: nie podłączono myszy</string>
     <string name="tag_unused_no_mouse_or_touchpad">Nie używane: nie podłączono myszy ani touchpada</string>
     <string name="tag_unused_no_keyboard">Nie używane: nie podłączono klawiatury</string>
+    <string name="tag_unused_no_le_earbuds">Nie używane: nie podłączono słuchawek LE Audio</string>
     <string name="tag_unused_no_touchscreen">Nie używane: to urządzenie nie ma ekranu dotykowego</string>
 </resources>

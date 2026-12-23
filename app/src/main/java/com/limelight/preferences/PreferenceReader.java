@@ -318,6 +318,7 @@ final class PreferenceReader {
         config.videoAlignment = VideoScaling.alignment(prefs.getString(VideoScaling.ALIGNMENT_PREF, null));
         config.streamOrientation = StreamOrientation.fromValue(prefs.getString(StreamOrientation.PREF, null));
         config.spatialSound = prefs.getBoolean(SPATIAL_SOUND_PREF_STRING, false);
+        config.soundAsMedia = prefs.getBoolean(SOUND_AS_MEDIA_PREF_STRING, false);
         config.playHostAudio = prefs.getBoolean(HOST_AUDIO_PREF_STRING, DEFAULT_HOST_AUDIO);
         config.enableMic = prefs.getBoolean(ENABLE_MIC_PREF_STRING, DEFAULT_ENABLE_MIC);
         config.micEcho = MicProcessing.Echo.of(prefs.getString(MIC_ECHO_PREF_STRING, null)).key;

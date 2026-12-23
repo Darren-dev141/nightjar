@@ -369,7 +369,7 @@ public class MicRoute {
     }
 
     /** Whether Bluetooth LE Audio earbuds or a headset, which have a microphone too, are connected. */
-    static boolean leHeadsetConnected(AudioManager audio) {
+    public static boolean leHeadsetConnected(AudioManager audio) {
         return contains(types(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)), TYPE_BLE_HEADSET);
     }
 

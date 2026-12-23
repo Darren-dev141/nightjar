@@ -233,6 +233,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public MoonBridge.AudioConfiguration audioConfiguration;
     /** Preferred Android audio output route: auto, hdmi, speaker, bluetooth, or usb (nightjar#285). */
     public String audioOutputDevice = "auto";
+    /** The stream's sound plays as media instead of as a game, for LE Audio earbuds (nightjar#441). */
+    public boolean soundAsMedia;
     public int framePacing;
     /** Desktop pointer: the Mouse mode is {@link MouseModeChoice#DESKTOP}. */
     public boolean absoluteMouseMode;

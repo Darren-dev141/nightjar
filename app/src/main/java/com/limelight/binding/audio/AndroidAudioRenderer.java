@@ -26,6 +26,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private volatile String audioOutputDevice;
     // Another output was picked while the stream plays; the audio thread moves the sound there.
     private volatile boolean outputPicked;
+    // "Play sound as media": AudioOutputSupport.pcmAttributes.
+    private final boolean asMedia;
     public interface HeadphoneSink {
         boolean write(short[] pcm, int length, float volume);
         // Lets the audio thread skip AudioService volume reads while no headset route exists.
@@ -96,7 +98,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     static final long REOPEN_RETRY_DELAY_MS = 100;
 
     private static native long nativeOpenAudio(int sampleRate, int channels, int channelMask, long concealer, int preferredDeviceId,
-                                               boolean placed);
+                                               boolean placed, boolean media);
     /**
      * nativeWriteAudio's answers: the buffer is in the ring; the AAudio callback took nothing for
      * 100 ms while the stream still runs (a short stall: the rest of the buffer is dropped, the
@@ -143,9 +145,15 @@ public class AndroidAudioRenderer implements AudioRenderer {
     }
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx, HeadphoneSink headphoneSink, String audioOutputDevice) {
+        this(context, enableAudioFx, headphoneSink, audioOutputDevice, false);
+    }
+
+    public AndroidAudioRenderer(Context context, boolean enableAudioFx, HeadphoneSink headphoneSink, String audioOutputDevice,
+                                boolean asMedia) {
         this.context = context;
         this.enableAudioFx = enableAudioFx;
         this.audioOutputDevice = AudioOutputSupport.normalizeOutputPreference(audioOutputDevice);
+        this.asMedia = asMedia;
         this.headphoneSink = headphoneSink;
         this.audioTrack = new AudioTrackBackend(this, context, enableAudioFx);
         this.encodedOutput = new AudioEncodedOutput(this);
@@ -224,7 +232,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
     }
 
     AudioTrack createAudioTrack(int channelConfig, int sampleRate, int bufferSize, boolean lowLatency) {
-        return AudioOutputSupport.createPcmTrack(channelConfig, sampleRate, bufferSize, lowLatency, passthroughPcm, isPlacedByPc());
+        return AudioOutputSupport.createPcmTrack(channelConfig, sampleRate, bufferSize, lowLatency, passthroughPcm,
+                isPlacedByPc(), asMedia);
     }
 
     @Override
@@ -259,7 +268,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     /** AAudio's stream, 0 when it doesn't open. Package-visible so the choice of the output is testable without one. */
     long openNativeStream(int preferredId) {
-        return nativeOpenAudio(sampleRate, channels, channelConfig >>> 2, MoonBridge.audioConcealer(), preferredId, isPlacedByPc());
+        return nativeOpenAudio(sampleRate, channels, channelConfig >>> 2, MoonBridge.audioConcealer(), preferredId, isPlacedByPc(),
+                asMedia);
     }
 
     // AAudio at the stream's rate where useAAudio allows it, with fresh buffer policies; false leaves none open.
@@ -931,7 +941,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     }
 
     String outputDetails() {
-        return ", nativeRate=" + nativeRate + ", route=" + routes + ", " + AudioDiagnostics.drops(lateDropped, droppedWrites);
+        return ", nativeRate=" + nativeRate + ", route=" + routes + (asMedia ? ", asMedia=true, " : ", ") + AudioDiagnostics.drops(lateDropped, droppedWrites);
     }
 
     boolean fallbackToAudioTrack(String reason) {

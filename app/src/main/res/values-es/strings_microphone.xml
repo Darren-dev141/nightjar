@@ -44,6 +44,6 @@
     <string name="mic_input_sheet_bt_sco_active">El micrófono Bluetooth clásico está activo (el audio del juego usa perfil mono manos libres).</string>
     <string name="mic_input_sheet_bt_blocked">Activa \"Permitir micrófono de auriculares Bluetooth\" abajo para usar un auricular Bluetooth clásico.</string>
     <string name="mic_input_sheet_bt_tradeoff">Permite capturar desde auriculares Bluetooth clásicos, lo que cambia el audio Bluetooth clásico de estéreo (A2DP) a mono (HFP) sin silencio. LE Audio sigue en estéreo.</string>
-    <string name="title_mic_permission_hand_back">Devolver el permiso del micrófono</string>
-    <string name="summary_mic_permission_hand_back">Mientras Nightjar pueda usar el micrófono, Android puede empeorar el sonido de tus auriculares Bluetooth durante la transmisión. Nightjar se cierra para ello y el cambio surte efecto un minuto después, más o menos.</string>
+    <string name="title_checkbox_sound_as_media">Reproducir el sonido como multimedia</string>
+    <string name="summary_checkbox_sound_as_media">Para auriculares Bluetooth LE Audio que suenan peor durante la transmisión. Puede añadir un poco de retardo en Android 16 y versiones anteriores. Se aplica en la próxima transmisión.</string>
 </resources>

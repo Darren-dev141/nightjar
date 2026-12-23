@@ -58,6 +58,7 @@ public class StreamConfiguration {
     private boolean motionCover;
     private boolean spatialSound;
     private String audioOutputDevice;
+    private boolean soundAsMedia;
     private boolean rateChange;
     // A foldable's screen that is not in use, {width, height} in the stream's orientation; null for none.
     private int[] otherScreen;
@@ -210,9 +211,10 @@ public class StreamConfiguration {
         }
 
         /** Place this stream's sound around the player ({@code binding.audio.SpatialSound}), who listens on the preferred output. */
-        public StreamConfiguration.Builder setSpatialSound(boolean spatialSound, String audioOutputDevice) {
+        public StreamConfiguration.Builder setSpatialSound(boolean spatialSound, String audioOutputDevice, boolean soundAsMedia) {
             config.spatialSound = spatialSound;
             config.audioOutputDevice = audioOutputDevice;
+            config.soundAsMedia = soundAsMedia;
             return this;
         }
 
@@ -446,6 +448,10 @@ public class StreamConfiguration {
 
     public String getAudioOutputDevice() {
         return audioOutputDevice;
+    }
+
+    public boolean getSoundAsMedia() {
+        return soundAsMedia;
     }
 
     public boolean getMotionCover() {

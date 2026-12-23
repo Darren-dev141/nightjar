@@ -139,10 +139,6 @@ public class MicOnlyService extends Service {
         return resolved == MicRoute.InputMode.AUTO || resolved == MicRoute.InputMode.BLUETOOTH;
     }
 
-    public static boolean isRunning() {
-        return running;
-    }
-
     /** Ends a running session, if there is one: a stream is about to start. */
     public static void stop(Context context) {
         if (!running) return;

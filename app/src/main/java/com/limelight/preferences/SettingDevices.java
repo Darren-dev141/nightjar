@@ -3,8 +3,11 @@ package com.limelight.preferences;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.hardware.input.InputManager;
+import android.media.AudioManager;
 import android.os.Build;
 import android.view.InputDevice;
+
+import com.limelight.binding.audio.MicRoute;
 
 /**
  * What this device has that some settings act on, for the rows Settings shows only where they can do something
@@ -23,6 +26,9 @@ interface SettingDevices {
 
     /** A physical keyboard whose Back key KeyboardTranslator.isKeyboardBack takes. */
     boolean keyboard();
+
+    /** Bluetooth LE Audio earbuds or a headset, whose microphone Android can open for a game's sound (AudioOutputSupport.pcmAttributes). */
+    default boolean leAudioEarbuds() { return false; }
 
     /** A hinge (Android 11 and later): its panels are what Ready the decoder for folding sizes for (GameVideoOutput.coveringStreamSize). */
     boolean folds();
@@ -62,6 +68,11 @@ interface SettingDevices {
                 int gameController = InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK;
                 return any(app, device -> device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
                         device.supportsSource(InputDevice.SOURCE_KEYBOARD) && (device.getSources() & gameController) == 0);
+            }
+
+            @Override public boolean leAudioEarbuds() {
+                AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+                return audio != null && MicRoute.leHeadsetConnected(audio);
             }
 
             @Override public boolean folds() {

@@ -7,5 +7,6 @@
     <string name="tag_unused_no_mouse">Não usado: nenhum mouse conectado</string>
     <string name="tag_unused_no_mouse_or_touchpad">Não usado: nenhum mouse ou touchpad conectado</string>
     <string name="tag_unused_no_keyboard">Não usado: nenhum teclado conectado</string>
+    <string name="tag_unused_no_le_earbuds">Não usado: nenhum fone LE Audio conectado</string>
     <string name="tag_unused_no_touchscreen">Não usado: este dispositivo não tem tela sensível ao toque</string>
 </resources>

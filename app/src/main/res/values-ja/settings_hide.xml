@@ -7,5 +7,6 @@
     <string name="tag_unused_no_mouse">使用されません: マウスが接続されていません</string>
     <string name="tag_unused_no_mouse_or_touchpad">使用されません: マウスもタッチパッドも接続されていません</string>
     <string name="tag_unused_no_keyboard">使用されません: キーボードが接続されていません</string>
+    <string name="tag_unused_no_le_earbuds">使用されません: LE Audio イヤホンが接続されていません</string>
     <string name="tag_unused_no_touchscreen">使用されません: このデバイスにはタッチスクリーンがありません</string>
 </resources>

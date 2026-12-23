@@ -44,6 +44,6 @@
     <string name="mic_input_sheet_bt_sco_active">Активен микрофон классической Bluetooth-гарнитуры (звук игры в моно-режиме HFP).</string>
     <string name="mic_input_sheet_bt_blocked">Включите ниже \"Разрешить микрофон Bluetooth-гарнитуры\", чтобы записывать с классической Bluetooth-гарнитуры.</string>
     <string name="mic_input_sheet_bt_tradeoff">Разрешает запись с классических Bluetooth-гарнитур, переключая их звук со стерео (A2DP) на моно (HFP), пока микрофон не выключен. LE Audio остаётся в стерео.</string>
-    <string name="title_mic_permission_hand_back">Вернуть разрешение на микрофон</string>
-    <string name="summary_mic_permission_hand_back">Пока Nightjar разрешено использовать микрофон, Android может ухудшать звук Bluetooth-наушников во время трансляции. Для этого Nightjar закроется, и изменение подействует примерно через минуту.</string>
+    <string name="title_checkbox_sound_as_media">Воспроизводить звук как мультимедиа</string>
+    <string name="summary_checkbox_sound_as_media">Для наушников Bluetooth LE Audio, которые во время трансляции звучат хуже. На Android 16 и более ранних версиях звук может немного запаздывать. Действует со следующей трансляции.</string>
 </resources>

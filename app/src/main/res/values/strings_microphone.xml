@@ -3,8 +3,8 @@
     <string name="title_checkbox_enable_mic">Microphone forwarding</string>
     <string name="summary_checkbox_enable_mic">Send this device\'s microphone to the PC for voice chat. Toggle mute from the Control Center; requires PC support.</string>
     <string name="mic_permission_denied">Microphone access was not allowed, so the microphone stays off. Allow it in Android settings to talk through the PC.</string>
-    <string name="title_mic_permission_hand_back">Give back the microphone permission</string>
-    <string name="summary_mic_permission_hand_back">While Nightjar may use the microphone, Android can lower the sound quality of your Bluetooth earbuds during a stream. Nightjar closes for this, and it takes effect about a minute later.</string>
+    <string name="title_checkbox_sound_as_media">Play sound as media</string>
+    <string name="summary_checkbox_sound_as_media">For Bluetooth LE Audio earbuds that sound worse during a stream. Can add a little delay on Android 16 and older. Applies to the next stream.</string>
     <string name="mic_status_sending">Microphone: sending</string>
     <string name="mic_status_muted">Microphone: muted</string>
     <string name="mic_status_not_offered">Microphone: not offered by the PC</string>

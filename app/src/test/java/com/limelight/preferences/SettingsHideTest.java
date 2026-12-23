@@ -53,12 +53,13 @@ public class SettingsHideTest {
 
     /** Device facts a test switches. */
     static final class Devices implements SettingDevices {
-        boolean touchpad, mouse, stylus, keyboard, folds, television, touchscreen = true;
+        boolean touchpad, mouse, stylus, keyboard, leAudioEarbuds, folds, television, touchscreen = true;
         @Override public boolean touchscreen() { return touchscreen; }
         @Override public boolean touchpad() { return touchpad; }
         @Override public boolean mouse() { return mouse; }
         @Override public boolean stylus() { return stylus; }
         @Override public boolean keyboard() { return keyboard; }
+        @Override public boolean leAudioEarbuds() { return leAudioEarbuds; }
         @Override public boolean folds() { return folds; }
         @Override public boolean television() { return television; }
     }
@@ -286,6 +287,7 @@ public class SettingsHideTest {
             new Row("stylus_button_tertiary", "input", true, NOTHING, (e, d) -> d.stylus = true, set("stylus_button_tertiary", "key_space")),
             new Row("stylus_button_tail", "input", true, NOTHING, (e, d) -> d.stylus = true, set("stylus_button_tail", "control_center")),
             new Row("checkbox_back_as_meta", "input", true, NOTHING, (e, d) -> d.keyboard = true, on("checkbox_back_as_meta")),
+            new Row("checkbox_sound_as_media", "audio", true, NOTHING, (e, d) -> d.leAudioEarbuds = true, on("checkbox_sound_as_media")),
             new Row("performance_overlay_position", "streaming", NOTHING, (e, d) -> OverlayChoice.save(e, 1),
                     set("performance_overlay_position", "bottom_right")),
             new Row("performance_overlay_opacity", "streaming", NOTHING, (e, d) -> OverlayChoice.save(e, 1),
@@ -298,7 +300,7 @@ public class SettingsHideTest {
     private void reset(BiConsumer<SharedPreferences.Editor, Devices> state) {
         prefs().edit().clear().commit();
         gameInfoKeys().edit().clear().commit();
-        devices.touchpad = devices.mouse = devices.stylus = devices.keyboard = devices.folds = devices.television = false;
+        devices.touchpad = devices.mouse = devices.stylus = devices.keyboard = devices.leAudioEarbuds = devices.folds = devices.television = false;
         devices.touchscreen = true;
         SharedPreferences.Editor editor = prefs().edit();
         state.accept(editor, devices);
