@@ -272,6 +272,7 @@ fn a_dropped_cover_waits_for_reload() {
         let mut output = f.ctx.run_ui(egui::RawInput::default(), |ui| {
             let _ = super::covers::poster(
                 ui,
+                "app:1",
                 Id::unique("dropped-poster"),
                 "App 1",
                 art,

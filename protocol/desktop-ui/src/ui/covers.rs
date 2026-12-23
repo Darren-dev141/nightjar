@@ -444,8 +444,13 @@ impl Caption {
 
 /// A game's cover, `width` wide at 2:3, with its words under it. The pointer lights it, focus rings
 /// the art, and its slot never changes size. The response's rectangle is the whole slot.
+///
+/// `key` is its focus key on the page, and what egui knows it by. Its cover may come later or be another
+/// copy's: were it known by that, the focus would be gone with the old one.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn poster(
     ui: &mut Ui,
+    key: &str,
     cover_id: Id,
     name: &str,
     art: Option<&Art>,
@@ -456,7 +461,7 @@ pub(super) fn poster(
     let height = cover_height(width);
     let size = vec2(width, height + caption.height());
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let response = ui.interact(rect, ui.scope_id().with(("slot", cover_id)), Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with(("slot", key)), Sense::click());
     let said = badge.said(name);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
     if !ui.is_rect_visible(rect.expand(glass::focus_reach(ui.ctx()))) {

@@ -338,6 +338,17 @@ fn games_without_covers() -> (Frames, crate::config::Favourite) {
     (f, game)
 }
 
+/// A second PC with the same games.
+fn add_den(f: &mut Frames) -> u64 {
+    let desk = &f.hosts.list[0];
+    let mut den = Host::new(desk.id + 1, record("Den", true, true));
+    den.reach = Reach::Online;
+    den.info = desk.info.clone();
+    den.native.library = desk.native.library.clone();
+    f.hosts.list.push(den);
+    f.hosts.list[1].id
+}
+
 /// Every page that shows a game of a PC, by its name.
 const PAGES: [&str; 5] = [
     "Home",
@@ -411,11 +422,7 @@ fn a_picture_chosen_for_a_game_without_a_cover_shows_everywhere() {
 fn a_card_for_two_pcs_shows_the_copy_that_has_a_picture() {
     let (mut f, game) = games_without_covers();
     let desk = f.hosts.list[0].id;
-    let mut den = Host::new(desk + 1, record("Den", true, true));
-    den.info = f.hosts.list[0].info.clone();
-    den.native.library = f.hosts.list[0].native.library.clone();
-    f.hosts.list.push(den);
-    let den = desk + 1;
+    let den = add_den(&mut f);
     let pictures = [
         "3f0c5a52-9a1e-8c4d-a1b2-0123456789ab",
         "7d2be0c4-51f6-8a3e-9c07-ba9876543210",
@@ -511,5 +518,34 @@ fn a_cover_found_earlier_shows_everywhere_and_no_page_looks_one_up() {
         list(&mut f, "v2");
         let again = vec![(BARE, "v2".to_owned()); places];
         assert_eq!(asked(&mut f), again, "{page}: a new list");
+    }
+}
+
+/// What a card or a line shows changes when a cover comes, from its PC or from another one that has the game.
+/// It is still the same game, and one that has the focus keeps it: with a controller the next step would
+/// start at the top of the page.
+#[test]
+fn a_game_keeps_the_focus_when_its_cover_comes() {
+    for (page, pc) in PAGES[..4].iter().flat_map(|page| [(page, 0), (page, 1)]) {
+        let (mut f, _) = games_without_covers();
+        add_den(&mut f);
+        f.hosts.set_facts_source(Some(Arc::new(OfferedArt)));
+        let texture = cover_texture(&f, "found");
+        show(&mut f, page);
+        let of_game = f.l.cards.iter().filter(|(_, game)| game == "game:steam:0");
+        let of_game: Vec<String> = of_game.map(|(key, _)| key.clone()).collect();
+        assert!(!of_game.is_empty(), "{page}: {:?}", f.l.cards);
+        for key in of_game {
+            f.l.restore_key = Some(key.clone());
+            f.settle();
+            let focus = f.ctx.memory(|m| m.focused());
+            assert!(focus.is_some() && f.l.focused_key.as_ref() == Some(&key));
+            let cover = Art::Ready(texture.clone());
+            Arc::make_mut(&mut f.hosts.list[pc].art).insert(BARE as i32, cover);
+            assert!(times_drawn(&mut f, &texture) > 0, "{page}, {key}, PC {pc}");
+            let after = f.ctx.memory(|m| m.focused());
+            assert_eq!(after, focus, "{page}, {key}, PC {pc}");
+            Arc::make_mut(&mut f.hosts.list[pc].art).clear();
+        }
     }
 }

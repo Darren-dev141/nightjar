@@ -456,13 +456,14 @@ impl Launcher {
                     for game in &games[grid.row(row, games.len())] {
                         let app = game.app;
                         let art = shown_art(view, host, app);
+                        let key = format!("saved:{app}");
                         let response = ui.add_enabled(game.details, |ui: &mut Ui| {
                             let cover = Id::unique(("saved-cover", host, app));
                             let (badge, caption) = (Badge::None, Caption::NAME);
-                            poster(ui, cover, game.title, art, badge, caption, grid.width)
+                            let width = grid.width;
+                            poster(ui, &key, cover, game.title, art, badge, caption, width)
                         });
                         request_cover(ui, view, host, app, &response, commands);
-                        let key = format!("saved:{app}");
                         self.focus_card(&response, &key, &key, false);
                         if response.clicked() {
                             self.open(Screen::Game { host, app });

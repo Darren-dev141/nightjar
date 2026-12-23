@@ -1163,6 +1163,7 @@ fn a_lines_ring_is_deferred_past_the_scroll_edge() {
             let area = ui.clip_rect();
             let line = crate::ui::cards::list_row(
                 ui,
+                "line",
                 Id::unique("line"),
                 "Portal",
                 "Steam",

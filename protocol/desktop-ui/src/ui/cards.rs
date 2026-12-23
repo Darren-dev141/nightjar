@@ -161,8 +161,10 @@ pub(super) const LIST_ROW_H: f32 = 88.0;
 
 /// A game as a line of Home's List layout: a small cover, the title, and under it `line` (its store and
 /// when it was last played) or how it stands on its PC. Lines that follow each other share one surface.
+/// `key` as for [`super::covers::poster`].
 pub(super) fn list_row(
     ui: &mut Ui,
+    key: &str,
     cover_id: Id,
     name: &str,
     line: &str,
@@ -177,7 +179,7 @@ pub(super) fn list_row(
     };
     let left = PAD + cover.x + space::L;
     let rect = surface_row(ui, LIST_ROW_H, left);
-    let id = ui.scope_id().with(("list-slot", cover_id));
+    let id = ui.scope_id().with(("list-slot", key));
     let response = ui
         .interact(rect, id, Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);

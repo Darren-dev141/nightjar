@@ -604,7 +604,8 @@ impl Launcher {
         let art = cover.and_then(|c| shown_cover_art(view, c.host, c.app, true));
         let (host, app) = cover.map_or((item.host, item.app), |c| (c.host, c.app));
         let id = Id::unique(("cover-in", host, app));
-        let response = poster(ui, id, item.title, art, item.badge, caption, width);
+        let (key, badge) = (&item.key, item.badge);
+        let response = poster(ui, key, id, item.title, art, badge, caption, width);
         if ui.is_rect_visible(response.rect) {
             let own = cover.is_some_and(|c| c.own);
             request_listed_cover(ui, view, host, app, own, commands);

@@ -294,18 +294,15 @@ impl Launcher {
         let cover = home::cover_of(view.hosts, entry);
         let art = cover.and_then(|c| shown_art(view, c.host, c.app));
         let badge = home::badge_of(entry);
-        let cover_id = cover.map_or_else(
-            || Id::unique(("cover-in", &entry.key)),
-            |c| Id::unique(("cover-in", c.host, c.app)),
-        );
-        let response = list_row(ui, cover_id, &entry.title, line, art, badge);
         let best = entry.best();
+        let (host, app) = cover.map_or((best.host, best.app_id), |c| (c.host, c.app));
+        let cover_id = Id::unique(("cover-in", host, app));
+        let key = format!("{row}:game:{}", entry.key);
+        let response = list_row(ui, &key, cover_id, &entry.title, line, art, badge);
         if ui.is_rect_visible(response.rect) {
-            let (host, app) = cover.map_or((best.host, best.app_id), |c| (c.host, c.app));
             let own = cover.is_some_and(|c| c.own);
             request_listed_cover(ui, view, host, app, own, commands);
         }
-        let key = format!("{row}:game:{}", entry.key);
         self.focus_card(&response, &key, &entry.key, first);
         if response.clicked() {
             self.open(Screen::Game {

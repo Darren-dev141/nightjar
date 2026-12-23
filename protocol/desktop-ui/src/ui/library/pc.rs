@@ -196,9 +196,9 @@ impl Launcher {
     ) {
         let id = Id::unique(("cover-in", host.id, app.id));
         let art = shown_art(view, host.id, app.id as u32);
-        let response = poster(ui, id, &app.name, art, badge, caption, width);
-        request_cover(ui, view, host.id, app.id as u32, &response, commands);
         let key = format!("app:{}", app.id);
+        let response = poster(ui, &key, id, &app.name, art, badge, caption, width);
+        request_cover(ui, view, host.id, app.id as u32, &response, commands);
         self.focus_card(&response, &key, &key, first);
         let image = Rect::from_min_size(response.rect.min, vec2(width, cover_height(width)));
         let dots = cover_dots(ui, &response, image);
