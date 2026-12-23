@@ -591,6 +591,11 @@ pub fn show_section(ui: &mut Ui, view: &CardView) -> Option<CardAction> {
             width,
             true,
         );
+        // The card's title stands beside the bar: a screen reader hears it with the bar itself.
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label(tr("Bitrate share"));
+            node.set_value(line.as_str());
+        });
         // The PCs hear of a new share once the slider settles, not at every step of a drag.
         if share != view.share && (!response.dragged() || response.drag_stopped()) {
             out = Some(CardAction::Share(share));
@@ -731,6 +736,40 @@ mod tests {
         form.press(Key::Enter);
         assert_eq!(form.view.app, Some(2));
         assert!(!form.open(), "the game's list");
+    }
+
+    /// The bar has no words of its own: the card's title names it for a screen reader.
+    #[test]
+    fn the_share_bar_says_what_it_sets() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::own_palette();
+        crate::theme::apply(&ctx);
+        let view = CardView {
+            layout: Layout::SideBySide,
+            current: Side::First,
+            sides: ["Racing".to_owned(), "Puzzle".to_owned()],
+            share: 60,
+            audio_output: None,
+            microphone: None,
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 600.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            show_section(ui, &view);
+        });
+        out.textures_delta.clear();
+        let update = out.platform_output.accesskit_update.expect("nodes");
+        let bars: Vec<_> = update
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == egui::accesskit::Role::Slider)
+            .map(|(_, node)| (node.label(), node.value()))
+            .collect();
+        let line = share_line(Layout::SideBySide, 60);
+        assert_eq!(bars, [(Some(tr("Bitrate share")), Some(line.as_str()))]);
     }
 
     fn asking(resume: Option<i32>) -> QuestionView {
