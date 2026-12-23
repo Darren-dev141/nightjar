@@ -23,7 +23,8 @@
 # Wrong codes lock the account: a login that is refused or brings no certificate prints which windows
 # are open and what SimplySign's say. Don't run the job again then; the maintainer looks at the
 # account first. Rubylight and Nightjar share the account: never two logins at once. Each job stops
-# before this script while the other repository's is under way. test-certum-login.ps1 tries all this on a stand-in for SimplySign.
+# before this script while the other repository's is under way.
+# test-certum-login.ps1 tries all this on a stand-in for SimplySign.
 # Neither the secret, a code nor what stands in a field is ever printed. The certificate's SHA-1 thumbprint goes to the step output
 # `thumbprint` and to $env:GITHUB_ENV as CERTUM_THUMBPRINT.
 param(
