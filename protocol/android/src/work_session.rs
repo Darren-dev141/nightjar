@@ -2307,7 +2307,9 @@ fn finish_pending_video_reply(
             state.clear_video_presentation();
             // It starts with a keyframe: what the old one still asked for would only restart it.
             state.keyframe_requested = false;
-            state.window_failing |= state.layout_renewal.accepted(&lock(&state.controller));
+            state.window_failing |= state
+                .layout_renewal
+                .accepted(&lock(&state.controller), Instant::now());
             // A decoder that fails asks again and again. The report that a person can share has room
             // for few lines, so another yes before the first picture is no news there.
             let waiting = state.picture.is_due();
