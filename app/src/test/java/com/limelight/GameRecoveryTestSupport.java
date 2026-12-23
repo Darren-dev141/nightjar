@@ -166,6 +166,7 @@ final class GameRecoveryTestSupport {
         });
         // The stream showed video before it dropped.
         ReflectionHelpers.setField(ReflectionHelpers.getField(game, "decoderRenderer"), "lastVideoFrameTimeMs", 1L);
+        ReflectionHelpers.setField(ReflectionHelpers.getField(game, "decoderRenderer"), "pictureShown", true);
         ReflectionHelpers.setField(game, "tombstonePrefs", game.getSharedPreferences("recovery-test", 0));
         ReflectionHelpers.setField(game, "attemptedConnection", true);
         ReflectionHelpers.setField(game, "recoveryAppId", 73);

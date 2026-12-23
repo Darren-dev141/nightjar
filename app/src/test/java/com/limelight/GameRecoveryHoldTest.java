@@ -87,6 +87,7 @@ public class GameRecoveryHoldTest {
     /** The stream screen that {@code intent} starts, up to where it knows its views; it has shown no video yet. */
     private static Game nextScreen(Game game, Intent intent) {
         ReflectionHelpers.setField(game.decoderRenderer, "lastVideoFrameTimeMs", 0L);
+        ReflectionHelpers.setField(game.decoderRenderer, "pictureShown", false);
         game.connected = false;
         game.connecting = true;
         showPicture(game, PixelCopy.ERROR_SOURCE_NO_DATA);
