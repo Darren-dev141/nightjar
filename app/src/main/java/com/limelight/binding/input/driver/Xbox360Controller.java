@@ -164,7 +164,7 @@ public class Xbox360Controller extends AbstractXboxController {
             if (outputStopped || outputThread != null) {
                 return;
             }
-            outputThread = new Thread(this::runOutput, "Xbox 360 USB output");
+            outputThread = reportThread(this::runOutput, "Xbox 360 USB output");
             outputThread.start();
         }
     }

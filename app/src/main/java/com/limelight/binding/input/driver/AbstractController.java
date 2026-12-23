@@ -1,5 +1,7 @@
 package com.limelight.binding.input.driver;
 
+import android.os.Process;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -88,6 +90,17 @@ public abstract class AbstractController {
         this.vendorId = vendorId;
         this.productId = productId;
         this.usbWork = usbDeviceName == null ? newUsbWorker() : usbWorkerFor(usbDeviceName);
+    }
+
+    /**
+     * A thread that reads or writes this controller's reports. Input runs ahead of background work, as the motion
+     * sensors' thread does, and behind the decoder's.
+     */
+    static Thread reportThread(Runnable work, String name) {
+        return new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY);
+            work.run();
+        }, name);
     }
 
     private static ThreadPoolExecutor newUsbWorker() {

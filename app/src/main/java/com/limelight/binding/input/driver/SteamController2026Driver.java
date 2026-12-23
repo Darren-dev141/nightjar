@@ -847,8 +847,8 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
                 added = !puck;
                 restoreLizardOnClose = !puck;
                 readLoopActive = true;
-                outputThread = new Thread(this::outputLoop, "SC26-OUT-" + getControllerId());
-                inputThread = new Thread(this::readLoop, "SC26-HID-" + getControllerId());
+                outputThread = reportThread(this::outputLoop, "SC26-OUT-" + getControllerId());
+                inputThread = reportThread(this::readLoop, "SC26-HID-" + getControllerId());
                 outputThread.start();
                 inputThread.start();
                 if (!puck) {

@@ -238,13 +238,13 @@ public class SwitchProController extends AbstractController {
         }
         LimeLog.info("Switch Pro USB HID ready");
         startOutput();
-        inputThread = new Thread(this::readInput, "Switch Pro USB input");
+        inputThread = reportThread(this::readInput, "Switch Pro USB input");
         inputThread.start();
         return true;
     }
 
     void startOutput() {
-        outputThread = new Thread(this::writeOutput, "Switch Pro USB output");
+        outputThread = reportThread(this::writeOutput, "Switch Pro USB output");
         outputThread.start();
     }
 

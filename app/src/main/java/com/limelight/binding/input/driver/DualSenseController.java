@@ -219,13 +219,13 @@ public class DualSenseController extends AbstractController {
             return false;
         }
         startOutput();
-        inputThread = new Thread(this::readInput, "DualSense USB input");
+        inputThread = reportThread(this::readInput, "DualSense USB input");
         inputThread.start();
         return true;
     }
 
     void startOutput() {
-        outputThread = new Thread(this::runOutput, "DualSense USB output");
+        outputThread = reportThread(this::runOutput, "DualSense USB output");
         outputThread.start();
     }
 

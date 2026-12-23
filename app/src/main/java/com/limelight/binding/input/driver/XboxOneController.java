@@ -238,7 +238,7 @@ public class XboxOneController extends AbstractXboxController {
             if (outputStopped || outputThread != null) {
                 return;
             }
-            outputThread = new Thread(this::runOutput, "Xbox One USB output");
+            outputThread = reportThread(this::runOutput, "Xbox One USB output");
             outputThread.start();
         }
     }

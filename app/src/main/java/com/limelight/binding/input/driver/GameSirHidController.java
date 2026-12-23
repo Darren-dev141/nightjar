@@ -241,8 +241,8 @@ public class GameSirHidController extends AbstractController {
                 started = true;
                 readLoopActive = true;
                 outputLoopActive = true;
-                outputThread = new Thread(this::outputLoop, "GameSir HID OUT-" + getControllerId());
-                inputThread = new Thread(this::readLoop, "GameSir HID IN-" + getControllerId());
+                outputThread = reportThread(this::outputLoop, "GameSir HID OUT-" + getControllerId());
+                inputThread = reportThread(this::readLoop, "GameSir HID IN-" + getControllerId());
                 outputThread.start();
                 inputThread.start();
                 return true;
