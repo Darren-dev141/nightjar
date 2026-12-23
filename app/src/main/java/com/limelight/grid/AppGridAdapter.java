@@ -140,14 +140,16 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         return view.size == HomeView.Size.SMALL ? R.layout.app_grid_item_small : R.layout.app_grid_item;
     }
 
-    /** The layout and size chosen for every PC's list ({@link LibraryView}); the list shows them at once. */
-    public void setView(LibraryView next) {
+    /** The layout and size chosen for every PC's list ({@link LibraryView}); the list shows them at once. True when its cards change. */
+    public boolean setView(LibraryView next) {
         boolean lines = showsRows();
         boolean resized = next.size != view.size;
         view = next;
         if (resized) updateLayout(context);
         // A cover's height is set as it is bound: a card kept from the other size would keep that one's.
-        if (resized || showsRows() != lines) notifyDataSetChanged();
+        boolean changed = resized || showsRows() != lines;
+        if (changed) notifyDataSetChanged();
+        return changed;
     }
 
     public LibraryView view() {

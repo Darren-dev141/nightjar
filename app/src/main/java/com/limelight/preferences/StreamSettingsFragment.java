@@ -702,9 +702,10 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
     /**
      * The first row a D-pad can stand on under an opened More row. A changed setting counts: it stood there with the row
      * closed too, and skipping it put the focus further down and the first entries out of sight (nightjar#445). The More
-     * row stays where it is, or moves to the list's top when the row under it would not fit.
+     * row stays where it is, or moves to the list's top when the row under it would not fit. Where both don't fit, in a low window
+     * or with large text, the selected row is the one that stays whole.
      */
-    private static void selectAfterMore(ListView list, String moreKey, boolean open) {
+    static void selectAfterMore(ListView list, String moreKey, boolean open) {
         int more = StreamSettings.RootFragment.positionOf(list, moreKey);
         if (more < 0) return;
         android.widget.ListAdapter rows = list.getAdapter();
@@ -721,8 +722,9 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         int top = fold == null ? fade : Math.max(fade, fold.getTop() - list.getListPaddingTop());
         int below = 0;
         for (int i = more; i < target; i++) below += rowHeight(list, i);
-        if (top + below + rowHeight(list, target) > room) top = fade;
-        list.setSelectionFromTop(target, top + below);
+        int height = rowHeight(list, target);
+        if (top + below + height > room) top = fade;
+        list.setSelectionFromTop(target, Math.min(top + below, Math.max(fade, room - height)));
     }
 
     /** The height a row will take, asked before the list has laid it out. */

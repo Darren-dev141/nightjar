@@ -751,10 +751,12 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
     /** Shows the list in the layout and size chosen in its options or in Settings. */
     void applyLibraryView(com.limelight.grid.LibraryView chosen) {
         if (appGridAdapter == null) return;
-        appGridAdapter.setView(chosen);
-        View grid = findViewById(R.id.fragmentView);
-        if (grid instanceof com.limelight.ui.AdaptiveGridView) {
-            ((com.limelight.ui.AdaptiveGridView) grid).setColumnPolicy(false, chosen.size);
+        boolean changed = appGridAdapter.setView(chosen);
+        View view = findViewById(R.id.fragmentView);
+        if (view instanceof com.limelight.ui.AdaptiveGridView) {
+            com.limelight.ui.AdaptiveGridView grid = (com.limelight.ui.AdaptiveGridView) view;
+            grid.setColumnPolicy(false, chosen.size);
+            if (changed) grid.revealAfterLayout();
         }
     }
 

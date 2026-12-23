@@ -263,10 +263,6 @@ public class NavigationDialogBuilderTest {
         }
     }
 
-    /**
-     * Nightjar #211: a long single-choice picker (like Resolution) with three pill buttons stacks its bar vertically;
-     * buttonPanel must clip its scroller and raise its minimumHeight so stacked buttons never collide with the list rows.
-     */
     /** nightjar#445: the ring around a choice's first entry had no top edge, and the last one's no bottom edge. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
@@ -304,6 +300,10 @@ public class NavigationDialogBuilderTest {
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
     }
 
+    /**
+     * Nightjar #211: a long single-choice picker (like Resolution) with three pill buttons stacks its bar vertically;
+     * buttonPanel must clip its scroller and raise its minimumHeight so stacked buttons never collide with the list rows.
+     */
     @Test public void stackedButtonsInListDialogNeverOverlapTheListOrClipOffThePanel() {
         ActivityController<UiNavigationTest.Screen> activity = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup();
         String[] choices = {"Match Display", "360p", "480p", "720p", "1080p", "1440p", "4K", "1600p", "2560x1080", "3440x1440"};

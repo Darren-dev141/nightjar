@@ -407,6 +407,53 @@ public class AppViewGridUiTest {
         }
     }
 
+    /**
+     * Another size or layout is another look at the same games. Far down in a long library the selected game stays selected and
+     * whole on the screen, and what a finger had scrolled to stays there; Small used to start the list again at its first game.
+     */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void anotherSizeOrLayoutKeepsThePlaceInALongLibrary() throws Exception {
+        for (boolean remote : new boolean[] {true, false}) {
+            android.preference.PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
+            ActivityController<Library> controller = runningLibrary();
+            try {
+                Library screen = controller.get();
+                android.widget.GridView grid = libraryWithRunningGame(screen, "sunshine-serverinfo.xml");
+                List<AppView.AppObject> games = new java.util.ArrayList<>();
+                for (int i = 0; i < 90; i++) {
+                    games.add(new AppView.AppObject(new com.limelight.nvstream.http.NvApp("Game " + i, 1000 + i, false)));
+                }
+                ((com.limelight.grid.AppGridAdapter) grid.getAdapter()).addApps(games);
+                if (remote) com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
+                settle(screen);
+                grid.setSelection(52);
+                settle(screen);
+                assertTrue("far down", grid.getFirstVisiblePosition() > 20);
+
+                android.app.Dialog sheet = openOptions(screen);
+                for (int choice : new int[] {R.string.home_view_size_small, R.string.home_view_size_medium, R.string.home_view_size_large,
+                        R.string.home_view_size_small, R.string.home_view_layout_list, R.string.home_view_layout_grid}) {
+                    String state = (remote ? "remote, " : "finger, ") + screen.getString(choice);
+                    int before = remote ? 52 : grid.getFirstVisiblePosition();
+                    Object game = grid.getItemAtPosition(before);
+                    sheetRow(sheet, screen.getString(choice)).performClick();
+                    settle(screen);
+                    assertSame(state, game, grid.getItemAtPosition(before));
+                    if (remote) assertEquals(state, before, grid.getSelectedItemPosition());
+                    View card = grid.getChildAt(before - grid.getFirstVisiblePosition());
+                    assertNotNull(state + ": the game is on the screen, not " + grid.getFirstVisiblePosition() + " and on", card);
+                    if (remote) assertTrue(state + ": whole, " + card.getTop() + " to " + card.getBottom() + " of " + grid.getHeight(),
+                            card.getTop() >= 0 && card.getBottom() <= grid.getHeight());
+                }
+                sheet.dismiss();
+            } finally {
+                controller.pause().stop().destroy();
+            }
+        }
+    }
+
     private static android.app.Dialog openOptions(Library screen) {
         screen.findViewById(R.id.library_options).performClick();
         idle();

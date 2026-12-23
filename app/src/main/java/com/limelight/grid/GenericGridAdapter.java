@@ -34,8 +34,9 @@ public abstract class GenericGridAdapter<T> extends BaseAdapter {
         if (layoutId != this.layoutId) {
             this.layoutId = layoutId;
 
-            // Force the view to be redrawn with the new layout
-            notifyDataSetInvalidated();
+            // Bound anew, not invalidated: that would send the list back to its first card. A layout with cards of another shape
+            // has a view type of its own (getItemViewType), so none of the old ones is reused.
+            notifyDataSetChanged();
         }
     }
 

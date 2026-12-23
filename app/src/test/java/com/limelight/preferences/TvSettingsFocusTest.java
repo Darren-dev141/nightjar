@@ -651,6 +651,65 @@ public class TvSettingsFocusTest {
     }
 
     /**
+     * With large text or in a low window, More settings, what stands under it and the row to select don't fit together. The selected
+     * row is whole then; it was placed past the list's lower edge.
+     */
+    @Test
+    public void theRowUnderMoreSettingsIsWholeWhereBothDoNotFit() {
+        int[] heights = {90, 80, 120, 110, 90, 90};
+        String[] keys = {"first", "more_test", "heading", "target", "next", "last"};
+        ActivityController<android.app.Activity> plain = Robolectric.buildActivity(android.app.Activity.class).setup().visible();
+        try {
+            android.app.Activity screen = plain.get();
+            TvScreensPreviewTest.leaveTouchMode(screen);
+            Preference[] rows = new Preference[keys.length];
+            for (int i = 0; i < keys.length; i++) {
+                rows[i] = new Preference(screen);
+                rows[i].setKey(keys[i]);
+            }
+            ListView list = new ListView(screen);
+            list.setDividerHeight(0);
+            list.setVerticalFadingEdgeEnabled(true);
+            list.setFadingEdgeLength(20);
+            android.widget.FrameLayout page = new android.widget.FrameLayout(screen);
+            page.addView(list, 800, heights[0]);
+            screen.setContentView(page);
+            list.setAdapter(new android.widget.BaseAdapter() {
+                @Override public int getCount() { return rows.length; }
+                @Override public Object getItem(int position) { return rows[position]; }
+                @Override public long getItemId(int position) { return position; }
+                @Override public boolean areAllItemsEnabled() { return false; }
+                @Override public boolean isEnabled(int position) { return position != 2; }
+                @Override public View getView(int position, View old, ViewGroup parent) {
+                    View row = new View(screen);
+                    row.setMinimumHeight(heights[position]);
+                    return row;
+                }
+            });
+            for (int height : new int[] {600, 330, 240, 140}) {
+                layOut(list, height);
+                list.setSelectionFromTop(1, 0);
+                layOut(list, height);
+                StreamSettingsFragment.selectAfterMore(list, "more_test", true);
+                layOut(list, height);
+                assertEquals("height " + height, "target", keyAt(list, list.getSelectedItemPosition()));
+                View row = list.getChildAt(3 - list.getFirstVisiblePosition());
+                assertTrue("height " + height + ": the row at " + row.getTop() + " to " + row.getBottom(),
+                        row.getTop() >= 20 && row.getBottom() <= height);
+            }
+        } finally {
+            plain.pause().stop().destroy();
+        }
+    }
+
+    private static void layOut(ListView list, int height) {
+        list.getLayoutParams().height = height;
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
+        list.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        list.layout(0, 0, 800, height);
+    }
+
+    /**
      * nightjar#445: Settings on a TV showed few rows at once. They are lower there, as no finger has to hit them, and their words
      * keep the size they have elsewhere. The width's own values outrank the television's, so a value in the wrong folder is lost.
      */

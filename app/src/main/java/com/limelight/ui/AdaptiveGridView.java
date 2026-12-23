@@ -298,6 +298,12 @@ public class AdaptiveGridView extends GridView {
         super.onDetachedFromWindow();
     }
 
+    /** The cards take another shape: the selected one is shown whole once they stand in it. */
+    public void revealAfterLayout() {
+        revealPending = true;
+        requestLayout();
+    }
+
     /**
      * After a key moved the selection, the card is shown whole with room for its focus scale and outline.
      * The list's own scrolling only keeps the card inside the grid's padding, which a card that is taller than
