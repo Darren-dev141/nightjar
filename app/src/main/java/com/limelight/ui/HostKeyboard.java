@@ -5,7 +5,8 @@ package com.limelight.ui;
  * the stream sits while it is open. A raise opens it only right after the user's own tap, click or
  * key on the stream, so a game field that takes the focus by itself leaves it closed; a keyboard
  * the user closed stays closed for that field; and while it is open the stream moves up so the
- * point last pressed stays above it, without resizing the video surface.
+ * point last pressed stays above it, without resizing the video surface. A tap on a field that has
+ * the focus already counts too, although the host has nothing new to say about it.
  *
  * A host from TextInputVersion 2 names the focused element with an id that stays the same while the
  * element lives, so a keyboard closed on one field stays closed for that field, also when the focus
@@ -23,6 +24,10 @@ public final class HostKeyboard {
     public static final long INPUT_WINDOW_MS = 1000;
     /** A press older than this when the keyboard opens is not what it types into (V+'s MAX_PENDING_AGE_MS). */
     public static final long PRESS_MAX_AGE_MS = 5000;
+    /** How long the focused field must keep the focus after a tap on it: a tap that led elsewhere lowers it (as on iOS). */
+    public static final long SETTLED_MS = 350;
+    /** A press held longer is no tap (as on iOS). */
+    public static final long TAP_MAX_MS = 400;
     /** Room left between the point pressed and the keyboard's top edge, in dp (as V+). */
     public static final float MARGIN_DP = 24;
     /** Normalized coordinate maximum for host-supplied field bounding rectangles (TextInputVersion 3). */
@@ -37,6 +42,11 @@ public final class HostKeyboard {
     // the stream's height; NaN when the host did not supply a bounding rectangle.
     private float fieldTop = Float.NaN;
     private float fieldBottom = Float.NaN;
+    // The focused field's edges as the host sent them, or a right edge of 0.
+    private int left;
+    private int top;
+    private int right;
+    private int bottom;
     // The focused field: the host's element id (unsigned, above 0) when it sends one, else below
     // 0, counting down on each raise and update, each one another field.
     private long field;
@@ -142,9 +152,34 @@ public final class HostKeyboard {
         }
     }
 
+    /** Where the focused field is on the PC's picture, as the host sent it with the raise or update; anything else clears it. */
+    public void onFieldRect(int left, int top, int right, int bottom) {
+        boolean valid = !Float.isNaN(fieldBottomFraction(left, top, right, bottom));
+        this.left = valid ? left : 0;
+        this.top = valid ? top : 0;
+        this.right = valid ? right : 0;
+        this.bottom = valid ? bottom : 0;
+    }
+
+    /**
+     * The focused field if a tap at these fractions of the PC's picture is on it and may still open
+     * its keyboard {@link #SETTLED_MS} later ({@link #isFocused}), else 0.
+     */
+    public long tapped(float x, float y) {
+        if (!focused || visible || dismissed == field || right <= 0) return 0;
+        float unitX = x * FIELD_RECT_SCALE, unitY = y * FIELD_RECT_SCALE;
+        return unitX >= left && unitX <= right && unitY >= top && unitY <= bottom ? field : 0;
+    }
+
+    /** Whether the field of {@link #tapped} still has the focus. */
+    public boolean isFocused(long field) {
+        return focused && this.field == field;
+    }
+
     /** A lower: no field has the focus. Returns whether to hide the keyboard, which the host opened. */
     public boolean onLower() {
         focused = false;
+        right = 0;
         fieldTop = Float.NaN;
         fieldBottom = Float.NaN;
         boolean hide = hostOpened;
@@ -248,6 +283,7 @@ public final class HostKeyboard {
         pressY = Float.NaN;
         fieldTop = Float.NaN;
         fieldBottom = Float.NaN;
+        right = 0;
         field = 0;
         anonymous = 0;
         dismissed = 0;

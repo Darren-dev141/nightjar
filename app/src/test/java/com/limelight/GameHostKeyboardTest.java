@@ -100,6 +100,54 @@ public class GameHostKeyboardTest {
         assertFalse(imeShown(game));
     }
 
+    // The Run window: its field has the focus long before the finger comes, so the host says nothing new.
+    @Test
+    public void aTapOnAFieldThatHasTheFocusAlreadyOpensTheKeyboard() {
+        Game game = game();
+        StreamView stream = stream(game);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+        assertFalse(imeShown(game));
+
+        tapAndLift(game, stream, 1000, 50);
+        settle();
+        assertFalse("beside the field", imeShown(game));
+        tapAndLift(game, stream, 1900, 700);
+        settle();
+        assertFalse("held, not tapped", imeShown(game));
+
+        tapAndLift(game, stream, 1900, 50);
+        assertFalse("the PC may still move the focus away", imeShown(game));
+        settle();
+        assertTrue(imeShown(game));
+    }
+
+    @Test
+    public void aTapThatMovesTheFocusAwayLeavesTheKeyboardClosed() {
+        Game game = game();
+        StreamView stream = stream(game);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+        tapAndLift(game, stream, 1900, 50);
+        raise(game, HostTextField.KIND_LOWER);
+        settle();
+        assertFalse(imeShown(game));
+    }
+
+    @Test
+    public void aTapOnAFieldWhoseKeyboardTheUserClosedLeavesItClosed() {
+        Game game = game();
+        StreamView stream = stream(game);
+        tapAndLift(game, stream, 1900, 50);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+        assertTrue(imeShown(game));
+        insets(game, true, 1000);
+        InputMethodManager input = (InputMethodManager) game.getSystemService(Context.INPUT_METHOD_SERVICE);
+        input.hideSoftInputFromWindow(stream.getWindowToken(), 0);
+        insets(game, false, 0);
+        tapAndLift(game, stream, 1900, 50);
+        settle();
+        assertFalse(imeShown(game));
+    }
+
     @Test
     public void aKeyOnTheStreamCountsAsTheUsersInput() {
         Game game = game();
@@ -279,6 +327,22 @@ public class GameHostKeyboardTest {
                 ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, down));
         down.recycle();
         shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private static void tapAndLift(Game game, StreamView stream, float y, long held) {
+        long down = SystemClock.uptimeMillis();
+        tap(game, stream, y);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(held));
+        MotionEvent up = MotionEvent.obtain(down, down + held, MotionEvent.ACTION_UP, 500, y, 0);
+        up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        ReflectionHelpers.callInstanceMethod(game.keyboardInput, "noteStreamPress",
+                ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, up));
+        up.recycle();
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private static void settle() {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(HostKeyboard.SETTLED_MS));
     }
 
     private static void raise(Game game, int kind) {

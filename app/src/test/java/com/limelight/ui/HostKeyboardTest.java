@@ -31,6 +31,36 @@ public class HostKeyboardTest {
     }
 
     @Test
+    public void aTapFindsTheFocusedFieldOnlyInsideItAndNotOnceTheUserClosedIt() {
+        assertEquals("no field", 0, keyboard.tapped(0.5f, 0.5f));
+        keyboard.onFocus(7);
+        assertEquals("a host that sends no place", 0, keyboard.tapped(0.5f, 0.5f));
+        keyboard.onFieldRect(-1, -1, -1, -1);
+        assertEquals(0, keyboard.tapped(0f, 0f));
+        keyboard.onFieldRect(6554, 13107, 32768, 19661); // 0.1 to 0.5 across, 0.2 to 0.3 down
+        assertEquals(7, keyboard.tapped(0.3f, 0.25f));
+        assertTrue(keyboard.isFocused(7));
+        for (float[] beside : new float[][] {{0.05f, 0.25f}, {0.55f, 0.25f}, {0.3f, 0.15f}, {0.3f, 0.35f}}) {
+            assertEquals(0, keyboard.tapped(beside[0], beside[1]));
+        }
+
+        keyboard.onVisibility(true, 1_000);
+        assertEquals("its keyboard is open", 0, keyboard.tapped(0.3f, 0.25f));
+        keyboard.onVisibility(false, 2_000);
+        assertEquals("the user closed it here", 0, keyboard.tapped(0.3f, 0.25f));
+
+        keyboard.onFocus(8);
+        keyboard.onFieldRect(6554, 13107, 32768, 19661);
+        assertEquals(8, keyboard.tapped(0.3f, 0.25f));
+        assertFalse(keyboard.isFocused(7));
+        keyboard.onLower();
+        assertFalse(keyboard.isFocused(8));
+        assertEquals(0, keyboard.tapped(0.3f, 0.25f));
+        keyboard.onFocus(9);
+        assertEquals("the place went with the field", 0, keyboard.tapped(0.3f, 0.25f));
+    }
+
+    @Test
     public void aKeyboardTheUserClosedStaysClosedForThatFieldOnly() {
         keyboard.onPress(0.5f, 1_000);
         keyboard.onFocus(0);
