@@ -238,7 +238,8 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice candidate = InputDevice.getDevice(id);
             if (candidate != null && !candidate.isVirtual() &&
-                    (candidate.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) {
+                    (candidate.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD &&
+                    outputs.mayTurnTo(candidate)) {
                 select(candidate);
                 return;
             }
@@ -325,7 +326,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
         if ((event.getFlags() & KeyEvent.FLAG_FALLBACK) != 0) {
             return testing || super.dispatchKeyEvent(event);
         }
-        if (usbController == null && (device == null || dev.getId() != device.getId())) {
+        if (usbController == null && (device == null || dev.getId() != device.getId()) && !outputs.holdsPage(dev)) {
             select(dev);
         }
         if (usbController == null) studio.observe(event);
@@ -365,7 +366,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
         InputDevice dev = event.getDevice();
         if ((event.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) != 0 && isController(dev, event.getSource()) &&
                 event.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            if (usbController == null && (device == null || dev.getId() != device.getId())) {
+            if (usbController == null && (device == null || dev.getId() != device.getId()) && !outputs.holdsPage(dev)) {
                 select(dev);
             }
             if (usbController == null) studio.observe(event);

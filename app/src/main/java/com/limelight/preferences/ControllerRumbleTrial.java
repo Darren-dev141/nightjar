@@ -29,9 +29,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * opened or sent. Only a yes is kept ({@link GameSirRumbleChoice}). However a trial ends, its sink sends the stop command
  * and gives the interface back; if Nightjar itself is gone, the controller stops 250 ms after the last command.
  *
- * <p>Every end says something beside the button, and every step writes a line a problem report keeps. A controller that
- * drops off USB in the middle, as some do when their second interface is taken, gets {@link #RETURN_MS} to come back.
- * Main thread only.
+ * <p>Every end but leaving the page says something beside the button, and every step writes a line a problem report
+ * keeps. A controller that drops off USB in the middle, as some do when their second interface is taken, gets
+ * {@link #RETURN_MS} to come back. Main thread only.
  */
 final class ControllerRumbleTrial {
     /** The page the trial runs on. */
@@ -71,6 +71,8 @@ final class ControllerRumbleTrial {
 
     /** Pressed, and Android was asked for USB access. A late answer still counts. */
     private UsbDevice waiting;
+    /** The page has said already that Android's question didn't come. */
+    private boolean unanswered;
     /** Pressed and allowed: from opening it to the answer. */
     private UsbDevice running;
     /** It left USB in the middle, and may come back. */
@@ -83,6 +85,8 @@ final class ControllerRumbleTrial {
     /** How the last trial ended, and for which model. */
     private int note;
     private String noteFor;
+    /** It still holds while the controller is away: that it left, or that it has to be connected again. */
+    private boolean noteOutlastsIt;
 
     ControllerRumbleTrial(Context context, UsbManager usbManager, Handler handler, Executor io, Page page) {
         this.context = context;
@@ -125,11 +129,20 @@ final class ControllerRumbleTrial {
         return note != 0 && key(device).equals(noteFor) ? note : R.string.controller_test_rumble_try_note;
     }
 
-    /** What to say while there is nothing to try: that the controller left during its trial, or 0. */
+    /** What to say while the controller isn't there to try, because it left or was unplugged as told, or 0. */
     int goneNote(InputDevice shown) {
-        boolean about = shown == null
-                || GameSirRumbleChoice.key(shown.getVendorId(), shown.getProductId()).equals(noteFor);
-        return about && note == R.string.controller_test_rumble_try_left ? note : 0;
+        return noteOutlastsIt && (shown == null || key(shown).equals(noteFor)) ? note : 0;
+    }
+
+    /** A try runs, or its controller has a moment to come back: no other controller takes the page meanwhile. */
+    boolean holdsPage(InputDevice other) {
+        UsbDevice about = unanswered ? null : about();
+        return about != null && !key(other).equals(key(about));
+    }
+
+    /** Whether the page may turn to {@code other} by itself while it shows no controller. */
+    boolean mayTurnTo(InputDevice other) {
+        return !holdsPage(other) && (goneNote(null) == 0 || key(other).equals(noteFor));
     }
 
     /** The person pressed the button. While Android's question is out, a second press asks again. */
@@ -143,10 +156,10 @@ final class ControllerRumbleTrial {
     private void begin(UsbDevice device) {
         UsbDevice now = connected(device.getVendorId(), device.getProductId());
         if (now == null) {
-            ended(device, "not on USB any more", R.string.controller_test_rumble_try_left);
+            ended(device, "not on USB any more", R.string.controller_test_rumble_try_left, true);
             return;
         }
-        note = 0;
+        clearNote();
         if (usbManager.hasPermission(now)) {
             log(now, "USB access is there");
             open(now);
@@ -155,7 +168,7 @@ final class ControllerRumbleTrial {
             waiting = now;
             if (!page.requestPermission(now)) {
                 waiting = null;
-                ended(now, "Android took no question", R.string.controller_test_rumble_try_not_asked);
+                ended(now, "Android took no question", R.string.controller_test_rumble_try_not_asked, true);
                 return;
             }
             handler.postDelayed(questionOverdue, QUESTION_MS);
@@ -186,6 +199,8 @@ final class ControllerRumbleTrial {
         UsbDevice device = waiting;
         forgetWaiting();
         log(device, "USB access given");
+        clearNote();
+        page.noteChanged();
         open(device);
     }
 
@@ -197,12 +212,14 @@ final class ControllerRumbleTrial {
         } else if (usbManager.hasPermission(waiting)) {
             resume();
         } else {
-            ended(waiting, "Android showed no question", R.string.controller_test_rumble_try_not_asked);
+            unanswered = true;
+            ended(waiting, "Android showed no question", R.string.controller_test_rumble_try_not_asked, true);
         }
     }
 
     private void forgetWaiting() {
         waiting = gone = null;
+        unanswered = false;
         handler.removeCallbacks(questionOverdue);
         handler.removeCallbacks(look);
     }
@@ -312,13 +329,14 @@ final class ControllerRumbleTrial {
         stop();
         forgetWaiting();
         if (returned) {
-            ended(device, "left USB again", R.string.controller_test_rumble_try_left);
+            // Pressing once more would only end the same way.
+            ended(device, "left USB again", R.string.controller_test_rumble_try_failed, true);
             return;
         }
         gone = device;
         looksLeft = RETURN_MS / LOOK_MS;
         handler.postDelayed(look, LOOK_MS);
-        ended(device, "left USB, waiting for it", R.string.controller_test_rumble_try_left);
+        ended(device, "left USB, waiting for it", R.string.controller_test_rumble_try_left, true);
     }
 
     /** Goes on by itself once a press: a controller that leaves every time would never let the trial end. */
@@ -334,7 +352,7 @@ final class ControllerRumbleTrial {
             handler.postDelayed(look, LOOK_MS);
         } else {
             gone = null;
-            log(device, "did not come back");
+            log(device, page.inFront() ? "did not come back" : "the page was covered, waiting no longer");
         }
     }
 
@@ -386,8 +404,14 @@ final class ControllerRumbleTrial {
 
     void detached(UsbDevice device) {
         UsbDevice about = running != null ? running : waiting;
-        if (about != null && device.getDeviceName() != null
-                && device.getDeviceName().equals(about.getDeviceName())) {
+        if (about == null || device.getDeviceName() == null
+                || !device.getDeviceName().equals(about.getDeviceName())) {
+            return;
+        }
+        if (unanswered) {
+            // Unplugged as the text asks: it stays, and the next press starts again.
+            forgetWaiting();
+        } else {
             left(about);
         }
     }
@@ -398,15 +422,29 @@ final class ControllerRumbleTrial {
     }
 
     private void ended(UsbDevice device, String how, int text) {
+        ended(device, how, text, false);
+    }
+
+    private void ended(UsbDevice device, String how, int text, boolean outlastsIt) {
         log(device, how);
         note = text;
         noteFor = key(device);
+        noteOutlastsIt = outlastsIt;
         page.noteChanged();
+    }
+
+    private void clearNote() {
+        note = 0;
+        noteOutlastsIt = false;
     }
 
     /** A problem report keeps lines that start like this ({@link com.limelight.utils.RedactedLog}). */
     private static void log(UsbDevice device, String step) {
         LimeLog.info("Controller rumble: trying " + key(device) + ": " + step);
+    }
+
+    private static String key(InputDevice device) {
+        return GameSirRumbleChoice.key(device.getVendorId(), device.getProductId());
     }
 
     private static String key(UsbDevice device) {

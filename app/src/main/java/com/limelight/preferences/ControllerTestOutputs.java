@@ -565,7 +565,19 @@ final class ControllerTestOutputs {
         return intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
     }
 
+    /** See {@link ControllerRumbleTrial#holdsPage}. */
+    boolean holdsPage(InputDevice other) {
+        return trial.holdsPage(other);
+    }
+
+    /** See {@link ControllerRumbleTrial#mayTurnTo}. */
+    boolean mayTurnTo(InputDevice other) {
+        return trial.mayTurnTo(other);
+    }
+
     void selectUsbController(AbstractController controller) {
+        // Also a press Android is still asking about: its answer must not make the other controller vibrate.
+        trial.reset();
         short caps = controller.getCapabilities();
         hasTouchpad = (caps & MoonBridge.LI_CCAP_TOUCHPAD) != 0;
         hasMotion = (caps & (MoonBridge.LI_CCAP_ACCEL | MoonBridge.LI_CCAP_GYRO)) != 0;
@@ -667,6 +679,7 @@ final class ControllerTestOutputs {
     void buildActions() {
         InputDevice device = deviceSupplier.get();
         AbstractController usbController = usbSupplier.get();
+        boolean focused = rumbleActions.hasFocus() || rumbleNote.isFocused();
         rumbleActions.removeAllViews();
         lightActions.removeAllViews();
         showingCompanionRumbleActions = false;
@@ -745,6 +758,22 @@ final class ControllerTestOutputs {
         setNote(lightsNote, lightActions.getChildCount() > 0 ? null : !anyController ?
                 context.getString(R.string.controller_test_waiting_short) : lightsApi ?
                 context.getString(R.string.controller_test_not_available) : context.getString(R.string.controller_test_needs_android_12));
+        if (focused || rumbleNote.isFocusable()) keepFocus(focused);
+    }
+
+    /**
+     * The buttons that had the focus were built anew. While their controller is away the text beside them holds it, and it
+     * goes back to them afterwards. Left alone it would go to the Back arrow, where A leaves the page.
+     */
+    private void keepFocus(boolean focused) {
+        boolean onNote = focused && rumbleActions.getChildCount() == 0;
+        if (onNote) {
+            rumbleNote.setFocusable(true);
+            rumbleNote.requestFocus();
+        } else {
+            if (focused) rumbleActions.requestFocus();
+            rumbleNote.setFocusable(false);
+        }
     }
 
     @RequiresApi(31)

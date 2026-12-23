@@ -12,6 +12,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
@@ -22,21 +23,26 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.hardware.input.InputManager;
 import android.hardware.usb.UsbConstants;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
 import android.os.Looper;
+import android.util.SparseArray;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.limelight.LimeLog;
 import com.limelight.PcViewLifecycleTest;
 import com.limelight.R;
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.binding.input.driver.AbstractController;
 import com.limelight.binding.input.haptics.GameSirHidRumbleSinkTest.FakeUsbConnectionShadow;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.StreamConfiguration;
@@ -112,6 +118,7 @@ public class GameSirRumbleTrialTest {
     @After
     public void tearDown() {
         if (screen != null) screen.destroy();
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
         RumbleUsbPermission.resetForTests();
         FakeUsbConnectionShadow.reset();
     }
@@ -435,9 +442,103 @@ public class GameSirRumbleTrialTest {
         plugIn(pad("/dev/bus/usb/001/010", 0x3537, WUJI), true);
         idleFor(5000);
         assertTrue(FakeUsbConnectionShadow.bulkOutputs.isEmpty());
-        assertNote(R.string.controller_test_rumble_try_left);
+        assertNote(R.string.controller_test_rumble_try_failed);
         assertNull(ShadowDialog.getLatestDialog());
         assertLogged("left USB, waiting for it", "back on USB", "motors on for 500 ms", "left USB again");
+    }
+
+    // A handheld's own pad is always there, and first in Android's list.
+    @Test
+    public void aSecondControllerDoesNotTakeThePageFromATry() throws Exception {
+        InputDevice own = list(3, 0x2020, 0x0111);
+        UsbDevice first = plugIn(pad(0x3537, WUJI), true);
+        open(0x3537, WUJI);
+        press(R.string.controller_test_rumble_try);
+        await(() -> !FakeUsbConnectionShadow.bulkOutputs.isEmpty());
+        pull(first);
+        listed("onInputDeviceRemoved", 7);
+        assertNote(R.string.controller_test_rumble_try_left);
+        pressOn(own);
+        assertNote(R.string.controller_test_rumble_try_left);
+        assertEquals("a screen reader says it", View.ACCESSIBILITY_LIVE_REGION_POLITE,
+                screen.get().findViewById(R.id.controller_test_rumble_note).getAccessibilityLiveRegion());
+        await(() -> FakeUsbConnectionShadow.closes.get() == 1);
+
+        FakeUsbConnectionShadow.bulkOutputs.clear();
+        UsbDevice second = plugIn(pad("/dev/bus/usb/001/009", 0x3537, WUJI), true);
+        usbEvent(UsbManager.ACTION_USB_DEVICE_ATTACHED, second);
+        list(8, 0x3537, WUJI);
+        listed("onInputDeviceAdded", 8);
+        idleFor(700);
+        await(() -> !FakeUsbConnectionShadow.bulkOutputs.isEmpty());
+        assertArrayEquals(WEAK, FakeUsbConnectionShadow.bulkOutputs.get(0));
+
+        pull(second);
+        ReflectionHelpers.<SparseArray<InputDevice>>getField(app.getSystemService(Context.INPUT_SERVICE), "mInputDevices").remove(8);
+        listed("onInputDeviceRemoved", 8);
+        assertNote(R.string.controller_test_rumble_try_failed);
+        // The try is over: the other controller is a button press away.
+        pressOn(own);
+        assertNote(R.string.controller_test_not_available);
+    }
+
+    @Test
+    public void aControllerThatComesBackWithoutAccessIsAskedAboutAgain() throws Exception {
+        UsbDevice first = plugIn(pad(0x3537, WUJI), true);
+        open(0x3537, WUJI);
+        press(R.string.controller_test_rumble_try);
+        await(() -> !FakeUsbConnectionShadow.bulkOutputs.isEmpty());
+        pull(first);
+        await(() -> FakeUsbConnectionShadow.closes.get() == 1);
+        FakeUsbConnectionShadow.bulkOutputs.clear();
+        UsbDevice second = plugIn(pad("/dev/bus/usb/001/009", 0x3537, WUJI), false);
+        usbEvent(UsbManager.ACTION_USB_DEVICE_ATTACHED, second);
+        show(0x3537, WUJI);
+        idleFor(700);
+        assertEquals(Collections.singletonList("/dev/bus/usb/001/009"), RumbleUsbPermissionTest.AskedUsb.asked);
+        assertNote(R.string.controller_test_rumble_try_note);
+        assertTrue(FakeUsbConnectionShadow.bulkOutputs.isEmpty());
+        plugIn(second, true);
+        usbEvent("com.limelight.CONTROLLER_TEST_RUMBLE_USB_PERMISSION", second);
+        await(() -> !FakeUsbConnectionShadow.bulkOutputs.isEmpty());
+        assertArrayEquals(WEAK, FakeUsbConnectionShadow.bulkOutputs.get(0));
+        assertLogged("left USB, waiting for it", "back on USB", "asking Android for USB access", "USB access given",
+                "motors on for 500 ms");
+    }
+
+    @Test
+    public void aCoveredPageWaitsNoLongerAndTheLogSaysThat() throws Exception {
+        UsbDevice wuji = plugIn(pad(0x3537, WUJI), true);
+        open(0x3537, WUJI);
+        press(R.string.controller_test_rumble_try);
+        await(() -> !FakeUsbConnectionShadow.bulkOutputs.isEmpty());
+        pull(wuji);
+        screen.pause();
+        plugIn(wuji, true);
+        idleFor(4000);
+        assertLogged("left USB, waiting for it", "the page was covered, waiting no longer");
+    }
+
+    // Left to itself the focus lands on the Back arrow, where a pad's A leaves the page.
+    @Test
+    public void theFocusWaitsBesideTheButtonAndGoesBackToIt() throws Exception {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
+        UsbDevice first = plugIn(pad(0x3537, WUJI), true);
+        open(0x3537, WUJI);
+        screen.visible().windowFocusChanged(true);
+        idleFor(0);
+        assertTrue(chip(R.string.controller_test_rumble_try).requestFocus());
+        press(R.string.controller_test_rumble_try);
+        await(() -> !FakeUsbConnectionShadow.bulkOutputs.isEmpty());
+        pull(first);
+        listed("onInputDeviceRemoved", 7);
+        assertNull(chip(R.string.controller_test_rumble_try));
+        assertEquals(R.id.controller_test_rumble_note, focused().getId());
+
+        plugIn(pad("/dev/bus/usb/001/009", 0x3537, WUJI), true);
+        show(0x3537, WUJI);
+        assertSame(chip(R.string.controller_test_rumble_try), focused());
+        assertFalse(screen.get().findViewById(R.id.controller_test_rumble_note).isFocusable());
     }
 
     @Test
@@ -476,6 +577,65 @@ public class GameSirRumbleTrialTest {
         assertArrayEquals(WEAK, FakeUsbConnectionShadow.bulkOutputs.get(0));
         assertLogged("asking Android for USB access", "Android showed no question", "asking Android for USB access",
                 "USB access given", "motors on for 500 ms");
+    }
+
+    // The text asks for exactly this, so nothing says the controller "disconnected", and nothing starts by itself.
+    @Test
+    public void connectingItAgainAfterAQuestionThatNeverCameWaitsForThePress() throws Exception {
+        UsbDevice first = plugIn(pad(0x3537, WUJI), false);
+        open(0x3537, WUJI);
+        screen.visible().windowFocusChanged(true);
+        press(R.string.controller_test_rumble_try);
+        idleFor(2100);
+        assertNote(R.string.controller_test_rumble_try_not_asked);
+        pull(first);
+        assertNote(R.string.controller_test_rumble_try_not_asked);
+        listed("onInputDeviceRemoved", 7);
+        assertNote(R.string.controller_test_rumble_try_not_asked);
+
+        UsbDevice second = plugIn(pad("/dev/bus/usb/001/009", 0x3537, WUJI), false);
+        usbEvent(UsbManager.ACTION_USB_DEVICE_ATTACHED, second);
+        show(0x3537, WUJI);
+        idleFor(4000);
+        assertEquals("only the press asks", 1, RumbleUsbPermissionTest.AskedUsb.asked.size());
+        assertNote(R.string.controller_test_rumble_try_not_asked);
+        press(R.string.controller_test_rumble_try);
+        assertEquals("/dev/bus/usb/001/009", RumbleUsbPermissionTest.AskedUsb.asked.get(1));
+    }
+
+    @Test
+    public void aLateYesStillCountsAndTakesTheTextAway() throws Exception {
+        UsbDevice wuji = plugIn(pad(0x3537, WUJI), false);
+        open(0x3537, WUJI);
+        screen.visible().windowFocusChanged(true);
+        press(R.string.controller_test_rumble_try);
+        idleFor(2100);
+        assertNote(R.string.controller_test_rumble_try_not_asked);
+        plugIn(wuji, true);
+        usbEvent("com.limelight.CONTROLLER_TEST_RUMBLE_USB_PERMISSION", wuji);
+        await(() -> !FakeUsbConnectionShadow.bulkOutputs.isEmpty());
+        assertNote(R.string.controller_test_rumble_try_note);
+    }
+
+    @Test
+    public void aControllerOfNightjarsUsbDriverEndsAPressAndroidIsStillAskingAbout() throws Exception {
+        UsbDevice wuji = plugIn(pad(0x3537, WUJI), false);
+        open(0x3537, WUJI);
+        press(R.string.controller_test_rumble_try);
+        screen.pause();
+        ReflectionHelpers.callInstanceMethod(screen.get(), "activateUsbController", from(AbstractController.class,
+                new AbstractController(1, null, 0x045e, 0x02ea) {
+                    @Override public boolean start() { return true; }
+                    @Override public void stop() {}
+                    @Override public void rumble(short low, short high) {}
+                    @Override public void rumbleTriggers(short left, short right) {}
+                }));
+        plugIn(wuji, true);
+        usbEvent("com.limelight.CONTROLLER_TEST_RUMBLE_USB_PERMISSION", wuji);
+        screen.resume();
+        idleFor(1000);
+        String report = LimeLog.getRedactedLog();
+        assertFalse(report.substring(report.indexOf(logStart)).contains("USB access given"));
     }
 
     // The question can go away without an answer reaching the page.
@@ -538,13 +698,43 @@ public class GameSirRumbleTrialTest {
 
     /** The controller as Android's own input device without a vibrator. */
     private void show(int vendorId, int productId) {
+        ReflectionHelpers.callInstanceMethod(screen.get(), "select", from(InputDevice.class, input(7, vendorId, productId)));
+        idleFor(0);
+    }
+
+    private static InputDevice input(int id, int vendorId, int productId) {
         InputDevice input = ShadowInputDevice.makeInputDeviceNamed("Legion Gaming Controller G9Wuji");
-        ReflectionHelpers.setField(input, "mId", 7);
+        ReflectionHelpers.setField(input, "mId", id);
         ReflectionHelpers.setField(input, "mVendorId", vendorId);
         ReflectionHelpers.setField(input, "mProductId", productId);
+        ReflectionHelpers.setField(input, "mSources", InputDevice.SOURCE_GAMEPAD);
         ReflectionHelpers.setField(input, "mMotionRanges", new ArrayList<InputDevice.MotionRange>());
-        ReflectionHelpers.callInstanceMethod(screen.get(), "select", from(InputDevice.class, input));
+        return input;
+    }
+
+    /** Puts a controller on Android's own list, where the page looks for one to show. */
+    private InputDevice list(int id, int vendorId, int productId) {
+        InputDevice input = input(id, vendorId, productId);
+        shadowOf((InputManager) app.getSystemService(Context.INPUT_SERVICE)).addInputDevice(input);
+        return input;
+    }
+
+    /** Android tells the page about a change of that list. */
+    private void listed(String event, int id) {
+        ReflectionHelpers.callInstanceMethod(screen.get(), event, from(int.class, id));
         idleFor(0);
+    }
+
+    private void pressOn(InputDevice pad) {
+        KeyEvent event = new KeyEvent(1000, 1000, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_X, 0, 0, pad.getId(), 0, 0,
+                InputDevice.SOURCE_GAMEPAD);
+        shadowOf(event).setDevice(pad);
+        screen.get().dispatchKeyEvent(event);
+        idleFor(0);
+    }
+
+    private View focused() {
+        return screen.get().getWindow().getDecorView().findFocus();
     }
 
     private void usbEvent(String action, UsbDevice device) {
