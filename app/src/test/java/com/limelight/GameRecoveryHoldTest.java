@@ -9,6 +9,8 @@ import android.media.MediaCodecInfo.CodecProfileLevel;
 import android.media.MediaFormat;
 import android.os.SystemClock;
 import android.view.Display;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.PixelCopy;
 import android.view.View;
 
@@ -290,6 +292,87 @@ public class GameRecoveryHoldTest {
             assertEquals(View.GONE, game.requestedNotificationOverlayVisibility);
         } finally {
             cleanupRecovery(game);
+        }
+    }
+
+    private static void press(Game game, int action, int key, int source, int flags) {
+        game.dispatchKeyEvent(new KeyEvent(0, 0, action, key, 0, 0, 1, 0, flags, source));
+    }
+
+    /** The picture looks like the stream, where Back opens the menu: it must not close the stream here either. */
+    @Test public void backAndTheMenuShowTheReconnectScreenAndTheReconnectGoesOn() {
+        java.util.Map<String, Consumer<Game>> ways = new java.util.LinkedHashMap<>();
+        ways.put("Back", Game::onBackPressed);
+        ways.put("the menu button on the screen", Game::showStreamMenu);
+        ways.put("a USB controller's menu button", Game::showStreamMenuFromController);
+        ways.put("a remote's Back", game -> {
+            press(game, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_DPAD, 0);
+            assertHolds("a remote's Back goes down", game);
+            press(game, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_DPAD, 0);
+        });
+        for (int key : new int[] {KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_BUTTON_MODE,
+                KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START}) {
+            String name = "a controller's " + KeyEvent.keyCodeToString(key);
+            ways.put(name, game -> {
+                press(game, KeyEvent.ACTION_DOWN, key, InputDevice.SOURCE_GAMEPAD, 0);
+                assertHolds(name + " goes down: its release must not reach the reconnect screen", game);
+                press(game, KeyEvent.ACTION_UP, key, InputDevice.SOURCE_GAMEPAD, 0);
+            });
+        }
+        for (java.util.Map.Entry<String, Consumer<Game>> way : ways.entrySet()) {
+            Game game = streamOfASilentPc();
+            showPicture(game, PixelCopy.SUCCESS);
+            try {
+                assertTrue(game.streamRecovery.tryAutomaticRecovery());
+                ShadowLooper.idleMainLooper();
+                assertHolds(way.getKey(), game);
+                way.getValue().accept(game);
+                assertReconnectScreen(way.getKey(), game);
+                assertFalse(way.getKey(), game.isFinishing());
+                assertTrue(way.getKey(), game.recoveryHandoffInProgress);
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    /** What was meant for the game, or began before the drop, changes nothing; nor does a press Android takes back. */
+    @Test public void pressesMeantForTheGameLeaveThePicture() {
+        Game game = streamOfASilentPc();
+        showPicture(game, PixelCopy.SUCCESS);
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            ShadowLooper.idleMainLooper();
+            press(game, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_START, InputDevice.SOURCE_GAMEPAD, 0);
+            assertHolds("the release of a press from before", game);
+            for (int key : new int[] {KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B}) {
+                press(game, KeyEvent.ACTION_DOWN, key, InputDevice.SOURCE_GAMEPAD, 0);
+                press(game, KeyEvent.ACTION_UP, key, InputDevice.SOURCE_GAMEPAD, 0);
+                assertHolds(KeyEvent.keyCodeToString(key), game);
+            }
+            press(game, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_GAMEPAD, 0);
+            press(game, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_GAMEPAD, KeyEvent.FLAG_CANCELED);
+            assertHolds("a cancelled press", game);
+            assertFalse(game.isFinishing());
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** Once the stream is back, Back is the stream's again, held picture or not. */
+    @Test public void aStreamThatIsBackKeepsItsOwnBack() throws Exception {
+        Game first = establishedGame();
+        showPicture(first, PixelCopy.SUCCESS);
+        Game second = establishedGame();
+        try {
+            nextScreen(second, dropped(first));
+            second.connected = true;
+            assertFalse(second.streamRecovery.endHoldEarly());
+            assertHolds("until its first picture", second);
+        } finally {
+            second.connected = false;
+            cleanupRecovery(second);
+            cleanupRecovery(first);
         }
     }
 

@@ -667,6 +667,17 @@ final class GameRecovery {
         if (game.spinner != null) game.spinner.followsLostStream();
     }
 
+    /**
+     * Back or the menu while a held picture stands where the stream was: the reconnect screen with its Cancel, now
+     * rather than after {@link RecoveryHold#HOLD_MS}. The reconnect goes on. False without a hold, and once the stream
+     * is back, where both do what they always do.
+     */
+    boolean endHoldEarly() {
+        if (hold == null || game.connected) return false;
+        holdExpired();
+        return true;
+    }
+
     /** Ends the hold: the held picture and its banner go. */
     void endHold() {
         if (hold == null) return;

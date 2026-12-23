@@ -262,6 +262,7 @@ final class GameMenuActions {
     };
 
     void showStreamMenu(boolean byController) {
+        if (game.streamRecovery.endHoldEarly()) return;
         if (!game.foreground || !game.connected || game.streamMenu != null) {
             return;
         }

@@ -937,12 +937,14 @@ final class GameLifecycle {
     }
 
     /**
-     * Back: leaves the layout editor (confirming when edits are unsaved), per-game touch controls
+     * Back: shows the reconnect screen in place of a held last picture, leaves the layout editor (confirming when edits are unsaved), per-game touch controls
      * move mode, Desktop Controls, the PC keyboard or the system keyboard, else opens the menu,
      * focused when a controller or remote sent it. Returns true if consumed.
      */
     boolean onBack(boolean byController) {
-        if (game.modernController != null && game.modernController.isEditing()) {
+        if (game.streamRecovery.endHoldEarly()) {
+            return true;
+        } else if (game.modernController != null && game.modernController.isEditing()) {
             game.modernController.requestCancelEditing();
         } else if (game.gameTouchControls != null && game.gameTouchControls.isEditing()) {
             game.gameTouchControls.finishEditing(true);

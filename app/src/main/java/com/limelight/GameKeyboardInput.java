@@ -357,6 +357,29 @@ final class GameKeyboardInput {
         return true;
     }
 
+    // The key that went down while a held last picture stood where the stream was; 0 without one.
+    private int heldPictureKey;
+
+    /**
+     * Over a held last picture there is no stream menu to open, and the stream's controller input has stopped: Back and
+     * a controller's menu buttons show the reconnect screen. On release, which would otherwise reach that screen and
+     * close the stream, and only of a press that began over the picture. Every other button was meant for the game.
+     */
+    private boolean handleHeldPictureKey(KeyEvent event) {
+        int key = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (key != KeyEvent.KEYCODE_BACK && key != KeyEvent.KEYCODE_MENU && key != KeyEvent.KEYCODE_BUTTON_MODE
+                    && key != KeyEvent.KEYCODE_BUTTON_SELECT && key != KeyEvent.KEYCODE_BUTTON_START) return false;
+            if (game.connected || !game.streamRecovery.holdsPicture()) return false;
+            if (event.getRepeatCount() == 0) heldPictureKey = key;
+            return true;
+        }
+        if (heldPictureKey == 0 || heldPictureKey != key) return false;
+        heldPictureKey = 0;
+        if (!event.isCanceled()) game.streamRecovery.endHoldEarly();
+        return true;
+    }
+
     private boolean handlePhysicalBackMenuKey(KeyEvent event) {
         if (!game.connected || game.prefConfig == null || !game.prefConfig.backOpensMenu || event.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
         // A handheld's dedicated Back can share its gamepad device. Reserve that physical key
@@ -697,6 +720,7 @@ final class GameKeyboardInput {
             return true;
         }
 
+        if (handleHeldPictureKey(event)) return true;
         if (handlePhysicalBackMenuKey(event)) return true;
         // Back as Guide for a handheld's Back that is not on its gamepad device
         if (game.connected && game.controllerHandler != null && game.controllerHandler.handleHandheldBackAsGuide(event)) return true;
@@ -797,6 +821,7 @@ final class GameKeyboardInput {
             return true;
         }
 
+        if (handleHeldPictureKey(event)) return true;
         if (handlePhysicalBackMenuKey(event)) return true;
         // Back as Guide for a handheld's Back that is not on its gamepad device
         if (game.connected && game.controllerHandler != null && game.controllerHandler.handleHandheldBackAsGuide(event)) return true;

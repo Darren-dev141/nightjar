@@ -514,8 +514,7 @@ public class GameRecoveryLifecycleTest {
         showPicture(game, android.view.PixelCopy.SUCCESS);
         try {
             assertTrue(game.streamRecovery.tryAutomaticRecovery());
-            org.robolectric.shadows.ShadowLooper.idleMainLooper();
-            assertTrue(game.streamView.holdsPicture());
+            assertTrue(game.streamRecovery.holdsPicture());
             assertNull(ReflectionHelpers.getField(game, "spinner"));
             for (int key : new int[] {android.view.KeyEvent.KEYCODE_BUTTON_B, android.view.KeyEvent.KEYCODE_BACK}) {
                 for (int action : new int[] {android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
@@ -523,7 +522,6 @@ public class GameRecoveryLifecycleTest {
                             0, 0, 1, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD));
                 }
             }
-            org.robolectric.shadows.ShadowLooper.idleMainLooper();
             assertFalse(game.isFinishing());
             // The first attempt comes at once, in a stream of its own: the presses must not have called it off.
             assertNotNull(awaitRecoveryLaunch(game, 1));
