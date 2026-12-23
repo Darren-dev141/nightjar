@@ -13,9 +13,11 @@ import com.limelight.R;
  * before the destinations have to scroll.
  */
 public final class ShellTopBar extends ViewGroup {
+    /** How far under the bar's middle its controls stand. */
+    private final int shift;
     private static final int MAX_WIDTH = 1760, PICKER_LEAST = 120;
     private final PageMetrics metrics;
-    private final int markGap, brandEnd, endGap, shift;
+    private final int markGap, brandEnd, endGap;
     private View mark, name, tabs, search, picker;
 
     public ShellTopBar(Context context, AttributeSet attrs) {
