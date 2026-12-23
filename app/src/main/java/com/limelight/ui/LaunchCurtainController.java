@@ -23,6 +23,7 @@ import com.limelight.nvstream.jni.CurtainBridge;
 import com.limelight.nvstream.jni.Json;
 
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class LaunchCurtainController {
     /** The engine's curtain: {@link #NATIVE} in the app, a fake in tests. Each answer is the state JSON, or null without a curtain. */
@@ -75,6 +76,16 @@ public final class LaunchCurtainController {
         handler.removeCallbacks(watchdog);
         screen = connecting;
         apply(engine.state());
+    }
+
+    /**
+     * As {@link #hold(ConnectingScreen)} where no connecting screen is up, as under the last picture a reconnect holds:
+     * {@code connecting} makes one only for a curtain that is down.
+     */
+    public void hold(Supplier<ConnectingScreen> connecting) {
+        State state = State.parse(engine.state());
+        if (state != null && state.down) hold(connecting.get());
+        else say(state);
     }
 
     /** The engine's curtain changed; from any thread. */
@@ -143,6 +154,11 @@ public final class LaunchCurtainController {
         screen = null;
         held.setOnMenuListener(null);
         release.accept(held);
+        say(state);
+    }
+
+    /** What the player should know of a curtain that lifted, as why the game did not start. */
+    private void say(State state) {
         CharSequence words = state == null ? null : noticeText(state);
         if (words != null) notice.accept(words);
     }

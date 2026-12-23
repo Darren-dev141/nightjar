@@ -650,6 +650,13 @@ final class GameConnection {
                 game.spinner.setDetail(null);
                 game.spinner.setOnMenuListener(game::showStreamMenuFromController);
                 launchCurtain.hold(game.spinner);
+            } else {
+                // A reconnect under its last picture has no connecting screen: the curtain takes the picture's place.
+                launchCurtain.hold(() -> {
+                    game.spinner = showConnecting(game.getString(R.string.launch_curtain_starting));
+                    if (game.spinner != null) game.spinner.setOnMenuListener(game::showStreamMenuFromController);
+                    return game.spinner;
+                });
             }
             game.videoOutput.startDecoderWarmup();
             game.videoOutput.updatePlaybackState();

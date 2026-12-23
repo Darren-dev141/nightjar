@@ -287,6 +287,33 @@ public class LaunchCurtainControllerTest {
         assertEquals(0, hostDismissals.get());
     }
 
+    /** A reconnect under its last picture has no connecting screen: it gets one for a curtain that is down, and only then. */
+    @Test
+    public void withoutAConnectingScreenOnlyACurtainThatIsDownMakesOne() {
+        AtomicInteger made = new AtomicInteger();
+        java.util.function.Supplier<ConnectingScreen> connecting = () -> {
+            made.incrementAndGet();
+            return screen;
+        };
+        curtain.hold(connecting);
+        engine.state = lifted("ready", null, null);
+        curtain.hold(connecting);
+        assertEquals("no curtain, and one that lifted", 0, made.get());
+        assertFalse(curtain.isDown());
+        assertEquals(List.of(), notices);
+
+        engine.state = lifted("failed", "failed", "The game closed right after it started.");
+        curtain.hold(connecting);
+        assertEquals(0, made.get());
+        assertEquals(List.of(string(R.string.launch_curtain_failed) + " The game closed right after it started."), notices);
+
+        engine.state = down("opening", null, true, false, 10_000);
+        curtain.hold(connecting);
+        assertEquals(1, made.get());
+        assertTrue(curtain.isDown());
+        assertEquals(string(R.string.launch_curtain_opening), text(R.id.conn_word));
+    }
+
     @Test
     public void aFailedStartSaysSoWithTheHostsReason() {
         engine.state = down("starting", null, true, false, 10_000);

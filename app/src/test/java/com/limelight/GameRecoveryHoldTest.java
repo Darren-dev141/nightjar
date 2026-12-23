@@ -19,6 +19,7 @@ import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.nvstream.http.LaunchConfirmation;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarJni;
+import com.limelight.ui.LaunchCurtainController;
 import com.limelight.ui.StreamPresentation;
 import com.limelight.ui.StreamView;
 
@@ -436,6 +437,50 @@ public class GameRecoveryHoldTest {
         } finally {
             cleanupRecovery(second);
             cleanupRecovery(first);
+        }
+    }
+
+    private static LaunchCurtainController.Engine curtain(String state) {
+        return new LaunchCurtainController.Engine() {
+            @Override public String state() { return state; }
+            @Override public String tick() { return state; }
+            @Override public String dismiss() { return state; }
+            @Override public void end() { }
+        };
+    }
+
+    /** The PC starts the game again for this reconnect: its launch curtain goes over the stream, not under the picture. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void theLaunchCurtainTakesThePicturesPlace() throws Exception {
+        for (boolean down : new boolean[] {true, false}) {
+            Game first = establishedGame();
+            showPicture(first, PixelCopy.SUCCESS);
+            Game second = establishedGame();
+            ReflectionHelpers.setField(second.streamConnection.launchCurtain, "engine",
+                    curtain("{\"down\":" + down + ",\"stage\":\"opening\",\"due_ms\":10000}"));
+            try {
+                nextScreen(second, dropped(first));
+                assertHolds("connecting", second);
+                try {
+                    second.streamConnection.connectionStarted();
+                } catch (NullPointerException later) {
+                    // Past the curtain the start goes on to parts of a stream screen this one has none of.
+                }
+                assertTrue(second.connected);
+                assertEquals(down, second.streamConnection.launchCurtain.isDown());
+                if (down) {
+                    assertReconnectScreen("the game starts", second);
+                    assertEquals(second.getString(R.string.launch_curtain_opening), second.spinner.dialog()
+                            .<android.widget.TextView>findViewById(R.id.conn_word).getText().toString());
+                } else {
+                    assertHolds("no curtain", second);
+                }
+            } finally {
+                second.connected = false;
+                cleanupRecovery(second);
+                cleanupRecovery(first);
+            }
         }
     }
 
