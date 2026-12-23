@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
+import android.view.KeyEvent;
 import android.widget.Button;
 
 import androidx.appcompat.app.AlertDialog;
@@ -22,13 +23,13 @@ import java.util.Set;
 final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
     /** A stream that has just started gets a moment first. */
     private static final long FIRST_MS = 3000, AGAIN_MS = 2000;
-    /** A button pressed for the game is no answer: the choices wait until the question can have been read. */
+    /** What is pressed for the game is no answer: the question takes none until it can have been read. */
     private static final long READ_MS = 1500;
 
     private final Game game;
     private final ArrayDeque<UsbDevice> waiting = new ArrayDeque<>();
-    /** Closed without a choice: that is no answer, but it is enough for this stream. */
-    private final Set<Long> closed = new HashSet<>();
+    /** Shown in this stream. One that something else took off the screen comes again with the next stream only. */
+    private final Set<Long> shown = new HashSet<>();
     private final Runnable next = this::askNext;
 
     GameXboxRumbleQuestion(Game game) {
@@ -41,7 +42,7 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
     }
 
     @Override public void ask(UsbDevice device) {
-        if (closed.contains(model(device))) return;
+        if (shown.contains(model(device))) return;
         for (UsbDevice other : waiting) if (model(other) == model(device)) return;
         waiting.add(device);
         askIn(FIRST_MS);
@@ -50,7 +51,7 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
     void stop() {
         game.bitrateHandler.removeCallbacks(next);
         waiting.clear();
-        closed.clear();
+        shown.clear();
     }
 
     private static long model(UsbDevice device) {
@@ -75,17 +76,23 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
             askIn(0);
             return;
         }
-        closed.add(model(device));
+        shown.add(model(device));
+        NewPresses presses = new NewPresses();
         AlertDialog question = new NavigationDialogBuilder(game)
+                .startOnCancel()
                 .setTitle(R.string.wired_xbox_rumble_title)
                 .setMessage(R.string.wired_xbox_rumble_question)
+                .setCancelable(false)
+                .setOnKeyListener(presses)
+                // B and Back once it can be read: an answer as well, so it is asked only once.
+                .setOnCancelListener(dialog -> WiredXboxRumble.remember(game, device, false))
                 .setNegativeButton(R.string.wired_xbox_rumble_no,
                         (dialog, which) -> WiredXboxRumble.remember(game, device, false))
                 .setPositiveButton(R.string.wired_xbox_rumble_yes, (dialog, which) -> {
                     WiredXboxRumble.remember(game, device, true);
                     // Once the stream is in front again: Android's own question about USB access may follow.
                     game.streamMenuAction = () -> {
-                        if (game.usbDriverBinder != null) game.usbDriverBinder.rumbleAnswered(device);
+                        if (game.usbDriverBinder != null) game.usbDriverBinder.rumbleAnswered();
                     };
                 }).create();
         Button yes = question.getButton(DialogInterface.BUTTON_POSITIVE), no = question.getButton(DialogInterface.BUTTON_NEGATIVE);
@@ -93,10 +100,24 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
         no.setEnabled(false);
         game.menuActions.showStreamDialog(question, () -> askIn(AGAIN_MS));
         game.bitrateHandler.postDelayed(() -> {
+            presses.count = true;
+            question.setCancelable(true);
             no.setEnabled(true);
+            no.requestFocus();
             yes.setEnabled(true);
-            yes.requestFocus();
         }, READ_MS);
+    }
+
+    /** Leaves the question only the buttons that go down once they count: none that is still held for the game. */
+    private static final class NewPresses implements DialogInterface.OnKeyListener {
+        private final Set<Integer> down = new HashSet<>();
+        boolean count;
+
+        @Override public boolean onKey(DialogInterface dialog, int key, KeyEvent event) {
+            if (event.getAction() == KeyEvent.ACTION_UP) return !down.remove(key);
+            if (count && event.getRepeatCount() == 0) down.add(key);
+            return !down.contains(key);
+        }
     }
 
     private boolean attached(UsbDevice device) {

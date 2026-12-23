@@ -300,6 +300,11 @@ public final class UsbPads {
             controlThreads.clear();
         }
 
+        /** Reports without news. A pad that sends none at all counts as failed at its first read, and its driver stops. */
+        public static void sendIdleReports() {
+            inputReport = new byte[64];
+        }
+
         public static void failClaims() {
             claimSucceeds = false;
         }

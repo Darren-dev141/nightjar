@@ -10,7 +10,9 @@ import android.widget.Toast;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.ui.StreamMessages;
+import com.limelight.binding.input.driver.AbstractXboxController;
 import com.limelight.binding.input.driver.DualSenseController;
+import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarInputJni;
 
@@ -737,19 +739,23 @@ final class ControllerSlotRouter {
         do {
             int attachedDualSenses = handler.prefConfig.usbDualSenseHaptics ? countAttachedDualSenses() : 0;
             int attachedSc26 = countAttachedSteamControllers();
+            int attachedXbox = countXboxPadsOfTheUsbDriver();
             synchronized (handler) {
                 if (handler.stopped || !handler.conn.canSendControllerInput()) return "";
                 int handedOverDualSense = 0;
                 int handedOverSc26 = 0;
+                int handedOverXbox = 0;
                 for (ControllerHandler.UsbDeviceContext context : handler.usbDeviceContexts.values()) {
                     if (ControllerDeviceClassifier.isDualSense(context.vendorId, context.productId)) handedOverDualSense++;
                     if (com.limelight.binding.input.driver.SteamController2026Driver.isSc26Device(
                             context.vendorId, context.productId)
                             && !com.limelight.binding.input.driver.SteamController2026Driver.isPuckDevice(
                                     context.vendorId, context.productId)) handedOverSc26++;
+                    if (context.device instanceof AbstractXboxController) handedOverXbox++;
                 }
-                // Wait only while an attached, permitted DualSense or SC26 has not handed over yet.
-                if (handedOverDualSense >= attachedDualSenses && handedOverSc26 >= attachedSc26) break;
+                // Wait only while an attached, permitted DualSense, SC26 or wired Xbox pad has not handed over yet.
+                if (handedOverDualSense >= attachedDualSenses && handedOverSc26 >= attachedSc26
+                        && handedOverXbox >= attachedXbox) break;
             }
             try { Thread.sleep(50); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); return ""; }
@@ -867,6 +873,22 @@ final class ControllerSlotRouter {
             // A pad still at the USB permission prompt, or whose driver failed, cannot arrive in time.
             if (DualSenseController.canClaimDevice(device) && usbManager.hasPermission(device) &&
                     !handler.failedUsbDevices.contains(device.getDeviceId())) count++;
+        }
+        return count;
+    }
+
+    /**
+     * The wired Xbox pads the stream's USB driver runs, for their vibration or by "Always use the USB driver". Android stops
+     * listing such a pad a second or more before the driver reports it, and a game that starts in between would miss it.
+     */
+    private int countXboxPadsOfTheUsbDriver() {
+        if (!handler.usbDriverBound || !handler.prefConfig.sendControllers) return 0;
+        UsbManager usbManager = (UsbManager) handler.activityContext.getSystemService(Context.USB_SERVICE);
+        if (usbManager == null) return 0;
+        int count = 0;
+        for (UsbDevice device : usbManager.getDeviceList().values()) {
+            if (usbManager.hasPermission(device) && !handler.failedUsbDevices.contains(device.getDeviceId())
+                    && UsbDriverService.takesXboxPad(handler.activityContext, device, handler.prefConfig)) count++;
         }
         return count;
     }

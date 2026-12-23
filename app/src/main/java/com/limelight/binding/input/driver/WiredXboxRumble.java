@@ -12,6 +12,7 @@ import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.os.VibratorManager;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 
 import com.limelight.LimeLog;
 import com.limelight.binding.input.ControllerButtonMap;
@@ -21,14 +22,16 @@ import com.limelight.binding.usb.UsbForwarding;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Predicate;
 
 /**
- * Most Android kernels run wired Xbox controllers without their motors (xpad built without force feedback), so Android
+ * Many Android kernels run wired Xbox controllers without their motors (xpad built without force feedback), so Android
  * reports no vibrator for them. {@link UsbDriverService} can run such a controller itself, as "Always use the USB driver"
  * does, but only during a stream and only after a yes, kept here by model. Everything Android's way has and ours doesn't
- * keeps a controller with Android: paddles, a mapped button we don't read, sound over the same cable.
+ * keeps a controller with Android: paddles, a Share or mapped button we don't read, sound over the same cable.
  */
 public final class WiredXboxRumble {
     static final String PREFS = "WiredXboxRumble";
@@ -125,19 +128,24 @@ public final class WiredXboxRumble {
         return null;
     }
 
-    /** Android lists the controller, and no entry of it has a vibrator. */
-    private static boolean androidCannotVibrate(UsbDevice device) {
-        boolean listed = false;
+    /** Android's own entries for controllers of this model. */
+    static List<InputDevice> listed(UsbDevice device) {
+        List<InputDevice> listed = new ArrayList<>();
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice input = InputDevice.getDevice(id);
-            if (input == null || input.getVendorId() != device.getVendorId()
-                    || input.getProductId() != device.getProductId()) {
-                continue;
+            if (input != null && input.getVendorId() == device.getVendorId()
+                    && input.getProductId() == device.getProductId()) {
+                listed.add(input);
             }
-            if (vibrates(input)) return false;
-            listed = true;
         }
         return listed;
+    }
+
+    /** Android lists the controller, and no entry of it has a vibrator. */
+    private static boolean androidCannotVibrate(UsbDevice device) {
+        List<InputDevice> listed = listed(device);
+        for (InputDevice input : listed) if (vibrates(input)) return false;
+        return !listed.isEmpty();
     }
 
     private static boolean vibrates(InputDevice input) {
@@ -155,13 +163,25 @@ public final class WiredXboxRumble {
                         WaveformBackendRegistry.DeviceIdentity.fromUsbDevice(device)) != null;
     }
 
-    /** Nothing gets lost on our way: no paddles, no mapping only Android's way can follow, no sound device to take over. */
+    /**
+     * Nothing gets lost on our way: no paddles, no Share button only Android can read, no mapping only Android's way can
+     * follow, no sound device to take over.
+     */
     private static boolean keepsButtonsAndSound(Context context, UsbDevice device) {
         for (int i = 0; i < device.getInterfaceCount(); i++) {
             if (device.getInterface(i).getInterfaceClass() == UsbConstants.USB_CLASS_AUDIO) return false;
         }
         return !MoonBridge.guessControllerHasPaddles(device.getVendorId(), device.getProductId())
+                && !losesShare(device)
                 && ControllerButtonMap.load(context, ControllerButtonMap.deviceKey(
                         device.getVendorId(), device.getProductId(), null)).worksOverUsbReports();
+    }
+
+    private static boolean losesShare(UsbDevice device) {
+        if (XboxOneController.shareFromEnd(device.getVendorId(), device.getProductId()) != 0) return false;
+        for (InputDevice input : listed(device)) {
+            if (input.hasKeys(KeyEvent.KEYCODE_MEDIA_RECORD)[0]) return true;
+        }
+        return false;
     }
 }

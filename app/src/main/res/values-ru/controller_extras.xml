@@ -67,12 +67,12 @@
     <string name="controller_test_rumble_try_left">Контроллер отключился, пока Nightjar проверял его вибрацию. Если он не вернётся сам, подключите его снова. Затем ещё раз выберите «Попробовать вибрацию».</string>
     <string name="controller_test_rumble_try_not_asked">Android не показал запрос на доступ к USB, а без него Nightjar не может проверить вибрацию. Подключите контроллер снова и ещё раз выберите «Попробовать вибрацию».</string>
     <string name="wired_xbox_rumble_title">Вибрация этого контроллера</string>
-    <string name="wired_xbox_rumble_question">Android не может включить вибрацию этого контроллера. Включать её через Nightjar во время игры?\n\nВо время трансляции Nightjar будет сам управлять контроллером, а потом вернёт его Android. Android может запросить доступ к USB.</string>
+    <string name="wired_xbox_rumble_question">Android не может включить вибрацию этого контроллера. Возможно, это получится у Nightjar. Попробовать во время игры?\n\nВо время трансляции Nightjar будет сам управлять контроллером, а потом вернёт его Android. Контроллер ненадолго отключится. Android может запросить доступ к USB.</string>
     <string name="wired_xbox_rumble_yes">Доверить Nightjar</string>
     <string name="wired_xbox_rumble_no">Оставить Android</string>
-    <string name="wired_xbox_rumble_denied">Без доступа к USB Nightjar не может включить вибрацию этого контроллера. Он продолжает работать без вибрации.</string>
-    <string name="wired_xbox_rumble_not_returned">Android не взял контроллер обратно. Отключите его и подключите снова. Теперь Nightjar будет оставлять его Android.</string>
+    <string name="wired_xbox_rumble_denied">Без доступа к USB Nightjar не может включить вибрацию этого контроллера. Разрешить доступ можно позже в разделе «%1$s».</string>
+    <string name="wired_xbox_rumble_not_returned">Android не взял контроллер обратно. Отключите его и подключите снова.</string>
     <string name="wired_xbox_rumble_note_on">Android не может включить вибрацию этого контроллера. Во время игры это делает Nightjar.</string>
-    <string name="wired_xbox_rumble_note_off">Android не может включить вибрацию этого контроллера. Во время игры это может делать Nightjar.</string>
+    <string name="wired_xbox_rumble_note_off">Android не может включить вибрацию этого контроллера. Возможно, во время игры это получится у Nightjar.</string>
     <string name="wired_xbox_rumble_note_always">Android не может включить вибрацию этого контроллера. Чтобы это делал Nightjar, включите в настройках «%1$s» и подключите контроллер снова.</string>
 </resources>

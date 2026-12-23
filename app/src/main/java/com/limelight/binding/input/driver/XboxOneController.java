@@ -100,7 +100,8 @@ public class XboxOneController extends AbstractXboxController {
         if (shareFromEnd != 0) supportedButtonFlags |= ControllerPacket.MISC_FLAG;
     }
 
-    private static int shareFromEnd(int vendorId, int productId) {
+    /** Where a report of this model holds Share, counted from its end; 0 if it has none or this driver doesn't know. */
+    static int shareFromEnd(int vendorId, int productId) {
         for (int[] model : SHARE_FROM_END) {
             if (model[0] == vendorId && model[1] == productId) return model[2];
         }

@@ -54,7 +54,7 @@ import java.util.concurrent.TimeUnit;
 public class RumbleUsbPermissionTest {
     @Implements(UsbManager.class)
     public static class AskedUsb extends ShadowUsbManager {
-        static final List<String> asked = new CopyOnWriteArrayList<>();
+        public static final List<String> asked = new CopyOnWriteArrayList<>();
 
         @Implementation
         protected void requestPermission(UsbDevice device, PendingIntent answer) {

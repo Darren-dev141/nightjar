@@ -120,9 +120,11 @@ For gyro aiming and radial menus, use the game’s **Steam Input** controller la
 
 The separate **USB controller driver** setting supplies Xbox USB support. **Always use the USB driver** prefers that path even if Android already recognizes the controller.
 
-If a wired Xbox controller doesn't vibrate, the reason is usually Android: most current devices run these controllers but can't make them vibrate. Nightjar then asks once, a few seconds into a stream, whether it should run the controller while you play. Choose **Let Nightjar do it** and allow Android's USB access request. After the stream, Android has the controller back. You can change the answer in **Controller test**. If Nightjar is closed in the middle of a stream and the controller stays dead, open Nightjar again or reconnect the controller.
+If a wired Xbox controller doesn't vibrate, the reason is usually Android: many devices run these controllers but can't make them vibrate. Nightjar then asks once, a few seconds into a stream, whether it should try while you play. **Let Nightjar do it** disconnects the controller for a moment, and Android may ask for USB access. After the stream, and while it is in picture-in-picture, Android has the controller back. In Android's split screen the controller works only while the stream is the window you last touched. You can change the answer in **Controller test**.
 
-Nightjar doesn't ask if something would stop working: back paddles, sound through the controller's USB cable, or a button you mapped that only Android reports. If vibration matters more to you, turn on **Always use the USB driver** and connect the controller again.
+If Nightjar is closed in the middle of a stream and the controller stays dead, open Nightjar again or reconnect the controller. If Android doesn't take a controller back, Nightjar tells you to reconnect it and from then on leaves that model to Android, until you choose **Let Nightjar do it** in **Controller test** again.
+
+Nightjar doesn't ask if something would stop working: back paddles, sound through the controller's USB cable, or a Share or mapped button that only Android reports. If vibration matters more to you, turn on **Always use the USB driver** and connect the controller again.
 
 Android's USB access request for a controller Nightjar drives itself, including the Xbox Wireless Adapter and a DualSense on the USB DualSense driver, offers **Always allow**. With it ticked, Android keeps the answer after Nightjar restarts and stops asking for that controller.
 

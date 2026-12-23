@@ -67,12 +67,12 @@
     <string name="controller_test_rumble_try_left">Nightjar 尝试振动时，手柄断开了连接。如果它没有自动恢复，请重新连接，然后再次选择“试试振动”。</string>
     <string name="controller_test_rumble_try_not_asked">Android 没有显示 USB 访问权限的询问，没有此权限 Nightjar 就无法尝试振动。请重新连接手柄，然后再次选择“试试振动”。</string>
     <string name="wired_xbox_rumble_title">此手柄的振动</string>
-    <string name="wired_xbox_rumble_question">Android 无法让此手柄振动。要在你游玩时由 Nightjar 来实现吗？\n\nNightjar 会在串流期间直接接管手柄，结束后交还给 Android。Android 可能会询问 USB 访问权限。</string>
+    <string name="wired_xbox_rumble_question">Android 无法让此手柄振动。Nightjar 也许可以。要在你游玩时试试吗？\n\nNightjar 会在串流期间直接接管手柄，结束后交还给 Android。手柄会短暂断开连接。Android 可能会询问 USB 访问权限。</string>
     <string name="wired_xbox_rumble_yes">由 Nightjar 处理</string>
     <string name="wired_xbox_rumble_no">仍由 Android 处理</string>
-    <string name="wired_xbox_rumble_denied">没有 USB 访问权限，Nightjar 无法让此手柄振动。手柄仍可正常使用，只是没有振动。</string>
-    <string name="wired_xbox_rumble_not_returned">Android 没有收回手柄。请拔下后重新连接。从现在起，Nightjar 会将它留给 Android。</string>
+    <string name="wired_xbox_rumble_denied">没有 USB 访问权限，Nightjar 无法让此手柄振动。你可以稍后在“%1$s”中允许。</string>
+    <string name="wired_xbox_rumble_not_returned">Android 没有收回手柄。请拔下后重新连接。</string>
     <string name="wired_xbox_rumble_note_on">Android 无法让此手柄振动。游玩时由 Nightjar 实现。</string>
-    <string name="wired_xbox_rumble_note_off">Android 无法让此手柄振动。游玩时可以由 Nightjar 实现。</string>
+    <string name="wired_xbox_rumble_note_off">Android 无法让此手柄振动。游玩时 Nightjar 也许可以。</string>
     <string name="wired_xbox_rumble_note_always">Android 无法让此手柄振动。若要由 Nightjar 实现，请在设置中开启“%1$s”，然后重新连接手柄。</string>
 </resources>

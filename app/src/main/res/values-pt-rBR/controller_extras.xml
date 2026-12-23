@@ -67,12 +67,12 @@
     <string name="controller_test_rumble_try_left">O controle se desconectou enquanto o Nightjar testava a vibração. Se ele não voltar sozinho, conecte-o de novo. Depois, escolha “Testar a vibração” mais uma vez.</string>
     <string name="controller_test_rumble_try_not_asked">O Android não mostrou a pergunta sobre o acesso USB, e sem esse acesso o Nightjar não consegue testar a vibração. Conecte o controle de novo e escolha “Testar a vibração” mais uma vez.</string>
     <string name="wired_xbox_rumble_title">Vibração deste controle</string>
-    <string name="wired_xbox_rumble_question">O Android não consegue fazer este controle vibrar. O Nightjar deve fazer isso enquanto você joga?\n\nO Nightjar passa a cuidar do controle durante a transmissão e depois o devolve ao Android. O Android pode pedir acesso USB.</string>
+    <string name="wired_xbox_rumble_question">O Android não consegue fazer este controle vibrar. Talvez o Nightjar consiga. Ele deve tentar enquanto você joga?\n\nO Nightjar passa a cuidar do controle durante a transmissão e depois o devolve ao Android. O controle se desconecta por um momento. O Android pode pedir acesso USB.</string>
     <string name="wired_xbox_rumble_yes">Deixar com o Nightjar</string>
     <string name="wired_xbox_rumble_no">Deixar com o Android</string>
-    <string name="wired_xbox_rumble_denied">Sem acesso USB, o Nightjar não consegue fazer este controle vibrar. Ele continua funcionando sem vibração.</string>
-    <string name="wired_xbox_rumble_not_returned">O Android não retomou o controle. Desconecte-o e conecte-o de novo. A partir de agora, o Nightjar o deixa com o Android.</string>
+    <string name="wired_xbox_rumble_denied">Sem acesso USB, o Nightjar não consegue fazer este controle vibrar. Você pode permitir isso depois em %1$s.</string>
+    <string name="wired_xbox_rumble_not_returned">O Android não retomou o controle. Desconecte-o e conecte-o de novo.</string>
     <string name="wired_xbox_rumble_note_on">O Android não consegue fazer este controle vibrar. O Nightjar faz isso enquanto você joga.</string>
-    <string name="wired_xbox_rumble_note_off">O Android não consegue fazer este controle vibrar. O Nightjar pode fazer isso enquanto você joga.</string>
+    <string name="wired_xbox_rumble_note_off">O Android não consegue fazer este controle vibrar. Talvez o Nightjar consiga enquanto você joga.</string>
     <string name="wired_xbox_rumble_note_always">O Android não consegue fazer este controle vibrar. Para o Nightjar fazer isso, ative “%1$s” nas configurações e conecte o controle de novo.</string>
 </resources>

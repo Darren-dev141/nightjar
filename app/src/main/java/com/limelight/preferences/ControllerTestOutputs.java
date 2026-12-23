@@ -37,6 +37,7 @@ import com.limelight.binding.input.driver.AbstractController;
 import com.limelight.binding.input.driver.WiredXboxRumble;
 import com.limelight.binding.input.haptics.GameSirHidRumbleSink;
 import com.limelight.binding.input.haptics.GameSirRumbleChoice;
+import com.limelight.binding.input.haptics.RumbleUsbPermission;
 import com.limelight.binding.usb.UsbForwarding;
 import com.limelight.nvstream.jni.MoonBridge;
 
@@ -790,6 +791,7 @@ final class ControllerTestOutputs {
         boolean runs = WiredXboxRumble.answer(context, pad) == WiredXboxRumble.Answer.YES;
         addAction(rumbleActions, runs ? R.string.wired_xbox_rumble_no : R.string.wired_xbox_rumble_yes, v -> {
             WiredXboxRumble.remember(context, pad, !runs);
+            if (!runs && !usbManager.hasPermission(pad)) RumbleUsbPermission.ask(context, usbManager, pad);
             buildActions();
             rumbleActions.requestFocus();
         });

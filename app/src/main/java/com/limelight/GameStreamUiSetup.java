@@ -616,6 +616,7 @@ final class GameStreamUiSetup {
             game.usbDriverReleased = false;
             game.usbDriverServiceBound = game.bindService(
                     new Intent(game, UsbDriverService.class), game.usbDriverServiceConnection, Service.BIND_AUTO_CREATE);
+            game.controllerHandler.usbDriverBound = game.usbDriverServiceBound;
             java.util.function.Predicate<android.hardware.usb.UsbDevice> isDeviceForwarded =
                     dev -> (game.usbForwarding != null && game.usbForwarding.isForwarded(dev))
                             || com.limelight.binding.usb.UsbForwarding.isForwardingDevice(dev);

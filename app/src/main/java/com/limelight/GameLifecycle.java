@@ -241,6 +241,7 @@ final class GameLifecycle {
             boolean inPictureInPicture = game.isInPictureInPictureMode();
             boolean leftPictureInPicture = wasInPictureInPicture && !inPictureInPicture;
             wasInPictureInPicture = inPictureInPicture;
+            if (game.usbDriverBinder != null) game.usbDriverBinder.pauseRumble(inPictureInPicture);
             // Entering or leaving PiP changes whether the stream is in front for audio.
             followFocusForAudioForWindowState();
             if (inPictureInPicture) {

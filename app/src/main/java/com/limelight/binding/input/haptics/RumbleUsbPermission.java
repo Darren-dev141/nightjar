@@ -89,10 +89,13 @@ public final class RumbleUsbPermission {
         asked.retainAll(present);
         waiting.keySet().removeAll(asked);
         if (waiting.isEmpty() || PreferenceConfiguration.readPreferences(app).disableRumble) return;
-        for (UsbDevice device : waiting.values()) {
-            asked.add(device.getDeviceName());
-            request(app, usb, device);
-        }
+        for (UsbDevice device : waiting.values()) ask(app, usb, device);
+    }
+
+    /** Asks for access to {@code device} on one of Nightjar's pages, which don't ask again until it is plugged in anew. */
+    public static void ask(Context app, UsbManager usb, UsbDevice device) {
+        asked.add(device.getDeviceName());
+        request(app, usb, device);
     }
 
     /** The person let Nightjar run this wired Xbox controller during a stream, which needs the same access. */

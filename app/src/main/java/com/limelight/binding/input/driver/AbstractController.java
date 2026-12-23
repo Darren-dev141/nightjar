@@ -123,6 +123,20 @@ public abstract class AbstractController {
         }
     }
 
+    /**
+     * Runs {@code work} on the worker of {@code usbDeviceName}, so behind what a driver still does there and before what the
+     * next one starts, and waits for it on a background thread. False if it failed or didn't end in time.
+     */
+    static boolean runOnUsbWorkerOf(String usbDeviceName, Runnable work, long timeoutMs) throws InterruptedException {
+        try {
+            usbWorkerFor(usbDeviceName).submit(work).get(timeoutMs, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            com.limelight.LimeLog.warning("USB work on a controller failed: " + e);
+            return false;
+        }
+    }
+
     /** Waits boundedly on a background thread for any queued USB stop/release work on {@code usbDeviceName}. */
     static boolean awaitUsbWorker(String usbDeviceName, long timeoutMs) {
         if (usbDeviceName == null) return true;

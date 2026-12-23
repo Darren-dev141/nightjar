@@ -67,12 +67,12 @@
     <string name="controller_test_rumble_try_left">El mando se ha desconectado mientras Nightjar probaba su vibración. Si no vuelve solo, conéctalo de nuevo. Después, elige otra vez «Probar la vibración».</string>
     <string name="controller_test_rumble_try_not_asked">Android no ha mostrado su pregunta sobre el acceso USB, y sin él Nightjar no puede probar la vibración. Conecta de nuevo el mando y elige otra vez «Probar la vibración».</string>
     <string name="wired_xbox_rumble_title">Vibración para este mando</string>
-    <string name="wired_xbox_rumble_question">Android no puede hacer vibrar este mando. ¿Quieres que lo haga Nightjar mientras juegas?\n\nNightjar controlará el mando durante la transmisión y después se lo devolverá a Android. Es posible que Android pida acceso USB.</string>
+    <string name="wired_xbox_rumble_question">Android no puede hacer vibrar este mando. Quizá Nightjar sí pueda. ¿Quieres que lo intente mientras juegas?\n\nNightjar controlará el mando durante la transmisión y después se lo devolverá a Android. El mando se desconectará un momento. Es posible que Android pida acceso USB.</string>
     <string name="wired_xbox_rumble_yes">Que lo haga Nightjar</string>
     <string name="wired_xbox_rumble_no">Dejarlo en manos de Android</string>
-    <string name="wired_xbox_rumble_denied">Sin acceso USB, Nightjar no puede hacer vibrar este mando. Sigue funcionando sin vibración.</string>
-    <string name="wired_xbox_rumble_not_returned">Android no ha recuperado el mando. Desconéctalo y vuelve a conectarlo. A partir de ahora, Nightjar lo dejará en manos de Android.</string>
+    <string name="wired_xbox_rumble_denied">Sin acceso USB, Nightjar no puede hacer vibrar este mando. Puedes permitirlo más tarde en %1$s.</string>
+    <string name="wired_xbox_rumble_not_returned">Android no ha recuperado el mando. Desconéctalo y vuelve a conectarlo.</string>
     <string name="wired_xbox_rumble_note_on">Android no puede hacer vibrar este mando. Nightjar lo hace mientras juegas.</string>
-    <string name="wired_xbox_rumble_note_off">Android no puede hacer vibrar este mando. Nightjar puede hacerlo mientras juegas.</string>
+    <string name="wired_xbox_rumble_note_off">Android no puede hacer vibrar este mando. Quizá Nightjar pueda hacerlo mientras juegas.</string>
     <string name="wired_xbox_rumble_note_always">Android no puede hacer vibrar este mando. Para que lo haga Nightjar, activa «%1$s» en los ajustes y vuelve a conectar el mando.</string>
 </resources>

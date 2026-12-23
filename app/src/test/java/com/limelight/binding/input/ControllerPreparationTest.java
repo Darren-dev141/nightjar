@@ -12,6 +12,7 @@ import android.view.MotionEvent;
 import com.limelight.binding.input.driver.AbstractController;
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.input.driver.UsbPads;
+import com.limelight.binding.input.driver.WiredXboxRumble;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -561,9 +562,7 @@ public class ControllerPreparationTest {
     // Android 13 registers the USB service's unexported receiver without a manifest permission.
     @Config(sdk = 33)
     @Test public void aDualSenseWhoseDriverFailedToStartDoesNotHoldTheLaunch() throws Exception {
-        // The test runs the main looper; the SHIELD accessory service is not on this device.
-        org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).declareComponentUnbindable(
-                new android.content.ComponentName("com.nvidia.blakepairing", "com.nvidia.blakepairing.AccessoryService"));
+        noShieldAccessories();
         try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
             android.preference.PreferenceManager.getDefaultSharedPreferences(activity.get()).edit()
                     .putBoolean("checkbox_usb_dualsense", true).commit();
@@ -591,6 +590,109 @@ public class ControllerPreparationTest {
             } finally {
                 worker.shutdownNow();
                 service.destroy();
+                handler.destroy();
+            }
+        }
+    }
+
+    @Test public void aWiredXboxPadNightjarMakesVibrateIsInTheLaunchList() throws Exception {
+        launchWithTheUsbDriver(false);
+    }
+
+    @Test public void aWiredXboxPadOnTheUsbDriverAlwaysIsInTheLaunchList() throws Exception {
+        launchWithTheUsbDriver(true);
+    }
+
+    /** From Android's entry over the gap, in which nobody reports the pad, to the driver's own. */
+    private void launchWithTheUsbDriver(boolean always) throws Exception {
+        noShieldAccessories();
+        // Android gives an app its own permission, Robolectric does not.
+        android.app.Application app = org.robolectric.RuntimeEnvironment.getApplication();
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(app.getPackageName() + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION");
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            android.preference.PreferenceManager.getDefaultSharedPreferences(activity.get()).edit()
+                    .putBoolean("checkbox_usb_driver", true).putBoolean("checkbox_usb_bind_all", always).commit();
+            UsbPads.Connection.reset();
+            UsbPads.Connection.sendIdleReports();
+            android.hardware.usb.UsbDevice pad = UsbPads.xboxOne("/dev/bus/usb/002/005");
+            usbManager(activity.get()).addOrUpdateUsbDevice(pad, true);
+            addInputDevice(activity.get(), 5, true, JOYPAD, "Microsoft X-Box One pad", pad.getVendorId(), pad.getProductId());
+            if (!always) WiredXboxRumble.remember(activity.get(), pad, true);
+            Connection connection = new Connection(73);
+            ControllerHandler handler = new ControllerHandler(activity.get(), connection, null,
+                    PreferenceConfiguration.readPreferences(activity.get()));
+            handler.usbDriverBound = true;
+            ServiceController<UsbDriverService> service = Robolectric.buildService(UsbDriverService.class).create();
+            ExecutorService worker = Executors.newSingleThreadExecutor();
+            try {
+                Future<String> launch = worker.submit(handler::prepareControllersForLaunch);
+                assertStillWaiting("the service hasn't started yet", launch);
+                UsbDriverService.UsbDriverBinder binder = (UsbDriverService.UsbDriverBinder) service.get().onBind(new Intent());
+                binder.setListener(handler);
+                binder.takeForRumble(device -> { });
+                binder.start();
+                ReflectionHelpers.<android.util.SparseArray<InputDevice>>getField(
+                        activity.get().getSystemService(Context.INPUT_SERVICE), "mInputDevices").remove(5);
+                assertStillWaiting("Android lists it no more, and the driver doesn't report it yet", launch);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (!launch.isDone() && System.nanoTime() < deadline) {
+                    ShadowLooper.idleMainLooper();
+                    Thread.sleep(10);
+                }
+                assertTrue(launch.isDone());
+                assertTrue(launch.get(), launch.get().startsWith("0:" + MoonBridge.LI_CTYPE_XBOX + ":"));
+                assertFalse("once", launch.get().contains(","));
+            } finally {
+                worker.shutdownNow();
+                service.destroy();
+                handler.destroy();
+            }
+        }
+    }
+
+    /** For a test that runs the main looper: the SHIELD accessory service is not on this device. */
+    private static void noShieldAccessories() {
+        org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).declareComponentUnbindable(
+                new android.content.ComponentName("com.nvidia.blakepairing", "com.nvidia.blakepairing.AccessoryService"));
+    }
+
+    private static void assertStillWaiting(String why, Future<String> launch) throws Exception {
+        try {
+            launch.get(300, TimeUnit.MILLISECONDS);
+            fail(why);
+        } catch (TimeoutException expected) {
+        }
+    }
+
+    @Test public void aWiredXboxPadTheDriverWillNotReportDoesNotHoldTheLaunch() throws Exception {
+        noShieldAccessories();
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            android.hardware.usb.UsbDevice pad = UsbPads.xboxOne("/dev/bus/usb/002/006");
+            usbManager(activity.get()).addOrUpdateUsbDevice(pad, true);
+            addInputDevice(activity.get(), 5, true, JOYPAD, "Microsoft X-Box One pad", pad.getVendorId(), pad.getProductId());
+            PreferenceConfiguration prefs = new PreferenceConfiguration();
+            prefs.usbDriver = prefs.sendControllers = true;
+            ControllerHandler handler = new ControllerHandler(activity.get(), new Connection(73), null, prefs);
+            ExecutorService worker = Executors.newSingleThreadExecutor();
+            try {
+                handler.usbDriverBound = true;
+                assertFalse("not answered yet: it stays with Android",
+                        worker.submit(handler::prepareControllersForLaunch).get(1, TimeUnit.SECONDS).isEmpty());
+                WiredXboxRumble.remember(activity.get(), pad, true);
+                handler.usbDriverBound = false;
+                assertFalse("a stream without the driver",
+                        worker.submit(handler::prepareControllersForLaunch).get(1, TimeUnit.SECONDS).isEmpty());
+                handler.usbDriverBound = true;
+                handler.deviceStartFailed(pad.getDeviceId());
+                assertFalse("its driver couldn't start",
+                        worker.submit(handler::prepareControllersForLaunch).get(1, TimeUnit.SECONDS).isEmpty());
+                handler.failedUsbDevices.clear();
+                Future<String> launch = worker.submit(handler::prepareControllersForLaunch);
+                assertStillWaiting("the driver is on its way", launch);
+                ShadowLooper.idleMainLooper(2600, TimeUnit.MILLISECONDS);
+                assertFalse("and never for longer than for the others", launch.get(2, TimeUnit.SECONDS).isEmpty());
+            } finally {
+                worker.shutdownNow();
                 handler.destroy();
             }
         }

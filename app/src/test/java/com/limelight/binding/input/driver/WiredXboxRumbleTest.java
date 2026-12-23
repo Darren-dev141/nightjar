@@ -51,6 +51,7 @@ import java.util.concurrent.TimeUnit;
 
 import static com.limelight.binding.input.driver.UsbPads.endpoint;
 import static com.limelight.binding.input.driver.UsbPads.usbInterface;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -59,11 +60,11 @@ import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33, application = Application.class,
-        shadows = {UsbPads.Connection.class, WiredXboxRumbleTest.Motors.class, WiredXboxRumbleTest.AskedUsb.class,
-                WiredXboxRumbleTest.Paddles.class},
+        shadows = {UsbPads.Connection.class, UsbPads.DeviceIdShadow.class, WiredXboxRumbleTest.Motors.class,
+                WiredXboxRumbleTest.AskedUsb.class, WiredXboxRumbleTest.Paddles.class},
         instrumentedPackages = "com.limelight.nvstream.jni")
 public class WiredXboxRumbleTest {
-    private static final int VENDOR = 0x045e, PRODUCT = 0x02ea, ELITE = 0x0b00;
+    private static final int VENDOR = 0x045e, PRODUCT = 0x02ea, ELITE = 0x0b00, SERIES = 0x0b12;
     private static final String NAME = "/dev/bus/usb/001/021";
 
     private final Application app = RuntimeEnvironment.getApplication();
@@ -71,6 +72,7 @@ public class WiredXboxRumbleTest {
     private final List<UsbDevice> questions = new ArrayList<>();
     private final PreferenceConfiguration config = new PreferenceConfiguration();
     private ServiceController<UsbDriverService> service;
+    private UsbDriverService.UsbDriverBinder stream;
 
     /** What Android says about a controller's motors from Android 12 on. */
     @Implements(className = "android.hardware.input.InputDeviceVibratorManager")
@@ -101,7 +103,7 @@ public class WiredXboxRumbleTest {
     public void setUp() {
         UsbPads.Connection.reset();
         // A controller at rest: its reads end with a packet that says nothing.
-        UsbPads.Connection.inputReport = new byte[64];
+        UsbPads.Connection.sendIdleReports();
         Motors.ids.clear();
         AskedUsb.asked.clear();
         config.usbDriver = true;
@@ -181,6 +183,20 @@ public class WiredXboxRumbleTest {
         assertFalse(applies(pad));
     }
 
+    @Test
+    public void aShareButtonOnlyAndroidReadsKeepsTheControllerWithAndroid() throws Exception {
+        UsbDevice pad = plugIn(xbox(NAME, PRODUCT), true);
+        UsbDevice known = plugIn(xbox("/dev/bus/usb/001/024", SERIES), true);
+        list(5, PRODUCT);
+        list(6, SERIES);
+        assertTrue(applies(pad));
+        InputManager input = (InputManager) app.getSystemService(Context.INPUT_SERVICE);
+        shadowOf(input).addInputDeviceKeys(5, new int[] {android.view.KeyEvent.KEYCODE_MEDIA_RECORD});
+        shadowOf(input).addInputDeviceKeys(6, new int[] {android.view.KeyEvent.KEYCODE_MEDIA_RECORD});
+        assertFalse("our driver doesn't know where this model sends it", applies(pad));
+        assertTrue("it does for this one", applies(known));
+    }
+
     // The stream asks once, and takes the controller only after a yes.
 
     @Test
@@ -193,10 +209,37 @@ public class WiredXboxRumbleTest {
         assertEquals(0, UsbPads.Connection.claims.get());
 
         WiredXboxRumble.remember(app, pad, true);
-        binder.rumbleAnswered(pad);
+        binder.rumbleAnswered();
         UsbPads.await(() -> listener.has("added"));
         assertEquals(1, UsbPads.Connection.claims.get());
         assertEquals("asked once", 1, questions.size());
+    }
+
+    @Test
+    public void aYesIsForEveryAttachedControllerOfThatModel() throws Exception {
+        UsbDevice first = plugIn(xbox(NAME, PRODUCT), true), second = plugIn(xbox("/dev/bus/usb/001/025", PRODUCT), true);
+        list(5, PRODUCT);
+        list(6, PRODUCT);
+        stream();
+        WiredXboxRumble.remember(app, first, true);
+        stream.rumbleAnswered();
+        UsbPads.await(() -> listener.count("added") == 2);
+        assertTrue(UsbDriverService.isRunning(first));
+        assertTrue(UsbDriverService.isRunning(second));
+    }
+
+    @Test
+    public void aServiceControllerTestStillHasRunningAsksForTheStreamToo() throws Exception {
+        UsbDevice pad = plugIn(xbox(NAME, PRODUCT), true);
+        list(5, PRODUCT);
+        UsbDriverService.UsbDriverBinder binder = bind();
+        binder.start();
+        settle();
+        assertTrue(questions.isEmpty());
+        binder.takeForRumble(questions::add);
+        binder.start();
+        settle();
+        assertEquals(Collections.singletonList(pad), questions);
     }
 
     @Test
@@ -221,20 +264,110 @@ public class WiredXboxRumbleTest {
     }
 
     @Test
-    public void aRefusedAccessLeavesItWithAndroidAndSaysSoOnce() throws Exception {
+    public void aRefusedAccessLeavesItWithAndroidAndNamesTheWayBack() throws Exception {
         UsbDevice pad = plugIn(xbox(NAME, PRODUCT), false);
         list(5, PRODUCT);
         WiredXboxRumble.remember(app, pad, true);
-        UsbDriverService.UsbDriverBinder binder = stream();
+        stream();
         assertEquals(Collections.singletonList(NAME), AskedUsb.asked);
         app.sendBroadcast(new Intent("com.limelight.USB_PERMISSION").putExtra(UsbManager.EXTRA_DEVICE, pad)
                 .putExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false));
         settle();
-        assertEquals(app.getString(R.string.wired_xbox_rumble_denied), ShadowToast.getTextOfLatestToast());
-        binder.rumbleAnswered(pad);
+        assertEquals(app.getString(R.string.wired_xbox_rumble_denied, app.getString(R.string.controller_test_title)),
+                ShadowToast.getTextOfLatestToast());
+        endStream();
+        stream();
         settle();
-        assertEquals("not asked again in this stream", 1, AskedUsb.asked.size());
+        assertEquals("not asked again at the next stream", 1, AskedUsb.asked.size());
+        assertTrue(questions.isEmpty());
         assertEquals(0, UsbPads.Connection.claims.get());
+    }
+
+    // In picture-in-picture the stream plays nothing a controller sends, so Android has it meanwhile.
+
+    @Test
+    public void inPictureInPictureAndroidHasItAndTheStreamTakesItAgainAfterwards() throws Exception {
+        UsbDevice pad = taken();
+        stream.pauseRumble(true);
+        UsbPads.await(() -> UsbPads.Connection.closes.get() == 1 && listener.has("removed"));
+        assertEquals(1, UsbPads.Connection.releases.get());
+        assertFalse(UsbDriverService.isRunning(pad));
+        assertTrue("looked after as at the end of a stream", WiredXboxReturn.isHeld(app, pad));
+        list(9, PRODUCT);
+        UsbPads.await(() -> !WiredXboxReturn.isHeld(app, pad));
+        stream.pauseRumble(true);
+        settle();
+        assertEquals("Android's until the stream is back", 1, UsbPads.Connection.claims.get());
+        stream.pauseRumble(false);
+        UsbPads.await(() -> listener.count("added") == 2);
+        assertTrue(WiredXboxReturn.isHeld(app, pad));
+        assertEquals(2, UsbPads.Connection.claims.get());
+    }
+
+    @Test
+    public void aShortPictureInPictureEndsBeforeAndroidListsIt() throws Exception {
+        UsbDevice pad = taken();
+        stream.pauseRumble(true);
+        UsbPads.await(() -> UsbPads.Connection.closes.get() == 1);
+        stream.pauseRumble(false);
+        UsbPads.await(() -> listener.count("added") == 2);
+        // Longer than the look at its return takes to notice that the controller is in use again.
+        Thread.sleep(500);
+        assertTrue(WiredXboxReturn.isHeld(app, pad));
+        assertEquals("nothing done by hand", 2, UsbPads.Connection.claims.get());
+        assertNull(ShadowToast.getLatestToast());
+    }
+
+    @Test
+    public void aControllerPluggedInDuringPictureInPictureWaitsToo() throws Exception {
+        UsbDevice pad = plugIn(xbox(NAME, PRODUCT), true);
+        list(5, PRODUCT);
+        WiredXboxRumble.remember(app, pad, true);
+        UsbDriverService.UsbDriverBinder binder = bind();
+        binder.pauseRumble(true);
+        binder.takeForRumble(questions::add);
+        binder.start();
+        settle();
+        assertEquals(0, UsbPads.Connection.claims.get());
+        binder.pauseRumble(false);
+        UsbPads.await(() -> listener.has("added"));
+    }
+
+    @Test
+    public void alwaysUsingTheUsbDriverGivesNothingBack() throws Exception {
+        android.preference.PreferenceManager.getDefaultSharedPreferences(app).edit()
+                .putBoolean("checkbox_usb_bind_all", true).commit();
+        UsbDevice pad = plugIn(xbox(NAME, PRODUCT), true);
+        // Left over from a stream before the switch was turned on.
+        WiredXboxReturn.taken(app, pad);
+        stream();
+        UsbPads.await(() -> listener.has("added"));
+        stream.pauseRumble(true);
+        settle();
+        assertTrue(UsbDriverService.isRunning(pad));
+        assertEquals(0, UsbPads.Connection.closes.get());
+    }
+
+    // The launch waits for it: Android's entry goes away a second before the driver reports the controller.
+
+    @Test
+    public void aStreamsDriverHasItFromTheYesOnWithoutAGap() throws Exception {
+        UsbDevice pad = plugIn(xbox(NAME, PRODUCT), true);
+        list(5, PRODUCT);
+        assertFalse("not answered yet", UsbDriverService.takesXboxPad(app, pad, config));
+        WiredXboxRumble.remember(app, pad, true);
+        assertTrue(UsbDriverService.takesXboxPad(app, pad, config));
+        unlist(5);
+        assertTrue("Android stopped listing it", UsbDriverService.takesXboxPad(app, pad, config));
+        list(5, PRODUCT);
+        WiredXboxRumble.remember(app, pad, false);
+        assertFalse(UsbDriverService.takesXboxPad(app, pad, config));
+        config.bindAllUsb = true;
+        assertTrue("always the USB driver", UsbDriverService.takesXboxPad(app, pad, config));
+        config.bindAllUsb = false;
+        WiredXboxRumble.remember(app, pad, true);
+        config.disableRumble = true;
+        assertFalse("a stream without vibration", UsbDriverService.takesXboxPad(app, pad, config));
     }
 
     // Android gets it back.
@@ -298,6 +431,35 @@ public class WiredXboxRumbleTest {
         assertEquals(1, UsbPads.Connection.closes.get());
         assertEquals(WiredXboxRumble.Answer.YES, WiredXboxRumble.answer(app, pad));
         assertNull(ShadowToast.getLatestToast());
+        // The motors may still run if Nightjar was closed in the middle of a rumble.
+        assertEquals(1, UsbPads.Connection.outputs.size());
+        assertArrayEquals(XboxOneController.createRumblePacket((byte) 1, (short) 0, (short) 0, (short) 0, (short) 0),
+                UsbPads.Connection.outputs.get(0));
+        assertEquals("before letting go", 1, UsbPads.Connection.outputsAtRelease);
+        assertEquals("behind whatever a driver still does there", "USB controller", UsbPads.Connection.outputThreads.get(0));
+    }
+
+    @Test
+    public void aDeadControllerDoesNotPassForItsTwin() throws Exception {
+        UsbDevice pad = plugIn(xbox(NAME, PRODUCT), true);
+        plugIn(xbox("/dev/bus/usb/001/026", PRODUCT), true);
+        list(5, PRODUCT);
+        WiredXboxRumble.remember(app, pad, true);
+        WiredXboxReturn.taken(app, pad);
+        WiredXboxReturn.watch(app, pad, 200);
+        UsbPads.await(() -> WiredXboxRumble.answer(app, pad) == WiredXboxRumble.Answer.NO);
+        assertEquals(app.getString(R.string.wired_xbox_rumble_not_returned), ShadowToast.getTextOfLatestToast());
+    }
+
+    @Test
+    public void withoutAccessTheDeadControllerIsSaidSoAsWell() throws Exception {
+        UsbDevice pad = plugIn(xbox(NAME, PRODUCT), false);
+        WiredXboxRumble.remember(app, pad, true);
+        WiredXboxReturn.taken(app, pad);
+        WiredXboxReturn.watch(app, pad, 200);
+        UsbPads.await(() -> WiredXboxRumble.answer(app, pad) == WiredXboxRumble.Answer.NO);
+        assertEquals(app.getString(R.string.wired_xbox_rumble_not_returned), ShadowToast.getTextOfLatestToast());
+        assertEquals(0, UsbPads.Connection.claims.get());
     }
 
     @Test
@@ -325,6 +487,7 @@ public class WiredXboxRumbleTest {
     public void aNightjarThatWasKilledGivesItBackWhenItOpens() throws Exception {
         UsbDevice pad = plugIn(xbox(NAME, PRODUCT), true);
         UsbDevice other = plugIn(xbox("/dev/bus/usb/001/023", PRODUCT), true);
+        list(8, PRODUCT);
         WiredXboxReturn.taken(app, pad);
         WiredXboxReturn.lookAfter(app, other);
         assertFalse("not a controller Nightjar ran", watched().contains(other.getDeviceName()));
@@ -403,10 +566,10 @@ public class WiredXboxRumbleTest {
     }
 
     private UsbDriverService.UsbDriverBinder stream() {
-        UsbDriverService.UsbDriverBinder binder = bind();
-        binder.takeForRumble(questions::add);
-        binder.start();
-        return binder;
+        stream = bind();
+        stream.takeForRumble(questions::add);
+        stream.start();
+        return stream;
     }
 
     private void endStream() {

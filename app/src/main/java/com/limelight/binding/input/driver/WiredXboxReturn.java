@@ -3,8 +3,10 @@ package com.limelight.binding.input.driver;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.hardware.usb.UsbConstants;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
 import android.os.Handler;
@@ -37,7 +39,7 @@ public final class WiredXboxReturn {
 
     private WiredXboxReturn() {}
 
-    /** Nightjar takes {@code device}. */
+    /** Nightjar takes {@code device}, and {@link UsbDriverService#isRunning} says so already. */
     static void taken(Context app, UsbDevice device) {
         SharedPreferences.Editor held = prefs(app).edit();
         UsbManager usb = (UsbManager) app.getSystemService(Context.USB_SERVICE);
@@ -45,7 +47,9 @@ public final class WiredXboxReturn {
         for (String name : prefs(app).getAll().keySet()) {
             if (!attached.containsKey(name)) held.remove(name);
         }
-        held.putString(device.getDeviceName(), WiredXboxRumble.key(device)).apply();
+        synchronized (watched) {
+            held.putString(device.getDeviceName(), WiredXboxRumble.key(device)).apply();
+        }
     }
 
     /** Whether Android may not run {@code device} because Nightjar did last. */
@@ -72,11 +76,13 @@ public final class WiredXboxReturn {
         new Thread(() -> {
             try {
                 AbstractController.awaitUsbWorker(device.getDeviceName(), LET_GO_WITHIN_MS);
-                boolean back = comesBack(app, device, withinMs);
-                if (!back && letGoByHand(app, device) && !comesBack(app, device, withinMs)) {
+                if (!comesBack(app, device, withinMs)
+                        && !comesBack(app, device, letGoByHand(app, device) ? withinMs : 0)) {
                     new Handler(Looper.getMainLooper()).post(() -> leaveToAndroid(app, device));
                 }
-                if (!UsbDriverService.isRunning(device)) prefs(app).edit().remove(device.getDeviceName()).apply();
+                synchronized (watched) {
+                    if (!UsbDriverService.isRunning(device)) prefs(app).edit().remove(device.getDeviceName()).apply();
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (RuntimeException e) {
@@ -97,29 +103,56 @@ public final class WiredXboxReturn {
 
     /** Android has it, or there is nothing to wait for: unplugged, forwarded, or taken by a stream or Controller test. */
     private static boolean settled(Context app, UsbDevice device, long waitedMs) {
-        if (UsbDriverService.isRecognizedInputDevice(device)) {
-            LimeLog.info("Controller rumble: Android runs wired Xbox controller " + WiredXboxRumble.key(device)
-                    + " again, seen after " + waitedMs + " ms");
-            return true;
-        }
         UsbManager usb = (UsbManager) app.getSystemService(Context.USB_SERVICE);
-        return usb == null || !usb.getDeviceList().containsKey(device.getDeviceName())
-                || UsbForwarding.isForwardingDevice(device) || UsbDriverService.isRunning(device);
+        if (usb == null) return true;
+        Map<String, UsbDevice> attached = usb.getDeviceList();
+        if (!attached.containsKey(device.getDeviceName()) || isElsewhere(device)) return true;
+        // One that stayed dead must not pass for its twin, and Android doesn't say which entry is which controller.
+        int toList = 0;
+        for (UsbDevice other : attached.values()) {
+            if (WiredXboxRumble.key(other).equals(WiredXboxRumble.key(device)) && !isElsewhere(other)) toList++;
+        }
+        if (WiredXboxRumble.listed(device).size() < toList) return false;
+        LimeLog.info("Controller rumble: Android runs wired Xbox controller " + WiredXboxRumble.key(device)
+                + " again, seen after " + waitedMs + " ms");
+        return true;
     }
 
-    /** False if there is nothing more to do: a stream just took it, or Nightjar has no USB access to it any more. */
-    private static boolean letGoByHand(Context app, UsbDevice device) {
+    private static boolean isElsewhere(UsbDevice device) {
+        return UsbForwarding.isForwardingDevice(device) || UsbDriverService.isRunning(device);
+    }
+
+    /** False if that wasn't possible, as without USB access. */
+    private static boolean letGoByHand(Context app, UsbDevice device) throws InterruptedException {
         UsbManager usb = (UsbManager) app.getSystemService(Context.USB_SERVICE);
-        if (UsbDriverService.isRunning(device) || !usb.hasPermission(device)) return false;
-        LimeLog.info("Controller rumble: letting go of wired Xbox controller " + WiredXboxRumble.key(device) + " once more");
-        UsbDeviceConnection connection = usb.openDevice(device);
-        if (connection == null) return true;
-        for (int i = 0; i < device.getInterfaceCount(); i++) {
-            UsbInterface part = device.getInterface(i);
-            if (connection.claimInterface(part, true)) connection.releaseInterface(part);
+        return usb.hasPermission(device) && AbstractController.runOnUsbWorkerOf(device.getDeviceName(), () -> {
+            // A stream that took it just now starts its driver behind this.
+            if (UsbDriverService.isRunning(device)) return;
+            LimeLog.info("Controller rumble: letting go of wired Xbox controller " + WiredXboxRumble.key(device) + " once more");
+            UsbDeviceConnection connection = usb.openDevice(device);
+            if (connection == null) return;
+            for (int i = 0; i < device.getInterfaceCount(); i++) {
+                UsbInterface part = device.getInterface(i);
+                if (!connection.claimInterface(part, true)) continue;
+                if (i == 0) stopMotors(device, part, connection);
+                connection.releaseInterface(part);
+            }
+            connection.close();
+        }, LET_GO_WITHIN_MS);
+    }
+
+    /** They may still run if Nightjar was closed in the middle of a rumble: the controller holds the last level it got. */
+    private static void stopMotors(UsbDevice device, UsbInterface part, UsbDeviceConnection connection) {
+        short off = 0;
+        byte[] stop = XboxOneController.canClaimDevice(device)
+                ? XboxOneController.createRumblePacket((byte) 1, off, off, off, off)
+                : Xbox360Controller.createRumblePacket(off, off);
+        for (int i = 0; i < part.getEndpointCount(); i++) {
+            UsbEndpoint endpoint = part.getEndpoint(i);
+            if (endpoint.getDirection() != UsbConstants.USB_DIR_OUT) continue;
+            connection.bulkTransfer(endpoint, stop, stop.length, 100);
+            return;
         }
-        connection.close();
-        return true;
     }
 
     private static void leaveToAndroid(Context app, UsbDevice device) {

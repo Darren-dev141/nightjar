@@ -43,7 +43,6 @@ import org.robolectric.shadows.ShadowInputDevice;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 @RunWith(RobolectricTestRunner.class)
@@ -52,14 +51,21 @@ import java.util.concurrent.TimeUnit;
 public class GameXboxRumbleQuestionTest {
     private final Application app = RuntimeEnvironment.getApplication();
     private final UsbDevice pad = UsbPads.xboxOne("/dev/bus/usb/001/041");
-    private final List<UsbDevice> answered = new ArrayList<>();
+    private int answers;
+    private Boolean inPictureInPicture;
     private ActivityController<Game> screen;
     private Game game;
     private NvConnection real;
 
     @Before
     public void stream() {
-        shadowOf(app).declareComponentUnbindable(new ComponentName(app, UsbDriverService.class));
+        UsbDriverService service = Robolectric.buildService(UsbDriverService.class).create().get();
+        UsbDriverService.UsbDriverBinder driver = service.new UsbDriverBinder() {
+            @Override public void rumbleAnswered() { answers++; }
+            @Override public void pauseRumble(boolean paused) { inPictureInPicture = paused; }
+            @Override public void start() {}
+        };
+        shadowOf(app).setComponentNameAndServiceForBindService(new ComponentName(app, UsbDriverService.class), driver);
         shadowOf(app).declareComponentUnbindable(
                 new ComponentName("com.nvidia.blakepairing", "com.nvidia.blakepairing.AccessoryService"));
         PreferenceManager.getDefaultSharedPreferences(app).edit().putBoolean("checkbox_usb_driver", true).commit();
@@ -89,10 +95,10 @@ public class GameXboxRumbleQuestionTest {
         };
         game.connected = true;
         game.foreground = true;
-        UsbDriverService service = Robolectric.buildService(UsbDriverService.class).create().get();
-        game.usbDriverBinder = service.new UsbDriverBinder() {
-            @Override public void rumbleAnswered(UsbDevice device) { answered.add(device); }
-        };
+        // The start that ended in a dialog may have let the driver go already.
+        game.usbDriverBinder = driver;
+        game.usbDriverReleased = false;
+        game.connectionStopThread = null;
     }
 
     @After
@@ -132,7 +138,7 @@ public class GameXboxRumbleQuestionTest {
         assertEquals(Answer.YES, WiredXboxRumble.answer(app, pad));
         // The window is never on a screen here, so it doesn't run what waits for the stream to be in front again.
         game.runWindowFocusActions.run();
-        assertEquals(1, answered.size());
+        assertEquals(1, answers);
         idle(10_000);
         assertNull("asked once", game.streamMenu);
     }
@@ -153,14 +159,108 @@ public class GameXboxRumbleQuestionTest {
         pressOn(choice(DialogInterface.BUTTON_NEGATIVE));
         idle(1000);
         assertEquals(Answer.NO, WiredXboxRumble.answer(app, pad));
-        assertTrue(answered.isEmpty());
+        assertEquals(0, answers);
+    }
+
+    private void key(int action, int key) {
+        game.streamMenu.dispatchKeyEvent(new KeyEvent(action, key));
+    }
+
+    /** The question is on the screen; its buttons take the focus here as they do for a pad. */
+    private void shown() {
+        game.xboxRumbleQuestion.ask(pad);
+        idle(3100);
+        choice(DialogInterface.BUTTON_POSITIVE).setFocusableInTouchMode(true);
+        choice(DialogInterface.BUTTON_NEGATIVE).setFocusableInTouchMode(true);
+    }
+
+    private void assertStillOpen() {
+        idle(0);
+        assertEquals(Answer.UNASKED, WiredXboxRumble.answer(app, pad));
+        assertNotNull("still open", game.streamMenu);
+        assertTrue(game.streamMenu.isShowing());
     }
 
     @Test
-    public void closedWithoutAChoiceItComesBackWithTheNextStreamOnly() {
+    public void bBackAndAPressedForTheGameNeitherAnswerNorCloseIt() {
+        shown();
+        for (int key : new int[] {KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE,
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER}) {
+            key(KeyEvent.ACTION_DOWN, key);
+            key(KeyEvent.ACTION_UP, key);
+        }
+        // What a controller on our own USB driver sends.
+        game.steerStreamMenu(KeyEvent.KEYCODE_BUTTON_B);
+        game.steerStreamMenu(KeyEvent.KEYCODE_DPAD_CENTER);
+        assertStillOpen();
+    }
+
+    @Test
+    public void whatIsStillHeldForTheGameIsNoAnswerWhenItGoesUp() {
+        shown();
+        key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_B);
+        idle(1500);
+        assertTrue(choice(DialogInterface.BUTTON_NEGATIVE).isEnabled());
+        key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_B);
+        // Held since before the question came: only its end arrives here.
+        key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_B);
+        assertStillOpen();
+    }
+
+    @Test
+    public void theFirstPressIsLeaveItToAndroid() {
+        shown();
+        idle(1500);
+        assertTrue(choice(DialogInterface.BUTTON_NEGATIVE).isFocused());
+        key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER);
+        key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER);
+        idle(1000);
+        assertEquals(Answer.NO, WiredXboxRumble.answer(app, pad));
+        assertEquals(0, answers);
+    }
+
+    @Test
+    public void bIsAnAnswerOnceItCanBeReadSoAReconnectDoesNotAskAgain() {
+        shown();
+        idle(1500);
+        key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_B);
+        key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_B);
+        idle(1000);
+        assertEquals(Answer.NO, WiredXboxRumble.answer(app, pad));
+        game.xboxRumbleQuestion.stop();
+        game.xboxRumbleQuestion.ask(pad);
+        idle(10_000);
+        assertNull(game.streamMenu);
+    }
+
+    @Test
+    public void pictureInPictureGivesTheControllerBackAndTheWayOutTakesItAgain() {
+        game.enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder().build());
+        game.lifecycle.onConfigurationChanged(game.getResources().getConfiguration());
+        assertEquals(true, inPictureInPicture);
+        ReflectionHelpers.setField(shadowOf(game), "isInPictureInPictureMode", false);
+        game.lifecycle.onConfigurationChanged(game.getResources().getConfiguration());
+        assertEquals(false, inPictureInPicture);
+    }
+
+    @Test
+    public void aDriverThatStartsDuringPictureInPictureKnowsIt() {
+        game.enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder().build());
+        game.usbDriverServiceConnection.onServiceConnected(null, game.usbDriverBinder);
+        assertEquals(true, inPictureInPicture);
+    }
+
+    /** Else a game starts before the driver has reported the controller it just took. */
+    @Test
+    public void theLaunchWaitsForTheDriversControllersInAStreamThatHasTheDriver() {
+        assertTrue(game.controllerHandler.usbDriverBound);
+    }
+
+    @Test
+    public void takenOffTheScreenUnansweredItComesBackWithTheNextStreamOnly() {
         game.xboxRumbleQuestion.ask(pad);
         idle(3100);
-        game.streamMenu.cancel();
+        game.streamMenu.dismiss();
         idle(1000);
         assertEquals(Answer.UNASKED, WiredXboxRumble.answer(app, pad));
         game.xboxRumbleQuestion.ask(pad);

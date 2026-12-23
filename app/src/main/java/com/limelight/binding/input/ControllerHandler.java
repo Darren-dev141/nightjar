@@ -136,6 +136,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     final ConcurrentHashMap<Short, WaveformHapticsSink> companionWaveformSinks = new ConcurrentHashMap<>();
     final ConcurrentHashMap<Short, UsbRumbleSink> companionRumbleSinks = new ConcurrentHashMap<>();
     final Set<Integer> failedUsbDevices = ConcurrentHashMap.newKeySet();
+    /** Whether this stream has the USB driver: a second screen and a split screen side don't. */
+    public volatile boolean usbDriverBound;
     final AtomicIntegerArray controllerSlotsWithInput = new AtomicIntegerArray(MAX_GAMEPADS);
 
     final NvConnection conn;

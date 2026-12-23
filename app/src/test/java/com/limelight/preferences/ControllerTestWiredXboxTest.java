@@ -19,6 +19,7 @@ import com.limelight.R;
 import com.limelight.binding.input.ControllerButtonMap;
 import com.limelight.binding.input.driver.UsbPads;
 import com.limelight.binding.input.driver.WiredXboxRumble;
+import com.limelight.binding.input.haptics.RumbleUsbPermissionTest;
 
 import org.junit.After;
 import org.junit.Test;
@@ -55,11 +56,15 @@ public class ControllerTestWiredXboxTest {
     }
 
     private void open(boolean alwaysUsb) {
+        open(alwaysUsb, true);
+    }
+
+    private void open(boolean alwaysUsb, boolean allowed) {
         shadowOf(app).declareComponentUnbindable(
                 new ComponentName("com.nvidia.blakepairing", "com.nvidia.blakepairing.AccessoryService"));
         PreferenceManager.getDefaultSharedPreferences(app).edit()
                 .putBoolean("checkbox_usb_driver", true).putBoolean("checkbox_usb_bind_all", alwaysUsb).commit();
-        shadowOf((UsbManager) app.getSystemService(Context.USB_SERVICE)).addOrUpdateUsbDevice(pad, true);
+        shadowOf((UsbManager) app.getSystemService(Context.USB_SERVICE)).addOrUpdateUsbDevice(pad, allowed);
         InputDevice input = ShadowInputDevice.makeInputDeviceNamed("Microsoft X-Box One pad");
         ReflectionHelpers.setField(input, "mId", 7);
         ReflectionHelpers.setField(input, "mVendorId", pad.getVendorId());
@@ -95,6 +100,20 @@ public class ControllerTestWiredXboxTest {
         chip(R.string.wired_xbox_rumble_no).performClick();
         assertEquals(WiredXboxRumble.Answer.NO, WiredXboxRumble.answer(app, pad));
         assertNote(app.getString(R.string.wired_xbox_rumble_note_off));
+    }
+
+    /** The way back after a refusal in a stream, whose text names this page. */
+    @Test
+    @Config(shadows = {PcViewLifecycleTest.NoNativeMoonBridge.class, RumbleUsbPermissionTest.AskedUsb.class})
+    public void aYesWithoutUsbAccessAsksForItHere() {
+        RumbleUsbPermissionTest.AskedUsb.asked.clear();
+        WiredXboxRumble.remember(app, pad, false);
+        open(false, false);
+        assertEquals(0, RumbleUsbPermissionTest.AskedUsb.asked.size());
+        chip(R.string.wired_xbox_rumble_yes).performClick();
+        assertEquals(1, RumbleUsbPermissionTest.AskedUsb.asked.size());
+        chip(R.string.wired_xbox_rumble_no).performClick();
+        assertEquals("taking it back asks nothing", 1, RumbleUsbPermissionTest.AskedUsb.asked.size());
     }
 
     @Test
