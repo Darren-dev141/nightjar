@@ -520,6 +520,23 @@ pub fn set_theme_look(ctx: &egui::Context, look: Look, still: bool) {
     apply_style(ctx, self::look(), still);
 }
 
+/// Gives a context beside the launcher's (the Work toolbar's) the fonts, the look and the language
+/// the launcher has now, with the faces for `scripts`. Runs before every pass and costs nothing
+/// while all of it stays the same. Without this, every letter is an empty box.
+pub fn follow(ctx: &egui::Context, scripts: ScriptSet) {
+    let key = egui::Id::unique("nightjar-followed-look");
+    let now = (look(), STILL.load(Ordering::Relaxed));
+    let before = ctx.data(|d| d.get_temp::<(Look, bool)>(key));
+    if before.is_none() {
+        ctx.set_fonts(definitions(SystemFonts::default()));
+    }
+    if before != Some(now) {
+        apply_style(ctx, now.0, now.1);
+        ctx.data_mut(|d| d.insert_temp(key, now));
+    }
+    fonts_for_scripts(ctx, crate::strings::current(), scripts);
+}
+
 /// egui's style for `look`, which the roles already have.
 fn apply_style(ctx: &egui::Context, look: Look, still: bool) {
     let high = look == Look::HighContrast;

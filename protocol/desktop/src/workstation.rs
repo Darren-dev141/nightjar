@@ -13,6 +13,7 @@ pub mod files;
 pub mod present;
 pub mod projection;
 pub mod runtime;
+mod toolbar_gui;
 pub mod webauthn;
 pub mod windows;
 
@@ -5757,12 +5758,7 @@ impl WorkCoordinator {
             self.toolbar_hovered = false;
             self.toolbar_window = Some(handle);
         }
-        let gui = self.toolbar_gui.get_or_insert_with(|| {
-            let mut g = crate::gui::Gui::new();
-            g.set_over_video(false);
-            g.set_ignore_synthetic_pen_mouse(true);
-            g
-        });
+        let gui = self.toolbar_gui.get_or_insert_with(toolbar_gui::new);
         // B2: If an open confirmation dialog does not belong to the live attachment identity,
         // close it and discard any buffered GUI input BEFORE drawing!
         if self.toolbar.has_open_dialog()
@@ -5788,6 +5784,7 @@ impl WorkCoordinator {
                     let was_open = toolbar.has_open_dialog();
                     let open_identity = toolbar_dialog_identity.clone();
                     let mut emitted = Vec::new();
+                    toolbar_gui::follow_launcher(&gui.ctx, state);
                     let output = gui.run(window, renderer, |ui| {
                         emitted = toolbar.show(ui.ctx(), state);
                     });
