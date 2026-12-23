@@ -1587,10 +1587,10 @@ pub(crate) fn draw_overlay(
         && !overlay.pc_keyboard.visible
         && !mic_only
         && !input_only;
-    let has_sw_fallback = s.decoder_fallback_notice().is_some();
+    let software_badge = s.software_badge().is_some();
     if !s.overlay_visible
         && toast.is_none()
-        && !has_sw_fallback
+        && !software_badge
         && !input_only
         && !s.menu_visible
         && curtain.is_none()
@@ -1947,12 +1947,12 @@ pub(crate) fn draw_overlay(
             ui::stream_hud::toast(&ctx, text);
         }
         if !s.menu_visible
-            && let Some(notice) = s.decoder_fallback_notice()
+            && let Some(notice) = s.software_badge()
         {
             ui::stream_hud::sw_decode_badge(&ctx, notice);
         }
         if audio_muted_badge {
-            stream_muted_badge(&ctx, if has_sw_fallback { -54.0 } else { -16.0 });
+            stream_muted_badge(&ctx, if software_badge { -54.0 } else { -16.0 });
         }
         if let Some(hud) = &overlay.agent_hud {
             let (action, rect) = ui::stream_hud::agent_banner_with_rect(
@@ -2185,7 +2185,7 @@ fn overlay_digest(
     overlay_revision.hash(&mut hasher);
     compact_device_key.hash(&mut hasher);
     s.overlay_opacity.hash(&mut hasher);
-    s.decoder_fallback_notice().hash(&mut hasher);
+    s.software_badge().hash(&mut hasher);
     agent_feed_open.hash(&mut hasher);
     if let Some(hud) = agent_hud {
         hud.active.hash(&mut hasher);

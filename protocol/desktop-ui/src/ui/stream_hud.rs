@@ -368,7 +368,7 @@ fn agent_hud_palette(paused: bool) -> (Color32, Color32, Color32, Color32) {
     }
 }
 
-/// Persistent zero-blur badge shown when decoding fell back to software during this stream.
+/// Zero-blur badge that decoding fell back to software; the stream shows it for a few seconds.
 pub fn sw_decode_badge(ctx: &Context, notice: &str) -> Rect {
     let (_, _, warn, _) = agent_hud_palette(true);
     let label = if notice.is_empty() {

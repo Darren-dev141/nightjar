@@ -201,6 +201,7 @@ mod power_watch;
 mod render;
 pub use render::LensSupport;
 pub use render::display_of_monitor;
+mod software_badge;
 mod stats;
 use microphone_watch::{MICROPHONE_BUSY_EVERY, MicrophoneBusyWatch};
 
@@ -523,8 +524,8 @@ pub struct Streaming {
     pub overlay: Overlay,
     /// Structured measurements from the most recent overlay window.
     pub last_measures: overlay::Measures,
-    /// Persistent software-decode fallback notice retained for the lifetime of this stream.
-    decoder_fallback_notice: Option<String>,
+    /// That decoding fell back to software, and the badge that says so for a while.
+    software_decoding: software_badge::SoftwareDecoding,
     /// When to ask the host for its hardware readings, and the last sample while it may show.
     hardware_poll: HardwarePoll,
     hardware: Option<HardwareMetrics>,

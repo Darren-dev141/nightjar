@@ -705,6 +705,23 @@ fn a_streams_every_frame_says_it_is_over_video_before_anything_else() {
     );
 }
 
+/// The software decoding badge goes after a few seconds (`stream/software_badge.rs`), and with it
+/// the overlay that was drawn for its sake. So `draw_overlay` and its digest go by the badge on
+/// show, never by the notice, which stays for the statistics.
+#[test]
+fn a_badge_that_is_gone_no_longer_keeps_the_overlay_drawn() {
+    let overlay = include_str!("../app/overlay.rs");
+    assert!(!overlay.contains("decoder_fallback_notice"));
+    let draw = &overlay[overlay.find("fn draw_overlay(").expect("draw_overlay")..];
+    let skips = &draw[..draw.find("return false").expect("the early return")];
+    assert!(skips.contains("let software_badge = s.software_badge().is_some();"));
+    assert!(skips.contains("&& !software_badge"));
+    let digest = &overlay[overlay.find("fn overlay_digest(").expect("the digest")..];
+    assert!(digest.contains("s.software_badge().hash("));
+    // The stream's loop takes it down.
+    assert!(include_str!("../app/session.rs").contains("streaming.follow_software_badge();"));
+}
+
 #[test]
 fn follow_focus_scrolls_to_the_row_that_arrow_keys_reach() {
     let ctx = egui::Context::default();

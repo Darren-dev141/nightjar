@@ -178,6 +178,32 @@ impl Asked {
         }
     }
 
+    /// The first of `profiles` that a device which offers `listed` decodes into `output`, as
+    /// `takes` answers for one of them; else what is wrong with each, and what it does offer.
+    fn choose(
+        &self,
+        listed: &[GUID],
+        output: DXGI_FORMAT,
+        takes: impl Fn(&GUID) -> windows::core::Result<bool>,
+    ) -> Result<(GUID, &'static str), String> {
+        if self.profiles().is_empty() {
+            return Err("FFmpeg has no D3D11VA decoder for this profile".to_owned());
+        }
+        let mut refused = Vec::new();
+        for &(profile, name) in self.profiles() {
+            if !listed.contains(&profile) {
+                refused.push(format!("{name} is not among the device's {} decoder profiles", listed.len()));
+                continue;
+            }
+            match takes(&profile) {
+                Ok(true) => return Ok((profile, name)),
+                Ok(false) => refused.push(format!("{name} does not decode into DXGI format {}", output.0)),
+                Err(e) => refused.push(format!("CheckVideoDecoderFormat for {name}: {e}")),
+            }
+        }
+        Err(format!("{}; {}", refused.join(", "), offers(listed)))
+    }
+
     /// FFmpeg's choice among a profile's configurations (`dxva_get_decoder_configuration`): one
     /// that takes the whole bitstream, unencrypted before others, the first of equals.
     fn configuration(&self, offered: &[D3D11_VIDEO_DECODER_CONFIG]) -> Option<D3D11_VIDEO_DECODER_CONFIG> {
@@ -194,6 +220,44 @@ impl Asked {
     }
 }
 
+/// The decoder profiles of dxva.h that take a codec's whole bitstream, by their names there.
+/// H264_VLD_STEREO_PROGRESSIVE_NOFGT is left to its number: the log takes a word that long for a
+/// key and blanks it out.
+const NAMED: &[(GUID, &str)] = {
+    macro_rules! named {
+        ($($profile:ident)*) => { &[$(($profile, stringify!($profile))),*] };
+    }
+    named!(
+        D3D11_DECODER_PROFILE_H264_VLD_FGT D3D11_DECODER_PROFILE_H264_VLD_NOFGT
+        D3D11_DECODER_PROFILE_H264_VLD_WITHFMOASO_NOFGT D3D11_DECODER_PROFILE_H264_VLD_STEREO_NOFGT
+        D3D11_DECODER_PROFILE_H264_VLD_MULTIVIEW_NOFGT
+        D3D11_DECODER_PROFILE_HEVC_VLD_MAIN D3D11_DECODER_PROFILE_HEVC_VLD_MAIN10
+        D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0 D3D11_DECODER_PROFILE_AV1_VLD_PROFILE1
+        D3D11_DECODER_PROFILE_AV1_VLD_PROFILE2 D3D11_DECODER_PROFILE_AV1_VLD_12BIT_PROFILE2
+        D3D11_DECODER_PROFILE_AV1_VLD_12BIT_PROFILE2_420
+        D3D11_DECODER_PROFILE_VP8_VLD D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0
+        D3D11_DECODER_PROFILE_VP9_VLD_10BIT_PROFILE2
+        D3D11_DECODER_PROFILE_MPEG1_VLD D3D11_DECODER_PROFILE_MPEG2_VLD D3D11_DECODER_PROFILE_MPEG2and1_VLD
+        D3D11_DECODER_PROFILE_MPEG4PT2_VLD_SIMPLE D3D11_DECODER_PROFILE_MPEG4PT2_VLD_ADVSIMPLE_NOGMC
+        D3D11_DECODER_PROFILE_MPEG4PT2_VLD_ADVSIMPLE_GMC
+        D3D11_DECODER_PROFILE_VC1_VLD D3D11_DECODER_PROFILE_VC1_D2010
+    )
+};
+
+/// Which decoder profiles a device offers, for the log: `NAMED` by name, any other by the start of
+/// its GUID, which tells it apart. The log blanks a whole GUID out, as it may name a PC.
+fn offers(listed: &[GUID]) -> String {
+    let name = |profile: &GUID| match NAMED.iter().find(|(guid, _)| guid == profile) {
+        Some((_, name)) => name.trim_start_matches("D3D11_DECODER_PROFILE_").to_owned(),
+        None if *profile == INTEL_H264 => "Intel's H264_VLD_NOFGT".to_owned(),
+        None => format!("{:08X}-{:04X}", profile.data1, profile.data2),
+    };
+    match listed {
+        [] => "it offers none".to_owned(),
+        _ => format!("it offers {}", listed.iter().map(name).collect::<Vec<_>>().join(", ")),
+    }
+}
+
 /// Sets a decoder for `asked` up on `device` as FFmpeg does: how far that went, or the first step
 /// that fails, with its error code. The profiles come first here, as the rest follows from them.
 fn set_up(device: &ID3D11Device, asked: &Asked) -> Result<String, String> {
@@ -207,26 +271,8 @@ fn set_up(device: &ID3D11Device, asked: &Asked) -> Result<String, String> {
     unsafe {
         let count = video.GetVideoDecoderProfileCount();
         let listed: Vec<GUID> = (0..count).filter_map(|index| video.GetVideoDecoderProfile(index).ok()).collect();
-        if asked.profiles().is_empty() {
-            return Err("FFmpeg has no D3D11VA decoder for this profile".to_owned());
-        }
-        let mut refused = Vec::new();
-        let mut taken = None;
-        for &(profile, name) in asked.profiles() {
-            if !listed.contains(&profile) {
-                refused.push(format!("{name} is not among the device's {count} decoder profiles"));
-                continue;
-            }
-            match video.CheckVideoDecoderFormat(&profile, output) {
-                Ok(yes) if yes.as_bool() => {
-                    taken = Some((profile, name));
-                    break;
-                }
-                Ok(_) => refused.push(format!("{name} does not decode into DXGI format {}", output.0)),
-                Err(e) => refused.push(format!("CheckVideoDecoderFormat for {name}: {e}")),
-            }
-        }
-        let (profile, name) = taken.ok_or_else(|| refused.join(", "))?;
+        let takes = |profile: &GUID| Ok(video.CheckVideoDecoderFormat(profile, output)?.as_bool());
+        let (profile, name) = asked.choose(&listed, output, takes)?;
 
         let desc = D3D11_VIDEO_DECODER_DESC {
             Guid: profile,

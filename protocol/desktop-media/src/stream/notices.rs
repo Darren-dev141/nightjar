@@ -27,8 +27,10 @@ impl Streaming {
                     self.exit.get_or_insert(Exit::Terminated(code));
                 }
                 Notice::DecoderFallback(text) => {
-                    self.decoder_fallback_notice = Some(text.clone());
-                    if !self.settings.hide_connection_warnings {
+                    let hidden = self.settings.hide_connection_warnings;
+                    let toast = self.software_decoding.began(text, hidden, Instant::now());
+                    self.needs_redraw = true;
+                    if let Some(text) = toast {
                         self.show_toast(text);
                     }
                 }
@@ -703,11 +705,6 @@ impl Streaming {
     /// same words as its toast, for as long as the stream runs.
     pub fn launch_notice(&self) -> Option<&str> {
         self.launch_notice.as_deref()
-    }
-
-    /// Persistent notice when decoding fell back to software during this stream.
-    pub fn decoder_fallback_notice(&self) -> Option<&str> {
-        self.decoder_fallback_notice.as_deref()
     }
 
     /// The load of the PC's video encoder as last read, for the Control Center's Picture page;

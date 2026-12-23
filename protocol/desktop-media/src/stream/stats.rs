@@ -624,7 +624,7 @@ impl Streaming {
         let wire_bytes = self.session.wire_bytes();
         let decoder_name = lock(&self.shared.decoder_name).clone();
         let decoder_sw = (!decoder_name.is_empty()).then(|| {
-            self.decoder_fallback_notice.is_some() || is_software_decoder_name(&decoder_name)
+            self.decoder_fallback_notice().is_some() || is_software_decoder_name(&decoder_name)
         });
         let chroma = (f.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_YUV444 != 0)
             .then_some("4:4:4")

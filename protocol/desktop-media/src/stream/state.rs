@@ -414,7 +414,7 @@ pub(super) fn draws_overlay_meshes(
     curtain_down: bool,
     mic_only: bool,
     interactive_hud_visible: bool,
-    audio_muted_badge: bool,
+    badge: bool,
     role: AppRole,
 ) -> bool {
     overlay_visible
@@ -424,7 +424,7 @@ pub(super) fn draws_overlay_meshes(
         || curtain_down
         || mic_only
         || interactive_hud_visible
-        || audio_muted_badge
+        || badge
         || role == AppRole::InputOnly
 }
 

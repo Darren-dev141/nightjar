@@ -982,7 +982,7 @@ fn draws_overlay_meshes_covers_curtain_suspend_banner_mute_badge_and_prompt_mode
             true,
             AppRole::Stream
         ),
-        "Persistent audio mute badge must enable the overlay plane on Linux KMS"
+        "The mute or software badge must enable the overlay plane on Linux KMS"
     );
     assert!(draws_overlay_meshes(
         false,

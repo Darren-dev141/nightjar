@@ -637,7 +637,7 @@ fn pictures_the_presenter_cannot_show_from_software_end_the_stream_saying_why() 
     assert_eq!(shared.present_refused.load(Ordering::Relaxed), 0, "taken");
 }
 
-/// `Notice::DecoderFallback` keeps a badge on the picture and "SW decode" in the statistics for
+/// `Notice::DecoderFallback` puts a badge on the picture, and "SW decode" in the statistics for
 /// the rest of the stream, so only a software decoder may send it.
 #[test]
 fn only_a_software_decoder_that_takes_over_is_called_software_decoding() {
@@ -659,6 +659,27 @@ fn only_a_software_decoder_that_takes_over_is_called_software_decoding() {
         taken_over(Hardware::None, "now".into()),
         Notice::DecoderFallback(text) if text == "now"
     ));
+}
+
+/// Someone who chose Software for **Video decoding** is not told that the stream is decoded so.
+#[test]
+fn choosing_software_decoding_is_no_fallback() {
+    let (mut decoder, shared) = decoder();
+    assert!(decoder.hardware == Hardware::None, "Software is chosen");
+    let setup = VideoSetup {
+        format: nightjar_core::sdp::VIDEO_FORMAT_H264,
+        width: 128,
+        height: 128,
+        fps: 60,
+        chroma_packing: 0,
+        logical_width: 128,
+        logical_height: 128,
+        color_space: 1,
+        color_range: 0,
+    };
+    decoder.setup(&setup).unwrap();
+    assert!(decoder.decoder.is_some());
+    assert!(notices(&shared).is_empty());
 }
 
 /// NVDEC pictures that go through memory after all, because CUDA's copy into the renderer's

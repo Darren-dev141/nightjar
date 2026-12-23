@@ -442,7 +442,7 @@ impl Streaming {
             menu_kept: MenuSettings::of(&settings),
             overlay: Overlay::default(),
             last_measures: overlay::Measures::default(),
-            decoder_fallback_notice: None,
+            software_decoding: Default::default(),
             hardware_poll: HardwarePoll::default(),
             hardware: None,
             power_watch: power_watch::PowerWatch::start(),

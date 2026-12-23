@@ -54,7 +54,7 @@ pub enum Notice {
     Started,
     Terminated(i32),
     Control(ControlEvent),
-    /// The stream is decoded in software from here on: a toast, and a badge while it stays so.
+    /// The stream is decoded in software from here on: a toast, and a badge for a few seconds.
     DecoderFallback(String),
     /// Hardware still decodes the stream, but another decoder or on a longer way: a toast only.
     DecoderChanged(String),

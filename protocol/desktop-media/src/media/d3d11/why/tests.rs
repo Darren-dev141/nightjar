@@ -71,6 +71,32 @@ fn a_device_without_a_video_decoder_names_the_step_that_fails() {
     }
 }
 
+/// Which codecs a driver does decode, in words the log keeps: it blanks GUIDs and long words out.
+#[test]
+fn the_profiles_a_driver_offers_are_named() {
+    let unnamed = GUID::from_u128(0xd79be8da_0cf1_4c81_b82a_69a4e236f43d);
+    let listed = [D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0, D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0, INTEL_H264, unnamed];
+    assert_eq!(offers(&listed), "it offers VP9_VLD_PROFILE0, AV1_VLD_PROFILE0, Intel's H264_VLD_NOFGT, D79BE8DA-0CF1");
+    assert_eq!(offers(&[]), "it offers none");
+    let all: Vec<GUID> = NAMED.iter().map(|&(guid, _)| guid).chain(listed).collect();
+    let said = offers(&all);
+    assert_eq!(nightjar_core::report::redact::scrub(&said), said);
+}
+
+/// The line for a codec the driver has no profile for says what it has instead.
+#[test]
+fn a_missing_profile_is_said_with_what_the_driver_offers_instead() {
+    let listed = [D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0, D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0];
+    let said = |codec| asked(codec, false).choose(&listed, DXGI_FORMAT_NV12, |_| Ok(true)).map(|(_, name)| name);
+    assert_eq!(said(Codec::Av1), Ok("AV1_VLD_PROFILE0"));
+    assert_eq!(
+        said(Codec::Hevc).unwrap_err(),
+        "HEVC_VLD_MAIN is not among the device's 2 decoder profiles; it offers VP9_VLD_PROFILE0, AV1_VLD_PROFILE0"
+    );
+    let h264 = said(Codec::H264).unwrap_err();
+    assert_eq!((h264.matches("not among").count(), h264.matches("it offers").count()), (3, 1), "{h264}");
+}
+
 /// The steps are FFmpeg's: on a graphics card that decodes H.264 and HEVC none of them fails.
 #[test]
 fn a_graphics_card_that_decodes_passes_every_step() {
