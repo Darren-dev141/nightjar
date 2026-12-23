@@ -15,11 +15,13 @@
 # presses Enter. The characters go straight to the fields, not through the keyboard: typed keys lost
 # their Ctrl, and an "a" for "select all" ended up in front of the address (23 December 2026).
 # Enter is the only key this ever presses, once, and only when both fields read back exactly right,
-# the window is in front and the cursor is in the code's field. Otherwise it fills them in again, a
-# few times, and then stops without sending, as it does when it can't find or read the fields.
+# the window is in front, the cursor is in the code's field and the code is still valid for 3 seconds.
+# Otherwise it stops without sending, after a few tries where another one can help, as it does when it
+# can't find or read the fields or when this PC's clock is more than 5 seconds off.
 # Wrong codes lock the account: a login that is refused or brings no certificate prints which windows
 # are open and what SimplySign's say. Don't run the job again then; the maintainer looks at the
-# account first. test-certum-login.ps1 tries all this on a stand-in for SimplySign.
+# account first. Rubylight and Nightjar share the account and nothing keeps their jobs apart: never
+# run two at once. test-certum-login.ps1 tries all this on a stand-in for SimplySign.
 # Neither the secret, a code nor what stands in a field is ever printed. The certificate's SHA-1 thumbprint goes to the step output
 # `thumbprint` and to $env:GITHUB_ENV as CERTUM_THUMBPRINT.
 param(
@@ -28,7 +30,8 @@ param(
     [string]$Subject = 'CN=Open Source Developer Ramazan Kara',
     [int]$TimeoutSeconds = 120,
     [switch]$SelfTest,
-    [ValidateRange(0, 100)][int]$FillOnly = 0
+    # Not 0, which an empty variable would give: that would be the real login.
+    [ValidateRange(1, 100)][int]$FillOnly
 )
 $ErrorActionPreference = 'Stop'
 
@@ -74,32 +77,51 @@ if ($FillOnly) {
 }
 if ($account -match '[\x00-\x1F]') { throw 'The account has a control character in it' }
 if ($key.Length -lt 10) { throw 'The TOTP secret is too short' }
+if (!$FillOnly) {
+    # A code from a clock that is off is a wrong code. Certum's file server says the time; github.com's answers
+    # can be stored ones, 12 seconds old.
+    $asked = [DateTimeOffset]::UtcNow
+    $there = [DateTimeOffset]::Parse((Invoke-WebRequest https://files.certum.eu/ -Method Head -SkipHttpErrorCheck -TimeoutSec 15 -MaximumRetryCount 3 -RetryIntervalSec 2).Headers['Date'][0], [cultureinfo]::InvariantCulture)
+    if ($there -lt $asked.AddSeconds(-5) -or $there -gt [DateTimeOffset]::UtcNow.AddSeconds(5)) { throw "This PC's clock is off by more than 5 seconds ($([int]($asked - $there).TotalSeconds)). Nothing was sent, no login was used" }
+}
 
 # SimplySign Desktop, pinned by version and SHA-256, signed by its publisher.
 $app = 'C:\Program Files\Certum\SimplySign Desktop\SimplySignDesktop.exe'
 
-# -FillOnly: SimplySign never gets a network, so nothing can reach Certum whatever its window does. Shown with
-# curl in SimplySign's place: it gets out before the firewall rule for that path and not after it.
+# -FillOnly: SimplySignDesktop.exe never gets a network, so its login window can't reach Certum whatever it does.
+# The rule covers that program only. Shown with curl in its place: it gets out before the rule and not after it,
+# while curl at its own place still does.
 function Block-Network {
     if ($env:GITHUB_ACTIONS -ne 'true') { throw '-FillOnly changes the firewall and runs only on a GitHub runner' }
     $aside = "$app.aside"
     New-Item -ItemType Directory -Force (Split-Path $app) | Out-Null
     if (Test-Path $app) { Move-Item $app $aside }
     try {
-        Copy-Item "$env:SystemRoot\System32\curl.exe" $app
-        $reach = { & $app --silent --head --max-time 15 --output NUL https://github.com; $LASTEXITCODE }
-        if ((& $reach) -ne 0) { throw 'curl has no network, so the block could not be shown. Nothing was filled in' }
+        $curl = "$env:SystemRoot\System32\curl.exe"
+        Copy-Item $curl $app
+        $reach = {
+            param($Program, $Tries)
+            for ($try = 1; $try -le $Tries; $try++) {
+                & $Program --silent --head --max-time 15 --output NUL https://github.com
+                if ($LASTEXITCODE -eq 0) { return $true }
+                Start-Sleep -Seconds 2
+            }
+            $false
+        }
+        if (!(& $reach $app 3)) { throw 'curl has no network, so the block could not be shown. Nothing was filled in' }
         Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True
         New-NetFirewallRule -DisplayName 'SimplySign without a network' -Direction Outbound -Program $app -Action Block | Out-Null
-        if ((& $reach) -eq 0) { throw "The firewall doesn't hold SimplySign's path back. Nothing was filled in" }
+        if (& $reach $app 1) { throw "The firewall doesn't hold SimplySign's path back. Nothing was filled in" }
+        if (!(& $reach $curl 3)) { throw 'The network is gone for other programs too, so the block could not be shown. Nothing was filled in' }
     } finally {
         Remove-Item $app -Force -ErrorAction SilentlyContinue
         if (Test-Path $aside) { Move-Item $aside $app }
     }
     $global:LASTEXITCODE = 0 # curl's failure was the point
-    Write-Host 'SimplySign is cut off the network'
+    Write-Host 'SimplySignDesktop.exe is cut off the network'
 }
 if (!(Test-Path $app)) {
+    if ($MsiSha256 -notmatch '^[0-9a-f]{64}$') { throw 'SimplySign Desktop is not installed, and without its SHA-256 it is not fetched either' }
     $msi = Join-Path ([IO.Path]::GetTempPath()) "SimplySignDesktop-$MsiVersion.msi"
     Invoke-WebRequest "https://files.certum.eu/software/SimplySignDesktop/Windows/$MsiVersion/SimplySignDesktop-$MsiVersion-64-bit-en.msi" -OutFile $msi -MaximumRetryCount 3 -RetryIntervalSec 10
     $sha = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -230,7 +252,8 @@ function Show-LoginWindow {
 # How a field differs from what was written into it, never what stands in it. '' when it's right.
 function Get-Difference([IntPtr]$Field, [string]$Wanted) {
     $text = [CertumWindow]::Read($Field)
-    if ($text -ceq $Wanted) { '' }
+    # Not -ceq: that passes over characters nobody sees.
+    if ([string]::Equals($text, $Wanted, [StringComparison]::Ordinal)) { '' }
     elseif (!$text) { 'reads back empty or not at all' }
     elseif ($text.Length -gt $Wanted.Length) { 'reads back longer than what was written' }
     elseif ($text.Length -lt $Wanted.Length) { 'reads back shorter than what was written' }
@@ -267,16 +290,17 @@ function Set-Login {
         if (!(Show-LoginWindow)) { throw 'The SimplySign Desktop login window is gone' }
         [CertumWindow]::Focus($fields[1])
         Start-Sleep -Milliseconds 100
-        if ((Test-Login $window $fields $code) -eq '') { break }
+        if (!($wrong = Test-Login $window $fields $code)) { return }
     }
-    $wrong = Test-Login $window $fields $code
-    if ($wrong) { throw "$wrong. Nothing was sent, no login was used" }
+    throw "$wrong. Nothing was sent, no login was used"
 }
+# What speaks against pressing Enter now, '' when nothing does. The code's time last: a field can take seconds to answer.
 function Test-Login([IntPtr]$Window, [IntPtr[]]$Fields, [string]$Code) {
     if ($difference = Get-Difference $Fields[0] $account) { "SimplySign's field for the e-mail address $difference" }
     elseif ($difference = Get-Difference $Fields[1] $Code) { "SimplySign's field for the code $difference" }
     elseif ([CertumWindow]::GetForegroundWindow() -ne $Window) { "SimplySign's login window doesn't stay in front" }
     elseif (![CertumWindow]::HasFocus($Fields[1])) { "The cursor doesn't stay in SimplySign's field for the code" }
+    elseif (!$FillOnly -and $Code -cne (Get-Totp $key ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 3))) { 'The code ran out before it could be sent' }
     else { '' }
 }
 function Get-Certificate {
