@@ -96,7 +96,7 @@ fn a_network_named_again_right_after_the_start_costs_no_more_than_a_round() {
     mgr.reset_network_state(true, 0);
     assert!(!internet::active(id));
     mgr.poll_host(id, true);
-    assert!(internet::active(id));
+    assert!(internet::active(id), "{:?}", internet::so_far(id));
     mgr.stop_polling();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -236,8 +236,17 @@ fn a_path_that_came_through_beside_the_rounds_brings_the_pc_online() {
     }]);
     let (dir, mgr) = away(id, reply(host.local_addr().unwrap(), host.session(), port));
 
+    // Windows takes two seconds to say that an address refuses. The path can be through by then, and
+    // the first round already finds the PC on it.
     mgr.poll_host(id, true);
-    assert_eq!(mgr.get_snapshot(id).unwrap().state, HostReachState::Unknown);
+    let first = mgr.get_snapshot(id).unwrap().state;
+    assert!(
+        first == HostReachState::Unknown
+            || (cfg!(windows)
+                && first == HostReachState::Online
+                && internet::connected(id).is_some()),
+        "{first:?}"
+    );
     let deadline = Instant::now() + Duration::from_secs(20);
     while internet::connected(id).is_none() {
         assert!(Instant::now() < deadline, "{:?}", internet::so_far(id));
