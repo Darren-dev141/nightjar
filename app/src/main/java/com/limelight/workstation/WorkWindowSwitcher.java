@@ -80,6 +80,8 @@ public final class WorkWindowSwitcher extends LinearLayout {
     /** With several windows open, says which one is shown and offers the next. */
     public void setWindows(int shown, int count) {
         if (windowShown == shown && openWindows == count) return;
+        // An answer to a tap elsewhere is about the windows of that moment.
+        if (explainedElsewhere) explained = null;
         windowShown = shown;
         openWindows = count;
         render();

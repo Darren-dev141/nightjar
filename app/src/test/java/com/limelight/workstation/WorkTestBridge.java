@@ -30,6 +30,7 @@ class WorkTestBridge implements WorkSessionBridge {
     boolean windowFailing;
     boolean noWindowOpen;
     int openWindows;
+    int windowShown;
     String noPicture;
     final List<short[]> microphoneBlocks = new ArrayList<>();
     final List<String> fileBegins = new ArrayList<>();
@@ -457,6 +458,11 @@ class WorkTestBridge implements WorkSessionBridge {
     @Override
     public int openWindows() {
         return openWindows;
+    }
+
+    @Override
+    public int windowShown() {
+        return windowShown;
     }
 
     @Override

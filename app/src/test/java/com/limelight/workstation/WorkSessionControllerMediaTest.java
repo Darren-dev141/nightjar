@@ -696,6 +696,7 @@ public class WorkSessionControllerMediaTest {
 
             // One window, and it is on the screen. The bar was hidden.
             bridge.openWindows = 1;
+            bridge.windowShown = 1;
             switcher.setWindows(1, 1);
             fixture.controller.onWorkStateChanged(fixture.controller.state());
             bridge.controlOps.clear();
@@ -704,6 +705,10 @@ public class WorkSessionControllerMediaTest {
             assertEquals("list", lastOperation());
             assertEquals(View.VISIBLE, switcher.getVisibility());
             assertTrue(textsOf(switcher).contains("App 101 is already open."));
+            // Then another window comes up, and the sentence goes. The bar stays.
+            switcher.setWindows(1, 2);
+            assertTrue(switcher.isOpen());
+            assertFalse(textsOf(switcher).stream().anyMatch(text -> text.contains("already open")));
 
             // Behind another one, the bar leads to it.
             switcher.hide();
