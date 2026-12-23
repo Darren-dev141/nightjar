@@ -126,11 +126,27 @@ late (uneven).
 
 On the even connection about as many frames were never seen as were shown twice; on the uneven one 91
 to 121 a minute before and 38 to 61 now. The PC can move its capture only for a game faster than the
-stream. A game at the stream's rate drifts past the latest moment, and in the last row it was held just
-before it: about one frame in 50 came too late there, so the reserve stayed for all of them, for 5 ms.
+stream. The frames of a game at the stream's rate drift past the latest moment, and its rows count the
+42 s of one such pass, from 3 ms before that moment on. In the last row they were held just before it:
+about one frame in 50 came too late there, so the reserve stayed for all of them, for 5 ms.
 
-Now both apply on a screen of 120 Hz or more. On a slower one, where a refresh of reserve costs more, it
-still goes back after 0.3 seconds and the PC is asked for the same moment as in 8.1.0.
+Both apply on a screen of 120 Hz or more, and with **Smoothest video** on a slower one too. The reserve
+was measured there in the same way, on the same handheld at 60 Hz with a game at the stream's rate of
+60 fps and the even connection:
+
+| **Smoothest video** at 60 Hz, frames ready | Shown twice a minute, 8.1.0 | Now | Decoder to screen, 8.1.0 | Now |
+| --- | --- | --- | --- | --- |
+| Drifting past the latest moment, 42 s | 98, 73 | 7, 10 | 29.5, 29.6 ms | 32.4, 32.0 ms |
+| Always 13 ms before it | 1, 3 | 3, 1 | 28.4, 28.3 ms | 28.5, 28.4 ms |
+| Always 1.5 ms before it | 210, 219 | 1, 1 | 28.2, 27.0 ms | 33.8, 33.8 ms |
+
+As many frames were never seen as were shown twice. Most of the time such a game is far from that moment,
+so a model of the rule puts the cost at 0.6 to 0.7 ms over whole passes. The last row is no upper limit:
+in 8.1.0 so many frames were late there that the reserve was mostly in use as well. With fewer late ones
+it costs up to one refresh, 16.7 ms at 60 Hz. The PC can't move the capture of such a game, so asking it
+2 ms earlier was only measured at 120 Hz, with **Balanced**. On a slower screen **Balanced** still gives
+the reserve back after 0.3 seconds and asks the PC for the same moment as in 8.1.0, because a refresh of
+reserve costs more there.
 
 ## A Shield's display queue
 

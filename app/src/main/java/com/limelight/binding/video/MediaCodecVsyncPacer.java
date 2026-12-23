@@ -202,11 +202,11 @@ final class MediaCodecVsyncPacer {
     private boolean previousTargetStamped;
 
     /**
-     * Balanced and Smoothest at the screen's rate, from 120 Hz on ({@link #keepsReserve}): how much
+     * Smoothest at the screen's rate, and Balanced from 120 Hz on ({@link #keepsReserve}): how much
      * earlier than its deadline the PC is told to have the outputs ready. The PC aims so that most
      * are ready 1.5 ms before the time it is told: about 97 in 100 on an even connection, nine in
-     * ten on an uneven one. With the real one
-     * enough of the others missed their refresh that a picture stood for two, again and again (#291).
+     * ten on an uneven one. With the real one enough of the others missed their refresh that a
+     * picture stood for two, again and again (#291).
      * In milliseconds and no share of the refresh, because what makes an output late (network,
      * encoder, decoder) doesn't get shorter on a faster screen; half a refresh at most. Nothing here
      * is timed by it.
@@ -1200,15 +1200,16 @@ final class MediaCodecVsyncPacer {
     }
 
     /**
-     * Balanced and Smoothest wait for turns of their own and keep a refresh of reserve while outputs need it, on a
-     * screen of 120 Hz and more (119.88 Hz too). On a slower one a refresh is longer, up to 16.7 ms for every output
-     * of a game that keeps arriving just before the latch: there it goes by the clock, and the PC gets the real
-     * deadline. The interval is the one the output is planned with, so a new screen mode counts at once.
+     * Smoothest and Balanced wait for turns of their own and keep a refresh of reserve while outputs need it.
+     * Smoothest does on every screen: who picks it takes delay for even motion. Balanced does from 120 Hz on (119.88
+     * Hz too). On a slower screen a refresh is longer, up to 16.7 ms for every output of a game that keeps arriving
+     * just before the latch: there it goes by the clock, and the PC gets the real deadline. The interval is the one
+     * the output is planned with, so a new screen mode counts at once.
      */
     private boolean keepsReserve(long intervalNs) {
-        return intervalNs <= VsyncTimeline.MAX_SHORT_TURN_NS &&
-                (r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED ||
-                r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS);
+        return r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
+                r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED &&
+                        intervalNs <= VsyncTimeline.MAX_SHORT_TURN_NS;
     }
 
     private long stampRefreshSlot(long releaseNs, long vsyncNs, long intervalNs, long deadlineNs,
