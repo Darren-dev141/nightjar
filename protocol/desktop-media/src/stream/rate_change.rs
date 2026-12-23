@@ -8,7 +8,7 @@ use nightjar_policy::choices::LowerBitrate;
 use nightjar_policy::client_hint;
 use nightjar_policy::stats::Stats;
 use rubylight_protocol::rate_change::{
-    RATE_CHANGE_MESSAGE_TYPE, RateChangeRequest, RateChangeResult, Reason, Status,
+    Outcome, RATE_CHANGE_MESSAGE_TYPE, RateChangeRequest, RateChangeResult, Reason, Status,
 };
 
 use crate::strings::{tr, trf};
@@ -71,8 +71,9 @@ pub struct Answer {
     pub bitrate_kbps: Option<u32>,
     /// The stream's rate after the result, when it changed.
     pub fps_millihz: Option<u32>,
-    /// The bitrate is one the player set in the menu, which a reconnect keeps.
-    pub by_hand: bool,
+    /// The bitrate the player set in the menu, which a reconnect keeps. Not the stream's any more
+    /// when another one was set before the answer came.
+    pub by_hand: Option<u32>,
     /// The PC applied or clamped a client bitrate change, so host link-rate/congestion stood back.
     pub took_bitrate: bool,
 }
@@ -520,11 +521,15 @@ impl RateChange {
         Some(self.pending.remove(at).1)
     }
 
-    /// Whether the bitrate was set another way since the menu's request that `result` answers. One
-    /// for a frame rate alone is answered once the switch ran, with the bitrate from before it.
+    /// Whether the bitrate set another way since the menu's request that `result` answers stands.
+    /// Only a new bitrate asked for alone is answered at once and counts. With a frame rate the
+    /// answer waits for the switch and names the bitrate from when the request came, and a refused
+    /// bitrate set none.
     fn overtaken(&self, origin: Origin, result: &RateChangeResult) -> bool {
+        let set_at_once = matches!(result.bitrate.status, Status::Applied | Status::Clamped)
+            && result.fps.status == Status::Unchanged;
         origin == Origin::Menu
-            && !matches!(result.bitrate.status, Status::Applied | Status::Clamped)
+            && !set_at_once
             && (self.set_before.wrapping_sub(result.serial) as i32) > 0
     }
 
@@ -559,10 +564,14 @@ impl RateChange {
         // The host answers a request with a rate once its switch ran, with the bitrate it set
         // then, so a bitrate-only request sent after it is answered first: an older result keeps
         // the newer bitrate.
-        if result.bitrate_kbps > 0 && self.newest(result.serial) && !self.overtaken(origin, result)
-        {
-            self.bitrate_serial = result.serial;
-            self.bitrate_kbps = result.bitrate_kbps;
+        let counts = result.bitrate_kbps > 0 && self.newest(result.serial);
+        let overtaken = counts && self.overtaken(origin, result);
+        if counts {
+            if !overtaken {
+                self.bitrate_serial = result.serial;
+                self.bitrate_kbps = result.bitrate_kbps;
+                answer.bitrate_kbps = Some(result.bitrate_kbps);
+            }
             let (serial, asked_kbps, _) = self.asked;
             let slider_follows = if origin == Origin::Menu {
                 (serial, asked_kbps) == (result.serial, self.menu_kbps)
@@ -570,9 +579,8 @@ impl RateChange {
                 self.unanswered_kbps().is_none()
             };
             if slider_follows {
-                self.menu_kbps = result.bitrate_kbps;
+                self.menu_kbps = self.bitrate_kbps;
             }
-            answer.bitrate_kbps = Some(result.bitrate_kbps);
         }
         if result.fps_millihz > 0 && result.fps_millihz != self.fps_millihz {
             self.fps_millihz = result.fps_millihz;
@@ -585,17 +593,22 @@ impl RateChange {
         }
         match origin {
             Origin::Menu => {
-                if changed && answer.bitrate_kbps.is_some() {
+                if changed && counts {
                     // A bitrate set by hand: the controller's range follows it.
                     if let Some(hint) = &mut self.hint {
                         hint.overridden(self.bitrate_kbps, now_ms);
                     }
-                    answer.by_hand = true;
+                    answer.by_hand = Some(result.bitrate_kbps);
                     // The PC stands back for a bitrate the player chose, as for the takeover.
-                    self.chosen_kbps = Some(self.bitrate_kbps);
+                    self.chosen_kbps = answer.by_hand;
                     self.kept = true;
                 }
-                answer.toast = Some(menu_text(result));
+                let mut said = *result;
+                if overtaken && changed {
+                    // The stream no longer runs at it, and what set the other one said so.
+                    said.bitrate = Outcome::UNCHANGED;
+                }
+                answer.toast = Some(menu_text(&said));
             }
             Origin::Keep => {
                 eprintln!(

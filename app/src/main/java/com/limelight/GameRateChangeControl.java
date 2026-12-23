@@ -232,15 +232,17 @@ final class GameRateChangeControl {
             game.bitrateKept = false;
             LimeLog.warning("Keep my bitrate: the PC refused the bitrate change (" + result + "); it may still lower the bitrate");
         }
-        // The player's own rate, which an automatic reconnect keeps; the answer to a frame rate alone names the stream's.
-        if (answer == StreamRateChanges.Answer.MANUAL && outcome.takesBitrate && result.bitrateKbps > 0) {
+        // The player's own rate, which an automatic reconnect keeps, also when the stream runs at another one set since;
+        // the answer to a frame rate alone names the stream's.
+        boolean players = answer == StreamRateChanges.Answer.MANUAL && result.bitrateKbps > 0
+                && (outcome.takesBitrate || outcome.overtaken);
+        if (players) {
             if (result.bitrateChanged()) game.sessionManualBitrate = result.bitrateKbps;
             game.menuActions.showStartBitrate();
         }
         // The PC stands back for a bitrate the player chose (Session::set_client_bitrate), as for Never's takeover;
         // Keep my bitrate keeps that one.
-        if (answer == StreamRateChanges.Answer.MANUAL && outcome.takesBitrate && result.bitrateKbps > 0
-                && (result.bitrateStatus == RateChangeResult.STATUS_APPLIED || result.bitrateStatus == RateChangeResult.STATUS_CLAMPED)) {
+        if (players && result.bitrateChanged()) {
             game.playerBitrateKbps = result.bitrateKbps;
             game.bitrateKept = true;
         }
@@ -258,7 +260,8 @@ final class GameRateChangeControl {
             boolean onSlider = result.bitrateStatus == RateChangeResult.STATUS_APPLIED
                     && result.fpsStatus == RateChangeResult.STATUS_UNCHANGED;
             if (!onSlider || !game.menuActions.streamMenuOpen()) {
-                game.messages.alert(Game.rateChangeText(game, result), Toast.LENGTH_LONG);
+                RateChangeResult said = outcome.overtaken ? result.overtakenBy(game.currentBitrate) : result;
+                game.messages.alert(Game.rateChangeText(game, said), Toast.LENGTH_LONG);
             }
         }
     }

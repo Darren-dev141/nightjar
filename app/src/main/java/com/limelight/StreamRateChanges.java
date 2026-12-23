@@ -69,10 +69,17 @@ final class StreamRateChanges {
         // answers a request with a rate once its switch ran, with the bitrate it set then, so a
         // bitrate-only request sent after it is answered first and has the newer bitrate.
         final boolean takesBitrate;
+        // The menu's request came through, but a bitrate set another way before its answer is the stream's.
+        final boolean overtaken;
 
         Outcome(Answer answer, boolean takesBitrate) {
+            this(answer, takesBitrate, false);
+        }
+
+        Outcome(Answer answer, boolean takesBitrate, boolean overtaken) {
             this.answer = answer;
             this.takesBitrate = takesBitrate;
+            this.overtaken = overtaken;
         }
     }
 
@@ -225,9 +232,12 @@ final class StreamRateChanges {
     Outcome onResult(RateChangeResult result, long nowMs) {
         Request request = outstanding.remove(result.serial);
         if (request == null) return new Outcome(Answer.UNKNOWN, false);
-        // A frame rate alone is answered once the switch ran, with the bitrate from before it: one set since stays.
-        boolean overtaken = request.manual && !result.bitrateChanged() && request.order <= setAfterOrder;
-        boolean takesBitrate = result.bitrateKbps > 0 && request.order > bitrateOrder && !overtaken;
+        // Only a new bitrate asked for alone is answered at once. With a frame rate the answer waits for the switch and
+        // names the bitrate from when the request came, and a refused bitrate set none: one set since stays.
+        boolean setAtOnce = result.bitrateChanged() && result.fpsStatus == RateChangeResult.STATUS_UNCHANGED;
+        boolean counts = result.bitrateKbps > 0 && request.order > bitrateOrder;
+        boolean overtaken = counts && request.manual && !setAtOnce && request.order <= setAfterOrder;
+        boolean takesBitrate = counts && !overtaken;
         if (takesBitrate) bitrateOrder = request.order;
         if (request.query) return new Outcome(Answer.QUERY, takesBitrate);
         if (request.takeover) return new Outcome(Answer.TAKEOVER, takesBitrate);
@@ -236,7 +246,7 @@ final class StreamRateChanges {
             if (automatic != null && takesBitrate && result.bitrateChanged()) {
                 automatic.overridden(result.bitrateKbps, nowMs);
             }
-            return new Outcome(Answer.MANUAL, takesBitrate);
+            return new Outcome(Answer.MANUAL, takesBitrate, overtaken);
         }
         if (automatic == null || result.serial != automaticSerial || !automatic.pending()) {
             return new Outcome(Answer.STALE, takesBitrate);

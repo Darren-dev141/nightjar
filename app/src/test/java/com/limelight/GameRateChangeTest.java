@@ -388,6 +388,41 @@ public class GameRateChangeTest {
         assertEquals("the frame rate counts", 120, (int) ReflectionHelpers.getField(h.game, "streamFps"));
     }
 
+    /** The same for a bitrate asked for with it, which the host sets at once: the message, the menu and a reconnect. */
+    @Test
+    public void aBitrateAskedForWithAFrameRateLeavesTheStreamDoctorsBitrate() {
+        h.startStream(h.recording());
+        AlertDialog dialog = h.openDialog();
+        Harness.fields(dialog).get(0).setText("30");
+        Harness.fields(dialog).get(1).setText("120");
+        Harness.send(dialog);
+        GameStreamDoctor doctor = ReflectionHelpers.getField(h.game.menuActions, "doctor");
+        doctor.hostBitrateApplied(15_000);
+        h.game.rateChange(new RateChangeResult(h.sent.get(0)[0], 30_000, 120_000, STATUS_APPLIED, REASON_NONE,
+                STATUS_APPLIED, REASON_NONE));
+        ShadowLooper.idleMainLooper();
+        assertEquals("the menu shows what the stream runs at", 15_000, h.game.currentBitrate);
+        assertEquals("the message names no bitrate from before",
+                h.game.getString(R.string.stream_rate_change_fps_applied, "120"), ShadowToast.getTextOfLatestToast());
+        assertEquals("a reconnect asks for the player's own, as after an answer that came first", 30_000,
+                h.game.sessionManualBitrate);
+        assertTrue("and the PC stands back for it", h.game.bitrateKept);
+        assertEquals(30_000, h.game.playerBitrateKbps);
+
+        // A refusal names what the stream runs at now.
+        dialog = h.openDialog();
+        Harness.fields(dialog).get(0).setText("40");
+        Harness.send(dialog);
+        doctor.hostBitrateApplied(12_000);
+        h.game.rateChange(new RateChangeResult(h.sent.get(1)[0], 15_000, 120_000, STATUS_REFUSED, REASON_OTHER,
+                STATUS_UNCHANGED, REASON_NONE));
+        ShadowLooper.idleMainLooper();
+        assertEquals("Bitrate not changed, still 12.0 Mbps. " + Game.rateChangeReason(h.game, REASON_OTHER),
+                ShadowToast.getTextOfLatestToast());
+        assertEquals(12_000, h.game.currentBitrate);
+        assertEquals("the player's last one that came through", 30_000, h.game.sessionManualBitrate);
+    }
+
     /** Nor does it bring back the number from before automatic bitrate's step over HTTP. */
     @Test
     public void aFrameRatesLateAnswerLeavesAutomaticBitratesStep() throws Exception {

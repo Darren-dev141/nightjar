@@ -54,6 +54,12 @@ public final class RateChangeResult {
         return fpsStatus == STATUS_APPLIED || fpsStatus == STATUS_CLAMPED;
     }
 
+    /** What it says once the stream runs at {@code kbps}, set another way since: nothing of a bitrate it brought. */
+    public RateChangeResult overtakenBy(int kbps) {
+        return new RateChangeResult(serial, kbps, fpsMillihz, bitrateChanged() ? STATUS_UNCHANGED : bitrateStatus,
+                bitrateChanged() ? REASON_NONE : bitrateReason, fpsStatus, fpsReason);
+    }
+
     @Override
     public String toString() {
         return "serial " + Integer.toUnsignedString(serial) + ": bitrate " + bitrateKbps + " kbps (" +

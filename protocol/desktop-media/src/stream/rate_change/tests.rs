@@ -1,7 +1,6 @@
 //! Unit tests for mid-stream bitrate and frame-rate changes (0x553C).
 
 use super::*;
-use rubylight_protocol::rate_change::Outcome;
 
 fn stats(second: u64, loss: f32) -> Stats {
     Stats {
@@ -602,6 +601,51 @@ fn a_frame_rates_late_answer_leaves_the_bitrate_set_meanwhile() {
     assert_eq!(own.bitrate_kbps, Some(30_000));
 }
 
+/// The PC sets a bitrate asked for with a frame rate at once and answers after the switch. The menu
+/// and the message go by the one the Stream Doctor set meanwhile; a reconnect asks for the player's.
+#[test]
+fn a_bitrate_asked_for_with_a_frame_rate_leaves_the_one_set_meanwhile() {
+    let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
+    let applied = Outcome::APPLIED;
+    (rates.menu_kbps, rates.menu_fps) = (30_000, 120.0);
+    let both = rates.menu_request(0).unwrap();
+    assert_eq!((both.bitrate_kbps, both.fps_millihz), (30_000, 120_000));
+    rates.bitrate_set(15_000, 100);
+    let late = rates.result(&result(&both, 30_000, 120_000, applied, applied), 900);
+    assert_eq!((late.bitrate_kbps, late.fps_millihz), (None, Some(120_000)));
+    assert_eq!(late.toast.as_deref(), Some("Frame rate set to 120 fps."));
+    assert_eq!(rates.menu_kbps, 15_000, "what the stream runs at");
+    assert!(rates.menu_request(910).is_err(), "the menu shows both");
+    assert_eq!(late.by_hand, Some(30_000), "as had the answer come first");
+    assert!(rates.kept() && late.took_bitrate, "the PC stands back");
+    assert_eq!(rates.keep_kbps(), 30_000);
+
+    // Nothing set since: it is the stream's.
+    (rates.menu_kbps, rates.menu_fps) = (40_000, 60.0);
+    let both = rates.menu_request(1_000).unwrap();
+    let next = rates.result(&result(&both, 40_000, 60_000, applied, applied), 1_900);
+    assert_eq!((next.bitrate_kbps, rates.menu_kbps), (Some(40_000), 40_000));
+}
+
+/// A refusal may name the bitrate from before the Stream Doctor's. The slider waits for the answer
+/// and then shows what the stream runs at, not the refused number.
+#[test]
+fn a_refused_bitrate_gives_the_slider_the_one_set_meanwhile() {
+    let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
+    rates.menu_kbps = 30_000;
+    let own = rates.menu_request(0).unwrap();
+    rates.bitrate_set(15_000, 10);
+    assert_eq!(rates.menu_kbps, 30_000, "still to be answered");
+    let refused = Outcome::refused(Reason::Other);
+    let answer = rates.result(
+        &result(&own, 20_000, 60_000, refused, Outcome::UNCHANGED),
+        20,
+    );
+    assert_eq!((answer.bitrate_kbps, answer.by_hand), (None, None));
+    assert_eq!(rates.menu_kbps, 15_000);
+    assert!(rates.menu_request(30).is_err(), "nothing left to send");
+}
+
 #[test]
 fn never_keep_my_bitrate_sends_the_streams_bitrate_once_and_only_when_chosen() {
     let mut plain = RateChange::new(25_000, 60_000, false, 0, 0);
@@ -636,7 +680,7 @@ fn never_keep_my_bitrate_sends_the_streams_bitrate_once_and_only_when_chosen() {
     );
     assert_eq!(
         (answer.bitrate_kbps, answer.toast, answer.by_hand),
-        (Some(25_000), None, false)
+        (Some(25_000), None, None)
     );
     // A PC that clamped it: the stream follows the PC's rate.
     let mut clamped = RateChange::new(25_000, 60_000, false, 0, 0);
@@ -693,7 +737,7 @@ fn keep_my_bitrate_in_the_menu_sends_once_the_bitrate_the_player_chose_or_the_st
     );
     assert_eq!(
         (answer.toast, answer.by_hand),
-        (None, false),
+        (None, None),
         "its answer shows nothing"
     );
     // Off shows off and sends nothing.
@@ -823,7 +867,7 @@ fn on_an_older_pc_keep_my_bitrate_and_the_menu_start_from_what_it_answered() {
     let answer = rates.result(&answered(&query, 14_988), 1100);
     assert_eq!(
         (answer.toast, answer.by_hand, answer.fps_millihz),
-        (None, false, None),
+        (None, None, None),
         "says nothing"
     );
     assert_eq!(

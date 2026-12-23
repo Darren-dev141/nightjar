@@ -292,6 +292,25 @@ public class StreamRateChangesTest {
         assertTrue(changes.onResult(bitrate(sent.get(2)[0], 30_000, STATUS_APPLIED, REASON_NONE), 2020).takesBitrate);
     }
 
+    /** With a frame rate the bitrate is set at once too, but the answer waits for the switch. */
+    @Test
+    public void aBitrateAskedForWithAFrameRateLeavesTheOneSetMeanwhile() {
+        assertTrue(changes.sendManual(30_000, 120_000, 0));
+        changes.bitrateSet();
+        StreamRateChanges.Outcome late = changes.onResult(new RateChangeResult(sent.get(0)[0], 30_000, 120_000,
+                STATUS_APPLIED, REASON_NONE, STATUS_APPLIED, REASON_NONE), 900);
+        assertEquals(StreamRateChanges.Answer.MANUAL, late.answer);
+        assertFalse("the stream runs at the other one", late.takesBitrate);
+        assertTrue("the player's own all the same", late.overtaken);
+
+        // Nothing set since: it is the stream's.
+        assertTrue(changes.sendManual(40_000, 60_000, 1000));
+        StreamRateChanges.Outcome next = changes.onResult(new RateChangeResult(sent.get(1)[0], 40_000, 60_000,
+                STATUS_CLAMPED, REASON_HOST_LIMIT, STATUS_APPLIED, REASON_NONE), 1900);
+        assertTrue(next.takesBitrate);
+        assertFalse(next.overtaken);
+    }
+
     @Test
     public void aMenuRequestTheHostNeverAnswersIsGivenUpOnLoudly() {
         assertEquals(0, changes.nextExpiryMs());

@@ -365,10 +365,10 @@ impl Streaming {
             if let Some(policy) = &mut self.bitrate_policy {
                 policy.applied(kbps, kbps, now);
             }
-            // The player's own rate from the menu, which a reconnect keeps.
-            if answer.by_hand {
-                self.keep_manual_bitrate(kbps);
-            }
+        }
+        // The player's own rate from the menu, which a reconnect keeps.
+        if let Some(kbps) = answer.by_hand {
+            self.keep_manual_bitrate(kbps);
         }
         if let Some(fps_millihz) = answer.fps_millihz {
             self.facts.fps = fps_millihz.div_ceil(1000) as i32;
