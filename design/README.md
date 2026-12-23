@@ -8,7 +8,7 @@ python3 scripts/gen_design_tokens.py --check
 python3 -m unittest scripts/test_gen_design_tokens.py
 ```
 
-The generator writes Android resources, desktop Rust constants and site CSS. Android looks up some resource names at runtime, so keep public names stable, including `glass.*` and `day.glass.*`. Token names keep older words: `color.moon` is the ruby, `color.night` and `sky.*` the canvas.
+The generator writes Android resources and desktop Rust constants. Android looks up some resource names at runtime, so keep public names stable, including `glass.*` and `day.glass.*`. Token names keep older words: `color.moon` is the ruby, `color.night` and `sky.*` the canvas.
 
 ## Principles
 

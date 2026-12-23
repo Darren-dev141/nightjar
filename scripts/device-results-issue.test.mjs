@@ -134,7 +134,6 @@ test('the same results from a different issue are refused', () => {
 test('comments carry the marker, the links and no user text beyond the problems', () => {
   const ok = successComment({ action: 'added', hold: false, dropped: [] });
   assert.ok(ok.startsWith(MARKER));
-  assert.match(ok, /ramazankara\.github\.io\/nightjar\/devices\.html/);
   assert.match(ok, /docs\/devices\.md#devices/);
   assert.match(ok, /Open a new "Device results" issue/);
   assert.match(ok, /reply here and it will be reopened/);

@@ -6,8 +6,8 @@
 Android: the adaptive icon's bird, its one-colour version for themed icons, the round icon of older launchers and the
 TV banner. Google Play: the icon and the TV banner. Windows: nightjar.ico and the installer's side panel. Linux and
 Flatpak: icons/<size>.png, which Decky and the Steam shortcut use too. macOS: icons/macos, which package-macos.py packs
-into Nightjar.icns. iPhone, iPad and Apple TV: icons/ios. webOS: icon, large icon and splash. The site: its favicon and
-the launcher icon the Flatpak repository shows.
+into Nightjar.icns. iPhone, iPad and Apple TV: icons/ios. webOS: icon, large icon and splash. site/assets: the launcher
+icon the Flatpak repository shows.
 
 The results are committed: run it after the bird or the ground's colour has changed. --check compares the drawings
 Android reads as XML and writes nothing. Needs Pillow.
@@ -263,7 +263,6 @@ def pictures():
     yield WEBOS / 'icon.png', tile(80)
     yield WEBOS / 'icon_large.png', tile(130)
     yield WEBOS / 'splash.png', on_ground((1920, 1080), 300).convert('RGB')
-    yield SITE / 'favicon.png', tile(32)
     yield SITE / 'launcher.png', tile(192)
 
 

@@ -1,5 +1,5 @@
 // Validates a pasted "nightjar-device-results" text (format version 1) and appends it
-// to the device table data file of the site. Unknown fields are dropped, so only the
+// to the data file of the device table. Unknown fields are dropped, so only the
 // documented fields are published.
 //
 //   node scripts/add-device-results.mjs <results.txt | -> --issue <number> [--name "Device name"]
