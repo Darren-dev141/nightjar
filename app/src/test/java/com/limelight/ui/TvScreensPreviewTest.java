@@ -235,7 +235,12 @@ public class TvScreensPreviewTest {
     }
 
     public static void leaveTouchMode(Activity screen) {
-        Object root = ReflectionHelpers.callInstanceMethod(screen.getWindow().getDecorView(), "getViewRootImpl");
+        leaveTouchMode(screen.getWindow());
+    }
+
+    /** A dialog has a window of its own, with its own touch mode. While it lasts, no scroller takes the focus. */
+    public static void leaveTouchMode(android.view.Window window) {
+        Object root = ReflectionHelpers.callInstanceMethod(window.getDecorView(), "getViewRootImpl");
         ReflectionHelpers.callInstanceMethod(root, "ensureTouchMode",
                 ReflectionHelpers.ClassParameter.from(boolean.class, false));
     }

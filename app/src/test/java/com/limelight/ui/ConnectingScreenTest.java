@@ -678,7 +678,11 @@ public class ConnectingScreenTest {
             text.setSmoothScrollingEnabled(false);
             assertTrue(text.canScrollVertically(1));
             screen.dialog().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
-            assertTrue(text.getScrollY() > 0);
+            int down = text.getScrollY();
+            assertTrue(down > 0);
+            assertTrue(show.hasFocus());
+            screen.dialog().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP));
+            assertTrue("and back up again, still from the button", text.getScrollY() < down);
             assertTrue(show.hasFocus());
             assertTrue(cancel.requestFocus());
             screen.showCurtain(null, attention, "Login window", () -> { });
@@ -689,6 +693,84 @@ public class ConnectingScreenTest {
             RuntimeEnvironment.setFontScale(1f);
             InputSource.remember(InputSource.NONE);
         }
+    }
+
+    /** nightjar#448: a stick pushed off the button must not land on the game's name, the PC and the word under them. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w960dp-h600dp-land-night-xhdpi")
+    public void theWordsOfAStartAreNoFocusStop() {
+        InputSource.remember(InputSource.PAD);
+        try (var controller = Robolectric.buildActivity(Stream.class).setup().visible()) {
+            ConnectingScreen screen = ConnectingScreen.show(controller.get(), "Racing Game", "PC", "Starting", null, () -> { });
+            ShadowLooper.idleMainLooper();
+            View window = screen.dialog().getWindow().getDecorView();
+            assertNull("nothing has the focus before Cancel takes it", window.findFocus());
+            ShadowLooper.idleMainLooper(650, java.util.concurrent.TimeUnit.MILLISECONDS);
+            View cancel = screen.dialog().findViewById(R.id.conn_cancel);
+            assertTrue(cancel.hasFocus());
+            for (int direction : new int[] {View.FOCUS_UP, View.FOCUS_DOWN, View.FOCUS_LEFT, View.FOCUS_RIGHT}) {
+                assertNull("direction " + direction, cancel.focusSearch(direction));
+            }
+            // What the first press after a touch does: Android looks for the first stop from the top.
+            cancel.clearFocus();
+            window.restoreDefaultFocus();
+            assertTrue(cancel.hasFocus());
+            screen.dismiss();
+        } finally {
+            InputSource.remember(InputSource.NONE);
+        }
+    }
+
+    /** A long reason still scrolls by keys to its last row and back, and nothing draws a box over the whole page on the way. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "de-w851dp-h393dp-land-night-xhdpi")
+    public void aLongReasonScrollsByKeysWithoutABoxAroundThePage() {
+        RuntimeEnvironment.setFontScale(2f);
+        InputSource.remember(InputSource.PAD);
+        try (var controller = Robolectric.buildActivity(Stream.class).setup().visible()) {
+            Activity activity = controller.get();
+            String reason = String.join(" ", java.util.Collections.nCopies(6, activity.getString(R.string.startup_device_resolution_unsupported)));
+            ConnectingScreen screen = ConnectingScreen.failure(activity, "Racing Game", "PC", null, activity.getString(R.string.conn_error_title), reason,
+                    new ConnectingScreen.Failure() {
+                        @Override public void onTryAgain() { }
+                        @Override public CharSequence testNetwork() { return ""; }
+                        @Override public void onBack() { }
+                    });
+            screen.showFailure();
+            ShadowLooper.idleMainLooper();
+            ScrollView page = screen.dialog().findViewById(R.id.conn_error_scroll);
+            page.setSmoothScrollingEnabled(false);
+            View retry = screen.dialog().findViewById(R.id.conn_retry);
+            View back = screen.dialog().findViewById(R.id.conn_back);
+            View test = screen.dialog().findViewById(R.id.conn_test);
+            assertTrue(retry.hasFocus());
+            press(screen, page, KeyEvent.KEYCODE_DPAD_UP, back);
+            assertEquals("the page is back at its top", 0, page.getScrollY());
+            press(screen, page, KeyEvent.KEYCODE_DPAD_DOWN, retry);
+            press(screen, page, KeyEvent.KEYCODE_DPAD_DOWN, test);
+            screen.dismiss();
+        } finally {
+            RuntimeEnvironment.setFontScale(1f);
+            InputSource.remember(InputSource.NONE);
+        }
+    }
+
+    /** Presses a direction until {@code target} has the focus and is in sight. Every press must move the page or the focus. */
+    private static void press(ConnectingScreen screen, ScrollView page, int key, View target) {
+        View window = screen.dialog().getWindow().getDecorView();
+        for (int presses = 0; presses < 40 && !target.hasFocus(); presses++) {
+            int scrolled = page.getScrollY();
+            View focused = window.findFocus();
+            screen.dialog().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+            screen.dialog().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+            ShadowLooper.idleMainLooper();
+            assertTrue("press " + presses, page.getScrollY() != scrolled || window.findFocus() != focused);
+            assertFalse("a box over the whole page", page.isFocused() && page.getDefaultFocusHighlightEnabled());
+        }
+        assertTrue(target.hasFocus());
+        visibleButton(target);
     }
 
     /** nightjar#7: Cancel button's focus ring/halo must not be clipped by its parent containers in portrait or TV landscape. */

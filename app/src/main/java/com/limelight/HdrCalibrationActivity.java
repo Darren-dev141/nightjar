@@ -154,6 +154,9 @@ public class HdrCalibrationActivity extends AppCompatActivity {
 
         refreshDisplayContext(true);
 
+        // A stop for a remote or a pad only while some of the words are out of sight: with the focus there, Up and Down scroll them.
+        findViewById(R.id.hdr_cal_words).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                v.setFocusable(v.canScrollVertically(1) || v.canScrollVertically(-1)));
         hudCard.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int containerHeight = rootContainer != null ? rootContainer.getHeight() : patternView.getHeight();
             int insetPx = Math.max(0, containerHeight - hudCard.getTop());

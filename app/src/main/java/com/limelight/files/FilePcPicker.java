@@ -50,6 +50,8 @@ public final class FilePcPicker implements ServiceConnection {
     public void show(int title, Consumer<ComputerDetails> pick) {
         this.pick = pick;
         ScrollView scroll = new ScrollView(activity);
+        // Only words until the first PC is found: Up from Cancel is not to end on them (nightjar#448).
+        scroll.setFocusable(false);
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(column);

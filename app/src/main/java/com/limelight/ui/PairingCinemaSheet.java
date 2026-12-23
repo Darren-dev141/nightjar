@@ -63,6 +63,8 @@ public final class PairingCinemaSheet {
         NavigationDialogBuilder builder = new NavigationDialogBuilder(activity);
         View panel = LayoutInflater.from(builder.getContext()).inflate(R.layout.dialog_pairing_cinema, null);
         ScrollView body = panel.findViewById(R.id.pairing_cinema_body);
+        // A ScrollView makes itself focusable, whatever the layout says: Up from Cancel is not to end on the words (nightjar#448).
+        body.setFocusable(false);
         TextView name = panel.findViewById(R.id.pairing_cinema_pc);
         PinSlots digits = panel.findViewById(R.id.pairing_cinema_pin);
         name.setText(pcName);

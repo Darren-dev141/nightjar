@@ -5,7 +5,11 @@ import android.graphics.Rect;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.HorizontalScrollView;
+import android.widget.ScrollView;
 import android.widget.TextView;
+
+import androidx.core.widget.NestedScrollView;
 
 import com.limelight.R;
 
@@ -13,8 +17,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * What a TV screen must get right at ten feet: no text under the TV caption size, and nothing a viewer reads or focuses
- * in the overscan band a TV may cut off (5%: 48 x 27 dp at 960 x 540 dp). A view that runs off the screen edge is a
+ * What a TV screen must get right at ten feet: no text under the TV caption size, no focus on a block of mere words, and nothing a
+ * viewer reads or focuses in the overscan band a TV may cut off (5%: 48 x 27 dp at 960 x 540 dp). A view that runs off the screen edge is a
  * row scrolling past it, a peek by design, and only text that sits wholly on screen is held to the band.
  *
  * <p>The frame's bar stands higher (client/design/README.md, "The frame"): its 48 dp targets start 12 dp under the edge, so the line of
@@ -127,10 +131,24 @@ public final class TvAudit {
         } else if (view.isFocusable() && onScreen && !fullScreen(bounds, screen) && !safe.contains(bounds)) {
             out.add(describe(view) + " focus stop in the overscan band at " + bounds.toShortString());
         }
+        if (idleStop(view)) out.add(describe(view) + " takes the focus with nothing in it to press or to scroll");
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) walk(group.getChildAt(i), screen, safe, out, texts);
         }
+    }
+
+    /**
+     * Android's scrollers make themselves focusable, whatever the layout says. Around words alone one is a stop where the ring vanishes on
+     * a TV and a grey box shows elsewhere (nightjar#448); {@code setFocusable(false)} in code ends that.
+     */
+    private static boolean idleStop(View view) {
+        if (!(view instanceof ScrollView || view instanceof HorizontalScrollView || view instanceof NestedScrollView)) return false;
+        if (view.canScrollVertically(1) || view.canScrollVertically(-1) || view.canScrollHorizontally(1) || view.canScrollHorizontally(-1)) return false;
+        // All of them: in touch mode, where a test's window starts, no scroller counts as one.
+        ArrayList<View> stops = new ArrayList<>();
+        view.addFocusables(stops, View.FOCUS_DOWN, View.FOCUSABLES_ALL);
+        return stops.size() == 1 && stops.get(0) == view;
     }
 
     /** A container as big as the screen (a scroller, a list) is not itself a stop a viewer reads. */

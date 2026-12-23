@@ -54,10 +54,10 @@
 
         <!-- With large text on a low screen these words scroll, so the buttons under them stay on it. -->
         <ScrollView
+            android:id="@+id/hdr_cal_words"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:focusable="false">
+            android:layout_weight="1">
 
             <LinearLayout
                 android:layout_width="match_parent"

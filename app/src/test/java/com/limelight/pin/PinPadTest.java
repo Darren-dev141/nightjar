@@ -3,6 +3,7 @@ package com.limelight.pin;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -111,6 +112,23 @@ public class PinPadTest {
         assertEquals(View.GONE, screen.findViewById(R.id.pin_hint).getVisibility());
         PinSlots slots = screen.findViewById(R.id.pin_dots);
         assertEquals("\u2022", ((android.widget.TextView) slots.getChildAt(0)).getText().toString());
+    }
+
+    /** The rows are the pad's stops. The scroller around them took the focus, a grey box and the first press of a pad (nightjar#448). */
+    @Test
+    public void nothingOnThePanelTakesTheFocusFromTheRows() {
+        for (String shape : new String[] {"w400dp-h800dp-port", "w800dp-h400dp-land", "w960dp-h540dp-land-television"}) {
+            RuntimeEnvironment.setQualifiers(shape);
+            try (var controller = Robolectric.buildActivity(PinLockActivity.class,
+                    PinLockActivity.forSet(RuntimeEnvironment.getApplication())).setup().visible()) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                View window = controller.get().getWindow().getDecorView();
+                assertNull(shape, window.findFocus());
+                assertEquals(shape, java.util.Collections.emptyList(), window.getFocusables(View.FOCUS_DOWN));
+                press(controller.get(), KeyEvent.KEYCODE_DPAD_DOWN);
+                assertTrue(shape, controller.get().findViewById(R.id.pin_row_1).isActivated());
+            }
+        }
     }
 
     @Test

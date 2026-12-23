@@ -167,6 +167,11 @@ public final class ConnectingScreen {
         cancel = dialog.findViewById(R.id.conn_cancel);
         progress = dialog.findViewById(R.id.conn_progress);
         page = dialog.findViewById(R.id.conn_error_scroll);
+        // Android's ScrollView makes itself focusable after it has read the layout, whatever the layout says. The words are no
+        // stop for a stick or a remote: the keys below scroll them while the button keeps the focus (nightjar#448).
+        dialog.findViewById(R.id.conn_text_scroll).setFocusable(false);
+        // The page holds the focus while a long reason has moved its buttons out of sight. That needs no grey box over all of it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) page.setDefaultFocusHighlightEnabled(false);
         // The art and its scrim lie behind the page and go with it.
         page.setOnScrollChangeListener((v, x, y, oldX, oldY) -> follow(y));
         ((TextView) dialog.findViewById(R.id.conn_title)).setText(this.title);

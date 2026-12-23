@@ -41,7 +41,7 @@
                     android:textAppearance="@style/TextAppearance.Nightjar.Caption"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
-            <ScrollView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            <ScrollView android:id="@+id/pin_scroll" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/space_xl" android:layout_marginEnd="@dimen/space_s"
                 android:clipToPadding="false">
                 <include layout="@layout/view_pin_pad" />

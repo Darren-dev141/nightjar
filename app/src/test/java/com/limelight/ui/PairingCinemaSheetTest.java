@@ -176,9 +176,11 @@ public class PairingCinemaSheetTest {
                 AlertDialog dialog = PairingCinemaSheet.show(controller.get(), "Den", "0147",
                         R.string.pair_guide_devices, "Handheld", () -> cancellations[0]++);
                 idle();
+                TvScreensPreviewTest.leaveTouchMode(dialog.getWindow());
                 assertEquals(java.util.Collections.emptyList(), TvAudit.findings(dialog));
                 View cancel = cancel(dialog);
                 assertTrue(cancel.isFocusedByDefault());
+                assertEquals("Up from Cancel must not end on the words", null, cancel.focusSearch(View.FOCUS_UP));
                 assertTrue(cancel.getHeight() >= controller.get().getResources().getDimensionPixelSize(R.dimen.touch_target));
                 dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
                 dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));

@@ -136,6 +136,7 @@ public class HdrCalibrationTest {
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     public void nextStaysOnANarrowScreen() {
         assertEveryButtonIsOnTheScreen();
+        assertWordsAreAStopOnlyToScrollThem(false);
     }
 
     @Test
@@ -143,6 +144,24 @@ public class HdrCalibrationTest {
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     public void nextStaysOnALowScreenWithLargeText() {
         assertEveryButtonIsOnTheScreen();
+        assertWordsAreAStopOnlyToScrollThem(true);
+    }
+
+    /** A remote or a pad stops on the words only while some are out of sight, and then its keys scroll them (nightjar#448). */
+    private static void assertWordsAreAStopOnlyToScrollThem(boolean outOfSight) {
+        try (ActivityController<HdrCalibrationActivity> controller =
+                     Robolectric.buildActivity(HdrCalibrationActivity.class).setup().visible()) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            android.widget.ScrollView words = controller.get().findViewById(R.id.hdr_cal_words);
+            words.setSmoothScrollingEnabled(false);
+            assertEquals(outOfSight, words.canScrollVertically(1));
+            assertEquals(outOfSight, words.isFocusable());
+            if (!outOfSight) return;
+            com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(controller.get());
+            assertTrue(words.requestFocus());
+            controller.get().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
+            assertTrue(words.getScrollY() > 0);
+        }
     }
 
     private static void assertEveryButtonIsOnTheScreen() {

@@ -189,6 +189,8 @@ public class PinLockActivity extends NightjarActivity {
         if (purpose == Purpose.APP) PinGate.setScreen(this);
         worker = Executors.newSingleThreadExecutor();
         setContentView(R.layout.activity_pin_lock);
+        // Its keys take no focus, the row does the work. Left focusable, the scroller around them took the first press of a pad.
+        findViewById(R.id.pin_scroll).setFocusable(false);
         title = findViewById(R.id.pin_title);
         subtitle = findViewById(R.id.pin_subtitle);
         status = findViewById(R.id.pin_status);
