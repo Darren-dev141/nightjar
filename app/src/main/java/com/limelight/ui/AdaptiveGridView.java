@@ -298,12 +298,6 @@ public class AdaptiveGridView extends GridView {
         super.onDetachedFromWindow();
     }
 
-    /** The cards take another shape: the selected one is shown whole once they stand in it. */
-    public void revealAfterLayout() {
-        revealPending = true;
-        requestLayout();
-    }
-
     /**
      * After a key moved the selection, the card is shown whole with room for its focus scale and outline.
      * The list's own scrolling only keeps the card inside the grid's padding, which a card that is taller than
@@ -544,12 +538,21 @@ public class AdaptiveGridView extends GridView {
         return height > 0 && height / getResources().getDisplayMetrics().density < SHORT_VIEWPORT_DP;
     }
 
+    /**
+     * The game somebody who scrolls by finger sees at the top. A strip of the row above shows under the page's fade and is the list's
+     * first position; taken for the place, each change of the columns moved the list up by a row.
+     */
+    private int firstWhole() {
+        int first = 0;
+        while (first < getChildCount() && getChildAt(first).getTop() < getPaddingTop()) first++;
+        return getFirstVisiblePosition() + (first < getChildCount() ? first : 0);
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         if (policySet && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
             int selected = getSelectedItemPosition();
-            // Scrolled by finger nothing is selected: the first card on the screen is the place.
-            int place = selected >= 0 ? selected : getFirstVisiblePosition();
+            int place = selected >= 0 ? selected : firstWhole();
             boolean filled = getChildCount() > 0;
             // A no-op when unchanged; otherwise the children are rebuilt by the layout that follows.
             setNumColumns(columnsIn(Math.max(0, MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight())));

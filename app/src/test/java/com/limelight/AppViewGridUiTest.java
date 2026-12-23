@@ -431,12 +431,13 @@ public class AppViewGridUiTest {
                 grid.setSelection(52);
                 settle(screen);
                 assertTrue("far down", grid.getFirstVisiblePosition() > 20);
+                int start = firstWhole(grid);
 
                 android.app.Dialog sheet = openOptions(screen);
                 for (int choice : new int[] {R.string.home_view_size_small, R.string.home_view_size_medium, R.string.home_view_size_large,
                         R.string.home_view_size_small, R.string.home_view_layout_list, R.string.home_view_layout_grid}) {
                     String state = (remote ? "remote, " : "finger, ") + screen.getString(choice);
-                    int before = remote ? 52 : grid.getFirstVisiblePosition();
+                    int before = remote ? 52 : firstWhole(grid);
                     sheetRow(sheet, screen.getString(choice)).performClick();
                     settle(screen);
                     if (remote) assertEquals(state, before, grid.getSelectedItemPosition());
@@ -445,11 +446,21 @@ public class AppViewGridUiTest {
                     if (remote) assertTrue(state + ": whole, " + card.getTop() + " to " + card.getBottom() + " of " + grid.getHeight(),
                             card.getTop() >= 0 && card.getBottom() <= grid.getHeight());
                 }
+                // Each change may round to the start of a row. It must not add up to a list that creeps back to its top.
+                assertTrue("game " + start + " is still on the screen after six choices, not only " + grid.getFirstVisiblePosition() + " to "
+                        + grid.getLastVisiblePosition(), start >= grid.getFirstVisiblePosition() && start <= grid.getLastVisiblePosition());
                 sheet.dismiss();
             } finally {
                 controller.pause().stop().destroy();
             }
         }
+    }
+
+    /** The first game whose card starts below the list's upper edge: the strip of the row above it under the fade does not count. */
+    private static int firstWhole(android.widget.GridView grid) {
+        int first = 0;
+        while (grid.getChildAt(first).getTop() < grid.getPaddingTop()) first++;
+        return grid.getFirstVisiblePosition() + first;
     }
 
     private static android.app.Dialog openOptions(Library screen) {
