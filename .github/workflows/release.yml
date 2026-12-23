@@ -734,6 +734,12 @@ jobs:
   sign-windows:
     needs: [preflight, desktop-windows]
     if: needs.preflight.outputs.promote_run == ''
+    # One login at a time, whatever the run is for. All of them wait in line (queue): by default a newer
+    # one would cancel the one that waits, and a candidate must never push out a release's dry run.
+    concurrency:
+      group: simplysign-login
+      cancel-in-progress: false
+      queue: max
     runs-on: windows-latest
     timeout-minutes: 40
     # The secrets' environment (main and v* tags only) only when signing, so dry runs from
@@ -770,6 +776,15 @@ jobs:
           $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', '/NOICONS', "/DIR=`"$dir`"" -Wait -PassThru
           if ($process.ExitCode -ne 0 -or -not (Test-Path "$dir\ISCC.exe")) { throw "Inno Setup did not install (exit $($process.ExitCode))" }
           "ISCC=$dir\ISCC.exe" >> $env:GITHUB_ENV
+      # Rubylight signs with the same account, and looks at this workflow's runs in the same way before it does.
+      - name: No login of Rubylight's under way
+        if: ${{ env.SIGN == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $busy = @(gh api 'repos/RamazanKara/Rubylight/actions/workflows/signing-check.yml/runs?per_page=100' --jq '.workflow_runs[] | select(.status != "completed") | .id')
+          if ($LASTEXITCODE) { throw "Rubylight's runs can't be read. No login was used" }
+          if ($busy) { throw "Never two logins at once: Rubylight's Signing check $($busy -join ', ') is not finished. No login was used. Re-run the failed jobs after its end" }
       - name: Log in to SimplySign
         if: ${{ env.SIGN == 'true' }}
         env:
