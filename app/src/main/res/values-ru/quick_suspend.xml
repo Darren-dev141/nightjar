@@ -3,6 +3,7 @@
     <string name="quick_suspend_paused">Игра приостановлена на ПК. Откройте Центр управления, чтобы продолжить её.</string>
     <string name="quick_suspend_resumed">Игра продолжена.</string>
     <string name="quick_suspend_refused_anti_cheat">На ПК работает античит, поэтому он не приостановит игру.</string>
+    <string name="quick_suspend_refused_anti_cheat_named">На ПК работает античит (%1$s), поэтому он не приостановит игру.</string>
     <string name="quick_suspend_refused_protected">Вместе с этой игрой работает защищённая или системная программа, поэтому ПК не приостановит её.</string>
     <string name="quick_suspend_refused_others">Другие играют или смотрят, поэтому ПК не приостановит игру.</string>
     <string name="quick_suspend_refused_not_owner">Приостановить игру может только устройство, которое её запустило, или устройство с разрешением «Управление хостом».</string>
@@ -11,4 +12,5 @@
     <string name="quick_suspend_refused_failed">ПК не удалось приостановить или возобновить игру. Он возобновит приостановленное, как только сможет.</string>
     <string name="title_auto_quick_suspend">Автоприостановка игры при сне</string>
     <string name="summary_auto_quick_suspend">Автоматически приостанавливает игру на ПК, когда вы кнопкой питания переводите это устройство в спящий режим, а после разблокировки переподключается и продолжает игру. Требуется «Быстрая приостановка» на ПК (чтобы оставить игру на ночь, выберите там для «Тайм-аут дисплея на паузе» значение «До закрытия приложения»); оставьте выключенным, чтобы игры продолжали работать.</string>
+    <string name="quick_suspend_not_paused_for_sleep">Пока это устройство спало, игра на ПК продолжала работать.</string>
 </resources>

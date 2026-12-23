@@ -593,6 +593,8 @@ fn quick_suspend_round_trips() {
     assert_eq!(refused.state, SuspendState::Refused);
     // The stable names are the control message's (0x554B, `Reason::as_str`).
     assert_eq!(refused.reason, "anti_cheat_detected");
+    assert_eq!(refused.anti_cheat.as_deref(), Some("Easy Anti-Cheat"));
+    assert_eq!(status.anti_cheat, None);
     assert_eq!(feature::QUICK_SUSPEND, "session.quick_suspend");
 }
 

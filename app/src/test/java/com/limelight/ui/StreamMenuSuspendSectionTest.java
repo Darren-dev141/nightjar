@@ -11,6 +11,7 @@ import com.limelight.R;
 import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiFixtures;
+import com.limelight.nativeapi.NativeQuickSuspend;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 
@@ -31,7 +32,9 @@ public class StreamMenuSuspendSectionTest {
     private static final String READY = status("ready", "none", "null");
     private static final String SUSPENDED = status("suspended", "none", "null");
     private static final String REFUSED = status("refused", "anti_cheat_detected",
-            "\"This game uses anti-cheat protection and cannot be paused safely.\"");
+            "\"Anti-cheat runs.\",\"anti_cheat\":\"Easy Anti-Cheat\"");
+    /** A host from before the name was sent. */
+    private static final String REFUSED_UNNAMED = status("refused", "anti_cheat_detected", "\"Anti-cheat runs.\"");
 
     private static String status(String state, String reason, String message) {
         return NativeApiFixtures.ok("{\"state\":\"" + state + "\",\"reason\":\"" + reason + "\",\"message\":" + message
@@ -47,6 +50,7 @@ public class StreamMenuSuspendSectionTest {
         boolean offered = true;
         final List<String> said = new ArrayList<>();
         final List<Boolean> pausedStates = new ArrayList<>();
+        final List<String> notPaused = new ArrayList<>();
         int refreshed;
         int suspended;
 
@@ -71,6 +75,10 @@ public class StreamMenuSuspendSectionTest {
         @Override public void onSuspended() { suspended++; }
 
         @Override public void onPausedChanged(boolean paused) { pausedStates.add(paused); }
+
+        @Override public void onNotPausedForSleep(NativeQuickSuspend refusal) {
+            notPaused.add(refusal.reason + " " + refusal.antiCheat);
+        }
     }
 
     private static List<StreamMenu.Item> tiles(StreamMenuSuspendSection section, NvApp.Role role) {
@@ -99,6 +107,10 @@ public class StreamMenuSuspendSectionTest {
         transport.reply("pc", "quick_suspend.suspend", REFUSED);
         section.choose(StreamMenu.Item.SUSPEND_GAME);
         assertEquals(0, host.suspended);
+        assertEquals(Arrays.asList("Anti-cheat (Easy Anti-Cheat) runs on the PC, so it won’t pause the game."), host.said);
+        host.said.clear();
+        transport.reply("pc", "quick_suspend.suspend", REFUSED_UNNAMED);
+        section.choose(StreamMenu.Item.SUSPEND_GAME);
         assertEquals(Arrays.asList(context.getString(R.string.quick_suspend_refused_anti_cheat)), host.said);
         assertEquals("a refusal leaves the game as it was", Arrays.asList(StreamMenu.Item.SUSPEND_GAME),
                 tiles(section, NvApp.Role.STREAM));
@@ -236,6 +248,7 @@ public class StreamMenuSuspendSectionTest {
         assertTrue(section.suspendForSleep(() -> completed[0]++, () -> refused[0]++));
         assertEquals(2, completed[0]);
         assertEquals(1, refused[0]);
+        assertEquals("kept for when somebody looks again", Arrays.asList("anti_cheat_detected Easy Anti-Cheat"), host.notPaused);
         assertFalse(section.paused());
         assertTrue(host.said.isEmpty());
 
@@ -244,6 +257,7 @@ public class StreamMenuSuspendSectionTest {
         assertTrue(section.suspendForSleep(() -> completed[0]++, () -> refused[0]++));
         assertEquals(3, completed[0]);
         assertEquals(1, refused[0]);
+        assertEquals("no answer is no refusal", 1, host.notPaused.size());
         assertTrue(host.said.isEmpty());
 
         // Unavailable control push disables auto-suspend offer even when capability was advertised.

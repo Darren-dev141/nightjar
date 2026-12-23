@@ -8,7 +8,9 @@
 //! - [`Kind::HostState`] (host to client): state u8 ([`State`]), reason u8
 //!   ([`Reason`]), suspended process count u16, suspended since (Unix ms) u64.
 //!   20 bytes. The host answers a request with the request's id, and pushes a
-//!   change no request caused (another device resumed the game) with id 0.
+//!   change no request caused (another device resumed the game) with id 0. A
+//!   refusal that knows the anti-cheat's name appends its length u8 and the
+//!   name in UTF-8 ([`Name`]).
 //!
 //! Trailing bytes are ignored so newer peers can append fields without
 //! bumping the version. A client sends it only when the host announced the id
@@ -28,6 +30,10 @@ pub const HEADER_BYTES: usize = 8;
 pub const REQUEST_BYTES: usize = HEADER_BYTES + 1;
 /// Size of a v1 host state.
 pub const STATE_BYTES: usize = HEADER_BYTES + 12;
+/// The longest [`Name`], in bytes of UTF-8.
+pub const MAX_NAME_BYTES: usize = 40;
+/// Size of the longest frame: a host state with a name.
+pub const MAX_BYTES: usize = STATE_BYTES + 1 + MAX_NAME_BYTES;
 
 /// Which side sent a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,6 +164,53 @@ impl Reason {
     }
 }
 
+/// A program's name to show to a person: one short line, empty when there is none.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Name {
+    len: u8,
+    bytes: [u8; MAX_NAME_BYTES],
+}
+
+impl Name {
+    /// `name`, or none for one that is empty, too long or more than plain text.
+    pub fn new(name: &str) -> Self {
+        let mut out = Self::default();
+        if name.len() <= MAX_NAME_BYTES && !name.contains(char::is_control) {
+            out.bytes[..name.len()].copy_from_slice(name.as_bytes());
+            out.len = name.len() as u8;
+        }
+        out
+    }
+
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or_default()
+    }
+
+    /// The name behind a state's v1 fields; none where a host sent none, or something else.
+    fn decode(data: &[u8]) -> Self {
+        data.split_first()
+            .and_then(|(&len, rest)| rest.get(..usize::from(len)))
+            .and_then(|name| core::str::from_utf8(name).ok())
+            .map(Self::new)
+            .unwrap_or_default()
+    }
+}
+
+impl Default for Name {
+    fn default() -> Self {
+        Self {
+            len: 0,
+            bytes: [0; MAX_NAME_BYTES],
+        }
+    }
+}
+
+impl core::fmt::Debug for Name {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.as_str().fmt(f)
+    }
+}
+
 /// A client's request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientRequest {
@@ -180,6 +233,8 @@ pub struct HostState {
     pub suspended_count: u16,
     /// When the suspend started, Unix ms (0 unless [`State::Suspended`]).
     pub suspended_since_unix_ms: u64,
+    /// The anti-cheat behind [`Reason::AntiCheatDetected`]; none from an older host.
+    pub anti_cheat: Name,
 }
 
 /// A decoded frame.
@@ -206,14 +261,22 @@ impl ClientRequest {
 }
 
 impl HostState {
-    pub fn encode(&self) -> [u8; STATE_BYTES] {
-        let mut out = [0u8; STATE_BYTES];
+    /// The frame in a buffer for the longest one, and its length.
+    pub fn encode(&self) -> ([u8; MAX_BYTES], usize) {
+        let mut out = [0u8; MAX_BYTES];
         header(&mut out, Kind::HostState, self.flags, self.request_id);
         out[8] = self.state as u8;
         out[9] = self.reason as u8;
         out[10..12].copy_from_slice(&self.suspended_count.to_le_bytes());
         out[12..20].copy_from_slice(&self.suspended_since_unix_ms.to_le_bytes());
-        out
+        let name = self.anti_cheat.as_str().as_bytes();
+        if name.is_empty() {
+            return (out, STATE_BYTES);
+        }
+        out[STATE_BYTES] = self.anti_cheat.len;
+        let end = STATE_BYTES + 1 + name.len();
+        out[STATE_BYTES + 1..end].copy_from_slice(name);
+        (out, end)
     }
 }
 
@@ -242,21 +305,22 @@ impl Message {
                     reason: Reason::from_u8(data[9]),
                     suspended_count: u16::from_le_bytes([data[10], data[11]]),
                     suspended_since_unix_ms: u64::from_le_bytes(since),
+                    anti_cheat: Name::decode(&data[STATE_BYTES..]),
                 }))
             }
             _ => None,
         }
     }
 
-    /// The frame's bytes.
-    pub fn encode(&self) -> ([u8; STATE_BYTES], usize) {
-        let mut out = [0u8; STATE_BYTES];
+    /// The frame in a buffer for the longest one, and its length.
+    pub fn encode(&self) -> ([u8; MAX_BYTES], usize) {
+        let mut out = [0u8; MAX_BYTES];
         match self {
             Self::Request(request) => {
                 out[..REQUEST_BYTES].copy_from_slice(&request.encode());
                 (out, REQUEST_BYTES)
             }
-            Self::State(state) => (state.encode(), STATE_BYTES),
+            Self::State(state) => state.encode(),
         }
     }
 }
@@ -273,6 +337,7 @@ mod tests {
             reason: Reason::None,
             suspended_count: 3,
             suspended_since_unix_ms: 1_763_772_200_000,
+            anti_cheat: Name::default(),
         }
     }
 
@@ -286,18 +351,52 @@ mod tests {
         let wire = request.encode();
         assert_eq!(wire, [1, 1, 0, 0, 42, 0, 0, 0, 2]);
         assert_eq!(Message::decode(&wire), Some(Message::Request(request)));
-        let wire = state().encode();
+        let (wire, len) = state().encode();
+        let wire = &wire[..len];
+        assert_eq!(
+            len, STATE_BYTES,
+            "a state without a name is as it always was"
+        );
         assert_eq!(&wire[..12], &[1, 2, 0, 0, 7, 0, 0, 0, 2, 0, 3, 0]);
         let mut extended = wire.to_vec();
         extended.extend_from_slice(&[0xaa, 0xbb]);
         assert_eq!(Message::decode(&extended), Some(Message::State(state())));
         let (bytes, len) = Message::State(state()).encode();
-        assert_eq!(&bytes[..len], &wire);
+        assert_eq!(&bytes[..len], wire);
+    }
+
+    #[test]
+    fn a_refusal_names_the_anti_cheat_behind_the_fields_every_client_reads() {
+        let refused = HostState {
+            state: State::Refused,
+            reason: Reason::AntiCheatDetected,
+            suspended_count: 0,
+            suspended_since_unix_ms: 0,
+            anti_cheat: Name::new("BattlEye"),
+            ..state()
+        };
+        let (wire, len) = refused.encode();
+        let wire = &wire[..len];
+        assert_eq!(&wire[STATE_BYTES..], b"\x08BattlEye");
+        assert_eq!(Message::decode(wire), Some(Message::State(refused)));
+        // An older host sends none; what is cut off or no text counts as none, the refusal stays.
+        let unnamed = HostState {
+            anti_cheat: Name::default(),
+            ..refused
+        };
+        for end in STATE_BYTES..len {
+            assert_eq!(Message::decode(&wire[..end]), Some(Message::State(unnamed)));
+        }
+        for tail in [&b"\x02\xff\xfe"[..], b"\x03a\nb", &[41; 42]] {
+            let frame = [&wire[..STATE_BYTES], tail].concat();
+            assert_eq!(Message::decode(&frame), Some(Message::State(unnamed)));
+        }
+        assert_eq!(Name::new(&"n".repeat(MAX_NAME_BYTES + 1)).as_str(), "");
     }
 
     #[test]
     fn short_unknown_or_newer_frames_are_rejected() {
-        let wire = state().encode();
+        let (wire, _) = state().encode();
         assert_eq!(Message::decode(&wire[..STATE_BYTES - 1]), None);
         let mut newer = wire;
         newer[0] = VERSION + 1;
@@ -313,7 +412,7 @@ mod tests {
 
     #[test]
     fn an_unknown_reason_still_reads_as_a_refusal() {
-        let mut wire = state().encode();
+        let (mut wire, _) = state().encode();
         wire[8] = State::Refused as u8;
         wire[9] = 200;
         let Some(Message::State(state)) = Message::decode(&wire) else {

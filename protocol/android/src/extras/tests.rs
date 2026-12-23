@@ -204,7 +204,9 @@ fn stream_dvr_requests_reach_the_wire_and_answers_reach_java() {
 
 #[test]
 fn quick_suspend_query_and_host_state_reach_the_wire_and_java() {
-    use rubylight_protocol::quick_suspend::{ClientRequest, HostState, Message, Op, Reason, State};
+    use rubylight_protocol::quick_suspend::{
+        ClientRequest, HostState, Message, Name, Op, Reason, State,
+    };
     let query = quick_suspend_query();
     assert!(query.is_valid());
     assert_eq!(
@@ -223,6 +225,7 @@ fn quick_suspend_query_and_host_state_reach_the_wire_and_java() {
         reason: Reason::AntiCheatDetected,
         suspended_count: 4,
         suspended_since_unix_ms: u64::MAX,
+        anti_cheat: Name::default(),
     };
     assert_eq!(quick_suspend_args(&state), ([-1, 2, 3, 4], i64::MAX));
 }

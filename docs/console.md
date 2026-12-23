@@ -183,7 +183,7 @@ With a PC that offers it (Rubylight with **Launch curtain** on), the game's cove
 
 ## Quick Suspend
 
-With a PC that has Quick Suspend turned on, **Suspend game** on the Control Center's Power page pauses the running game on the PC, and **Resume game**, in its place, picks it up again. While the game is paused, Nightjar says so. Only the device that started the game, or one with **Host control**, can pause it. When the PC won't pause a game, Nightjar says why: an anti-cheat or a protected program runs with it, others are playing or watching along, the game is starting or stopping, or the PC has no game it can pause.
+With a PC that has Quick Suspend turned on, **Suspend game** on the Control Center's Power page pauses the running game on the PC, and **Resume game**, in its place, picks it up again. While the game is paused, Nightjar says so. Only the device that started the game, or one with **Host control**, can pause it. When the PC won't pause a game, Nightjar says why: an anti-cheat runs on the PC (Nightjar names it), a protected program runs with the game, others are playing or watching along, the game is starting or stopping, or the PC has no game it can pause. On Android, **Auto Quick Suspend on sleep** pauses the game when the device goes to sleep; if the PC wouldn't, Nightjar says so and why once you're back and the device is unlocked.
 
 ## Instant Replay
 

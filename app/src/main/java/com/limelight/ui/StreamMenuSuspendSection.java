@@ -45,6 +45,12 @@ public final class StreamMenuSuspendSection {
         /** The game entered the suspended state: stop any active controller vibration. */
         default void onSuspended() {}
 
+        /**
+         * The host left the game running as this device went to sleep. Runs on the native menu thread as soon as the
+         * host answers: the stream may be over by then.
+         */
+        default void onNotPausedForSleep(NativeQuickSuspend refusal) {}
+
         /** The game entered or left the paused state, for a persistent stream status line. */
         default void onPausedChanged(boolean paused) {}
     }
@@ -192,8 +198,8 @@ public final class StreamMenuSuspendSection {
     }
 
     /**
-     * Suspends the game automatically as the device goes to sleep. Runs on the native menu thread, logs refusals or
-     * errors quietly without showing a toast or dialog while sleeping, and always runs {@code onComplete} on the
+     * Suspends the game automatically as the device goes to sleep. Runs on the native menu thread, shows nothing while
+     * sleeping (a refusal goes to {@link Host#onNotPausedForSleep} for later), and always runs {@code onComplete} on the
      * background thread once the request finishes so stream teardown can bound its wait before closing ENet.
      */
     public boolean suspendForSleep(Runnable onComplete) {
@@ -215,6 +221,7 @@ public final class StreamMenuSuspendSection {
             String failure = null;
             try {
                 answer = client.suspendGame();
+                if (answer.refused()) host.onNotPausedForSleep(answer);
             } catch (NativeApiException | RuntimeException e) {
                 failure = e.getMessage() != null ? e.getMessage() : e.toString();
             } finally {
@@ -287,7 +294,7 @@ public final class StreamMenuSuspendSection {
     /** The host's answer to this device's request: a refusal leaves the game as it was and says why. */
     void answered(NativeQuickSuspend answer) {
         if (answer.refused()) {
-            host.say(context.getString(refusal(answer.reason)));
+            host.say(refusal(context, answer.reason, answer.antiCheat));
             return;
         }
         applyState(answer, true);
@@ -305,6 +312,19 @@ public final class StreamMenuSuspendSection {
             if (announce) host.say(context.getString(R.string.quick_suspend_resumed));
         }
         host.refreshMenu();
+    }
+
+    /** The host refused because nothing ran that it could pause. */
+    public static boolean refusedForNothing(String reason) {
+        return refusal(reason) == R.string.quick_suspend_refused_nothing;
+    }
+
+    /** The line for a refusal: it names the anti-cheat where the host does ({@code refusal_naming} in the policy crate). */
+    public static String refusal(Context context, String reason, String antiCheat) {
+        int words = refusal(reason);
+        return words == R.string.quick_suspend_refused_anti_cheat && !antiCheat.isEmpty()
+                ? context.getString(R.string.quick_suspend_refused_anti_cheat_named, antiCheat)
+                : context.getString(words);
     }
 
     /** The words for a refusal by the host's stable reason name, as {@code nightjar_policy::quick_suspend::refusal} has them. */

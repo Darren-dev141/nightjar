@@ -37,6 +37,9 @@ pub struct QuickSuspendStatus {
     pub reason: String,
     /// Plain English the client can show as it is; null with `none`.
     pub message: Option<String>,
+    /// The anti-cheat's name, only with `anti_cheat_detected`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anti_cheat: Option<String>,
     /// The running or suspended game, null without one.
     pub app_title: Option<String>,
     /// How many processes are suspended (0 unless suspended).

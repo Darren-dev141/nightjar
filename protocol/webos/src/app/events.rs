@@ -818,7 +818,7 @@ impl<'a> App<'a> {
                     return;
                 }
                 if let Some(line) = self.overlay.suspend.answered(report) {
-                    self.toast(line.to_owned());
+                    self.toast(line);
                 } else if self.overlay.open {
                     self.dirty = true;
                 }

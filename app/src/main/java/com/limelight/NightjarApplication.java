@@ -36,6 +36,7 @@ public class NightjarApplication extends Application {
         com.limelight.console.SetupCard.atStartAsync(this);
         com.limelight.tips.StreamTips.followSetting(this);
         com.limelight.outside.GamesOutside.install(this);
+        NotPausedForSleep.install(this);
         com.limelight.workstation.WorkClipboardLeftovers.install(this);
         AppStart.whenUsable(() -> com.limelight.binding.usb.UsbForwarding.syncPersistentPermission(this));
     }

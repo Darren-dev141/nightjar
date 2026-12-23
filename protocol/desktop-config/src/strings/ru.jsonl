@@ -1675,6 +1675,7 @@
 ["The game is paused on the PC. Open the Control Center to resume it.", "Игра приостановлена на ПК. Откройте Центр управления, чтобы продолжить её."]
 ["Game resumed.", "Игра продолжена."]
 ["Anti-cheat runs on the PC, so it won’t pause the game.", "На ПК работает античит, поэтому он не приостановит игру."]
+["Anti-cheat ({}) runs on the PC, so it won’t pause the game.", "На ПК работает античит ({}), поэтому он не приостановит игру."]
 ["A protected or system program runs with this game, so the PC won’t pause it.", "Вместе с этой игрой работает защищённая или системная программа, поэтому ПК не приостановит её."]
 ["Others are playing or watching, so the PC won’t pause the game.", "Другие играют или смотрят, поэтому ПК не приостановит игру."]
 ["Only the device that started the game, or one with host control, can pause it.", "Приостановить игру может только устройство, которое её запустило, или устройство с разрешением «Управление хостом»."]

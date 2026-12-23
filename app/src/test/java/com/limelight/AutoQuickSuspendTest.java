@@ -65,7 +65,7 @@ public class AutoQuickSuspendTest {
 
     private static final String SUSPENDED = statusReply("suspended", "none");
     private static final String READY = statusReply("ready", "none");
-    private static final String REFUSED_ANTI_CHEAT = statusReply("refused", "anti_cheat_detected");
+    private static final String REFUSED_ANTI_CHEAT = statusReply("refused", "anti_cheat_detected\",\"anti_cheat\":\"PunkBuster");
 
     private static NativeApiClient nativeClient(com.limelight.nativeapi.NativeApiTransport transport) {
         ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
@@ -301,6 +301,52 @@ public class AutoQuickSuspendTest {
         } finally {
             if (game.nativeMenuThread != null) game.nativeMenuThread.shutdownNow();
             cleanupRecovery(game);
+        }
+    }
+
+    /** The PC's no arrives while the stream already ends; whoever unlocks the device then reads which anti-cheat it was. */
+    @Test
+    public void aRefusalWhileFallingAsleepIsSaidAfterTheUnlock() throws Exception {
+        NotPausedForSleep.install(org.robolectric.RuntimeEnvironment.getApplication());
+        Game game = establishedGame();
+        PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
+        prefs.autoQuickSuspend = true;
+        prefs.autoReconnect = true;
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch answer = new CountDownLatch(1);
+        NativeApiClient client = nativeClient((host, op, argument) -> {
+            asked.countDown();
+            try {
+                assertTrue(answer.await(HANG_GUARD_MS, TimeUnit.MILLISECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return REFUSED_ANTI_CHEAT;
+        });
+        ReflectionHelpers.setField(game, "conn", new MuteConnection() {
+            @Override public boolean offersQuickSuspend() { return true; }
+            @Override public NativeApiClient nativeApiClient() { return client; }
+        });
+        try {
+            setInteractive(game, false);
+            setKeyguardLocked(game, true);
+            game.screenStateReceiver.onReceive(game, new Intent(Intent.ACTION_SCREEN_OFF));
+            assertTrue(asked.await(HANG_GUARD_MS, TimeUnit.MILLISECONDS));
+            game.onPause();
+            game.onStop();
+            answer.countDown();
+            join(ReflectionHelpers.getField(game, "connectionStopThread"));
+            ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+            assertNull("nobody looks at a sleeping device", ShadowToast.getTextOfLatestToast());
+
+            setInteractive(game, true);
+            setKeyguardLocked(game, false);
+            game.onResume();
+            assertEquals("The game kept running on the PC while this device slept. "
+                    + "Anti-cheat (PunkBuster) runs on the PC, so it won’t pause the game.", ShadowToast.getTextOfLatestToast());
+        } finally {
+            answer.countDown();
+            end(game);
         }
     }
 

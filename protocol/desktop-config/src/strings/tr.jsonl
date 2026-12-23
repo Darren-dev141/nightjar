@@ -1675,6 +1675,7 @@
 ["The game is paused on the PC. Open the Control Center to resume it.", "Oyun bilgisayarda duraklatıldı. Devam etmek için Kontrol Merkezini açın."]
 ["Game resumed.", "Oyuna devam edildi."]
 ["Anti-cheat runs on the PC, so it won’t pause the game.", "Bilgisayarda hile önleyici çalışıyor, bu yüzden oyunu duraklatmaz."]
+["Anti-cheat ({}) runs on the PC, so it won’t pause the game.", "Bilgisayarda hile önleyici ({}) çalışıyor, bu yüzden oyunu duraklatmaz."]
 ["A protected or system program runs with this game, so the PC won’t pause it.", "Bu oyunla birlikte korumalı veya sistem programı çalışıyor, bu yüzden bilgisayar onu duraklatmaz."]
 ["Others are playing or watching, so the PC won’t pause the game.", "Başkaları oynuyor veya izliyor, bu yüzden bilgisayar oyunu duraklatmaz."]
 ["Only the device that started the game, or one with host control, can pause it.", "Oyunu yalnızca onu başlatan cihaz veya “Ana bilgisayar denetimi” izni olan bir cihaz duraklatabilir."]

@@ -1675,6 +1675,7 @@
 ["The game is paused on the PC. Open the Control Center to resume it.", "Gra jest wstrzymana na komputerze. Otwórz Centrum sterowania, aby ją wznowić."]
 ["Game resumed.", "Gra wznowiona."]
 ["Anti-cheat runs on the PC, so it won’t pause the game.", "Na komputerze działa system anti-cheat, więc nie wstrzyma gry."]
+["Anti-cheat ({}) runs on the PC, so it won’t pause the game.", "Na komputerze działa system anti-cheat ({}), więc nie wstrzyma gry."]
 ["A protected or system program runs with this game, so the PC won’t pause it.", "Razem z tą grą działa chroniony lub systemowy program, więc komputer jej nie wstrzyma."]
 ["Others are playing or watching, so the PC won’t pause the game.", "Inni grają lub oglądają, więc komputer nie wstrzyma gry."]
 ["Only the device that started the game, or one with host control, can pause it.", "Grę może wstrzymać tylko urządzenie, które ją uruchomiło, lub urządzenie z uprawnieniem „Zarządzanie komputerem”."]

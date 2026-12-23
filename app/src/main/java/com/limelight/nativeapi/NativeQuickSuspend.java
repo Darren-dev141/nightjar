@@ -20,6 +20,8 @@ public final class NativeQuickSuspend {
     public final String reason;
     /** The host's English words for a refusal; null without one. */
     public final String message;
+    /** The anti-cheat's name with {@code anti_cheat_detected}; empty otherwise, or from an older host. */
+    public final String antiCheat;
     public final String appTitle;
     public final int suspendedCount;
     /** When the game was paused, Unix ms; 0 unless it is. */
@@ -27,11 +29,12 @@ public final class NativeQuickSuspend {
     /** The device or console that paused it; null unless it is paused. */
     public final String suspendedBy;
 
-    NativeQuickSuspend(String state, String reason, String message, String appTitle, int suspendedCount,
+    NativeQuickSuspend(String state, String reason, String message, String antiCheat, String appTitle, int suspendedCount,
                        long suspendedSinceUnixMs, String suspendedBy) {
         this.state = state;
         this.reason = reason;
         this.message = message;
+        this.antiCheat = antiCheat;
         this.appTitle = appTitle;
         this.suspendedCount = suspendedCount;
         this.suspendedSinceUnixMs = suspendedSinceUnixMs;
@@ -67,7 +70,7 @@ public final class NativeQuickSuspend {
             case 4: stateName = REFUSED; break;
             default: return null;
         }
-        return new NativeQuickSuspend(stateName, controlReason(wireReason), null, null,
+        return new NativeQuickSuspend(stateName, controlReason(wireReason), null, "", null,
                 Math.max(0, suspendedCount), Math.max(0L, suspendedSinceUnixMs), null);
     }
 
@@ -90,7 +93,8 @@ public final class NativeQuickSuspend {
 
     static NativeQuickSuspend parse(Json.Obj json) {
         return new NativeQuickSuspend(json.getString("state"), json.optString("reason", "none"),
-                nullable(json, "message"), nullable(json, "app_title"), json.optInt("suspended_count", 0),
+                nullable(json, "message"), json.isNull("anti_cheat") ? "" : json.optString("anti_cheat", ""),
+                nullable(json, "app_title"), json.optInt("suspended_count", 0),
                 json.isNull("suspended_since_unix_ms") ? 0L : json.optLong("suspended_since_unix_ms"),
                 nullable(json, "suspended_by"));
     }

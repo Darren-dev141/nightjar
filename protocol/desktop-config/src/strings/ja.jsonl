@@ -1675,6 +1675,7 @@
 ["The game is paused on the PC. Open the Control Center to resume it.", "PC でゲームが一時停止中です。再開するにはコントロールセンターを開いてください。"]
 ["Game resumed.", "ゲームを再開しました。"]
 ["Anti-cheat runs on the PC, so it won’t pause the game.", "PC でチート対策ソフトが動作しているため、ゲームを一時停止しません。"]
+["Anti-cheat ({}) runs on the PC, so it won’t pause the game.", "PC でチート対策ソフト（{}）が動作しているため、ゲームを一時停止しません。"]
 ["A protected or system program runs with this game, so the PC won’t pause it.", "保護されたプログラムまたはシステムプログラムがこのゲームと一緒に動作しているため、PC は一時停止しません。"]
 ["Others are playing or watching, so the PC won’t pause the game.", "ほかの人がプレイまたは視聴しているため、PC はゲームを一時停止しません。"]
 ["Only the device that started the game, or one with host control, can pause it.", "ゲームを一時停止できるのは、ゲームを起動したデバイスか、「ホストの管理」が許可されたデバイスだけです。"]

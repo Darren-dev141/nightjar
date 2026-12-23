@@ -158,6 +158,10 @@ final class GameHostActions {
             if (game.controllerHandler != null) game.controllerHandler.stopAllRumble();
         }
 
+        @Override public void onNotPausedForSleep(com.limelight.nativeapi.NativeQuickSuspend refusal) {
+            NotPausedForSleep.keep(game, refusal.reason, refusal.antiCheat);
+        }
+
         @Override public void onPausedChanged(boolean paused) {
             if (game.messages.status("quick_suspend",
                     paused ? game.getString(R.string.quick_suspend_paused) : null)

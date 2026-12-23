@@ -60,6 +60,23 @@ pub const REFUSALS: [Words; 7] = [
     ),
 ];
 
+/// [`REFUSALS`]' anti-cheat line when the host names the anti-cheat, `{}`: the player can then look
+/// up whose it is.
+pub const REFUSED_ANTI_CHEAT_NAMED: Words = w(
+    "refused_anti_cheat_named",
+    "Anti-cheat ({}) runs on the PC, so it won’t pause the game.",
+);
+
+/// [`refusal`]'s words for a host that names the anti-cheat, `anti_cheat`, or does not (empty).
+pub fn refusal_naming(reason: &str, anti_cheat: &str) -> Words {
+    let words = refusal(reason);
+    if words == REFUSALS[0] && !anti_cheat.is_empty() {
+        REFUSED_ANTI_CHEAT_NAMED
+    } else {
+        words
+    }
+}
+
 /// Why the PC did not pause the game, from the host's stable reason name (0x554B's reason or the
 /// native API's `reason`). A reason from a newer host reads as a failure.
 pub fn refusal(reason: &str) -> Words {
@@ -125,6 +142,15 @@ mod tests {
                     .all(|c| c.is_ascii_lowercase() || c == '_')
             );
         }
+    }
+
+    #[test]
+    fn an_anti_cheat_is_named_where_the_host_knows_it() {
+        let named = refusal_naming("anti_cheat_detected", "BattlEye");
+        assert_eq!(named, REFUSED_ANTI_CHEAT_NAMED);
+        assert_eq!(named.en.matches("{}").count(), 1);
+        assert_eq!(refusal_naming("anti_cheat_detected", ""), REFUSALS[0]);
+        assert_eq!(refusal_naming("guests_active", "BattlEye"), REFUSALS[2]);
     }
 
     #[test]

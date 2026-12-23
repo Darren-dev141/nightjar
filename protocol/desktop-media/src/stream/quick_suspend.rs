@@ -5,6 +5,7 @@
 //! (`nightjar_policy::quick_suspend`, the same words as Android's).
 
 use super::*;
+use crate::strings::fill;
 use nightjar_policy::quick_suspend::{self as policy, Words};
 use rubylight_protocol::quick_suspend::{ClientRequest, HostState, Op, State};
 
@@ -56,14 +57,18 @@ impl QuickSuspend {
 
     /// Takes the host's report and gives the line to show for it, if any. A refusal leaves the
     /// game as it was, so the tile stays; only the device that asked hears why.
-    fn answered(&mut self, report: HostState) -> Option<&'static str> {
+    fn answered(&mut self, report: HostState) -> Option<String> {
         if report.state == State::Refused {
             let ours = report.request_id != 0 && report.request_id == self.last_id;
-            return ours.then(|| say(policy::refusal(report.reason.as_str())));
+            return ours.then(|| {
+                let anti_cheat = report.anti_cheat.as_str();
+                let words = policy::refusal_naming(report.reason.as_str(), anti_cheat);
+                fill(say(words), &[&anti_cheat])
+            });
         }
         let was_paused = self.paused();
         self.state = Some(report.state);
-        (was_paused && report.state == State::Ready).then(|| say(policy::RESUMED))
+        (was_paused && report.state == State::Ready).then(|| say(policy::RESUMED).to_owned())
     }
 }
 
@@ -118,6 +123,9 @@ fn say(words: Words) -> &'static str {
         "paused" => tr("The game is paused on the PC. Open the Control Center to resume it."),
         "resumed" => tr("Game resumed."),
         "refused_anti_cheat" => tr("Anti-cheat runs on the PC, so it won’t pause the game."),
+        "refused_anti_cheat_named" => {
+            tr("Anti-cheat ({}) runs on the PC, so it won’t pause the game.")
+        }
         "refused_protected" => {
             tr("A protected or system program runs with this game, so the PC won’t pause it.")
         }
@@ -137,7 +145,7 @@ fn say(words: Words) -> &'static str {
 mod tests {
     use super::*;
     use crate::strings::{Lang, with_lang};
-    use rubylight_protocol::quick_suspend::Reason;
+    use rubylight_protocol::quick_suspend::{Name, Reason};
 
     fn report(request_id: u32, state: State, reason: Reason) -> HostState {
         HostState {
@@ -147,6 +155,7 @@ mod tests {
             reason,
             suspended_count: 0,
             suspended_since_unix_ms: 0,
+            anti_cheat: Name::default(),
         }
     }
 
@@ -154,7 +163,8 @@ mod tests {
     fn the_desktop_says_what_android_says() {
         let all = [policy::PAUSED, policy::RESUMED]
             .into_iter()
-            .chain(policy::REFUSALS);
+            .chain(policy::REFUSALS)
+            .chain([policy::REFUSED_ANTI_CHEAT_NAMED]);
         for words in all {
             assert_eq!(
                 with_lang(Lang::En, || say(words)),
@@ -186,7 +196,16 @@ mod tests {
         let refused = with_lang(Lang::En, || {
             quick.answered(report(2, State::Refused, Reason::AntiCheatDetected))
         });
-        assert_eq!(refused, Some(policy::REFUSALS[0].en));
+        assert_eq!(refused.as_deref(), Some(policy::REFUSALS[0].en));
+        let named = HostState {
+            anti_cheat: Name::new("BattlEye"),
+            ..report(2, State::Refused, Reason::AntiCheatDetected)
+        };
+        let refused = with_lang(Lang::En, || quick.answered(named));
+        assert_eq!(
+            refused.as_deref(),
+            Some("Anti-cheat (BattlEye) runs on the PC, so it won’t pause the game.")
+        );
         assert_eq!(quick.tile(), Some(false), "a refusal keeps the tile");
         // Another device's refusal is not this one's to show.
         assert_eq!(
@@ -211,7 +230,7 @@ mod tests {
         let resumed = with_lang(Lang::En, || {
             quick.answered(report(3, State::Ready, Reason::None))
         });
-        assert_eq!(resumed, Some(policy::RESUMED.en));
+        assert_eq!(resumed.as_deref(), Some(policy::RESUMED.en));
         assert_eq!(quick.banner(), None);
 
         assert_eq!(

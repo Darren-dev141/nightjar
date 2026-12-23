@@ -3,6 +3,7 @@
     <string name="quick_suspend_paused">Le jeu est en pause sur le PC. Ouvrez le Centre de contrôle pour le reprendre.</string>
     <string name="quick_suspend_resumed">Jeu repris.</string>
     <string name="quick_suspend_refused_anti_cheat">Un anti-triche tourne sur le PC, il ne mettra donc pas le jeu en pause.</string>
+    <string name="quick_suspend_refused_anti_cheat_named">Un anti-triche (%1$s) tourne sur le PC, il ne mettra donc pas le jeu en pause.</string>
     <string name="quick_suspend_refused_protected">Un programme protégé ou système tourne avec ce jeu, le PC ne le mettra donc pas en pause.</string>
     <string name="quick_suspend_refused_others">D’autres personnes jouent ou regardent, le PC ne mettra donc pas le jeu en pause.</string>
     <string name="quick_suspend_refused_not_owner">Seul l’appareil qui a lancé le jeu, ou un appareil avec le contrôle de l’hôte, peut le mettre en pause.</string>
@@ -11,4 +12,5 @@
     <string name="quick_suspend_refused_failed">Le PC n’a pas pu mettre en pause ni reprendre le jeu. Il reprendra ce qu’il a mis en pause dès que possible.</string>
     <string name="title_auto_quick_suspend">Suspendre le jeu à la mise en veille</string>
     <string name="summary_auto_quick_suspend">Met automatiquement le jeu en pause sur le PC lorsque vous mettez cet appareil en veille avec le bouton Marche/Arrêt, puis se reconnecte et reprend le jeu au déverrouillage. Nécessite « Suspension rapide » sur le PC (pour une veille prolongée, réglez-y « Durée de l’écran en pause » sur « Jusqu’à la fermeture de l’application ») ; laissez désactivé pour que les jeux continuent de tourner.</string>
+    <string name="quick_suspend_not_paused_for_sleep">Le jeu a continué de tourner sur le PC pendant la mise en veille de cet appareil.</string>
 </resources>

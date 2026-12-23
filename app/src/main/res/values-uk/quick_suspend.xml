@@ -3,6 +3,7 @@
     <string name="quick_suspend_paused">Гру призупинено на ПК. Відкрийте Центр керування, щоб продовжити її.</string>
     <string name="quick_suspend_resumed">Гру продовжено.</string>
     <string name="quick_suspend_refused_anti_cheat">На ПК працює античит, тому він не призупинить гру.</string>
+    <string name="quick_suspend_refused_anti_cheat_named">На ПК працює античит (%1$s), тому він не призупинить гру.</string>
     <string name="quick_suspend_refused_protected">Разом із цією грою працює захищена або системна програма, тому ПК не призупинить її.</string>
     <string name="quick_suspend_refused_others">Інші грають або дивляться, тому ПК не призупинить гру.</string>
     <string name="quick_suspend_refused_not_owner">Призупинити гру може лише пристрій, який її запустив, або пристрій із керуванням хостом.</string>
@@ -11,4 +12,5 @@
     <string name="quick_suspend_refused_failed">ПК не вдалося призупинити або відновити гру. Він відновить призупинене, щойно зможе.</string>
     <string name="title_auto_quick_suspend">Автопризупинення гри в режимі сну</string>
     <string name="summary_auto_quick_suspend">Автоматично призупиняє гру на ПК, коли ви кнопкою живлення переводите цей пристрій у режим сну, а після розблокування підключається знову й продовжує гру. Потрібне «Швидке призупинення» на ПК (щоб пристрій міг спати всю ніч, виберіть там для «Час очікування дисплея на паузі» значення «Доки не закриється застосунок»); залиште вимкненим, щоб ігри працювали далі.</string>
+    <string name="quick_suspend_not_paused_for_sleep">Поки цей пристрій спав, гра на ПК продовжувала працювати.</string>
 </resources>

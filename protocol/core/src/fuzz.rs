@@ -562,19 +562,21 @@ round_trip!(
             0u8..5,
             any::<u8>(),
             any::<u16>(),
-            any::<u64>()
+            any::<u64>(),
+            "[ -~é]{0,20}"
         )
-            .prop_map(|(flags, request_id, state, reason, count, since)| {
-                quick_suspend::HostState {
+            .prop_map(|(flags, request_id, state, reason, count, since, name)| {
+                let (bytes, len) = quick_suspend::HostState {
                     flags,
                     request_id,
                     state: quick_suspend::State::from_u8(state).unwrap(),
                     reason: quick_suspend::Reason::from_u8(reason),
                     suspended_count: count,
                     suspended_since_unix_ms: since,
+                    anti_cheat: quick_suspend::Name::new(&name),
                 }
-                .encode()
-                .to_vec()
+                .encode();
+                bytes[..len].to_vec()
             }),
     ],
     |b| quick_suspend::Message::decode(b),

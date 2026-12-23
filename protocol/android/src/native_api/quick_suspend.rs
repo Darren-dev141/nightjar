@@ -83,6 +83,7 @@ mod tests {
         let refused = parse(execute(&fake, "quick_suspend.suspend"));
         assert_eq!(refused["ok"]["state"], "refused");
         assert_eq!(refused["ok"]["reason"], "anti_cheat_detected");
+        assert_eq!(refused["ok"]["anti_cheat"], "Easy Anti-Cheat");
         let failed = parse(execute(&fake, "quick_suspend.resume"));
         assert_eq!(failed["error"]["kind"], "malformed");
         assert_eq!(*fake.calls.lock().unwrap(), ["read", "suspend"]);

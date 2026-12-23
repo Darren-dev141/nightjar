@@ -3,6 +3,7 @@
     <string name="quick_suspend_paused">El juego está en pausa en el PC. Abre el Centro de control para reanudarlo.</string>
     <string name="quick_suspend_resumed">Juego reanudado.</string>
     <string name="quick_suspend_refused_anti_cheat">En el PC se ejecuta un sistema antitrampas, así que no pausará el juego.</string>
+    <string name="quick_suspend_refused_anti_cheat_named">En el PC se ejecuta un sistema antitrampas (%1$s), así que no pausará el juego.</string>
     <string name="quick_suspend_refused_protected">Con este juego se ejecuta un programa protegido o del sistema, así que el PC no lo pausará.</string>
     <string name="quick_suspend_refused_others">Otras personas están jugando o mirando, así que el PC no pausará el juego.</string>
     <string name="quick_suspend_refused_not_owner">Solo el dispositivo que inició el juego, o uno con el permiso «Control del PC», puede pausarlo.</string>
@@ -11,4 +12,5 @@
     <string name="quick_suspend_refused_failed">El PC no pudo pausar ni reanudar el juego. Reanudará lo que pausó en cuanto pueda.</string>
     <string name="title_auto_quick_suspend">Pausar el juego al entrar en reposo</string>
     <string name="summary_auto_quick_suspend">Pausa automáticamente el juego en el PC al pulsar el botón de encendido para poner este dispositivo en reposo, y vuelve a conectar y lo reanuda al desbloquearlo. Requiere «Pausa rápida» en el PC (pon allí «Tiempo de pantalla en pausa» en «Hasta que se cierre la aplicación» para dejarlo en reposo toda la noche); déjalo desactivado si prefieres que los juegos sigan ejecutándose.</string>
+    <string name="quick_suspend_not_paused_for_sleep">El juego siguió ejecutándose en el PC mientras este dispositivo estaba en reposo.</string>
 </resources>

@@ -569,7 +569,9 @@ fn clipboard_frames_go_both_ways_only_once_announced() {
 
 #[test]
 fn quick_suspend_goes_both_ways_only_once_announced() {
-    use rubylight_protocol::quick_suspend::{ClientRequest, HostState, Message, Op, Reason, State};
+    use rubylight_protocol::quick_suspend::{
+        ClientRequest, HostState, Message, Name, Op, Reason, State,
+    };
     let mut s = ControlSession::new(
         HostCapabilities {
             control_messages: vec![0x5530, 0x554B],
@@ -599,17 +601,20 @@ fn quick_suspend_goes_both_ways_only_once_announced() {
         reason: Reason::AntiCheatDetected,
         suspended_count: 0,
         suspended_since_unix_ms: 0,
+        anti_cheat: Name::new("Easy Anti-Cheat"),
     };
     let resumed_elsewhere = HostState {
         request_id: 0,
         state: State::Ready,
         reason: Reason::None,
+        anti_cheat: Name::default(),
         ..refused
     };
-    s.handle_datagram(t0, &from_host(1, 0x554B, &refused.encode()))
-        .unwrap();
-    s.handle_datagram(t0, &from_host(2, 0x554B, &resumed_elsewhere.encode()))
-        .unwrap();
+    for (n, state) in [(1, refused), (2, resumed_elsewhere)] {
+        let (frame, len) = state.encode();
+        s.handle_datagram(t0, &from_host(n, 0x554B, &frame[..len]))
+            .unwrap();
+    }
     // A request echoed back and a short frame are no state.
     s.handle_datagram(t0, &from_host(3, 0x554B, &request.encode()))
         .unwrap();

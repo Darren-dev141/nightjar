@@ -67,19 +67,23 @@ impl QuickSuspend {
     }
 
     /// Takes the host's answer; the line to show, if any.
-    pub fn answered(&mut self, report: SuspendReport) -> Option<&'static str> {
+    pub fn answered(&mut self, report: SuspendReport) -> Option<String> {
         if report.state == Suspend::Refused {
             let ours = report.request_id != 0 && report.request_id == self.last_id;
-            return ours.then(|| tr(policy::refusal(report.reason.as_str()).en));
+            return ours.then(|| {
+                let anti_cheat = report.anti_cheat.as_str();
+                let words = policy::refusal_naming(report.reason.as_str(), anti_cheat);
+                trf(words.en, &[&anti_cheat])
+            });
         }
         let was_paused = self
             .state
             .is_some_and(|s| policy::paused(suspend_name(s)));
         self.state = Some(report.state);
         if policy::paused(suspend_name(report.state)) && !was_paused {
-            return Some(tr(policy::PAUSED.en));
+            return Some(tr(policy::PAUSED.en).to_owned());
         }
-        (was_paused && report.state == Suspend::Ready).then(|| tr(policy::RESUMED.en))
+        (was_paused && report.state == Suspend::Ready).then(|| tr(policy::RESUMED.en).to_owned())
     }
 }
 
@@ -362,6 +366,25 @@ impl HostAudio {
 mod tests {
     use super::*;
     use rubylight_protocol::rate_change::{Outcome, Reason};
+
+    #[test]
+    fn a_refused_pause_names_the_anti_cheat_where_the_pc_does() {
+        use rubylight_protocol::quick_suspend::{Name, Reason};
+        let mut quick = QuickSuspend::default();
+        let request = quick.request(SuspendOp::Suspend);
+        let refused = |name: &str| SuspendReport {
+            flags: 0,
+            request_id: request.request_id,
+            state: Suspend::Refused,
+            reason: Reason::AntiCheatDetected,
+            suspended_count: 0,
+            suspended_since_unix_ms: 0,
+            anti_cheat: Name::new(name),
+        };
+        let said = |quick: &mut QuickSuspend, name| quick.answered(refused(name)).unwrap();
+        assert!(said(&mut quick, "BattlEye").contains("(BattlEye)"));
+        assert_eq!(said(&mut quick, ""), tr(policy::REFUSALS[0].en));
+    }
 
     fn answer(request: &RateChangeRequest, kbps: u32, bitrate: Outcome) -> RateChangeResult {
         RateChangeResult {
