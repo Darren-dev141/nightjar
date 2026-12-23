@@ -118,6 +118,10 @@ pub(crate) fn connect(
         confirm_replace: plan.confirm_replace,
         prepared_controllers: if role != AppRole::RemoteMonitor
             && plan.info.capabilities.has(Feature::ControllerPreparation)
+            && plan
+                .info
+                .capabilities
+                .has_permission(nightjar_core::http::PERMISSION_CONTROLLER)
         {
             plan.prepared_controllers.clone()
         } else {
